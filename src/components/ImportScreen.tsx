@@ -290,8 +290,14 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
           .map(({ lineNumber, value }) => `${lineNumber}行目「${value}」`)
           .join("、")}${invalidRows.length > 5 ? "、ほか" : ""}）。`;
 
-  const importFileText = (text: string) =>
-    runImport(async () => {
+  const importFileText = async (text: string) => {
+    // URL取込・貼り付けと同じく、即売会名が無ければ取り込まない。
+    const name = eventName.trim();
+    if (!name) {
+      alert("即売会名を入力してください。");
+      return false;
+    }
+    return runImport(async () => {
       const options: EventCsvOptions | undefined =
         fileFormat === "auto"
           ? undefined
@@ -318,15 +324,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         );
         return false;
       }
-      const accepted = await submitImport(
-        eventName || "インポートリスト",
-        result.items,
-        {
-          url: result.spreadsheetUrl,
-          sourceRows: result.sourceRows,
-          layoutInfo: result.layoutInfo,
-        },
-      );
+      const accepted = await submitImport(name, result.items, {
+        url: result.spreadsheetUrl,
+        sourceRows: result.sourceRows,
+        layoutInfo: result.layoutInfo,
+      });
       if (!accepted) return false;
       setFileText(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -346,6 +348,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         );
       return true;
     });
+  };
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
@@ -353,6 +356,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     if (!file || importInFlight.current || importRequiresReload) return;
     const generation = ++inputGeneration.current;
     setFileText(null);
+    // 選択は上で空に戻しているため、名前を入れてから同じファイルを選び直せる。
+    if (!eventName.trim()) {
+      alert("即売会名を入力してください。");
+      return;
+    }
     let text: string;
     try {
       text = await file.text();

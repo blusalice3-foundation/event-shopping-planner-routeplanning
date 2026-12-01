@@ -205,6 +205,91 @@ it("reports CSV read errors and can reselect the same file without erasing newer
   fireEvent.change(input, { target: { files: [file] } });
   await waitFor(() => expect(add).toHaveBeenCalledOnce());
 });
+describe("CSV file import requires an event name like URL and paste imports", () => {
+  const selectCsv = (csv: string) => {
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([csv], "items.csv", { type: "text/csv" });
+    const text = vi.fn(async () => csv);
+    Object.defineProperty(file, "text", { value: text });
+    fireEvent.change(input, { target: { files: [file] } });
+    return { input, text };
+  };
+
+  it.each(["", "   ", "　　"])(
+    "stops with the event name message for %j and lets the same file be reselected",
+    async (name) => {
+      const add = setup(sheetCsv(1));
+      fireEvent.change(screen.getByLabelText("即売会名"), {
+        target: { value: name },
+      });
+      const { input } = selectCsv(sheetCsv(1));
+      await waitFor(() =>
+        expect(window.alert).toHaveBeenCalledWith(
+          "即売会名を入力してください。",
+        ),
+      );
+      expect(add).not.toHaveBeenCalled();
+      expect(input.value).toBe("");
+      expect(
+        screen.queryByRole("button", { name: "選択したCSVを再試行" }),
+      ).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("即売会名"), {
+        target: { value: "後から入力" },
+      });
+      selectCsv(sheetCsv(1));
+      await waitFor(() => expect(add).toHaveBeenCalledOnce());
+      expect(add.mock.calls[0][0]).toBe("後から入力");
+    },
+  );
+
+  it("submits the trimmed event name", async () => {
+    const add = setup(sheetCsv(1));
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: "　C105 " },
+    });
+    selectCsv(sheetCsv(1));
+    await waitFor(() => expect(add).toHaveBeenCalledOnce());
+    expect(add.mock.calls[0][0]).toBe("C105");
+  });
+
+  it("applies the same check when retrying with a selected column format", async () => {
+    const add = setup(sheetCsv(1));
+    const headerless = [
+      ",,,,,,,,,,,,サークル名,1日目,A,01a,先頭の新刊,500",
+      ",,,,,,,,,,,,サークルB,1日目,A,02a,次の新刊,700",
+    ].join("\n");
+    selectCsv(headerless);
+    await waitFor(() =>
+      expect(window.alert).toHaveBeenCalledWith(
+        "CSVの列形式と見出しの有無を選択してください。",
+      ),
+    );
+    const retry = screen.getByRole("button", { name: "選択したCSVを再試行" });
+    fireEvent.change(screen.getByLabelText("CSVの列形式"), {
+      target: { value: "google-data" },
+    });
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: " " },
+    });
+    vi.mocked(window.alert).mockClear();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(window.alert).toHaveBeenCalledWith("即売会名を入力してください。"),
+    );
+    expect(add).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: "再試行イベント" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "選択したCSVを再試行" }),
+    );
+    await waitFor(() => expect(add).toHaveBeenCalledOnce());
+    expect(add.mock.calls[0][0]).toBe("再試行イベント");
+    expect(add.mock.calls[0][1]).toHaveLength(2);
+  });
+});
+
 it("ignores a replaced CSV read failure before parsing the newer CSV", async () => {
   const add = setup(sheetCsv(1));
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
