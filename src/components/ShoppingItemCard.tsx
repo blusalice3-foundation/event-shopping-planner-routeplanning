@@ -1212,6 +1212,16 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             >
               削除
             </button>
+            {/* PCレイアウトの切替ボタンと同じ順で切り替える。切り替えた後の設定が見えるよう、メニューは開いたままにする。 */}
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={toggleProtectionLevel}
+              className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors disabled:opacity-50"
+              title={protectionConfig[getEffectiveProtectionLevel()].title}
+            >
+              保護設定：{protectionConfig[getEffectiveProtectionLevel()].label}
+            </button>
           </div>
         </div>
       ) : null;

@@ -1,0 +1,125 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ShoppingItemCard from "./ShoppingItemCard";
+import type { ShoppingItem } from "../types/item";
+
+// 機能間の不整合の調査（2026-12-01）17番：
+// スマートフォンレイアウトでも、長押しメニューから保護設定を確認・変更できる。
+const item: ShoppingItem = {
+  id: "protection-menu",
+  circle: "サークル",
+  title: "保護の確認",
+  eventDate: "1日目",
+  block: "A",
+  number: "01",
+  price: 100,
+  quantity: 1,
+  remarks: "",
+  purchaseStatus: "None",
+};
+
+type Props = ComponentProps<typeof ShoppingItemCard>;
+
+const props = (overrides: Partial<Props> = {}): Props => ({
+  item,
+  onUpdate: vi.fn(),
+  isStriped: false,
+  onEditRequest: vi.fn(),
+  onDeleteRequest: vi.fn(),
+  isSelected: false,
+  onSelectItem: vi.fn(),
+  layoutMode: "smartphone",
+  viewMode: "execute",
+  skipLimitedPurchaseForSingleQuantity: false,
+  ...overrides,
+});
+
+const longPress = () => {
+  fireEvent.pointerDown(screen.getByText("保護の確認"));
+  act(() => {
+    vi.advanceTimersByTime(500);
+  });
+};
+
+const protectionItem = () =>
+  screen.queryByRole("button", { name: /^保護設定：/ });
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("スマートフォンレイアウトの長押しメニューの保護設定", () => {
+  it.each(["edit", "execute", "focus"] as const)(
+    "PCレイアウトと同じ順で切り替わる（%s）",
+    (viewMode) => {
+      vi.useFakeTimers();
+      const current = props({ viewMode });
+      const { rerender } = render(<ShoppingItemCard {...current} />);
+      expect(protectionItem()).not.toBeInTheDocument();
+      longPress();
+      expect(screen.getByRole("button", { name: "編集" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "削除" })).toBeVisible();
+      expect(protectionItem()).toHaveTextContent("保護設定：保護なし");
+
+      const expected = [
+        ["full", "完全保護"],
+        ["deletable", "削除のみ許可"],
+        ["none", "保護なし"],
+      ] as const;
+      let shown: ShoppingItem = item;
+      for (const [level, label] of expected) {
+        fireEvent.click(protectionItem()!);
+        expect(current.onUpdate).toHaveBeenLastCalledWith(
+          expect.objectContaining({ id: item.id, protectionLevel: level }),
+        );
+        shown = { ...shown, protectionLevel: level };
+        rerender(<ShoppingItemCard {...current} item={shown} />);
+        // 切り替えた後の設定が見えるよう、メニューは開いたまま。
+        expect(protectionItem()).toHaveTextContent(`保護設定：${label}`);
+      }
+      expect(current.onUpdate).toHaveBeenCalledTimes(3);
+      expect(current.onEditRequest).not.toHaveBeenCalled();
+      expect(current.onDeleteRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  it("アプリで追加した品目は完全保護として表示する", () => {
+    vi.useFakeTimers();
+    render(
+      <ShoppingItemCard {...props({ item: { ...item, source: "app" } })} />,
+    );
+    longPress();
+    expect(protectionItem()).toHaveTextContent("保護設定：完全保護");
+  });
+
+  it("内容確認中（読み取り専用）は切り替わらない", () => {
+    vi.useFakeTimers();
+    const current = props({ readOnly: true });
+    render(<ShoppingItemCard {...current} />);
+    longPress();
+    expect(protectionItem()).not.toBeInTheDocument();
+    expect(current.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("メニューを開いた後に内容確認中になると、項目は消えて切り替わらない", () => {
+    vi.useFakeTimers();
+    const current = props();
+    const { rerender } = render(<ShoppingItemCard {...current} />);
+    longPress();
+    expect(protectionItem()).toBeEnabled();
+    rerender(<ShoppingItemCard {...current} readOnly />);
+    expect(protectionItem()).not.toBeInTheDocument();
+    expect(current.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("カードの上には保護設定の印を出さない（D4）", () => {
+    render(<ShoppingItemCard {...props()} />);
+    for (const label of ["完全保護", "削除のみ許可", "保護なし"])
+      expect(
+        screen.queryByRole("button", { name: label }),
+      ).not.toBeInTheDocument();
+    expect(screen.queryByText(/[🔐🔒🔓]/u)).not.toBeInTheDocument();
+  });
+});

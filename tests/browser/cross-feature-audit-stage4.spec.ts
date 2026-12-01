@@ -344,3 +344,53 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
     });
   }
 });
+
+test.describe("17番 スマートフォンレイアウトで保護設定を確認・変更する", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("長押しメニューから保護設定がPCレイアウトと同じ順で切り替わる", async ({
+    page,
+  }) => {
+    await restore(
+      page,
+      backup({ [eventName]: twoDays({ "1日目": "execute", "2日目": "edit" }) }),
+    );
+    const target = row(page, "d1-a").first();
+    await expect(target).toBeVisible();
+    // カードの上には保護設定の印を出さない（D4）。
+    await expect(target.getByText(/[🔐🔒🔓]/u)).toHaveCount(0);
+    const menuItem = page.getByRole("button", { name: /^保護設定：/ });
+    const openMenu = async () => {
+      const text = target.getByText("サークルd1-a", { exact: true });
+      await text.dispatchEvent("pointerdown", {
+        button: 0,
+        isPrimary: true,
+        pointerType: "touch",
+      });
+      await expect(menuItem).toBeVisible();
+      await text.dispatchEvent("pointerup", {
+        button: 0,
+        isPrimary: true,
+        pointerType: "touch",
+      });
+    };
+    await openMenu();
+    await expect(menuItem).toHaveText("保護設定：保護なし");
+    for (const [level, label] of [
+      ["full", "完全保護"],
+      ["deletable", "削除のみ許可"],
+      ["none", "保護なし"],
+    ] as const) {
+      await menuItem.click();
+      await expect(menuItem).toHaveText(`保護設定：${label}`);
+      await expect
+        .poll(
+          async () =>
+            (await readBrowserEventLists(page))[eventName]?.find(
+              (entry) => entry.id === "d1-a",
+            )?.protectionLevel,
+        )
+        .toBe(level);
+    }
+  });
+});
