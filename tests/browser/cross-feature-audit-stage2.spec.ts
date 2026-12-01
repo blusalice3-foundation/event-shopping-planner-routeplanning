@@ -328,3 +328,138 @@ for (const viewport of [
     await expect(popup.getByText("サークル4", { exact: true })).toHaveCount(0);
   });
 }
+
+// 11番・12番：2つのホールを定義したマップ（A ブロック＝Aホール、B ブロック＝Bホール）。
+const hallMapBackup = (items: SeedItem[], raw: string[]) => {
+  const source = backup(items) as {
+    data: Record<string, unknown>;
+  };
+  const mapKey = "1日目マップ";
+  return {
+    ...source,
+    data: {
+      ...source.data,
+      executeModeItems: { [eventName]: { "1日目": raw } },
+      mapData: {
+        [eventName]: {
+          [mapKey]: {
+            maxRow: 8,
+            maxCol: 12,
+            cells: [],
+            mergedCells: [],
+            blocks: [
+              {
+                name: "A",
+                startRow: 1,
+                startCol: 1,
+                endRow: 6,
+                endCol: 5,
+                numberCells: [
+                  { row: 2, col: 2, value: 1 },
+                  { row: 3, col: 2, value: 2 },
+                  { row: 4, col: 2, value: 3 },
+                ],
+              },
+              {
+                name: "B",
+                startRow: 1,
+                startCol: 7,
+                endRow: 6,
+                endCol: 11,
+                numberCells: [
+                  { row: 2, col: 8, value: 1 },
+                  { row: 3, col: 8, value: 2 },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      hallDefinitions: {
+        [eventName]: {
+          [mapKey]: [
+            {
+              id: "hall-a",
+              name: "Aホール",
+              blockNames: ["A"],
+              vertices: [
+                { row: 1, col: 1 },
+                { row: 1, col: 5 },
+                { row: 6, col: 5 },
+                { row: 6, col: 1 },
+              ],
+            },
+            {
+              id: "hall-b",
+              name: "Bホール",
+              blockNames: ["B"],
+              vertices: [
+                { row: 1, col: 7 },
+                { row: 1, col: 11 },
+                { row: 6, col: 11 },
+                { row: 6, col: 7 },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  };
+};
+const hallItem = (id: string, block: string, number: string): SeedItem => ({
+  ...item(id, "1日目", number),
+  circle: id,
+  block,
+});
+
+test("11番 訪問リストの区間反転は複数スペースの範囲をスペース単位で反転し、元に戻せる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await restore(
+    page,
+    hallMapBackup(
+      [
+        hallItem("a1", "A", "01a"),
+        hallItem("a1-2", "A", "01a2"),
+        hallItem("b1", "A", "02a"),
+        hallItem("c1", "A", "03a"),
+        hallItem("hall-b", "B", "01a"),
+      ],
+      ["a1", "a1-2", "b1", "c1", "hall-b"],
+    ),
+  );
+  await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
+  await page.mouse.down();
+  const openPanel = page.getByRole("button", {
+    name: "📍 訪問リスト",
+    exact: true,
+  });
+  await expect(openPanel).toBeVisible();
+  await page.mouse.up();
+  await openPanel.click();
+  const rows = page.locator("[data-drag-item]");
+  const order = () =>
+    rows.evaluateAll((elements) =>
+      elements.map(
+        (element) =>
+          ["a1-2", "a1", "b1", "c1", "hall-b"].find((id) =>
+            element.textContent?.includes(id),
+          ) ?? "",
+      ),
+    );
+  await expect.poll(order).toEqual(["a1", "a1-2", "b1", "c1", "hall-b"]);
+
+  await page.getByRole("button", { name: "範囲選択", exact: true }).click();
+  await rows.filter({ hasText: "a1-2" }).click();
+  await rows.filter({ hasText: "b1" }).click();
+  await page.getByRole("button", { name: "区間反転", exact: true }).click();
+  await expect.poll(order).toEqual(["b1", "a1", "a1-2", "c1", "hall-b"]);
+  await expect(
+    page.getByRole("button", { name: "区間反転", exact: true }),
+  ).toHaveCount(0);
+
+  await page.getByTitle("元に戻す (Ctrl+Z)", { exact: true }).click();
+  await expect.poll(order).toEqual(["a1", "a1-2", "b1", "c1", "hall-b"]);
+});
