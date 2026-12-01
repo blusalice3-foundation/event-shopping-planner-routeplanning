@@ -602,7 +602,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                     )}
                   {activeEventName &&
                     mainContentVisible &&
-                    !mapViewActive &&
+                    !isMapTab &&
                     (globalHallOrderMapTabName ||
                       globalHallOrderHalls.length > 0 ||
                       hasUndefinedPriorityItems) && (
@@ -1264,7 +1264,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   </div>
 
                   {/* 表示処理の補足 */}
-                  {activeEventName && mainContentVisible && !mapViewActive && (
+                  {activeEventName && mainContentVisible && !isMapTab && (
                     <div className="flex items-center gap-1 ml-2 border-l border-slate-300 dark:border-slate-600 pl-2">
                       {/* 表示処理の補足 */}
                       <button

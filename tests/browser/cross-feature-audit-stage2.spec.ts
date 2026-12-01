@@ -177,3 +177,51 @@ test.describe("8番 表示中の日が無くなったら残っている日へ移
     ).toBeVisible();
   });
 });
+
+const mapOnFirstDay = () => {
+  const map = {
+    cells: [],
+    mergedCells: [],
+    maxRow: 6,
+    maxCol: 6,
+    blocks: [
+      {
+        name: "A",
+        startRow: 1,
+        startCol: 1,
+        endRow: 5,
+        endCol: 5,
+        numberCells: [
+          { row: 2, col: 2, value: 1 },
+          { row: 3, col: 2, value: 2 },
+        ],
+      },
+    ],
+  };
+  return backup([item("1"), item("2"), item("3", "2日目")], {
+    mapData: { [eventName]: { "1日目マップ": map } },
+  });
+};
+
+test("7番 マップ表示のままマップの無い日へ移ってもモードの3ボタンが出る", async ({
+  page,
+}) => {
+  await restore(page, mapOnFirstDay());
+  await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await expect(page.locator("canvas").first()).toBeVisible();
+  await expect(page.getByTitle("編集モード", { exact: true })).toHaveCount(0);
+
+  await dayTab(page, "2日目").click();
+  await expect(page.locator('[data-item-id="3"]').first()).toBeVisible();
+  for (const title of ["編集モード", "実行モード", "集中モード"])
+    await expect(page.getByTitle(title, { exact: true })).toBeVisible();
+  await page.getByTitle("実行モード", { exact: true }).click();
+  await expect(page.getByTitle("実行モード", { exact: true })).toHaveClass(
+    /bg-green-100/,
+  );
+
+  // マップのある日へ戻れば、持ち越したマップ表示の状態で再びマップが出る。
+  await dayTab(page, "1日目").click();
+  await expect(page.locator("canvas").first()).toBeVisible();
+  await expect(page.getByTitle("編集モード", { exact: true })).toHaveCount(0);
+});

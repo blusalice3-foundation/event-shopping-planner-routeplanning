@@ -569,3 +569,35 @@ it("describes and toggles the distribution check for sold-out and limited purcha
     props.actions.preferences.setPostEventDistributionCheckEnabled,
   ).toHaveBeenLastCalledWith(true);
 });
+
+describe("AppHeaderShell list controls on a day without a displayed map", () => {
+  const modeTitles = ["編集モード", "実行モード", "集中モード"];
+
+  it("shows the mode buttons and hall order while the map surface is kept but the day shows the list", () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.map.mapViewActive = true;
+    props.model.navigation.isMapTab = false;
+    props.model.map.hasUndefinedPriorityItems = true;
+    render(<AppHeaderShell {...props} />);
+
+    for (const title of modeTitles)
+      expect(screen.getByTitle(title)).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("実行モード"));
+    expect(props.actions.navigation.handleSetViewMode).toHaveBeenLastCalledWith(
+      "execute",
+    );
+    expect(screen.getByTitle("ホール間移動順序")).toBeInTheDocument();
+  });
+
+  it("keeps the mode buttons and hall order hidden while a map is displayed", () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.map.mapViewActive = true;
+    props.model.navigation.isMapTab = true;
+    props.model.map.hasUndefinedPriorityItems = true;
+    render(<AppHeaderShell {...props} />);
+
+    for (const title of modeTitles)
+      expect(screen.queryByTitle(title)).not.toBeInTheDocument();
+    expect(screen.queryByTitle("ホール間移動順序")).not.toBeInTheDocument();
+  });
+});
