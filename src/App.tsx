@@ -44,6 +44,7 @@ import { createRoutingItemsProjector } from "./utils/executionVisitIndex";
 import { FocusModeSessionState } from "./types/focus";
 import { getMaplessKey } from "./types/map";
 import { extractEventDates } from "./utils/eventDates";
+import { resolveVanishedDayTab } from "./features/events/uiOrchestration";
 import { getSpaceKey } from "./utils/spaceGrouping";
 import { normalizeExecutionVisitDay } from "./utils/visitProjection";
 import { type EventUpdateCommitState } from "./features/events/updateFlow";
@@ -1769,6 +1770,47 @@ const App: React.FC = () => {
       requestVisitListDayModeChange(tab);
     },
   };
+  // 表示中の日の品目が無くなったら、日付タブを押したときと同じ処理で、
+  // その日の品目が移った日、残っている日の先頭、または追加画面へ移る。
+  // 保存データの読み込み後、イベントがデータにある間だけ働く（改名・削除の途中を除く）。
+  const lastShownDayItemsRef = useRef<{
+    eventName: string;
+    day: string;
+    items: ShoppingItem[];
+  } | null>(null);
+  const activeEventInData =
+    !!activeEventName && recordEntry(eventLists, activeEventName) !== undefined;
+  useEffect(() => {
+    if (!isInitialized || navigation.state.kind !== "event" || !activeEventName)
+      return;
+    if (eventDates.includes(activeTab)) {
+      lastShownDayItemsRef.current = {
+        eventName: activeEventName,
+        day: activeTab,
+        items,
+      };
+      return;
+    }
+    if (!activeEventInData) return;
+    const previous = lastShownDayItemsRef.current;
+    const target = resolveVanishedDayTab(
+      eventDates,
+      activeTab,
+      previous?.eventName === activeEventName && previous.day === activeTab
+        ? previous.items
+        : [],
+      items,
+    );
+    tabActionsRef.current.select(target ?? "import");
+  }, [
+    isInitialized,
+    navigation.state.kind,
+    activeEventName,
+    activeEventInData,
+    activeTab,
+    eventDates,
+    items,
+  ]);
   const TabButton = useMemo<
     React.FC<{
       tab: ActiveTab;

@@ -1,0 +1,179 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// 機能間の不整合・不具合 調査（2026-12-01）段階2 の再現テスト。
+const eventName = "段階2検証";
+
+type SeedItem = {
+  id: string;
+  eventDate: string;
+  circle: string;
+  title: string;
+  block: string;
+  number: string;
+  price: number;
+  purchaseStatus: string;
+  quantity: number;
+  remarks: string;
+};
+
+const item = (id: string, eventDate = "1日目", number = id): SeedItem => ({
+  id,
+  eventDate,
+  circle: "サークル" + id,
+  title: "新刊" + id,
+  block: "A",
+  number,
+  price: 500,
+  purchaseStatus: "None",
+  quantity: 1,
+  remarks: "ユーザー登録",
+});
+
+const backup = (
+  items: SeedItem[],
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> => {
+  const days = [...new Set(items.map((value) => value.eventDate))];
+  return {
+    kind: "event-shopping-planner-backup",
+    version: 1,
+    exportedAt: "2026-12-01T00:00:00.000Z",
+    eventSettings: { blockDetectionSettings: {} },
+    data: {
+      eventLists: { [eventName]: items },
+      eventMetadata: {},
+      executeModeItems: {
+        [eventName]: Object.fromEntries(
+          days.map((day) => [
+            day,
+            items
+              .filter((value) => value.eventDate === day)
+              .map((value) => value.id),
+          ]),
+        ),
+      },
+      dayModes: {
+        [eventName]: Object.fromEntries(days.map((day) => [day, "edit"])),
+      },
+      mapData: {},
+      mapRotationSettings: {},
+      mapViewportSettings: {},
+      routeSettings: {},
+      hallDefinitions: {},
+      hallRouteSettings: {},
+      ...extra,
+    },
+  };
+};
+
+async function restore(page: Page, data: unknown) {
+  await page.goto("/");
+  await page
+    .locator('input[aria-label="バックアップファイルを選択"]')
+    .setInputFiles({
+      name: "stage2.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(data), "utf8"),
+    });
+  const dialog = page.getByRole("dialog", {
+    name: "バックアップからイベントを復元",
+  });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("radio", { name: /同名で置換/ }).check();
+  await dialog.getByRole("button", { name: "置換して復元" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: eventName, exact: true }),
+  ).toBeVisible();
+}
+
+const dayTab = (page: Page, day: string) =>
+  page.getByRole("button", { name: new RegExp(`^${day}`) });
+
+async function openCardMenu(page: Page, id: string, action: string) {
+  const card = page
+    .locator(`[data-item-id="${id}"]`)
+    .first()
+    .locator(":scope > div.rounded-lg")
+    .first();
+  await card.dispatchEvent("pointerdown", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await expect(
+    page.getByRole("button", { name: action, exact: true }),
+  ).toBeVisible();
+  await card.dispatchEvent("pointerup", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await page.getByRole("button", { name: action, exact: true }).click();
+}
+
+async function deleteCard(page: Page, id: string) {
+  await openCardMenu(page, id, "削除");
+  const dialog = page.getByRole("dialog", {
+    name: "アイテムを削除",
+    exact: true,
+  });
+  await dialog.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+test.describe("8番 表示中の日が無くなったら残っている日へ移る", () => {
+  test("表示中の日の最後の1品目を削除すると先頭の日へ移る", async ({
+    page,
+  }) => {
+    await restore(page, backup([item("1"), item("2", "2日目")]));
+    await dayTab(page, "2日目").click();
+    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await deleteCard(page, "2");
+    await expect(dayTab(page, "2日目")).toHaveCount(0);
+    await expect(dayTab(page, "1日目")).toHaveClass(/bg-blue-600/);
+    await expect(page.locator('[data-item-id="1"]').first()).toBeVisible();
+    await expect(page.getByTitle("編集モード", { exact: true })).toBeVisible();
+  });
+
+  test("編集で参加日を変えて元の日が無くなると、編集した品目の新しい日へ移る", async ({
+    page,
+  }) => {
+    await restore(
+      page,
+      backup([item("1"), item("2", "2日目"), item("3", "3日目")]),
+    );
+    await dayTab(page, "3日目").click();
+    await expect(dayTab(page, "3日目")).toHaveClass(/bg-blue-600/);
+    await openCardMenu(page, "3", "編集");
+    const editor = page.getByRole("dialog", { name: "アイテム編集" });
+    await editor
+      .getByRole("textbox", { name: "参加日", exact: true })
+      .fill("2日目");
+    await editor.getByRole("button", { name: "保存", exact: true }).click();
+    const review = page.getByRole("dialog", {
+      name: "所属・配置の変更を確認",
+      exact: true,
+    });
+    await review
+      .getByRole("button", { name: "確認して保存", exact: true })
+      .click();
+    await expect(review).toBeHidden();
+    await expect(editor).toBeHidden();
+    await expect(dayTab(page, "3日目")).toHaveCount(0);
+    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await expect(page.locator('[data-item-id="3"]').first()).toBeVisible();
+    await expect(page.locator('[data-item-id="2"]').first()).toBeVisible();
+  });
+
+  test("イベントの品目が0件になると追加画面へ移る", async ({ page }) => {
+    await restore(page, backup([item("1")]));
+    await deleteCard(page, "1");
+    await expect(
+      page.getByRole("heading", {
+        name: `「${eventName}」にアイテムを追加`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+});
