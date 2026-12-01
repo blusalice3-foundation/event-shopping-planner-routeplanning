@@ -1859,6 +1859,31 @@ describe("useShoppingItemMutationCommands", () => {
     expect(harness.spies.confirmItemDelete).toHaveBeenCalledOnce();
   });
 
+  // 段階3 14番：削除した品目を選択から外す（選択のバーが残らないように）。
+  it("removes the deleted item from the selection and keeps other checks", () => {
+    const deleted = item("deleted");
+    const kept = item("kept");
+    const harness = createHarness({
+      eventLists: { [EVENT]: [deleted, kept] },
+      items: [deleted, kept],
+      itemToDelete: deleted,
+      selectedItemIds: new Set(["deleted", "kept"]),
+      executeModeItems: { [EVENT]: { [DAY]: ["kept"] } },
+    });
+    const { result } = renderHook(() =>
+      useShoppingItemMutationCommands(harness.ports),
+    );
+
+    act(() => result.current.confirmDeleteItem());
+
+    expect(harness.spies.removeSelectedItemIds).toHaveBeenCalledOnce();
+    expect(harness.spies.removeSelectedItemIds).toHaveBeenCalledWith([
+      "deleted",
+    ]);
+    expect(harness.spies.clearSelection).not.toHaveBeenCalled();
+    expect(harness.spies.clearRangeSelection).not.toHaveBeenCalled();
+    expect(harness.stores.eventLists[EVENT]).toEqual([kept]);
+  });
   it("sorts only the active date by block and keeps empty blocks last", () => {
     const otherDate = item("other", { eventDate: "day-2", block: "0" });
     const block10 = item("block-10", {
@@ -1950,6 +1975,27 @@ describe("useShoppingItemMutationCommands", () => {
       expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual(sorted);
     },
   );
+  // 段階3 14番：移動ボタンは、絞り込みで表示されている候補だけを移す。
+  it("moves only block-filtered candidates and keeps same-visit companions", () => {
+    const visible = item("visible", { block: "A", number: "01a" });
+    const companion = item("companion", { block: "A", number: "01a2" });
+    const hidden = item("hidden", { block: "B", number: "05a" });
+    const harness = createHarness({
+      eventLists: { [EVENT]: [visible, hidden, companion] },
+      items: [visible, hidden, companion],
+      selectedBlockFilters: new Set(["A"]),
+    });
+    const { result } = renderHook(() =>
+      useShoppingItemMutationCommands(harness.ports),
+    );
+
+    act(() => result.current.moveToExecuteColumn(["visible", "hidden"]));
+
+    expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual([
+      "visible",
+      "companion",
+    ]);
+  });
   it("does not mutate or reset selection when no event is active", () => {
     const harness = createHarness({
       activeEventName: null,

@@ -1402,7 +1402,9 @@ for (const sourceColumn of ["candidate", "execute"] as const) {
   }
 }
 
-test("selection restores a hidden candidate check and excludes it from the visible drag", async ({
+// 段階3 14番（2026-12-02 利用者の決定）：絞り込みを変えると候補の選択を解除し、
+// 移動ボタンは見えている選択だけを数える。外した選択は絞り込みを戻しても復元しない。
+test("filter changes clear candidate checks, and only visible checks are counted and dragged", async ({
   page,
 }) => {
   const backup = selectionFixture("candidate");
@@ -1417,21 +1419,24 @@ test("selection restores a hidden candidate check and excludes it from the visib
   const filter = page.getByRole("button", { name: "A", exact: true });
   await filter.click();
   await expect(page.locator(rowSelector("move-3"))).toHaveCount(0);
-  await expect(headerMove(page, "candidate")).toHaveText(/\(2件\)$/u);
+  await expect(selectionBox(page, "move-1")).not.toBeChecked();
+  await expect(headerMove(page, "candidate")).toHaveCount(0);
+  await selectionBox(page, "move-1").check();
+  await expect(headerMove(page, "candidate")).toHaveText(/\(1件\)$/u);
   await filter.click();
-  await expect(selectionBox(page, "move-3")).toBeChecked();
-  await expect(selectionBox(page, "move-1")).toBeChecked();
+  await expect(selectionBox(page, "move-3")).not.toBeChecked();
+  await expect(selectionBox(page, "move-1")).not.toBeChecked();
   await filter.click();
+  await selectionBox(page, "move-1").check();
   await actualSelectionDrag(page, "move-1", "target");
   await expect
     .poll(async () => (await savedExecuteIds(page)).includes("move-1"))
     .toBe(true);
   expect(await savedExecuteIds(page)).not.toContain("move-3");
-  await expect(headerMove(page, "candidate")).toHaveText(/\(1件\)$/u);
+  await expect(headerMove(page, "candidate")).toHaveCount(0);
   await expect(headerMove(page, "execute")).toHaveCount(0);
   await filter.click();
-  await expect(selectionBox(page, "move-3")).toBeChecked();
-  await expect(selectionBox(page, "move-1")).not.toBeChecked();
+  await expect(selectionBox(page, "move-3")).not.toBeChecked();
 });
 
 for (const column of ["candidate", "execute"] as const) {

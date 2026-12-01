@@ -1052,19 +1052,50 @@ const App: React.FC = () => {
   };
 
   // 絞り込みの変更・解除で「番号で並べ替え」を解除し、候補列を既定の順へ戻す。
+  // 見えなくなる候補が選択に残らないよう、候補列の選択も解除する（実行列の選択は残す）。
+  const clearCandidateSelection = useCallback(() => {
+    if (!activeEventName || selectedItemIds.size === 0) return;
+    const executeIds = new Set(
+      recordEntry(executeModeItemsRef.current, activeEventName)?.[
+        activeEventDate
+      ] ?? [],
+    );
+    const candidateIds = [...selectedItemIds].filter(
+      (id) => !executeIds.has(id),
+    );
+    if (candidateIds.length > 0) removeSelectedItemIds(candidateIds);
+  }, [
+    activeEventDate,
+    activeEventName,
+    executeModeItemsRef,
+    removeSelectedItemIds,
+    selectedItemIds,
+  ]);
   const handleToggleBlockFilter = useCallback(
     (block: string) => {
       clearRangeSelection();
       setCandidateNumberSortDirection(null);
+      clearCandidateSelection();
       toggleBlockFilter(block);
     },
-    [clearRangeSelection, setCandidateNumberSortDirection, toggleBlockFilter],
+    [
+      clearCandidateSelection,
+      clearRangeSelection,
+      setCandidateNumberSortDirection,
+      toggleBlockFilter,
+    ],
   );
   const handleClearBlockFilters = useCallback(() => {
     clearRangeSelection();
     setCandidateNumberSortDirection(null);
+    clearCandidateSelection();
     clearBlockFilters();
-  }, [clearBlockFilters, clearRangeSelection, setCandidateNumberSortDirection]);
+  }, [
+    clearBlockFilters,
+    clearCandidateSelection,
+    clearRangeSelection,
+    setCandidateNumberSortDirection,
+  ]);
 
   const handleToggleSpaceCollapse = useCallback(
     (spaceKey: string) => {
@@ -2106,6 +2137,7 @@ const App: React.FC = () => {
         executeModeItems,
         items,
         selectedItemIds,
+        selectedBlockFilters,
       }),
     [
       activeEventDate,
@@ -2114,6 +2146,7 @@ const App: React.FC = () => {
       executeModeItems,
       items,
       selectedItemIds,
+      selectedBlockFilters,
       listProjectors,
     ],
   );

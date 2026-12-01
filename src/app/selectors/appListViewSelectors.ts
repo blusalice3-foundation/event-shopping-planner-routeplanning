@@ -467,6 +467,8 @@ export interface MovePlanStateSelectorInput {
   readonly executeModeItems: AppExecuteModeStore;
   readonly items: readonly ShoppingItem[];
   readonly selectedItemIds: ReadonlySet<string>;
+  /** 指定があれば、候補列の移動計画は絞り込みで表示されている候補だけを対象にする。 */
+  readonly selectedBlockFilters?: ReadonlySet<string>;
 }
 
 export interface MovePlanStateSelection {
@@ -487,8 +489,11 @@ export const selectMovePlanState = (
         input.activeEventDate
       ] ?? [])
     : [];
+  const blockFilters = input.selectedBlockFilters;
   const candidateSourceOrderedIds = getCandidateSourceOrderedIds(
-    input.items,
+    blockFilters?.size
+      ? input.items.filter((item) => blockFilters.has(item.block))
+      : input.items,
     input.activeEventDate,
     currentExecuteOrderedIds,
   );

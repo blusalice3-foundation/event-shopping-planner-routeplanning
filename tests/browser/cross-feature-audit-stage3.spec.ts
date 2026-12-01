@@ -114,6 +114,24 @@ const numberSort = (page: Page) =>
 const moveToExecute = (page: Page) =>
   page.getByRole("button", { name: /^選択したアイテムを実行列に移動 /u });
 
+async function openCardMenu(page: Page, id: string, action: string) {
+  const card = row(page, id).first().locator(":scope > div.rounded-lg").first();
+  await card.dispatchEvent("pointerdown", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await expect(
+    page.getByRole("button", { name: action, exact: true }),
+  ).toBeVisible();
+  await card.dispatchEvent("pointerup", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await page.getByRole("button", { name: action, exact: true }).click();
+}
+
 test.describe("9-A 候補列で並びを変えられるのは番号の昇順・降順だけ", () => {
   test("候補列に▲▼と「候補ブロックを並べ替え」が出ず、実行列には▲▼が出る", async ({
     page,
@@ -234,5 +252,58 @@ test.describe("10番 絞り込みの変更・解除で番号の並べ替えを�
       .toEqual(["a-02", "a-05", "a-10", "b-01", "b-02", "b-03"]);
     await blockFilter(page, "B").click();
     await expect(numberSort(page)).toHaveAttribute("title", "番号で並べ替え");
+  });
+});
+
+test.describe("14番 絞り込みの変更・解除で候補の選択を解除する", () => {
+  test("絞り込みを変えると候補の選択だけが外れ、絞り込みを外しても戻らない", async ({
+    page,
+  }) => {
+    await restore(page, backup(fixtureItems(), ["e-1"]));
+    await grouping(page, false);
+    await selectionBox(page, "a-02").check();
+    await selectionBox(page, "e-1").check();
+    await blockFilter(page, "B").click();
+    await expect(row(page, "a-02")).toHaveCount(0);
+    await expect(selectionBox(page, "e-1")).toBeChecked();
+    await blockFilter(page, "B").click();
+    await expect(selectionBox(page, "a-02")).not.toBeChecked();
+    await expect(selectionBox(page, "e-1")).toBeChecked();
+  });
+
+  test("「すべて解除」でも候補の選択が外れ、移動ボタンは見えている選択だけを数える", async ({
+    page,
+  }) => {
+    await restore(page, backup(fixtureItems(), ["e-1"]));
+    await grouping(page, false);
+    await selectionBox(page, "b-01").check();
+    await blockFilter(page, "A").click();
+    await expect(moveToExecute(page)).toHaveCount(0);
+    await selectionBox(page, "a-05").check();
+    await expect(moveToExecute(page)).toHaveText(/\(1件\)$/u);
+    await candidateSurface(page)
+      .getByRole("button", { name: "すべて解除", exact: true })
+      .click();
+    await expect(selectionBox(page, "a-05")).not.toBeChecked();
+    await expect(selectionBox(page, "b-01")).not.toBeChecked();
+    await expect(moveToExecute(page)).toHaveCount(0);
+  });
+});
+test.describe("14番 削除した品目を選択から外す", () => {
+  test("選択中の品目を削除すると選択のバーが残らない", async ({ page }) => {
+    await restore(page, backup(fixtureItems(), ["e-1"]));
+    await grouping(page, false);
+    await selectionBox(page, "a-02").check();
+    await expect(page.getByTitle("選択を解除")).toBeVisible();
+    await openCardMenu(page, "a-02", "削除");
+    const dialog = page.getByRole("dialog", {
+      name: "アイテムを削除",
+      exact: true,
+    });
+    await dialog.getByRole("button", { name: "Yes", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row(page, "a-02")).toHaveCount(0);
+    await expect(page.getByTitle("選択を解除")).toHaveCount(0);
+    await expect(moveToExecute(page)).toHaveCount(0);
   });
 });

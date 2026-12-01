@@ -1277,10 +1277,15 @@ export const useShoppingItemMutationCommands = ({
           currentExecute,
           existingDayKey(currentExecute, activeEventDate) ?? activeEventDate,
         ) ?? [];
+      // 絞り込みで表示されていない候補は移動の対象にしない（ドラッグと同じ）。
       const plan = buildMovePlan({
         requestedIds: itemIds,
         sourceOrderedIds: getCandidateSourceOrderedIds(
-          currentAllItems,
+          selectedBlockFilters.size > 0
+            ? currentAllItems.filter((item) =>
+                selectedBlockFilters.has(item.block),
+              )
+            : currentAllItems,
           activeEventDate,
           currentExecuteIds,
         ),
@@ -1316,6 +1321,7 @@ export const useShoppingItemMutationCommands = ({
       eventListsRef,
       executeModeItemsRef,
       queuePlacementButton,
+      selectedBlockFilters,
     ],
   );
 
@@ -1385,6 +1391,8 @@ export const useShoppingItemMutationCommands = ({
       ...current,
       [activeEventName]: result.executeModeItems,
     }));
+    // 削除した品目は画面から消えるため、選択からも外す。
+    removeSelectedItemIds([itemToDelete.id]);
     confirmItemDelete();
   }, [
     activeEventName,
@@ -1392,6 +1400,7 @@ export const useShoppingItemMutationCommands = ({
     eventLists,
     executeModeItemsRef,
     itemToDelete,
+    removeSelectedItemIds,
     setEventLists,
     updateExecuteModeItems,
   ]);

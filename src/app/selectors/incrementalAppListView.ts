@@ -207,6 +207,7 @@ export function createAppListViewProjectors() {
           input.currentMode,
           input.executeModeItems,
           input.selectedItemIds,
+          input.selectedBlockFilters,
         ],
         (before, after) =>
           before.block !== after.block ||
