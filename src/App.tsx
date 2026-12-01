@@ -900,6 +900,7 @@ const App: React.FC = () => {
   }, []);
   const {
     setViewMode: handleSetViewMode,
+    resetForModeChange,
     selectItem: handleSelectItem,
     selectSpaceGroup: handleSelectSpaceGroupForRange,
     toggleItemsSelection: handleToggleRangeSelection,
@@ -956,6 +957,29 @@ const App: React.FC = () => {
     },
   });
 
+  // 日付・イベントを切り替えたときに、前の画面の状態を持ち越さない。
+  // 選択・ブロックの絞り込み・番号並べ替え・折りたたみ（編集側・実行側）を解除し、
+  // 実行モードの状態フィルタを「巡回順」へ戻す（「後回しでフィルタ」などの表示も消す）。
+  const resetDayViewState = useCallback(() => {
+    clearSelection();
+    setSelectedBlockFilters(new Set());
+    setCandidateNumberSortDirection(null);
+    setCollapsedSpaces(new Set());
+    setExecuteCollapsedSpaces(new Set());
+    setSortState("Manual");
+    setShowPostponeFilterButton(false);
+    setShowLateFilterButton(false);
+  }, [
+    clearSelection,
+    setCandidateNumberSortDirection,
+    setCollapsedSpaces,
+    setExecuteCollapsedSpaces,
+    setSelectedBlockFilters,
+    setShowLateFilterButton,
+    setShowPostponeFilterButton,
+    setSortState,
+  ]);
+
   const {
     selectEvent: selectEvent,
     deleteEvent: handleDeleteEvent,
@@ -982,6 +1006,7 @@ const App: React.FC = () => {
     notify: alert,
     clearSelection,
     setSelectedBlockFilters,
+    resetViewState: resetDayViewState,
     closeEventUpdateForEvent: eventUpdateInvalidation.closeEventUpdateForEvent,
     setEventLists,
     setEventMetadata,
@@ -1582,6 +1607,12 @@ const App: React.FC = () => {
     },
     navigation: {
       navigateToTab,
+      // 長押しで別の日へ移ったときは、タブを押したときと同じく解除する。
+      // 同じ日のモードだけを変えたときは、ヘッダーのモードボタンと同じ解除にする。
+      afterDayModeChange: ({ day, previousDay, mode }) => {
+        if (day !== previousDay) resetDayViewState();
+        else resetForModeChange(mode ?? "edit");
+      },
     },
   });
 
@@ -1807,10 +1838,7 @@ const App: React.FC = () => {
           : null;
       requestVisitListTabChange(tab, () => {
         setItemToEdit(null);
-        clearSelection();
-        setSelectedBlockFilters(new Set());
-        setCandidateNumberSortDirection(null);
-        setCollapsedSpaces(new Set());
+        resetDayViewState();
         // 追加画面でもう一度押した場合は、記録した日をそのまま使う。
         if (tab === "import" && activeTab !== "import")
           setImportSourceDay(sourceDay);

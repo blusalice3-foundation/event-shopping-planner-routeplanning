@@ -1,4 +1,4 @@
-import { recordEntry } from "../../utils/ownRecord";
+import { ownValue, recordEntry } from "../../utils/ownRecord";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { planDayModeToggle } from "../../features/consistency/domain/dayMode";
 import {
@@ -14,7 +14,7 @@ import {
 } from "../../features/consistency/domain/context";
 
 import type { ActiveTab } from "../../features/app-shell/types";
-import type { ShoppingItem } from "../../types/item";
+import type { ShoppingItem, ViewMode } from "../../types/item";
 import type {
   ApplicationDayMutation,
   PersistenceSnapshot,
@@ -54,8 +54,19 @@ export interface MapVisitListActionPort {
   discardClose(): void;
 }
 
+export interface MapVisitListDayModeChange {
+  /** 長押ししたタブ（移動先の日）。 */
+  readonly day: ActiveTab;
+  /** 移動する前に表示していた日。 */
+  readonly previousDay: string;
+  /** 保存後のその日のモード。 */
+  readonly mode: ViewMode | undefined;
+}
+
 export interface MapVisitListNavigationPort {
   navigateToTab(tab: ActiveTab): void;
+  /** 長押しによるモードの切替が保存され、タブを移した後に呼ぶ。 */
+  afterDayModeChange?(change: MapVisitListDayModeChange): void;
 }
 
 export interface MapVisitListCommandPorts extends Pick<
@@ -98,6 +109,23 @@ interface VisitSession {
   baseline: string[];
   latest: string[];
 }
+
+const savedDayMode = (
+  snapshot: PersistenceSnapshot | undefined,
+  event: string,
+  day: string,
+): ViewMode | undefined => {
+  const modes = recordEntry(snapshot?.dayModes, event);
+  let mode: string | undefined;
+  try {
+    mode = ownValue(modes, existingDayKey(modes, day) ?? day);
+  } catch {
+    return undefined;
+  }
+  return mode === "edit" || mode === "execute" || mode === "focus"
+    ? mode
+    : undefined;
+};
 export const useMapVisitListCommands = ({
   state,
   actions,
@@ -483,7 +511,7 @@ export const useMapVisitListCommands = ({
         plan: (snapshot, choices) =>
           planDayModeToggle(snapshot, event, tab, choices),
       })
-        .then(() => {
+        .then((snapshot) => {
           if (
             current.current.activeEventName !== event ||
             (current.current.generation ?? 0) !== generation
@@ -491,7 +519,13 @@ export const useMapVisitListCommands = ({
             return;
           session.current = null;
           if (current.current.panelOpen) actions.closePanel();
+          const previousDay = current.current.activeEventDate;
           navigation.navigateToTab(tab);
+          navigation.afterDayModeChange?.({
+            day: tab,
+            previousDay,
+            mode: savedDayMode(snapshot, event, tab),
+          });
         })
         .catch(() => {
           // The application mutation port presents cancellation or persistence errors.
@@ -536,10 +570,25 @@ export const useMapVisitListCommands = ({
       afterTransition.current = undefined;
       if (discard) actions.discardClose();
       else actions.confirmClose();
+      const previousDay = current.current.activeEventDate;
       if (tab !== null) navigation.navigateToTab(tab);
+      if (modeTab !== null)
+        navigation.afterDayModeChange?.({
+          day: modeTab,
+          previousDay,
+          mode: savedDayMode(readCurrentSnapshot?.(), value.event, modeTab),
+        });
       callback?.();
     },
-    [valid, discardChanges, saveChanges, applyOrder, actions, navigation],
+    [
+      valid,
+      discardChanges,
+      saveChanges,
+      applyOrder,
+      actions,
+      navigation,
+      readCurrentSnapshot,
+    ],
   );
   return {
     historyVersion,

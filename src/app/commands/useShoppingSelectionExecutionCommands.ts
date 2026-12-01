@@ -94,6 +94,7 @@ export interface ShoppingSelectionExecutionCommandPorts {
 export interface ShoppingSelectionExecutionCommands {
   toggleMode(day?: string): void;
   setViewMode(mode: ViewMode, scrollToItemId?: string): void;
+  resetForModeChange(mode: ViewMode): void;
   selectItem(
     itemId: string,
     columnType: "execute" | "candidate" | undefined,
@@ -229,6 +230,22 @@ export const useShoppingSelectionExecutionCommands = ({
       setCandidateNumberSortDirection,
     ],
   );
+  // ヘッダーのモードボタンでモードを変えたときの解除。
+  // 日付タブの長押しで同じ日のモードだけを変えた場合も、これを使う。
+  const resetForModeChange = useCallback(
+    (mode: ViewMode) => {
+      clearSelection();
+      setCandidateNumberSortDirection(null);
+      if (mode !== "focus") setFocusModeMapVisible(false);
+      closeUiSettingsPanel();
+    },
+    [
+      clearSelection,
+      closeUiSettingsPanel,
+      setCandidateNumberSortDirection,
+      setFocusModeMapVisible,
+    ],
+  );
   const setViewMode = useCallback(
     (mode: ViewMode, scrollToItemId?: string) => {
       if (!activeEventName) return;
@@ -239,21 +256,15 @@ export const useShoppingSelectionExecutionCommands = ({
           [activeEventDate]: mode,
         },
       }));
-      clearSelection();
-      setCandidateNumberSortDirection(null);
-      if (mode !== "focus") setFocusModeMapVisible(false);
-      closeUiSettingsPanel();
+      resetForModeChange(mode);
       if (scrollToItemId) scheduleCenteredItemScroll(scrollToItemId);
     },
     [
       activeEventDate,
       activeEventName,
-      clearSelection,
-      closeUiSettingsPanel,
+      resetForModeChange,
       scheduleCenteredItemScroll,
-      setCandidateNumberSortDirection,
       setDayModes,
-      setFocusModeMapVisible,
     ],
   );
 
@@ -585,6 +596,7 @@ export const useShoppingSelectionExecutionCommands = ({
   return {
     toggleMode,
     setViewMode,
+    resetForModeChange,
     selectItem,
     selectSpaceGroup,
     toggleItemsSelection,

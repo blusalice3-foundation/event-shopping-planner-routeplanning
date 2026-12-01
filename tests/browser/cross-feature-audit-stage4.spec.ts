@@ -3,6 +3,7 @@ import { readBrowserEventLists } from "./shopping-transfer-persisted-store";
 
 // 機能間の不整合・不具合 調査（2026-12-01）段階4 の再現テスト。
 const eventName = "段階4検証";
+const otherEventName = "段階4別イベント";
 
 type SeedItem = {
   id: string;
@@ -69,6 +70,24 @@ const backup = (events: Record<string, EventSeed>) => ({
   },
 });
 
+// 両日に同じブロック・番号（A-01・B-01）のスペースがある。
+const twoDays = (
+  dayModes: Record<string, string>,
+  secondDayExecuteIds = ["d2-a", "d2-b"],
+): EventSeed => ({
+  items: [
+    item("d1-a", "1日目", "A", "01"),
+    item("d1-b", "1日目", "B", "01"),
+    item("d2-a", "2日目", "A", "01"),
+    item("d2-b", "2日目", "B", "01"),
+  ],
+  executeModeItems: {
+    "1日目": dayModes["1日目"] === "execute" ? ["d1-a", "d1-b"] : [],
+    "2日目": secondDayExecuteIds,
+  },
+  dayModes,
+});
+
 // 取込・追加の保存前に出る確認（既存の動作）を通す。
 async function confirmReview(page: Page) {
   const review = page.getByRole("dialog", {
@@ -104,6 +123,32 @@ async function restore(page: Page, data: unknown, name = eventName) {
 
 const dayTab = (page: Page, day: string) =>
   page.getByRole("button", { name: new RegExp(`^${day}`) });
+
+async function longPressDay(page: Page, day: string) {
+  await dayTab(page, day).hover();
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+}
+
+const column = (page: Page, name: "candidate" | "execute") =>
+  page.locator(`[data-shopping-drag-column="${name}"]`);
+const rowSelector = (id: string) =>
+  `[data-item-id=${JSON.stringify(id)}]:not([data-space-group-key]):not(.esp-shopping-touch-clone)`;
+const row = (page: Page, id: string) => page.locator(rowSelector(id));
+
+async function ids(page: Page, name: "candidate" | "execute") {
+  return column(page, name)
+    .locator("[data-item-id]:not([data-space-group-key])")
+    .evaluateAll((rows) =>
+      rows.map((element) => (element as HTMLElement).dataset.itemId),
+    );
+}
+
+const blockFilter = (page: Page, block: string) =>
+  page
+    .locator('[data-shopping-drag-surface="candidate"]')
+    .getByRole("button", { name: block, exact: true });
 
 test.describe("18番 CSVの取込でも即売会名を必須にする", () => {
   test("即売会名が空ならCSVを取り込まず、名前を入れて同じファイルを選び直せる", async ({
@@ -210,6 +255,91 @@ test.describe("15番 「アイテム追加」の参加日の初期値を表示�
       await expect(dayTab(page, target)).toHaveClass(/bg-blue-600/);
       await expect(dayTab(page, "1日目")).toHaveCount(
         label === "2日目" ? 1 : 0,
+      );
+    });
+  }
+});
+
+test.describe("16番 日付・イベントの切替で画面状態を初期化する", () => {
+  test("長押しで別の日へ移ると、選択とブロックの絞り込みが解除される", async ({
+    page,
+  }) => {
+    // 2日目は実行モード。長押しで編集モードへ切り替わり、候補列が見える。
+    await restore(
+      page,
+      backup({
+        [eventName]: twoDays({ "1日目": "edit", "2日目": "execute" }, []),
+      }),
+    );
+    await blockFilter(page, "A").click();
+    await row(page, "d1-a").getByRole("checkbox").check();
+    await expect(page.getByTitle("選択を解除")).toBeVisible();
+    await longPressDay(page, "2日目");
+    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await expect.poll(() => ids(page, "candidate")).toEqual(["d2-a", "d2-b"]);
+    await expect(page.getByTitle("選択を解除")).toHaveCount(0);
+    await expect(blockFilter(page, "A")).not.toHaveClass(/bg-blue-600/);
+  });
+
+  test("長押しで同じ日のモードだけを変えると、モードボタンと同じく選択が解除される", async ({
+    page,
+  }) => {
+    await restore(
+      page,
+      backup({ [eventName]: twoDays({ "1日目": "edit", "2日目": "edit" }) }),
+    );
+    await row(page, "d1-a").getByRole("checkbox").check();
+    await expect(page.getByTitle("選択を解除")).toBeVisible();
+    await longPressDay(page, "1日目");
+    // 実行モードへ切り替わった（状態フィルタのボタンが出る）。
+    await expect(
+      page.getByRole("button", { name: "巡回順", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTitle("選択を解除")).toHaveCount(0);
+  });
+
+  for (const route of ["tab", "long-press", "event"] as const) {
+    test(`実行モードの折りたたみと状態フィルタが初期化される（${route}）`, async ({
+      page,
+    }) => {
+      const data = backup({
+        [eventName]: twoDays({
+          "1日目": "execute",
+          "2日目": route === "long-press" ? "edit" : "execute",
+        }),
+        [otherEventName]: twoDays({ "1日目": "execute", "2日目": "execute" }),
+      });
+      if (route === "event") await restore(page, data, otherEventName);
+      await restore(page, data);
+      await page.getByRole("button", { name: "全て折りたたむ" }).click();
+      await expect(
+        page.getByRole("button", { name: "全て展開" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "巡回順", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: "後回し", exact: true }),
+      ).toBeVisible();
+      if (route === "tab") await dayTab(page, "2日目").click();
+      if (route === "long-press") await longPressDay(page, "2日目");
+      if (route === "event") {
+        await page
+          .getByRole("button", { name: "イベント一覧", exact: true })
+          .click();
+        await page.getByText(otherEventName, { exact: true }).click();
+        await expect(
+          page.getByRole("heading", { name: otherEventName, exact: true }),
+        ).toBeVisible();
+      }
+      if (route !== "event")
+        await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+      await expect(
+        page.getByRole("button", { name: "巡回順", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "全て折りたたむ" }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "全て展開" })).toHaveCount(
+        0,
       );
     });
   }

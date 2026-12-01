@@ -437,6 +437,81 @@ describe("long-press mode changes finish before navigation", () => {
       "2日目",
     );
   });
+  // 16番：長押しの切替が保存され、タブを移した後に画面状態の解除を依頼する。
+  it("reports the day change after navigating so the screen state can be reset", async () => {
+    const h = harness();
+    const afterDayModeChange = vi.fn(() =>
+      expect(h.ports.navigation.navigateToTab).toHaveBeenCalledWith("2日目"),
+    );
+    h.ports.navigation.afterDayModeChange = afterDayModeChange;
+    await act(async () => {
+      h.result.current.requestDayModeChange("2日目");
+    });
+    expect(afterDayModeChange).toHaveBeenCalledExactlyOnceWith({
+      day: "2日目",
+      previousDay: "1日目",
+      mode: "execute",
+    });
+  });
+  it("reports a same-day mode change with the saved mode", async () => {
+    const h = harness();
+    const afterDayModeChange = vi.fn();
+    h.ports.navigation.afterDayModeChange = afterDayModeChange;
+    h.mutate((snapshot) => {
+      snapshot.dayModes.event = { [DAY]: "execute" };
+    });
+    await act(async () => {
+      h.result.current.requestDayModeChange("1日目");
+    });
+    expect(afterDayModeChange).toHaveBeenCalledExactlyOnceWith({
+      day: "1日目",
+      previousDay: "1日目",
+      mode: "edit",
+    });
+  });
+  it.each(["confirm", "discard"] as const)(
+    "reports the day change after the %s transition of an open visit panel",
+    async (choice) => {
+      const h = harness();
+      const afterDayModeChange = vi.fn();
+      h.ports.navigation.afterDayModeChange = afterDayModeChange;
+      h.open();
+      await h.update(["A", "B", "C"]);
+      act(() => {
+        h.result.current.requestDayModeChange("2日目");
+      });
+      h.rerender();
+      expect(afterDayModeChange).not.toHaveBeenCalled();
+      await act(() =>
+        choice === "confirm"
+          ? h.result.current.confirmPendingTransition()
+          : h.result.current.discardPendingTransition(),
+      );
+      expect(afterDayModeChange).toHaveBeenCalledExactlyOnceWith({
+        day: "2日目",
+        previousDay: "1日目",
+        mode: "execute",
+      });
+    },
+  );
+  it("does not report a day change after a failed mode save or an ordinary tab change", async () => {
+    const h = harness();
+    const afterDayModeChange = vi.fn();
+    h.ports.navigation.afterDayModeChange = afterDayModeChange;
+    vi.mocked(h.ports.requestMutation).mockRejectedValueOnce(
+      new Error("abort"),
+    );
+    await act(async () => {
+      h.result.current.requestDayModeChange("2日目");
+    });
+    act(() => {
+      h.result.current.requestTabChange("2日目");
+    });
+    expect(h.ports.navigation.navigateToTab).toHaveBeenCalledExactlyOnceWith(
+      "2日目",
+    );
+    expect(afterDayModeChange).not.toHaveBeenCalled();
+  });
   it("preserves the current tab and open visit panel after a failed mode save", async () => {
     const h = harness();
     h.open();
