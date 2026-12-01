@@ -43,7 +43,13 @@ interface ImportScreenProps {
   onDoneEditing: () => void;
   newItemDefaults?: { eventDate: string; block: string; number: string } | null;
   onClearNewItemDefaults?: () => void;
+  /** 「アイテム追加」を開く前に表示していた日。参加日の初期値にする。 */
+  defaultEventDate?: string | null;
+  /** そのイベントにある日付。参加日の選択肢に加える。 */
+  eventDateOptions?: readonly string[];
 }
+
+const DEFAULT_EVENT_DATE_OPTIONS = ["1日目", "2日目", "3日目", "4日目"];
 
 const ImportScreen: React.FC<ImportScreenProps> = ({
   onBulkAdd,
@@ -53,6 +59,8 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   onDoneEditing,
   newItemDefaults,
   onClearNewItemDefaults,
+  defaultEventDate,
+  eventDateOptions,
 }) => {
   // State for bulk add (creating new list)
   const [eventName, setEventName] = useState("");
@@ -137,11 +145,28 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     return result;
   };
 
+  // 参加日の選択肢：1日目～4日目に、そのイベントにある日付を加える。
+  const eventDateSelectOptions = useMemo(
+    () => [
+      ...DEFAULT_EVENT_DATE_OPTIONS,
+      ...new Set(
+        (eventDateOptions ?? []).filter(
+          (date) => date && !DEFAULT_EVENT_DATE_OPTIONS.includes(date),
+        ),
+      ),
+    ],
+    [eventDateOptions],
+  );
+  // 表示していた日が渡されなければ（新規作成など）従来どおり1日目。
+  const initialEventDate = defaultEventDate || "1日目";
+  const isInitialEventDateCustom =
+    !eventDateSelectOptions.includes(initialEventDate);
+
   // State for single item add/edit
   const [singleCircle, setSingleCircle] = useState("");
   const [singleCircleError, setSingleCircleError] = useState(false);
   const singleCircleInputRef = useRef<HTMLInputElement>(null);
-  const [singleEventDate, setSingleEventDate] = useState("1日目");
+  const [singleEventDate, setSingleEventDate] = useState(initialEventDate);
   const [singleBlock, setSingleBlock] = useState("");
   const [singleNumber, setSingleNumber] = useState("");
   const [singleTitle, setSingleTitle] = useState("");
@@ -149,7 +174,9 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const [singleQuantity, setSingleQuantity] = useState("1");
   const [singleRemarks, setSingleRemarks] = useState("");
   const [singleUrl, setSingleUrl] = useState("");
-  const [isCustomEventDate, setIsCustomEventDate] = useState(false);
+  const [isCustomEventDate, setIsCustomEventDate] = useState(
+    isInitialEventDateCustom,
+  );
   const [singleEventDateError, setSingleEventDateError] = useState(false);
   const singleEventDateInputRef = useRef<HTMLInputElement>(null);
 
@@ -441,7 +468,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     setSingleEventDateError(false);
     setSingleCircleError(false);
     setSingleCircle("");
-    setSingleEventDate("1日目");
+    setSingleEventDate(initialEventDate);
     setSingleBlock("");
     setSingleNumber("");
     setSingleTitle("");
@@ -449,7 +476,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     setSingleQuantity("1");
     setSingleRemarks("");
     setSingleUrl("");
-    setIsCustomEventDate(false);
+    setIsCustomEventDate(isInitialEventDateCustom);
   };
 
   const handleEventDateSelectChange = (
@@ -1086,10 +1113,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                     onChange={handleEventDateSelectChange}
                     className={formInputClass}
                   >
-                    <option value="1日目">1日目</option>
-                    <option value="2日目">2日目</option>
-                    <option value="3日目">3日目</option>
-                    <option value="4日目">4日目</option>
+                    {eventDateSelectOptions.map((date) => (
+                      <option key={date} value={date}>
+                        {date}
+                      </option>
+                    ))}
                     <option value="__custom__">任意の値を入力</option>
                   </select>
                 )}

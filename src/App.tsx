@@ -1777,6 +1777,17 @@ const App: React.FC = () => {
     [activeEventName, activeEventDate, executeModeItems, items, getItemHallId],
   );
 
+  // 日付タブから「アイテム追加」を開いたときに表示していた日。参加日の初期値にする。
+  const [importSourceDay, setImportSourceDay] = useState<{
+    eventName: string;
+    day: string;
+  } | null>(null);
+  const importDefaultEventDate =
+    importSourceDay &&
+    importSourceDay.eventName === activeEventName &&
+    eventDates.includes(importSourceDay.day)
+      ? importSourceDay.day
+      : null;
   const tabActionsRef = useRef({
     activeTab,
     activeEventName,
@@ -1790,12 +1801,19 @@ const App: React.FC = () => {
     eventDates,
     select: (tab, callback) => {
       setMapTabMenuOpen(null);
+      const sourceDay =
+        tab === "import" && activeEventName && eventDates.includes(activeTab)
+          ? { eventName: activeEventName, day: activeTab }
+          : null;
       requestVisitListTabChange(tab, () => {
         setItemToEdit(null);
         clearSelection();
         setSelectedBlockFilters(new Set());
         setCandidateNumberSortDirection(null);
         setCollapsedSpaces(new Set());
+        // 追加画面でもう一度押した場合は、記録した日をそのまま使う。
+        if (tab === "import" && activeTab !== "import")
+          setImportSourceDay(sourceDay);
         callback?.();
       });
     },
@@ -2630,6 +2648,7 @@ const App: React.FC = () => {
               activeTab,
               currentMode,
               eventDates,
+              importDefaultEventDate,
               isMapTab,
               mainContentVisible,
             },
