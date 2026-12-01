@@ -512,7 +512,12 @@ describe("useShoppingItemMutationCommands", () => {
 
   it("keeps committed edit moves available when an execute render is abandoned", () => {
     const items = [item("a", { number: "1" }), item("b", { number: "2" })];
-    const harness = createHarness({ eventLists: { [EVENT]: items }, items });
+    // 段階3 9-A：候補列の▲▼は廃止したため、実行列の▲▼で確かめる。
+    const harness = createHarness({
+      eventLists: { [EVENT]: items },
+      items,
+      executeModeItems: { [EVENT]: { [DAY]: ["a", "b"] } },
+    });
     const suspendedRender = vi.fn();
     const pending = new Promise<void>(() => {});
     const { result, rerender } = renderHook(
@@ -545,11 +550,8 @@ describe("useShoppingItemMutationCommands", () => {
     });
     expect(suspendedRender).toHaveBeenCalled();
     expect(result.current).toBe(committed);
-    act(() => committed.moveItemDown("a", "candidate"));
-    expect(harness.stores.eventLists[EVENT].map(({ id }) => id)).toEqual([
-      "b",
-      "a",
-    ]);
+    act(() => committed.moveItemDown("a", "execute"));
+    expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual(["b", "a"]);
     expect(harness.spies.queueShoppingMovePatch).toHaveBeenCalledOnce();
   });
 
@@ -589,27 +591,26 @@ describe("useShoppingItemMutationCommands", () => {
     (missingBucket) => {
       for (const operation of ["drag", "up", "down"] as const) {
         const items = [item("a", { number: "1" }), item("b", { number: "2" })];
+        // 段階3 9-A：候補列の並べ替えは廃止したため、実行列で確かめる。
         const harness = createHarness({
           eventLists: { [EVENT]: items },
           items,
           dayModes: missingBucket === "event" ? {} : { [EVENT]: {} },
+          executeModeItems: { [EVENT]: { [DAY]: ["a", "b"] } },
         });
         const { result, unmount } = renderHook(() =>
           useShoppingItemMutationCommands(harness.ports),
         );
         act(() => {
           if (operation === "drag")
-            result.current.moveItem("b", "a", "candidate", "candidate");
+            result.current.moveItem("b", "a", "execute", "execute");
           else if (operation === "up")
-            result.current.moveItemUp("b", "candidate");
-          else result.current.moveItemDown("a", "candidate");
+            result.current.moveItemUp("b", "execute");
+          else result.current.moveItemDown("a", "execute");
         });
-        expect(harness.stores.eventLists[EVENT].map(({ id }) => id)).toEqual([
-          "b",
-          "a",
-        ]);
+        expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual(["b", "a"]);
         if (operation === "drag")
-          expect(harness.spies.setEventLists).toHaveBeenCalledOnce();
+          expect(harness.spies.updateExecuteModeItems).toHaveBeenCalledOnce();
         else
           expect(harness.spies.queueShoppingMovePatch).toHaveBeenCalledOnce();
         unmount();
@@ -654,13 +655,16 @@ describe("useShoppingItemMutationCommands", () => {
       ];
       // The render's eventLists/dayModes are deliberately unchanged. Both compute
       // inputs and their queue proof must use the synchronously accepted refs.
+      // 段階3 9-A：候補列の中の並べ替えは廃止したため、候補側は2回目も列間移動。
+      const secondTarget =
+        sourceColumn === "candidate" ? "execute" : sourceColumn;
       act(() => {
         result.current.moveItem(
           "y",
           "__END_OF_LIST__",
+          secondTarget,
           sourceColumn,
-          sourceColumn,
-          frozenDrag(sourceColumn, sourceColumn, ["y"], ["y"], [y]),
+          frozenDrag(sourceColumn, secondTarget, ["y"], ["y"], [y]),
         );
       });
       expect(harness.spies.queueShoppingMovePatch).toHaveBeenCalledTimes(2);
@@ -916,6 +920,8 @@ describe("useShoppingItemMutationCommands", () => {
   it.each(["candidate", "execute"] as const)(
     "ends a same-order %s drop range while retaining checks and sort",
     (column) => {
+      // 段階3 9-A：候補列への落下は実行列から戻す場合だけ受け付ける。
+      const source = column === "candidate" ? "execute" : column;
       const a = item("a", { number: "1" });
       const b = item("b", { number: "2" });
       const c = item("c", { number: "3" });
@@ -923,7 +929,9 @@ describe("useShoppingItemMutationCommands", () => {
         eventLists: { [EVENT]: [a, b, c] },
         selectedItemIds: new Set(["b", "c"]),
         executeModeItems: {
-          [EVENT]: { [DAY]: column === "execute" ? ["a", "b", "c"] : [] },
+          [EVENT]: {
+            [DAY]: column === "execute" ? ["a", "b", "c"] : ["b", "c"],
+          },
         },
         spaceGroupDragItemIds: ["b", "c"],
         candidateNumberSortDirection: "desc",
@@ -936,7 +944,7 @@ describe("useShoppingItemMutationCommands", () => {
         useShoppingItemMutationCommands(harness.ports),
       );
       const context = frozenDrag(
-        column,
+        source,
         column,
         ["b", "c"],
         ["b", "c"],
@@ -947,7 +955,7 @@ describe("useShoppingItemMutationCommands", () => {
           "b",
           "__END_OF_LIST__",
           column,
-          column,
+          source,
           context,
         ),
       );
@@ -974,10 +982,16 @@ describe("useShoppingItemMutationCommands", () => {
     "preserves selection, endpoints and sort when the queue blocks a %s drop",
     (targetColumn) => {
       const a = item("a", { number: "1" });
+      // 段階3 9-A：候補列への落下は実行列から戻す場合だけ受け付ける。
+      const sourceColumn =
+        targetColumn === "candidate" ? "execute" : "candidate";
       const harness = createHarness({
         eventLists: { [EVENT]: [a] },
         selectedItemIds: new Set(["a"]),
         spaceGroupDragItemIds: ["a"],
+        executeModeItems: {
+          [EVENT]: { [DAY]: sourceColumn === "execute" ? ["a"] : [] },
+        },
       });
       harness.spies.queueShoppingMovePatch.mockReturnValue({
         status: "blocked",
@@ -986,13 +1000,13 @@ describe("useShoppingItemMutationCommands", () => {
       const { result } = renderHook(() =>
         useShoppingItemMutationCommands(harness.ports),
       );
-      const context = frozenDrag("candidate", targetColumn, ["a"], ["a"], [a]);
+      const context = frozenDrag(sourceColumn, targetColumn, ["a"], ["a"], [a]);
       act(() =>
         result.current.moveItem(
           "a",
           "__END_OF_LIST__",
           targetColumn,
-          "candidate",
+          sourceColumn,
           context,
         ),
       );
@@ -1013,7 +1027,8 @@ describe("useShoppingItemMutationCommands", () => {
     },
   );
 
-  it("freezes an exact same-column candidate selection without expanding its peers", () => {
+  // 段階3 9-A：候補列の中へのドラッグは内部順を変えず、保存も依頼しない。
+  it("ignores a same-column candidate drag without reordering or queueing", () => {
     const a = item("a", { number: "1a" }),
       x1 = item("x1", { number: "2a" }),
       x2 = item("x2", { number: "2a2" }),
@@ -1055,7 +1070,10 @@ describe("useShoppingItemMutationCommands", () => {
       harness.stores.eventLists[EVENT].filter((item) => item.id !== "a").map(
         (item) => item.id,
       ),
-    ).toEqual(["x2", "x1", "y"]);
+    ).toEqual(["x1", "x2", "y"]);
+    expect(harness.spies.queueShoppingMovePatch).not.toHaveBeenCalled();
+    expect(harness.spies.setEventLists).not.toHaveBeenCalled();
+    expect(harness.spies.removeSelectedItemIds).not.toHaveBeenCalled();
   });
   it("freezes the original execution groups for a same-column drag", () => {
     const a1 = item("a1", { number: "1a" }),
@@ -1869,32 +1887,6 @@ describe("useShoppingItemMutationCommands", () => {
     expect(harness.spies.clearSelection).toHaveBeenCalledOnce();
   });
 
-  it("sorts candidate blocks without moving execute-column slots", () => {
-    const candidateB = item("candidate-b", {
-      eventDate: PADDED_DAY,
-      block: "B",
-    });
-    const execute = item("execute", { block: "Z" });
-    const candidateA = item("candidate-a", { block: "A" });
-    const harness = createHarness({
-      eventLists: { [EVENT]: [candidateB, execute, candidateA] },
-      items: [candidateB, execute, candidateA],
-      executeModeItems: { [EVENT]: { [DAY]: ["execute"] } },
-    });
-    const { result } = renderHook(() =>
-      useShoppingItemMutationCommands(harness.ports),
-    );
-
-    act(() => result.current.toggleCandidateBlockSort());
-
-    expect(harness.stores.eventLists[EVENT].map(({ id }) => id)).toEqual([
-      "candidate-a",
-      "execute",
-      "candidate-b",
-    ]);
-    expect(harness.stores.blockSortDirection).toBe("asc");
-  });
-
   it("sorts only candidate numbers inside the selected block filter", () => {
     const a10 = item("a-10", {
       eventDate: PADDED_DAY,
@@ -1926,6 +1918,38 @@ describe("useShoppingItemMutationCommands", () => {
     expect(harness.spies.clearSelection).toHaveBeenCalledOnce();
   });
 
+  // 段階3 9-A／D1-b：「番号で並べ替え」は内部順を書き換え、その順で実行列へ入る。
+  it.each(["asc", "desc"] as const)(
+    "moves several candidates in the %s number-sorted order",
+    (direction) => {
+      const a10 = item("a-10", { block: "A", number: "10" });
+      const b1 = item("b-1", { block: "B", number: "1" });
+      const a2 = item("a-2", { block: "A", number: "2" });
+      const a5 = item("a-5", { block: "A", number: "5" });
+      const harness = createHarness({
+        eventLists: { [EVENT]: [a10, b1, a2, a5] },
+        items: [a10, b1, a2, a5],
+        selectedBlockFilters: new Set(["A"]),
+        candidateNumberSortDirection: direction === "asc" ? null : "asc",
+      });
+      const { result } = renderHook(() =>
+        useShoppingItemMutationCommands(harness.ports),
+      );
+
+      act(() => result.current.toggleCandidateNumberSort());
+      const sorted =
+        direction === "asc" ? ["a-2", "a-5", "a-10"] : ["a-10", "a-5", "a-2"];
+      expect(
+        harness.stores.eventLists[EVENT].filter(
+          (entry) => entry.block === "A",
+        ).map(({ id }) => id),
+      ).toEqual(sorted);
+      expect(harness.stores.candidateNumberSortDirection).toBe(direction);
+
+      act(() => result.current.moveToExecuteColumn(["a-10", "a-2", "a-5"]));
+      expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual(sorted);
+    },
+  );
   it("does not mutate or reset selection when no event is active", () => {
     const harness = createHarness({
       activeEventName: null,
@@ -1945,7 +1969,6 @@ describe("useShoppingItemMutationCommands", () => {
       result.current.removeFromExecuteColumn(["a"]);
       result.current.confirmDeleteItem();
       result.current.toggleBlockSort();
-      result.current.toggleCandidateBlockSort();
       result.current.toggleCandidateNumberSort();
     });
 

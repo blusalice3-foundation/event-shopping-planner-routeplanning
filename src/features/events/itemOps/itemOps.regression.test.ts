@@ -747,7 +747,10 @@ describe("itemOps regressions", () => {
         dayName,
         selectedBlockFilters: new Set(),
       });
-      expect(result.eventListItems ?? result.executeModeItems).toBeDefined();
+      // 段階3 9-A：候補列の中の並べ替えは受け付けない。
+      if (column === "candidate") expect(result).toEqual({});
+      else
+        expect(result.eventListItems ?? result.executeModeItems).toBeDefined();
       expect(result.transferredItemIds).toBeUndefined();
     },
   );

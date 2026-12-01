@@ -201,7 +201,6 @@ export interface ShoppingItemMutationCommands {
   removeFromExecuteColumn(itemIds: string[]): void;
   confirmDeleteItem(): void;
   toggleBlockSort(): void;
-  toggleCandidateBlockSort(): void;
   toggleCandidateNumberSort(): void;
 }
 
@@ -1440,64 +1439,6 @@ export const useShoppingItemMutationCommands = ({
     setEventLists,
   ]);
 
-  const toggleCandidateBlockSort = useCallback(() => {
-    if (!activeEventName) return;
-
-    const nextDirection: BlockSortDirection =
-      blockSortDirection === "asc" ? "desc" : "asc";
-    const executeIds = new Set(
-      recordEntry(executeModeItemsRef.current, activeEventName)?.[
-        activeEventDate
-      ] || [],
-    );
-    setEventLists((current) => {
-      const allItems = [...(recordEntry(current, activeEventName) || [])];
-      const candidateItems = allItems.filter(
-        (item) =>
-          isSameExecutionVisitDay(item.eventDate, activeEventDate) &&
-          !executeIds.has(item.id),
-      );
-      if (candidateItems.length === 0) return current;
-
-      const sortedCandidateItems = [...candidateItems].sort((first, second) => {
-        if (!first.block && !second.block) return 0;
-        if (!first.block) return 1;
-        if (!second.block) return -1;
-        const comparison = first.block.localeCompare(second.block, "ja", {
-          numeric: true,
-          sensitivity: "base",
-        });
-        return nextDirection === "asc" ? comparison : -comparison;
-      });
-      const executeItems = allItems.filter(
-        (item) =>
-          isSameExecutionVisitDay(item.eventDate, activeEventDate) &&
-          executeIds.has(item.id),
-      );
-      return {
-        ...current,
-        [activeEventName]: allItems.map((item) => {
-          if (!isSameExecutionVisitDay(item.eventDate, activeEventDate)) {
-            return item;
-          }
-          return executeIds.has(item.id)
-            ? executeItems.shift() || item
-            : sortedCandidateItems.shift() || item;
-        }),
-      };
-    });
-    setBlockSortDirection(nextDirection);
-    clearSelection();
-  }, [
-    activeEventDate,
-    activeEventName,
-    clearSelection,
-    blockSortDirection,
-    executeModeItemsRef,
-    setBlockSortDirection,
-    setEventLists,
-  ]);
-
   const toggleCandidateNumberSort = useCallback(() => {
     if (!activeEventName) return;
 
@@ -1569,7 +1510,6 @@ export const useShoppingItemMutationCommands = ({
     removeFromExecuteColumn,
     confirmDeleteItem,
     toggleBlockSort,
-    toggleCandidateBlockSort,
     toggleCandidateNumberSort,
   };
 };

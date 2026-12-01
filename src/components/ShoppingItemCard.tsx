@@ -1123,9 +1123,11 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   const hasWarningTags = warningTags.length > 0;
 
   const isUnpurchased = item.purchaseStatus === "None";
-  const focusInfoAreaClassName = !onMoveUp
-    ? "dark:bg-slate-900/35 dark:rounded-md dark:px-2"
-    : "";
+  // 編集モードの候補列は上下移動を持たないが、見た目は実行列のカードと同じにする。
+  const focusInfoAreaClassName =
+    !onMoveUp && viewMode !== "edit"
+      ? "dark:bg-slate-900/35 dark:rounded-md dark:px-2"
+      : "";
 
   const cardTransitionClassName =
     preferNativeOptions && viewMode === "edit"

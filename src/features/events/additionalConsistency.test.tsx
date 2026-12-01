@@ -167,8 +167,9 @@ const mixedDays = () => [
   item("b", { eventDate: "11日目", number: "02a" }),
   item("c", { number: "03a" }),
 ];
+// 段階3 9-A：候補列の並べ替え（ドラッグ・▲▼）は受け付けない。
 describe("additional consistency audit: arrow and drag reorder", () => {
-  it("control: dragging uses the displayed day only", () => {
+  it("control: a candidate drag leaves the displayed day unchanged", () => {
     const before = mixedDays();
     const result = computeMoveItem({
       dragId: "c",
@@ -181,13 +182,14 @@ describe("additional consistency audit: arrow and drag reorder", () => {
       dayName: "1日目",
       selectedBlockFilters: new Set(),
     });
+    expect(result).toEqual({});
     expect(
       selectItemsForExecutionDay(result.eventListItems ?? before, "1日目").map(
         (record) => record.id,
       ),
-    ).toEqual(["c", "a"]);
+    ).toEqual(["a", "c"]);
   });
-  it("the up arrow must produce the same visible order when another date is interleaved", () => {
+  it("a candidate up arrow leaves the visible order unchanged when another date is interleaved", () => {
     const before = mixedDays();
     const result = computeMoveItemVertical(
       "up",
@@ -200,11 +202,12 @@ describe("additional consistency audit: arrow and drag reorder", () => {
       "1日目",
       () => true,
     );
+    expect(result).toEqual({});
     const visible = selectItemsForExecutionDay(
       result.eventListItems ?? before,
       "1日目",
     ).map((record) => record.id);
-    expect(visible).toEqual(["c", "a"]);
+    expect(visible).toEqual(["a", "c"]);
   });
 });
 

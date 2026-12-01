@@ -415,7 +415,8 @@ for (const path of selectionPaths) {
   });
 }
 
-test("execution mode omits block sorting while edit candidate sorting and header geometry remain intact", async ({
+// 段階3 9-A：「候補ブロックを並べ替え」は廃止した。
+test("execution mode omits block sorting while edit mode has no candidate block sorting and header geometry remains intact", async ({
   page,
 }) => {
   await restore(page);
@@ -424,7 +425,7 @@ test("execution mode omits block sorting while edit candidate sorting and header
   for (let direction = 0; direction < 3; direction += 1) {
     if (direction > 0) {
       await page.getByTitle("編集モード", { exact: true }).click();
-      await page.getByTitle(/^候補ブロック.*並べ替え$/).click();
+      await expect(page.getByTitle(/^候補ブロック.*並べ替え$/)).toHaveCount(0);
     }
     await page.getByTitle("実行モード", { exact: true }).click();
     await expect(
@@ -445,7 +446,7 @@ test("execution mode omits block sorting while edit candidate sorting and header
       .toBe(`${height}px`);
   }
   await page.getByTitle("編集モード", { exact: true }).click();
-  await expect(page.getByTitle(/^候補ブロック.*並べ替え$/)).toBeVisible();
+  await expect(page.getByTitle(/^候補ブロック.*並べ替え$/)).toHaveCount(0);
   const saved = await exportBackup(page);
   expect(saved.data.eventLists).toEqual(before.data.eventLists);
   expect(saved.data.executeModeItems).toEqual(before.data.executeModeItems);

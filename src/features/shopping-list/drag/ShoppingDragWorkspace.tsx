@@ -750,6 +750,19 @@ function createWorkspace(
         decorate(list, "mixed-group", rejectionReason, []);
         return true;
       }
+      if (column === "candidate" && active.context.sourceColumn === column) {
+        // 候補列の中では並べ替えない。並べ替え先を示さず、落としても何もしない。
+        highlightMoving(active.requested);
+        abortPendingReveal();
+        clearDecorations();
+        accepted = {
+          column,
+          hoverId: "__END_OF_LIST__",
+          context: active.context,
+          noop: true,
+        };
+        return true;
+      }
       if (column === "candidate") {
         highlightMoving(
           active.context.sourceColumn === column

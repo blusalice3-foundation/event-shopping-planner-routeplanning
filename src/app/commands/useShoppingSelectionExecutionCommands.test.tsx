@@ -532,7 +532,8 @@ describe("useShoppingSelectionExecutionCommands", () => {
     ]);
   });
 
-  it("sorts candidate-column slots without moving execute ids", () => {
+  // 段階3 9-A：候補列の内部順は「番号で並べ替え」以外では変えない。
+  it("does not sort a candidate-only selection or reset sorting", () => {
     const candidate9 = item("candidate-9", {
       eventDate: PADDED_DAY,
       number: "9",
@@ -557,16 +558,17 @@ describe("useShoppingSelectionExecutionCommands", () => {
     act(() => result.current.sortSelectedItems("asc"));
 
     expect(harness.stores.eventLists[EVENT].map(({ id }) => id)).toEqual([
-      "candidate-2",
-      "execute",
       "candidate-9",
+      "execute",
       "candidate-5",
+      "candidate-2",
     ]);
-    expect(harness.stores.eventLists[EVENT][0].purchaseStatus).toBe(
-      "LimitedPurchase",
-    );
     expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual(["execute"]);
+    expect(harness.spies.setEventLists).not.toHaveBeenCalled();
     expect(harness.spies.updateExecuteModeItems).not.toHaveBeenCalled();
+    expect(harness.spies.clearRangeSelection).not.toHaveBeenCalled();
+    expect(harness.spies.setSortState).not.toHaveBeenCalled();
+    expect(harness.spies.setBlockSortDirection).not.toHaveBeenCalled();
   });
 
   it("fails closed for mixed columns after resetting only sort presentation", () => {

@@ -842,7 +842,6 @@ const App: React.FC = () => {
     removeFromExecuteColumn: handleRemoveFromExecuteColumn,
     confirmDeleteItem: handleConfirmDelete,
     toggleBlockSort: handleBlockSortToggle,
-    toggleCandidateBlockSort: handleBlockSortToggleCandidate,
     toggleCandidateNumberSort: handleCandidateNumberSort,
   } = useShoppingItemMutationCommands({
     state: {
@@ -2398,7 +2397,6 @@ const App: React.FC = () => {
             smartInsertLongPressTriggeredRef,
           },
           list: {
-            blockSortDirection,
             candidateMovePlan,
             currentSearchIndex,
             executeMovePlan,
@@ -2479,7 +2477,6 @@ const App: React.FC = () => {
           },
           list: {
             handleBlockSortToggle,
-            handleBlockSortToggleCandidate,
             handleBulkSort,
             handleClearRangeSelection: clearRangeSelection,
             handleClearSelection,

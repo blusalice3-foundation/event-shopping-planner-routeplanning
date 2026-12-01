@@ -40,7 +40,8 @@ export interface MoveItemResult {
 /**
  * 編集モードのD&Dによるアイテム移動:
  * - editモード列間移動（candidate→execute, execute→candidate）
- * - editモード同列リオーダー（execute列内, candidate列内）
+ * - editモード同列リオーダー（execute列内）
+ * candidate列内の並べ替えは受け付けない（候補列で並びを変えられるのは「番号で並べ替え」だけ）。
  */
 export function computeMoveItem(params: {
   dragId: string;
@@ -72,6 +73,7 @@ export function computeMoveItem(params: {
   } = params;
 
   if (mode !== "edit") return {};
+  if (targetColumn === "candidate" && sourceColumn !== "execute") return {};
 
   const isDragInEffectiveSelection = effectiveSelectedIds.has(dragId);
   const isAppendToEnd = hoverId === "__END_OF_LIST__";
@@ -126,7 +128,6 @@ export function computeMoveItem(params: {
       dayName,
       expansionPolicy:
         dragContext.placement?.kind === "items" ||
-        (sourceColumn === "candidate" && targetColumn === "candidate") ||
         (sourceColumn === "execute" &&
           targetColumn === "execute" &&
           dragContext.requestedIds.every((id) => {
@@ -573,74 +574,6 @@ export function computeMoveItem(params: {
       executeModeItems: { ...executeModeItems, [savedDayName]: resultIds },
     };
   }
-  // ---- editモード同列リオーダー: candidate列内 ----
-  if (mode === "edit" && targetColumn === "candidate") {
-    const candidateItems = allItems.filter(
-      (item) =>
-        normalizeExecutionVisitDay(item.eventDate) === normalizedDayName &&
-        !executeIdsSet.has(item.id),
-    );
-
-    const rebuildItems = (newCandidateList: ShoppingItem[]): ShoppingItem[] => {
-      const executeItems = allItems.filter(
-        (item) =>
-          normalizeExecutionVisitDay(item.eventDate) === normalizedDayName &&
-          executeIdsSet.has(item.id),
-      );
-      const execShift = [...executeItems];
-      const candShift = [...newCandidateList];
-
-      return allItems.map((item) => {
-        if (normalizeExecutionVisitDay(item.eventDate) !== normalizedDayName)
-          return item;
-        if (executeIdsSet.has(item.id)) {
-          return execShift.shift() || item;
-        } else {
-          return candShift.shift() || item;
-        }
-      });
-    };
-
-    if (isDragInEffectiveSelection) {
-      const selectedBlock = candidateItems.filter((item) =>
-        effectiveSelectedIds.has(item.id),
-      );
-      const listWithoutSelection = candidateItems.filter(
-        (item) => !effectiveSelectedIds.has(item.id),
-      );
-
-      let newCandidateList: ShoppingItem[];
-      if (isAppendToEnd) {
-        newCandidateList = [...listWithoutSelection, ...selectedBlock];
-      } else {
-        const targetIndex = listWithoutSelection.findIndex(
-          (item) => item.id === hoverId,
-        );
-        if (targetIndex === -1) return {};
-        listWithoutSelection.splice(targetIndex, 0, ...selectedBlock);
-        newCandidateList = listWithoutSelection;
-      }
-
-      return { eventListItems: rebuildItems(newCandidateList) };
-    } else {
-      const dragIndex = candidateItems.findIndex((item) => item.id === dragId);
-      if (dragIndex === -1) return {};
-
-      const [draggedItem] = candidateItems.splice(dragIndex, 1);
-      if (isAppendToEnd) {
-        candidateItems.push(draggedItem);
-      } else {
-        const hoverIndex = candidateItems.findIndex(
-          (item) => item.id === hoverId,
-        );
-        if (hoverIndex === -1) return {};
-        candidateItems.splice(hoverIndex, 0, draggedItem);
-      }
-
-      return { eventListItems: rebuildItems(candidateItems) };
-    }
-  }
-
   return {};
 }
 
@@ -668,11 +601,9 @@ export function computeMoveItemVertical(
 
   const isDragInEffectiveSelection = effectiveSelectedIds.has(itemId);
   const savedDayName = existingDayKey(executeModeItems, dayName) ?? dayName;
-  const executeIdsSet = new Set(
-    recordEntry(executeModeItems, savedDayName) || [],
-  );
 
   // ---- editモード execute列 ----
+  // candidate列の上下移動は受け付けない（候補列の内部順は変えない）。
   if (mode === "edit" && targetColumn === "execute") {
     const dayItems = [...(recordEntry(executeModeItems, savedDayName) || [])];
     const itemsById = new Map(allItems.map((item) => [item.id, item]));
@@ -721,113 +652,6 @@ export function computeMoveItemVertical(
     return {
       executeModeItems: { ...executeModeItems, [savedDayName]: remaining },
     };
-  }
-  // ---- editモード candidate列 ----
-  if (mode === "edit" && targetColumn === "candidate") {
-    const candidateItems = allItems.filter(
-      (item) =>
-        normalizeExecutionVisitDay(item.eventDate) ===
-          normalizeExecutionVisitDay(dayName) && !executeIdsSet.has(item.id),
-    );
-    const currentIndex = candidateItems.findIndex((item) => item.id === itemId);
-
-    const rebuildItems = (newCandidateList: ShoppingItem[]): ShoppingItem[] => {
-      const executeItems = allItems.filter(
-        (item) =>
-          normalizeExecutionVisitDay(item.eventDate) ===
-            normalizeExecutionVisitDay(dayName) && executeIdsSet.has(item.id),
-      );
-      const execShift = [...executeItems];
-      const candShift = [...newCandidateList];
-
-      return allItems.map((item) => {
-        if (
-          !(
-            normalizeExecutionVisitDay(item.eventDate) ===
-            normalizeExecutionVisitDay(dayName)
-          )
-        )
-          return item;
-        if (executeIdsSet.has(item.id)) {
-          return execShift.shift() || item;
-        } else {
-          return candShift.shift() || item;
-        }
-      });
-    };
-
-    if (direction === "up") {
-      if (currentIndex <= 0) return {};
-
-      if (isDragInEffectiveSelection) {
-        const selectedBlock = candidateItems.filter((item) =>
-          effectiveSelectedIds.has(item.id),
-        );
-        const listWithoutSelection = candidateItems.filter(
-          (item) => !effectiveSelectedIds.has(item.id),
-        );
-        const firstSelectedIndex = candidateItems.findIndex((item) =>
-          effectiveSelectedIds.has(item.id),
-        );
-
-        if (firstSelectedIndex > 0) {
-          const newTargetIndex = firstSelectedIndex - 1;
-          listWithoutSelection.splice(newTargetIndex, 0, ...selectedBlock);
-          return { eventListItems: rebuildItems(listWithoutSelection) };
-        }
-        return {};
-      } else {
-        [candidateItems[currentIndex - 1], candidateItems[currentIndex]] = [
-          candidateItems[currentIndex],
-          candidateItems[currentIndex - 1],
-        ];
-        return { eventListItems: rebuildItems(candidateItems) };
-      }
-    } else {
-      // down
-      if (currentIndex < 0 || currentIndex >= candidateItems.length - 1)
-        return {};
-
-      if (isDragInEffectiveSelection) {
-        const selectedBlock = candidateItems.filter((item) =>
-          effectiveSelectedIds.has(item.id),
-        );
-        const listWithoutSelection = candidateItems.filter(
-          (item) => !effectiveSelectedIds.has(item.id),
-        );
-
-        let lastSelectedIndex = -1;
-        candidateItems.forEach((item, index) => {
-          if (effectiveSelectedIds.has(item.id)) lastSelectedIndex = index;
-        });
-
-        if (
-          lastSelectedIndex >= 0 &&
-          lastSelectedIndex < candidateItems.length - 1
-        ) {
-          const jumpOverItemId = candidateItems[lastSelectedIndex + 1].id;
-          const targetIndexInListWithout = listWithoutSelection.findIndex(
-            (item) => item.id === jumpOverItemId,
-          );
-
-          if (targetIndexInListWithout !== -1) {
-            listWithoutSelection.splice(
-              targetIndexInListWithout + 1,
-              0,
-              ...selectedBlock,
-            );
-            return { eventListItems: rebuildItems(listWithoutSelection) };
-          }
-        }
-        return {};
-      } else {
-        [candidateItems[currentIndex], candidateItems[currentIndex + 1]] = [
-          candidateItems[currentIndex + 1],
-          candidateItems[currentIndex],
-        ];
-        return { eventListItems: rebuildItems(candidateItems) };
-      }
-    }
   }
 
   return {};

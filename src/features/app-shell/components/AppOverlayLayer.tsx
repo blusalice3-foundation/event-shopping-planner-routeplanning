@@ -942,7 +942,11 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
           <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2">
             <div className="flex items-center justify-between gap-2">
               <BulkActionControls
-                onSort={handleBulkSort}
+                onSort={
+                  hasCandidateSelection && !hasExecuteSelection
+                    ? undefined
+                    : handleBulkSort
+                }
                 onClear={handleClearSelection}
               />
               <div className="flex items-center gap-2">

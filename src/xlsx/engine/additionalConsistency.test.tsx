@@ -152,7 +152,6 @@ const makeHeaderProps = (): MutableAppHeaderShellProps => ({
       smartInsertLongPressTriggeredRef: { current: false },
     },
     list: {
-      blockSortDirection: null,
       candidateMovePlan: {
         requested: [],
         effective: [],
@@ -228,7 +227,6 @@ const makeHeaderProps = (): MutableAppHeaderShellProps => ({
     },
     list: {
       handleBlockSortToggle: vi.fn(),
-      handleBlockSortToggleCandidate: vi.fn(),
       handleBulkSort: vi.fn(),
       handleClearRangeSelection: vi.fn(),
       handleClearSelection: vi.fn(),

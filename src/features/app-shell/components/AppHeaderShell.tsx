@@ -2,8 +2,6 @@ import { createDayItemCountSelector } from "../../../utils/dayItemCounts";
 import { normalizeExecutionVisitDay } from "../../../utils/visitProjection";
 import React from "react";
 import BulkActionControls from "../../../components/BulkActionControls";
-import SortAscendingIcon from "../../../components/icons/SortAscendingIcon";
-import SortDescendingIcon from "../../../components/icons/SortDescendingIcon";
 import SearchBar from "../../../components/SearchBar";
 import MapRotationControls from "../../../components/map/MapRotationControls";
 import { SpaceNavigatorSettingsPanel } from "../../space-navigation/components/SpaceNavigatorSettingsPanel";
@@ -35,7 +33,6 @@ import type {
 } from "../../../types/item";
 import type {
   ActiveTab,
-  BlockSortDirection,
   BulkSortDirection,
   LayoutMode,
   SmartInsertMode,
@@ -198,7 +195,6 @@ export type AppHeaderShellModel = {
     readonly smartInsertLongPressTriggeredRef: React.MutableRefObject<boolean>;
   };
   readonly list: {
-    readonly blockSortDirection: BlockSortDirection | null;
     readonly candidateMovePlan: MovePlan;
     readonly currentSearchIndex: number;
     readonly executeMovePlan: MovePlan;
@@ -289,7 +285,6 @@ export type AppHeaderShellActions = {
   };
   readonly list: {
     readonly handleBlockSortToggle: () => void;
-    readonly handleBlockSortToggleCandidate: () => void;
     readonly handleBulkSort: (direction: BulkSortDirection) => void;
     readonly handleClearRangeSelection: () => void;
     readonly handleClearSelection: () => void;
@@ -392,7 +387,6 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       smartInsertLongPressTriggeredRef,
     },
     list: {
-      blockSortDirection,
       candidateMovePlan,
       currentSearchIndex,
       executeMovePlan,
@@ -457,7 +451,6 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       showSmartInsertToast,
     },
     list: {
-      handleBlockSortToggleCandidate,
       handleBulkSort,
       handleClearRangeSelection,
       handleClearSelection,
@@ -550,32 +543,6 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                     {activeEventName || "即売会購入巡回表"}
                   </h1>
 
-                  {activeEventName &&
-                    mainContentVisible &&
-                    items.length > 0 &&
-                    currentMode === "edit" && (
-                      <button
-                        onClick={handleBlockSortToggleCandidate}
-                        className={`p-2 rounded-md transition-colors duration-200 ${
-                          blockSortDirection
-                            ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
-                            : "bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400"
-                        }`}
-                        title={
-                          blockSortDirection === "desc"
-                            ? "候補ブロックを降順で並べ替え"
-                            : blockSortDirection === "asc"
-                              ? "候補ブロックを昇順で並べ替え"
-                              : "候補ブロックを番号で並べ替え"
-                        }
-                      >
-                        {blockSortDirection === "desc" ? (
-                          <SortDescendingIcon className="w-5 h-5" />
-                        ) : (
-                          <SortAscendingIcon className="w-5 h-5" />
-                        )}
-                      </button>
-                    )}
                   {activeEventName &&
                     mainContentVisible &&
                     !globalHallOrderMapTabName && (
@@ -1543,7 +1510,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   selectedItemIds.size > 0 && (
                     <>
                       <BulkActionControls
-                        onSort={handleBulkSort}
+                        onSort={
+                          hasCandidateSelection && !hasExecuteSelection
+                            ? undefined
+                            : handleBulkSort
+                        }
                         onClear={handleClearSelection}
                       />
                       {showMoveButtons && hasCandidateSelection && (

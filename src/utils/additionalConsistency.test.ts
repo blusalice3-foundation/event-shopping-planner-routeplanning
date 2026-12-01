@@ -46,7 +46,8 @@ it("counts the same normalized days as the list and reuses counts for content ed
   ]);
   expect(select([...moved, item("5", "１日目")]).get("１日目")).toBe(2);
 });
-it("reorders only the current day's candidates using its actual saved execution key", () => {
+// 段階3 9-A：候補列の▲▼は受け付けない（保存キーの表記が違っても同じ）。
+it("does not reorder candidates with the candidate arrow under a differently spelled saved key", () => {
   const items = [
     item("1", " 1日目　"),
     item("2", "11日目"),
@@ -64,13 +65,7 @@ it("reorders only the current day's candidates using its actual saved execution 
     "1日目",
     () => true,
   );
-  expect(result.eventListItems?.map((record) => record.id)).toEqual([
-    "1",
-    "2",
-    "4",
-    "3",
-  ]);
-  expect(result.eventListItems?.[0]).toBe(items[0]);
+  expect(result).toEqual({});
 });
 it("filters 300 by 500 cells without spreading an input-sized argument list", () => {
   const cells = Array.from({ length: 150000 }, (_, index) => ({

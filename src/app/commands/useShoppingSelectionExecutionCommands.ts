@@ -16,19 +16,13 @@ import type {
 import { clearLimitedPurchase } from "../../utils/purchaseQuantity";
 import { createExecutionProgressIndex } from "../../utils/executionProgressIndex";
 import { getSpaceKey } from "../../utils/spaceGrouping";
-import {
-  buildExecutionVisitProjectionKey,
-  normalizeExecutionVisitDay,
-} from "../../utils/visitProjection";
+import { buildExecutionVisitProjectionKey } from "../../utils/visitProjection";
 import type { MutableCommandValue } from "./useShoppingItemMutationCommands";
 
 type EventLists = Record<string, ShoppingItem[]>;
 type DayModesByEvent = Record<string, DayModeState>;
 type ExecuteModeItemsByEvent = Record<string, ExecuteModeItems>;
 type StateAction<T> = T | ((current: T) => T);
-
-const isSameExecutionVisitDay = (eventDate: string, dayName: string): boolean =>
-  normalizeExecutionVisitDay(eventDate) === normalizeExecutionVisitDay(dayName);
 
 export interface ShoppingSelectionExecutionStatePort {
   readonly activeEventName: string | null;
@@ -455,9 +449,6 @@ export const useShoppingSelectionExecutionCommands = ({
   const sortSelectedItems = useCallback(
     (direction: BulkSortDirection) => {
       if (!activeEventName || selectedItemIds.size === 0) return;
-      clearRangeSelection();
-      setSortState("Manual");
-      setBlockSortDirection(null);
 
       const mode = recordEntry(dayModes, activeEventName)?.[activeEventDate];
       if (mode === "edit") {
@@ -475,6 +466,11 @@ export const useShoppingSelectionExecutionCommands = ({
         const isInCandidateColumn = selectedItems.some(
           (item) => !executeIds.has(item.id),
         );
+        // 候補列の内部順は「番号で並べ替え」以外では変えない。
+        if (isInCandidateColumn && !isInExecuteColumn) return;
+        clearRangeSelection();
+        setSortState("Manual");
+        setBlockSortDirection(null);
 
         if (isInExecuteColumn && !isInCandidateColumn) {
           updateExecuteModeItems((current) => {
@@ -542,57 +538,11 @@ export const useShoppingSelectionExecutionCommands = ({
           });
           return;
         }
-
-        if (isInCandidateColumn && !isInExecuteColumn) {
-          setEventLists((current) => {
-            const allItems = [...(recordEntry(current, activeEventName) || [])];
-            const candidateItems = allItems.filter(
-              (item) =>
-                isSameExecutionVisitDay(item.eventDate, activeEventDate) &&
-                !executeIds.has(item.id),
-            );
-            const selectedCandidateItems = candidateItems
-              .filter((item) => selectedItemIds.has(item.id))
-              .sort((first, second) => {
-                const comparison = first.number.localeCompare(
-                  second.number,
-                  undefined,
-                  { numeric: true, sensitivity: "base" },
-                );
-                return direction === "asc" ? comparison : -comparison;
-              });
-            const firstSelectedIndex = candidateItems.findIndex((item) =>
-              selectedItemIds.has(item.id),
-            );
-            if (firstSelectedIndex === -1) return current;
-            const sortedCandidateItems = candidateItems.filter(
-              (item) => !selectedItemIds.has(item.id),
-            );
-            sortedCandidateItems.splice(
-              firstSelectedIndex,
-              0,
-              ...selectedCandidateItems,
-            );
-            const executeItems = allItems.filter(
-              (item) =>
-                isSameExecutionVisitDay(item.eventDate, activeEventDate) &&
-                executeIds.has(item.id),
-            );
-            return {
-              ...current,
-              [activeEventName]: allItems.map((item) => {
-                if (!isSameExecutionVisitDay(item.eventDate, activeEventDate)) {
-                  return item;
-                }
-                return executeIds.has(item.id)
-                  ? executeItems.shift() || item
-                  : sortedCandidateItems.shift() || item;
-              }),
-            };
-          });
-        }
         return;
       }
+      clearRangeSelection();
+      setSortState("Manual");
+      setBlockSortDirection(null);
 
       setEventLists((current) => {
         const currentItems = [...(recordEntry(current, activeEventName) || [])];

@@ -388,8 +388,9 @@ describe("workspace cross-column drag", () => {
       ]);
     },
   );
+  // 段階3 9-A：候補列の中へ落としても並べ替えず、並べ替え先も示さない。
   it.each(["native", "touch"] as const)(
-    "passes the frozen source selection for same-column %s dragging",
+    "ignores a same-column candidate %s drag without a guide or a move",
     (input) => {
       const onMove = vi.fn();
       const view = render(
@@ -432,9 +433,16 @@ describe("workspace cross-column drag", () => {
         });
         fireEvent.touchEnd(row("x1"));
       }
-      expect(onMove).toHaveBeenCalledTimes(1);
-      expect(onMove.mock.calls[0][4]?.requestedIds).toEqual(["x1"]);
-      expect(onMove.mock.calls[0][4]?.effectiveIds).toEqual(["x1"]);
+      expect(onMove).not.toHaveBeenCalled();
+      expect(
+        view.container.querySelector("[data-shopping-drag-guide]"),
+      ).toBeNull();
+      expect(
+        view.container.querySelector("[data-shopping-drag-status]"),
+      ).toBeNull();
+      expect(
+        document.querySelector("[data-shopping-placement-rejection]"),
+      ).toBeNull();
     },
   );
   it.each(["native", "touch"] as const)(
@@ -697,7 +705,7 @@ describe("execution placement movement units", () => {
 
 describe("placement guidance and release validation", () => {
   it.each(["native", "touch"] as const)(
-    "keeps a candidate partial same-space reorder limited to the requested book: %s",
+    "does not reorder candidate books inside the candidate column: %s",
     async (input) => {
       const previousHitTest = Object.getOwnPropertyDescriptor(
         document,
@@ -733,12 +741,7 @@ describe("placement guidance and release validation", () => {
           });
           vi.useRealTimers();
         }
-        expect(s.onMove).toHaveBeenCalledTimes(1);
-        const context = s.onMove.mock.calls[0][4] as ShoppingDragMoveContext;
-        expect(context.effectiveIds).toEqual(["x1"]);
-        expect(context.sourceVisits.flatMap((visit) => visit.ids)).toEqual([
-          "x1",
-        ]);
+        expect(s.onMove).not.toHaveBeenCalled();
         await waitFor(() =>
           expect(
             [
@@ -746,7 +749,7 @@ describe("placement guidance and release validation", () => {
                 .root("candidate")
                 .querySelectorAll<HTMLElement>("[data-item-id]"),
             ].map((element) => element.dataset.itemId),
-          ).toEqual(["x2", "x1"]),
+          ).toEqual(["x1", "x2"]),
         );
       } finally {
         if (previousHitTest)
@@ -1601,14 +1604,15 @@ describe("neutral execution column surfaces", () => {
   );
 });
 
-describe("candidate container whitespace keeps its original endpoint", () => {
+// 段階3 9-A：候補列の中の空白へ落としても並べ替えない。
+describe("candidate container whitespace does not reorder candidates", () => {
   it.each([
     { input: "native", grouped: false },
     { input: "native", grouped: true },
     { input: "touch", grouped: false },
     { input: "touch", grouped: true },
   ] as const)(
-    "appends the requested book from a real in-root gutter: $input/$grouped",
+    "ignores a candidate book released in a real in-root gutter: $input/$grouped",
     ({ input, grouped }) => {
       const onMove = vi.fn();
       const view = render(
@@ -1687,16 +1691,14 @@ describe("candidate container whitespace keeps its original endpoint", () => {
           changedTouches: [{ identifier: 1, clientX: 195, clientY: 360 }],
         });
       }
-      expect(onMove).toHaveBeenCalledTimes(1);
-      expect(onMove.mock.calls[0][1]).toBe("__END_OF_LIST__");
-      expect(onMove.mock.calls[0][4].effectiveIds).toEqual(["two"]);
+      expect(onMove).not.toHaveBeenCalled();
       expect(
         [
           ...root.querySelectorAll<HTMLElement>(
             "[data-item-id]:not([data-space-group-key])",
           ),
         ].map((element) => element.dataset.itemId),
-      ).toEqual(["one", "three", "two"]);
+      ).toEqual(["one", "two", "three"]);
     },
   );
 });

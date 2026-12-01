@@ -91,6 +91,9 @@ describe("AppOverlayLayer move plan integration", () => {
     fireEvent.click(moveButton);
 
     expect(handleMoveToExecuteColumn).toHaveBeenCalledWith(["a", "b"]);
+    // 段階3 9-A：候補だけを選択しているときは「選択解除」だけを出す。
+    expect(screen.queryByTitle(/^ナンバーで/)).not.toBeInTheDocument();
+    expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
 
     const toast = screen.getByText("保存しました");
     expect(toast).toHaveClass(
@@ -99,5 +102,68 @@ describe("AppOverlayLayer move plan integration", () => {
       "attention-outline-green",
     );
     expect(toast).not.toHaveClass("animate-pulse");
+  });
+
+  it("keeps smartphone number sorting for an execute-column selection", () => {
+    const handleBulkSort = vi.fn();
+    const executePlan = {
+      requested: ["a"],
+      effective: ["a"],
+      implicit: [],
+      excluded: { missing: [], wrongDate: [], notInSourceColumn: [] },
+    };
+    const props = {
+      overlay: selectAppOverlayReadModel(createInitialAppOverlayState()),
+      overlayCommands: { item: {}, event: {}, mapEditor: {} },
+      model: {
+        item: {
+          items: [
+            {
+              id: "a",
+              circle: "A",
+              eventDate: "Day1",
+              block: "A",
+              number: "01",
+              title: "",
+              price: null,
+              purchaseStatus: "None",
+              quantity: 1,
+              remarks: "",
+            },
+          ],
+        },
+        event: { activeEventName: "Event" },
+        mapEditor: {},
+        visitList: { layoutMode: "smartphone" },
+        imports: {},
+        list: {
+          mainContentVisible: true,
+          currentMode: "edit",
+          selectedItemIds: new Set(["a"]),
+          showMoveButtons: true,
+          hasCandidateSelection: false,
+          candidateMovePlan: { ...executePlan, requested: [], effective: [] },
+          hasExecuteSelection: true,
+          executeMovePlan: executePlan,
+        },
+      },
+      actions: {
+        item: {},
+        event: {},
+        mapEditor: {},
+        visitList: {},
+        imports: {},
+        list: {
+          handleMoveToExecuteColumn: vi.fn(),
+          handleRemoveFromExecuteColumn: vi.fn(),
+          handleBulkSort,
+          handleClearSelection: vi.fn(),
+        },
+      },
+    } as unknown as ComponentProps<typeof AppOverlayLayer>;
+
+    render(<AppOverlayLayer {...props} />);
+    fireEvent.click(screen.getByTitle("ナンバーで昇順に並び替え"));
+    expect(handleBulkSort).toHaveBeenCalledWith("asc");
   });
 });

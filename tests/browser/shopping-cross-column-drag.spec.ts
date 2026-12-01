@@ -1459,7 +1459,9 @@ for (const column of ["candidate", "execute"] as const) {
       false,
     );
     await finish(page, "native", true, column);
-    await expect.poll(readOrder).not.toEqual(before);
+    // 段階3 9-A：候補列の中の並べ替えは受け付けない（内部順は変わらない）。
+    if (column === "candidate") expect(await readOrder()).toEqual(before);
+    else await expect.poll(readOrder).not.toEqual(before);
     expect((await readOrder()).slice().sort()).toEqual(before.slice().sort());
     await expect(selectionBox(page, "move-1")).toBeChecked();
     await expect(selectionBox(page, "move-2")).toBeChecked();
@@ -2463,7 +2465,8 @@ for (const input of ["native", "touch"] as const)
       .toEqual(["a1", "a2", "new-x", "new-x2", "b1"]);
   });
 for (const input of ["native", "touch"] as const)
-  test(`same-column candidate drag keeps its start selection: ${input}`, async ({
+  // 段階3 9-A：候補列の中へドラッグしても内部順は変わらない。
+  test(`same-column candidate drag leaves the stored order: ${input}`, async ({
     page,
   }) => {
     await restore(page, fixture(3, true));
@@ -2486,7 +2489,7 @@ for (const input of ["native", "touch"] as const)
           (item) => item.id,
         ),
       )
-      .toEqual(["three", "one", "two"]);
+      .toEqual(["one", "three", "two"]);
     await reopen(page);
     await expect
       .poll(async () =>
@@ -2494,7 +2497,7 @@ for (const input of ["native", "touch"] as const)
           (item) => item.id,
         ),
       )
-      .toEqual(["three", "one", "two"]);
+      .toEqual(["one", "three", "two"]);
   });
 test("touch leaving the viewport cancels its last valid cross-column target", async ({
   page,
