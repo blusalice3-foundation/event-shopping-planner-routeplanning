@@ -11,6 +11,7 @@ export default defineConfig({
     "map-import-layout.spec.ts",
     "dialog-viewport-layout.spec.ts",
     "map-workspace-continuity.spec.ts",
+    "map-rotation-responsiveness.spec.ts",
     "integrated-block-remediation.spec.ts",
     "map-selection-popup.spec.ts",
     "single-item-circle-required.spec.ts",

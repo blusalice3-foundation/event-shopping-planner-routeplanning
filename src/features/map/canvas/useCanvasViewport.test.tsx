@@ -466,3 +466,67 @@ it.each([0, 37])(
     expect(paintedHit.y / pending.cellSize).toBeCloseTo(12);
   },
 );
+
+const RotationHarness = ({
+  angle,
+  onRotationAngleChange,
+  commits,
+}: {
+  angle: number;
+  onRotationAngleChange?: (angle: number) => void;
+  commits?: Array<[number, boolean]>;
+}) => {
+  const viewport = useCanvasViewport({
+    mapMaxRow: 20,
+    mapMaxCol: 20,
+    zoomLevel: 100,
+    rotationAngle: angle,
+    baseCellSize: 32,
+    minZoom: 10,
+    maxZoom: 400,
+    onRotationAngleChange,
+  });
+  React.useEffect(() => {
+    commits?.push([angle, viewport.isRotationInteracting]);
+  });
+  return <div ref={viewport.containerRef} data-testid="rotation-map" />;
+};
+
+it("accumulates Shift+wheel rotation steps that arrive before the angle is published", () => {
+  const rotate = vi.fn();
+  const view = render(
+    <RotationHarness angle={350} onRotationAngleChange={rotate} />,
+  );
+  const root = view.getByTestId("rotation-map");
+  act(() => {
+    fireEvent.wheel(root, { deltaY: 100, shiftKey: true });
+    fireEvent.wheel(root, { deltaY: 100, shiftKey: true });
+  });
+  expect(rotate.mock.calls).toEqual([[5], [20]]);
+  view.rerender(<RotationHarness angle={20} onRotationAngleChange={rotate} />);
+  act(() => {
+    fireEvent.wheel(root, { deltaY: -100, shiftKey: true });
+  });
+  expect(rotate).toHaveBeenLastCalledWith(5);
+});
+
+it("commits a new angle with the light rotation frame and restores detail after it settles", () => {
+  vi.useFakeTimers();
+  try {
+    const commits: Array<[number, boolean]> = [];
+    const view = render(<RotationHarness angle={0} commits={commits} />);
+    expect(commits.at(-1)).toEqual([0, true]);
+    act(() => vi.advanceTimersByTime(150));
+    expect(commits.at(-1)).toEqual([0, false]);
+    commits.length = 0;
+    view.rerender(<RotationHarness angle={15} commits={commits} />);
+    expect(commits.length).toBeGreaterThan(0);
+    expect(commits.every(([, light]) => light)).toBe(true);
+    act(() => vi.advanceTimersByTime(149));
+    expect(commits.at(-1)).toEqual([15, true]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(commits.at(-1)).toEqual([15, false]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -108,7 +108,6 @@ export const useCanvasViewport = ({
   const hadPinchGestureRef = useRef(false);
   const suppressClickUntilRef = useRef(0);
   const prevCellSizeRef = useRef(baseCellSize * (zoomLevel / 100));
-  const [isRotationInteracting, setIsRotationInteracting] = useState(false);
   const [isViewportInteracting, setIsViewportInteracting] = useState(false);
   const viewportIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const {
@@ -198,7 +197,6 @@ export const useCanvasViewport = ({
     zoomLevel,
     zoomLevelRef,
   ]);
-  const rotationInteractionTimerRef = useRef<number | null>(null);
 
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const scale = renderCamera.zoom / 100;
@@ -212,6 +210,35 @@ export const useCanvasViewport = ({
     () => (normalizedRotationAngle * Math.PI) / 180,
     [normalizedRotationAngle],
   );
+  // Derive the light rotation frame in the same render as the new angle, so each
+  // step paints once instead of a full frame followed by a light frame.
+  const [rotationInteraction, setRotationInteraction] = useState(() => ({
+    angle: normalizedRotationAngle,
+    active: true,
+  }));
+  let isRotationInteracting = rotationInteraction.active;
+  if (rotationInteraction.angle !== normalizedRotationAngle) {
+    setRotationInteraction({ angle: normalizedRotationAngle, active: true });
+    isRotationInteracting = true;
+  }
+  useEffect(() => {
+    if (!rotationInteraction.active) return;
+    const timer = window.setTimeout(
+      () =>
+        setRotationInteraction((current) =>
+          current === rotationInteraction
+            ? { ...current, active: false }
+            : current,
+        ),
+      150,
+    );
+    return () => clearTimeout(timer);
+  }, [rotationInteraction]);
+  // Wheel ticks can arrive before the parent publishes the previous angle.
+  const requestedRotationRef = useRef<{
+    base: number;
+    angle: number;
+  } | null>(null);
   const mapCenterX = useMemo(
     () => (mapMaxCol * cellSize) / 2,
     [mapMaxCol, cellSize],
@@ -353,30 +380,18 @@ export const useCanvasViewport = ({
   useLayoutEffect(() => {
     prevCellSizeRef.current = cellSize;
   }, [cellSize]);
-  useEffect(() => {
-    setIsRotationInteracting(true);
-    if (rotationInteractionTimerRef.current !== null) {
-      clearTimeout(rotationInteractionTimerRef.current);
-    }
-    rotationInteractionTimerRef.current = window.setTimeout(() => {
-      setIsRotationInteracting(false);
-      rotationInteractionTimerRef.current = null;
-    }, 150);
-
-    return () => {
-      if (rotationInteractionTimerRef.current !== null) {
-        clearTimeout(rotationInteractionTimerRef.current);
-      }
-    };
-  }, [normalizedRotationAngle]);
-
   const handleWheel = useCallback(
     (e: WheelEvent) => {
       if (!isCameraOwnerCurrent()) return;
       e.preventDefault();
       if (e.shiftKey && onRotationAngleChange) {
         const delta = e.deltaY < 0 ? -15 : 15;
-        onRotationAngleChange(normalizeRotationAngle(rotationAngle + delta));
+        const current = normalizeRotationAngle(rotationAngle);
+        const pending = requestedRotationRef.current;
+        const base = pending?.base === current ? pending.angle : current;
+        const next = normalizeRotationAngle(base + delta);
+        requestedRotationRef.current = { base: current, angle: next };
+        onRotationAngleChange(next);
         return;
       }
       if (!onZoomChange) return;

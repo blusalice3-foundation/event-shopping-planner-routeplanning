@@ -6,7 +6,7 @@ import type {
   PersistenceSnapshot,
 } from "../ports/PersistenceCommandPort";
 import type { MutationIntent } from "./applicationMutationCoordinator";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecuteModeItems, ShoppingItem } from "../../types/item";
 import {
   getMaplessKey,
@@ -33,6 +33,40 @@ import { buildMergedHallRouteSettings } from "../../utils/mergedHallRouteSetting
 
 type StateUpdater<T> = (current: T) => T;
 type ExecuteModeItemsStore = Record<string, ExecuteModeItems>;
+type RotationScreen = "mapTab" | "focusMode";
+
+/** Continuous rotation input is shown at once and saved after this pause. */
+export const MAP_ROTATION_SAVE_DELAY_MS = 300;
+
+interface RotationDraft {
+  readonly eventName: string;
+  readonly mapKey: string;
+  readonly screen: RotationScreen;
+  readonly cells: unknown;
+  angle: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** Handed to the persisted setter; the overlay waits for that save to settle. */
+  submitted: boolean;
+  sawPendingSave: boolean;
+}
+
+const rotationDraftKey = (
+  eventName: string,
+  mapKey: string,
+  screen: RotationScreen,
+) => JSON.stringify([eventName, mapKey, screen]);
+
+const persistedRotationAngle = (
+  store: MapRotationSettingsStore,
+  eventName: string,
+  mapKey: string,
+  screen: RotationScreen,
+) => {
+  const state = resolveDayMapRotationState(
+    recordEntry(recordEntry(store, eventName) ?? {}, mapKey),
+  );
+  return screen === "mapTab" ? state.mapTabAngle : state.focusModeAngle;
+};
 
 export interface MapRouteStatePort {
   readonly activeEventName: string | null;
@@ -49,6 +83,11 @@ export interface MapRouteStatePort {
   readonly hallRouteSettings: HallRouteSettingsStore;
   readonly executeModeItems: ExecuteModeItemsStore;
   readonly items: ShoppingItem[];
+  /**
+   * Number of unsettled persisted saves. When provided, rotation input is shown
+   * immediately and handed to the persisted setter once per pause.
+   */
+  readonly pendingSaveCount?: number;
 }
 
 export interface MapRouteActionPort {
@@ -115,6 +154,7 @@ export const useMapRouteCommands = ({
     hallRouteSettings,
     executeModeItems,
     items,
+    pendingSaveCount,
   } = state;
   const {
     setRouteVisible,
@@ -126,24 +166,65 @@ export const useMapRouteCommands = ({
   const { getMapTabForDate } = selectors;
   const liveStateRef = useRef(state);
   liveStateRef.current = state;
-
-  const rotations = useMemo(
-    () =>
-      selectCurrentMapRotations({
-        activeEventName,
-        isMapTab,
-        currentMapTabName,
-        currentFocusMapName,
-        mapRotationSettings,
+  // Unsaved rotation input is displayed over the durable value until its save settles.
+  const rotationDrafts = useRef(new Map<string, RotationDraft>());
+  const [rotationOverlay, setRotationOverlay] = useState<
+    Readonly<Record<string, number>>
+  >({});
+  const setRotationOverlayAngle = useCallback(
+    (key: string, angle: number | undefined) =>
+      setRotationOverlay((current) => {
+        if (angle === undefined) {
+          if (!Object.prototype.hasOwnProperty.call(current, key))
+            return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        }
+        return recordEntry(current, key) === angle
+          ? current
+          : { ...current, [key]: angle };
       }),
-    [
-      activeEventName,
-      currentFocusMapName,
-      currentMapTabName,
-      isMapTab,
-      mapRotationSettings,
-    ],
+    [],
   );
+
+  const rotations = useMemo(() => {
+    const persisted = selectCurrentMapRotations({
+      activeEventName,
+      isMapTab,
+      currentMapTabName,
+      currentFocusMapName,
+      mapRotationSettings,
+    });
+    const overlay = (mapKey: string | null, screen: RotationScreen) =>
+      activeEventName && mapKey
+        ? recordEntry(
+            rotationOverlay,
+            rotationDraftKey(activeEventName, mapKey, screen),
+          )
+        : undefined;
+    const mapTabAngle = isMapTab
+      ? overlay(currentMapTabName, "mapTab")
+      : undefined;
+    const focusModeAngle = overlay(currentFocusMapName, "focusMode");
+    return {
+      mapTab:
+        mapTabAngle === undefined
+          ? persisted.mapTab
+          : { ...persisted.mapTab, mapTabAngle },
+      focus:
+        focusModeAngle === undefined
+          ? persisted.focus
+          : { ...persisted.focus, focusModeAngle },
+    };
+  }, [
+    activeEventName,
+    currentFocusMapName,
+    currentMapTabName,
+    isMapTab,
+    mapRotationSettings,
+    rotationOverlay,
+  ]);
   const currentMapTabViewport = useMemo(
     () =>
       selectCurrentMapViewport({
@@ -194,14 +275,13 @@ export const useMapRouteCommands = ({
     [routeVisible, setRouteVisible],
   );
 
-  const updateRotation = useCallback(
+  const saveRotation = useCallback(
     (
       eventName: string,
       mapName: string,
-      screen: "mapTab" | "focusMode",
-      angle: number,
-    ) => {
-      const normalizedAngle = normalizeRotationAngle(angle);
+      screen: RotationScreen,
+      normalizedAngle: number,
+    ) =>
       setMapRotationSettings((current) => {
         const eventSettings = recordEntry(current, eventName) || {};
         const currentState = resolveDayMapRotationState(eventSettings[mapName]);
@@ -223,9 +303,153 @@ export const useMapRouteCommands = ({
             [mapName]: nextState,
           },
         };
-      });
-    },
+      }),
     [setMapRotationSettings],
+  );
+  const releaseRotationDraft = useCallback(
+    (key: string) => {
+      const draft = rotationDrafts.current.get(key);
+      if (draft?.timer != null) clearTimeout(draft.timer);
+      rotationDrafts.current.delete(key);
+      setRotationOverlayAngle(key, undefined);
+    },
+    [setRotationOverlayAngle],
+  );
+  const flushRotationDraft = useCallback(
+    (key: string) => {
+      const draft = rotationDrafts.current.get(key);
+      if (!draft || draft.timer === null) return;
+      clearTimeout(draft.timer);
+      draft.timer = null;
+      const latest = liveStateRef.current;
+      // A replaced drawing never receives input accepted for the old one.
+      if (
+        recordEntry(latest.mapData, draft.eventName)?.[draft.mapKey]?.cells !==
+        draft.cells
+      ) {
+        releaseRotationDraft(key);
+        return;
+      }
+      if (
+        persistedRotationAngle(
+          latest.mapRotationSettings,
+          draft.eventName,
+          draft.mapKey,
+          draft.screen,
+        ) === draft.angle &&
+        !draft.submitted
+      ) {
+        releaseRotationDraft(key);
+        return;
+      }
+      draft.submitted = true;
+      draft.sawPendingSave = false;
+      saveRotation(draft.eventName, draft.mapKey, draft.screen, draft.angle);
+    },
+    [releaseRotationDraft, saveRotation],
+  );
+  // The durable value replaces the overlay once saves have settled: it then shows
+  // this angle, or a cancelled save falls back to the durable angle.
+  useEffect(() => {
+    for (const [key, draft] of rotationDrafts.current) {
+      if (draft.timer !== null || !draft.submitted) continue;
+      if ((pendingSaveCount ?? 0) > 0) {
+        draft.sawPendingSave = true;
+        continue;
+      }
+      if (
+        draft.sawPendingSave ||
+        persistedRotationAngle(
+          mapRotationSettings,
+          draft.eventName,
+          draft.mapKey,
+          draft.screen,
+        ) === draft.angle
+      )
+        releaseRotationDraft(key);
+    }
+  }, [
+    mapRotationSettings,
+    pendingSaveCount,
+    releaseRotationDraft,
+    rotationOverlay,
+  ]);
+  const flushAllRotationDrafts = useCallback(() => {
+    for (const key of [...rotationDrafts.current.keys()])
+      flushRotationDraft(key);
+  }, [flushRotationDraft]);
+  useEffect(() => {
+    // Mobile browsers may suspend a backgrounded page before a pending timer fires.
+    const flushWhenHidden = () => {
+      if (document.visibilityState === "hidden") flushAllRotationDrafts();
+    };
+    window.addEventListener("pagehide", flushAllRotationDrafts);
+    document.addEventListener("visibilitychange", flushWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", flushAllRotationDrafts);
+      document.removeEventListener("visibilitychange", flushWhenHidden);
+    };
+  }, [flushAllRotationDrafts]);
+  const flushAllRotationDraftsRef = useRef(flushAllRotationDrafts);
+  flushAllRotationDraftsRef.current = flushAllRotationDrafts;
+  useEffect(() => () => flushAllRotationDraftsRef.current(), []);
+
+  const updateRotation = useCallback(
+    (
+      eventName: string,
+      mapName: string,
+      screen: "mapTab" | "focusMode",
+      angle: number,
+    ) => {
+      const normalizedAngle = normalizeRotationAngle(angle);
+      const live = liveStateRef.current;
+      const map = recordEntry(live.mapData, eventName)?.[mapName];
+      if (live.pendingSaveCount === undefined || !map) {
+        saveRotation(eventName, mapName, screen, normalizedAngle);
+        return;
+      }
+      const key = rotationDraftKey(eventName, mapName, screen);
+      let draft = rotationDrafts.current.get(key);
+      if (draft && draft.cells !== map.cells) {
+        releaseRotationDraft(key);
+        draft = undefined;
+      }
+      if (!draft) {
+        if (
+          persistedRotationAngle(
+            live.mapRotationSettings,
+            eventName,
+            mapName,
+            screen,
+          ) === normalizedAngle
+        )
+          return;
+        draft = {
+          eventName,
+          mapKey: mapName,
+          screen,
+          cells: map.cells,
+          angle: normalizedAngle,
+          timer: null,
+          submitted: false,
+          sawPendingSave: false,
+        };
+        rotationDrafts.current.set(key, draft);
+      }
+      draft.angle = normalizedAngle;
+      setRotationOverlayAngle(key, normalizedAngle);
+      if (draft.timer !== null) clearTimeout(draft.timer);
+      draft.timer = setTimeout(
+        () => flushRotationDraft(key),
+        MAP_ROTATION_SAVE_DELAY_MS,
+      );
+    },
+    [
+      flushRotationDraft,
+      releaseRotationDraft,
+      saveRotation,
+      setRotationOverlayAngle,
+    ],
   );
 
   const updateMapTabRotation = useCallback(

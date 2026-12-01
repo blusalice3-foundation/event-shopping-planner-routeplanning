@@ -789,6 +789,7 @@ const App: React.FC = () => {
       hallRouteSettings,
       executeModeItems,
       items,
+      pendingSaveCount: application.pendingCount,
     },
     actions: {
       setRouteVisible: setMapIsRouteVisible,
