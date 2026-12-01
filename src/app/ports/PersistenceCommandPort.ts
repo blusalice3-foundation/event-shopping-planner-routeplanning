@@ -138,6 +138,16 @@ export type ApplicationDayMutation =
       day: string;
       mapKey: string;
       viewport: MapViewportState;
+    }
+  | {
+      /** One screen's angle; the other angles are kept from durable storage. */
+      kind: "map-rotation";
+      eventName: string;
+      /** A date whose map key resolves to `mapKey`; the map key itself is accepted. */
+      day: string;
+      mapKey: string;
+      screen: "mapTab" | "focusMode";
+      angle: number;
     };
 /** Serializable, order-only intent. Item content is always taken from current storage. */
 export interface ApplicationShoppingMove {

@@ -59,3 +59,19 @@ run43366125827のqualityは、既存例外VERCEL-ZOD3-2026-10-30の2026-11-13T00
 同じ限定例外の再確認期限を2026-11-27T00:00:00Zへ更新し、再確認日と根拠を追記した。対象GHSA・パッケージ・配置・固定バージョン・所有者・緩和策は変更しない。監査ロジック、依存関係、アプリの動作、本番High/Criticalと新規・変更された脆弱性の拒否条件も維持する。信頼できない入力でVercel dev/buildを実行しない制約と、上流修正・依存変更・期限到来時の再確認を継続する。
 
 これは未修正の既知リスクに対する期限付き例外の更新であり、脆弱性の修正や無害化を意味しない。以前の失効日、失敗した元run、過去の判断・監査記録は上記の履歴に保持する。
+
+## PR #39のVercel CLI更新と監査例外の解消（2026-12-01）
+
+run46602856223のqualityは、Reachability-aware auditで停止した。原因は二つで、既存例外VERCEL-ZOD3-2026-10-30の2026-11-27T00:00:00Z失効と、cross-spawn 7.0.6に新たに付いたCritical（[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)、Windowsでバッチファイルを起動するときのコマンド注入）である。Criticalは例外にできない。
+
+cross-spawnは、全依存元（eslint、vite-plugin-pwa経由のforeground-child、vercel経由のexeca）が`^7`を許容するため、lockfileだけを7.1.2へ更新した。
+
+同日の再監査で、Vercel CLI最新版68.0.0はbackends／python-analysisのZodを修正版4.6.7へ移行済みであり、「上流に互換修正がない」という例外の前提が成立しなくなった。そのため例外を延長せず、Vercel CLIを58.5.1から68.0.0へ更新した。package.json、config/toolchain-versions.json、本書・runbookの固定版を揃えた。更新後の全依存はHigh0・Critical0、本番依存は全重大度0で、例外VERCEL-ZOD3-2026-10-30は対象がなくなったため削除した（waiversは空）。本番依存の102パッケージは追加・削除とも0件である。
+
+重複版inventoryは77から78へ変わった。差分はすべてVercel CLIの依存群で、zod 3.22.4、undici 7.30.1、end-of-stream／onceの重複は解消し、@vercel/cli-config、@vercel/detect-agent、@vercel/oidc、uuid、lru-cache、semver、jose、glob、@oxc-project/typesに版の重複が増減した。同じ計算で旧lockfileから既存のベースライン値を再現したうえで、件数とsha256を更新した。
+
+68.0.0はnative配布だが、`bin.vercel`は引き続き`dist/vc.js`のNodeスクリプトであり、`node <cliPath>`で呼び出す既存のrelease toolsと互換である。全プラットフォームのnative optional dependencyはlockfileに記録されている。使用中のコマンド`vercel build [--prod | --target preview] --yes`、`vercel deploy --prebuilt [--prod] --skip-domain --yes --cwd <dir>`、`vercel promote <url> --yes`はすべて受け付けられる。`--target`は非推奨（`--environment`推奨）の警告を標準エラーに出すが意味は同じで、build出力は解析していない。
+
+68.0.0は、エージェントを検出すると非対話モードになり、標準出力をJSONにする。release toolsは`buildClosedVercelCommandEnvironment`でCI・PATH等とVERCEL\_\*だけを渡すため、エージェント検出用の環境変数は届かない。この閉じた環境で`CI=1`だけを与えた場合、出力は従来の人向け形式（標準出力は空、メッセージは標準エラー）であり、エージェント変数を加えた場合だけJSONになることを、認証なしのbuildで確認した。したがってdeployの標準出力をURL1行として読む既存処理は維持される。実際のdeploy／promoteは認証と本番影響を伴うため、ローカルでは実行していない。次回の保護されたrelease実行で、deploy出力の読取りとpromote receiptを確認する。
+
+製品コード、release toolsの引数、監査ロジック、High/Criticalの拒否条件は変更していない。過去の例外・失効日・失敗runの記録は上記の履歴に保持する。

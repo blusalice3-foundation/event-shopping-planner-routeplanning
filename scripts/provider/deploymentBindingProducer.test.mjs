@@ -91,7 +91,7 @@ const PROVIDER_POLICY = {
 };
 const TOOLCHAIN_POLICY = {
   schemaVersion: 1,
-  packages: { vercel: "58.5.1" },
+  packages: { vercel: "68.0.0" },
 };
 const DB_COMPATIBILITY = {
   contractUri: "urn:test:db:v1",

@@ -11,6 +11,7 @@ import {
   type HallRouteSettings,
 } from "../../types/map";
 import {
+  MAP_ROTATION_SAVE_DELAY_MS,
   useMapRouteCommands,
   type MapRouteActionPort,
   type MapRouteCommandPorts,
@@ -603,5 +604,323 @@ describe("viewport ownership across context changes", () => {
     rerender({ state: { ...harness.ports.state, mapData: {} } });
 
     expect(() => intent.assertApplicable()).toThrow(MutationCancelledError);
+  });
+});
+
+describe("deferred rotation saves", () => {
+  const renderDeferred = (overrides: Partial<MapRouteStatePort> = {}) => {
+    const harness = createHarness({ pendingSaveCount: 0, ...overrides });
+    const view = renderHook(
+      ({ state }) => useMapRouteCommands({ ...harness.ports, state }),
+      { initialProps: { state: harness.ports.state } },
+    );
+    const rerenderState = (patch: Partial<MapRouteStatePort>) =>
+      view.rerender({ state: { ...harness.ports.state, ...patch } });
+    return { harness, ...view, rerenderState };
+  };
+
+  it("shows each step at once and saves the last angle once after a pause", () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, result } = renderDeferred();
+      act(() => {
+        result.current.updateMapTabRotation(25);
+        result.current.updateMapTabRotation(40);
+      });
+      act(() => result.current.updateMapTabRotation(415));
+
+      expect(result.current.currentMapTabRotation.mapTabAngle).toBe(55);
+      expect(harness.spies.setMapRotationSettings).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS - 1));
+      expect(harness.spies.setMapRotationSettings).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(1));
+
+      expect(harness.spies.setMapRotationSettings).toHaveBeenCalledOnce();
+      expect(harness.stores.mapRotationSettings[EVENT][MAP_ONE]).toEqual({
+        initialAngle: 10,
+        mapTabAngle: 55,
+        focusModeAngle: 20,
+      });
+      expect(harness.stores.mapRotationSettings[EVENT][MAP_TWO]).toBe(
+        harness.ports.state.mapRotationSettings[EVENT][MAP_TWO],
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the shown angle while the save is pending and then uses the saved value", () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, result, rerenderState } = renderDeferred();
+      act(() => result.current.updateFocusMapRotation(100));
+      act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+      rerenderState({ pendingSaveCount: 1 });
+      expect(result.current.currentFocusMapRotation.focusModeAngle).toBe(100);
+      rerenderState({
+        pendingSaveCount: 0,
+        mapRotationSettings: harness.stores.mapRotationSettings,
+      });
+      expect(result.current.currentFocusMapRotation).toEqual({
+        initialAngle: 355,
+        mapTabAngle: 30,
+        focusModeAngle: 100,
+      });
+      // The overlay is released, so a later durable change is shown as is.
+      rerenderState({ pendingSaveCount: 0 });
+      expect(result.current.currentFocusMapRotation.focusModeAngle).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns to the durable angle when the save settles without applying", () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerenderState } = renderDeferred();
+      act(() => result.current.updateMapTabRotation(90));
+      act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+      rerenderState({ pendingSaveCount: 1 });
+      expect(result.current.currentMapTabRotation.mapTabAngle).toBe(90);
+      rerenderState({ pendingSaveCount: 0 });
+      expect(result.current.currentMapTabRotation.mapTabAngle).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["pagehide", "visibilitychange"] as const)(
+    "saves pending rotation immediately on %s",
+    (type) => {
+      vi.useFakeTimers();
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      try {
+        const { harness, result } = renderDeferred();
+        act(() => result.current.updateMapTabRotation(120));
+        act(() => {
+          if (type === "pagehide") window.dispatchEvent(new Event(type));
+          else document.dispatchEvent(new Event(type));
+        });
+        expect(harness.spies.setMapRotationSettings).toHaveBeenCalledOnce();
+        expect(
+          harness.stores.mapRotationSettings[EVENT][MAP_ONE].mapTabAngle,
+        ).toBe(120);
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        expect(harness.spies.setMapRotationSettings).toHaveBeenCalledOnce();
+      } finally {
+        visibility.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("saves pending rotation when the commands unmount", () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, result, unmount } = renderDeferred();
+      act(() => result.current.updateMapTabRotation(140));
+      unmount();
+      expect(
+        harness.stores.mapRotationSettings[EVENT][MAP_ONE].mapTabAngle,
+      ).toBe(140);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops input accepted for a drawing that was replaced before saving", () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, result, rerenderState } = renderDeferred();
+      act(() => result.current.updateMapTabRotation(200));
+      rerenderState({
+        mapData: {
+          [EVENT]: {
+            ...harness.ports.state.mapData[EVENT],
+            [MAP_ONE]: dayMap("replacement"),
+          },
+        },
+      });
+      act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+      expect(harness.spies.setMapRotationSettings).not.toHaveBeenCalled();
+      expect(result.current.currentMapTabRotation.mapTabAngle).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe("through the scoped rotation command", () => {
+    const deferredRequest = () => {
+      const calls: Array<{
+        intent: Parameters<
+          NonNullable<MapRouteCommandPorts["requestMutation"]>
+        >[0];
+        resolve(): void;
+        reject(error: unknown): void;
+      }> = [];
+      const requestMutation = vi.fn(
+        (
+          intent: Parameters<
+            NonNullable<MapRouteCommandPorts["requestMutation"]>
+          >[0],
+        ) =>
+          new Promise<never>((resolve, reject) =>
+            calls.push({
+              intent,
+              resolve: () => resolve({} as never),
+              reject,
+            }),
+          ),
+      );
+      return { calls, requestMutation };
+    };
+    const renderScoped = () => {
+      const harness = createHarness({ pendingSaveCount: 0 });
+      const { calls, requestMutation } = deferredRequest();
+      const view = renderHook(
+        ({ state }) =>
+          useMapRouteCommands({ ...harness.ports, state, requestMutation }),
+        { initialProps: { state: harness.ports.state } },
+      );
+      const rerenderState = (patch: Partial<MapRouteStatePort>) =>
+        view.rerender({ state: { ...harness.ports.state, ...patch } });
+      return { harness, calls, requestMutation, ...view, rerenderState };
+    };
+
+    it("requests one map-rotation command per pause instead of the whole-state setter", async () => {
+      vi.useFakeTimers();
+      try {
+        const { harness, calls, result, rerenderState } = renderScoped();
+        act(() => {
+          result.current.updateMapTabRotation(25);
+          result.current.updateMapTabRotation(40);
+        });
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        expect(harness.spies.setMapRotationSettings).not.toHaveBeenCalled();
+        expect(calls).toHaveLength(1);
+        expect(calls[0].intent.events).toEqual([EVENT]);
+        expect(calls[0].intent.dayMutation).toEqual({
+          kind: "map-rotation",
+          eventName: EVENT,
+          day: DAY_ONE,
+          mapKey: MAP_ONE,
+          screen: "mapTab",
+          angle: 40,
+        });
+        rerenderState({ pendingSaveCount: 1 });
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(40);
+        const saved = {
+          ...harness.ports.state.mapRotationSettings,
+          [EVENT]: {
+            ...harness.ports.state.mapRotationSettings[EVENT],
+            [MAP_ONE]: {
+              initialAngle: 10,
+              mapTabAngle: 40,
+              focusModeAngle: 20,
+            },
+          },
+        };
+        // The committed snapshot is applied before the request settles.
+        rerenderState({ pendingSaveCount: 1, mapRotationSettings: saved });
+        await act(async () => calls[0].resolve());
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(40);
+        rerenderState({ pendingSaveCount: 0 });
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(10);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("scopes a focus map of another date to that map's date", () => {
+      vi.useFakeTimers();
+      try {
+        const { calls, result } = renderScoped();
+        act(() => result.current.updateFocusMapRotation(-90));
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        expect(calls[0].intent.dayMutation).toEqual({
+          kind: "map-rotation",
+          eventName: EVENT,
+          day: DAY_TWO,
+          mapKey: MAP_TWO,
+          screen: "focusMode",
+          angle: 270,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("returns to the durable angle when the command fails", async () => {
+      vi.useFakeTimers();
+      try {
+        const { calls, result } = renderScoped();
+        act(() => result.current.updateMapTabRotation(90));
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(90);
+        await act(async () => calls[0].reject(new Error("保存失敗")));
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(10);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps newer input shown when an older command settles", async () => {
+      vi.useFakeTimers();
+      try {
+        const { calls, result } = renderScoped();
+        act(() => result.current.updateMapTabRotation(90));
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        act(() => result.current.updateMapTabRotation(120));
+        await act(async () => calls[0].resolve());
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(120);
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        expect(calls).toHaveLength(2);
+        await act(async () => calls[0].resolve());
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(120);
+        await act(async () => calls[1].resolve());
+        expect(result.current.currentMapTabRotation.mapTabAngle).toBe(10);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("cancels a queued command when the drawing is replaced", () => {
+      vi.useFakeTimers();
+      try {
+        const { harness, calls, result, rerenderState } = renderScoped();
+        act(() => result.current.updateMapTabRotation(45));
+        act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+        expect(() => calls[0].intent.assertApplicable?.()).not.toThrow();
+        rerenderState({
+          mapData: {
+            [EVENT]: {
+              ...harness.ports.state.mapData[EVENT],
+              [MAP_ONE]: dayMap("replacement"),
+            },
+          },
+        });
+        expect(() => calls[0].intent.assertApplicable?.()).toThrow(
+          MutationCancelledError,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("does not save or overlay an angle equal to the durable value", () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, result } = renderDeferred();
+      const before = result.current.currentMapTabRotation;
+      act(() => result.current.updateMapTabRotation(370));
+      act(() => vi.advanceTimersByTime(MAP_ROTATION_SAVE_DELAY_MS));
+      expect(result.current.currentMapTabRotation).toBe(before);
+      expect(harness.spies.setMapRotationSettings).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

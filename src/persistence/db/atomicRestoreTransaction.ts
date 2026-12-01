@@ -1,5 +1,5 @@
 import { createPrivateSnapshotFreezer } from "../internal/privateSnapshotFreeze";
-import { recordEntry } from "../../utils/ownRecord";
+import { recordEntry, setOwnValue } from "../../utils/ownRecord";
 import {
   dayScopeDays,
   matchesScopeDay,
@@ -33,6 +33,7 @@ import {
   adoptDayRecordWrite,
   assertDayRecordsUnchanged,
   DAY_RECORD_PREFIX,
+  hasDayRecordHead,
   type DayRecordState,
   type DayRecordWrite,
 } from "./dayRecordStorage";
@@ -894,6 +895,111 @@ export async function readApplicationSnapshot(
   };
   return rememberObservation(observation, options.shareVerified === true);
 }
+/** Event-keyed sidecars a day command may change for its own event and dates. */
+const daySidecarStores: readonly StoreName[] = [STORES.MAP_ROTATION_SETTINGS];
+const isRecordValue = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Read the complete small sidecar payload and prove it is the observed revision. */
+async function readVerifiedSidecarPayload(
+  database: IDBDatabase,
+  storeName: StoreName,
+  observation: AppDataRestoreObservation,
+): Promise<Record<string, unknown>> {
+  const observed = observation.roots.get(storeName);
+  const expectedCheckpoint = observation.checkpoints.get(storeName) ?? null;
+  if (!observed || observed.synthetic || !expectedCheckpoint)
+    throw new PersistenceConflictError(
+      `${storeName} has no verified revision for a scoped write.`,
+    );
+  const transaction = openCoordinatedTransaction(
+    database,
+    [storeName, STORES.SYNC_QUEUE],
+    "readonly",
+  );
+  const finished = transactionFinished(transaction);
+  const control = transaction.objectStore(STORES.SYNC_QUEUE);
+  const [payload, metadata, checkpoint, scopeReady] = await Promise.all([
+    requestResult(transaction.objectStore(storeName).get(DATA_KEY)),
+    requestResult(
+      control.get(createPersistenceMetadataKey(storeName, DATA_KEY)),
+    ),
+    requestResult(
+      control.get(createPersistenceCheckpointKey(storeName, DATA_KEY)),
+    ),
+    requestResult(control.get(scopeReadyKey(storeName))),
+  ]);
+  await finished;
+  if (
+    hasDayRecordHead(payload) ||
+    !isStoredPersistenceMetadata(metadata, storeName, DATA_KEY) ||
+    !immutableObservedRootFieldsMatch(metadata, observed) ||
+    scopeReady !== observed.revision
+  )
+    throw new PersistenceConflictError(
+      `${storeName} changed after the scoped command read.`,
+    );
+  assertCurrentCheckpointMatchesExpected(
+    storeName,
+    DATA_KEY,
+    checkpoint,
+    expectedCheckpoint,
+  );
+  const validation = await validatePersistenceSnapshot<unknown>(
+    storeName,
+    DATA_KEY,
+    { payload, metadata, checkpoint },
+  );
+  if (
+    "conflict" in validation ||
+    validation.validated.status !== "ok" ||
+    !isRecordValue(validation.validated.data)
+  )
+    throw new PersistenceConflictError(
+      `${storeName} could not be verified for a scoped write.`,
+    );
+  return validation.validated.data;
+}
+
+/** Apply only the target event's changed date keys to the complete sidecar payload. */
+function patchDaySidecarPayload(
+  complete: Record<string, unknown>,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  target: DayStorageTarget,
+): Record<string, unknown> {
+  const previous = recordEntry(before, target.eventName) as unknown;
+  const next = recordEntry(after, target.eventName) as unknown;
+  if (previous !== undefined && next === undefined)
+    throw new Error("Day commands cannot remove event-wide settings.");
+  if (
+    (previous !== undefined && !isRecordValue(previous)) ||
+    (next !== undefined && !isRecordValue(next))
+  )
+    throw new Error("Day command settings must be keyed by map.");
+  if (next === undefined) return complete;
+  const current = recordEntry(complete, target.eventName) as unknown;
+  if (current !== undefined && !isRecordValue(current))
+    throw new Error("Day command settings must be keyed by map.");
+  const branch: Record<string, unknown> = { ...current };
+  const old = (previous ?? {}) as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
+    if (semanticEqual(old[key], next[key])) continue;
+    const inTarget = dayScopeDays(target).some((targetDay) =>
+      key.startsWith(MAPLESS_HALL_KEY + ":")
+        ? sameDay(key.slice(MAPLESS_HALL_KEY.length + 1), targetDay)
+        : normalizeMapDay(key) === normalizeMapDay(targetDay),
+    );
+    if (!inTarget) throw new Error("Day commands cannot modify another date.");
+    if (Object.prototype.hasOwnProperty.call(next, key))
+      setOwnValue(branch, key, next[key]);
+    else delete branch[key];
+  }
+  const result = { ...complete };
+  setOwnValue(result, target.eventName, branch);
+  return result;
+}
+
 export async function commitApplicationSnapshotAtomically(
   data: AppData,
   options: AtomicSnapshotOptions = {},
@@ -1054,6 +1160,11 @@ export async function commitApplicationSnapshotAtomically(
   // Keep failure/retry behavior without rewriting large unchanged lists or maps.
   if (changedStores.size === 0) changedStores.add(STORES.DAY_MODES);
   const dayRecordWrites = new Map<StoreName, DayRecordWrite>();
+  // Day commands may rewrite one event's sidecar branch; the full payload stays authoritative.
+  const daySidecarPayloads = new Map<
+    StoreName,
+    { before: Record<string, unknown>; after: Record<string, unknown> }
+  >();
   for (const storeName of changedStores) {
     if (dayTarget) {
       const before = observation.snapshot[storeName];
@@ -1061,6 +1172,7 @@ export async function commitApplicationSnapshotAtomically(
       if (
         !dayRecordStores.includes(storeName) &&
         !(shoppingMove && storeName === STORES.EVENT_LISTS) &&
+        !(!shoppingMove && daySidecarStores.includes(storeName)) &&
         !semanticEqual(before, after)
       )
         throw new Error("Day commands cannot modify this store.");
@@ -1073,6 +1185,27 @@ export async function commitApplicationSnapshotAtomically(
           !semanticEqual(before[eventName], after[eventName])
         )
           throw new Error("Day commands cannot modify another event.");
+      if (!shoppingMove && daySidecarStores.includes(storeName)) {
+        // A scoped read holds only target-date children of this sidecar. Reload the
+        // complete payload at the same verified revision and patch only those keys.
+        const complete = observation.scopeTarget
+          ? await readVerifiedSidecarPayload(database, storeName, observation)
+          : (observation.snapshot[storeName] as Record<string, unknown>);
+        const patched = patchDaySidecarPayload(
+          complete,
+          before as Record<string, unknown>,
+          after as Record<string, unknown>,
+          dayTarget,
+        );
+        if (
+          !observation.scopeTarget &&
+          !semanticEqual(patched, stableData[storeName])
+        )
+          throw new Error("Day commands cannot modify another date.");
+        daySidecarPayloads.set(storeName, { before: complete, after: patched });
+        restorePayloads.set(storeName, patched);
+        continue;
+      }
     }
     if (
       storeName === STORES.EVENT_LISTS &&
@@ -1226,6 +1359,20 @@ export async function commitApplicationSnapshotAtomically(
     StoreName,
     Awaited<ReturnType<typeof prepareSidecarRecords>>
   >();
+  // Only the target event's root and children are rebuilt, from the complete payload,
+  // so other maps of the same event keep their authenticated records.
+  for (const [store, payloads] of daySidecarPayloads)
+    sidecars.set(
+      store,
+      await prepareSidecarRecords(
+        store,
+        payloads.after,
+        observation.scopeReady.get(store) ===
+          observation.roots.get(store)?.revision
+          ? payloads.before
+          : undefined,
+      ),
+    );
   if (!dayTarget || shoppingMove)
     for (const store of sidecarRecordStores) {
       if (dayRecordWrites.has(store)) continue;

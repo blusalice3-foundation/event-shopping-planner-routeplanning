@@ -9,7 +9,7 @@ import type { MutationPlan } from "../../../app/commands/applicationMutationCoor
 import { MutationTargetMissingError } from "../../../app/commands/applicationMutationCoordinator";
 import type { ShoppingItem } from "../../../types/item";
 
-import { MAPLESS_HALL_KEY } from "../../../types/map";
+import { MAPLESS_HALL_KEY, type DayMapRotationState } from "../../../types/map";
 import { semanticEqual } from "../../../utils/semanticEquality";
 import { sameDay, normalizeMapDay } from "./context";
 import { planDayModeToggle } from "./dayMode";
@@ -23,6 +23,25 @@ import {
   confirmChangedFieldConflicts,
   planProjectedMutation,
 } from "./mutations";
+
+// Same normalization as the map rotation selectors; kept local to the domain layer.
+const normalizeRotationAngle = (angle: number): number => {
+  const normalized = Math.round(angle) % 360;
+  return normalized < 0 ? normalized + 360 : normalized;
+};
+const resolveRotationState = (state: unknown): DayMapRotationState => {
+  const value = (
+    state && typeof state === "object" ? state : {}
+  ) as Partial<DayMapRotationState>;
+  const initialAngle = normalizeRotationAngle(value.initialAngle ?? 0);
+  return {
+    initialAngle,
+    mapTabAngle: normalizeRotationAngle(value.mapTabAngle ?? initialAngle),
+    focusModeAngle: normalizeRotationAngle(
+      value.focusModeAngle ?? initialAngle,
+    ),
+  };
+};
 
 export const dayMutationStores = [
   "dayModes",
@@ -183,6 +202,27 @@ export function planDayMutation(
             ...recordEntry(scoped.mapViewportSettings, eventName),
             [command.mapKey]: structuredClone(command.viewport),
           },
+        },
+      },
+    };
+  } else if (command.kind === "map-rotation") {
+    if (!recordEntry(scoped.mapData, eventName)?.[command.mapKey])
+      throw new MutationTargetMissingError();
+    const eventSettings = recordEntry(scoped.mapRotationSettings, eventName);
+    const current = resolveRotationState(
+      recordEntry(eventSettings ?? {}, command.mapKey),
+    );
+    const angle = normalizeRotationAngle(command.angle);
+    const next =
+      command.screen === "mapTab"
+        ? { ...current, mapTabAngle: angle }
+        : { ...current, focusModeAngle: angle };
+    plan = {
+      snapshot: {
+        ...scoped,
+        mapRotationSettings: {
+          ...scoped.mapRotationSettings,
+          [eventName]: { ...eventSettings, [command.mapKey]: next },
         },
       },
     };
