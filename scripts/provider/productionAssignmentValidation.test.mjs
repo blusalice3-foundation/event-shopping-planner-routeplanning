@@ -30,7 +30,7 @@ const RECEIPT_DATE = "2026-08-06T00:00:09.000Z";
 const COMPLETED_AT = "2026-08-06T00:00:10.000Z";
 const TOOLCHAIN_POLICY = {
   schemaVersion: 1,
-  packages: { vercel: "58.5.1" },
+  packages: { vercel: "68.0.0" },
 };
 const PROVIDER_POLICY = {
   schemaVersion: 1,

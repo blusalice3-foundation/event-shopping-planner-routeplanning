@@ -608,7 +608,7 @@ requirements の `targetGate` で識別し、caller の推測で補わない。
 builder は role ごとに次を行う。
 
 1. `.vercel` が存在しないことを確認する。
-2. pinned local `vercel@58.5.1` の `vercel build --prod --yes` を一回実行する。
+2. pinned local `vercel@68.0.0` の `vercel build --prod --yes` を一回実行する。
 3. CLI が生成した `.vercel/output` を read-only で manifest 化する。
 4. 同じ output から二回 ZIP を生成し、SHA-256 一致を確認する。
 5. `yauzl` による独立読取で entry policy と path/hash/size set を検証する。

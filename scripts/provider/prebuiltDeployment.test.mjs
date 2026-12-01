@@ -90,7 +90,7 @@ const fixture = async ({
   const releasePolicy = { schemaVersion: 1, purpose: "test" };
   const toolchainPolicy = {
     schemaVersion: 1,
-    packages: { vercel: "58.5.1" },
+    packages: { vercel: "68.0.0" },
   };
   const providerPolicy = {
     schemaVersion: 1,

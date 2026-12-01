@@ -117,7 +117,7 @@ const environment = {
 
 const toolchainPolicy = {
   schemaVersion: 1,
-  packages: { vercel: "58.5.1" },
+  packages: { vercel: "68.0.0" },
 };
 
 const fullProviderObservation = ({
@@ -323,7 +323,7 @@ const fixture = async (initialAssignments = DOMAINS.map(() => PREVIOUS_ID)) => {
     clock: () => FIXED_NOW,
     resolveCli: async () => ({
       cliPath: path.join(root, "node_modules", "vercel", "cli.js"),
-      version: "58.5.1",
+      version: "68.0.0",
     }),
     collectProviderObservation: async () => {
       const observation = fullProviderObservation({
