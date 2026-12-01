@@ -237,6 +237,15 @@ const areStringArraysEqual = (
   first.length === second.length &&
   first.every((value, index) => value === second[index]);
 
+const areOptionalStringArraysEqual = (
+  first: readonly string[] | undefined,
+  second: readonly string[] | undefined,
+): boolean =>
+  first === second ||
+  (first !== undefined &&
+    second !== undefined &&
+    areStringArraysEqual(first, second));
+
 export const areFocusModeSessionStatesEqual = (
   first: FocusModeSessionState | undefined,
   second: FocusModeSessionState,
@@ -250,7 +259,18 @@ export const areFocusModeSessionStatesEqual = (
     first.savedPhaseIndices.postponed !== second.savedPhaseIndices.postponed ||
     first.savedPhaseIndices.late !== second.savedPhaseIndices.late ||
     !areStringArraysEqual(first.postponedItemIds, second.postponedItemIds) ||
-    !areStringArraysEqual(first.lateItemIds, second.lateItemIds)
+    !areStringArraysEqual(first.lateItemIds, second.lateItemIds) ||
+    !areOptionalStringArraysEqual(
+      first.phaseVisitKeys,
+      second.phaseVisitKeys,
+    ) ||
+    (["normal", "postponed", "late"] as const).some(
+      (phase) =>
+        !areOptionalStringArraysEqual(
+          first.savedPhaseVisitKeys?.[phase],
+          second.savedPhaseVisitKeys?.[phase],
+        ),
+    )
   ) {
     return false;
   }

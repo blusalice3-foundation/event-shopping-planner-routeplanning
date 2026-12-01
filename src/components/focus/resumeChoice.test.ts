@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildResumeChoiceDialogState,
   resolveResumeChoice,
+  resolveSavedVisitIndex,
   type ResumeChoiceDialogState,
   type ResumeVisitGroup,
 } from "./resumeChoice";
@@ -224,6 +225,161 @@ describe("buildResumeChoiceDialogState", () => {
     });
     expect(result).not.toBeNull();
     expect(result!.pointerIndex).toBe(0);
+  });
+});
+
+describe("離脱時のポインタ位置を訪問先キーで特定する", () => {
+  const visits = (...keys: string[]) => keys.map((key) => makeVisit(key));
+  const postponedSnapshot = (
+    overrides: Partial<FocusModeSessionState> = {},
+  ): FocusModeSessionState => ({
+    ...baseCompletedSnapshot,
+    isCompleted: false,
+    phase: "postponed",
+    phaseIndex: 2,
+    phaseVisitKeys: ["A", "B", "C", "D"],
+    lastPurchaseChangeAt: { phase: "postponed", phaseIndex: 1, visitKey: "B" },
+    ...overrides,
+  });
+  const buildPointerIndex = (
+    snapshot: FocusModeSessionState,
+    phaseVisits: Partial<Record<"normal" | "postponed" | "late", string[]>>,
+  ) =>
+    buildResumeChoiceDialogState({
+      initialResumeState: snapshot,
+      visitsByPhase: {
+        normal: visits(...(phaseVisits.normal ?? ["N"])),
+        postponed: visits(...(phaseVisits.postponed ?? [])),
+        late: visits(...(phaseVisits.late ?? [])),
+      },
+      currentPhase: snapshot.phase,
+    })?.pointerIndex;
+
+  it("処理済みの A・B が後回しの対象から外れても、離れた C から再開する", () => {
+    expect(
+      buildPointerIndex(postponedSnapshot(), { postponed: ["C", "D"] }),
+    ).toBe(0);
+  });
+
+  it("10件中5件を処理した後でも、離れた6件目から再開する", () => {
+    const keys = Array.from({ length: 10 }, (_, index) => `V${index + 1}`);
+    expect(
+      buildPointerIndex(
+        postponedSnapshot({
+          phaseIndex: 5,
+          phaseVisitKeys: keys,
+          lastPurchaseChangeAt: {
+            phase: "postponed",
+            phaseIndex: 4,
+            visitKey: "V5",
+          },
+        }),
+        { postponed: keys.slice(5) },
+      ),
+    ).toBe(0);
+  });
+
+  it("遅参フェーズも同じ規則で再開する", () => {
+    expect(
+      buildPointerIndex(
+        postponedSnapshot({
+          phase: "late",
+          lastPurchaseChangeAt: { phase: "late", phaseIndex: 1, visitKey: "B" },
+        }),
+        { late: ["C", "D"] },
+      ),
+    ).toBe(0);
+  });
+
+  it("離れた訪問先自体が対象から外れた場合は、離れたときの順序で次にある訪問先から再開する", () => {
+    expect(
+      buildPointerIndex(postponedSnapshot(), { postponed: ["A", "D"] }),
+    ).toBe(1);
+  });
+
+  it("離れた位置以降の訪問先がすべて外れた場合は、現在の並びの末尾にする", () => {
+    expect(
+      buildPointerIndex(postponedSnapshot(), { postponed: ["A", "B"] }),
+    ).toBe(1);
+  });
+
+  it("手前に訪問先が増えても、通常フェーズで離れた訪問先から再開する", () => {
+    expect(
+      buildPointerIndex(
+        postponedSnapshot({
+          phase: "normal",
+          phaseIndex: 1,
+          phaseVisitKeys: ["X", "Y", "Z"],
+          lastPurchaseChangeAt: {
+            phase: "normal",
+            phaseIndex: 1,
+            visitKey: "Y",
+          },
+        }),
+        { normal: ["W", "X", "Y", "Z"] },
+      ),
+    ).toBe(2);
+  });
+
+  it("訪問先キーの並びが無い旧セッション状態は、これまでどおり添字を使う", () => {
+    expect(
+      buildPointerIndex(postponedSnapshot({ phaseVisitKeys: undefined }), {
+        postponed: ["C", "D"],
+      }),
+    ).toBe(2);
+  });
+});
+
+describe("resolveSavedVisitIndex", () => {
+  const visits = (...keys: string[]) => keys.map((key) => ({ key }));
+
+  it.each([
+    {
+      name: "並びが無い場合は添字をそのまま使う",
+      savedIndex: 3,
+      keys: undefined,
+      current: ["A"],
+      expected: 3,
+    },
+    {
+      name: "空の並びは添字をそのまま使う",
+      savedIndex: 0,
+      keys: [],
+      current: ["A", "B"],
+      expected: 0,
+    },
+    {
+      name: "並びの範囲外の添字はそのまま使う",
+      savedIndex: 4,
+      keys: ["A", "B"],
+      current: ["B"],
+      expected: 4,
+    },
+    {
+      name: "負の添字は先頭として扱う",
+      savedIndex: -1,
+      keys: ["A", "B"],
+      current: ["B"],
+      expected: 0,
+    },
+    {
+      name: "離れた訪問先の位置を返す",
+      savedIndex: 1,
+      keys: ["A", "B", "C"],
+      current: ["B", "C"],
+      expected: 0,
+    },
+    {
+      name: "離れた位置より手前の訪問先は使わない",
+      savedIndex: 2,
+      keys: ["A", "B", "C"],
+      current: ["A"],
+      expected: 0,
+    },
+  ])("$name", ({ savedIndex, keys, current, expected }) => {
+    expect(resolveSavedVisitIndex(savedIndex, keys, visits(...current))).toBe(
+      expected,
+    );
   });
 });
 

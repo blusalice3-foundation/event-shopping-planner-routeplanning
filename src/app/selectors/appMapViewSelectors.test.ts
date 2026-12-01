@@ -214,6 +214,41 @@ describe("appMapViewSelectors", () => {
     ).toBe(false);
   });
 
+  it("treats visit-key-only changes of the focus session as different states", () => {
+    const withKeys = focusState({
+      phaseVisitKeys: ["a", "b"],
+      savedPhaseVisitKeys: { normal: ["a", "b"], postponed: ["p"] },
+    });
+    expect(
+      areFocusModeSessionStatesEqual(withKeys, structuredClone(withKeys)),
+    ).toBe(true);
+    expect(areFocusModeSessionStatesEqual(focusState(), withKeys)).toBe(false);
+    expect(
+      areFocusModeSessionStatesEqual(
+        withKeys,
+        focusState({ ...withKeys, phaseVisitKeys: ["b", "c"] }),
+      ),
+    ).toBe(false);
+    expect(
+      areFocusModeSessionStatesEqual(
+        withKeys,
+        focusState({
+          ...withKeys,
+          savedPhaseVisitKeys: { normal: ["a", "b"], postponed: ["q"] },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      areFocusModeSessionStatesEqual(
+        withKeys,
+        focusState({
+          ...withKeys,
+          savedPhaseVisitKeys: { normal: ["a", "b"] },
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it("reuses dates for an unchanged event array while isolating returned key sets", () => {
     const first = item("one");
     let dateReads = 0;

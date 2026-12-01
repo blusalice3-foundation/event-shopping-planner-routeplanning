@@ -23,6 +23,30 @@ export interface ResumeChoiceDialogState {
 }
 
 /**
+ * 保存した位置（添字と、そのときの訪問先キーの並び）から、現在の並びでの位置を求める。
+ * 1. 保存した並びの「離れた位置」以降を順に見て、現在の並びにある最初の訪問先の位置。
+ * 2. 見つからなければ現在の並びの末尾（フェーズの終わりとして扱う）。
+ * 3. 並びが保存されていない場合（旧セッション状態）は、これまでどおり添字を使う。
+ */
+export function resolveSavedVisitIndex(
+  savedIndex: number,
+  savedVisitKeys: readonly string[] | null | undefined,
+  visits: ReadonlyArray<{ key: string }>,
+): number {
+  const index = Math.max(0, savedIndex);
+  if (!savedVisitKeys || index >= savedVisitKeys.length) return index;
+  const positions = new Map<string, number>();
+  visits.forEach((visit, position) => {
+    if (!positions.has(visit.key)) positions.set(visit.key, position);
+  });
+  for (let i = index; i < savedVisitKeys.length; i++) {
+    const position = positions.get(savedVisitKeys[i]);
+    if (position !== undefined) return position;
+  }
+  return visits.length > 0 ? visits.length - 1 : index;
+}
+
+/**
  * 再開ダイアログの state を算出する純粋関数。
  * 初回 resumeState の snapshot と現在の visitsByPhase から決定論的に state を作る。
  */
@@ -71,7 +95,11 @@ export function buildResumeChoiceDialogState(args: {
     lastPhase: lpc?.phase ?? snapshot.phase,
     lastIndex: lastChangeEnabled ? (exactLastChangeIndex as number) : 0,
     pointerPhase: snapshot.phase,
-    pointerIndex: Math.max(0, snapshot.phaseIndex ?? 0),
+    pointerIndex: resolveSavedVisitIndex(
+      snapshot.phaseIndex ?? 0,
+      snapshot.phaseVisitKeys,
+      args.visitsByPhase[snapshot.phase],
+    ),
     phaseStartPhase: args.currentPhase,
     lastChangeEnabled,
     phaseStartEnabled: args.visitsByPhase[args.currentPhase].length > 0,
