@@ -225,3 +225,106 @@ test("7番 マップ表示のままマップの無い日へ移ってもモード
   await expect(page.locator("canvas").first()).toBeVisible();
   await expect(page.getByTitle("編集モード", { exact: true })).toHaveCount(0);
 });
+
+async function longPressPopupRow(page: Page, circle: string, action: string) {
+  const popup = page.getByRole("dialog", {
+    name: "A-1のアイテム一覧",
+    exact: true,
+  });
+  const row = popup
+    .getByText(circle, { exact: true })
+    .locator('xpath=ancestor::div[contains(@class,"cursor-pointer")][1]');
+  await row.dispatchEvent("pointerdown", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  const button = page.getByRole("button", { name: action, exact: true });
+  await expect(button).toBeVisible();
+  await row.dispatchEvent("pointerup", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await button.click();
+}
+
+async function openCellPopup(page: Page) {
+  const source = mapOnFirstDay() as {
+    data: { eventLists: Record<string, SeedItem[]> };
+  };
+  source.data.eventLists[eventName].push(item("4", "1日目", "1b"));
+  await restore(page, source);
+  await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await page.locator("canvas").click({ position: { x: 42, y: 42 } });
+  const popup = page.getByRole("dialog", {
+    name: "A-1のアイテム一覧",
+    exact: true,
+  });
+  await expect(popup).toBeVisible();
+  await expect(popup.getByText("サークル1", { exact: true })).toBeVisible();
+  await expect(popup.getByText("サークル4", { exact: true })).toBeVisible();
+  return popup;
+}
+
+test("13番 セルポップアップ内の編集が、開いたままの一覧に反映される", async ({
+  page,
+}) => {
+  const popup = await openCellPopup(page);
+  await longPressPopupRow(page, "サークル1", "✏️ 編集");
+  const editor = page.getByRole("dialog", { name: "アイテム編集" });
+  await editor
+    .getByRole("textbox", { name: "タイトル", exact: true })
+    .fill("更新後のタイトル");
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(popup.getByText("更新後のタイトル")).toBeVisible();
+  await expect(popup.getByText("新刊1", { exact: true })).toHaveCount(0);
+});
+
+for (const viewport of [
+  { name: "PC", width: 1280, height: 720 },
+  { name: "スマートフォン", width: 375, height: 812 },
+]) {
+  test(`13番 削除確認がセルポップアップより前面に出て、削除が一覧に反映される（${viewport.name}）`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({
+      width: viewport.width,
+      height: viewport.height,
+    });
+    const popup = await openCellPopup(page);
+    await longPressPopupRow(page, "サークル4", "🗑️ 削除");
+    const deletion = page.getByRole("dialog", {
+      name: "アイテムを削除",
+      exact: true,
+    });
+    await expect(deletion).toBeVisible();
+    const yes = deletion.getByRole("button", { name: "Yes", exact: true });
+    for (const target of [
+      deletion.getByRole("heading", { name: "アイテムを削除" }),
+      yes,
+    ]) {
+      const box = (await target.boundingBox())!;
+      const topmostInsideDialog = await page.evaluate(
+        ({ x, y }) => {
+          const hit = document.elementFromPoint(x, y);
+          return !!hit?.closest('[aria-labelledby="delete-modal-title"]');
+        },
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+      );
+      expect(topmostInsideDialog).toBe(true);
+    }
+    await yes.click();
+    await expect(deletion).toBeHidden();
+    // 確認の操作はポップアップの枠の外を押すことになるため、既存の規則で
+    // ポップアップが閉じる場合がある。開いていれば一覧から消えていること、
+    // 開き直しても削除した品目が無いことを確かめる。
+    await expect(popup.getByText("サークル4", { exact: true })).toHaveCount(0);
+    if (!(await popup.isVisible()))
+      await page.locator("canvas").click({ position: { x: 42, y: 42 } });
+    await expect(popup).toBeVisible();
+    await expect(popup.getByText("サークル1", { exact: true })).toBeVisible();
+    await expect(popup.getByText("サークル4", { exact: true })).toHaveCount(0);
+  });
+}

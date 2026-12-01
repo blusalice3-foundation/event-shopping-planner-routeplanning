@@ -5,6 +5,7 @@ import {
 import { minimum, maximum } from "../../utils/numericExtrema";
 import { CanvasGestureRaster } from "../../features/map/canvas/CanvasGestureRaster";
 import { createLocationResolver } from "../../features/consistency/domain/membership";
+import { resolveMapCellItems } from "./mapCellItems";
 import React, {
   useRef,
   useEffect,
@@ -118,10 +119,6 @@ const hasCellInputValue = (value: string | number | null): boolean => {
 const TAP_ASSIST_DURATION_MS = 900;
 
 type PriorityIndicatorLevel = "priority" | "highest";
-type ResolvedMapCellItem = {
-  key: string;
-  item: ShoppingItem;
-};
 
 export const syncCanvasBackingStoreSize = (
   canvas: HTMLCanvasElement,
@@ -455,24 +452,15 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     () => createLocationResolver(mapData),
     [mapData],
   );
-  const resolvedMapCellItems = useMemo(() => {
-    const resolvedItems: ResolvedMapCellItem[] = [];
-    const dayName = eventDate ?? extractDayNameFromMapName(mapName);
-    const normalizedDayName = normalizeMapRouteDayText(dayName);
-    if (!normalizedDayName) return resolvedItems;
-
-    items.forEach((item) => {
-      const itemEventDate = normalizeMapRouteDayText(item.eventDate);
-      if (itemEventDate !== normalizedDayName) return;
-
-      const location = resolveMapLocation(item);
-      if (location.status !== "resolved") return;
-      const cell = location.location.cell;
-      resolvedItems.push({ key: `${cell.row}-${cell.col}`, item });
-    });
-
-    return resolvedItems;
-  }, [resolveMapLocation, items, mapName, eventDate]);
+  const resolvedMapCellItems = useMemo(
+    () =>
+      resolveMapCellItems(
+        items,
+        eventDate ?? extractDayNameFromMapName(mapName),
+        resolveMapLocation,
+      ),
+    [resolveMapLocation, items, mapName, eventDate],
+  );
 
   const cellStates = useMemo(() => {
     const states = new Map<string, MapCellStateDetail>();

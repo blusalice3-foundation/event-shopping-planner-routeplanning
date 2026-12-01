@@ -621,3 +621,50 @@ it("clears an old popup long press when its operation scope changes", () => {
     vi.useRealTimers();
   }
 });
+
+describe("MapView cell popup follows the latest items", () => {
+  it("reflects edits, deletions and additions while the popup stays open", () => {
+    const first = { ...item("first", "01a"), title: "旧タイトル" };
+    const second = item("second", "01b");
+    const elsewhere = item("elsewhere", "02a");
+    const props = scopedProps({
+      items: [first, second, elsewhere],
+      onUpdateItem: vi.fn(),
+      onDeleteItem: vi.fn(),
+    });
+    const { rerender } = render(<MapView {...props} />);
+    fireEvent.click(screen.getByTestId("map-canvas-mock"));
+    const popup = screen.getByRole("dialog", { name: "A-1のアイテム一覧" });
+    expect(latestPopup().items.map((entry) => entry.id)).toEqual([
+      "first",
+      "second",
+    ]);
+    expect(within(popup).getByText("旧タイトル")).toBeInTheDocument();
+
+    const edited = { ...first, title: "新タイトル" };
+    rerender(<MapView {...props} items={[edited, second, elsewhere]} />);
+    expect(within(popup).getByText("新タイトル")).toBeInTheDocument();
+    expect(within(popup).queryByText("旧タイトル")).not.toBeInTheDocument();
+
+    rerender(<MapView {...props} items={[edited, elsewhere]} />);
+    expect(within(popup).queryByText("second")).not.toBeInTheDocument();
+    expect(latestPopup().items).toEqual([edited]);
+
+    const added = item("added", "01c");
+    rerender(<MapView {...props} items={[edited, elsewhere, added]} />);
+    expect(within(popup).getByText("added")).toBeInTheDocument();
+    expect(latestPopup().items.map((entry) => entry.id)).toEqual([
+      "first",
+      "added",
+    ]);
+  });
+
+  it("reuses the popup list while the items and cell are unchanged", () => {
+    const props = scopedProps({ items: [item("first", "01a")] });
+    const { rerender } = render(<MapView {...props} />);
+    fireEvent.click(screen.getByTestId("map-canvas-mock"));
+    const before = latestPopup().items;
+    rerender(<MapView {...props} />);
+    expect(latestPopup().items).toBe(before);
+  });
+});

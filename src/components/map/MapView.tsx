@@ -19,6 +19,8 @@ import {
 import { ShoppingItem } from "../../types/item";
 import MapCanvas from "./MapCanvas";
 import CellItemsPopup from "./CellItemsPopup";
+import { selectMapCellItems } from "./mapCellItems";
+import { createLocationResolver } from "../../features/consistency/domain/membership";
 import MapVisitListPanel from "./MapVisitListPanel";
 import HallOrderPanel from "./HallOrderPanel";
 import InsertPositionDialog, { InsertPosition } from "./InsertPositionDialog";
@@ -297,7 +299,6 @@ const MapView: React.FC<MapViewProps> = ({
     col: number;
     blockName: string;
     number: number;
-    items: ShoppingItem[];
     session: MapPopupSession | null;
     eventDate: string;
   }>({
@@ -306,7 +307,6 @@ const MapView: React.FC<MapViewProps> = ({
     col: 0,
     blockName: "",
     number: 0,
-    items: [],
     session: null,
     eventDate: "",
   });
@@ -830,7 +830,6 @@ const MapView: React.FC<MapViewProps> = ({
           col,
           blockName: foundBlock.name,
           number: foundBlock.number,
-          items: matchingItems,
         });
       } else if (matchingItems.length > 0) {
         const firstItem = matchingItems[0];
@@ -845,7 +844,6 @@ const MapView: React.FC<MapViewProps> = ({
           col,
           blockName: firstItem.block,
           number: numValue,
-          items: matchingItems,
         });
       }
     },
@@ -1955,6 +1953,28 @@ const MapView: React.FC<MapViewProps> = ({
     activeMapRouteInsertPending?.canvasMapDataAtStart ?? filteredMapData;
   const routeInsertMissMapDataForCanvas =
     activeMapRouteInsertPending?.routeInsertMissMapDataAtStart;
+  // セルポップアップの一覧は、開いたセルの位置から最新の品目で求める。
+  // キャンバスのセル表示と同じ照合を使い、品目とセルが変わらない間は再利用する。
+  const popupItems = useMemo(
+    () =>
+      popupState.isOpen
+        ? selectMapCellItems(
+            filteredItems,
+            mapDayName,
+            createLocationResolver(mapDataForCanvas),
+            popupState.row,
+            popupState.col,
+          )
+        : [],
+    [
+      popupState.isOpen,
+      popupState.row,
+      popupState.col,
+      filteredItems,
+      mapDayName,
+      mapDataForCanvas,
+    ],
+  );
 
   return (
     <div
@@ -2132,7 +2152,7 @@ const MapView: React.FC<MapViewProps> = ({
             onClose={() => handleClosePopup(popupSession)}
             blockName={popupState.blockName}
             number={popupState.number}
-            items={popupState.items}
+            items={popupItems}
             executeModeItemIds={executeModeItemIdsSet}
             onAddToVisitList={guardPopup((id: string) =>
               handleAddToVisitList(id, popupSession),
