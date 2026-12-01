@@ -882,6 +882,38 @@ describe("useMapEditorCommands", () => {
     expect(harness.stores.hallDefinitionMode).toBe(true);
   });
 
+  it("commits non-crossing vertices in click order so concave halls keep their shape", () => {
+    const editingData = { hallId: "l-shape" };
+    const harness = createHarness();
+    const { result, rerender } = renderHarness(harness);
+    const lShapeClickOrder = [
+      { row: 0, col: 0 },
+      { row: 0, col: 20 },
+      { row: 5, col: 20 },
+      { row: 5, col: 5 },
+      { row: 10, col: 5 },
+      { row: 10, col: 0 },
+    ];
+
+    act(() => result.current.handleStartVertexSelection(editingData));
+    rerender({ ports: harness.createPorts() });
+    act(() => {
+      lShapeClickOrder.forEach(({ row, col }) =>
+        clickCell(harness.selectionEventTarget, row, col),
+      );
+    });
+    rerender({ ports: harness.createPorts() });
+    act(() => result.current.handleConfirmVertexSelection());
+
+    expect(harness.stores.pendingVertexSelection).toEqual({
+      vertices: lShapeClickOrder,
+      editingData,
+    });
+    expect(sortMapEditorVerticesNonCrossing(lShapeClickOrder)).not.toEqual(
+      lShapeClickOrder,
+    );
+  });
+
   it("emits explicit rollback payloads when editing selections are cancelled", () => {
     const vertexEditingData = { hallId: "existing" };
     const cellEditingData = editingSnapshot();

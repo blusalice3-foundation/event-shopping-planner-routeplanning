@@ -73,7 +73,7 @@ const segmentsIntersect = (
   return false;
 };
 
-const hasSelfIntersection = (
+export const hasSelfIntersection = (
   vertices: { row: number; col: number }[],
 ): boolean => {
   const n = vertices.length;

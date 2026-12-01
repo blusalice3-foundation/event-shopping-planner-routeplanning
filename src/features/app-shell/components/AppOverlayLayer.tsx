@@ -831,7 +831,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
               /6)
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-              クリック順に多角形を作成します。
+              外周に沿って順にクリックしてください。線が交差する場合は自動で並べ替えます。
             </div>
             {vertexSelectionMode.clickedVertices.length > 0 && (
               <div className="text-xs text-slate-500 dark:text-slate-400">
