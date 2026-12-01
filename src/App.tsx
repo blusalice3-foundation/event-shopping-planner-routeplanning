@@ -1051,17 +1051,20 @@ const App: React.FC = () => {
     }
   };
 
+  // 絞り込みの変更・解除で「番号で並べ替え」を解除し、候補列を既定の順へ戻す。
   const handleToggleBlockFilter = useCallback(
     (block: string) => {
       clearRangeSelection();
+      setCandidateNumberSortDirection(null);
       toggleBlockFilter(block);
     },
-    [clearRangeSelection, toggleBlockFilter],
+    [clearRangeSelection, setCandidateNumberSortDirection, toggleBlockFilter],
   );
   const handleClearBlockFilters = useCallback(() => {
     clearRangeSelection();
+    setCandidateNumberSortDirection(null);
     clearBlockFilters();
-  }, [clearBlockFilters, clearRangeSelection]);
+  }, [clearBlockFilters, clearRangeSelection, setCandidateNumberSortDirection]);
 
   const handleToggleSpaceCollapse = useCallback(
     (spaceKey: string) => {

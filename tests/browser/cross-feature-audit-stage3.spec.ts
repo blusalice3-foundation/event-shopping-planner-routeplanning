@@ -199,3 +199,40 @@ test.describe("9-A 候補列で並びを変えられるのは番号の昇順・�
       .toEqual(["a-10", "a-05", "a-02"]);
   });
 });
+
+test.describe("10番 絞り込みの変更・解除で番号の並べ替えを解除する", () => {
+  test("絞り込みを別のブロックへ切り替えると既定の順に戻り、ボタンも未選択に戻る", async ({
+    page,
+  }) => {
+    await restore(page, backup(fixtureItems(), ["e-1"]));
+    await grouping(page, false);
+    await blockFilter(page, "A").click();
+    await numberSort(page).click();
+    await numberSort(page).click();
+    await expect(numberSort(page)).toHaveAttribute(
+      "title",
+      "番号を降順で並べ替え",
+    );
+    await blockFilter(page, "A").click();
+    await blockFilter(page, "B").click();
+    await expect
+      .poll(() => ids(page, "candidate"))
+      .toEqual(["b-01", "b-02", "b-03"]);
+    await expect(numberSort(page)).toHaveAttribute("title", "番号で並べ替え");
+  });
+
+  test("「すべて解除」で既定のブロック → 番号の順に戻る", async ({ page }) => {
+    await restore(page, backup(fixtureItems(), ["e-1"]));
+    await grouping(page, false);
+    await blockFilter(page, "A").click();
+    await numberSort(page).click();
+    await candidateSurface(page)
+      .getByRole("button", { name: "すべて解除", exact: true })
+      .click();
+    await expect
+      .poll(() => ids(page, "candidate"))
+      .toEqual(["a-02", "a-05", "a-10", "b-01", "b-02", "b-03"]);
+    await blockFilter(page, "B").click();
+    await expect(numberSort(page)).toHaveAttribute("title", "番号で並べ替え");
+  });
+});
