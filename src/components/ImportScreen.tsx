@@ -16,6 +16,7 @@ import {
 import { decideSheetQuantity } from "../features/events/quantitySync";
 import {
   fetchGoogleSheetCsv,
+  isSheetItemHeadingRow,
   readEventCsv,
   type EventCsvOptions,
 } from "../features/events/sheetImport";
@@ -558,6 +559,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       }
       const newItems: Omit<ShoppingItem, "id" | "purchaseStatus">[] = [];
       const rowExclusions = createSheetRowExclusionSummary();
+      let isFirstNonEmptyRow = true;
       for (let i = 0; i < numItems; i++) {
         const circle = circlesArr[i] || "";
         const eventDate = eventDatesArr[i] || "";
@@ -574,6 +576,15 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
             remarksArr[i],
             urlsArr[i],
           ].every((value) => !value)
+        )
+          continue;
+        // 空でない最初の行が列見出しなら、CSV取込と同じ条件で読み飛ばす。
+        // 行の位置はずらさないため、URL欄との対応は保たれる。
+        const isHeadingCandidate = isFirstNonEmptyRow;
+        isFirstNonEmptyRow = false;
+        if (
+          isHeadingCandidate &&
+          isSheetItemHeadingRow({ circle, eventDate, block, number })
         )
           continue;
         const missing = missingRequiredSheetFields({
@@ -678,7 +689,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       } else {
         setSheetImportSummary({ acceptedCount: 0, rowExclusions });
         alert(
-          "有効なアイテムデータが見つかりませんでした。A列からD列の値が全て入力されている行が必要です。",
+          "有効なアイテムデータが見つかりませんでした。M列（サークル名）からP列（番号）の値が全て入力されている行が必要です。",
         );
       }
     } else {

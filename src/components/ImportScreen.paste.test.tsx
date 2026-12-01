@@ -156,6 +156,115 @@ describe("ImportScreenの7列貼り付け", () => {
     expect(summary).not.toHaveTextContent("2行目");
   });
 
+  it.each([
+    { name: "番号欄が「番号」", numberHeading: "番号", leadingRows: [] },
+    {
+      name: "番号欄が「ナンバー」で前に空行がある",
+      numberHeading: "ナンバー",
+      leadingRows: [""],
+    },
+  ])(
+    "先頭の列見出し行（$name）は品目にせず、URL欄の行位置を保つ",
+    async ({ numberHeading, leadingRows }) => {
+      const onBulkAdd = vi.fn<ComponentProps<typeof ImportScreen>["onBulkAdd"]>(
+        async () => ({ status: "cancelled" }),
+      );
+      renderImportScreen(onBulkAdd);
+      fireEvent.change(screen.getByLabelText("即売会名"), {
+        target: { value: "イベント" },
+      });
+      pasteIntoCircle(
+        [
+          ...leadingRows,
+          `サークル名\t参加日\tブロック\t${numberHeading}\tタイトル\t価格\t備考`,
+          "サークルA\t1日目\t東A\t01a\t新刊\t1000\t備考A",
+          "サークルB\t2日目\t西B\t02b\t既刊\t500\t備考B",
+        ].join("\n"),
+      );
+      fireEvent.change(getTextarea("URL（7列貼り付け対象外）"), {
+        target: {
+          value: [
+            ...leadingRows,
+            "URL",
+            "https://a.example",
+            "https://b.example",
+          ].join("\n"),
+        },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "リストを作成" }));
+
+      await waitFor(() => expect(onBulkAdd).toHaveBeenCalledTimes(1));
+      expect(
+        onBulkAdd.mock.calls[0][1].map((item) => [
+          item.circle,
+          item.eventDate,
+          item.block,
+          item.number,
+          item.url,
+        ]),
+      ).toEqual([
+        ["サークルA", "1日目", "東A", "01a", "https://a.example"],
+        ["サークルB", "2日目", "西B", "02b", "https://b.example"],
+      ]);
+      expect(
+        screen.getByRole("region", { name: "シート取込結果" }),
+      ).toHaveTextContent("取込対象: 2件、必須項目不足による除外: 0行");
+    },
+  );
+
+  it("見出しと同じ文字の2行目以降と、4欄の一部だけが見出しの先頭行は品目として取り込む", async () => {
+    const onBulkAdd = vi.fn<ComponentProps<typeof ImportScreen>["onBulkAdd"]>(
+      async () => ({ status: "cancelled" }),
+    );
+    renderImportScreen(onBulkAdd);
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: "イベント" },
+    });
+    pasteIntoCircle(
+      [
+        "サークル名\t参加日\t東A\t01a\t新刊\t1000\t備考A",
+        "サークル名\t参加日\tブロック\t番号\tタイトル\t価格\t備考",
+      ].join("\n"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "リストを作成" }));
+
+    await waitFor(() => expect(onBulkAdd).toHaveBeenCalledTimes(1));
+    expect(
+      onBulkAdd.mock.calls[0][1].map((item) => [
+        item.circle,
+        item.eventDate,
+        item.block,
+        item.number,
+      ]),
+    ).toEqual([
+      ["サークル名", "参加日", "東A", "01a"],
+      ["サークル名", "参加日", "ブロック", "番号"],
+    ]);
+  });
+
+  it("見出し行だけを貼り付けた場合は取り込まず、画面の欄名で必要な列を案内する", async () => {
+    const onBulkAdd = vi.fn<ComponentProps<typeof ImportScreen>["onBulkAdd"]>(
+      async () => ({ status: "cancelled" }),
+    );
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    renderImportScreen(onBulkAdd);
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: "イベント" },
+    });
+    pasteIntoCircle("サークル名\t参加日\tブロック\t番号\tタイトル\t価格\t備考");
+
+    fireEvent.click(screen.getByRole("button", { name: "リストを作成" }));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "有効なアイテムデータが見つかりませんでした。M列（サークル名）からP列（番号）の値が全て入力されている行が必要です。",
+      ),
+    );
+    expect(onBulkAdd).not.toHaveBeenCalled();
+  });
+
   it("列数が不正なら警告し、既存の全textareaを変更しない", () => {
     renderImportScreen();
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
