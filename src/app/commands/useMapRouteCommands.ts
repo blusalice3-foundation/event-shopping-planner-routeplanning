@@ -1,6 +1,7 @@
 import { recordEntry } from "../../utils/ownRecord";
 import { MutationCancelledError } from "../state/useApplicationSnapshot";
 import { planDayMutation } from "../../features/consistency/domain/dayMutation";
+import { normalizeMapDay } from "../../features/consistency/domain/context";
 import type {
   ApplicationDayMutation,
   PersistenceSnapshot,
@@ -48,7 +49,17 @@ interface RotationDraft {
   /** Handed to the persisted setter; the overlay waits for that save to settle. */
   submitted: boolean;
   sawPendingSave: boolean;
+  /** Increments per scoped save request so only the latest one releases the overlay. */
+  submission: number;
 }
+
+/** Prefer the shown date so scoped reads are shared; a map key also selects itself. */
+const rotationCommandDay = (mapKey: string, activeEventDate: string) => {
+  const mapDay = normalizeMapDay(mapKey);
+  if (activeEventDate && normalizeMapDay(activeEventDate) === mapDay)
+    return activeEventDate;
+  return mapDay && normalizeMapDay(mapDay) === mapDay ? mapDay : mapKey;
+};
 
 const rotationDraftKey = (
   eventName: string,
@@ -344,9 +355,44 @@ export const useMapRouteCommands = ({
       }
       draft.submitted = true;
       draft.sawPendingSave = false;
-      saveRotation(draft.eventName, draft.mapKey, draft.screen, draft.angle);
+      if (!requestMutation) {
+        saveRotation(draft.eventName, draft.mapKey, draft.screen, draft.angle);
+        return;
+      }
+      // Scoped command: writes only this event's rotation sidecar, not a full snapshot.
+      const submission = ++draft.submission;
+      const command: ApplicationDayMutation = {
+        kind: "map-rotation",
+        eventName: draft.eventName,
+        day: rotationCommandDay(draft.mapKey, latest.activeEventDate),
+        mapKey: draft.mapKey,
+        screen: draft.screen,
+        angle: draft.angle,
+      };
+      const settle = () => {
+        // The committed angle is applied before this settles; a failure shows the durable one.
+        if (
+          rotationDrafts.current.get(key) === draft &&
+          draft.timer === null &&
+          draft.submission === submission
+        )
+          releaseRotationDraft(key);
+      };
+      void requestMutation({
+        events: [draft.eventName],
+        assertApplicable: () => {
+          if (
+            recordEntry(liveStateRef.current.mapData, draft.eventName)?.[
+              draft.mapKey
+            ]?.cells !== draft.cells
+          )
+            throw new MutationCancelledError();
+        },
+        dayMutation: command,
+        plan: (snapshot) => planDayMutation(snapshot, command),
+      }).then(settle, settle);
     },
-    [releaseRotationDraft, saveRotation],
+    [releaseRotationDraft, requestMutation, saveRotation],
   );
   // The durable value replaces the overlay once saves have settled: it then shows
   // this angle, or a cancelled save falls back to the durable angle.
@@ -433,6 +479,7 @@ export const useMapRouteCommands = ({
           timer: null,
           submitted: false,
           sawPendingSave: false,
+          submission: 0,
         };
         rotationDrafts.current.set(key, draft);
       }

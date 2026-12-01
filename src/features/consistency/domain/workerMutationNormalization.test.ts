@@ -11,6 +11,7 @@ import { getContextHalls, resolveDayMap } from "./context";
 import { collectDayMutation, planDayMutation } from "./dayMutation";
 import { createMembershipResolver } from "./membership";
 import { projectConsistencySnapshot } from "./projection";
+import { MutationTargetMissingError } from "../../../app/commands/applicationMutationCoordinator";
 import {
   validateSnapshotReferences,
   validateSnapshotStructure,
@@ -189,5 +190,81 @@ describe("worker visit normalization preserves exact membership and order", () =
       ...validateSnapshotStructure(plan.snapshot),
       ...validateSnapshotReferences(plan.snapshot),
     ]).toEqual([]);
+  });
+});
+
+describe("map rotation day mutation", () => {
+  const otherMap = "2日目マップ";
+  const source = (): PersistenceSnapshot => ({
+    eventLists: { event: [item("first", "A", "1")], other: [] },
+    eventMetadata: {},
+    executeModeItems: {},
+    dayModes: {},
+    mapData: { event: { [mapKey]: map(), [otherMap]: map() } },
+    mapRotationSettings: {
+      event: {
+        [mapKey]: { initialAngle: 10, mapTabAngle: 20, focusModeAngle: 30 },
+        [otherMap]: { initialAngle: 40, mapTabAngle: 50, focusModeAngle: 60 },
+      },
+      other: {
+        [mapKey]: { initialAngle: 1, mapTabAngle: 2, focusModeAngle: 3 },
+      },
+    },
+    mapViewportSettings: {},
+    routeSettings: {},
+    hallRouteSettings: {},
+    hallDefinitions: {},
+    eventConsistency: { event: createEventConsistency() },
+  });
+
+  it("changes one screen's normalized angle and keeps every other map and event", () => {
+    const before = source();
+    const original = structuredClone(before);
+    const plan = planDayMutation(before, {
+      kind: "map-rotation",
+      eventName: "event",
+      day,
+      mapKey,
+      screen: "focusMode",
+      angle: -45,
+    });
+    expect(plan.snapshot.mapRotationSettings).toEqual({
+      ...original.mapRotationSettings,
+      event: {
+        ...original.mapRotationSettings.event,
+        [mapKey]: { initialAngle: 10, mapTabAngle: 20, focusModeAngle: 315 },
+      },
+    });
+    expect(plan.snapshot.mapData).toBe(before.mapData);
+    expect(before).toEqual(original);
+  });
+
+  it("fills unset angles from the initial angle", () => {
+    const before = source();
+    delete before.mapRotationSettings.event;
+    const plan = planDayMutation(before, {
+      kind: "map-rotation",
+      eventName: "event",
+      day: mapKey,
+      mapKey,
+      screen: "mapTab",
+      angle: 375,
+    });
+    expect(plan.snapshot.mapRotationSettings.event).toEqual({
+      [mapKey]: { initialAngle: 0, mapTabAngle: 15, focusModeAngle: 0 },
+    });
+  });
+
+  it("requires the target map to exist on its date", () => {
+    expect(() =>
+      planDayMutation(source(), {
+        kind: "map-rotation",
+        eventName: "event",
+        day: "2日目",
+        mapKey,
+        screen: "mapTab",
+        angle: 90,
+      }),
+    ).toThrow(MutationTargetMissingError);
   });
 });

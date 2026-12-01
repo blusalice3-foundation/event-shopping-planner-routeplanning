@@ -59,7 +59,10 @@ const item = (id: string, day = "1日目") => ({
   purchaseStatus: "None",
   remarks: "エラーが発生しました",
 });
-async function seed(history = 10000) {
+async function seed(
+  history = 10000,
+  mapRotationSettings: PersistenceSnapshot["mapRotationSettings"] = {},
+) {
   const map = {
     maxRow: 6,
     maxCol: 6,
@@ -114,7 +117,7 @@ async function seed(history = 10000) {
       past: { "1日目": "execute" },
     },
     mapData: { event: { "1日目マップ": map, "3日目マップ": map } },
-    mapRotationSettings: {},
+    mapRotationSettings,
     mapViewportSettings: {
       event: {
         "1日目マップ": { zoomLevel: 100, offsetX: 1, offsetY: 2 },
@@ -556,6 +559,208 @@ it.each([0, 10000])(
     expect(saved.mapData).toEqual(before.mapData);
   },
 );
+
+const rotationSeed = () => ({
+  event: {
+    "1日目マップ": { initialAngle: 10, mapTabAngle: 20, focusModeAngle: 30 },
+    "3日目マップ": { initialAngle: 40, mapTabAngle: 50, focusModeAngle: 60 },
+  },
+  past: {
+    "1日目マップ": { initialAngle: 70, mapTabAngle: 80, focusModeAngle: 90 },
+  },
+});
+type Rotation = Extract<ApplicationDayMutation, { kind: "map-rotation" }>;
+const rotation = (
+  angle: number,
+  screen: Rotation["screen"] = "mapTab",
+  day = "1日目",
+): Rotation => ({
+  kind: "map-rotation",
+  eventName: "event",
+  day,
+  mapKey: "1日目マップ",
+  screen,
+  angle,
+});
+
+it.each([0, 10000])(
+  "writes a map rotation through its event sidecar only on a cold cache, history=%i",
+  async (history) => {
+    const before = await seed(history, rotationSeed());
+    const server = createPersistenceWorkerServer(db);
+    const get = vi.spyOn(IDBObjectStore.prototype, "get");
+    const cursor = vi.spyOn(IDBObjectStore.prototype, "openCursor");
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
+    const result = await server.day(rotation(-270), "rotation", {});
+    expect(result.status).toBe("committed");
+    expect(cursor).not.toHaveBeenCalled();
+    // Seven day-record heads plus the small verified rotation payload.
+    expect(get.mock.calls.filter(([key]) => key === "data")).toHaveLength(8);
+    expect(
+      get.mock.calls.some(
+        ([key]) =>
+          String(key).includes("past") || String(key).includes("3日目"),
+      ),
+    ).toBe(false);
+    expect(
+      put.mock.instances.every((store) =>
+        ["syncQueue", "mapRotationSettings"].includes(
+          (store as IDBObjectStore).name,
+        ),
+      ),
+    ).toBe(true);
+    const payloads = put.mock.calls.filter(
+      ([, key], index) =>
+        key === "data" &&
+        (put.mock.instances[index] as IDBObjectStore).name ===
+          "mapRotationSettings",
+    );
+    expect(payloads).toHaveLength(1);
+    // The rewritten event root keeps every map of the event; other events are untouched.
+    const records = put.mock.calls.filter(([, key]) =>
+      String(key).startsWith(DAY_RECORD_PREFIX),
+    );
+    expect(records.every(([value]) => value.eventName === "event")).toBe(true);
+    expect(
+      records
+        .map(([value]) => value.path.join())
+        .sort()
+        .join("|"),
+    ).toBe("|1日目マップ|3日目マップ");
+    if (result.status !== "committed") throw new Error("not committed");
+    expect(JSON.stringify(result.read.delta)).not.toContain("past-");
+    vi.restoreAllMocks();
+    const expected = {
+      ...before.mapRotationSettings,
+      event: {
+        ...before.mapRotationSettings.event,
+        "1日目マップ": {
+          initialAngle: 10,
+          mapTabAngle: 90,
+          focusModeAngle: 30,
+        },
+      },
+    };
+    const saved = (await db.readApplicationSnapshot()).snapshot;
+    expect(saved.mapRotationSettings).toEqual(expected);
+    expect(saved.eventLists).toEqual(before.eventLists);
+    expect(saved.mapData).toEqual(before.mapData);
+    expect(saved.dayModes).toEqual(before.dayModes);
+    expect(saved.mapViewportSettings).toEqual(before.mapViewportSettings);
+    // Independent scoped reads authenticate the rebuilt sidecar for each date.
+    resetDatabaseConnection();
+    const otherDay = await db.readDayCommandSnapshot({
+      eventName: "event",
+      day: "3日目",
+    });
+    expect(otherDay.snapshot.mapRotationSettings).toEqual({
+      event: { "3日目マップ": before.mapRotationSettings.event["3日目マップ"] },
+    });
+    resetDatabaseConnection();
+    const sameDay = await db.readDayCommandSnapshot({
+      eventName: "event",
+      day: "1日目",
+    });
+    expect(sameDay.snapshot.mapRotationSettings).toEqual({
+      event: { "1日目マップ": expected.event["1日目マップ"] },
+    });
+  },
+);
+
+it("keeps other maps and screens across warm scoped rotation commits", async () => {
+  const before = await seed(0, rotationSeed());
+  const server = createPersistenceWorkerServer(db);
+  expect((await server.day(rotation(15), "first", {})).status).toBe(
+    "committed",
+  );
+  const cursor = vi.spyOn(IDBObjectStore.prototype, "openCursor");
+  expect(
+    (await server.day(rotation(200, "focusMode"), "second", {})).status,
+  ).toBe("committed");
+  // A map key is accepted as its own scope date.
+  expect(
+    (await server.day(rotation(345, "mapTab", "1日目マップ"), "third", {}))
+      .status,
+  ).toBe("committed");
+  expect(cursor).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+  resetDatabaseConnection();
+  const saved = (await db.readApplicationSnapshot()).snapshot;
+  expect(saved.mapRotationSettings).toEqual({
+    ...before.mapRotationSettings,
+    event: {
+      ...before.mapRotationSettings.event,
+      "1日目マップ": {
+        initialAngle: 10,
+        mapTabAngle: 345,
+        focusModeAngle: 200,
+      },
+    },
+  });
+  resetDatabaseConnection();
+  const otherDay = await db.readDayCommandSnapshot({
+    eventName: "event",
+    day: "3日目",
+  });
+  expect(otherDay.snapshot.mapRotationSettings.event["3日目マップ"]).toEqual(
+    before.mapRotationSettings.event["3日目マップ"],
+  );
+});
+
+it("retries a rotation CAS conflict and retains another writer's rotation of a different map", async () => {
+  const before = await seed(0, rotationSeed());
+  let attempts = 0;
+  const changed = {
+    ...before.mapRotationSettings,
+    event: {
+      ...before.mapRotationSettings.event,
+      "3日目マップ": { initialAngle: 40, mapTabAngle: 120, focusModeAngle: 60 },
+    },
+  };
+  const server = createPersistenceWorkerServer({
+    ...db,
+    async commitDayCommandSnapshot(
+      ...args: Parameters<typeof db.commitDayCommandSnapshot>
+    ) {
+      if (++attempts === 1) await db.saveMapRotationSettings(changed);
+      return db.commitDayCommandSnapshot(...args);
+    },
+  });
+  expect((await server.day(rotation(75), "competing", {})).status).toBe(
+    "committed",
+  );
+  expect(attempts).toBe(2);
+  resetDatabaseConnection();
+  const saved = (await db.readApplicationSnapshot()).snapshot;
+  expect(saved.mapRotationSettings).toEqual({
+    ...changed,
+    event: {
+      ...changed.event,
+      "1日目マップ": { initialAngle: 10, mapTabAngle: 75, focusModeAngle: 30 },
+    },
+  });
+});
+
+it("rejects a scoped rotation write to another date's map", async () => {
+  const before = await seed(0, rotationSeed());
+  const server = createPersistenceWorkerServer(db);
+  const target = { eventName: "event", day: "1日目" };
+  const read = await server.readDay(target);
+  const proposed = structuredClone(
+    scopeDaySnapshot(read.delta.scope!.snapshot, "event", "1日目"),
+  );
+  proposed.mapRotationSettings.event["3日目マップ"] = {
+    initialAngle: 0,
+    mapTabAngle: 0,
+    focusModeAngle: 0,
+  };
+  await expect(
+    server.commitDay(proposed, read.observationId, target),
+  ).rejects.toThrow("another date");
+  expect(
+    (await db.readApplicationSnapshot()).snapshot.mapRotationSettings,
+  ).toEqual(before.mapRotationSettings);
+});
 
 it("upgrades signed DB 10 viewport settings into DB 11 date records without losing other dates or events", async () => {
   const original = await seed();
