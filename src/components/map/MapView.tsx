@@ -69,6 +69,15 @@ import {
   type MapPopupSession,
 } from "../../features/map/hooks/useMapPopupSession";
 
+// スマート挿入（プレビュー方式）の通知と拒否の理由。文言は「マップ」方式の検査
+// （validateMapSmartInsert）と、マップ方式の位置指定追加の失敗表示にそろえる。
+const LIST_END_HALL_ORDER_NOTICE =
+  "ホール順の規則により、追加対象と同じホール・優先度の末尾へ追加しました。";
+const PREVIEW_INSERT_GROUP_MISMATCH_MESSAGE =
+  "選択した位置は追加対象とホールまたは優先度が異なります。別の挿入位置を選んでください。";
+const PREVIEW_INSERT_UNAVAILABLE_MESSAGE =
+  "位置指定追加が現在利用できません。キャンセルして最新の状態からやり直してください。";
+
 const normalizeDisplayText = (value: string | null | undefined): string => {
   return (value || "").replace(/\u3000/g, " ").trim();
 };
@@ -255,6 +264,8 @@ const MapView: React.FC<MapViewProps> = ({
     isOpen: boolean;
     item: ShoppingItem | null;
     session?: MapPopupSession;
+    /** 選んだ位置へ挿入できなかった理由（プレビュー方式）。 */
+    error?: string;
   }>({ isOpen: false, item: null });
 
   const [batchInsertPendingIds, setBatchInsertPendingIds] = useState<
@@ -901,6 +912,36 @@ const MapView: React.FC<MapViewProps> = ({
     return () => window.clearTimeout(timeoutId);
   }, [visitMergeNotice, visitMergeNoticeRevision]);
 
+  // 「リスト末尾に追加」を通常の追加で成立させた場合、反映後の実行列で
+  // 追加した品目が末尾に無ければ、ホール順の規則で入った位置であることを知らせる。
+  const listEndPlacementCheckRef = useRef<{
+    itemIds: string[];
+    base: readonly string[];
+  } | null>(null);
+  const checkListEndPlacement = useCallback(
+    (insertedIds: string[]) => {
+      const placement = (insertedIds as ExecuteInsertedItemIds).placement;
+      // 既存の訪問先へ合流した場合は、合流の通知が位置を説明する。
+      if (placement === "merged-into-existing-visit" || placement === "mixed")
+        return;
+      listEndPlacementCheckRef.current = {
+        itemIds: [...insertedIds],
+        base: executeModeItemIds,
+      };
+    },
+    [executeModeItemIds],
+  );
+  useEffect(() => {
+    const check = listEndPlacementCheckRef.current;
+    if (!check || check.base === executeModeItemIds) return;
+    listEndPlacementCheckRef.current = null;
+    if (!check.itemIds.every((id) => executeModeItemIds.includes(id))) return;
+    const tail = new Set(executeModeItemIds.slice(-check.itemIds.length));
+    if (check.itemIds.every((id) => tail.has(id))) return;
+    setVisitMergeNotice(LIST_END_HALL_ORDER_NOTICE);
+    setVisitMergeNoticeRevision((previous) => previous + 1);
+  }, [executeModeItemIds]);
+
   const normalizeAffectedItemIds = useCallback(
     (result: string[] | void, fallbackIds: string[]): string[] => {
       if (Array.isArray(result)) return result.length > 0 ? result : [];
@@ -1281,6 +1322,23 @@ const MapView: React.FC<MapViewProps> = ({
       const isBatch =
         batchInsertPendingIds !== null && batchInsertPendingIds.length > 0;
       const idsToInsert = isBatch ? batchInsertPendingIds : [item.id];
+      const matchesInsertGroup = (referenceId: string) => {
+        const reference = itemsById.get(referenceId);
+        return (
+          reference !== undefined &&
+          idsToInsert.every((id) => {
+            const inserting = itemsById.get(id);
+            return (
+              inserting !== undefined &&
+              isSameExecutionPlacementGroup(inserting, reference, {
+                allItems: items,
+                mapData,
+                hallDefinitions: halls,
+              })
+            );
+          })
+        );
+      };
       // A displayed group boundary may have different neighbours in saved raw IDs.
       let position = requestedPosition;
       if (position.type === "before" || position.type === "after") {
@@ -1291,23 +1349,6 @@ const MapView: React.FC<MapViewProps> = ({
           insertDialogVisitItemIds[
             referenceIndex + (position.type === "after" ? 1 : -1)
           ];
-        const matchesInsertGroup = (referenceId: string) => {
-          const reference = itemsById.get(referenceId);
-          return (
-            reference !== undefined &&
-            idsToInsert.every((id) => {
-              const inserting = itemsById.get(id);
-              return (
-                inserting !== undefined &&
-                isSameExecutionPlacementGroup(inserting, reference, {
-                  allItems: items,
-                  mapData,
-                  hallDefinitions: halls,
-                })
-              );
-            })
-          );
-        };
         if (
           referenceIndex >= 0 &&
           adjacentId &&
@@ -1341,6 +1382,33 @@ const MapView: React.FC<MapViewProps> = ({
         if (insertedIds) batchAddToHallVisitList(insertedIds);
         return insertedIds;
       };
+      // 途中への挿入が規則で拒否されたときは、ダイアログを開いたまま理由を表示する。
+      const rejectInsertPosition = (
+        referenceItemId: string,
+        type: "before" | "after",
+      ) => {
+        const referenceIndex =
+          insertDialogVisitItemIds.indexOf(referenceItemId);
+        const neighbourId =
+          referenceIndex >= 0
+            ? insertDialogVisitItemIds[
+                referenceIndex + (type === "after" ? 1 : -1)
+              ]
+            : undefined;
+        const groupMismatch =
+          !matchesInsertGroup(referenceItemId) &&
+          !(neighbourId && matchesInsertGroup(neighbourId));
+        setInsertDialogState((prev) =>
+          prev.session === session
+            ? {
+                ...prev,
+                error: groupMismatch
+                  ? PREVIEW_INSERT_GROUP_MISMATCH_MESSAGE
+                  : PREVIEW_INSERT_UNAVAILABLE_MESSAGE,
+              }
+            : prev,
+        );
+      };
 
       if (position.type === "before" || position.type === "after") {
         if (isBatch && onBatchAddToExecuteListAtPosition) {
@@ -1352,7 +1420,10 @@ const MapView: React.FC<MapViewProps> = ({
             ),
             idsToInsert,
           );
-          if (!insertedIds) return;
+          if (!insertedIds) {
+            rejectInsertPosition(position.referenceItemId, position.type);
+            return;
+          }
           batchAddToHallVisitList(insertedIds);
         } else if (isBatch) {
           if (!addBatchNormally()) return;
@@ -1377,7 +1448,10 @@ const MapView: React.FC<MapViewProps> = ({
               [idsToInsert[0]],
             );
           }
-          if (!insertedIds) return;
+          if (!insertedIds) {
+            rejectInsertPosition(position.referenceItemId, position.type);
+            return;
+          }
           batchAddToHallVisitList(insertedIds);
         } else {
           return;
@@ -1394,8 +1468,14 @@ const MapView: React.FC<MapViewProps> = ({
                 onBatchAddToExecuteListAtPosition(idsToInsert, lastId, "after"),
                 idsToInsert,
               );
-              if (!insertedIds) return;
-              batchAddToHallVisitList(insertedIds);
+              if (insertedIds) batchAddToHallVisitList(insertedIds);
+              else {
+                // 末尾の品目とホール・優先度が異なり位置指定が拒否された場合は、
+                // 通常の追加で同じホール・優先度の末尾へ入れる。
+                const addedIds = addBatchNormally();
+                if (!addedIds) return;
+                checkListEndPlacement(addedIds);
+              }
             } else if (onBatchAddToExecuteList) {
               const insertedIds = normalizeInsertedItemIds(
                 onBatchAddToExecuteList(idsToInsert),
@@ -1430,11 +1510,19 @@ const MapView: React.FC<MapViewProps> = ({
             const collectedIds: string[] = [];
             for (const id of idsToInsert) {
               if (insertAfter) {
-                const insertedIds = normalizeInsertedItemIds(
+                let insertedIds = normalizeInsertedItemIds(
                   onAddToExecuteListAtPosition(id, insertAfter, "after"),
                   [id],
                 );
-                if (!insertedIds) return;
+                if (!insertedIds) {
+                  // 位置指定が拒否された場合は、通常の追加で同じホール・優先度の末尾へ入れる。
+                  insertedIds = normalizeInsertedItemIds(
+                    onAddToExecuteList(id),
+                    [id],
+                  );
+                  if (!insertedIds) return;
+                  checkListEndPlacement(insertedIds);
+                }
                 collectedIds.push(...insertedIds);
               } else {
                 const insertedIds = normalizeInsertedItemIds(
@@ -1504,6 +1592,7 @@ const MapView: React.FC<MapViewProps> = ({
       halls,
       batchAddToHallVisitList,
       normalizeInsertedItemIds,
+      checkListEndPlacement,
     ],
   );
 
@@ -2201,6 +2290,7 @@ const MapView: React.FC<MapViewProps> = ({
             nearbyVisitItems={insertDialogNearbyItems}
             allVisitItems={insertDialogAllVisitItems}
             hasHallDefinition={insertDialogHasHall}
+            errorMessage={insertDialogState.error}
             onSelect={handleInsertPositionSelect}
             onCancel={() => {
               const session = insertDialogState.session;

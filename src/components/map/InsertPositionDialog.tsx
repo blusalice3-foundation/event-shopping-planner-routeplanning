@@ -25,6 +25,8 @@ interface InsertPositionDialogProps {
   nearbyVisitItems: NearbyVisitItem[];
   allVisitItems?: VisitListEntry[];
   hasHallDefinition: boolean;
+  /** 選んだ位置へ追加できなかった理由。 */
+  errorMessage?: string;
   onSelect: (position: InsertPosition) => void;
   onCancel: () => void;
 }
@@ -189,6 +191,7 @@ const InsertPositionDialog: React.FC<InsertPositionDialogProps> = ({
   nearbyVisitItems,
   allVisitItems = [],
   hasHallDefinition,
+  errorMessage,
   onSelect,
   onCancel,
 }) => {
@@ -239,6 +242,15 @@ const InsertPositionDialog: React.FC<InsertPositionDialogProps> = ({
             {addingItem.circle ? ` (${addingItem.circle})` : ""}
           </div>
         </div>
+
+        {errorMessage && (
+          <p
+            role="alert"
+            className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+          >
+            {errorMessage}
+          </p>
+        )}
 
         <PreviewMode
           addingItem={addingItem}

@@ -406,3 +406,166 @@ describe("MapView insertion preview batch references", () => {
     }
   });
 });
+
+describe("MapView insertion preview list end and rejection reasons", () => {
+  const listEndNotice =
+    "ホール順の規則により、追加対象と同じホール・優先度の末尾へ追加しました。";
+  const renderPreview = (
+    raw: string[],
+    pending: ShoppingItem,
+    siblings: ShoppingItem[] = [],
+  ) => {
+    const pendingItems = [pending, ...siblings];
+    const ports = {
+      onAddToExecuteList: vi.fn(() => [pending.id]),
+      onAddToExecuteListAtPosition: vi.fn(() => [pending.id]),
+      onBatchAddToExecuteList: vi.fn(() =>
+        pendingItems.map((entry) => entry.id),
+      ),
+      onBatchAddToExecuteListAtPosition: vi.fn(() =>
+        pendingItems.map((entry) => entry.id),
+      ),
+      onRemoveFromExecuteList: vi.fn(),
+      onMoveToFirst: vi.fn(),
+      onMoveToLast: vi.fn(),
+      onUpdateHallRouteSettings: vi.fn(),
+    };
+    const props: ComponentProps<typeof MapView> = {
+      ...ports,
+      mapData,
+      mapName: "Day1マップ",
+      eventDate: "Day1",
+      operationScope: '["preview-event",0,"Day1","Day1マップ"]',
+      items: [...baseItems.map((entry) => ({ ...entry })), ...pendingItems],
+      executeModeItemIds: raw,
+      halls,
+      hallRouteSettings: {
+        hallOrder: ["hall-a", "hall-b"],
+        hallVisitLists: [],
+      },
+      smartInsertEnabled: true,
+      smartInsertMode: "preview",
+    };
+    const view = render(<MapView {...props} />);
+    fireEvent.click(screen.getByTestId("open-pending-map-cell"));
+    const popup = screen.getByRole("dialog", { name: /のアイテム一覧$/ });
+    fireEvent.click(
+      siblings.length
+        ? within(popup).getByTitle(/: 0\/2件追加済み$/)
+        : within(popup).getByText(pending.id, { exact: true }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "追加位置を選択" });
+    return {
+      dialog,
+      ports,
+      commit: (next: string[]) =>
+        view.rerender(<MapView {...props} executeModeItemIds={next} />),
+    };
+  };
+  const chooseListEnd = (dialog: HTMLElement) =>
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "リスト末尾に追加" }),
+    );
+
+  it("adds at the group end when the last item is another hall and tells where it went", () => {
+    const { dialog, ports, commit } = renderPreview(
+      ["a1", "b1", "hall-b"],
+      item("pending", "A", "03a"),
+    );
+    ports.onAddToExecuteListAtPosition.mockReturnValue([]);
+    chooseListEnd(dialog);
+    expect(ports.onAddToExecuteListAtPosition).toHaveBeenCalledExactlyOnceWith(
+      "pending",
+      "hall-b",
+      "after",
+    );
+    expect(ports.onAddToExecuteList).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(
+      screen.queryByRole("dialog", { name: "追加位置を選択" }),
+    ).not.toBeInTheDocument();
+    commit(["a1", "b1", "pending", "hall-b"]);
+    expect(screen.getByRole("status")).toHaveTextContent(listEndNotice);
+  });
+
+  it("keeps the list-end insertion without a notice when the last item is in the same group", () => {
+    const { dialog, ports, commit } = renderPreview(
+      ["a1", "hall-b", "b1"],
+      item("pending", "A", "03a"),
+    );
+    chooseListEnd(dialog);
+    expect(ports.onAddToExecuteListAtPosition).toHaveBeenCalledExactlyOnceWith(
+      "pending",
+      "b1",
+      "after",
+    );
+    expect(ports.onAddToExecuteList).not.toHaveBeenCalled();
+    commit(["a1", "hall-b", "b1", "pending"]);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("does not tell about the hall order when the normal add lands at the list end", () => {
+    // 位置指定が拒否されても、通常の追加の結果が実行列の末尾なら通知しない。
+    const { dialog, ports, commit } = renderPreview(
+      ["a1", "b1", "hall-b"],
+      item("pending", "A", "03a"),
+    );
+    ports.onAddToExecuteListAtPosition.mockReturnValue([]);
+    chooseListEnd(dialog);
+    expect(ports.onAddToExecuteList).toHaveBeenCalledExactlyOnceWith("pending");
+    commit(["a1", "b1", "hall-b", "pending"]);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("adds a batch at the group end when the last item is another hall", () => {
+    const { dialog, ports, commit } = renderPreview(
+      ["a1", "b1", "hall-b"],
+      item("pending", "A", "03a"),
+      [item("pending-sibling", "A", "03a2")],
+    );
+    ports.onBatchAddToExecuteListAtPosition.mockReturnValue([]);
+    chooseListEnd(dialog);
+    expect(ports.onBatchAddToExecuteList).toHaveBeenCalledExactlyOnceWith([
+      "pending",
+      "pending-sibling",
+    ]);
+    expect(
+      screen.queryByRole("dialog", { name: "追加位置を選択" }),
+    ).not.toBeInTheDocument();
+    commit(["a1", "b1", "pending", "pending-sibling", "hall-b"]);
+    expect(screen.getByRole("status")).toHaveTextContent(listEndNotice);
+  });
+
+  it.each([
+    {
+      name: "a different hall",
+      marker: "D",
+      message:
+        "選択した位置は追加対象とホールまたは優先度が異なります。別の挿入位置を選んでください。",
+    },
+    {
+      name: "an unavailable position in the same hall",
+      marker: "B",
+      message:
+        "位置指定追加が現在利用できません。キャンセルして最新の状態からやり直してください。",
+    },
+  ])(
+    "explains a rejected middle insertion at $name and keeps the dialog",
+    ({ marker, message }) => {
+      const { dialog, ports } = renderPreview(
+        ["a1", "b1", "hall-b"],
+        item("pending", "A", "03a"),
+      );
+      ports.onAddToExecuteListAtPosition.mockReturnValue([]);
+      fireEvent.click(
+        within(dialog).getByRole("button", {
+          name: `挿入位置 ${marker} を選択`,
+        }),
+      );
+      expect(ports.onAddToExecuteList).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "追加位置を選択" })).toBe(
+        dialog,
+      );
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(message);
+    },
+  );
+});

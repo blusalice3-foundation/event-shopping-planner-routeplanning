@@ -463,3 +463,99 @@ test("11番 訪問リストの区間反転は複数スペースの範囲をス�
   await page.getByTitle("元に戻す (Ctrl+Z)", { exact: true }).click();
   await expect.poll(order).toEqual(["a1", "a1-2", "b1", "c1", "hall-b"]);
 });
+
+test.describe("12番 スマート挿入（プレビュー方式）", () => {
+  const listEndNotice =
+    "ホール順の規則により、追加対象と同じホール・優先度の末尾へ追加しました。";
+
+  async function openPreview(page: Page) {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await restore(
+      page,
+      hallMapBackup(
+        [
+          hallItem("a1", "A", "01a"),
+          hallItem("hall-b", "B", "01a"),
+          hallItem("b1", "A", "02a"),
+          hallItem("new-a", "A", "03a"),
+        ],
+        ["a1", "b1", "hall-b"],
+      ),
+    );
+    await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+    const smart = page.getByTitle(/^スマート挿入:/);
+    if ((await smart.getAttribute("title"))?.includes("無効"))
+      await smart.click();
+    if (!(await smart.getAttribute("title"))?.includes("プレビュー")) {
+      await smart.hover();
+      await page.mouse.down();
+      await page.waitForTimeout(650);
+      await page.mouse.up();
+    }
+    await expect(smart).toHaveAttribute("title", /有効.*プレビュー/);
+    await page
+      .locator("canvas")
+      .first()
+      .click({ position: { x: 42, y: 98 } });
+    const popup = page.getByRole("dialog", { name: /A-.*のアイテム一覧/ });
+    await expect(popup).toBeVisible();
+    await popup.getByText("new-a", { exact: true }).first().click();
+    const dialog = page.getByRole("dialog", {
+      name: "追加位置を選択",
+      exact: true,
+    });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  async function executeOrder(page: Page) {
+    const list = page.getByTitle("リスト表示に切り替え", { exact: true });
+    if (await list.isVisible()) await list.click();
+    const grouping = page
+      .getByRole("button", { name: "スペース別", exact: true })
+      .first();
+    if ((await grouping.getAttribute("class"))?.includes("bg-blue-600"))
+      await grouping.click();
+    return page
+      .locator(
+        '[data-shopping-drag-column="execute"] [data-item-id]:not([data-space-group-key])',
+      )
+      .evaluateAll((elements) =>
+        elements.map((element) => element.getAttribute("data-item-id")),
+      );
+  }
+
+  test("実行列の最後が別のホールでも「リスト末尾に追加」が成立し、入った位置を知らせる", async ({
+    page,
+  }) => {
+    const dialog = await openPreview(page);
+    await dialog
+      .getByRole("button", { name: "リスト末尾に追加", exact: true })
+      .click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole("status").filter({ hasText: listEndNotice }),
+    ).toBeVisible();
+    await expect
+      .poll(() => executeOrder(page))
+      .toEqual(["a1", "b1", "new-a", "hall-b"]);
+  });
+
+  test("ホールの異なる位置への挿入は理由を表示し、ダイアログを残す", async ({
+    page,
+  }) => {
+    const dialog = await openPreview(page);
+    await dialog
+      .getByRole("button", { name: "挿入位置 D を選択", exact: true })
+      .click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "選択した位置は追加対象とホールまたは優先度が異なります。別の挿入位置を選んでください。",
+    );
+    await expect(dialog).toBeVisible();
+    await dialog
+      .getByRole("button", { name: "キャンセル", exact: true })
+      .click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => executeOrder(page)).toEqual(["a1", "b1", "hall-b"]);
+  });
+});
