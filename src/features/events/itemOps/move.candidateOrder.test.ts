@@ -75,6 +75,41 @@ describe("candidate column order (stage 3, 9-A)", () => {
     },
   );
 
+  // 2026-12-02 利用者の決定：戻すドラッグの落とした位置で内部順を決めない。
+  it.each([
+    ["a single item", new Set<string>()],
+    ["a selection", new Set(["e1", "e2"])],
+  ])(
+    "returns execute items to their stored slots regardless of the drop position (%s)",
+    (_label, selectedIds) => {
+      const allItems = [...fixture(), makeItem("e2", "D", "05")];
+      const executeModeItems = { [dayName]: ["e1", "e2"] };
+      const stored = allItems.map((item) => item.id);
+      for (const hoverId of ["c1", "c2", "c3", "__END_OF_LIST__"]) {
+        const result = computeMoveItem({
+          dragId: "e1",
+          hoverId,
+          sourceColumn: "execute",
+          targetColumn: "candidate",
+          mode: "edit",
+          effectiveSelectedIds: selectedIds,
+          allItems,
+          executeModeItems,
+          dayName,
+          selectedBlockFilters: new Set(),
+        });
+        expect(result.executeModeItems?.[dayName]).toEqual(
+          selectedIds.size ? [] : ["e2"],
+        );
+        expect(result.transferredItemIds).toEqual(
+          selectedIds.size ? ["e1", "e2"] : ["e1"],
+        );
+        expect(
+          (result.eventListItems ?? allItems).map((item) => item.id),
+        ).toEqual(stored);
+      }
+    },
+  );
   it("keeps execute-column drag and arrow reordering", () => {
     const allItems = [
       makeItem("a", "A", "01"),

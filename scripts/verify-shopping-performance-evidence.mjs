@@ -623,9 +623,14 @@ export function validateAcceptedScenarioProof(sample, condition) {
   );
   if (condition.direction === "execute-to-candidate") {
     const order = proof.candidateOrderProof;
+    // 2026-12-02 (AGENTS.md): current evidence keeps stored slots; the older
+    // drop-boundary contract remains valid only for historical evidence.
+    const storedSlot =
+      order?.contract === "candidate-stored-slot-and-default-display";
     assert(
       tail.length === 0 &&
-        order?.contract === "candidate-raw-boundary-and-default-display" &&
+        (storedSlot ||
+          order?.contract === "candidate-raw-boundary-and-default-display") &&
         order.rawOrderVerified === true &&
         order.defaultDisplayOrderVerified === true &&
         uniqueStrings(order.expectedItemOrder) &&
@@ -653,31 +658,47 @@ export function validateAcceptedScenarioProof(sample, condition) {
         ) &&
         sameMembers(order.sourceIds, moved) &&
         uniqueStrings(order.displayedBeforeIds) &&
-        ["next-displayed-row", "collapsed-first-member"].includes(
-          order.boundaryKind,
-        ) &&
+        (storedSlot
+          ? order.boundaryKind === "stored-slot"
+          : ["next-displayed-row", "collapsed-first-member"].includes(
+              order.boundaryKind,
+            )) &&
         order.displayedBeforeIds.includes(order.anchorId),
       "Reverse scenario does not independently prove full raw order and numeric display order",
     );
-    const boundary =
-      order.boundaryKind === "collapsed-first-member"
-        ? order.anchorId
-        : (order.displayedBeforeIds[
-            order.displayedBeforeIds.indexOf(order.anchorId) + 1
-          ] ?? null);
-    const start = order.expectedRawCandidateIds.indexOf(order.sourceIds[0]);
-    assert(
-      boundary === order.boundaryId &&
-        start >= 0 &&
-        sameJson(
-          order.expectedRawCandidateIds.slice(start, start + moved.length),
-          order.sourceIds,
-        ) &&
-        (boundary === null
-          ? start + moved.length === order.expectedRawCandidateIds.length
-          : order.expectedRawCandidateIds[start + moved.length] === boundary),
-      "Reverse scenario moved block does not precede its independent candidate boundary",
-    );
+    if (storedSlot) {
+      assert(
+        uniqueStrings(order.beforeItemOrder) &&
+          sameJson(order.expectedItemOrder, order.beforeItemOrder) &&
+          sameJson(
+            order.expectedRawCandidateIds,
+            order.beforeItemOrder.filter(
+              (id) => !order.expectedExecuteIds.includes(id),
+            ),
+          ),
+        "Reverse scenario does not keep every moved item in its stored slot",
+      );
+    } else {
+      const boundary =
+        order.boundaryKind === "collapsed-first-member"
+          ? order.anchorId
+          : (order.displayedBeforeIds[
+              order.displayedBeforeIds.indexOf(order.anchorId) + 1
+            ] ?? null);
+      const start = order.expectedRawCandidateIds.indexOf(order.sourceIds[0]);
+      assert(
+        boundary === order.boundaryId &&
+          start >= 0 &&
+          sameJson(
+            order.expectedRawCandidateIds.slice(start, start + moved.length),
+            order.sourceIds,
+          ) &&
+          (boundary === null
+            ? start + moved.length === order.expectedRawCandidateIds.length
+            : order.expectedRawCandidateIds[start + moved.length] === boundary),
+        "Reverse scenario moved block does not precede its independent candidate boundary",
+      );
+    }
   } else {
     validateForwardOrderProof(sample, condition);
     const expectedTailCount =

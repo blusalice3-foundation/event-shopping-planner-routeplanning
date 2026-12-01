@@ -2293,42 +2293,10 @@ export async function verifyContinuousTransferResult(
     { length: performanceMeasurementSampleCount + 1 },
     (_, i) => i,
   ).reverse();
-  let expectedItems = [...execute, ...candidates];
-  if (condition.direction === "execute-to-candidate") {
-    let executing = new Set(execute);
-    const number = (id: string) =>
-      id.startsWith("e")
-        ? half - Number(id.slice(1))
-        : half + Number(id.slice(1)) + 1;
-    // The user-visible candidate order is numeric, while durable order retains
-    // all event slots and uses the next displayed item as the insertion boundary.
-    for (let i = 0; i <= performanceMeasurementSampleCount; i++) {
-      const id = `e${i}`;
-      const rawCandidates = expectedItems.filter(
-        (item) => !executing.has(item),
-      );
-      const displayed = [...rawCandidates].sort(
-        (a, b) => number(a) - number(b),
-      );
-      const anchor = i === 0 ? "c0" : `e${i - 1}`;
-      const boundary = displayed[displayed.indexOf(anchor) + 1];
-      const insert = boundary
-        ? rawCandidates.indexOf(boundary)
-        : rawCandidates.length;
-      rawCandidates.splice(insert, 0, id);
-      const remaining = expectedItems.filter(
-        (item) => executing.has(item) && item !== id,
-      );
-      let candidateIndex = 0,
-        executeIndex = 0;
-      expectedItems = expectedItems.map((item) =>
-        executing.has(item) && item !== id
-          ? remaining[executeIndex++]
-          : rawCandidates[candidateIndex++],
-      );
-      executing = new Set(remaining);
-    }
-  }
+  // Execute-to-candidate keeps every durable slot (2026-12-02, AGENTS.md
+  // 「候補列へ戻すドラッグの保存順の検証を変更」): the drop position no longer
+  // sets the saved candidate order, and the visible order stays numeric.
+  const expectedItems = [...execute, ...candidates];
   const expectedExecute =
     condition.direction === "candidate-to-execute"
       ? ["e0", ...moved.map((i) => `c${i}`), ...execute.slice(1)]

@@ -2385,7 +2385,9 @@ for (const input of ["native", "touch"] as const)
     ).not.toContain("merge-offscreen");
   });
 for (const input of ["native", "touch"] as const)
-  test(`candidate lower-half hover preserves the existing next-row insertion: ${input}`, async ({
+  // 2026-12-02 利用者の決定（AGENTS.md「候補列へ戻すドラッグの保存順の検証を変更」）：
+  // 落とした位置で保存順を決めず、ボタンで戻す場合と同じ保存順にする。
+  test(`candidate lower-half hover returns the item to its stored slot: ${input}`, async ({
     page,
   }) => {
     await restore(page, fixture(3, true));
@@ -2395,13 +2397,6 @@ for (const input of ["native", "touch"] as const)
     const result = await hover(page, input, "one", "after", false);
     expect(result.guides).toHaveLength(0);
     await finish(page, input, true, "candidate");
-    await expect
-      .poll(async () =>
-        ((await stored(page, "eventLists"))[eventName] as { id: string }[]).map(
-          (item) => item.id,
-        ),
-      )
-      .toEqual(["one", "two", "three"]);
     await expect
       .poll(
         async () =>
@@ -2413,6 +2408,13 @@ for (const input of ["native", "touch"] as const)
           )[day],
       )
       .toEqual([]);
+    await expect
+      .poll(async () =>
+        ((await stored(page, "eventLists"))[eventName] as { id: string }[]).map(
+          (item) => item.id,
+        ),
+      )
+      .toEqual(["one", "three", "two"]);
   });
 interface RenderProbe {
   counts: Record<string, number>;
@@ -2638,7 +2640,8 @@ for (const input of ["native", "touch"] as const)
       await expect.poll(() => ids(page, "execute")).toEqual(expectedDisplay);
     });
 for (const input of ["native", "touch"] as const)
-  test(`collapsed candidate header preserves the first-member anchor: ${input}`, async ({
+  // 2026-12-02 利用者の決定：折りたたんだ見出しへ戻しても、保存順は元の位置のまま。
+  test(`collapsed candidate header drop returns the item to its stored slot: ${input}`, async ({
     page,
   }) => {
     await restore(page, fixture(3, true));
@@ -2691,12 +2694,23 @@ for (const input of ["native", "touch"] as const)
     ).toHaveCount(0);
     await finish(page, input, true, "candidate");
     await expect
+      .poll(
+        async () =>
+          (
+            (await stored(page, "executeModeItems"))[eventName] as Record<
+              string,
+              string[]
+            >
+          )[day],
+      )
+      .toEqual([]);
+    await expect
       .poll(async () =>
         ((await stored(page, "eventLists"))[eventName] as { id: string }[]).map(
           (item) => item.id,
         ),
       )
-      .toEqual(["two", "one", "three"]);
+      .toEqual(["one", "three", "two"]);
     await reopen(page);
     await expect
       .poll(async () =>
@@ -2704,7 +2718,7 @@ for (const input of ["native", "touch"] as const)
           (item) => item.id,
         ),
       )
-      .toEqual(["two", "one", "three"]);
+      .toEqual(["one", "three", "two"]);
   });
 /** Public scrolling for functional setup only; timing scenarios never call this. */
 async function revealFunctionalTarget(page: Page, id: string) {

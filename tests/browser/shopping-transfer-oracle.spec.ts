@@ -40,28 +40,33 @@ const fixture = (
   executeIds: ["e1", "e2", "e3"],
 });
 
-test("reverse same-visit order distinguishes the raw boundary from the displayed visit tail", () => {
+// 2026-12-02 利用者の決定（AGENTS.md「候補列へ戻すドラッグの保存順の検証を変更」）：
+// 実行列から候補列へ戻すとき、落とした位置で保存順を決めない。保存順はボタンで戻す場合と
+// 同じ（各品目は元の位置のまま）で、候補列の表示はブロック→番号の順。
+test("reverse same-visit order keeps the stored slots and the displayed visit tail", () => {
   const before = fixture("same");
   const original = structuredClone(before);
   const result = reverseCandidateOrderExpectation(before, ["e1", "e2"], {
     anchorId: "c0",
   });
-  expect(result.boundaryId).toBe("c3");
-  expect(result.expectedItemOrder).toEqual([
-    "c0",
-    "c1",
-    "e3",
-    "c2",
+  expect(result.contract).toBe("candidate-stored-slot-and-default-display");
+  expect(result.boundaryKind).toBe("stored-slot");
+  expect(result.beforeItemOrder).toEqual([
     "e1",
     "e2",
+    "e3",
+    "c0",
+    "c1",
+    "c2",
     "c3",
   ]);
+  expect(result.expectedItemOrder).toEqual(result.beforeItemOrder);
   expect(result.expectedRawCandidateIds).toEqual([
+    "e1",
+    "e2",
     "c0",
     "c1",
     "c2",
-    "e1",
-    "e2",
     "c3",
   ]);
   expect(result.expectedDisplayIds).toEqual([
@@ -76,7 +81,7 @@ test("reverse same-visit order distinguishes the raw boundary from the displayed
   expect(before).toEqual(original);
 });
 
-test("reverse multiple merge keeps the moved block at one raw boundary", () => {
+test("reverse multiple merge keeps each moved member in its stored slot", () => {
   const result = reverseCandidateOrderExpectation(
     fixture("multiple"),
     ["e1", "e2"],
@@ -84,11 +89,10 @@ test("reverse multiple merge keeps the moved block at one raw boundary", () => {
       anchorId: "c0",
     },
   );
-  expect(result.boundaryId).toBe("c1");
   expect(result.expectedRawCandidateIds).toEqual([
-    "c0",
     "e1",
     "e2",
+    "c0",
     "c1",
     "c2",
     "c3",
@@ -101,15 +105,9 @@ test("reverse multiple merge keeps the moved block at one raw boundary", () => {
     "c2",
     "c3",
   ]);
-  expect(
-    result.expectedRawCandidateIds.filter((id) => ["c1", "e2"].includes(id)),
-  ).toEqual(["e2", "c1"]);
-  expect(
-    result.expectedDisplayIds.filter((id) => ["c1", "e2"].includes(id)),
-  ).toEqual(["c1", "e2"]);
 });
 
-test("reverse mixed transfer preserves source order while numeric display interleaves visits", () => {
+test("reverse mixed transfer keeps the stored order while numeric display interleaves visits", () => {
   const result = reverseCandidateOrderExpectation(
     fixture("mixed"),
     ["e1", "e2", "e3"],
@@ -119,10 +117,10 @@ test("reverse mixed transfer preserves source order while numeric display interl
   );
   expect(result.sourceIds).toEqual(["e1", "e2", "e3"]);
   expect(result.expectedItemOrder).toEqual([
-    "c0",
     "e1",
     "e2",
     "e3",
+    "c0",
     "c1",
     "c2",
     "c3",
@@ -139,7 +137,7 @@ test("reverse mixed transfer preserves source order while numeric display interl
   expect(result.expectedExecuteIds).toEqual([]);
 });
 
-test("reverse offscreen destination does not relocate a moved member to an unrelated raw visit tail", () => {
+test("reverse offscreen destination keeps moved members in their stored slots", () => {
   const result = reverseCandidateOrderExpectation(
     fixture("offscreen"),
     ["e1", "e2"],
@@ -147,11 +145,10 @@ test("reverse offscreen destination does not relocate a moved member to an unrel
       anchorId: "c0",
     },
   );
-  expect(result.boundaryId).toBe("c1");
   expect(result.expectedRawCandidateIds).toEqual([
-    "c0",
     "e1",
     "e2",
+    "c0",
     "c1",
     "c2",
     "c3",
@@ -166,7 +163,7 @@ test("reverse offscreen destination does not relocate a moved member to an unrel
   ]);
 });
 
-test("collapsed candidate header uses its existing first-member boundary", () => {
+test("collapsed candidate header drop also keeps the stored slots", () => {
   const result = reverseCandidateOrderExpectation(
     fixture("collapsed"),
     ["e1"],
@@ -175,8 +172,9 @@ test("collapsed candidate header uses its existing first-member boundary", () =>
       collapsedFirstMemberId: "c0",
     },
   );
-  expect(result.boundaryKind).toBe("collapsed-first-member");
-  expect(result.boundaryId).toBe("c0");
+  expect(result.boundaryKind).toBe("stored-slot");
+  expect(result.anchorId).toBe("c0");
+  expect(result.expectedItemOrder).toEqual(result.beforeItemOrder);
   expect(result.expectedRawCandidateIds).toEqual([
     "e1",
     "c0",
@@ -188,7 +186,7 @@ test("collapsed candidate header uses its existing first-member boundary", () =>
   expect(result.expectedExecuteIds).toEqual(["e2", "e3"]);
 });
 
-test("reverse boundary oracle preserves another day's item slots and execution order", () => {
+test("reverse stored-slot oracle preserves another day's item slots and execution order", () => {
   const before = {
     items: [
       item("old", "01a", "2日目"),
@@ -202,12 +200,11 @@ test("reverse boundary oracle preserves another day's item slots and execution o
   const result = reverseCandidateOrderExpectation(before, ["e1"], {
     anchorId: "c10",
   });
-  expect(result.boundaryId).toBeNull();
-  expect(result.expectedItemOrder).toEqual(["old", "e2", "c10", "c2", "e1"]);
+  expect(result.expectedItemOrder).toEqual(["old", "e2", "c10", "e1", "c2"]);
+  expect(result.expectedRawCandidateIds).toEqual(["c10", "e1", "c2"]);
   expect(result.expectedExecuteIds).toEqual(["e2"]);
   expect(result.expectedDisplayIds).toEqual(["c2", "e1", "c10"]);
 });
-
 test("candidate default order is stable Japanese numeric block/number order", () => {
   const values = [
     item("a10", "10a"),

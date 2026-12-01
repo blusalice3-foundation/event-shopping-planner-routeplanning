@@ -42,6 +42,7 @@ export interface MoveItemResult {
  * - editモード列間移動（candidate→execute, execute→candidate）
  * - editモード同列リオーダー（execute列内）
  * candidate列内の並べ替えは受け付けない（候補列で並びを変えられるのは「番号で並べ替え」だけ）。
+ * execute→candidateも落とした位置で候補列の内部順を変えない。
  */
 export function computeMoveItem(params: {
   dragId: string;
@@ -346,11 +347,6 @@ export function computeMoveItem(params: {
           normalizeExecutionVisitDay(item.eventDate) === normalizedDayName &&
           executeIdsSet.has(item.id),
       );
-      const candidateItems = allItems.filter(
-        (item) =>
-          normalizeExecutionVisitDay(item.eventDate) === normalizedDayName &&
-          !executeIdsSet.has(item.id),
-      );
 
       let itemsToMove: ShoppingItem[] = [];
       if (isDragInEffectiveSelection) {
@@ -389,48 +385,9 @@ export function computeMoveItem(params: {
         recordEntry(executeModeItems, savedDayName) || []
       ).filter((id) => !itemIdsToMove.includes(id));
 
-      // candidate列のリオーダー
-      let newCandidateList: ShoppingItem[];
-      if (isAppendToEnd) {
-        newCandidateList = [...candidateItems, ...itemsToMove];
-      } else {
-        const hoverIndex = candidateItems.findIndex(
-          (item) => item.id === hoverId,
-        );
-        if (hoverIndex === -1) {
-          newCandidateList = [...candidateItems, ...itemsToMove];
-        } else {
-          const listWithoutMoved = candidateItems.filter(
-            (item) => !itemIdsToMove.includes(item.id),
-          );
-          listWithoutMoved.splice(hoverIndex, 0, ...itemsToMove);
-          newCandidateList = listWithoutMoved;
-        }
-      }
-
-      // allItemsのリビルド
-      const remainingExecuteItems = executeItems.filter(
-        (item) => !itemIdsToMove.includes(item.id),
-      );
-      const execShift = [...remainingExecuteItems];
-      const candShift = [...newCandidateList];
-
-      const newItems = allItems.map((item) => {
-        if (normalizeExecutionVisitDay(item.eventDate) !== normalizedDayName)
-          return item;
-        if (executeIdsSet.has(item.id) && !itemIdsToMove.includes(item.id)) {
-          return execShift.shift() || item;
-        } else if (
-          !executeIdsSet.has(item.id) ||
-          itemIdsToMove.includes(item.id)
-        ) {
-          return candShift.shift() || item;
-        }
-        return item;
-      });
-
+      // candidate列の内部順は落とした位置で変えない（ボタンで戻す場合と同じ保存順）。
       return {
-        eventListItems: newItems,
+        eventListItems: [...allItems],
         executeModeItems: { ...executeModeItems, [savedDayName]: newDayItems },
         transferredItemIds: itemIdsToMove,
       };
