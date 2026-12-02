@@ -3211,6 +3211,37 @@ async function observeRejectedGuideVisibility(page: Page) {
     };
   });
 }
+// 2026-12-02（利用者の承認、計画書 9.12・9.13）：rejected の準備の hover で発生する
+// 正しい挿入先への補正スクロールは非同期で、測定前の描画の記録より後に終わると、
+// 末尾付近の行が測定中に初めて描かれ、nomount の期待に違反する。入力・スクロールを
+// 追加せず、補正スクロールが落ち着いてから測定前の状態を記録する。測定する操作・
+// 時計・終了点・回数・期待は変えない。
+async function settleRejectedSetupScroll(page: Page) {
+  const visibility = await observeRejectedGuideVisibility(page);
+  const stability = await page.evaluate(async () => {
+    let previous = window.scrollY;
+    let stableFrames = 0;
+    let frames = 0;
+    while (stableFrames < 3 && frames < 60) {
+      await new Promise(requestAnimationFrame);
+      frames++;
+      stableFrames = window.scrollY === previous ? stableFrames + 1 : 0;
+      previous = window.scrollY;
+    }
+    // 表示範囲に入った行の IntersectionObserver の通知を反映させる。
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return { frames, stableFrames, scrollY: window.scrollY };
+  });
+  return {
+    phase: "rejected-setup-before-baseline",
+    addedInputs: 0,
+    addedScrolls: 0,
+    visibleAfterFrames: visibility.snapshots.at(-1)!.frame,
+    visible: visibility.snapshots.at(-1)!.visible,
+    ...stability,
+  };
+}
 async function observeRejectedFailure(page: Page) {
   return page.evaluate(async () => {
     const began = performance.now();
@@ -3715,6 +3746,21 @@ for (const count of [150, 500])
             await new Promise(requestAnimationFrame);
             await new Promise(requestAnimationFrame);
           });
+          const setupSettle =
+            scenario.name === "rejected" &&
+            process.env.ESP_EVIDENCE_PHASE !== "before"
+              ? await settleRejectedSetupScroll(page)
+              : null;
+          if (setupSettle) {
+            expect(
+              setupSettle.visible,
+              `${scenario.name} setup corrective tail visibility`,
+            ).toBe(true);
+            expect(
+              setupSettle.stableFrames,
+              `${scenario.name} setup corrective scroll settled`,
+            ).toBeGreaterThanOrEqual(3);
+          }
           const beforeRender = await renderCounts(page, true);
           const beforeIO = await physicalIO();
           const samples: number[] = [];
@@ -4032,6 +4078,7 @@ for (const count of [150, 500])
               rendererBefore,
               fixtureControl,
               fixturePersistenceBefore,
+              setupSettle,
               beforeRender,
               render,
               initialHover,
