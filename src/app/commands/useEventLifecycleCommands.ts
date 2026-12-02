@@ -101,6 +101,8 @@ export interface EventLifecycleCommandPorts
   notify(message: string): void;
   clearSelection(): void;
   setSelectedBlockFilters: StateSetter<Set<string>>;
+  /** イベントを開いたときの画面状態の初期化（日付の切替と同じ処理）。 */
+  resetViewState?(): void;
   closeEventUpdateForEvent(eventName: string): void;
   setEventLists: StateSetter<Record<string, ShoppingItem[]>>;
   setEventMetadata: StateSetter<Record<string, EventMetadata>>;
@@ -137,6 +139,7 @@ export const useEventLifecycleCommands = ({
   notify,
   clearSelection,
   setSelectedBlockFilters,
+  resetViewState,
   closeEventUpdateForEvent,
   setFocusModeSessions,
   openRename,
@@ -157,8 +160,16 @@ export const useEventLifecycleCommands = ({
       }
       clearSelection();
       setSelectedBlockFilters(new Set());
+      resetViewState?.();
     },
-    [eventLists, navigation, notify, clearSelection, setSelectedBlockFilters],
+    [
+      eventLists,
+      navigation,
+      notify,
+      clearSelection,
+      setSelectedBlockFilters,
+      resetViewState,
+    ],
   );
   const deleteEvent = useCallback(
     async (name: string) => {

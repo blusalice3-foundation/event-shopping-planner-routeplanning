@@ -1,5 +1,6 @@
 import type { EditingBlockData } from "../../features/map/domain/blockDefinitionEditing";
 import { recordEntry } from "../../utils/ownRecord";
+import { hasSelfIntersection } from "../../utils/polygonValidation";
 import {
   useCallback,
   useEffect,
@@ -1165,10 +1166,12 @@ export const useMapEditorCommands = ({
 
   const handleConfirmVertexSelection = useCallback((): void => {
     if (vertexSelectionMode && sessionIsCurrent(vertexSelectionMode.session)) {
+      const { clickedVertices } = vertexSelectionMode;
       finishVertexSelection({
-        vertices: sortMapEditorVerticesNonCrossing(
-          vertexSelectionMode.clickedVertices,
-        ),
+        // クリック順で線が交差しなければその順のまま保存し、交差する場合だけ並べ替える。
+        vertices: hasSelfIntersection(clickedVertices)
+          ? sortMapEditorVerticesNonCrossing(clickedVertices)
+          : [...clickedVertices],
         editingData: vertexSelectionMode.editingData,
         ...(vertexSelectionMode.session
           ? { session: vertexSelectionMode.session }

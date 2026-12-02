@@ -202,6 +202,8 @@ type AppMainContentFields = {
   searchScrollRequest?: { itemId: string; requestId: number } | null;
   onSearchScrollRequestConsumed?: (requestId: number) => void;
   highlightedMapCell: { row: number; col: number } | null;
+  /** 「アイテム追加」を開く前に表示していた日（無ければ null）。 */
+  importDefaultEventDate?: string | null;
   isMapTab: boolean;
   items: ShoppingItem[];
   itemToEdit: ShoppingItem | null;
@@ -246,6 +248,7 @@ export type AppMainContentModel = {
     | "activeTab"
     | "currentMode"
     | "eventDates"
+    | "importDefaultEventDate"
     | "isMapTab"
     | "mainContentVisible"
   >;
@@ -426,6 +429,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       activeTab,
       currentMode,
       eventDates,
+      importDefaultEventDate,
       isMapTab,
       mainContentVisible,
     },
@@ -635,6 +639,8 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
             onDoneEditing={handleDoneEditing}
             newItemDefaults={newItemDefaults}
             onClearNewItemDefaults={handleClearNewItemDefaults}
+            defaultEventDate={importDefaultEventDate}
+            eventDateOptions={eventDates}
           />
         </Suspense>
       )}
@@ -896,8 +902,6 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                     columnType="candidate"
                     currentDay={activeEventDate}
                     rangeScopeId={activeEventName ?? ""}
-                    onMoveItemUp={handleMoveItemUp}
-                    onMoveItemDown={handleMoveItemDown}
                     rangeStart={rangeStart}
                     rangeEnd={rangeEnd}
                     onToggleRangeSelection={handleToggleRangeSelection}

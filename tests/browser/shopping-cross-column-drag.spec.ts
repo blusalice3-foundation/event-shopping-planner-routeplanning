@@ -1402,7 +1402,9 @@ for (const sourceColumn of ["candidate", "execute"] as const) {
   }
 }
 
-test("selection restores a hidden candidate check and excludes it from the visible drag", async ({
+// 段階3 14番（2026-12-02 利用者の決定）：絞り込みを変えると候補の選択を解除し、
+// 移動ボタンは見えている選択だけを数える。外した選択は絞り込みを戻しても復元しない。
+test("filter changes clear candidate checks, and only visible checks are counted and dragged", async ({
   page,
 }) => {
   const backup = selectionFixture("candidate");
@@ -1417,21 +1419,24 @@ test("selection restores a hidden candidate check and excludes it from the visib
   const filter = page.getByRole("button", { name: "A", exact: true });
   await filter.click();
   await expect(page.locator(rowSelector("move-3"))).toHaveCount(0);
-  await expect(headerMove(page, "candidate")).toHaveText(/\(2件\)$/u);
+  await expect(selectionBox(page, "move-1")).not.toBeChecked();
+  await expect(headerMove(page, "candidate")).toHaveCount(0);
+  await selectionBox(page, "move-1").check();
+  await expect(headerMove(page, "candidate")).toHaveText(/\(1件\)$/u);
   await filter.click();
-  await expect(selectionBox(page, "move-3")).toBeChecked();
-  await expect(selectionBox(page, "move-1")).toBeChecked();
+  await expect(selectionBox(page, "move-3")).not.toBeChecked();
+  await expect(selectionBox(page, "move-1")).not.toBeChecked();
   await filter.click();
+  await selectionBox(page, "move-1").check();
   await actualSelectionDrag(page, "move-1", "target");
   await expect
     .poll(async () => (await savedExecuteIds(page)).includes("move-1"))
     .toBe(true);
   expect(await savedExecuteIds(page)).not.toContain("move-3");
-  await expect(headerMove(page, "candidate")).toHaveText(/\(1件\)$/u);
+  await expect(headerMove(page, "candidate")).toHaveCount(0);
   await expect(headerMove(page, "execute")).toHaveCount(0);
   await filter.click();
-  await expect(selectionBox(page, "move-3")).toBeChecked();
-  await expect(selectionBox(page, "move-1")).not.toBeChecked();
+  await expect(selectionBox(page, "move-3")).not.toBeChecked();
 });
 
 for (const column of ["candidate", "execute"] as const) {
@@ -1459,7 +1464,9 @@ for (const column of ["candidate", "execute"] as const) {
       false,
     );
     await finish(page, "native", true, column);
-    await expect.poll(readOrder).not.toEqual(before);
+    // 段階3 9-A：候補列の中の並べ替えは受け付けない（内部順は変わらない）。
+    if (column === "candidate") expect(await readOrder()).toEqual(before);
+    else await expect.poll(readOrder).not.toEqual(before);
     expect((await readOrder()).slice().sort()).toEqual(before.slice().sort());
     await expect(selectionBox(page, "move-1")).toBeChecked();
     await expect(selectionBox(page, "move-2")).toBeChecked();
@@ -2383,7 +2390,9 @@ for (const input of ["native", "touch"] as const)
     ).not.toContain("merge-offscreen");
   });
 for (const input of ["native", "touch"] as const)
-  test(`candidate lower-half hover preserves the existing next-row insertion: ${input}`, async ({
+  // 2026-12-02 利用者の決定（AGENTS.md「候補列へ戻すドラッグの保存順の検証を変更」）：
+  // 落とした位置で保存順を決めず、ボタンで戻す場合と同じ保存順にする。
+  test(`candidate lower-half hover returns the item to its stored slot: ${input}`, async ({
     page,
   }) => {
     await restore(page, fixture(3, true));
@@ -2393,13 +2402,6 @@ for (const input of ["native", "touch"] as const)
     const result = await hover(page, input, "one", "after", false);
     expect(result.guides).toHaveLength(0);
     await finish(page, input, true, "candidate");
-    await expect
-      .poll(async () =>
-        ((await stored(page, "eventLists"))[eventName] as { id: string }[]).map(
-          (item) => item.id,
-        ),
-      )
-      .toEqual(["one", "two", "three"]);
     await expect
       .poll(
         async () =>
@@ -2411,6 +2413,13 @@ for (const input of ["native", "touch"] as const)
           )[day],
       )
       .toEqual([]);
+    await expect
+      .poll(async () =>
+        ((await stored(page, "eventLists"))[eventName] as { id: string }[]).map(
+          (item) => item.id,
+        ),
+      )
+      .toEqual(["one", "three", "two"]);
   });
 interface RenderProbe {
   counts: Record<string, number>;
@@ -2463,7 +2472,8 @@ for (const input of ["native", "touch"] as const)
       .toEqual(["a1", "a2", "new-x", "new-x2", "b1"]);
   });
 for (const input of ["native", "touch"] as const)
-  test(`same-column candidate drag keeps its start selection: ${input}`, async ({
+  // 段階3 9-A：候補列の中へドラッグしても内部順は変わらない。
+  test(`same-column candidate drag leaves the stored order: ${input}`, async ({
     page,
   }) => {
     await restore(page, fixture(3, true));
@@ -2486,7 +2496,7 @@ for (const input of ["native", "touch"] as const)
           (item) => item.id,
         ),
       )
-      .toEqual(["three", "one", "two"]);
+      .toEqual(["one", "three", "two"]);
     await reopen(page);
     await expect
       .poll(async () =>
@@ -2494,7 +2504,7 @@ for (const input of ["native", "touch"] as const)
           (item) => item.id,
         ),
       )
-      .toEqual(["three", "one", "two"]);
+      .toEqual(["one", "three", "two"]);
   });
 test("touch leaving the viewport cancels its last valid cross-column target", async ({
   page,
@@ -2635,7 +2645,8 @@ for (const input of ["native", "touch"] as const)
       await expect.poll(() => ids(page, "execute")).toEqual(expectedDisplay);
     });
 for (const input of ["native", "touch"] as const)
-  test(`collapsed candidate header preserves the first-member anchor: ${input}`, async ({
+  // 2026-12-02 利用者の決定：折りたたんだ見出しへ戻しても、保存順は元の位置のまま。
+  test(`collapsed candidate header drop returns the item to its stored slot: ${input}`, async ({
     page,
   }) => {
     await restore(page, fixture(3, true));
@@ -2688,12 +2699,23 @@ for (const input of ["native", "touch"] as const)
     ).toHaveCount(0);
     await finish(page, input, true, "candidate");
     await expect
+      .poll(
+        async () =>
+          (
+            (await stored(page, "executeModeItems"))[eventName] as Record<
+              string,
+              string[]
+            >
+          )[day],
+      )
+      .toEqual([]);
+    await expect
       .poll(async () =>
         ((await stored(page, "eventLists"))[eventName] as { id: string }[]).map(
           (item) => item.id,
         ),
       )
-      .toEqual(["two", "one", "three"]);
+      .toEqual(["one", "three", "two"]);
     await reopen(page);
     await expect
       .poll(async () =>
@@ -2701,7 +2723,7 @@ for (const input of ["native", "touch"] as const)
           (item) => item.id,
         ),
       )
-      .toEqual(["two", "one", "three"]);
+      .toEqual(["one", "three", "two"]);
   });
 /** Public scrolling for functional setup only; timing scenarios never call this. */
 async function revealFunctionalTarget(page: Page, id: string) {
@@ -3188,6 +3210,37 @@ async function observeRejectedGuideVisibility(page: Page) {
       snapshots,
     };
   });
+}
+// 2026-12-02（利用者の承認、計画書 9.12・9.13）：rejected の準備の hover で発生する
+// 正しい挿入先への補正スクロールは非同期で、測定前の描画の記録より後に終わると、
+// 末尾付近の行が測定中に初めて描かれ、nomount の期待に違反する。入力・スクロールを
+// 追加せず、補正スクロールが落ち着いてから測定前の状態を記録する。測定する操作・
+// 時計・終了点・回数・期待は変えない。
+async function settleRejectedSetupScroll(page: Page) {
+  const visibility = await observeRejectedGuideVisibility(page);
+  const stability = await page.evaluate(async () => {
+    let previous = window.scrollY;
+    let stableFrames = 0;
+    let frames = 0;
+    while (stableFrames < 3 && frames < 60) {
+      await new Promise(requestAnimationFrame);
+      frames++;
+      stableFrames = window.scrollY === previous ? stableFrames + 1 : 0;
+      previous = window.scrollY;
+    }
+    // 表示範囲に入った行の IntersectionObserver の通知を反映させる。
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return { frames, stableFrames, scrollY: window.scrollY };
+  });
+  return {
+    phase: "rejected-setup-before-baseline",
+    addedInputs: 0,
+    addedScrolls: 0,
+    visibleAfterFrames: visibility.snapshots.at(-1)!.frame,
+    visible: visibility.snapshots.at(-1)!.visible,
+    ...stability,
+  };
 }
 async function observeRejectedFailure(page: Page) {
   return page.evaluate(async () => {
@@ -3693,6 +3746,21 @@ for (const count of [150, 500])
             await new Promise(requestAnimationFrame);
             await new Promise(requestAnimationFrame);
           });
+          const setupSettle =
+            scenario.name === "rejected" &&
+            process.env.ESP_EVIDENCE_PHASE !== "before"
+              ? await settleRejectedSetupScroll(page)
+              : null;
+          if (setupSettle) {
+            expect(
+              setupSettle.visible,
+              `${scenario.name} setup corrective tail visibility`,
+            ).toBe(true);
+            expect(
+              setupSettle.stableFrames,
+              `${scenario.name} setup corrective scroll settled`,
+            ).toBeGreaterThanOrEqual(3);
+          }
           const beforeRender = await renderCounts(page, true);
           const beforeIO = await physicalIO();
           const samples: number[] = [];
@@ -4010,6 +4078,7 @@ for (const count of [150, 500])
               rendererBefore,
               fixtureControl,
               fixturePersistenceBefore,
+              setupSettle,
               beforeRender,
               render,
               initialHover,

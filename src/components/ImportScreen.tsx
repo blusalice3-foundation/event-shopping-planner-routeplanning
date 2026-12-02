@@ -16,6 +16,7 @@ import {
 import { decideSheetQuantity } from "../features/events/quantitySync";
 import {
   fetchGoogleSheetCsv,
+  isSheetItemHeadingRow,
   readEventCsv,
   type EventCsvOptions,
 } from "../features/events/sheetImport";
@@ -42,7 +43,13 @@ interface ImportScreenProps {
   onDoneEditing: () => void;
   newItemDefaults?: { eventDate: string; block: string; number: string } | null;
   onClearNewItemDefaults?: () => void;
+  /** 「アイテム追加」を開く前に表示していた日。参加日の初期値にする。 */
+  defaultEventDate?: string | null;
+  /** そのイベントにある日付。参加日の選択肢に加える。 */
+  eventDateOptions?: readonly string[];
 }
+
+const DEFAULT_EVENT_DATE_OPTIONS = ["1日目", "2日目", "3日目", "4日目"];
 
 const ImportScreen: React.FC<ImportScreenProps> = ({
   onBulkAdd,
@@ -52,6 +59,8 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   onDoneEditing,
   newItemDefaults,
   onClearNewItemDefaults,
+  defaultEventDate,
+  eventDateOptions,
 }) => {
   // State for bulk add (creating new list)
   const [eventName, setEventName] = useState("");
@@ -136,11 +145,28 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     return result;
   };
 
+  // 参加日の選択肢：1日目～4日目に、そのイベントにある日付を加える。
+  const eventDateSelectOptions = useMemo(
+    () => [
+      ...DEFAULT_EVENT_DATE_OPTIONS,
+      ...new Set(
+        (eventDateOptions ?? []).filter(
+          (date) => date && !DEFAULT_EVENT_DATE_OPTIONS.includes(date),
+        ),
+      ),
+    ],
+    [eventDateOptions],
+  );
+  // 表示していた日が渡されなければ（新規作成など）従来どおり1日目。
+  const initialEventDate = defaultEventDate || "1日目";
+  const isInitialEventDateCustom =
+    !eventDateSelectOptions.includes(initialEventDate);
+
   // State for single item add/edit
   const [singleCircle, setSingleCircle] = useState("");
   const [singleCircleError, setSingleCircleError] = useState(false);
   const singleCircleInputRef = useRef<HTMLInputElement>(null);
-  const [singleEventDate, setSingleEventDate] = useState("1日目");
+  const [singleEventDate, setSingleEventDate] = useState(initialEventDate);
   const [singleBlock, setSingleBlock] = useState("");
   const [singleNumber, setSingleNumber] = useState("");
   const [singleTitle, setSingleTitle] = useState("");
@@ -148,7 +174,9 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const [singleQuantity, setSingleQuantity] = useState("1");
   const [singleRemarks, setSingleRemarks] = useState("");
   const [singleUrl, setSingleUrl] = useState("");
-  const [isCustomEventDate, setIsCustomEventDate] = useState(false);
+  const [isCustomEventDate, setIsCustomEventDate] = useState(
+    isInitialEventDateCustom,
+  );
   const [singleEventDateError, setSingleEventDateError] = useState(false);
   const singleEventDateInputRef = useRef<HTMLInputElement>(null);
 
@@ -289,8 +317,14 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
           .map(({ lineNumber, value }) => `${lineNumber}行目「${value}」`)
           .join("、")}${invalidRows.length > 5 ? "、ほか" : ""}）。`;
 
-  const importFileText = (text: string) =>
-    runImport(async () => {
+  const importFileText = async (text: string) => {
+    // URL取込・貼り付けと同じく、即売会名が無ければ取り込まない。
+    const name = eventName.trim();
+    if (!name) {
+      alert("即売会名を入力してください。");
+      return false;
+    }
+    return runImport(async () => {
       const options: EventCsvOptions | undefined =
         fileFormat === "auto"
           ? undefined
@@ -317,15 +351,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         );
         return false;
       }
-      const accepted = await submitImport(
-        eventName || "インポートリスト",
-        result.items,
-        {
-          url: result.spreadsheetUrl,
-          sourceRows: result.sourceRows,
-          layoutInfo: result.layoutInfo,
-        },
-      );
+      const accepted = await submitImport(name, result.items, {
+        url: result.spreadsheetUrl,
+        sourceRows: result.sourceRows,
+        layoutInfo: result.layoutInfo,
+      });
       if (!accepted) return false;
       setFileText(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -345,6 +375,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         );
       return true;
     });
+  };
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
@@ -352,6 +383,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     if (!file || importInFlight.current || importRequiresReload) return;
     const generation = ++inputGeneration.current;
     setFileText(null);
+    // 選択は上で空に戻しているため、名前を入れてから同じファイルを選び直せる。
+    if (!eventName.trim()) {
+      alert("即売会名を入力してください。");
+      return;
+    }
     let text: string;
     try {
       text = await file.text();
@@ -432,7 +468,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     setSingleEventDateError(false);
     setSingleCircleError(false);
     setSingleCircle("");
-    setSingleEventDate("1日目");
+    setSingleEventDate(initialEventDate);
     setSingleBlock("");
     setSingleNumber("");
     setSingleTitle("");
@@ -440,7 +476,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     setSingleQuantity("1");
     setSingleRemarks("");
     setSingleUrl("");
-    setIsCustomEventDate(false);
+    setIsCustomEventDate(isInitialEventDateCustom);
   };
 
   const handleEventDateSelectChange = (
@@ -558,6 +594,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       }
       const newItems: Omit<ShoppingItem, "id" | "purchaseStatus">[] = [];
       const rowExclusions = createSheetRowExclusionSummary();
+      let isFirstNonEmptyRow = true;
       for (let i = 0; i < numItems; i++) {
         const circle = circlesArr[i] || "";
         const eventDate = eventDatesArr[i] || "";
@@ -574,6 +611,15 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
             remarksArr[i],
             urlsArr[i],
           ].every((value) => !value)
+        )
+          continue;
+        // 空でない最初の行が列見出しなら、CSV取込と同じ条件で読み飛ばす。
+        // 行の位置はずらさないため、URL欄との対応は保たれる。
+        const isHeadingCandidate = isFirstNonEmptyRow;
+        isFirstNonEmptyRow = false;
+        if (
+          isHeadingCandidate &&
+          isSheetItemHeadingRow({ circle, eventDate, block, number })
         )
           continue;
         const missing = missingRequiredSheetFields({
@@ -678,7 +724,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       } else {
         setSheetImportSummary({ acceptedCount: 0, rowExclusions });
         alert(
-          "有効なアイテムデータが見つかりませんでした。A列からD列の値が全て入力されている行が必要です。",
+          "有効なアイテムデータが見つかりませんでした。M列（サークル名）からP列（番号）の値が全て入力されている行が必要です。",
         );
       }
     } else {
@@ -1067,10 +1113,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                     onChange={handleEventDateSelectChange}
                     className={formInputClass}
                   >
-                    <option value="1日目">1日目</option>
-                    <option value="2日目">2日目</option>
-                    <option value="3日目">3日目</option>
-                    <option value="4日目">4日目</option>
+                    {eventDateSelectOptions.map((date) => (
+                      <option key={date} value={date}>
+                        {date}
+                      </option>
+                    ))}
                     <option value="__custom__">任意の値を入力</option>
                   </select>
                 )}

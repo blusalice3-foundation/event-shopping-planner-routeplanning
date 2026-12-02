@@ -70,6 +70,9 @@ export function defaultCandidateOrder(items: readonly OracleItem[]) {
 }
 
 // Independent specification: raw candidate slots and displayed numeric order differ.
+// 2026-12-02 (AGENTS.md「候補列へ戻すドラッグの保存順の検証を変更」): returning
+// items no longer takes their saved order from the drop position. Every item keeps
+// its stored slot, exactly as the "return from the execute column" button does.
 export function reverseCandidateOrderExpectation(
   before: { items: readonly OracleItem[]; executeIds: readonly string[] },
   effectiveIds: readonly string[],
@@ -96,44 +99,26 @@ export function reverseCandidateOrderExpectation(
   const anchorIndex = displayedBeforeIds.indexOf(anchorId);
   if (anchorIndex === -1)
     throw new Error("Reverse oracle anchor is not a candidate");
-  // Ordinary rows retain the lower-half next-displayed-row boundary. A collapsed
-  // header retains its first-member anchor, even when its lower half is hovered.
-  const boundaryId = target.collapsedFirstMemberId
-    ? anchorId
-    : (displayedBeforeIds[anchorIndex + 1] ?? null);
-  const insertionIndex =
-    boundaryId === null
-      ? rawCandidates.length
-      : rawCandidates.findIndex((item) => item.id === boundaryId);
   const sourceIds = before.items
     .filter((item) => moving.has(item.id))
     .map((item) => item.id);
-  const expectedRawCandidateIds = rawCandidates.map((item) => item.id);
-  expectedRawCandidateIds.splice(insertionIndex, 0, ...sourceIds);
+  const beforeItemOrder = before.items.map((item) => item.id);
+  const expectedRawCandidateIds = before.items
+    .filter(
+      (item) =>
+        item.eventDate === day &&
+        (!executing.has(item.id) || moving.has(item.id)),
+    )
+    .map((item) => item.id);
   const expectedExecuteIds = before.executeIds.filter((id) => !moving.has(id));
-  const remainingExecutionItems = before.items.filter(
-    (item) =>
-      item.eventDate === day && executing.has(item.id) && !moving.has(item.id),
-  );
-  let candidateIndex = 0;
-  let executionIndex = 0;
-  const expectedItemOrder = before.items.map((item) =>
-    item.eventDate !== day
-      ? item.id
-      : executing.has(item.id) && !moving.has(item.id)
-        ? remainingExecutionItems[executionIndex++].id
-        : expectedRawCandidateIds[candidateIndex++],
-  );
   return {
-    contract: "candidate-raw-boundary-and-default-display" as const,
+    contract: "candidate-stored-slot-and-default-display" as const,
     anchorId,
-    boundaryKind: target.collapsedFirstMemberId
-      ? ("collapsed-first-member" as const)
-      : ("next-displayed-row" as const),
-    boundaryId,
+    boundaryKind: "stored-slot" as const,
     displayedBeforeIds,
     sourceIds,
-    expectedItemOrder,
+    beforeItemOrder,
+    expectedItemOrder: [...beforeItemOrder],
     expectedExecuteIds,
     expectedRawCandidateIds,
     expectedDisplayIds: defaultCandidateOrder(

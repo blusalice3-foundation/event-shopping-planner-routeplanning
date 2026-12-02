@@ -323,6 +323,34 @@ describe("itemOps regressions", () => {
     });
   });
 
+  // 仕様：集中モードの「＋」で「購入済」（既定）のまま追加した品目は、その場で買った物の
+  // 記録として保存し、実行列には入れない（「後回し」「遅参」は上の2件のとおり実行列に入る）。
+  it("keeps a Purchased Focus addition out of the execute list, even for an existing visit", () => {
+    const a1 = makeItem("a1", "A", "01a");
+
+    const result = computeAddItemFromFocusMode(
+      [a1],
+      {
+        ...makeItem("ignored", "A", "01a2"),
+        purchaseStatus: "Purchased",
+      },
+      { [dayName]: ["a1"] },
+    );
+
+    expect(result.items.map((item) => item.id)).toEqual([
+      "a1",
+      result.newItemId,
+    ]);
+    expect(result.items[1]).toMatchObject({
+      purchaseStatus: "Purchased",
+      source: "app",
+      protectionLevel: "full",
+    });
+    expect(result.executeModeItems).toEqual({ [dayName]: ["a1"] });
+    expect(result).not.toHaveProperty("placement");
+    expect(result).not.toHaveProperty("mergedIntoVisitItemIds");
+  });
+
   it("keeps a normalized same-day identity edit in the source bucket", () => {
     const a1 = makeItem("a1", "A", "01a");
     const between = makeItem("between", "B", "02");
@@ -747,7 +775,10 @@ describe("itemOps regressions", () => {
         dayName,
         selectedBlockFilters: new Set(),
       });
-      expect(result.eventListItems ?? result.executeModeItems).toBeDefined();
+      // 段階3 9-A：候補列の中の並べ替えは受け付けない。
+      if (column === "candidate") expect(result).toEqual({});
+      else
+        expect(result.eventListItems ?? result.executeModeItems).toBeDefined();
       expect(result.transferredItemIds).toBeUndefined();
     },
   );

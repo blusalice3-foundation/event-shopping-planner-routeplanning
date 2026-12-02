@@ -249,7 +249,8 @@ describe("execution placement rules", () => {
     expect(result.executeModeItems?.["1日目"]).toEqual(["b", "a1", "a2"]);
   });
 
-  it("keeps candidate book reorders explicit", () => {
+  // 段階3 9-A：候補列の中の並べ替えは受け付けない。
+  it("does not reorder candidate books inside the candidate column", () => {
     const allItems = [item("a1"), item("a2"), item("b", { number: "02a" })];
     const result = computeMoveItem({
       dragId: "a1",
@@ -263,11 +264,7 @@ describe("execution placement rules", () => {
       dayName: "1日目",
       selectedBlockFilters: new Set(),
     });
-    expect(result.eventListItems?.map((record) => record.id)).toEqual([
-      "a2",
-      "b",
-      "a1",
-    ]);
+    expect(result).toEqual({});
   });
 
   it("does not allow one selected book to smuggle a different priority through a vertical move", () => {

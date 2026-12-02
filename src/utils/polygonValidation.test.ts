@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { HallDefinition } from "../types/map";
-import { calculatePolygonArea, validateHallPolygon } from "./polygonValidation";
+import {
+  calculatePolygonArea,
+  hasSelfIntersection,
+  validateHallPolygon,
+} from "./polygonValidation";
 
 const createHall = (
   id: string,
@@ -21,6 +25,34 @@ describe("polygonValidation", () => {
       { row: 4, col: 1 },
     ]);
     expect(area).toBe(12);
+  });
+
+  it("accepts an L-shaped hall in perimeter click order and flags a crossing order", () => {
+    const lShape = [
+      { row: 0, col: 0 },
+      { row: 0, col: 20 },
+      { row: 5, col: 20 },
+      { row: 5, col: 5 },
+      { row: 10, col: 5 },
+      { row: 10, col: 0 },
+    ];
+    expect(hasSelfIntersection(lShape)).toBe(false);
+    const result = validateHallPolygon({
+      vertices: lShape,
+      existingHalls: [],
+      mapBounds: { maxRow: 12, maxCol: 22 },
+    });
+    expect(result.issues).toEqual([]);
+    expect(result.area).toBe(125);
+
+    expect(
+      hasSelfIntersection([
+        { row: 1, col: 1 },
+        { row: 4, col: 4 },
+        { row: 1, col: 4 },
+        { row: 4, col: 1 },
+      ]),
+    ).toBe(true);
   });
 
   it("detects self intersection as an error", () => {

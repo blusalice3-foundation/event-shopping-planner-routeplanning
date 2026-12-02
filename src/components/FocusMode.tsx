@@ -92,7 +92,10 @@ import {
   ResumeChoiceDialogView,
   TemporaryTourEndStateView,
 } from "./focus/FocusModeStateViews";
-import { resolveResumeChoice } from "./focus/resumeChoice";
+import {
+  resolveResumeChoice,
+  resolveSavedVisitIndex,
+} from "./focus/resumeChoice";
 import { planPhaseEnd } from "./focus/phaseEndPlan";
 import { useAutoSkipEmptyVisit } from "./focus/hooks/useAutoSkipEmptyVisit";
 import { useFocusSessionState } from "./focus/hooks/useFocusSessionState";
@@ -623,6 +626,20 @@ const FocusMode: React.FC<FocusModeProps> = ({
     () => visitsByPhase[currentPhase],
     [visitsByPhase, currentPhase],
   );
+  // 位置を訪問先で特定するためのキーの並び。内容が同じ間は同じ配列を返す。
+  const formalPhaseVisitKeysRef = useRef<string[]>([]);
+  const formalPhaseVisitKeys = useMemo(() => {
+    const previous = formalPhaseVisitKeysRef.current;
+    if (
+      previous.length === formalPhaseVisits.length &&
+      formalPhaseVisits.every((visit, index) => visit.key === previous[index])
+    ) {
+      return previous;
+    }
+    const next = formalPhaseVisits.map((visit) => visit.key);
+    formalPhaseVisitKeysRef.current = next;
+    return next;
+  }, [formalPhaseVisits]);
   const currentPhaseIndex =
     formalPhaseVisits.length > 0
       ? Math.min(sessionPhaseIndex, formalPhaseVisits.length - 1)
@@ -681,6 +698,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     clearAutoAdvanceTimer,
     setPostponedPhaseItemIds,
     setLatePhaseItemIds,
+    setCurrentPhaseIndex,
   });
   const formalTransitionReady =
     isResumeInitResolved &&
@@ -1482,6 +1500,16 @@ const FocusMode: React.FC<FocusModeProps> = ({
       [currentPhase]: currentPhaseIndex,
     }));
   }, [currentPhase, currentPhaseIndex, setSavedPhaseIndices]);
+  // savedPhaseIndices と対になる訪問先キーの並び。フェーズを離れたときの並びが残る。
+  const savedPhaseVisitKeysRef = useRef<Partial<Record<FocusPhase, string[]>>>(
+    resumeState?.savedPhaseVisitKeys ?? {},
+  );
+  useEffect(() => {
+    savedPhaseVisitKeysRef.current = {
+      ...savedPhaseVisitKeysRef.current,
+      [currentPhase]: formalPhaseVisitKeys,
+    };
+  }, [currentPhase, formalPhaseVisitKeys]);
   useEffect(() => {
     if (!onSessionStateChange) return;
     if (isResumeTransitioning) return;
@@ -1490,10 +1518,15 @@ const FocusMode: React.FC<FocusModeProps> = ({
     onSessionStateChange({
       phase: currentPhase,
       phaseIndex: currentPhaseIndex,
+      phaseVisitKeys: formalPhaseVisitKeys,
       savedPhaseIndices: {
         normal: savedPhaseIndices.normal,
         postponed: savedPhaseIndices.postponed,
         late: savedPhaseIndices.late,
+      },
+      savedPhaseVisitKeys: {
+        ...savedPhaseVisitKeysRef.current,
+        [currentPhase]: formalPhaseVisitKeys,
       },
       postponedItemIds: Array.from(postponedPhaseItemIds),
       lateItemIds: Array.from(latePhaseItemIds),
@@ -1507,6 +1540,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     resumeChoiceDialog?.isOpen,
     currentPhase,
     currentPhaseIndex,
+    formalPhaseVisitKeys,
     savedPhaseIndices.normal,
     savedPhaseIndices.postponed,
     savedPhaseIndices.late,
@@ -1533,8 +1567,12 @@ const FocusMode: React.FC<FocusModeProps> = ({
         );
         return;
       }
-      // 保存されたインデックスがあるかチェック
-      const savedIndex = savedPhaseIndices[targetPhase];
+      // 保存されたインデックスがあるかチェック（離れたときの訪問先で位置を特定する）
+      const savedIndex = resolveSavedVisitIndex(
+        savedPhaseIndices[targetPhase],
+        savedPhaseVisitKeysRef.current[targetPhase],
+        targetVisits,
+      );
       const hasSavedIndex = savedIndex > 0 && savedIndex < targetVisits.length;
       setPhaseChangeDialog({
         isOpen: true,

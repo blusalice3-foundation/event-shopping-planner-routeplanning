@@ -74,7 +74,6 @@ const minimalAppHeaderShellProps = (): MutableAppHeaderShellProps => ({
       smartInsertLongPressTriggeredRef: { current: false },
     },
     list: {
-      blockSortDirection: null,
       candidateMovePlan: {
         requested: [],
         effective: [],
@@ -150,7 +149,6 @@ const minimalAppHeaderShellProps = (): MutableAppHeaderShellProps => ({
     },
     list: {
       handleBlockSortToggle: vi.fn(),
-      handleBlockSortToggleCandidate: vi.fn(),
       handleBulkSort: vi.fn(),
       handleClearRangeSelection: vi.fn(),
       handleClearSelection: vi.fn(),
@@ -480,12 +478,13 @@ it("includes the recovery slot in the measured header even when ordinary header 
   }
 });
 describe("AppHeaderShell block sort visibility", () => {
-  it.each([null, "asc", "desc"] as const)(
-    "omits the execute block sort control for direction %s and retains candidate sorting",
-    (direction) => {
+  // 段階3 9-A：候補列で並びを変えられるのは絞り込み中の「番号で並べ替え」だけ。
+  it.each(["execute", "edit"] as const)(
+    "omits the execute and candidate block sort controls in %s mode",
+    (mode) => {
       const props = minimalAppHeaderShellProps();
       props.model.ui.uiSettingsPanelOpen = false;
-      props.model.list.blockSortDirection = direction;
+      props.model.navigation.currentMode = mode;
       props.model.list.items = [
         {
           id: "a",
@@ -507,24 +506,9 @@ describe("AppHeaderShell block sort visibility", () => {
           name: /^ブロック(?:番号で|を昇順で|を降順で)並べ替え$/,
         }),
       ).not.toBeInTheDocument();
+      expect(screen.queryByTitle(/^候補ブロックを/)).not.toBeInTheDocument();
       expect(props.actions.list.handleBlockSortToggle).not.toHaveBeenCalled();
       expect(props.actions.list.handleSortToggle).not.toHaveBeenCalled();
-
-      props.model.navigation.currentMode = "edit";
-      rerender(<AppHeaderShell {...props} />);
-      const candidateSort = screen.getByRole("button", {
-        name:
-          direction === "desc"
-            ? "候補ブロックを降順で並べ替え"
-            : direction === "asc"
-              ? "候補ブロックを昇順で並べ替え"
-              : "候補ブロックを番号で並べ替え",
-      });
-      fireEvent.click(candidateSort);
-      expect(
-        props.actions.list.handleBlockSortToggleCandidate,
-      ).toHaveBeenCalledOnce();
-      expect(props.actions.list.handleBlockSortToggle).not.toHaveBeenCalled();
 
       props.model.navigation.currentMode = "execute";
       props.model.ui.layoutMode = "smartphone";
@@ -568,4 +552,90 @@ it("describes and toggles the distribution check for sold-out and limited purcha
   expect(
     props.actions.preferences.setPostEventDistributionCheckEnabled,
   ).toHaveBeenLastCalledWith(true);
+});
+
+describe("AppHeaderShell list controls on a day without a displayed map", () => {
+  const modeTitles = ["編集モード", "実行モード", "集中モード"];
+
+  it("shows the mode buttons and hall order while the map surface is kept but the day shows the list", () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.map.mapViewActive = true;
+    props.model.navigation.isMapTab = false;
+    props.model.map.hasUndefinedPriorityItems = true;
+    render(<AppHeaderShell {...props} />);
+
+    for (const title of modeTitles)
+      expect(screen.getByTitle(title)).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("実行モード"));
+    expect(props.actions.navigation.handleSetViewMode).toHaveBeenLastCalledWith(
+      "execute",
+    );
+    expect(screen.getByTitle("ホール間移動順序")).toBeInTheDocument();
+  });
+
+  it("keeps the mode buttons and hall order hidden while a map is displayed", () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.map.mapViewActive = true;
+    props.model.navigation.isMapTab = true;
+    props.model.map.hasUndefinedPriorityItems = true;
+    render(<AppHeaderShell {...props} />);
+
+    for (const title of modeTitles)
+      expect(screen.queryByTitle(title)).not.toBeInTheDocument();
+    expect(screen.queryByTitle("ホール間移動順序")).not.toBeInTheDocument();
+  });
+});
+
+describe("AppHeaderShell bulk selection controls", () => {
+  // 段階3 9-A：候補だけを選択しているときは「選択解除」だけを出す。
+  const selectedProps = () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    props.model.navigation.currentMode = "edit";
+    props.model.list.selectedItemIds = new Set(["a"]);
+    props.model.list.items = [
+      {
+        id: "a",
+        circle: "A",
+        eventDate: "Day1",
+        block: "A",
+        number: "01",
+        title: "",
+        price: null,
+        purchaseStatus: "None",
+        quantity: 1,
+        remarks: "",
+      },
+    ];
+    return props;
+  };
+
+  it("offers only clearing for a candidate-only selection", () => {
+    const props = selectedProps();
+    props.model.list.hasCandidateSelection = true;
+    props.model.list.showMoveButtons = true;
+    render(<AppHeaderShell {...props} />);
+    expect(screen.queryByTitle(/^ナンバーで/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("選択を解除"));
+    expect(props.actions.list.handleClearSelection).toHaveBeenCalledOnce();
+    expect(props.actions.list.handleBulkSort).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an execute-column selection", "edit", true, false],
+    ["a mixed selection", "edit", true, true],
+    ["an execute-mode selection", "execute", false, false],
+  ] as const)(
+    "keeps number sorting for %s",
+    (_label, mode, hasExecuteSelection, hasCandidateSelection) => {
+      const props = selectedProps();
+      props.model.navigation.currentMode = mode;
+      props.model.list.hasExecuteSelection = hasExecuteSelection;
+      props.model.list.hasCandidateSelection = hasCandidateSelection;
+      render(<AppHeaderShell {...props} />);
+      fireEvent.click(screen.getByTitle("ナンバーで昇順に並び替え"));
+      expect(props.actions.list.handleBulkSort).toHaveBeenCalledWith("asc");
+      expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
+    },
+  );
 });

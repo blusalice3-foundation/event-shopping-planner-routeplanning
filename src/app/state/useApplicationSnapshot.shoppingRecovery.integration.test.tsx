@@ -346,7 +346,8 @@ describe("committed shopping recovery across accepted application input", () => 
         durableA.snapshot.eventLists.event.map(
           (entry) => (entry as ShoppingItem).id,
         ),
-      ).toEqual(["2", "3", "1", "other-day"]);
+        // 2026-12-02 利用者の決定：候補列へ戻すドラッグは落とした位置で保存順を変えない。
+      ).toEqual(["1", "2", "3", "other-day"]);
       const eventName = scope === "event switch" ? "other" : "event";
       const day = scope === "day switch" ? secondDay : firstDay;
       const editId =

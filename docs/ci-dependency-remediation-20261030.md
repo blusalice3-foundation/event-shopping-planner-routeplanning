@@ -75,3 +75,13 @@ cross-spawnは、全依存元（eslint、vite-plugin-pwa経由のforeground-chil
 68.0.0は、エージェントを検出すると非対話モードになり、標準出力をJSONにする。release toolsは`buildClosedVercelCommandEnvironment`でCI・PATH等とVERCEL\_\*だけを渡すため、エージェント検出用の環境変数は届かない。この閉じた環境で`CI=1`だけを与えた場合、出力は従来の人向け形式（標準出力は空、メッセージは標準エラー）であり、エージェント変数を加えた場合だけJSONになることを、認証なしのbuildで確認した。したがってdeployの標準出力をURL1行として読む既存処理は維持される。実際のdeploy／promoteは認証と本番影響を伴うため、ローカルでは実行していない。次回の保護されたrelease実行で、deploy出力の読取りとpromote receiptを確認する。
 
 製品コード、release toolsの引数、監査ロジック、High/Criticalの拒否条件は変更していない。過去の例外・失効日・失敗runの記録は上記の履歴に保持する。
+
+## 推移的依存tarの勧告への対処（2026-12-02）
+
+ブランチcodex/speed-up-renderingのPR前の確認で、Reachability-aware auditが停止した。package.json・package-lock.jsonはPR #39の時点から変わっておらず、原因はnpmの勧告データベースの更新でtar 7.5.22に新たなHigh勧告が付いたことである（[GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m)など17件。大半の影響範囲は8.0.0未満、[GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp)は8.0.2未満）。tarを経由して、@mapbox/node-pre-gyp、@vercel/container、@vercel/fun、@vercel/cli-supportもHighと判定された。tar 7系に修正版はなく、上流の最新版もtar 7のままである（@vercel/container 29.1.0はtar 7.5.11固定、@mapbox/node-pre-gyp 2.0.3は`^7.4.0`、Vercel CLI 68.2.0の@vercel/cli-supportも同じ構成）。また、例外は一つの勧告にしか対応できないため、17件の勧告を例外にすることはできない。
+
+tarは、Vercel CLIのJavaScript版の代替実装である@vercel/cli-supportの依存群だけにある。@vercel/cli-supportは、osをaix、android、freebsdなどに限定したoptional dependencyであり、Linux（CI・release）、Windows、macOSではnative版が使われ、tarを含むこの依存群はインストールされない。そこで、既存のoverrides `"tar": "7.5.22"` を、すべての勧告の修正版である8.0.5（最新）へ上げた。lockfileの差分は、tar本体の版と、tar 7だけが使っていた@isaacs/fs-minipass、chownr、minizlib、tar配下のyallist 5.0.0の削除だけで、いずれもdevかつoptionalである。tar 8のAPIは7と互換でない（コールバックやNode.jsストリームの廃止など）ため、上記の限られたOSで@vercel/cli-supportを使う場合は、tarを使う機能が動かない可能性がある。本リポジトリは、それらのOSでVercel CLIを使わない。
+
+更新後の全依存はHigh0・Critical0、本番依存は全重大度0で、waiversは空のままである。重複版inventoryは78件のままで、yallistの版から5.0.0が消えた。同じ計算で旧lockfileから既存のベースライン値を再現したうえで、sha256を更新した。
+
+製品コード、本番依存、Vercel CLIの版（68.0.0）、release toolsの引数、監査ロジック、High/Criticalの拒否条件は変更していない。

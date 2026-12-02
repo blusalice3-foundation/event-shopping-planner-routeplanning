@@ -100,6 +100,24 @@ export class CsvReviewRequired extends Error {
     this.name = "CsvReviewRequired";
   }
 }
+/**
+ * 品目表の列見出し行かを判定する。CSV取込の見出し自動判定と7列貼り付けで共有する。
+ * 必須4欄がすべて見出しの文字と一致する場合だけ見出しとみなす。
+ */
+export function isSheetItemHeadingRow(fields: {
+  circle: string | undefined;
+  eventDate: string | undefined;
+  block: string | undefined;
+  number: string | undefined;
+}): boolean {
+  return (
+    fields.circle?.trim() === "サークル名" &&
+    fields.eventDate?.trim() === "参加日" &&
+    fields.block?.trim() === "ブロック" &&
+    ["番号", "ナンバー"].includes(fields.number?.trim() ?? "")
+  );
+}
+
 export function readEventCsv(csvText: string, options?: EventCsvOptions) {
   if (/^\s*<(?:!doctype|html|head|body)/iu.test(csvText))
     throw new CsvInputError([
@@ -120,10 +138,13 @@ export function readEventCsv(csvText: string, options?: EventCsvOptions) {
     const offset = format === "google" ? 12 : 0;
     const cells = first?.cells;
     return (
-      cells?.[offset]?.trim() === "サークル名" &&
-      cells[offset + 1]?.trim() === "参加日" &&
-      cells[offset + 2]?.trim() === "ブロック" &&
-      ["番号", "ナンバー"].includes(cells[offset + 3]?.trim() ?? "")
+      cells !== undefined &&
+      isSheetItemHeadingRow({
+        circle: cells[offset],
+        eventDate: cells[offset + 1],
+        block: cells[offset + 2],
+        number: cells[offset + 3],
+      })
     );
   });
   const headerFormat =

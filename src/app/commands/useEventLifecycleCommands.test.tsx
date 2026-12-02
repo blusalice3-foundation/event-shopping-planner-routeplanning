@@ -251,3 +251,34 @@ it.each(["missing", "constructor", "invalid-day"])(
     expect(ports.setSelectedBlockFilters).not.toHaveBeenCalled();
   },
 );
+
+// 16番：イベントを開いたときも、日付の切替と同じ画面状態の初期化を行う。
+it.each(["day", "empty"] as const)(
+  "resets the day view state when opening an event (%s)",
+  (kind) => {
+    const resetViewState = vi.fn();
+    const ports = createPorts({
+      resetViewState,
+      ...(kind === "empty" ? { eventLists: { イベントA: [] } } : {}),
+    });
+    const { result } = renderHook(() => useEventLifecycleCommands(ports));
+    act(() => result.current.selectEvent("イベントA"));
+    expect(
+      kind === "empty"
+        ? ports.navigation.showImport
+        : ports.navigation.openEvent,
+    ).toHaveBeenCalledOnce();
+    expect(resetViewState).toHaveBeenCalledOnce();
+  },
+);
+
+it("does not reset the view state when the event cannot be opened", () => {
+  const resetViewState = vi.fn();
+  const ports = createPorts({
+    resetViewState,
+    eventLists: { イベントA: [{ ...eventItem, eventDate: "　 " }] },
+  });
+  const { result } = renderHook(() => useEventLifecycleCommands(ports));
+  act(() => result.current.selectEvent("イベントA"));
+  expect(resetViewState).not.toHaveBeenCalled();
+});

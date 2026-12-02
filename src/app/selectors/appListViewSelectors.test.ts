@@ -365,4 +365,59 @@ describe("appListViewSelectors", () => {
     expect(selection.hasExecuteSelection).toBe(false);
     expect(selection.showMoveButtons).toBe(true);
   });
+
+  // 段階3 14番：移動計画は、絞り込みで表示されている候補だけを対象にする。
+  it("limits the candidate move plan to the block-filtered candidates", () => {
+    const visible = item("visible", { block: "A", number: "01a" });
+    const sibling = item("sibling", { block: "A", number: "01a2" });
+    const hidden = item("hidden", { block: "B", number: "05a" });
+    const execute = item("execute", { block: "B", number: "02a" });
+    const input = {
+      activeEventName: "event",
+      activeEventDate: "1日目",
+      currentMode: "edit" as const,
+      executeModeItems: { event: { "1日目": ["execute"] } },
+      items: [visible, sibling, hidden, execute],
+      selectedItemIds: new Set(["visible", "hidden", "execute"]),
+    };
+    const filtered = selectMovePlanState({
+      ...input,
+      selectedItemIds: new Set(["visible", "hidden"]),
+      selectedBlockFilters: new Set(["A"]),
+    });
+    expect(filtered.candidateSourceOrderedIds).toEqual(["visible", "sibling"]);
+    expect(filtered.candidateMovePlan).toMatchObject({
+      requested: ["visible"],
+      effective: ["visible", "sibling"],
+      implicit: ["sibling"],
+    });
+    expect(filtered.candidateMovePlan.excluded.notInSourceColumn).toEqual([
+      "hidden",
+    ]);
+    expect(filtered.hasCandidateSelection).toBe(true);
+
+    const hiddenOnly = selectMovePlanState({
+      ...input,
+      selectedItemIds: new Set(["hidden"]),
+      selectedBlockFilters: new Set(["A"]),
+    });
+    expect(hiddenOnly.candidateMovePlan.requested).toEqual([]);
+    expect(hiddenOnly.hasCandidateSelection).toBe(false);
+
+    const withExecute = selectMovePlanState({
+      ...input,
+      selectedBlockFilters: new Set(["A"]),
+    });
+    expect(withExecute.executeMovePlan.requested).toEqual(["execute"]);
+
+    const unfiltered = selectMovePlanState({
+      ...input,
+      selectedItemIds: new Set(["visible", "hidden"]),
+      selectedBlockFilters: new Set(),
+    });
+    expect(unfiltered.candidateMovePlan.requested).toEqual([
+      "visible",
+      "hidden",
+    ]);
+  });
 });

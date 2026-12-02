@@ -239,9 +239,11 @@ function acceptedFixtureProof(condition, moved) {
           },
       candidateOrderProof: reversed
         ? {
-            contract: "candidate-raw-boundary-and-default-display",
+            contract: "candidate-stored-slot-and-default-display",
             rawOrderVerified: true,
             defaultDisplayOrderVerified: true,
+            // Captured before the drop, independently of the durable result.
+            beforeItemOrder: [...raw],
             expectedItemOrder: raw,
             actualItemOrder: raw,
             expectedExecuteIds: [],
@@ -252,9 +254,8 @@ function acceptedFixtureProof(condition, moved) {
             actualMountedDisplayIds: raw,
             sourceIds: moved,
             displayedBeforeIds: ["anchor-1", "other-candidate", ...rest],
-            boundaryKind: "next-displayed-row",
+            boundaryKind: "stored-slot",
             anchorId: "anchor-1",
-            boundaryId: "other-candidate",
           }
         : null,
     },
@@ -1985,10 +1986,38 @@ for (const [name, scenario, direction, mutate] of [
     (s) => (s.durableProof.candidateOrderProof.actualItemOrder = []),
   ],
   [
-    "wrong raw boundary",
+    "moved stored slot",
     "same-visit-merge",
     "execute-to-candidate",
-    (s) => (s.durableProof.candidateOrderProof.boundaryId = "anchor-1"),
+    (s) => {
+      const order = s.durableProof.candidateOrderProof;
+      order.beforeItemOrder = [...order.beforeItemOrder].reverse();
+    },
+  ],
+  [
+    "missing stored-slot baseline",
+    "same-visit-merge",
+    "execute-to-candidate",
+    (s) => delete s.durableProof.candidateOrderProof.beforeItemOrder,
+  ],
+  [
+    "drop boundary kind under the stored-slot contract",
+    "same-visit-merge",
+    "execute-to-candidate",
+    (s) =>
+      (s.durableProof.candidateOrderProof.boundaryKind = "next-displayed-row"),
+  ],
+  [
+    "wrong raw boundary in historical drop-boundary evidence",
+    "same-visit-merge",
+    "execute-to-candidate",
+    (s) => {
+      Object.assign(s.durableProof.candidateOrderProof, {
+        contract: "candidate-raw-boundary-and-default-display",
+        boundaryKind: "next-displayed-row",
+        boundaryId: "anchor-1",
+      });
+    },
   ],
   [
     "reverse tail substitution",
@@ -2107,6 +2136,25 @@ for (const [name, scenario, direction, mutate] of [
     mutate(sample);
     assert.throws(() => validateAcceptedScenarioProof(sample, condition));
   });
+test("accepted proof keeps accepting historical drop-boundary reverse evidence", () => {
+  const condition = acceptedCondition(
+      "same-visit-merge",
+      "execute-to-candidate",
+    ),
+    moved = movedIds(condition);
+  const sample = structuredClone({
+    expectedTransferredIds: moved,
+    ...acceptedFixtureProof(condition, moved),
+  });
+  const order = sample.durableProof.candidateOrderProof;
+  delete order.beforeItemOrder;
+  Object.assign(order, {
+    contract: "candidate-raw-boundary-and-default-display",
+    boundaryKind: "next-displayed-row",
+    boundaryId: "other-candidate",
+  });
+  assert.doesNotThrow(() => validateAcceptedScenarioProof(sample, condition));
+});
 
 for (const [name, kind, scenario, mutate] of [
   [

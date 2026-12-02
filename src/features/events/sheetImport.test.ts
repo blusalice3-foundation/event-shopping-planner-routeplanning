@@ -7,6 +7,7 @@ import {
   parseEventItemsFromCsv,
   readEventCsv,
   CsvFormatSelectionRequired,
+  isSheetItemHeadingRow,
   type EventCsvFormat,
 } from "./sheetImport";
 import { createEventUpdateDiff } from "./updateDiff";
@@ -33,6 +34,22 @@ function csvRow(
 
 const formatRow = (format: EventCsvFormat, cells: string[]) =>
   [...Array<string>(format === "google" ? 12 : 0).fill(""), ...cells].join(",");
+
+describe("isSheetItemHeadingRow", () => {
+  it.each([
+    [["サークル名", "参加日", "ブロック", "番号"], true],
+    [[" サークル名 ", "参加日 ", " ブロック", "ナンバー"], true],
+    [["サークル名", "参加日", "ブロック", "01a"], false],
+    [["サークル名", "参加日", "東A", "番号"], false],
+    [["サークル名", "1日目", "ブロック", "番号"], false],
+    [["サークルA", "参加日", "ブロック", "番号"], false],
+    [["サークル名", "参加日", "ブロック", undefined], false],
+  ] as const)("%j -> %s", ([circle, eventDate, block, number], expected) => {
+    expect(isSheetItemHeadingRow({ circle, eventDate, block, number })).toBe(
+      expected,
+    );
+  });
+});
 
 for (const format of ["legacy", "google"] as const) {
   describe(`readEventCsv ${format} format selection`, () => {

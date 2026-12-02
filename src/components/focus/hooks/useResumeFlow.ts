@@ -10,6 +10,7 @@ import type { FocusModeSessionState, FocusPhase } from "../../../types/focus";
 import type { ShoppingItem } from "../../../types/item";
 import {
   buildResumeChoiceDialogState,
+  resolveSavedVisitIndex,
   type ResumeChoiceDialogState,
 } from "../resumeChoice";
 
@@ -33,6 +34,7 @@ interface UseResumeFlowArgs {
   clearAutoAdvanceTimer: () => void;
   setPostponedPhaseItemIds: Dispatch<SetStateAction<Set<string>>>;
   setLatePhaseItemIds: Dispatch<SetStateAction<Set<string>>>;
+  setCurrentPhaseIndex?: Dispatch<SetStateAction<number>>;
 }
 
 export function useResumeFlow({
@@ -44,6 +46,7 @@ export function useResumeFlow({
   clearAutoAdvanceTimer,
   setPostponedPhaseItemIds,
   setLatePhaseItemIds,
+  setCurrentPhaseIndex,
 }: UseResumeFlowArgs) {
   const [resumeChoiceDialog, setResumeChoiceDialog] =
     useState<ResumeChoiceDialogState | null>(null);
@@ -172,6 +175,18 @@ export function useResumeFlow({
 
     if (dialogState) {
       setResumeChoiceDialog(dialogState);
+    } else {
+      // 再開の選択を出さない場合も、離脱時の訪問先から再開する。
+      const snapshot = initialResumeStateRef.current;
+      if (snapshot?.phaseVisitKeys && snapshot.phase === currentPhase) {
+        setCurrentPhaseIndex?.(
+          resolveSavedVisitIndex(
+            snapshot.phaseIndex ?? 0,
+            snapshot.phaseVisitKeys,
+            visitsByPhase[snapshot.phase],
+          ),
+        );
+      }
     }
     didInitResumeChoiceRef.current = true;
     setIsResumeInitResolved(true);
@@ -181,6 +196,7 @@ export function useResumeFlow({
     isResumeCompletionChecked,
     visitsByPhase,
     currentPhase,
+    setCurrentPhaseIndex,
   ]);
 
   return {

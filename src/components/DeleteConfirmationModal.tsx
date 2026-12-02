@@ -1,6 +1,7 @@
 import { acquireBodyScrollLock } from "../utils/bodyScrollLock";
 import { useModalFocusBoundary } from "../hooks/useModalFocusBoundary";
 import React from "react";
+import { createPortal } from "react-dom";
 import { ShoppingItem } from "../types/item";
 
 interface DeleteConfirmationModalProps {
@@ -17,9 +18,11 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useModalFocusBoundary({ isOpen: true, dialogRef });
   React.useEffect(() => acquireBodyScrollLock({ lockOverscroll: true }), []);
-  return (
+  // マップのセルポップアップ（document.body・z-50）から開いても前面に出るよう、
+  // 編集画面と同じ重なり順で document.body へ描画する。
+  return createPortal(
     <div
-      className="esp-dialog-viewport fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in"
+      className="esp-dialog-viewport fixed inset-0 bg-black/60 flex items-center justify-center z-[70] animate-fade-in"
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
@@ -79,7 +82,8 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

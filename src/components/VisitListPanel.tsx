@@ -14,6 +14,7 @@ import { parseGroupId, groupItemsByHallOrder } from "../utils/hallGrouping";
 import { acquireBodyScrollLock } from "../utils/bodyScrollLock";
 import { useModalDialogBehavior } from "../hooks/useModalDialogBehavior";
 import { swapVisitItems } from "../utils/swapVisitItems";
+import { reverseVisitRange } from "../utils/reverseVisitRange";
 import GripVerticalIcon from "./icons/GripVerticalIcon";
 
 // 優先度レベルの型
@@ -499,43 +500,40 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
     [groupedItems, rebuildItemsFromGroups, applyHistoryOrder, pushHistory],
   );
 
-  // グループ内で区間反転
+  // グループ内で区間反転（複数スペースの範囲はスペース単位で反転し、同じスペースの品目は離さない）
   const reverseRangeInHall = useCallback(
     (groupId: string | null, start: number, end: number) => {
-      const [minIndex, maxIndex] = start < end ? [start, end] : [end, start];
-
-      // 区間内に複数スペースが含まれる場合は反転不可（分散配置防止）
       const group = groupedItems.find((g) => g.groupId === groupId);
-      if (group) {
-        const rangeItems = group.items.slice(minIndex, maxIndex + 1);
-        const spaceKeys = new Set(
-          rangeItems.map((item) =>
-            getSpaceKey(item.item.block, item.item.number),
-          ),
+      const reversed = group
+        ? reverseVisitRange(
+            group.items.map((entry) => entry.item),
+            start,
+            end,
+          )
+        : null;
+
+      if (group && reversed) {
+        const entries = new Map(
+          group.items.map((entry) => [entry.item.id, entry]),
         );
-        if (spaceKeys.size > 1) return;
+        const newGroups = groupedItems.map((g) =>
+          g === group
+            ? {
+                ...g,
+                items: reversed.map((item, idx) => ({
+                  ...entries.get(item.id)!,
+                  hallIndex: idx,
+                })),
+              }
+            : g,
+        );
+        const newItems = rebuildItemsFromGroups(newGroups);
+        void applyHistoryOrder(newItems, () => pushHistory(newItems));
+      } else {
+        alert(
+          "選択した範囲が一覧に見つからないため、区間反転できません。範囲を選び直してください。",
+        );
       }
-
-      const newGroups = groupedItems.map((g) => {
-        if (g.groupId === groupId) {
-          const newHallItems = [...g.items];
-          const rangeItems = newHallItems
-            .slice(minIndex, maxIndex + 1)
-            .reverse();
-          newHallItems.splice(minIndex, maxIndex - minIndex + 1, ...rangeItems);
-          return {
-            ...g,
-            items: newHallItems.map((item, idx) => ({
-              ...item,
-              hallIndex: idx,
-            })),
-          };
-        }
-        return g;
-      });
-
-      const newItems = rebuildItemsFromGroups(newGroups);
-      void applyHistoryOrder(newItems, () => pushHistory(newItems));
 
       // 範囲選択をクリア
       setRangeStartHallId(null);
