@@ -37,6 +37,13 @@ export type BulkAddUiPlan = {
   nextActiveTab: string | null;
 };
 
+/**
+ * 取込元の既定値（仕様）。`source` の指定も更新元URLも無い取込
+ * （7列貼り付け、更新元URLを含まないCSV）は、更新元を特定できないため
+ * アプリ内で追加した品目と同じ `"app"`（既定で完全保護）として扱う。
+ * 後から更新元を指定して「アイテム更新」をしても、これらの品目が
+ * 意図せず上書き・削除されないようにするため。
+ */
 function resolveItemSource(metadata?: BulkAddMetadata): "spreadsheet" | "app" {
   return metadata?.source ?? (metadata?.url ? "spreadsheet" : "app");
 }
