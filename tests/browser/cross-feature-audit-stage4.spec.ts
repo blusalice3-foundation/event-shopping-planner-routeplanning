@@ -393,4 +393,99 @@ test.describe("17番 スマートフォンレイアウトで保護設定を確�
         .toBe(level);
     }
   });
+
+  // 2026-12-02 の最終確認で、375px の幅ではメニューがカードの枠（overflow-hidden）で
+  // 切れていた。メニューはカードの外の画面中央に、ボタンを横に並べて出す。
+  test("長押しメニューは画面の中央に横並びで出て、カードの枠で切れない（375×812）", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await restore(
+      page,
+      backup({ [eventName]: twoDays({ "1日目": "edit", "2日目": "edit" }) }),
+    );
+    const target = row(page, "d1-a").first();
+    await expect(target).toBeVisible();
+    const text = target.getByText("サークルd1-a", { exact: true });
+    await text.dispatchEvent("pointerdown", {
+      button: 0,
+      isPrimary: true,
+      pointerType: "touch",
+    });
+    const menu = page.locator('[data-shopping-item-context-menu="d1-a"]');
+    await expect(menu).toBeVisible();
+    await text.dispatchEvent("pointerup", {
+      button: 0,
+      isPrimary: true,
+      pointerType: "touch",
+    });
+    // 長押しした品目から離れた位置に出るため、ヘッダーにどの品目のメニューかを出す。
+    const header = menu.locator("[data-shopping-item-context-menu-header]");
+    await expect(header).toContainText("A-01 サークルd1-a");
+    await expect(header).toContainText("新刊d1-a");
+    // カードの中ではなく、カードの外に描画される。
+    await expect(
+      target.locator("[data-shopping-item-context-menu]"),
+    ).toHaveCount(0);
+    const layout = await menu.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const buttons = [...element.querySelectorAll("button")].map((button) => {
+        const box = button.getBoundingClientRect();
+        const hits = [box.top + 2, box.bottom - 2].map((y) => {
+          const hit = document.elementFromPoint(box.left + box.width / 2, y);
+          return hit === button || button.contains(hit);
+        });
+        return {
+          text: button.textContent,
+          top: Math.round(box.top),
+          left: box.left,
+          right: box.right,
+          height: box.height,
+          hits,
+        };
+      });
+      return {
+        centerX: rect.left + rect.width / 2,
+        centerY: rect.top + rect.height / 2,
+        viewport: { width: innerWidth, height: innerHeight },
+        buttons,
+      };
+    });
+    expect(layout.buttons.map((button) => button.text)).toEqual([
+      "編集",
+      "削除",
+      "保護設定：保護なし",
+    ]);
+    // 横に1列で並び、1行の高さのまま（文字ごとに折り返さない）。
+    expect(new Set(layout.buttons.map((button) => button.top)).size).toBe(1);
+    for (const button of layout.buttons) {
+      expect(button.height).toBeLessThan(48);
+      expect(button.left).toBeGreaterThanOrEqual(0);
+      expect(button.right).toBeLessThanOrEqual(layout.viewport.width);
+      // ボタンの上端・下端の近くも、そのボタンが最前面にある（枠で切れていない）。
+      expect(button.hits).toEqual([true, true]);
+    }
+    // ヘッダーはボタンの上にあり、画面の幅に収まる。
+    const headerBox = (await header.boundingBox())!;
+    expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(
+      layout.buttons[0].top + 1,
+    );
+    expect(headerBox.x).toBeGreaterThanOrEqual(0);
+    expect(headerBox.x + headerBox.width).toBeLessThanOrEqual(
+      layout.viewport.width,
+    );
+    expect(
+      Math.abs(layout.centerX - layout.viewport.width / 2),
+    ).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs(layout.centerY - layout.viewport.height / 2),
+    ).toBeLessThanOrEqual(2);
+    // メニューの中を押しても閉じず、保護設定が切り替わる。
+    const menuItem = menu.getByRole("button", { name: /^保護設定：/ });
+    await menuItem.click();
+    await expect(menuItem).toHaveText("保護設定：完全保護");
+    // 枠の外を押すと閉じる。
+    await page.mouse.click(8, layout.viewport.height - 8);
+    await expect(menu).toHaveCount(0);
+  });
 });

@@ -511,6 +511,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   const optimisticItemRef = useRef(optimisticItem);
   const longPressTimeout = useRef<number | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
   const purchaseStatusButtonRef = useRef<HTMLButtonElement>(null);
   const pendingStatusButtonFocusRef = useRef(false);
   const limitedDialogReturnToStatusRef = useRef(false);
@@ -1030,7 +1031,9 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       if (
         menuVisible &&
         cardRef.current &&
-        !cardRef.current.contains(event.target as Node)
+        !cardRef.current.contains(event.target as Node) &&
+        // スマートフォンレイアウトのメニューはカードの外（画面中央）に描画する。
+        !contextMenuRef.current?.contains(event.target as Node)
       ) {
         setMenuVisible(false);
       }
@@ -1187,44 +1190,76 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-32 opacity-30 [background-image:repeating-linear-gradient(45deg,#fef08a_0px,#fef08a_10px,#000_10px,#000_20px)] [background-size:28.28px_28.28px]" />
     ) : null;
 
+    // カードは overflow-hidden のため、メニューはカードの枠に収めず、
+    // document.body へ描画して画面の中央に横並びで出す。開いている間だけ作る。
+    // 長押しした品目から離れた位置に出るため、ヘッダーにどの品目のメニューかを出す。
     const contextualMenu =
-      menuVisible && !readOnly ? (
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex flex-col gap-2 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-lg shadow-2xl border border-slate-300 dark:border-slate-600 p-4">
-            <button
-              onClick={() => {
-                onEditRequest(item);
-                setMenuVisible(false);
-              }}
-              className="px-4 py-2 text-sm font-semibold rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-            >
-              編集
-            </button>
-            <button
-              onClick={() => {
-                onDeleteRequest(item);
-                setMenuVisible(false);
-              }}
-              className="px-4 py-2 text-sm font-semibold rounded-md text-white bg-red-600 hover:bg-red-700 transition-colors"
-            >
-              削除
-            </button>
-            {/* PCレイアウトの切替ボタンと同じ順で切り替える。切り替えた後の設定が見えるよう、メニューは開いたままにする。 */}
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={toggleProtectionLevel}
-              className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors disabled:opacity-50"
-              title={protectionConfig[getEffectiveProtectionLevel()].title}
-            >
-              保護設定：{protectionConfig[getEffectiveProtectionLevel()].label}
-            </button>
-          </div>
-        </div>
-      ) : null;
+      menuVisible && !readOnly
+        ? createPortal(
+            <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center p-4">
+              <div
+                ref={contextMenuRef}
+                data-shopping-item-context-menu={item.id}
+                className="pointer-events-auto flex max-w-full flex-col gap-2 rounded-lg border border-slate-300 bg-white/90 p-3 shadow-2xl backdrop-blur-sm dark:border-slate-600 dark:bg-slate-900/90"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div
+                  data-shopping-item-context-menu-header
+                  className="min-w-0 border-b border-slate-200 pb-2 dark:border-slate-700"
+                >
+                  <p className="truncate text-xs text-slate-600 dark:text-slate-300">
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {locationString}
+                    </span>{" "}
+                    {item.circle}
+                  </p>
+                  {item.title && (
+                    <p
+                      className="truncate text-sm font-semibold text-slate-900 dark:text-white"
+                      title={item.title}
+                    >
+                      {item.title}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-row flex-wrap items-center justify-center gap-2">
+                  <button
+                    onClick={() => {
+                      onEditRequest(item);
+                      setMenuVisible(false);
+                    }}
+                    className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+                  >
+                    編集
+                  </button>
+                  <button
+                    onClick={() => {
+                      onDeleteRequest(item);
+                      setMenuVisible(false);
+                    }}
+                    className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md text-white bg-red-600 hover:bg-red-700 transition-colors"
+                  >
+                    削除
+                  </button>
+                  {/* PCレイアウトの切替ボタンと同じ順で切り替える。切り替えた後の設定が見えるよう、メニューは開いたままにする。 */}
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={toggleProtectionLevel}
+                    className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors disabled:opacity-50"
+                    title={
+                      protectionConfig[getEffectiveProtectionLevel()].title
+                    }
+                  >
+                    保護設定：
+                    {protectionConfig[getEffectiveProtectionLevel()].label}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null;
 
     const compactQuantityControl =
       item.purchaseStatus === "LimitedPurchase" ? (

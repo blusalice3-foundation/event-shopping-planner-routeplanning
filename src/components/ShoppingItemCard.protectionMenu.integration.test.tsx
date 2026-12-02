@@ -114,6 +114,46 @@ describe("スマートフォンレイアウトの長押しメニューの保護�
     expect(current.onUpdate).not.toHaveBeenCalled();
   });
 
+  it("メニューはカードの外（document.body）に描画し、中を押しても閉じず、外を押すと閉じる", () => {
+    vi.useFakeTimers();
+    const current = props();
+    const { container } = render(<ShoppingItemCard {...current} />);
+    longPress();
+    const menu = document.querySelector<HTMLElement>(
+      '[data-shopping-item-context-menu="protection-menu"]',
+    );
+    expect(menu).not.toBeNull();
+    // カードは overflow-hidden のため、メニューをカードの中に置かない。
+    expect(container.contains(menu)).toBe(false);
+    expect(menu!.parentElement?.parentElement).toBe(document.body);
+    // 画面中央に出るため、ヘッダーにどの品目のメニューかを出す。
+    const header = menu!.querySelector<HTMLElement>(
+      "[data-shopping-item-context-menu-header]",
+    );
+    expect(header).toHaveTextContent("A-01 サークル");
+    expect(header).toHaveTextContent("保護の確認");
+
+    // 実際の操作と同じく mousedown → click の順で送る。
+    fireEvent.mouseDown(protectionItem()!);
+    fireEvent.click(protectionItem()!);
+    expect(current.onUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: item.id, protectionLevel: "full" }),
+    );
+    expect(protectionItem()).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "編集" }));
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    expect(current.onEditRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: item.id, protectionLevel: "full" }),
+    );
+    expect(protectionItem()).not.toBeInTheDocument();
+
+    longPress();
+    expect(protectionItem()).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(protectionItem()).not.toBeInTheDocument();
+  });
+
   it("カードの上には保護設定の印を出さない（D4）", () => {
     render(<ShoppingItemCard {...props()} />);
     for (const label of ["完全保護", "削除のみ許可", "保護なし"])
