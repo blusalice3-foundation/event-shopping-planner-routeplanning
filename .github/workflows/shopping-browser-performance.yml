@@ -39,6 +39,8 @@ jobs:
       - name: Completion performance measurement
         env:
           ESP_PERFORMANCE_PROFILE: completion
+          # GitHub-hosted runners time out with four functional workers.
+          ESP_FUNCTIONAL_WORKERS: "1"
         run: npm run test:browser:completion
 
       - name: Upload shopping browser evidence

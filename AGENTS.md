@@ -164,3 +164,10 @@ chcp 65001 > $null
 - 測定の記録の `environment.workers` へ実際の並列数を書くことと、`run-result.json` の `environment.workerCountByGroup` は残す。
 - 2並列の不合格の記録（run `2026-12-03T18-13-08-167Z-8efb0e7b-615d-412c-b687-3ca7ec2e8aef`）と診断の記録は保持し、合格へ書き換えない。1並列へ戻した後の `transfer` の性能は、手動測定を行うまで性能未確認とする。過去の1並列の合格（コミット `d11e965`）は、計測器の hash が異なるため、変更後の合格証拠へ読み替えない。
 - 対象条件（transfer100）、fixture、操作、終了点、時間基準（160／160ms）、回数、保存の検証は変更しない。
+
+## GitHub 上の一般機能のブラウザテストは1並列とする（2026-12-04 ユーザー指定に基づく修正）
+
+- GitHub Actions では、一般機能のブラウザテストを1並列で実行する。`quality.yml` は `npm run test:browser:functional -- --workers=1`、手動測定の workflow は `ESP_FUNCTIONAL_WORKERS: "1"` を指定する。本節は、上記「一般機能のブラウザテストを4並列にする」のうち、GitHub の通常CIと手動測定にも4並列を適用するとした部分だけを上書きする。
+- 手元（GitHub Actions 以外）の4並列は変更しない。`npm run test:browser:functional`／`test:browser:pr` の `--workers=4` と、runner の既定の4も変更しない。
+- 理由：PR（`blusalice3-foundation/event-shopping-planner-routeplanning#42`）の最初の4並列の実行で、時間切れにより1件が失敗し、2件が再試行で通過した（計画書 `docs/save-latency-remediation-plan-20261203.md` の 25章）。利用者の指示（2026-12-04）は、マージ前チェックを通せなかった場合は動作内容を変更せずに通るようにする、である。
+- テストの内容・待ち時間・再試行の回数・対象と除外条件、製品のコードは変更しない。

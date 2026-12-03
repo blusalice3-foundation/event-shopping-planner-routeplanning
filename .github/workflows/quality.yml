@@ -179,7 +179,9 @@ jobs:
       - name: Browser
         env:
           ESP_PERFORMANCE_PROFILE: ${{ github.event_name == 'pull_request' && 'pr' || 'completion' }}
-        run: npm run test:browser:functional
+        # GitHub-hosted runners time out with four workers (2026-12-04), so the
+        # last --workers wins over the script's --workers=4.
+        run: npm run test:browser:functional -- --workers=1
 
       - name: Upload browser functional results
         if: always()
