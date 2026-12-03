@@ -346,6 +346,44 @@ it("writes only changed stores while checking every durable root", async () => {
   }
 });
 
+it("writes only changed stores when the observed snapshot is privately frozen", async () => {
+  await db.restoreAppDataAtomically(makeAppData("凍結差分"));
+  // The worker's full read shares one deep-frozen snapshot; the main thread
+  // submits an unfrozen structured clone of it with its own changes.
+  const before = await db.readApplicationSnapshot({ shareVerified: true });
+  expect(Object.isFrozen(before.snapshot.mapData)).toBe(true);
+  const next = structuredClone(before.snapshot);
+  next.dayModes = { 凍結差分イベント: { "1日目": "execute" } };
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  const normalize = vi.spyOn(mapPersistence, "normalizeMapDataForPersistence");
+  try {
+    await db.commitApplicationSnapshotAtomically(next, {
+      expectedRoots: before.expectedRoots,
+      changedStoresOnly: true,
+    });
+    expect(
+      [
+        ...new Set(
+          put.mock.instances.map((store) => (store as IDBObjectStore).name),
+        ),
+      ].sort(),
+    ).toEqual([db.STORES.DAY_MODES, db.STORES.SYNC_QUEUE].sort());
+    expect(normalize).not.toHaveBeenCalled();
+  } finally {
+    put.mockRestore();
+    normalize.mockRestore();
+  }
+  expect(await db.getAllAppData()).toEqual(next);
+  const after = await db.readApplicationSnapshot();
+  const roots = (read: typeof before) =>
+    (read.expectedRoots as { roots: Map<string, unknown> }).roots;
+  for (const store of RESTORE_STORE_NAMES) {
+    if (store === db.STORES.DAY_MODES)
+      expect(roots(after).get(store)).not.toEqual(roots(before).get(store));
+    else expect(roots(after).get(store)).toEqual(roots(before).get(store));
+  }
+});
+
 it("rejects a changed unrelated store during an optimized atomic save", async () => {
   await db.restoreAppDataAtomically(makeAppData("全領域競合"));
   const before = await db.readApplicationSnapshot();

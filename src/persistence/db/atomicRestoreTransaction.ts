@@ -200,7 +200,22 @@ async function validateConsistencyMigrationEvidence(
   );
 }
 
-function storedValuesEqual(left: unknown, right: unknown): boolean {
+/**
+ * Strict structural equality of two stored values.
+ *
+ * `ignoreFreeze` skips only the writable/configurable property attributes.
+ * A shared observation is privately deep-frozen, while a snapshot submitted
+ * across the worker boundary is an unfrozen structured clone, so those two
+ * attributes always differ even when nothing changed. IndexedDB stores a
+ * structured clone, which does not keep either attribute, so they cannot
+ * change what is written. Keys, key order, prototypes, enumerability and
+ * accessor identity are still compared.
+ */
+function storedValuesEqual(
+  left: unknown,
+  right: unknown,
+  ignoreFreeze = false,
+): boolean {
   const pending: Array<[unknown, unknown]> = [[left, right]];
   const leftToRight = new WeakMap<object, object>();
   const rightToLeft = new WeakMap<object, object>();
@@ -254,13 +269,18 @@ function storedValuesEqual(left: unknown, right: unknown): boolean {
         !leftDescriptor ||
         !rightDescriptor ||
         leftDescriptor.enumerable !== rightDescriptor.enumerable ||
-        leftDescriptor.configurable !== rightDescriptor.configurable ||
+        (!ignoreFreeze &&
+          leftDescriptor.configurable !== rightDescriptor.configurable) ||
         "value" in leftDescriptor !== "value" in rightDescriptor
       ) {
         return false;
       }
       if ("value" in leftDescriptor && "value" in rightDescriptor) {
-        if (leftDescriptor.writable !== rightDescriptor.writable) return false;
+        if (
+          !ignoreFreeze &&
+          leftDescriptor.writable !== rightDescriptor.writable
+        )
+          return false;
         pending.push([leftDescriptor.value, rightDescriptor.value]);
       } else if (
         leftDescriptor.get !== rightDescriptor.get ||
@@ -1046,6 +1066,7 @@ export async function commitApplicationSnapshotAtomically(
       : storedValuesEqual(
           mapDescriptor.value,
           ownedObservation.snapshot.mapData,
+          true,
         ));
   // Capture all mutable caller data before awaiting. Only a private, previously
   // validated and unchanged map may bypass full restore preparation.
@@ -1153,6 +1174,7 @@ export async function commitApplicationSnapshotAtomically(
           : storedValuesEqual(
               observation.snapshot[storeName],
               restorePayloads.get(storeName),
+              true,
             )),
     ),
   );
