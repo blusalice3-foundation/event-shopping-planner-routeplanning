@@ -1,19 +1,19 @@
-// Worker counts per performance group (2026-12-04). Only transfer has several
-// spec files, so only transfer collects with two workers. One worker stays
-// valid for transfer so that the records collected before this date still
-// verify. This is kept apart from the acceptance contract, whose bytes are
-// pinned by the policy-transition proofs.
+// Worker counts per performance group. Every group collects with one worker.
+// Transfer used two workers for one manual run on 2026-12-04; that run failed
+// one p95 budget and transfer went back to one worker the same day, so a
+// two-worker record is not accepted as evidence. This is kept apart from the
+// acceptance contract, whose bytes are pinned by the policy-transition proofs.
 export const performanceWorkersByGroup = Object.freeze({
   shopping: 1,
   range: 1,
   drag: 1,
-  transfer: 2,
+  transfer: 1,
 });
 const allowedWorkersByGroup = Object.freeze({
   shopping: Object.freeze([1]),
   range: Object.freeze([1]),
   drag: Object.freeze([1]),
-  transfer: Object.freeze([1, 2]),
+  transfer: Object.freeze([1]),
 });
 // The general functional run uses four workers (2026-12-04). The environment
 // variable ESP_FUNCTIONAL_WORKERS (1 to 99) replaces that number for one run.

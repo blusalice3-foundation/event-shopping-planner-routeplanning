@@ -108,11 +108,10 @@ test("normal runner keeps group order, siblings, argument boundaries and parent 
       assert.equal(call.args[0], options.npmCli);
       assert.equal(call.args[3], "--");
       assert.ok(call.args.includes("--retries=0"));
-      // Only transfer collects with two workers (2026-12-04).
-      const workers = env.ESP_EVIDENCE_GROUP === "transfer" ? 2 : 1;
+      // Every performance group collects with one worker.
       assert.deepEqual(
         call.args.filter((arg) => arg.startsWith("--workers")),
-        [`--workers=${workers}`],
+        ["--workers=1"],
       );
     }
   }
@@ -360,10 +359,7 @@ test("dedicated scripts preserve tags/specs, preflight and zero retries without 
         ` --workers=${performanceWorkersForGroup(group)} --retries=0`,
       ),
     );
-    assert.equal(
-      performanceWorkersForGroup(group),
-      group === "transfer" ? 2 : 1,
-    );
+    assert.equal(performanceWorkersForGroup(group), 1);
   }
   assert.match(
     pkg.scripts["test:browser"],

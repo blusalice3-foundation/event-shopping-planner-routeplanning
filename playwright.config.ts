@@ -8,7 +8,7 @@ const { args: performanceBrowserArgs, ...performanceBrowserOptions } =
 // The command line wins over this file. The general functional run passes
 // --workers=4 (npm run test:browser:functional / :pr, and the evidence runner,
 // which reads ESP_FUNCTIONAL_WORKERS). The performance groups pass their own
-// --workers (1; transfer 2). The value below only applies to a Playwright
+// --workers (always 1). The value below only applies to a Playwright
 // call that passes no --workers.
 const requestedWorkers = process.env.ESP_FUNCTIONAL_WORKERS;
 if (requestedWorkers !== undefined && !/^[1-9]\d?$/.test(requestedWorkers))
