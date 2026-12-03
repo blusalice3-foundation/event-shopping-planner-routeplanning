@@ -60,6 +60,13 @@ interface CellItemsPopupProps {
     itemId: string,
     level: "none" | "priority" | "highest",
   ) => void;
+  // 編集の保存で優先度が変わったときに、ホール順だけを更新する。
+  // 品目の保存（onUpdateItem）と同じ1回の保存にまとまる。
+  onUpdateHallOrderForPriorityChange?: (
+    itemId: string,
+    newLevel: "none" | "priority" | "highest",
+    oldLevel: "none" | "priority" | "highest",
+  ) => void;
   onEditRequest?: (item: ShoppingItem) => void;
   eventDate?: string;
 }
@@ -108,6 +115,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   onDeleteItem,
   onAddItem,
   onUpdateItemPriority,
+  onUpdateHallOrderForPriorityChange,
   onEditRequest,
   eventDate,
 }) => {
@@ -522,8 +530,17 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
         clearLimitedPurchase({ ...editingItem, quantity: parsedQuantity! }),
         originalItem,
       );
-      if (newPriority !== originalPriority && onUpdateItemPriority) {
-        onUpdateItemPriority(editingItem.id, newPriority);
+      if (newPriority !== originalPriority) {
+        // 優先度そのものは onUpdateItem が保存する。ここではホール順だけを
+        // 続けて更新し、保存を2回に分けない。
+        if (onUpdateHallOrderForPriorityChange)
+          onUpdateHallOrderForPriorityChange(
+            editingItem.id,
+            newPriority,
+            originalPriority,
+          );
+        else if (onUpdateItemPriority)
+          onUpdateItemPriority(editingItem.id, newPriority);
       }
       setEditingItem(null);
     }

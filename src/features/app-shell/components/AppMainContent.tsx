@@ -197,6 +197,9 @@ type AppMainContentFields = {
   handleUpdateEvent: NonNullable<EventListScreenProps["onUpdate"]>;
   handleUpdateHallRouteSettings: MapViewProps["onUpdateHallRouteSettings"];
   handleUpdateItem: ShoppingListProps["onUpdateItem"];
+  handleUpdateHallOrderForPriorityChangeFromEdit: NonNullable<
+    MapViewProps["onUpdateHallOrderForPriorityChange"]
+  >;
   handleUpdateItemPriorityFromEdit: NonNullable<
     MapViewProps["onUpdateItemPriority"]
   >;
@@ -395,6 +398,7 @@ export type AppMainContentActions = {
     | "handleRemoveFromExecuteListFromMap"
     | "handleReorderExecuteListByHallOrder"
     | "handleUpdateHallRouteSettings"
+    | "handleUpdateHallOrderForPriorityChangeFromEdit"
     | "handleUpdateItemPriorityFromEdit"
     | "setMapIsHallOrderOpen"
     | "setMapIsRouteVisible"
@@ -565,6 +569,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       handleRemoveFromExecuteListFromMap,
       handleReorderExecuteListByHallOrder,
       handleUpdateHallRouteSettings,
+      handleUpdateHallOrderForPriorityChangeFromEdit,
       handleUpdateItemPriorityFromEdit,
       setMapIsHallOrderOpen,
       setMapIsRouteVisible,
@@ -681,6 +686,9 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onMoveToLast={handleMoveToLastFromMap}
           onUpdateItem={handleUpdateItem}
           onUpdateItemPriority={handleUpdateItemPriorityFromEdit}
+          onUpdateHallOrderForPriorityChange={
+            handleUpdateHallOrderForPriorityChangeFromEdit
+          }
           onDeleteItem={handleDeleteItemFromMap}
           onEditRequest={handleEditRequest}
           onAddNewItem={handleAddNewItemFromMap}

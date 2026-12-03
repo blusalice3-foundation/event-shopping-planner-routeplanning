@@ -15,6 +15,7 @@ import {
   createDayConsistency,
   createVisitContext,
 } from "../../types/consistency";
+import { getMaplessKey } from "../../types/map";
 import {
   emptyApplicationSnapshot,
   MEMO_SAVE_MAX_WAIT_MS,
@@ -137,6 +138,69 @@ describe("coordinated watched and atomic persistence", () => {
     expect(
       remounted.result.current.application.values.executeModeItems[EVENT][DAY],
     ).toEqual(["2", "1"]);
+  });
+
+  it("saves an order-only list change without the debounce wait", async () => {
+    const h = await harness(false, 60_000);
+    const listSave = vi.spyOn(db, "saveEventLists");
+    act(() =>
+      h.result.current.application.setters.setEventLists((current) => ({
+        ...current,
+        [EVENT]: [...current[EVENT]].reverse(),
+      })),
+    );
+    // With the 60 s debounce this would time out; the sort is saved at once.
+    await waitFor(() => expect(listSave).toHaveBeenCalledOnce());
+    await act(async () => h.result.current.application.flush());
+    expect(h.atomic).not.toHaveBeenCalled();
+    expect(h.single).not.toHaveBeenCalled();
+    const saved = (await db.readApplicationSnapshot()).snapshot;
+    expect(
+      (saved.eventLists[EVENT] as typeof items).map((item) => item.id),
+    ).toEqual(["3", "2", "1"]);
+    expect(saved.executeModeItems).toEqual(h.seed.executeModeItems);
+    expect(
+      h.result.current.application.values.eventLists[EVENT].map(
+        (item) => item.id,
+      ),
+    ).toEqual(["3", "2", "1"]);
+  });
+
+  it("saves an item edit and its hall order in one atomic transaction", async () => {
+    const h = await harness();
+    const listSave = vi.spyOn(db, "saveEventLists");
+    await act(async () => {
+      // The map popup's edit save: the item first, then the hall order.
+      h.result.current.application.setters.setEventLists((current) => ({
+        ...current,
+        [EVENT]: current[EVENT].map((item) =>
+          item.id === "1"
+            ? { ...item, title: "既刊", priorityLevel: "highest" as const }
+            : item,
+        ),
+      }));
+      h.result.current.application.setters.setHallRouteSettings((current) => ({
+        ...current,
+        [EVENT]: {
+          ...current[EVENT],
+          [getMaplessKey(DAY)]: {
+            hallOrder: ["undefined:highest", "undefined"],
+            hallVisitLists: [],
+          },
+        },
+      }));
+      await h.result.current.application.flush();
+    });
+    expect(h.atomic).toHaveBeenCalledOnce();
+    expect(listSave).not.toHaveBeenCalled();
+    const saved = (await db.readApplicationSnapshot()).snapshot;
+    expect(
+      (saved.eventLists[EVENT] as typeof items).find((item) => item.id === "1"),
+    ).toMatchObject({ title: "既刊", priorityLevel: "highest" });
+    expect(saved.eventConsistency[EVENT].days[DAY].mapless?.hallOrder).toEqual([
+      { hall: null, priority: "highest" },
+      { hall: null, priority: "none" },
+    ]);
   });
 
   it("uses one atomic transaction when a single setter also updates saved visit lists", async () => {

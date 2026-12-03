@@ -458,6 +458,7 @@ export function useApplicationSnapshot(
     observeSnapshot?(
       snapshot: PersistedStateValues,
       base: PersistedStateValues,
+      options?: { immediate?: boolean },
     ): Promise<void>;
     applied(snapshot: PersistedStateValues, events: string[]): void;
   }>({
@@ -693,6 +694,9 @@ export function useApplicationSnapshot(
             await handlers.current.observeSnapshot(
               snapshot as unknown as PersistedStateValues,
               base as unknown as PersistedStateValues,
+              // Sorting only reorders the list: save it without the debounce
+              // wait. Visit-list reorders keep their existing timing.
+              { immediate: changedStores[0] === "eventLists" },
             );
             // Other stores may have changed in another tab during debounce.
             // Adopt their latest durable values without writing them back.
