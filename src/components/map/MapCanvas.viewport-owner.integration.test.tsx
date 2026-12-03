@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DayMapData } from "../../types/map";
 import MapCanvas from "./MapCanvas";
@@ -77,9 +77,21 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+// MapCanvas resets its dragging state 100ms after a pointer release.
+const POINTER_RELEASE_SETTLE_MS = 150;
+
+afterEach(async () => {
+  try {
+    // Keep the release callback inside this test's jsdom lifetime.
+    await act(async () => {
+      await new Promise((resolve) =>
+        setTimeout(resolve, POINTER_RELEASE_SETTLE_MS),
+      );
+    });
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
 });
 
 it.each(
