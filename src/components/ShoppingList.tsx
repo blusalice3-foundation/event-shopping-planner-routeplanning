@@ -1,13 +1,15 @@
 import { PriceQuickSelect } from "./PriceQuickSelect";
 import {
-  buildExecutionPlacementVisitKey,
-  buildCandidatePlacementVisitKey,
   buildExecutionPlacementGroupKey,
   buildExecutionNavigationVisitId,
   createExecutionPlacementProjector,
   isSameExecutionPlacementGroup,
 } from "../utils/executionPlacement";
 import { useShoppingDragWorkspace } from "../features/shopping-list/drag/ShoppingDragWorkspace";
+import {
+  buildSpaceGroupCollisionSignature,
+  createSpaceGroupKeyResolver,
+} from "../features/shopping-list/model/spaceGroupKey";
 import type {
   ShoppingDragMoveContext,
   ShoppingDragPresentation,
@@ -104,6 +106,7 @@ import {
 import { acquireBodyScrollLock } from "../utils/bodyScrollLock";
 import { acquireShoppingTouchDragDefaultGuard } from "../features/shopping-list/drag/touchDragDefaultGuard";
 import { useModalFocusBoundary } from "../hooks/useModalFocusBoundary";
+import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { buildQuantityOptions } from "./quantityOptions";
 import {
   buildRangePresentation,
@@ -500,19 +503,6 @@ export const calculateBlockColors = (
   return colorMap;
 };
 
-const getLegacySpaceGroupKeyForItem = (
-  item: ShoppingItem,
-  columnType: "execute" | "candidate" | undefined,
-): string => {
-  const spaceKey = getSpaceKey(item.block, item.number);
-  const priority =
-    columnType === "candidate" ? "none" : item.priorityLevel || "none";
-
-  return columnType === "candidate" || priority === "none"
-    ? spaceKey
-    : `${spaceKey}:${priority}`;
-};
-
 const getExecutionVisitIdForItem = buildExecutionNavigationVisitId;
 
 // Keep the retained strategy fixed across every grouping and empty state.
@@ -597,39 +587,15 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     columnType === "execute"
       ? projectExecutionPlacement(inputItems, placementContext, hallOrder)
       : inputItems;
-  const collisionSignature = useMemo(() => {
-    const keys = new Map<string, Set<string>>();
-    for (const item of items) {
-      const key = getLegacySpaceGroupKeyForItem(item, columnType);
-      const groups = keys.get(key) ?? new Set<string>();
-      groups.add(
-        columnType === "candidate"
-          ? buildCandidatePlacementVisitKey(item, placementContext)
-          : buildExecutionPlacementVisitKey(item, placementContext),
-      );
-      keys.set(key, groups);
-    }
-    return JSON.stringify(
-      [...keys]
-        .filter(([, groups]) => groups.size > 1)
-        .map(([key]) => key)
-        .sort(),
-    );
-  }, [items, columnType, placementContext]);
-  const getSpaceGroupKeyForItem = useMemo(() => {
-    const collisions = new Set<string>(
-      collisionSignature ? (JSON.parse(collisionSignature) as string[]) : [],
-    );
-    return (
-      item: ShoppingItem,
-      column: "execute" | "candidate" | undefined,
-    ) => {
-      const legacy = getLegacySpaceGroupKeyForItem(item, column);
-      return collisions.has(legacy)
-        ? `${legacy}@${column === "candidate" ? buildCandidatePlacementVisitKey(item, placementContext) : buildExecutionPlacementVisitKey(item, placementContext)}`
-        : legacy;
-    };
-  }, [collisionSignature, placementContext]);
+  const collisionSignature = useMemo(
+    () =>
+      buildSpaceGroupCollisionSignature(items, columnType, placementContext),
+    [items, columnType, placementContext],
+  );
+  const getSpaceGroupKeyForItem = useMemo(
+    () => createSpaceGroupKeyResolver(collisionSignature, placementContext),
+    [collisionSignature, placementContext],
+  );
   const onMoveItemUp = useStableOptionalCallback(onMoveItemUpProp);
   const onMoveItemDown = useStableOptionalCallback(onMoveItemDownProp);
 
@@ -1560,6 +1526,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     purchaseStatus: "None" as "None" | "Purchased" | "Postpone" | "Late",
     priorityLevel: "none" as SpaceAdditionPriority | "",
   });
+  const addDialogInitialFormRef = useRef<typeof newItemForm | null>(null);
   const addDialogBaseId = React.useId();
   const addDialogRef = useRef<HTMLDivElement>(null);
   useModalFocusBoundary({
@@ -1618,7 +1585,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     };
     setAddDialogDefaults({ block, number, eventDate });
     setAddDialogCircleSuggestions(circleSuggestions);
-    setNewItemForm({
+    const initialForm: typeof newItemForm = {
       circle: "",
       title: "",
       price: "",
@@ -1629,13 +1596,28 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       number,
       purchaseStatus: "None",
       priorityLevel: resolveSpaceAdditionPriority(spaceItems),
-    });
+    };
+    addDialogInitialFormRef.current = initialForm;
+    setNewItemForm(initialForm);
     setAddDialogOpen(true);
   };
 
   const closeAddDialog = () => {
     setAddDialogOpen(false);
   };
+
+  const addDialogBackdropProps = useBackdropDismiss({
+    onDismiss: closeAddDialog,
+    hasUnsavedChanges: () => {
+      const initialForm = addDialogInitialFormRef.current;
+      return (
+        initialForm !== null &&
+        (Object.keys(initialForm) as Array<keyof typeof initialForm>).some(
+          (key) => newItemForm[key] !== initialForm[key],
+        )
+      );
+    },
+  });
 
   const handleAddDialogKeyDown = (
     event: React.KeyboardEvent<HTMLDivElement>,
@@ -4914,7 +4896,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
           ReactDOM.createPortal(
             <div
               className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm"
-              onClick={closeAddDialog}
+              {...addDialogBackdropProps}
             >
               <div
                 ref={addDialogRef}
