@@ -30,6 +30,7 @@ import {
   isStandardQuantityOption,
 } from "../quantityOptions";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { useBackdropDismiss } from "../../hooks/useBackdropDismiss";
 
 interface SpaceGroup {
   baseNumber: string;
@@ -82,6 +83,14 @@ const getExternalUrlHref = (url?: string) => {
     return trimmedUrl;
   }
   return `https://${trimmedUrl}`;
+};
+
+// 編集画面の入力欄は、URL を空にすると undefined、優先度の「なし」を "none" にする。
+// 開いたときの値と比べるときに、同じ意味の値を同じものとして扱う。
+const normalizeEditedValue = (key: keyof ShoppingItem, value: unknown) => {
+  if (key === "url") return value || "";
+  if (key === "priorityLevel") return value || "none";
+  return value;
 };
 
 const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
@@ -157,6 +166,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     numberOverride: "",
     purchaseStatus: "None" as "None" | "Purchased" | "Postpone" | "Late",
   });
+  const addDialogInitialFormRef = useRef<typeof newItemForm | null>(null);
 
   const spaceGroups: SpaceGroup[] = useMemo(() => {
     const groupMap = new Map<
@@ -258,7 +268,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   );
 
   const openAddDialog = useCallback(() => {
-    setNewItemForm({
+    const initialForm: typeof newItemForm = {
       circle: "",
       title: "",
       price: "",
@@ -267,7 +277,9 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
       url: "",
       numberOverride: String(number),
       purchaseStatus: "None",
-    });
+    };
+    addDialogInitialFormRef.current = initialForm;
+    setNewItemForm(initialForm);
     setAddQuantityError(null);
     setAddDialogOpen(true);
   }, [number]);
@@ -287,6 +299,37 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
       onEscape: closeAddDialog,
       fallbackFocusRef: popupRef,
     });
+  const editBackdropProps = useBackdropDismiss({
+    onDismiss: () => setEditingItem(null),
+    hasUnsavedChanges: () => {
+      const originalItem = editingOriginalItemRef.current;
+      if (!editingItem || !originalItem) return false;
+      if (editingQuantityText !== String(getPlannedQuantity(originalItem))) {
+        return true;
+      }
+      const keys = new Set([
+        ...Object.keys(originalItem),
+        ...Object.keys(editingItem),
+      ]) as Set<keyof ShoppingItem>;
+      return Array.from(keys).some(
+        (key) =>
+          normalizeEditedValue(key, editingItem[key]) !==
+          normalizeEditedValue(key, originalItem[key]),
+      );
+    },
+  });
+  const addBackdropProps = useBackdropDismiss({
+    onDismiss: closeAddDialog,
+    hasUnsavedChanges: () => {
+      const initialForm = addDialogInitialFormRef.current;
+      return (
+        initialForm !== null &&
+        (Object.keys(initialForm) as Array<keyof typeof initialForm>).some(
+          (key) => newItemForm[key] !== initialForm[key],
+        )
+      );
+    },
+  });
 
   const handleAddItem = useCallback(() => {
     if (!onAddItem || !newItemForm.circle.trim()) return;
@@ -788,7 +831,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
         <div
           ref={editViewportRef}
           className="esp-dialog-viewport fixed inset-0 bg-black/50 z-[70] flex items-center justify-center"
-          onClick={() => setEditingItem(null)}
+          {...editBackdropProps}
         >
           <div
             ref={editDialogRef}
@@ -1173,7 +1216,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
       {addDialogOpen && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm"
-          onClick={closeAddDialog}
+          {...addBackdropProps}
         >
           <div
             ref={addDialogRef}

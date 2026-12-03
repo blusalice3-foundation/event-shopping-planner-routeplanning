@@ -104,6 +104,7 @@ import {
 import { acquireBodyScrollLock } from "../utils/bodyScrollLock";
 import { acquireShoppingTouchDragDefaultGuard } from "../features/shopping-list/drag/touchDragDefaultGuard";
 import { useModalFocusBoundary } from "../hooks/useModalFocusBoundary";
+import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { buildQuantityOptions } from "./quantityOptions";
 import {
   buildRangePresentation,
@@ -1560,6 +1561,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     purchaseStatus: "None" as "None" | "Purchased" | "Postpone" | "Late",
     priorityLevel: "none" as SpaceAdditionPriority | "",
   });
+  const addDialogInitialFormRef = useRef<typeof newItemForm | null>(null);
   const addDialogBaseId = React.useId();
   const addDialogRef = useRef<HTMLDivElement>(null);
   useModalFocusBoundary({
@@ -1618,7 +1620,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     };
     setAddDialogDefaults({ block, number, eventDate });
     setAddDialogCircleSuggestions(circleSuggestions);
-    setNewItemForm({
+    const initialForm: typeof newItemForm = {
       circle: "",
       title: "",
       price: "",
@@ -1629,13 +1631,28 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       number,
       purchaseStatus: "None",
       priorityLevel: resolveSpaceAdditionPriority(spaceItems),
-    });
+    };
+    addDialogInitialFormRef.current = initialForm;
+    setNewItemForm(initialForm);
     setAddDialogOpen(true);
   };
 
   const closeAddDialog = () => {
     setAddDialogOpen(false);
   };
+
+  const addDialogBackdropProps = useBackdropDismiss({
+    onDismiss: closeAddDialog,
+    hasUnsavedChanges: () => {
+      const initialForm = addDialogInitialFormRef.current;
+      return (
+        initialForm !== null &&
+        (Object.keys(initialForm) as Array<keyof typeof initialForm>).some(
+          (key) => newItemForm[key] !== initialForm[key],
+        )
+      );
+    },
+  });
 
   const handleAddDialogKeyDown = (
     event: React.KeyboardEvent<HTMLDivElement>,
@@ -4914,7 +4931,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
           ReactDOM.createPortal(
             <div
               className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm"
-              onClick={closeAddDialog}
+              {...addDialogBackdropProps}
             >
               <div
                 ref={addDialogRef}

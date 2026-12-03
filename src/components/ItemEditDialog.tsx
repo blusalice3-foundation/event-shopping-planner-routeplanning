@@ -29,6 +29,7 @@ import {
   type LimitedPurchaseValidationError,
 } from "../utils/purchaseQuantity";
 import { useModalDialogBehavior } from "../hooks/useModalDialogBehavior";
+import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { normalizeExecutionVisitDay } from "../utils/visitProjection";
 
 interface ItemEditDialogProps {
@@ -95,7 +96,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
     remarks: `${fieldIdPrefix}-remarks`,
     url: `${fieldIdPrefix}-url`,
   } as const;
-  const [form, setForm] = useState({
+  const [initialForm] = useState(() => ({
     circle: item.circle,
     title: item.title,
     eventDate: item.eventDate,
@@ -111,9 +112,13 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
       | "priority"
       | "highest",
     manualHallId: item.manualHallId || "",
-  });
-  const [limitedActualText, setLimitedActualText] = useState(
+  }));
+  const [form, setForm] = useState(initialForm);
+  const [initialLimitedActualText] = useState(() =>
     String(getActualPurchasedQuantity(item) ?? ""),
+  );
+  const [limitedActualText, setLimitedActualText] = useState(
+    initialLimitedActualText,
   );
   const [limitedError, setLimitedError] = useState<string | null>(null);
   const [excessConfirm, setExcessConfirm] = useState<{
@@ -308,6 +313,16 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
     // 旧 onPriorityChange による二重 setEventLists は race condition の原因だったため廃止。
   }, [form, item, limitedActualText, save, validateEventDate]);
 
+  const backdropDismissProps = useBackdropDismiss({
+    onDismiss: onClose,
+    disabled: saving,
+    hasUnsavedChanges: () =>
+      limitedActualText !== initialLimitedActualText ||
+      (Object.keys(initialForm) as Array<keyof typeof initialForm>).some(
+        (key) => form[key] !== initialForm[key],
+      ),
+  });
+
   const circleSuggestions = useMemo(
     () => [...new Set(allItems.map((i) => i.circle).filter(Boolean))],
     [allItems],
@@ -316,9 +331,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm"
-      onClick={() => {
-        if (!saving) onClose();
-      }}
+      {...backdropDismissProps}
     >
       <div
         ref={dialogRef}
