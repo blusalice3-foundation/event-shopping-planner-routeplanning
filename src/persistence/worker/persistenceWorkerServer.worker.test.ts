@@ -3545,3 +3545,58 @@ it("rejects an incomplete or stale save that omits unchanged stores", async () =
   expect(durable.dayModes).toEqual(before.dayModes);
   expect(durable.executeModeItems).toEqual({ event: { "1日目": ["1"] } });
 });
+
+it("validates a transferred map in full and keeps an untransferred map usable", async () => {
+  const data = seed();
+  data.mapData.event = {
+    "1日目マップ": {
+      sheetName: "ユーザー登録",
+      maxRow: 1,
+      maxCol: 1,
+      cells: [],
+      mergedCells: [],
+      blocks: [],
+    },
+  };
+  const initial = await db.readApplicationSnapshot();
+  await db.commitApplicationSnapshotAtomically(data, {
+    expectedRoots: initial.expectedRoots,
+  });
+  const commit = vi.fn(db.commitApplicationSnapshotAtomically);
+  const server = createPersistenceWorkerServer({
+    readApplicationSnapshot: db.readApplicationSnapshot,
+    commitApplicationSnapshotAtomically: commit,
+  });
+  const read = await server.read();
+  const observed = (await db.readApplicationSnapshot()).snapshot;
+  const stores = Object.keys(observed) as Array<keyof PersistenceSnapshot>;
+  // A map the client changed is still validated: an invalid one is refused.
+  await expect(
+    server.commit(
+      {
+        mapData: { event: { "1日目マップ": { maxRow: 1, maxCol: 1 } } },
+      } as unknown as PersistenceSnapshot,
+      {
+        observationId: read.observationId,
+        changedStoresOnly: true,
+        unchangedStores: stores.filter((store) => store !== "mapData"),
+      },
+    ),
+  ).rejects.toThrow("data.mapData.event.1日目マップ");
+  expect(commit).not.toHaveBeenCalled();
+  // The untransferred map is restored from the read and saved unchanged.
+  await server.commit(
+    {
+      dayModes: { event: { "1日目": "edit" } },
+    } as unknown as PersistenceSnapshot,
+    {
+      observationId: read.observationId,
+      changedStoresOnly: true,
+      unchangedStores: stores.filter((store) => store !== "dayModes"),
+    },
+  );
+  expect(commit.mock.calls[0][0].mapData).toEqual(observed.mapData);
+  const durable = (await db.readApplicationSnapshot()).snapshot;
+  expect(durable.dayModes).toEqual({ event: { "1日目": "edit" } });
+  expect(durable.mapData).toEqual(observed.mapData);
+});

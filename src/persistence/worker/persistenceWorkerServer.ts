@@ -118,10 +118,13 @@ export function createPersistenceWorkerServer(
       eventGenerations: read.eventGenerations,
     };
   };
-  const validate = (snapshot: PersistenceSnapshot) => {
+  const validate = (
+    snapshot: PersistenceSnapshot,
+    validatedMaps?: WeakSet<object>,
+  ) => {
     const errors = [
-      ...validateSnapshotStructure(snapshot),
-      ...validateSnapshotReferences(snapshot),
+      ...validateSnapshotStructure(snapshot, true, validatedMaps),
+      ...validateSnapshotReferences(snapshot, validatedMaps),
     ];
     if (errors.length) throw new Error(errors.join("\n"));
   };
@@ -450,7 +453,15 @@ export function createPersistenceWorkerServer(
           throw new Error("保存の計算基準が不正です。");
         Object.assign(snapshot, { [store]: observed[store] });
       }
-      validate(snapshot);
+      // Day maps restored from this worker's own read are not validated cell
+      // by cell again; their bounds still take part in the reference checks.
+      // A map the client transferred is validated in full.
+      const observedMaps = new WeakSet<object>();
+      if (observed && unchangedStores.includes("mapData"))
+        for (const maps of Object.values(observed.mapData ?? {}))
+          for (const map of Object.values(maps ?? {}))
+            if (map && typeof map === "object") observedMaps.add(map);
+      validate(snapshot, observedMaps);
       await delegate.commitApplicationSnapshotAtomically(snapshot, {
         ...commitOptions,
         expectedRoots,
