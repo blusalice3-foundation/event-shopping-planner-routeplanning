@@ -122,7 +122,7 @@ for (const condition of acceptedTransferConditions)
                 process.env.PERFORMANCE_BROWSER_CHANNEL ?? "bundled-chromium",
               headed: process.env.PERFORMANCE_HEADED === "1",
               ...performanceBrowserLaunchMetadata(process.env),
-              workers: 1,
+              workers: testInfo.config.workers,
               retries: testInfo.retry,
             };
             const scenario = await restoreAcceptedScenario(

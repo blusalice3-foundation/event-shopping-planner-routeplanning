@@ -6,8 +6,9 @@ const { args: performanceBrowserArgs, ...performanceBrowserOptions } =
   resolvePerformanceBrowserLaunchOptions(process.env);
 
 // The general functional run may use several workers on a local machine:
-// ESP_FUNCTIONAL_WORKERS=4. The performance groups always pass --workers=1
-// on the command line, and the command line wins over this file.
+// ESP_FUNCTIONAL_WORKERS=4. The performance groups always pass their own
+// --workers on the command line (1; transfer 2), and the command line wins
+// over this file.
 const requestedWorkers = process.env.ESP_FUNCTIONAL_WORKERS;
 if (requestedWorkers !== undefined && !/^[1-9]\d?$/.test(requestedWorkers))
   throw new Error("ESP_FUNCTIONAL_WORKERS must be an integer from 1 to 99");

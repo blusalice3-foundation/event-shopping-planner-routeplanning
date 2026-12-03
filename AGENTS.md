@@ -138,3 +138,12 @@ chcp 65001 > $null
 - 待ちの条件：案内線が画面内に来るまで（最大60フレーム）、`window.scrollY` が3フレーム続けて変わらなくなるまで（最大60フレーム）、その後2フレーム。落ち着かない場合は試験の失敗とする。`ESP_EVIDENCE_PHASE` が `before` の場合は適用しない。
 - 測定する操作（10回の往復）、入力の位置、時計、終了点、回数、時間基準（160／160ms）、局所性の期待、保存の検証、retry 0、対象条件（drag8）、fixture は変更しない。
 - 計測器（`tests/browser/shopping-cross-column-drag.spec.ts`）の hash が変わる。過去のraw・当初合否・元artifactは保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の性能は、手動測定を行うまで性能未確認とする。
+
+## transfer の測定を2並列にする（2026-12-04 ユーザー指定）
+
+- 性能試験群 `transfer`（テストファイルが3つ）だけを、Playwright の2並列（`--workers=2`）で測定する。`shopping`／`range`／`drag` はテストファイルが1つで並列の差が出ないため、1並列のままとする。本節は、以前の各節の「測定条件は変更しない」のうち、`transfer` の並列数の部分だけを上書きする。
+- 根拠：同じコミット・同じビルドの診断で、2並列は全100ケースが基準（160／160ms）を満たし、所要時間は約30分から約20分になった。同じケースどうしの1並列との差の平均は、中央値で+2～5ms、95%点で+4～11msで、2並列のほうが遅い傾向がある（計画書 `docs/save-latency-remediation-plan-20261203.md` の 19.4・19.5）。この差を承知のうえで採用する。診断は合格の証拠ではない。
+- 対象条件（transfer100）、fixture、操作、ジェスチャー、ウォームアップ、終了点、時間基準（160／160ms）、回数（`completion` 各10回）、retry 0、保存の原子性・整合性の検証は変更しない。3並列以上は使わない。
+- 並列数は、runner（`scripts/run-shopping-browser-evidence.mjs`）と `npm run test:shopping-transfer-rendering-performance:run` が指定する。測定の記録の `environment.workers` と `run-result.json` の `environment.workerCountByGroup` に実際の値を記録する。検証・比較のスクリプトは、`transfer` に限り1並列と2並列の記録を受け付ける（過去の1並列の記録を検証できるようにするため）。並列数が異なる記録どうしは、前後比較に使わない。
+- GitHub Actions の手動測定も同じ runner を使うため、`transfer` は2並列になる。GitHub のマシンでの2並列は未確認である。
+- 計測器（`transfer` の3つの spec）の hash が変わる。過去の1並列のraw・当初合否・元artifactと診断の記録は保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の `transfer` の性能は、2並列の手動測定を行うまで性能未確認とする。

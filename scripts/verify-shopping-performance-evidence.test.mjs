@@ -1093,6 +1093,35 @@ test("frame evidence cannot replace a response condition or rely on unverified p
   response.measurementKind = "frame";
   assert.throws(() => validateEvidenceArtifact(response, "transfer", identity));
 });
+test("only transfer evidence may record two workers", () => {
+  const withWorkers = (group, workers) => {
+    const a = artifact(group);
+    a.environment = { ...a.environment, workers };
+    return a;
+  };
+  for (const workers of [1, 2])
+    assert.doesNotThrow(() =>
+      validateEvidenceArtifact(
+        withWorkers("transfer", workers),
+        "transfer",
+        identity,
+      ),
+    );
+  assert.throws(
+    () =>
+      validateEvidenceArtifact(
+        withWorkers("transfer", 3),
+        "transfer",
+        identity,
+      ),
+    /environment/,
+  );
+  for (const group of ["shopping", "range", "drag"])
+    assert.throws(
+      () => validateEvidenceArtifact(withWorkers(group, 2), group, identity),
+      /environment/,
+    );
+});
 test("verification is retained separately, hashes its source and refuses overwrite", async (t) => {
   const f = await fixture(t);
   const options = { runRoot: f.runRoot, group: "shopping", ...identity };

@@ -699,7 +699,7 @@ cleanなworktreeでpreviewを停止した後、`npm run test:release-a-rollback`
 2026-10-30の最新ユーザー指定により、PRとmainへのpushの通常CIでは性能4群を測定せず、一般機能のブラウザテストを実行します。毎回の実装完了に性能測定を必須とはせず、必要なときに手動で測定します。測定時は `completion` の全144ケース・各10回を使用します。各2回の `pr` profileは過去の記録と明示実行用に保持し、性能runnerの既定は引き続き `completion` です。
 
 - `npm run test:browser:functional`／`npm run test:browser:pr`: 日常・CIの一般機能テスト。性能4群と1,500品目の任意診断を除外します。
-- `npm run test:browser:completion`: 必要時の手動測定。一般機能と、性能4群・全144ケースの各10回測定を実行します。一般機能のテストだけは、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で並列数を指定できます（例: `CI=true` と `ESP_FUNCTIONAL_WORKERS=4`）。性能4群は常に1並列・再試行なしで、この指定の影響を受けません。
+- `npm run test:browser:completion`: 必要時の手動測定。一般機能と、性能4群・全144ケースの各10回測定を実行します。一般機能のテストだけは、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で並列数を指定できます（例: `CI=true` と `ESP_FUNCTIONAL_WORKERS=4`）。性能4群はこの指定の影響を受けず、常に再試行なしで、`shopping`／`range`／`drag` は1並列、`transfer` は2並列で測定します（2026-12-04 変更）。
 - `npm run test:browser`: 性能を含む手動実行用の互換コマンド。`ESP_PERFORMANCE_PROFILE` でprofileを選択し、未指定なら10回です。通常CIからは呼びません。
 
 開発中に短時間で傾向を確認する場合は、`npm run test:performance:quick` を使用してください。性能4群の代表5ケースを既存の `pr` profile（各2回）で実行し、一般機能テストは含めません。500品目の通常買い物（地図ありPC）・長い範囲選択（スマートフォンvirtual）・touchグループ移動・実用負荷でのtouch列間移動（response／frame）を選びます。`npm run test:performance:quick -- range` のように `shopping`／`range`／`drag`／`transfer` を指定すると、その群だけ実行できます。

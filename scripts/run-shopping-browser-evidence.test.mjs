@@ -17,6 +17,7 @@ import {
 } from "./run-shopping-browser-evidence.mjs";
 
 import { performanceAcceptanceCriteriaByGroup } from "./shopping-performance-evidence-contract.mjs";
+import { performanceWorkersForGroup } from "./lib/performance-worker-policy.mjs";
 
 import {
   performanceBrowserLaunchMetadata,
@@ -102,7 +103,12 @@ test("normal runner keeps group order, siblings, argument boundaries and parent 
       assert.equal(call.args[0], options.npmCli);
       assert.equal(call.args[3], "--");
       assert.ok(call.args.includes("--retries=0"));
-      assert.ok(call.args.includes("--workers=1"));
+      // Only transfer collects with two workers (2026-12-04).
+      const workers = env.ESP_EVIDENCE_GROUP === "transfer" ? 2 : 1;
+      assert.deepEqual(
+        call.args.filter((arg) => arg.startsWith("--workers")),
+        [`--workers=${workers}`],
+      );
     }
   }
   const saved = JSON.parse(
@@ -339,12 +345,20 @@ test("dedicated scripts preserve tags/specs, preflight and zero retries without 
   const pkg = JSON.parse(
     await readFile(path.join(repository, "package.json"), "utf8"),
   );
-  for (const { script } of GROUPS.filter((r) => r.script)) {
+  for (const { group, script } of GROUPS.filter((r) => r.script)) {
     assert.match(
       pkg.scripts[script],
       /^node scripts\/verify-shopping-performance-evidence\.mjs preflight && playwright test tests\/browser\//,
     );
-    assert.match(pkg.scripts[script], /--workers=1 --retries=0$/);
+    assert.ok(
+      pkg.scripts[script].endsWith(
+        ` --workers=${performanceWorkersForGroup(group)} --retries=0`,
+      ),
+    );
+    assert.equal(
+      performanceWorkersForGroup(group),
+      group === "transfer" ? 2 : 1,
+    );
   }
   assert.match(
     pkg.scripts["test:browser"],

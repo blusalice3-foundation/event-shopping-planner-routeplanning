@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validatePerformanceBrowserLaunchMetadata } from "./lib/performance-browser-launch.mjs";
 
+import { allowedPerformanceWorkers } from "./lib/performance-worker-policy.mjs";
 import {
   expectedPerformanceCases,
   expectedPerformanceConditions,
@@ -982,7 +983,12 @@ function validateTransferPhaseProofs(
       );
   }
 }
-export function validateBrowserArtifactEnvironment(environment) {
+// allowedWorkers is the worker counts the group may collect with. The default
+// is one worker; only transfer also accepts two (see the contract).
+export function validateBrowserArtifactEnvironment(
+  environment,
+  allowedWorkers = [1],
+) {
   for (const field of ["browserVersion", "userAgent", "browserChannel"])
     assert(
       typeof environment?.[field] === "string" && environment[field].length > 0,
@@ -1004,7 +1010,7 @@ export function validateBrowserArtifactEnvironment(environment) {
   );
   assert(
     typeof environment.headed === "boolean" &&
-      environment.workers === 1 &&
+      allowedWorkers.includes(environment.workers) &&
       environment.retries === 0,
     "Artifact environment headed/workers/retries is missing or invalid",
   );
@@ -1022,7 +1028,11 @@ export function validateBaselineFrameObservationArtifact(
     INSTRUMENT_VERSION,
     profile,
   );
-  validateBrowserArtifactEnvironment(artifact.environment);
+  // Baseline frame observations exist only for the transfer group.
+  validateBrowserArtifactEnvironment(
+    artifact.environment,
+    allowedPerformanceWorkers("transfer"),
+  );
   for (const sample of artifact.metrics.frame.samples)
     validateFrameVisualProof(sample, checked.condition);
   validateTransferPhaseProofs(artifact, checked.condition);
@@ -1202,7 +1212,10 @@ export function validateEvidenceArtifact(
     );
   }
   assert(!artifact.failure, "Artifact records an incomplete measurement");
-  validateBrowserArtifactEnvironment(artifact.environment);
+  validateBrowserArtifactEnvironment(
+    artifact.environment,
+    allowedPerformanceWorkers(group),
+  );
   const kind = artifact.measurementKind;
   assert(
     kind === "response" || (group === "transfer" && kind === "frame"),
@@ -1748,8 +1761,8 @@ export async function verifyGroupEvidence({
       "Playwright report has errors or is incomplete",
     );
     assert(
-      report.config?.workers === 1,
-      "Performance collection must use one worker",
+      allowedPerformanceWorkers(group).includes(report.config?.workers),
+      `Performance collection for ${group} must use ${allowedPerformanceWorkers(group).join(" or ")} worker(s)`,
     );
     assert(
       Array.isArray(report.config?.projects) &&
@@ -1803,6 +1816,10 @@ export async function verifyGroupEvidence({
         JSON.stringify(artifactLaunchMetadata) ===
           JSON.stringify(runLaunchMetadata),
         "Artifact browser launch metadata differs from the canonical run",
+      );
+      assert(
+        artifact.environment?.workers === report.config.workers,
+        "Artifact worker count differs from the Playwright report",
       );
       if (group === "transfer" && artifact.measurementKind === "frame")
         await verifyFrameFiles(
