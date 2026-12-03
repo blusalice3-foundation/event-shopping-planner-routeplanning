@@ -90,12 +90,37 @@ export function createIndexedDbPersistenceCommandAdapter(
     | null = null;
   const writeStop = createPersistenceWriteStopController();
   let observed: PersistenceSnapshot | null = null;
+  // The snapshot each full read returned, by its opaque observation.
+  const readSnapshots = new WeakMap<object, PersistenceSnapshot>();
   const read = () => access?.read() ?? observed;
   const commit: PersistenceCommandPort["commitApplicationSnapshotAtomically"] =
     async (snapshot, options) => {
       await delegate.commitApplicationSnapshotAtomically(snapshot, options);
       try {
-        observed = structuredClone(snapshot);
+        // Stores the caller left identical to its read keep that read's
+        // values, which this adapter already retains by reference. Only the
+        // stores it changed are copied (a large unchanged map is not).
+        const base =
+          options?.changedStoresOnly && options.expectedRoots
+            ? readSnapshots.get(options.expectedRoots)
+            : undefined;
+        const unchanged = new Set<string>(
+          base ? (options?.unchangedStores ?? []) : [],
+        );
+        observed = unchanged.size
+          ? ({
+              ...structuredClone(
+                Object.fromEntries(
+                  Object.entries(snapshot).filter(
+                    ([store]) => !unchanged.has(store),
+                  ),
+                ),
+              ),
+              ...Object.fromEntries(
+                Object.entries(base!).filter(([store]) => unchanged.has(store)),
+              ),
+            } as PersistenceSnapshot)
+          : structuredClone(snapshot);
       } catch (error) {
         throw new PersistenceOutcomeUnknownError(error);
       }
@@ -190,6 +215,7 @@ export function createIndexedDbPersistenceCommandAdapter(
     async readApplicationSnapshot() {
       const result = await delegate.readApplicationSnapshot();
       observed = result.snapshot;
+      readSnapshots.set(result.expectedRoots, result.snapshot);
       return result;
     },
     readBlockDetectionSettings: (eventName) =>
