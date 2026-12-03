@@ -1,7 +1,10 @@
 import {
+  buildCandidatePlacementVisitKey,
+  buildExecutionPlacementVisitKey,
   flattenExecutionPlacementItems,
   type ExecutionPlacementContext,
 } from "../../utils/executionPlacement";
+import { groupItemsByHallOrder } from "../../utils/hallGrouping";
 import { recordEntry } from "../../utils/ownRecord";
 import type { SortState } from "../../features/app-shell/types";
 import {
@@ -18,6 +21,7 @@ import {
 import {
   findExecutionDayBucketKey,
   normalizeExecutionVisitDay,
+  projectItemsToExecutionVisits,
 } from "../../utils/visitProjection";
 
 export type AppExecuteModeStore = Readonly<
@@ -438,8 +442,36 @@ export interface VisibleSearchMatchesSelectorInput {
   readonly visibleItems: readonly ShoppingItem[];
   readonly executeColumnItems: readonly ShoppingItem[];
   readonly candidateColumnItems: readonly ShoppingItem[];
+  /** 実行列の表示に渡しているその日のホール・マップ。表示の順を求めるのに使う。 */
+  readonly placementContext?: ExecutionPlacementContext;
+  /** 実行列の表示に渡しているその日のホール順。 */
+  readonly hallOrder?: readonly string[];
+  /** 編集モードの「スペース別」（実行列・候補列）。 */
+  readonly spaceGroupingEnabled?: boolean;
+  /** 実行モードの「スペース別」。 */
+  readonly executeSpaceGroupingEnabled?: boolean;
 }
 
+/** 候補列の表示はホール・マップを受け取らない（`AppMainContent` の候補列）。 */
+const CANDIDATE_DISPLAY_PLACEMENT_CONTEXT: ExecutionPlacementContext = {
+  mapData: null,
+  hallDefinitions: [],
+};
+
+/** 同じ見出しの品目を、最初に現れた位置へまとめる（一覧の「スペース別」の見出しと同じまとめ方）。 */
+const gatherByHeading = (
+  items: readonly ShoppingItem[],
+  headingKey: (item: ShoppingItem) => string,
+): ShoppingItem[] =>
+  projectItemsToExecutionVisits(items, headingKey).flatMap(
+    (visit) => visit.items,
+  );
+
+/**
+ * 「次を検索」でたどる順。画面の並びどおりにする。
+ * 実行モードは表示している一覧の上から下、編集モードは実行列の上から下 → 候補列の上から下。
+ * 一致が1件以下のときは並べ直さない。
+ */
 export const selectVisibleSearchMatches = (
   input: VisibleSearchMatchesSelectorInput,
 ): string[] => {
@@ -457,7 +489,65 @@ export const selectVisibleSearchMatches = (
             (item) => item.id,
           ),
         );
-  return input.searchMatches.filter((id) => visibleItemIds.has(id));
+  const matches = input.searchMatches.filter((id) => visibleItemIds.has(id));
+  if (matches.length <= 1) return matches;
+
+  // 一覧（ShoppingList）が行を組み立てるときと同じ関数・同じ組み合わせで、画面の順を求める。
+  // 実行列：配置の順（flattenExecutionPlacementItems）に並べ、「スペース別」ならスペースの見出し、
+  // そうでなければホールの見出し（groupItemsByHallOrder）でまとめる。
+  // スペースの見出しの区切りは、配置の訪問キーと同じ（同じキーが別の訪問に分かれる場合だけ区別する）。
+  const displayExecutionColumn = (
+    items: readonly ShoppingItem[],
+    spaceGrouping: boolean,
+  ) => {
+    const context = input.placementContext ?? {};
+    const placed = flattenExecutionPlacementItems(
+      items,
+      context,
+      input.hallOrder,
+    );
+    if (spaceGrouping)
+      return gatherByHeading(placed, (item) =>
+        buildExecutionPlacementVisitKey(item, context),
+      );
+    return groupItemsByHallOrder(
+      placed,
+      context.mapData ?? null,
+      [...(context.hallDefinitions ?? [])],
+      [...(input.hallOrder ?? [])],
+    ).flatMap((group) => group.items);
+  };
+  // 候補列：候補列の一覧の順。「スペース別」ならスペースの見出しでまとめる。
+  const displayCandidateColumn = (items: readonly ShoppingItem[]) =>
+    input.spaceGroupingEnabled
+      ? gatherByHeading(items, (item) =>
+          buildCandidatePlacementVisitKey(
+            item,
+            CANDIDATE_DISPLAY_PLACEMENT_CONTEXT,
+          ),
+        )
+      : items;
+  const displayedItems =
+    mode === "execute"
+      ? displayExecutionColumn(
+          input.visibleItems,
+          !!input.executeSpaceGroupingEnabled,
+        )
+      : [
+          ...displayExecutionColumn(
+            input.executeColumnItems,
+            !!input.spaceGroupingEnabled,
+          ),
+          ...displayCandidateColumn(input.candidateColumnItems),
+        ];
+  const matchedIds = new Set(matches);
+  const ordered = displayedItems.flatMap((item) =>
+    matchedIds.delete(item.id) ? [item.id] : [],
+  );
+  // 表示の順に現れなかった一致は、元の順のまま後ろに置く（取りこぼさない）。
+  return matchedIds.size === 0
+    ? ordered
+    : [...ordered, ...matches.filter((id) => matchedIds.has(id))];
 };
 
 export interface MovePlanStateSelectorInput {

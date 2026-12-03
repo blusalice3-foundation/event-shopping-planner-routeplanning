@@ -420,4 +420,114 @@ describe("appListViewSelectors", () => {
       "hidden",
     ]);
   });
+
+  describe("visible search matches in display order (M18)", () => {
+    const editInput = {
+      activeEventName: "event",
+      activeEventDate: "1日目",
+      dayModes: { event: { "1日目": "edit" as const } },
+      visibleItems: [],
+    };
+    const normal = item("normal", { block: "A", number: "03a" });
+    const highest = item("highest", {
+      block: "A",
+      number: "05a",
+      priorityLevel: "highest",
+    });
+    const candidateA = item("candidate-a", { block: "A", number: "10a" });
+    const candidateB = item("candidate-b", { block: "B", number: "01a" });
+
+    it("walks the execution column in its displayed order, then the candidate column", () => {
+      const input = {
+        ...editInput,
+        // 保存されている順（取り込んだ順）
+        searchMatches: ["candidate-b", "normal", "candidate-a", "highest"],
+        // 実行列の保存されている順。表示では最優先のまとまりが先に来る。
+        executeColumnItems: [normal, highest],
+        // 候補列は表示の順（ブロック → 番号）
+        candidateColumnItems: [candidateA, candidateB],
+      };
+      expect(selectVisibleSearchMatches(input)).toEqual([
+        "highest",
+        "normal",
+        "candidate-a",
+        "candidate-b",
+      ]);
+      expect(
+        selectVisibleSearchMatches({
+          ...input,
+          hallOrder: ["undefined", "undefined:highest"],
+        }),
+      ).toEqual(["normal", "highest", "candidate-a", "candidate-b"]);
+    });
+
+    it("follows hall groups and the hall order of the day", () => {
+      const east = item("east", { block: "A", number: "01a" });
+      const west = item("west", { block: "B", number: "01a" });
+      const eastLater = item("east-later", { block: "A", number: "02a" });
+      const hallDefinitions = [
+        { id: "east-hall", name: "東", vertices: [], blockNames: ["A"] },
+        { id: "west-hall", name: "西", vertices: [], blockNames: ["B"] },
+      ];
+      expect(
+        selectVisibleSearchMatches({
+          ...editInput,
+          searchMatches: ["east", "west", "east-later"],
+          executeColumnItems: [east, west, eastLater],
+          candidateColumnItems: [],
+          placementContext: { mapData: null, hallDefinitions },
+          hallOrder: ["west-hall", "east-hall"],
+        }),
+      ).toEqual(["west", "east", "east-later"]);
+    });
+
+    it("uses the displayed execution order in execute mode", () => {
+      expect(
+        selectVisibleSearchMatches({
+          ...editInput,
+          dayModes: { event: { "1日目": "execute" } },
+          searchMatches: ["normal", "highest", "hidden"],
+          visibleItems: [normal, highest],
+          executeColumnItems: [normal, highest, item("hidden")],
+          candidateColumnItems: [],
+        }),
+      ).toEqual(["highest", "normal"]);
+    });
+
+    it("follows the candidate number sort and the space headings", () => {
+      // 「番号で並べ替え」の後は、番号だけで並ぶ（ブロックをまたぐ）
+      const a1 = item("a-01a", { block: "A", number: "01a" });
+      const b1 = item("b-01a", { block: "B", number: "01a" });
+      const a1b = item("a-01a2", { block: "A", number: "01a2" });
+      const input = {
+        ...editInput,
+        searchMatches: ["a-01a2", "b-01a", "a-01a"],
+        executeColumnItems: [],
+        candidateColumnItems: [a1, b1, a1b],
+      };
+      expect(selectVisibleSearchMatches(input)).toEqual([
+        "a-01a",
+        "b-01a",
+        "a-01a2",
+      ]);
+      // 「スペース別」では、同じスペースの品目が1つの見出しにまとまる
+      expect(
+        selectVisibleSearchMatches({
+          ...input,
+          spaceGroupingEnabled: true,
+        }),
+      ).toEqual(["a-01a", "a-01a2", "b-01a"]);
+    });
+
+    it("keeps a single visible match without reordering", () => {
+      expect(
+        selectVisibleSearchMatches({
+          ...editInput,
+          searchMatches: ["candidate-b", "not-visible"],
+          executeColumnItems: [normal],
+          candidateColumnItems: [candidateA, candidateB],
+        }),
+      ).toEqual(["candidate-b"]);
+    });
+  });
 });

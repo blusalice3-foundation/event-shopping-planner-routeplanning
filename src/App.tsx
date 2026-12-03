@@ -2098,6 +2098,14 @@ const App: React.FC = () => {
         visibleItems,
         executeColumnItems,
         candidateColumnItems,
+        // 実行列の表示（AppMainContent の ShoppingList）へ渡しているものと同じ値
+        placementContext: {
+          mapData: getMapDataForDate(activeEventDate),
+          hallDefinitions: getHallsForDate(activeEventDate),
+        },
+        hallOrder: getHallOrderForDate(activeEventDate),
+        spaceGroupingEnabled,
+        executeSpaceGroupingEnabled,
       }),
     [
       activeEventDate,
@@ -2105,7 +2113,12 @@ const App: React.FC = () => {
       candidateColumnItems,
       dayModes,
       executeColumnItems,
+      executeSpaceGroupingEnabled,
+      getHallOrderForDate,
+      getHallsForDate,
+      getMapDataForDate,
       searchMatches,
+      spaceGroupingEnabled,
       visibleItems,
     ],
   );
