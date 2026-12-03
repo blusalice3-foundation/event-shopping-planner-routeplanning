@@ -1141,6 +1141,48 @@ function mapEditHarness() {
   return { ...h, edited };
 }
 
+it("hands a map updater the previewed maps themselves and saves a blocks-only edit", async () => {
+  const h = mapEditHarness();
+  const preview = h.result.current.previewRef.current.mapData;
+  const untouched = structuredClone(h.durable().mapData.event["１日目マップ"]);
+  let received: unknown;
+  act(() =>
+    h.result.current.setters.setMapData((current) => {
+      received = current;
+      const map = current.event["1日目マップ"];
+      return {
+        ...current,
+        event: {
+          ...current.event,
+          "1日目マップ": {
+            ...map,
+            blocks: (map.blocks ?? []).map((block) => ({
+              ...block,
+              name: "Ａ",
+            })),
+          },
+        },
+      };
+    }),
+  );
+  expect(received).toBe(preview);
+  await waitFor(() => expect(h.result.current.confirmations).toHaveLength(1));
+  await act(async () => {
+    h.result.current.confirm(h.result.current.confirmations[0].token);
+    await h.result.current.coordinator.enqueue(() => undefined);
+  });
+  await waitFor(() => expect(h.commit).toHaveBeenCalledTimes(1));
+  expect(h.result.current.failure).toBeNull();
+  const saved = h.durable().mapData.event as Record<
+    string,
+    { cells: unknown[]; blocks: { name: string }[] }
+  >;
+  expect(saved["1日目マップ"].blocks[0].name).toBe("Ａ");
+  expect(saved["1日目マップ"].cells).toEqual([]);
+  expect(saved["１日目マップ"]).toEqual(untouched);
+  h.unmount();
+});
+
 describe("expired map edits adopt durable removals (R28/R37)", () => {
   for (const timing of [
     "before request",

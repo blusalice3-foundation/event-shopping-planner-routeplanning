@@ -488,7 +488,7 @@ export function createApplicationMutationCoordinator(
       // A previous review remains mandatory even if its original cause clears.
       // Capture the input before planners can mutate it in place.
       const before = operation.confirmation
-        ? structuredClone(planning)
+        ? clonePlanningInput(planning)
         : undefined;
       let plan: MutationPlan;
       try {

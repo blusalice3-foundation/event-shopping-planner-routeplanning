@@ -258,6 +258,65 @@ describe("shopping move read-only planner items", () => {
       expect(changed).not.toBe(source.eventLists.event[0]);
     }
   });
+
+  it("shares the untouched map branches of a patched map store and copies the changed ones", () => {
+    const source = fixture();
+    const map = () => ({
+      maxRow: 6,
+      maxCol: 6,
+      cells: [{ row: 1, col: 1, value: "ユーザー登録" }],
+      mergedCells: [],
+      blocks: [
+        {
+          name: "A",
+          startRow: 1,
+          startCol: 1,
+          endRow: 5,
+          endCol: 5,
+          numberCells: [{ row: 2, col: 2, value: 1 }],
+        },
+      ],
+    });
+    const first = map();
+    const second = map();
+    Object.assign(source.mapData, {
+      event: { "1日目マップ": first, "2日目マップ": second },
+    });
+    const original = structuredClone(source);
+    freeze(source);
+    const blocks = [{ ...first.blocks[0], endRow: 4 }];
+    const patch = {
+      mapData: {
+        ...source.mapData,
+        event: {
+          ...(source.mapData.event as Record<string, unknown>),
+          "1日目マップ": { ...first, blocks },
+        },
+      },
+    };
+    const plan = planProjectedMutation(
+      source,
+      patch,
+      context,
+      {},
+      source,
+      true,
+    );
+    const maps = plan.snapshot.mapData.event as Record<
+      string,
+      { cells: unknown; blocks: { endRow: number }[] }
+    >;
+    expect(maps["2日目マップ"]).toBe(second);
+    expect(maps["1日目マップ"].cells).toBe(first.cells);
+    expect(maps["1日目マップ"]).not.toBe(first);
+    expect(maps["1日目マップ"].blocks).toEqual(blocks);
+    expect(maps["1日目マップ"].blocks).not.toBe(blocks);
+    blocks[0].endRow = 1;
+    expect(maps["1日目マップ"].blocks[0].endRow).toBe(4);
+    expect(plan.snapshot.mapData).not.toBe(patch.mapData);
+    expect(plan.snapshot.mapData.event).not.toBe(patch.mapData.event);
+    expect(source).toEqual(original);
+  });
 });
 
 describe("frozen placement dependencies", () => {
