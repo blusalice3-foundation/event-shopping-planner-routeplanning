@@ -9,8 +9,10 @@ import ShoppingList from "../../../components/ShoppingList";
 import SortAscendingIcon from "../../../components/icons/SortAscendingIcon";
 import SortDescendingIcon from "../../../components/icons/SortDescendingIcon";
 import { MapView } from "../../../components/map";
-import { getSpaceKey } from "../../../utils/spaceGrouping";
-import { normalizeExecutionVisitDay } from "../../../utils/visitProjection";
+import {
+  CANDIDATE_COLUMN_PLACEMENT_CONTEXT,
+  collectSpaceGroupKeys,
+} from "../../shopping-list/model/spaceGroupKey";
 import type { BulkAddMetadata } from "../../../features/events/bulkAdd";
 import type {
   DayMapData,
@@ -583,25 +585,33 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
     [activeEventDate, getHallOrderForDate],
   );
 
+  // 編集モードの「全て折りたたむ／全て展開」の表示。表示しているスペースがすべて畳まれているときだけ
+  // 「全て展開」にする。キーは、それぞれの列の一覧と同じ作り方・同じホール・マップで求める。
+  // ボタンを表示しないとき（編集モード以外、「スペース別」オフ）は求めない。
   const editSpaceGroupKeys = React.useMemo(() => {
-    const groupKeys = new Set<string>();
-    const normalizedActiveEventDate =
-      normalizeExecutionVisitDay(activeEventDate);
-    items
-      .filter(
-        (item) =>
-          normalizeExecutionVisitDay(item.eventDate) ===
-          normalizedActiveEventDate,
-      )
-      .forEach((item) => {
-        const spaceKey = getSpaceKey(item.block, item.number);
-        const priority = item.priorityLevel || "none";
-        groupKeys.add(
-          priority !== "none" ? `${spaceKey}:${priority}` : spaceKey,
-        );
-      });
-    return Array.from(groupKeys);
-  }, [activeEventDate, items]);
+    if (currentMode !== "edit" || !spaceGroupingEnabled) return [];
+    return [
+      ...new Set([
+        ...collectSpaceGroupKeys(executeColumnItems, "execute", {
+          mapData: getMapDataForDate(activeEventDate),
+          hallDefinitions: getHallsForDate(activeEventDate),
+        }),
+        ...collectSpaceGroupKeys(
+          candidateColumnItems,
+          "candidate",
+          CANDIDATE_COLUMN_PLACEMENT_CONTEXT,
+        ),
+      ]),
+    ];
+  }, [
+    activeEventDate,
+    candidateColumnItems,
+    currentMode,
+    executeColumnItems,
+    getHallsForDate,
+    getMapDataForDate,
+    spaceGroupingEnabled,
+  ]);
 
   const allEditSpaceGroupsCollapsed =
     editSpaceGroupKeys.length > 0 &&

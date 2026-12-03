@@ -5,6 +5,7 @@ import {
   type ExecutionPlacementContext,
 } from "../../utils/executionPlacement";
 import { groupItemsByHallOrder } from "../../utils/hallGrouping";
+import { CANDIDATE_COLUMN_PLACEMENT_CONTEXT } from "../../features/shopping-list/model/spaceGroupKey";
 import { recordEntry } from "../../utils/ownRecord";
 import type { SortState } from "../../features/app-shell/types";
 import {
@@ -452,12 +453,6 @@ export interface VisibleSearchMatchesSelectorInput {
   readonly executeSpaceGroupingEnabled?: boolean;
 }
 
-/** 候補列の表示はホール・マップを受け取らない（`AppMainContent` の候補列）。 */
-const CANDIDATE_DISPLAY_PLACEMENT_CONTEXT: ExecutionPlacementContext = {
-  mapData: null,
-  hallDefinitions: [],
-};
-
 /** 同じ見出しの品目を、最初に現れた位置へまとめる（一覧の「スペース別」の見出しと同じまとめ方）。 */
 const gatherByHeading = (
   items: readonly ShoppingItem[],
@@ -523,7 +518,7 @@ export const selectVisibleSearchMatches = (
       ? gatherByHeading(items, (item) =>
           buildCandidatePlacementVisitKey(
             item,
-            CANDIDATE_DISPLAY_PLACEMENT_CONTEXT,
+            CANDIDATE_COLUMN_PLACEMENT_CONTEXT,
           ),
         )
       : items;

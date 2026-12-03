@@ -1,13 +1,15 @@
 import { PriceQuickSelect } from "./PriceQuickSelect";
 import {
-  buildExecutionPlacementVisitKey,
-  buildCandidatePlacementVisitKey,
   buildExecutionPlacementGroupKey,
   buildExecutionNavigationVisitId,
   createExecutionPlacementProjector,
   isSameExecutionPlacementGroup,
 } from "../utils/executionPlacement";
 import { useShoppingDragWorkspace } from "../features/shopping-list/drag/ShoppingDragWorkspace";
+import {
+  buildSpaceGroupCollisionSignature,
+  createSpaceGroupKeyResolver,
+} from "../features/shopping-list/model/spaceGroupKey";
 import type {
   ShoppingDragMoveContext,
   ShoppingDragPresentation,
@@ -501,19 +503,6 @@ export const calculateBlockColors = (
   return colorMap;
 };
 
-const getLegacySpaceGroupKeyForItem = (
-  item: ShoppingItem,
-  columnType: "execute" | "candidate" | undefined,
-): string => {
-  const spaceKey = getSpaceKey(item.block, item.number);
-  const priority =
-    columnType === "candidate" ? "none" : item.priorityLevel || "none";
-
-  return columnType === "candidate" || priority === "none"
-    ? spaceKey
-    : `${spaceKey}:${priority}`;
-};
-
 const getExecutionVisitIdForItem = buildExecutionNavigationVisitId;
 
 // Keep the retained strategy fixed across every grouping and empty state.
@@ -598,39 +587,15 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     columnType === "execute"
       ? projectExecutionPlacement(inputItems, placementContext, hallOrder)
       : inputItems;
-  const collisionSignature = useMemo(() => {
-    const keys = new Map<string, Set<string>>();
-    for (const item of items) {
-      const key = getLegacySpaceGroupKeyForItem(item, columnType);
-      const groups = keys.get(key) ?? new Set<string>();
-      groups.add(
-        columnType === "candidate"
-          ? buildCandidatePlacementVisitKey(item, placementContext)
-          : buildExecutionPlacementVisitKey(item, placementContext),
-      );
-      keys.set(key, groups);
-    }
-    return JSON.stringify(
-      [...keys]
-        .filter(([, groups]) => groups.size > 1)
-        .map(([key]) => key)
-        .sort(),
-    );
-  }, [items, columnType, placementContext]);
-  const getSpaceGroupKeyForItem = useMemo(() => {
-    const collisions = new Set<string>(
-      collisionSignature ? (JSON.parse(collisionSignature) as string[]) : [],
-    );
-    return (
-      item: ShoppingItem,
-      column: "execute" | "candidate" | undefined,
-    ) => {
-      const legacy = getLegacySpaceGroupKeyForItem(item, column);
-      return collisions.has(legacy)
-        ? `${legacy}@${column === "candidate" ? buildCandidatePlacementVisitKey(item, placementContext) : buildExecutionPlacementVisitKey(item, placementContext)}`
-        : legacy;
-    };
-  }, [collisionSignature, placementContext]);
+  const collisionSignature = useMemo(
+    () =>
+      buildSpaceGroupCollisionSignature(items, columnType, placementContext),
+    [items, columnType, placementContext],
+  );
+  const getSpaceGroupKeyForItem = useMemo(
+    () => createSpaceGroupKeyResolver(collisionSignature, placementContext),
+    [collisionSignature, placementContext],
+  );
   const onMoveItemUp = useStableOptionalCallback(onMoveItemUpProp);
   const onMoveItemDown = useStableOptionalCallback(onMoveItemDownProp);
 

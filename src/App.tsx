@@ -27,6 +27,11 @@ import {
   AcceptedItemCommandsProvider,
   type CaptureItemGuard,
 } from "./features/shopping-list/renderers/ViewportRowState";
+import {
+  CANDIDATE_COLUMN_PLACEMENT_CONTEXT,
+  collectSpaceGroupKeys,
+  getLegacySpaceGroupKeyForItem,
+} from "./features/shopping-list/model/spaceGroupKey";
 import { useSearchScrollRequest } from "./app/state/useSearchScrollRequest";
 import React, {
   useEffect,
@@ -45,7 +50,6 @@ import { FocusModeSessionState } from "./types/focus";
 import { getMaplessKey } from "./types/map";
 import { extractEventDates } from "./utils/eventDates";
 import { resolveVanishedDayTab } from "./features/events/uiOrchestration";
-import { getSpaceKey } from "./utils/spaceGrouping";
 import { normalizeExecutionVisitDay } from "./utils/visitProjection";
 import { type EventUpdateCommitState } from "./features/events/updateFlow";
 import type {
@@ -1130,73 +1134,12 @@ const App: React.FC = () => {
     [clearRangeSelection, toggleCollapsedSpace],
   );
 
-  const handleToggleAllSpaceCollapse = useCallback(
-    (collapse: boolean) => {
-      clearRangeSelection();
-      if (!collapse) {
-        setCollapsedSpaces(new Set());
-      } else {
-        const allGroupKeys = new Set<string>();
-        items
-          .filter(
-            (item) =>
-              normalizeExecutionVisitDay(item.eventDate) ===
-              normalizeExecutionVisitDay(activeEventDate),
-          )
-          .forEach((item) => {
-            const spaceKey = getSpaceKey(item.block, item.number);
-            const priority = item.priorityLevel || "none";
-            const groupKey =
-              priority !== "none" ? `${spaceKey}:${priority}` : spaceKey;
-            allGroupKeys.add(groupKey);
-          });
-        setCollapsedSpaces(allGroupKeys);
-      }
-    },
-    [activeEventDate, clearRangeSelection, items, setCollapsedSpaces],
-  );
-
   const handleExecuteToggleSpaceCollapse = useCallback(
     (spaceKey: string) => {
       clearRangeSelection();
       toggleExecuteCollapsedSpace(spaceKey);
     },
     [clearRangeSelection, toggleExecuteCollapsedSpace],
-  );
-
-  const handleExecuteToggleAllSpaceCollapse = useCallback(
-    (collapse: boolean) => {
-      clearRangeSelection();
-      if (!collapse) {
-        setExecuteCollapsedSpaces(new Set());
-      } else {
-        if (!activeEventName) return;
-        const currentEventDate = activeEventDate;
-        const executeIds =
-          recordEntry(executeModeItems, activeEventName)?.[currentEventDate] ||
-          [];
-        const itemsMap = new Map(items.map((item) => [item.id, item]));
-        const allGroupKeys = new Set<string>();
-        executeIds.forEach((id) => {
-          const item = itemsMap.get(id);
-          if (!item) return;
-          const spaceKey = getSpaceKey(item.block, item.number);
-          const priority = item.priorityLevel || "none";
-          const groupKey =
-            priority !== "none" ? `${spaceKey}:${priority}` : spaceKey;
-          allGroupKeys.add(groupKey);
-        });
-        setExecuteCollapsedSpaces(allGroupKeys);
-      }
-    },
-    [
-      activeEventDate,
-      activeEventName,
-      clearRangeSelection,
-      executeModeItems,
-      items,
-      setExecuteCollapsedSpaces,
-    ],
   );
 
   const {
@@ -2085,6 +2028,89 @@ const App: React.FC = () => {
       executeModeItems,
       selectedBlockFilters,
       listProjectors,
+    ],
+  );
+
+  // 「全て折りたたむ」は、一覧に表示している見出しのキーで畳む（キーの作り方は一覧と共通）。
+  // 今の作り方（その日の品目の「ブロック-番号［:優先度］」）のキーも合わせて入れる。
+  // ブロックの絞り込みなどで今は見えていないスペースを、見えるようになったときに畳まれた状態で出すため。
+  const handleToggleAllSpaceCollapse = useCallback(
+    (collapse: boolean) => {
+      clearRangeSelection();
+      if (!collapse) {
+        setCollapsedSpaces(new Set());
+      } else {
+        const allGroupKeys = new Set<string>([
+          ...collectSpaceGroupKeys(executeColumnItems, "execute", {
+            mapData: getMapDataForDate(activeEventDate),
+            hallDefinitions: getHallsForDate(activeEventDate),
+          }),
+          ...collectSpaceGroupKeys(
+            candidateColumnItems,
+            "candidate",
+            CANDIDATE_COLUMN_PLACEMENT_CONTEXT,
+          ),
+        ]);
+        items
+          .filter(
+            (item) =>
+              normalizeExecutionVisitDay(item.eventDate) ===
+              normalizeExecutionVisitDay(activeEventDate),
+          )
+          .forEach((item) => {
+            allGroupKeys.add(getLegacySpaceGroupKeyForItem(item, "execute"));
+          });
+        setCollapsedSpaces(allGroupKeys);
+      }
+    },
+    [
+      activeEventDate,
+      candidateColumnItems,
+      clearRangeSelection,
+      executeColumnItems,
+      getHallsForDate,
+      getMapDataForDate,
+      items,
+      setCollapsedSpaces,
+    ],
+  );
+
+  const handleExecuteToggleAllSpaceCollapse = useCallback(
+    (collapse: boolean) => {
+      clearRangeSelection();
+      if (!collapse) {
+        setExecuteCollapsedSpaces(new Set());
+      } else {
+        if (!activeEventName) return;
+        const currentEventDate = activeEventDate;
+        const executeIds =
+          recordEntry(executeModeItems, activeEventName)?.[currentEventDate] ||
+          [];
+        const itemsMap = new Map(items.map((item) => [item.id, item]));
+        const allGroupKeys = new Set<string>(
+          collectSpaceGroupKeys(visibleItems, "execute", {
+            mapData: getMapDataForDate(activeEventDate),
+            hallDefinitions: getHallsForDate(activeEventDate),
+          }),
+        );
+        executeIds.forEach((id) => {
+          const item = itemsMap.get(id);
+          if (!item) return;
+          allGroupKeys.add(getLegacySpaceGroupKeyForItem(item, "execute"));
+        });
+        setExecuteCollapsedSpaces(allGroupKeys);
+      }
+    },
+    [
+      activeEventDate,
+      activeEventName,
+      clearRangeSelection,
+      executeModeItems,
+      getHallsForDate,
+      getMapDataForDate,
+      items,
+      setExecuteCollapsedSpaces,
+      visibleItems,
     ],
   );
 
