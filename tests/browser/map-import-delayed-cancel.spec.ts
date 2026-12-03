@@ -254,12 +254,16 @@ async function delayFirstDurableRead(page: Page): Promise<Worker> {
         result.addEventListener("complete", () => trace.readwriteCompleted++);
       }
       const stores = typeof args[0] === "string" ? [args[0]] : [...args[0]];
+      // The durable read is either the complete observation of every store or,
+      // while the worker's verified cache is current, its head check on the
+      // control store alone.
       if (
         armed &&
         args[1] === "readonly" &&
-        stores.includes("eventLists") &&
-        stores.includes("eventConsistency") &&
-        stores.includes("syncQueue")
+        stores.includes("syncQueue") &&
+        (stores.length === 1 ||
+          (stores.includes("eventLists") &&
+            stores.includes("eventConsistency")))
       ) {
         armed = false;
         let handler: IDBTransaction["oncomplete"] = null;
