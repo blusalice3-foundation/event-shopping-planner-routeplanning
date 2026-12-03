@@ -225,6 +225,12 @@ export interface AtomicSnapshotOptions {
   expectedRoots?: object;
   /** Keep CAS checks for all stores, but write only changed initialized payloads. */
   changedStoresOnly?: boolean;
+  /**
+   * Stores the caller left identical to the snapshot it read together with
+   * `expectedRoots`. A worker-backed adapter does not transfer them and reuses
+   * the values of that observation; CAS checks still cover every store.
+   */
+  unchangedStores?: readonly (keyof PersistenceSnapshot)[];
   invalidatedEvents?: readonly string[];
   migration?: { source: unknown; blockDetectionSettingsRaw: string | null };
 }

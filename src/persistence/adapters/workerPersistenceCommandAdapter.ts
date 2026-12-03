@@ -221,19 +221,39 @@ export function createWorkerPersistenceCommandAdapter(): PersistenceCommandPort 
   const commit = (
     snapshot: PersistenceSnapshot,
     options?: AtomicSnapshotOptions,
-  ) =>
-    call("commit", [
-      snapshot,
+  ) => {
+    const observationId = (
+      options?.expectedRoots as { workerObservation?: number } | undefined
+    )?.workerObservation;
+    // The worker keeps the snapshot of each observation. Stores the caller
+    // did not change since that read are restored there instead of being
+    // serialized, transferred and compared again.
+    const unchangedStores =
+      observationId !== undefined && options?.changedStoresOnly
+        ? (options.unchangedStores ?? []).filter((store) =>
+            Object.prototype.hasOwnProperty.call(snapshot, store),
+          )
+        : [];
+    const submitted = unchangedStores.length
+      ? Object.fromEntries(
+          Object.entries(snapshot).filter(
+            ([store]) =>
+              !unchangedStores.includes(store as keyof PersistenceSnapshot),
+          ),
+        )
+      : snapshot;
+    return call("commit", [
+      submitted,
       {
         ...options,
         expectedRoots: undefined,
-        observationId: (
-          options?.expectedRoots as { workerObservation?: number } | undefined
-        )?.workerObservation,
+        observationId,
+        unchangedStores,
       },
     ]).then(() => {
       mirror = snapshot;
     });
+  };
   const delegate: IndexedDbPersistenceCommandDelegate = {
     ...db,
     readApplicationSnapshot: async () =>

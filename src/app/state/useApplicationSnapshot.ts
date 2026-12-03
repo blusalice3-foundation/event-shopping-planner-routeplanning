@@ -712,6 +712,11 @@ export function useApplicationSnapshot(
             await persistence.commitApplicationSnapshotAtomically(snapshot, {
               expectedRoots,
               changedStoresOnly: true,
+              // `base` is the snapshot read with `expectedRoots`; unchanged
+              // stores (usually the large map) need not cross the worker.
+              unchangedStores: keys.filter(
+                (key) => !changedStores.includes(key),
+              ),
               ...(invalidatedEvents?.length ? { invalidatedEvents } : {}),
             });
         },

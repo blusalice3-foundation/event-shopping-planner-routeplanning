@@ -3462,3 +3462,86 @@ it("rejects the real worker save when IndexedDB and the browser fallback both fa
     data: { event: { "1日目": "execute" } },
   });
 });
+
+it("restores stores the client did not transfer from the observed snapshot", async () => {
+  const { server, commit } = await setup();
+  const read = await server.read();
+  const observed = (await db.readApplicationSnapshot()).snapshot;
+  const unchangedStores = (
+    Object.keys(observed) as Array<keyof PersistenceSnapshot>
+  ).filter((store) => store !== "dayModes");
+  commit.mockClear();
+  await server.commit(
+    {
+      dayModes: { event: { "1日目": "edit" } },
+    } as unknown as PersistenceSnapshot,
+    {
+      observationId: read.observationId,
+      changedStoresOnly: true,
+      unchangedStores,
+    },
+  );
+  // The save still receives and validates one complete snapshot.
+  const [saved, options] = commit.mock.calls[0];
+  expect(Object.keys(saved).sort()).toEqual(Object.keys(observed).sort());
+  expect(saved.eventLists).toEqual(observed.eventLists);
+  expect(saved.dayModes).toEqual({ event: { "1日目": "edit" } });
+  expect(options).not.toHaveProperty("unchangedStores");
+  const durable = (await db.readApplicationSnapshot()).snapshot;
+  expect(durable.dayModes).toEqual({ event: { "1日目": "edit" } });
+  expect(durable.eventLists).toEqual(observed.eventLists);
+  expect(durable.executeModeItems).toEqual(observed.executeModeItems);
+});
+
+it("rejects an incomplete or stale save that omits unchanged stores", async () => {
+  const { server, commit } = await setup();
+  const read = await server.read();
+  const before = (await db.readApplicationSnapshot()).snapshot;
+  const unchangedStores = (
+    Object.keys(before) as Array<keyof PersistenceSnapshot>
+  ).filter((store) => store !== "dayModes");
+  const submitted = {
+    dayModes: { event: { "1日目": "edit" } },
+  } as unknown as PersistenceSnapshot;
+  commit.mockClear();
+  // Unknown observation: there is nothing to restore the stores from.
+  await expect(
+    server.commit(submitted, {
+      observationId: read.observationId + 100,
+      changedStoresOnly: true,
+      unchangedStores,
+    }),
+  ).rejects.toMatchObject({ name: "PersistenceConflict" });
+  // A store may not be both transferred and declared unchanged.
+  await expect(
+    server.commit(submitted, {
+      observationId: read.observationId,
+      changedStoresOnly: true,
+      unchangedStores: [...unchangedStores, "dayModes"],
+    }),
+  ).rejects.toThrow("保存の計算基準が不正です。");
+  // A store that is neither transferred nor declared fails validation.
+  await expect(
+    server.commit(submitted, {
+      observationId: read.observationId,
+      changedStoresOnly: true,
+      unchangedStores: unchangedStores.filter((store) => store !== "mapData"),
+    }),
+  ).rejects.toThrow();
+  expect(commit).not.toHaveBeenCalled();
+  // Another writer advanced a store after the observation: the restored
+  // values are stale, and the save's own revision check rejects them.
+  await db.saveExecuteModeItems({ event: { "1日目": ["1"] } });
+  await expect(
+    server.commit(submitted, {
+      observationId: read.observationId,
+      changedStoresOnly: true,
+      unchangedStores,
+    }),
+  ).rejects.toMatchObject({
+    name: expect.stringMatching(/^PersistenceConflict/),
+  });
+  const durable = (await db.readApplicationSnapshot()).snapshot;
+  expect(durable.dayModes).toEqual(before.dayModes);
+  expect(durable.executeModeItems).toEqual({ event: { "1日目": ["1"] } });
+});

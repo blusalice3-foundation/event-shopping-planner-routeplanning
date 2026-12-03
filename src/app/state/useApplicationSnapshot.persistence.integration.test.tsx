@@ -193,6 +193,13 @@ describe("coordinated watched and atomic persistence", () => {
     });
     expect(h.atomic).toHaveBeenCalledOnce();
     expect(listSave).not.toHaveBeenCalled();
+    // Stores the edit left alone are declared, so a worker need not resend them.
+    const declared = h.atomic.mock.calls[0][1]?.unchangedStores ?? [];
+    expect(declared).toEqual(
+      expect.arrayContaining(["mapData", "executeModeItems", "dayModes"]),
+    );
+    expect(declared).not.toContain("eventLists");
+    expect(declared).not.toContain("eventConsistency");
     const saved = (await db.readApplicationSnapshot()).snapshot;
     expect(
       (saved.eventLists[EVENT] as typeof items).find((item) => item.id === "1"),
