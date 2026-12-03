@@ -15,6 +15,16 @@ const allowedWorkersByGroup = Object.freeze({
   drag: Object.freeze([1]),
   transfer: Object.freeze([1, 2]),
 });
+// The general functional run uses four workers (2026-12-04). The environment
+// variable ESP_FUNCTIONAL_WORKERS (1 to 99) replaces that number for one run.
+export const functionalWorkersDefault = 4;
+export function functionalWorkers(env = {}) {
+  const requested = env.ESP_FUNCTIONAL_WORKERS;
+  if (requested === undefined) return functionalWorkersDefault;
+  if (!/^[1-9]\d?$/.test(requested))
+    throw new Error("ESP_FUNCTIONAL_WORKERS must be an integer from 1 to 99");
+  return Number(requested);
+}
 export function performanceWorkersForGroup(group) {
   if (!Object.hasOwn(performanceWorkersByGroup, group))
     throw new Error(`Unknown performance group: ${String(group)}`);

@@ -99,6 +99,11 @@ test("normal runner keeps group order, siblings, argument boundaries and parent 
         false,
       );
       assert.ok(!call.args.includes("--retries=0"));
+      // The general functional run uses four workers (2026-12-04).
+      assert.deepEqual(
+        call.args.filter((arg) => arg.startsWith("--workers")),
+        ["--workers=4"],
+      );
     } else {
       assert.equal(call.args[0], options.npmCli);
       assert.equal(call.args[3], "--");
@@ -739,7 +744,7 @@ test("ordinary PR and main CI retain the functional selection without performanc
     pkg.scripts["test:browser:functional"],
     'npm run build:release-a && playwright test --grep-invert "' +
       exclusion +
-      '"',
+      '" --workers=4',
   );
   assert.equal(
     pkg.scripts["test:browser:pr"],

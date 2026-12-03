@@ -999,3 +999,15 @@
 - 「19.3」の合格（1並列）と「19.4」「19.5」の診断は、2並列の合格の証拠には使わない。診断の記録は `environment.workers` が `1` のままで、Playwright の報告の並列数（2）と一致しないため、新しい検証の条件を満たさない（実際に検証へかけてはいない）。
 - GitHub Actions の手動測定も同じ runner を使うので、`transfer` は2並列になる。GitHub のマシンでの2並列は確かめていない。
 - 計測器の hash が変わったため、この変更の前後の記録は、比較のスクリプトでは比べられない。
+
+## 21. 一般機能のブラウザテストを4並列にする（2026-12-04）
+
+利用者の判断（2026-12-04）: 一般機能の試験を、正式に4並列で行う。
+
+- `AGENTS.md`: 「一般機能のブラウザテストを4並列にする（2026-12-04 ユーザー指定）」の節を追加した。
+- `package.json`: `test:browser:functional` と `test:browser:pr` に `--workers=4` を付けた。
+- `scripts/run-shopping-browser-evidence.mjs`: 一般機能の部分に `--workers` を渡す。既定は4で、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）があればその値を使う。定義は `scripts/lib/performance-worker-policy.mjs` に置いた。
+- `playwright.config.ts`: コメントだけを変えた。`--workers` を付けない実行の既定（`CI` があれば1、無ければ Playwright の既定）は変えていない。アクセシビリティ確認などの、ほかの Playwright の実行へ4並列を広げないためである。
+- `README.md`: 説明を合わせた。
+- GitHub の通常CI（`quality.yml` の `npm run test:browser:functional`）と手動測定も、4並列になる。ワークフローのファイルは変えていない。GitHub のマシンでの4並列は確かめていない。
+- 確認: 型チェック、Lint、整形、性能の規約の検査、文字コードの検査、`scripts/` 直下のテストは通過。この変更の後、一般機能のブラウザテストそのものは実行していない（4並列の実績は「19.2」の1回）。

@@ -33,6 +33,7 @@ import {
   resolvePerformanceBrowserLaunchOptions,
 } from "./lib/performance-browser-launch.mjs";
 import {
+  functionalWorkers,
   performanceWorkersByGroup,
   performanceWorkersForGroup,
 } from "./lib/performance-worker-policy.mjs";
@@ -97,6 +98,7 @@ export function groupInvocation({
         "test",
         "--grep-invert",
         `@shopping-performance|${shoppingLargeListDiagnosticTag}`,
+        `--workers=${functionalWorkers(env)}`,
       ];
   args.push("--output", output, "--reporter=line,html,json");
   return {

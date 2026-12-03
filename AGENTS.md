@@ -147,3 +147,11 @@ chcp 65001 > $null
 - 並列数は、runner（`scripts/run-shopping-browser-evidence.mjs`）と `npm run test:shopping-transfer-rendering-performance:run` が指定する。測定の記録の `environment.workers` と `run-result.json` の `environment.workerCountByGroup` に実際の値を記録する。検証・比較のスクリプトは、`transfer` に限り1並列と2並列の記録を受け付ける（過去の1並列の記録を検証できるようにするため）。並列数が異なる記録どうしは、前後比較に使わない。
 - GitHub Actions の手動測定も同じ runner を使うため、`transfer` は2並列になる。GitHub のマシンでの2並列は未確認である。
 - 計測器（`transfer` の3つの spec）の hash が変わる。過去の1並列のraw・当初合否・元artifactと診断の記録は保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の `transfer` の性能は、2並列の手動測定を行うまで性能未確認とする。
+
+## 一般機能のブラウザテストを4並列にする（2026-12-04 ユーザー指定）
+
+- 一般機能のブラウザテスト（性能4群と1,500品目の任意診断を除いたもの）は、Playwright の4並列（`--workers=4`）で実行する。対象は `npm run test:browser:functional`、`npm run test:browser:pr`、および runner（`npm run test:browser`／`npm run test:browser:completion`）の一般機能の部分である。GitHub の PR・main の通常CIと手動測定にも適用される。
+- runner の一般機能の部分に限り、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で、その実行の並列数を変えられる。`test:browser:functional`／`test:browser:pr` は4で固定する。
+- 根拠：この PC では、4並列・再試行2回（`CI=true`）で619件通過・失敗0件・再試行で通ったもの0件、約14分だった（1回。計画書 `docs/save-latency-remediation-plan-20261203.md` の 19.2）。既定の12並列・再試行なしでは、負荷で3件失敗した。GitHub のマシンでの4並列は未確認である。
+- 再試行の回数（`CI` があれば2回、無ければ0回）、テストの対象と除外条件、性能4群の並列数（`shopping`／`range`／`drag` は1、`transfer` は2）と再試行なしは変更しない。`--workers` を付けないその他の Playwright の実行（アクセシビリティ確認など）と、Foundation の専用 workflow は変更しない。
+- 一般機能の通過を、性能4群の合格へ読み替えない。

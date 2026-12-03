@@ -5,10 +5,11 @@ const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:4173";
 const { args: performanceBrowserArgs, ...performanceBrowserOptions } =
   resolvePerformanceBrowserLaunchOptions(process.env);
 
-// The general functional run may use several workers on a local machine:
-// ESP_FUNCTIONAL_WORKERS=4. The performance groups always pass their own
-// --workers on the command line (1; transfer 2), and the command line wins
-// over this file.
+// The command line wins over this file. The general functional run passes
+// --workers=4 (npm run test:browser:functional / :pr, and the evidence runner,
+// which reads ESP_FUNCTIONAL_WORKERS). The performance groups pass their own
+// --workers (1; transfer 2). The value below only applies to a Playwright
+// call that passes no --workers.
 const requestedWorkers = process.env.ESP_FUNCTIONAL_WORKERS;
 if (requestedWorkers !== undefined && !/^[1-9]\d?$/.test(requestedWorkers))
   throw new Error("ESP_FUNCTIONAL_WORKERS must be an integer from 1 to 99");
