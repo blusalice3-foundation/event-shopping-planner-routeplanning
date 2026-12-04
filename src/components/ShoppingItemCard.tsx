@@ -1675,13 +1675,13 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                 )}
               </div>
             </div>
-            <div className="flex min-w-0 items-center justify-end">
+            {/* 購入状態は実行・集中モードで変えるため、編集モードのカードには出さない */}
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
               {memoControl}
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-1">
-              {quantityControl}
-              {priceControl}
-              {compactStatusButton}
+              <span className="flex flex-none items-center gap-1">
+                {quantityControl}
+                {priceControl}
+              </span>
             </div>
           </div>
         </div>
@@ -1692,6 +1692,111 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       </ShoppingItemSelectionFrame>
     );
   }
+
+  // PC／タブレット: 編集モードは幅が狭いので3段、それ以外は1行で並べる。
+  const pcStacked = viewMode === "edit";
+  const pcLocationAndCircle = (
+    <>
+      {!hideLocation && (
+        <>
+          <span className="relative z-10 inline-flex flex-none items-center whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+            {locationString}
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (truncatedMap.circle || expanded.has("circle"))
+                toggleExpand("circle");
+            }}
+            data-no-long-press
+            title={item.circle}
+            aria-expanded={expanded.has("circle")}
+            className={`relative z-10 min-w-0 shrink rounded text-left text-sm ${pcStacked ? "" : "max-w-[45%]"} text-slate-700 dark:text-slate-300 ${
+              truncatedMap.circle && !expanded.has("circle")
+                ? "cursor-pointer border border-dashed border-blue-300 px-1.5 hover:bg-blue-50/60 dark:border-blue-700 dark:hover:bg-blue-900/20"
+                : expanded.has("circle")
+                  ? "cursor-pointer bg-blue-50 px-1.5 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:ring-blue-700"
+                  : "cursor-default"
+            }`}
+          >
+            <span
+              ref={circleTextRef}
+              className={
+                expanded.has("circle")
+                  ? "block whitespace-normal break-words"
+                  : "block truncate"
+              }
+            >
+              {item.circle}
+            </span>
+          </button>
+        </>
+      )}
+    </>
+  );
+  const pcTitleButton = (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (truncatedMap.title || expanded.has("title"))
+            toggleExpand("title");
+        }}
+        data-no-long-press
+        title={item.title}
+        aria-expanded={expanded.has("title")}
+        className={`relative z-10 min-w-0 shrink text-left text-base font-semibold text-slate-800 dark:text-slate-100 ${
+          currentStatus.dim ? "line-through" : ""
+        } ${
+          truncatedMap.title && !expanded.has("title")
+            ? "cursor-pointer rounded border border-dashed border-blue-300 px-1.5 hover:bg-blue-50/60 dark:border-blue-700 dark:hover:bg-blue-900/20"
+            : expanded.has("title")
+              ? "cursor-pointer rounded bg-blue-50 px-1.5 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:ring-blue-700"
+              : "cursor-default"
+        }`}
+      >
+        <span
+          ref={titleTextRef}
+          className={
+            expanded.has("title")
+              ? "block whitespace-normal break-words"
+              : "block truncate"
+          }
+        >
+          {item.title || "（タイトルなし）"}
+        </span>
+      </button>
+    </>
+  );
+  const pcUrlLink = (
+    <>
+      {itemUrlHref && (
+        <a
+          href={itemUrlHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          data-no-long-press
+          className="flex h-8 w-8 flex-none items-center justify-center rounded-md text-blue-500 transition-colors hover:bg-slate-200 dark:text-blue-400 dark:hover:bg-slate-700"
+          aria-label="URLを開く"
+          title="URLを開く"
+        >
+          <ExternalLinkIcon className="h-5 w-5" />
+        </a>
+      )}
+    </>
+  );
+  const pcMemo = (
+    <div
+      className={`relative z-10 flex min-w-0 items-center justify-end ${
+        memoFocused ? "w-64 flex-none" : "flex-none"
+      }`}
+    >
+      {memoControl}
+    </div>
+  );
 
   const pcCardClasses = `
     rounded-lg shadow-md ${cardTransitionClassName} duration-300 flex items-stretch relative overflow-hidden
@@ -1722,7 +1827,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       {/* 左サイドバー */}
       <div
         data-drag-handle={allowReorder || undefined}
-        className={`relative z-10 flex flex-none items-center gap-1 py-1 pl-5 pr-2 ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
+        className={`relative z-10 flex flex-none items-center ${pcStacked ? "flex-col justify-center gap-0.5 px-2 py-1.5 [&>button]:py-0 [&>svg]:h-5" : "gap-1 py-1 pl-5 pr-2"} ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
       >
         {/* ホール内番号表示 */}
         {hallIndex !== undefined && (
@@ -1804,137 +1909,86 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
         </button>
       </div>
 
-      {/* 中央エリア: 1行（配置 / サークル名 / タイトル / 余白 / タグ / リンク / 備考）。幅が足りないときだけ備考側を下の行へ送る */}
-      <div className="relative z-20 flex min-w-0 flex-grow flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5">
-        <ShoppingItemSelectionInfoBackground
-          blockColorEligible={isUnpurchased}
-        />
-        {/* 文字のまとまり。空いている所は長押しメニューを受ける */}
-        <div className="relative z-10 flex min-h-8 min-w-[min(100%,18rem)] flex-1 items-center gap-2">
-          {!hideLocation && (
-            <>
-              <span className="relative z-10 inline-flex flex-none items-center whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                {locationString}
-              </span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (truncatedMap.circle || expanded.has("circle"))
-                    toggleExpand("circle");
-                }}
-                data-no-long-press
-                title={item.circle}
-                aria-expanded={expanded.has("circle")}
-                className={`relative z-10 min-w-0 max-w-[45%] shrink rounded text-left text-sm text-slate-700 dark:text-slate-300 ${
-                  truncatedMap.circle && !expanded.has("circle")
-                    ? "cursor-pointer border border-dashed border-blue-300 px-1.5 hover:bg-blue-50/60 dark:border-blue-700 dark:hover:bg-blue-900/20"
-                    : expanded.has("circle")
-                      ? "cursor-pointer bg-blue-50 px-1.5 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:ring-blue-700"
-                      : "cursor-default"
-                }`}
-              >
-                <span
-                  ref={circleTextRef}
-                  className={
-                    expanded.has("circle")
-                      ? "block whitespace-normal break-words"
-                      : "block truncate"
-                  }
-                >
-                  {item.circle}
-                </span>
-              </button>
-            </>
+      {/* 中央エリア */}
+      {pcStacked ? (
+        <div className="relative z-20 flex min-w-0 flex-grow flex-col justify-center gap-1 px-3 py-1.5">
+          <ShoppingItemSelectionInfoBackground
+            blockColorEligible={isUnpurchased}
+          />
+          {/* 1段目: 配置 / サークル名 / タグ */}
+          {(!hideLocation || warningTags.length > 0) && (
+            <div className="relative z-10 flex min-h-6 min-w-0 items-center gap-2">
+              {pcLocationAndCircle}
+              <div className="min-w-0 flex-1" />
+              {warningTagImages}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (truncatedMap.title || expanded.has("title"))
-                toggleExpand("title");
-            }}
-            data-no-long-press
-            title={item.title}
-            aria-expanded={expanded.has("title")}
-            className={`relative z-10 min-w-0 shrink text-left text-base font-semibold text-slate-800 dark:text-slate-100 ${
-              currentStatus.dim ? "line-through" : ""
-            } ${
-              truncatedMap.title && !expanded.has("title")
-                ? "cursor-pointer rounded border border-dashed border-blue-300 px-1.5 hover:bg-blue-50/60 dark:border-blue-700 dark:hover:bg-blue-900/20"
-                : expanded.has("title")
-                  ? "cursor-pointer rounded bg-blue-50 px-1.5 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:ring-blue-700"
-                  : "cursor-default"
-            }`}
-          >
-            <span
-              ref={titleTextRef}
-              className={
-                expanded.has("title")
-                  ? "block whitespace-normal break-words"
-                  : "block truncate"
-              }
-            >
-              {item.title || "（タイトルなし）"}
-            </span>
-          </button>
+          {/* 2段目: タイトル */}
+          <div className="relative z-10 flex min-h-7 min-w-0 items-center justify-center">
+            {pcTitleButton}
+          </div>
+          {/* 3段目: リンク / 備考 */}
+          <div className="relative z-10 flex min-w-0 items-center justify-end gap-1.5">
+            {pcUrlLink}
+            {pcMemo}
+          </div>
         </div>
-        <div className="relative z-10 ml-auto flex flex-none items-center gap-1.5">
-          {warningTagImages}
-          {itemUrlHref && (
-            <a
-              href={itemUrlHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              data-no-long-press
-              className="flex h-8 w-8 flex-none items-center justify-center rounded-md text-blue-500 transition-colors hover:bg-slate-200 dark:text-blue-400 dark:hover:bg-slate-700"
-              aria-label="URLを開く"
-              title="URLを開く"
-            >
-              <ExternalLinkIcon className="h-5 w-5" />
-            </a>
-          )}
+      ) : (
+        <div className="relative z-20 flex min-w-0 flex-grow flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5">
+          <ShoppingItemSelectionInfoBackground
+            blockColorEligible={isUnpurchased}
+          />
+          {/* 文字のまとまり。空いている所は長押しメニューを受ける */}
+          <div className="relative z-10 flex min-h-8 min-w-[min(100%,18rem)] flex-1 items-center gap-2">
+            {pcLocationAndCircle}
+            {pcTitleButton}
+          </div>
+          <div className="relative z-10 ml-auto flex flex-none items-center gap-1.5">
+            {warningTagImages}
+            {pcUrlLink}
+          </div>
+          {pcMemo}
         </div>
-        <div
-          className={`relative z-10 flex min-w-0 items-center justify-end ${
-            memoFocused ? "w-64 flex-none" : "flex-none"
-          }`}
-        >
-          {memoControl}
-        </div>
-      </div>
-
-      {/* 右側（数量 / 金額 / 購入状態） */}
-      <div className="relative z-10 flex flex-none items-center gap-2 border-l border-slate-200/80 px-2 py-1 dark:border-slate-700/80">
+      )}
+      {/* 右側（数量 / 金額 / 購入状態）。編集モードは縦に、それ以外は横に並べる */}
+      <div
+        className={`relative z-10 flex flex-none border-l border-slate-200/80 px-2 dark:border-slate-700/80 ${
+          pcStacked
+            ? "flex-col items-end justify-center gap-1 py-1.5"
+            : "items-center gap-2 py-1"
+        }`}
+      >
         <span className="sr-only">数量</span>
         {quantityControl}
         {priceControl}
-        <button
-          ref={purchaseStatusButtonRef}
-          disabled={readOnly}
-          onClick={handlePurchaseStatusButtonClick}
-          data-no-long-press
-          aria-haspopup={
-            purchaseStatusControlMode === "radial" ? "dialog" : undefined
-          }
-          aria-expanded={
-            purchaseStatusControlMode === "radial"
-              ? purchaseStatusMenuOpen
-              : undefined
-          }
-          className={`relative z-10 flex h-9 flex-none items-center gap-1 rounded-full border px-2.5 transition-colors ${currentStatus.pill}`}
-          aria-label={`Current status: ${currentStatus.label}. Click to change.`}
-        >
-          <IconComponent
-            className={`h-5 w-5 flex-shrink-0 ${currentStatus.pillText}`}
-          />
-          <span
-            className={`whitespace-nowrap text-sm font-bold ${currentStatus.pillText}`}
+        {/* 購入状態は実行・集中モードで変えるため、編集モードのカードには出さない */}
+        {!pcStacked && (
+          <button
+            ref={purchaseStatusButtonRef}
+            disabled={readOnly}
+            onClick={handlePurchaseStatusButtonClick}
+            data-no-long-press
+            aria-haspopup={
+              purchaseStatusControlMode === "radial" ? "dialog" : undefined
+            }
+            aria-expanded={
+              purchaseStatusControlMode === "radial"
+                ? purchaseStatusMenuOpen
+                : undefined
+            }
+            className={`relative z-10 flex flex-none items-center gap-1 rounded-full border px-2.5 h-9 transition-colors ${currentStatus.pill}`}
+            aria-label={`Current status: ${currentStatus.label}. Click to change.`}
           >
-            {currentStatus.label}
-          </span>
-        </button>
+            <IconComponent
+              className={`h-5 w-5 flex-shrink-0 ${currentStatus.pillText}`}
+            />
+            <span
+              className={`whitespace-nowrap text-sm font-bold ${currentStatus.pillText}`}
+            >
+              {currentStatus.label}
+            </span>
+          </button>
+        )}
       </div>
       {purchaseStatusRadialMenu}
       {limitedPurchaseDialog}

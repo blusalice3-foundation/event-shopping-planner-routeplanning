@@ -429,7 +429,11 @@ describe("ShoppingItemCard background presentation updates", () => {
     },
   );
 
-  it.each(presentations)(
+  // 購入状態ボタンは実行・集中モードのカードにだけある。
+  it.each([
+    { layoutMode: "pc", viewMode: "execute" },
+    { layoutMode: "smartphone", viewMode: "execute" },
+  ] as const)(
     "uses the current optimistic purchase status for $layoutMode/$viewMode backgrounds",
     ({ layoutMode, viewMode }) => {
       const current = {

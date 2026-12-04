@@ -590,7 +590,7 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
     const bulkStatusButtonClassName =
       "inline-flex h-auto min-h-0 flex-shrink-0 items-center whitespace-nowrap rounded px-2 py-px text-xs font-medium leading-none transition-colors";
     const smartphoneBulkStatusButtonClassName =
-      "inline-flex h-auto min-h-0 flex-shrink-0 items-center whitespace-nowrap rounded px-1.5 py-px text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70";
+      "inline-flex h-auto min-h-0 flex-shrink-0 items-center whitespace-nowrap rounded px-1 py-px text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70";
 
     const renderPhaseSelect = (className: string) => (
       <select
@@ -728,7 +728,7 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
             data-testid="focus-header-bulk-scroll"
           >
             <div
-              className="ml-auto flex w-max max-w-none flex-nowrap justify-end gap-1.5"
+              className="ml-auto flex w-max max-w-none flex-nowrap justify-end gap-1"
               data-testid="focus-header-bulk-row"
             >
               {renderBulkStatusButtons(smartphoneBulkStatusButtonClassName)}
