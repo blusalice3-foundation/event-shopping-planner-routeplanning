@@ -293,9 +293,12 @@ export async function exportBackup(page: Page) {
     await page
       .getByRole("button", { name: "メインメニュー", exact: true })
       .click();
-    await page
-      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
-      .click();
+    const toEventList = page.getByRole("button", {
+      name: "イベント一覧画面へ",
+      exact: true,
+    });
+    if (await toEventList.isVisible()) await toEventList.click();
+    else await page.keyboard.press("Escape");
   }
   const downloading = page.waitForEvent("download");
   await page
