@@ -738,24 +738,56 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                   className="space-y-2"
                 >
                   <div className="bg-blue-50 dark:bg-blue-900/20 border-2 border-blue-300 dark:border-blue-700 rounded-lg p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <h2 className="text-sm font-semibold text-blue-900 dark:text-blue-100">
+                    {/* 狭い列では、見出しの横に記号のボタンだけを置き、「全て折りたたむ」は下の行へ送る */}
+                    <div
+                      className={`mb-2 flex items-center justify-between ${
+                        layoutMode === "smartphone" ? "flex-wrap gap-1" : ""
+                      }`}
+                    >
+                      <h2 className="min-w-0 flex-1 text-sm font-semibold text-blue-900 dark:text-blue-100">
                         実行リストアイテム
                       </h2>
-                      <div className="flex flex-col items-end gap-2">
+                      <div
+                        className={
+                          layoutMode === "smartphone"
+                            ? "contents"
+                            : "flex flex-col items-end gap-2"
+                        }
+                      >
                         <button
                           onClick={() => {
                             setSpaceGroupingEnabled((prev: boolean) => !prev);
                             setCollapsedSpaces(new Set());
                             handleClearRangeSelection();
                           }}
-                          className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${
+                          aria-label="スペース別"
+                          aria-pressed={spaceGroupingEnabled}
+                          title="スペース別"
+                          className={`flex-none whitespace-nowrap px-2 py-0.5 text-xs font-medium rounded transition-colors ${
                             spaceGroupingEnabled
                               ? "bg-blue-600 text-white dark:bg-blue-600"
                               : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-600 border border-slate-300 dark:border-slate-600"
                           }`}
                         >
-                          スペース別
+                          {layoutMode === "smartphone" ? (
+                            // 狭い列では文字が折り返すため、見出しと行をまとめた形の記号で示す。
+                            <svg
+                              viewBox="0 0 20 20"
+                              aria-hidden="true"
+                              className="h-5 w-5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                            >
+                              <path d="M3 4h14" strokeWidth="2.6" />
+                              <path d="M7 8h10M7 11.5h10" />
+                              <path d="M3 15h14" strokeWidth="2.6" />
+                              <path d="M7 18.5h10" />
+                            </svg>
+                          ) : (
+                            "スペース別"
+                          )}
                         </button>
                         {spaceGroupingEnabled && (
                           <button
@@ -764,7 +796,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                                 !allEditSpaceGroupsCollapsed,
                               )
                             }
-                            className="text-xs px-2 py-1 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+                            className="ml-auto whitespace-nowrap text-xs px-2 py-1 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
                           >
                             {allEditSpaceGroupsCollapsed
                               ? "全て展開"
