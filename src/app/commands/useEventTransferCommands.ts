@@ -114,6 +114,8 @@ export interface EventTransferCommandPorts extends ApplicationMutationPort {
   confirmBackupRestore(requestId?: string): void;
   closeBackupRestore?(requestId?: string): void;
   stopWrites?(reason: CommittedStateApplyError): void;
+  /** 警告のない完了の知らせ。無ければブラウザ標準の通知を使う。 */
+  notifySuccess?(message: string): void;
   startXlsxOperation(activity: XlsxOperationActivity): string;
   updateXlsxOperation(requestId: string, activity: XlsxOperationActivity): void;
   clearXlsxOperation(requestId: string): void;
@@ -180,6 +182,7 @@ export const useEventTransferCommands = ({
   confirmBackupRestore,
   closeBackupRestore,
   stopWrites,
+  notifySuccess,
   startXlsxOperation,
   updateXlsxOperation,
   clearXlsxOperation,
@@ -432,13 +435,23 @@ export const useEventTransferCommands = ({
             isUpdate,
             itemCount: pendingXlsxRestoreCompletion.itemCount,
           });
-          alert(
-            deferLargeXlsxOpen
-              ? `${completionMessage}\n${buildLargeXlsxRestoreDeferredNotice(
-                  restoredItems.length,
-                )}`
-              : completionMessage,
-          );
+          // 警告も案内もない完了は、操作を止めないアプリ内の通知で知らせる。
+          // 警告付きの完了と、大規模な復元の案内は、読み終えるまで残る通知のままにする。
+          if (
+            notifySuccess &&
+            !deferLargeXlsxOpen &&
+            pendingXlsxRestoreCompletion.errors.length === 0
+          ) {
+            notifySuccess(completionMessage);
+          } else {
+            alert(
+              deferLargeXlsxOpen
+                ? `${completionMessage}\n${buildLargeXlsxRestoreDeferredNotice(
+                    restoredItems.length,
+                  )}`
+                : completionMessage,
+            );
+          }
         }
         if (restoreOwnerRef.current === owner) restoreOwnerRef.current = null;
       } catch (error) {
@@ -459,6 +472,7 @@ export const useEventTransferCommands = ({
     },
     [
       stopWrites,
+      notifySuccess,
       pendingBackup,
       requestMutation,
       readExportSnapshot,

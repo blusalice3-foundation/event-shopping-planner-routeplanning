@@ -1195,6 +1195,10 @@ const App: React.FC = () => {
     confirmBackupRestore: overlayCommands.backup.confirm,
     closeBackupRestore: overlayCommands.backup.close,
     stopWrites: application.stopWrites,
+    // 復元の完了は操作を止めないアプリ内の通知で知らせる。
+    notifySuccess: (message) => {
+      overlayCommands.status.showSmartInsertToast(message, "success");
+    },
     startXlsxOperation: overlayCommands.status.startXlsxOperation,
     updateXlsxOperation: overlayCommands.status.updateXlsxOperation,
     clearXlsxOperation: overlayCommands.status.clearXlsxOperation,
