@@ -366,7 +366,7 @@ describe("ShoppingItemCard background presentation updates", () => {
         if (layoutMode === "pc") {
           expect(
             card.querySelector(
-              ".grid.flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
+              ".flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
             ),
           ).toHaveClass("bg-transparent", "dark:bg-slate-900/45");
         }
@@ -385,7 +385,7 @@ describe("ShoppingItemCard background presentation updates", () => {
         if (layoutMode === "pc") {
           expect(
             card.querySelector(
-              ".grid.flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
+              ".flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
             ),
           ).toHaveClass("bg-blue-100/80", "dark:bg-blue-900/30");
         }
@@ -395,7 +395,7 @@ describe("ShoppingItemCard background presentation updates", () => {
         if (layoutMode === "pc") {
           expect(
             card.querySelector(
-              ".grid.flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
+              ".flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
             ),
           ).toHaveClass("bg-blue-50/40", "dark:bg-slate-900/25");
         }
@@ -404,7 +404,7 @@ describe("ShoppingItemCard background presentation updates", () => {
         if (layoutMode === "pc") {
           expect(
             card.querySelector(
-              ".grid.flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
+              ".flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
             ),
           ).toHaveClass("bg-white/80", "dark:bg-slate-800/35");
         }
@@ -470,7 +470,7 @@ describe("ShoppingItemCard background presentation updates", () => {
         if (layoutMode === "pc") {
           expect(
             card.querySelector(
-              ".grid.flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
+              ".flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
             ),
           ).toHaveClass("bg-blue-50/40", "dark:bg-slate-900/25");
         }
@@ -510,7 +510,7 @@ describe("ShoppingItemCard background presentation updates", () => {
         if (layoutMode === "pc") {
           expect(
             card.querySelector(
-              ".grid.flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
+              ".flex-grow > .absolute.inset-0.rounded-lg.pointer-events-none",
             ),
           ).toHaveClass("bg-transparent", "dark:bg-slate-900/45");
         }

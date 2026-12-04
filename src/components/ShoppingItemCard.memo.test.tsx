@@ -63,6 +63,7 @@ const representativeShoppingItemCardProps = {
   skipLimitedPurchaseForSingleQuantity: true,
   readOnly: false,
   preferNativeOptions: false,
+  hideLocation: false,
 } satisfies Required<ShoppingItemCardProps>;
 
 const changeProp = (

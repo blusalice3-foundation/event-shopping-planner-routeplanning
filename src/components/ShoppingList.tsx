@@ -4518,6 +4518,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                     >
                       <ShoppingItemCard
                         preferNativeOptions={preferNativeOptions}
+                        hideLocation
                         item={item}
                         onUpdate={updateItemWithDeferredCleanup}
                         isStriped={globalIndex % 2 !== 0}

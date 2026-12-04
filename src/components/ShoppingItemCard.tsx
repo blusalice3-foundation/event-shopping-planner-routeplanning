@@ -118,6 +118,8 @@ export interface ShoppingItemCardProps {
   skipLimitedPurchaseForSingleQuantity: boolean;
   readOnly?: boolean;
   preferNativeOptions?: boolean;
+  // スペース別や集中モードのように、見出し側が配置とサークル名を出す場合に省く。
+  hideLocation?: boolean;
 }
 
 const statusConfig: Record<
@@ -440,6 +442,7 @@ export const SHOPPING_ITEM_CARD_COMPARISON_KEYS = [
   "skipLimitedPurchaseForSingleQuantity",
   "readOnly",
   "preferNativeOptions",
+  "hideLocation",
 ] as const satisfies readonly (keyof ShoppingItemCardProps)[];
 
 type ShoppingItemCardContentProps = Omit<
@@ -477,7 +480,8 @@ const areSameShoppingItemCardContentProps = (
   prev.skipLimitedPurchaseForSingleQuantity ===
     next.skipLimitedPurchaseForSingleQuantity &&
   prev.readOnly === next.readOnly &&
-  prev.preferNativeOptions === next.preferNativeOptions;
+  prev.preferNativeOptions === next.preferNativeOptions &&
+  prev.hideLocation === next.hideLocation;
 
 export const areSameShoppingItemCardProps = (
   prev: ShoppingItemCardProps,
@@ -488,6 +492,32 @@ export const areSameShoppingItemCardProps = (
   prev.blockBackgroundColor === next.blockBackgroundColor &&
   areSameShoppingItemCardContentProps(prev, next);
 
+// 幅は固定のクラス名で持つ（一覧の行にインラインstyleを置かないため）。
+const MEMO_WIDTH_CLASSES = [
+  "",
+  "w-[calc(1em+1rem)]",
+  "w-[calc(2em+1rem)]",
+  "w-[calc(3em+1rem)]",
+  "w-[calc(4em+1rem)]",
+  "w-[calc(5em+1rem)]",
+  "w-[calc(6em+1rem)]",
+  "w-[calc(7em+1rem)]",
+];
+const QUANTITY_WIDTH_CLASSES = [
+  "",
+  "w-[calc(1ch+0.4rem)]",
+  "w-[calc(2ch+0.4rem)]",
+  "w-[calc(3ch+0.4rem)]",
+];
+const PRICE_WIDTH_CLASSES = [
+  "",
+  "w-[calc(1ch+0.3rem)]",
+  "w-[calc(2ch+0.3rem)]",
+  "w-[calc(3ch+0.3rem)]",
+  "w-[calc(4ch+0.3rem)]",
+  "w-[calc(5ch+0.3rem)]",
+  "w-[calc(6ch+0.3rem)]",
+];
 const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   item: sourceItem,
   onUpdate,
@@ -514,6 +544,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   skipLimitedPurchaseForSingleQuantity,
   readOnly = false,
   preferNativeOptions = false,
+  hideLocation = false,
 }) => {
   const allowReorder = viewMode === "edit" && !readOnly;
   const [menuVisible, setMenuVisible] = useState(false);
@@ -636,8 +667,9 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           };
         },
       ),
-    [item.circle, item.title, expanded, layoutMode, viewMode],
+    [item.circle, item.title, expanded, layoutMode, viewMode, hideLocation],
   );
+  const [memoFocused, setMemoFocused] = useState(false);
 
   const handlePriceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
@@ -1201,6 +1233,158 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
     </>
   );
 
+  // 備考・数量・金額は、入っている値の幅だけを使う。
+  const memoUnits = Array.from(item.remarks).reduce(
+    (sum, character) => sum + (character.charCodeAt(0) > 0xff ? 1 : 0.6),
+    0,
+  );
+  const memoControl = (
+    <input
+      type="text"
+      value={item.remarks}
+      readOnly={readOnly}
+      aria-readonly={readOnly}
+      aria-label="利用者メモ"
+      onChange={handleRemarksChange}
+      onFocus={() => setMemoFocused(true)}
+      onBlur={() => setMemoFocused(false)}
+      placeholder="備考"
+      title={item.remarks || undefined}
+      className={`h-8 min-w-0 truncate rounded-md bg-slate-100 px-2 text-[13px] placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700 dark:placeholder:text-slate-500 ${
+        memoFocused
+          ? "flex-1"
+          : `flex-none ${MEMO_WIDTH_CLASSES[item.remarks ? Math.min(Math.max(Math.ceil(memoUnits), 1), 7) : 2]}`
+      }`}
+    />
+  );
+
+  const quantityControl =
+    item.purchaseStatus === "LimitedPurchase" ? (
+      <button
+        type="button"
+        disabled={readOnly}
+        onClick={() => {
+          if (readOnly) return;
+          setLimitedDialogItem(null);
+          setLimitedDialogSource("current");
+          setLimitedDialogOpen(true);
+        }}
+        className={`h-8 flex-none rounded-md bg-orange-50 px-1.5 text-center text-[13px] font-semibold tabular-nums text-orange-700 dark:bg-orange-900/30 dark:text-orange-200 ${
+          highlightLimitedMissing
+            ? "ring-2 ring-orange-500 animate-attention-outline attention-outline-orange"
+            : ""
+        }`}
+      >
+        {formatDisplayQuantity(item)}
+      </button>
+    ) : (
+      <span className="flex h-8 flex-none items-center rounded-md bg-slate-100 pl-1.5 pr-1 text-[13px] font-semibold focus-within:ring-2 focus-within:ring-blue-500 dark:bg-slate-700">
+        <span aria-hidden="true" className="text-slate-600 dark:text-slate-300">
+          ×
+        </span>
+        <select
+          ref={nativeOptions ? quantityOptionsRef : undefined}
+          value={item.quantity}
+          disabled={readOnly}
+          onChange={handleQuantityChange}
+          aria-label="購入予定数量"
+          className={`h-full appearance-none rounded-md bg-slate-100 px-0 text-center tabular-nums focus:outline-hidden dark:bg-slate-700 ${
+            QUANTITY_WIDTH_CLASSES[Math.min(String(item.quantity).length, 3)]
+          }`}
+        >
+          {quantityOptions}
+        </select>
+      </span>
+    );
+
+  const priceText = item.price === null ? "" : item.price.toLocaleString();
+  const priceControl = (
+    <span className="flex flex-none items-center gap-0.5">
+      {item.price !== null && (
+        <span className="text-xs text-slate-600 dark:text-slate-300">¥</span>
+      )}
+      <span
+        className={`relative flex h-8 items-center rounded-md bg-slate-100 px-1 font-semibold focus-within:ring-2 focus-within:ring-blue-500 dark:bg-slate-700 ${
+          priceText.length > 6 ? "text-[11px]" : "text-[13px]"
+        }`}
+      >
+        <select
+          ref={nativeOptions ? priceOptionsRef : undefined}
+          value={item.price === null ? "" : item.price}
+          disabled={readOnly}
+          onChange={handlePriceChange}
+          aria-label="購入金額"
+          className={`h-full appearance-none rounded-md bg-transparent px-0 text-right tabular-nums focus:outline-hidden [&>option]:bg-white [&>option]:text-slate-900 dark:[&>option]:bg-slate-700 dark:[&>option]:text-slate-100 ${
+            item.price === null
+              ? "w-[2.2em] text-transparent"
+              : PRICE_WIDTH_CLASSES[Math.min(priceText.length, 6)]
+          } ${highlightPrice && item.price === null ? "ring-2 ring-red-500 ring-offset-1 bg-red-50 dark:bg-red-900/30 animate-attention-outline attention-outline-red" : ""}`}
+        >
+          {priceOptions}
+        </select>
+        {item.price === null && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center text-red-600 dark:text-red-400"
+          >
+            未定
+          </span>
+        )}
+      </span>
+    </span>
+  );
+
+  // 長い文字は短縮して、押すと全文、もう一度押すと短縮へ戻す。
+  // button 要素にすると長押しメニューの対象から外れるため、span に役割を付ける。
+  const expandableText = (
+    key: "circle" | "title",
+    text: string,
+    ref: React.RefObject<HTMLSpanElement>,
+    className: string,
+  ) => {
+    const open = expanded.has(key);
+    const active = truncatedMap[key] || open;
+    return (
+      <span
+        ref={ref}
+        role={active ? "button" : undefined}
+        tabIndex={active ? 0 : undefined}
+        aria-expanded={active ? open : undefined}
+        title={text}
+        onClick={
+          active
+            ? (e) => {
+                e.stopPropagation();
+                if (!menuVisible) toggleExpand(key);
+              }
+            : undefined
+        }
+        onKeyDown={
+          active
+            ? (e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                toggleExpand(key);
+              }
+            : undefined
+        }
+        className={`${className} ${
+          open ? "whitespace-normal break-words" : "truncate"
+        } ${active ? "cursor-pointer" : ""}`}
+      >
+        {text}
+      </span>
+    );
+  };
+
+  const warningTagImages = warningTags.map((tag, index) => (
+    <img
+      key={index}
+      src={`/${tag}.png`}
+      alt={tag}
+      className="h-5 w-auto flex-none object-contain"
+    />
+  ));
   if (layoutMode === "smartphone") {
     const warningStripe = hasWarningTags ? (
       <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-32 opacity-30 [background-image:repeating-linear-gradient(45deg,#fef08a_0px,#fef08a_10px,#000_10px,#000_20px)] [background-size:28.28px_28.28px]" />
@@ -1277,58 +1461,6 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           )
         : null;
 
-    const compactQuantityControl =
-      item.purchaseStatus === "LimitedPurchase" ? (
-        <button
-          type="button"
-          disabled={readOnly}
-          onClick={() => {
-            if (readOnly) return;
-            setLimitedDialogItem(null);
-            setLimitedDialogSource("current");
-            setLimitedDialogOpen(true);
-          }}
-          className={`h-8 min-w-10 rounded-md bg-orange-50 px-1.5 text-center text-[13px] font-semibold text-orange-700 dark:bg-orange-900/30 dark:text-orange-200 ${
-            highlightLimitedMissing
-              ? "ring-2 ring-orange-500 animate-attention-outline attention-outline-orange"
-              : ""
-          }`}
-        >
-          {formatDisplayQuantity(item)}
-        </button>
-      ) : (
-        <select
-          ref={nativeOptions ? quantityOptionsRef : undefined}
-          value={item.quantity}
-          disabled={readOnly}
-          onChange={handleQuantityChange}
-          aria-label="購入予定数量"
-          className="h-8 w-10 appearance-none rounded-md bg-slate-100 px-0.5 text-center text-[13px] font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700"
-        >
-          {quantityOptions}
-        </select>
-      );
-
-    const compactPriceControl = (
-      <div className="flex items-center gap-0.5">
-        {item.price !== null && (
-          <span className="text-xs text-slate-500 dark:text-slate-400">¥</span>
-        )}
-        <select
-          ref={nativeOptions ? priceOptionsRef : undefined}
-          value={item.price === null ? "" : item.price}
-          disabled={readOnly}
-          onChange={handlePriceChange}
-          aria-label="購入金額"
-          className={`h-8 w-16 appearance-none rounded-md bg-slate-100 px-0.5 text-right text-[13px] font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700 ${
-            item.price === null ? "text-red-600 dark:text-red-400" : ""
-          } ${highlightPrice && item.price === null ? "ring-2 ring-red-500 ring-offset-1 bg-red-50 dark:bg-red-900/30 animate-attention-outline attention-outline-red" : ""}`}
-        >
-          {priceOptions}
-        </select>
-      </div>
-    );
-
     const compactStatusButton = (
       <button
         ref={purchaseStatusButtonRef}
@@ -1343,7 +1475,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             ? purchaseStatusMenuOpen
             : undefined
         }
-        className={`flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-full border px-1.5 transition-colors ${currentStatus.pill}`}
+        className={`flex h-8 flex-none items-center justify-center gap-0.5 rounded-full border px-2 transition-colors ${currentStatus.pill}`}
         aria-label={`Current status: ${currentStatus.label}. Click to change.`}
         title={currentStatus.label}
       >
@@ -1373,69 +1505,53 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           {statusBgOverlay && <div className={statusBgOverlay} />}
           {warningStripe}
 
-          <div className="flex min-w-0">
-            <div className="relative z-10 min-w-0 flex-1 px-2 py-1.5">
-              <div className="flex min-w-0 items-center gap-1">
-                <p className="max-w-[48%] flex-shrink-0 truncate text-[13px] font-extrabold text-blue-700 dark:text-blue-300">
-                  {item.eventDate} {locationString}
-                </p>
-                <p
-                  className="min-w-0 flex-1 truncate text-xs text-slate-600 dark:text-slate-300"
-                  title={item.circle}
-                >
-                  {item.circle}
-                </p>
-                {warningTags.map((tag, index) => (
-                  <img
-                    key={index}
-                    src={`/${tag}.png`}
-                    alt={tag}
-                    className="h-5 w-auto flex-shrink-0 object-contain"
-                  />
-                ))}
-                {itemUrlHref && (
-                  <a
-                    href={itemUrlHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    data-no-long-press
-                    className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-blue-500 transition-colors hover:bg-slate-200 dark:text-blue-400 dark:hover:bg-slate-700"
-                    aria-label="URLを開く"
-                    title="URLを開く"
-                  >
-                    <ExternalLinkIcon className="h-4 w-4" />
-                  </a>
+          <div className="relative z-10 flex min-w-0 flex-col gap-1 px-2 py-1.5">
+            {!hideLocation && (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="flex-none text-[13px] font-extrabold text-blue-700 dark:text-blue-300">
+                  {locationString}
+                </span>
+                {expandableText(
+                  "circle",
+                  item.circle,
+                  circleTextRef,
+                  "min-w-0 flex-1 text-xs text-slate-600 dark:text-slate-300",
                 )}
               </div>
-              <p
-                className={`mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100 ${
+            )}
+            <div className="flex min-w-0 items-center gap-1.5">
+              {expandableText(
+                "title",
+                item.title || "（タイトルなし）",
+                titleTextRef,
+                `min-w-0 flex-1 text-sm font-bold text-slate-900 dark:text-slate-100 ${
                   currentStatus.dim ? "line-through" : ""
-                }`}
-                title={item.title}
-              >
-                {item.title || "（タイトルなし）"}
-              </p>
-
-              <div className="mt-1 flex min-w-0 items-center gap-1 border-t border-slate-200/60 pt-1 dark:border-slate-700/60">
-                <input
-                  type="text"
-                  value={item.remarks}
-                  readOnly={readOnly}
-                  aria-readonly={readOnly}
-                  aria-label="利用者メモ"
-                  onChange={handleRemarksChange}
-                  placeholder="利用者メモ"
-                  className="h-8 min-w-0 flex-1 rounded bg-slate-100 px-1.5 text-xs transition focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700"
-                />
-                <span className="sr-only">数量</span>
-                {compactQuantityControl}
-                {compactPriceControl}
-                {compactStatusButton}
-              </div>
+                }`,
+              )}
+              {warningTagImages}
+              {itemUrlHref && (
+                <a
+                  href={itemUrlHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  data-no-long-press
+                  className="flex h-8 w-7 flex-none items-center justify-center rounded-md text-blue-500 transition-colors hover:bg-slate-200 dark:text-blue-400 dark:hover:bg-slate-700"
+                  aria-label="URLを開く"
+                  title="URLを開く"
+                >
+                  <ExternalLinkIcon className="h-4 w-4" />
+                </a>
+              )}
+              {compactStatusButton}
+            </div>
+            <div className="flex min-w-0 items-center justify-end gap-1.5">
+              {memoControl}
+              <span className="sr-only">数量</span>
+              {quantityControl}
+              {priceControl}
             </div>
           </div>
-
           {purchaseStatusRadialMenu}
           {limitedPurchaseDialog}
           {contextualMenu}
@@ -1516,34 +1632,33 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             )}
           </div>
 
-          <div className="flex-grow flex flex-col min-w-0 relative z-10">
-            <div className={`p-1.5 pb-0.5 ${focusInfoAreaClassName}`}>
-              <div className="flex items-center gap-1 flex-wrap min-w-0">
-                <span className="font-extrabold text-[13px] text-blue-700 dark:text-blue-300 flex-shrink-0">
-                  {locationString}
-                </span>
-                <span
-                  className="text-xs text-slate-600 dark:text-slate-300 truncate"
-                  title={item.circle}
-                >
-                  {item.circle}
-                </span>
-                {warningTags.map((tag, index) => (
-                  <img
-                    key={index}
-                    src={`/${tag}.png`}
-                    alt={tag}
-                    className="h-5 w-auto object-contain"
-                  />
-                ))}
-              </div>
-              <div className="flex items-center gap-0.5 mt-0.5">
-                <p
-                  className={`text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate flex-1 ${currentStatus.dim ? "line-through" : ""}`}
-                  title={item.title}
-                >
-                  {item.title || "（タイトルなし）"}
-                </p>
+          <div className="relative z-10 flex min-w-0 flex-grow flex-col gap-1 p-1.5">
+            <div
+              className={`flex min-w-0 flex-col gap-0.5 ${focusInfoAreaClassName}`}
+            >
+              {!hideLocation && (
+                <>
+                  <span className="text-[13px] font-extrabold text-blue-700 dark:text-blue-300">
+                    {locationString}
+                  </span>
+                  {expandableText(
+                    "circle",
+                    item.circle,
+                    circleTextRef,
+                    "min-w-0 text-xs text-slate-600 dark:text-slate-300",
+                  )}
+                </>
+              )}
+              <div className="flex min-w-0 items-center gap-1">
+                {expandableText(
+                  "title",
+                  item.title || "（タイトルなし）",
+                  titleTextRef,
+                  `min-w-0 flex-1 text-[13px] font-bold text-slate-900 dark:text-slate-100 ${
+                    currentStatus.dim ? "line-through" : ""
+                  }`,
+                )}
+                {warningTagImages}
                 {itemUrlHref && (
                   <a
                     href={itemUrlHref}
@@ -1551,32 +1666,22 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
                     data-no-long-press
-                    className="p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-blue-500 dark:text-blue-400 transition-colors flex-shrink-0"
+                    className="flex h-8 w-7 flex-none items-center justify-center rounded-md text-blue-500 transition-colors hover:bg-slate-200 dark:text-blue-400 dark:hover:bg-slate-700"
                     aria-label="URLを開く"
                     title="URLを開く"
                   >
-                    <ExternalLinkIcon className="w-3.5 h-3.5" />
+                    <ExternalLinkIcon className="h-4 w-4" />
                   </a>
                 )}
               </div>
             </div>
-
-            <div className="p-1.5 pt-0.5 flex flex-col gap-1 border-t border-slate-200/50 dark:border-slate-700/50">
-              <input
-                type="text"
-                value={item.remarks}
-                readOnly={readOnly}
-                aria-readonly={readOnly}
-                aria-label="利用者メモ"
-                onChange={handleRemarksChange}
-                placeholder="利用者メモ"
-                className="text-xs bg-slate-100 dark:bg-slate-700 rounded py-0.5 px-1.5 w-full focus:ring-2 focus:ring-blue-500 focus:outline-hidden transition"
-              />
-              <div className="flex flex-wrap items-center justify-end gap-1">
-                {compactQuantityControl}
-                {compactPriceControl}
-                {compactStatusButton}
-              </div>
+            <div className="flex min-w-0 items-center justify-end">
+              {memoControl}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              {quantityControl}
+              {priceControl}
+              {compactStatusButton}
             </div>
           </div>
         </div>
@@ -1617,7 +1722,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       {/* 左サイドバー */}
       <div
         data-drag-handle={allowReorder || undefined}
-        className={`relative p-3 flex flex-col items-center justify-start ${allowReorder ? "cursor-grab" : ""} text-slate-400 dark:text-slate-500 border-r border-slate-200/80 dark:border-slate-700/80 space-y-2 z-10 flex-shrink-0`}
+        className={`relative z-10 flex flex-none items-center gap-1 px-2 py-1 ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
       >
         {/* ホール内番号表示 */}
         {hallIndex !== undefined && (
@@ -1699,74 +1804,49 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
         </button>
       </div>
 
-      {/* 中央エリア: CSS Grid 3行構造（情報 / タイトル / 備考） */}
-      <div className="relative z-20 grid min-w-0 flex-grow grid-rows-[auto_1fr_auto] gap-2 p-4">
-        {/* 背景オーバーレイ */}
+      {/* 中央エリア: 1行（配置 / サークル名 / タイトル / 余白 / タグ / リンク / 備考）。幅が足りないときだけ備考側を下の行へ送る */}
+      <div className="relative z-20 flex min-w-0 flex-grow flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5">
         <ShoppingItemSelectionInfoBackground
           blockColorEligible={isUnpurchased}
         />
-
-        {/* Row 1: 日付バッジ + 配置バッジ + サークル名 + 警告バッジ列 */}
-        <div className="relative z-10 flex items-center gap-2 flex-wrap min-w-0">
-          <span className="inline-flex items-center whitespace-nowrap flex-shrink-0 px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200 text-sm font-semibold">
-            {item.eventDate}
-          </span>
-          <span className="inline-flex items-center whitespace-nowrap flex-shrink-0 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-sm font-bold">
-            {locationString}
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (truncatedMap.circle || expanded.has("circle"))
-                toggleExpand("circle");
-            }}
-            data-no-long-press
-            title={item.circle}
-            aria-expanded={expanded.has("circle")}
-            className={`text-left text-slate-700 dark:text-slate-300 text-sm min-w-0 flex-1 rounded inline-flex items-center gap-1 transition-colors ${
-              expanded.has("circle")
-                ? "whitespace-normal bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 ring-1 ring-blue-300 dark:ring-blue-700"
-                : ""
-            } ${
-              truncatedMap.circle && !expanded.has("circle")
-                ? "border border-dashed border-blue-300 dark:border-blue-700 px-1.5 cursor-pointer hover:bg-blue-50/60 dark:hover:bg-blue-900/20"
-                : ""
-            }`}
-          >
-            <span
-              ref={circleTextRef}
-              className={
-                expanded.has("circle")
-                  ? "break-words flex-1"
-                  : "truncate flex-1 min-w-0 block"
-              }
-            >
-              {item.circle}
-            </span>
-            {(truncatedMap.circle || expanded.has("circle")) && (
-              <span
-                className="flex-shrink-0 text-blue-500 dark:text-blue-400 text-xs"
-                aria-hidden="true"
-              >
-                {expanded.has("circle") ? "⌃" : "⌄"}
+        {/* 文字のまとまり。空いている所は長押しメニューを受ける */}
+        <div className="relative z-10 flex min-h-8 min-w-[min(100%,18rem)] flex-1 items-center gap-2">
+          {!hideLocation && (
+            <>
+              <span className="relative z-10 inline-flex flex-none items-center whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                {locationString}
               </span>
-            )}
-          </button>
-          {warningTags.map((tag, index) => (
-            <img
-              key={index}
-              src={`/${tag}.png`}
-              alt={tag}
-              className="h-6 w-auto object-contain flex-shrink-0"
-            />
-          ))}
-        </div>
-
-        {/* Row 2: タイトル（中央寄せ、truncate + タップ展開） */}
-        <div
-          className={`relative z-10 flex items-center justify-center min-w-0 text-center text-slate-700 dark:text-slate-200 ${currentStatus.dim ? "line-through" : ""}`}
-        >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (truncatedMap.circle || expanded.has("circle"))
+                    toggleExpand("circle");
+                }}
+                data-no-long-press
+                title={item.circle}
+                aria-expanded={expanded.has("circle")}
+                className={`relative z-10 min-w-0 max-w-[45%] shrink rounded text-left text-sm text-slate-700 dark:text-slate-300 ${
+                  truncatedMap.circle && !expanded.has("circle")
+                    ? "cursor-pointer border border-dashed border-blue-300 px-1.5 hover:bg-blue-50/60 dark:border-blue-700 dark:hover:bg-blue-900/20"
+                    : expanded.has("circle")
+                      ? "cursor-pointer bg-blue-50 px-1.5 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:ring-blue-700"
+                      : "cursor-default"
+                }`}
+              >
+                <span
+                  ref={circleTextRef}
+                  className={
+                    expanded.has("circle")
+                      ? "block whitespace-normal break-words"
+                      : "block truncate"
+                  }
+                >
+                  {item.circle}
+                </span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -1777,70 +1857,59 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             data-no-long-press
             title={item.title}
             aria-expanded={expanded.has("title")}
-            className={`text-lg font-semibold min-w-0 max-w-full rounded inline-flex items-center gap-1.5 transition-colors ${
-              expanded.has("title")
-                ? "whitespace-normal bg-blue-50 dark:bg-blue-900/30 px-3 py-1 ring-1 ring-blue-300 dark:ring-blue-700"
-                : ""
+            className={`relative z-10 min-w-0 shrink text-left text-base font-semibold text-slate-800 dark:text-slate-100 ${
+              currentStatus.dim ? "line-through" : ""
             } ${
               truncatedMap.title && !expanded.has("title")
-                ? "border border-dashed border-blue-300 dark:border-blue-700 px-2 cursor-pointer hover:bg-blue-50/60 dark:hover:bg-blue-900/20"
-                : ""
+                ? "cursor-pointer rounded border border-dashed border-blue-300 px-1.5 hover:bg-blue-50/60 dark:border-blue-700 dark:hover:bg-blue-900/20"
+                : expanded.has("title")
+                  ? "cursor-pointer rounded bg-blue-50 px-1.5 ring-1 ring-blue-300 dark:bg-blue-900/30 dark:ring-blue-700"
+                  : "cursor-default"
             }`}
           >
             <span
               ref={titleTextRef}
               className={
                 expanded.has("title")
-                  ? "break-words"
-                  : "truncate min-w-0 flex-1 block"
+                  ? "block whitespace-normal break-words"
+                  : "block truncate"
               }
             >
               {item.title || "（タイトルなし）"}
             </span>
-            {(truncatedMap.title || expanded.has("title")) && (
-              <span
-                className="flex-shrink-0 text-blue-500 dark:text-blue-400 text-sm"
-                aria-hidden="true"
-              >
-                {expanded.has("title") ? "⌃" : "⌄"}
-              </span>
-            )}
           </button>
         </div>
-
-        {/* Row 3: 利用者メモ + リンク */}
-        <div className="relative z-10 flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <input
-              type="text"
-              value={item.remarks}
-              readOnly={readOnly}
-              aria-readonly={readOnly}
-              aria-label="利用者メモ"
-              onChange={handleRemarksChange}
-              placeholder="利用者メモ"
-              className="flex-1 min-w-0 text-sm bg-slate-100 dark:bg-slate-700 rounded-md py-1 px-2 focus:ring-2 focus:ring-blue-500 focus:outline-hidden transition"
-            />
-            {itemUrlHref && (
-              <a
-                href={itemUrlHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                data-no-long-press
-                className="p-1.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-blue-500 dark:text-blue-400 transition-colors flex items-center flex-shrink-0"
-                aria-label="URLを開く"
-                title="URLを開く"
-              >
-                <ExternalLinkIcon className="w-5 h-5" />
-              </a>
-            )}
-          </div>
+        <div className="relative z-10 ml-auto flex flex-none items-center gap-1.5">
+          {warningTagImages}
+          {itemUrlHref && (
+            <a
+              href={itemUrlHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              data-no-long-press
+              className="flex h-8 w-8 flex-none items-center justify-center rounded-md text-blue-500 transition-colors hover:bg-slate-200 dark:text-blue-400 dark:hover:bg-slate-700"
+              aria-label="URLを開く"
+              title="URLを開く"
+            >
+              <ExternalLinkIcon className="h-5 w-5" />
+            </a>
+          )}
+        </div>
+        <div
+          className={`relative z-10 flex min-w-0 items-center justify-end ${
+            memoFocused ? "w-64 flex-none" : "flex-none"
+          }`}
+        >
+          {memoControl}
         </div>
       </div>
 
-      {/* 右サイドバー（購入トグル / 数量 / 価格） */}
-      <div className="relative flex flex-col items-stretch justify-between gap-3 px-3 py-3 border-l border-slate-200/80 dark:border-slate-700/80 z-10 flex-shrink-0">
+      {/* 右側（数量 / 金額 / 購入状態） */}
+      <div className="relative z-10 flex flex-none items-center gap-2 border-l border-slate-200/80 px-2 py-1 dark:border-slate-700/80">
+        <span className="sr-only">数量</span>
+        {quantityControl}
+        {priceControl}
         <button
           ref={purchaseStatusButtonRef}
           disabled={readOnly}
@@ -1854,77 +1923,19 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
               ? purchaseStatusMenuOpen
               : undefined
           }
-          className={`relative z-10 flex items-center justify-start space-x-2 rounded-full border px-3 py-1.5 transition-colors ${currentStatus.pill}`}
+          className={`relative z-10 flex h-9 flex-none items-center gap-1 rounded-full border px-2.5 transition-colors ${currentStatus.pill}`}
           aria-label={`Current status: ${currentStatus.label}. Click to change.`}
         >
           <IconComponent
-            className={`w-6 h-6 flex-shrink-0 ${currentStatus.pillText}`}
+            className={`h-5 w-5 flex-shrink-0 ${currentStatus.pillText}`}
           />
           <span
-            className={`font-bold whitespace-nowrap ${currentStatus.pillText}`}
+            className={`whitespace-nowrap text-sm font-bold ${currentStatus.pillText}`}
           >
             {currentStatus.label}
           </span>
         </button>
-        <div className="flex items-center gap-2 relative z-10">
-          <span className="text-sm text-slate-600 dark:text-slate-300 whitespace-nowrap">
-            数量
-          </span>
-          {item.purchaseStatus === "LimitedPurchase" ? (
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() => {
-                if (readOnly) return;
-                setLimitedDialogItem(null);
-                setLimitedDialogSource("current");
-                setLimitedDialogOpen(true);
-              }}
-              className={`flex-1 text-base font-semibold rounded-md py-1 px-2 text-center bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-200 tabular-nums ${
-                highlightLimitedMissing
-                  ? "ring-2 ring-orange-500 animate-attention-outline attention-outline-orange"
-                  : ""
-              }`}
-            >
-              {formatDisplayQuantity(item)}
-            </button>
-          ) : (
-            <select
-              ref={nativeOptions ? quantityOptionsRef : undefined}
-              value={item.quantity}
-              disabled={readOnly}
-              onChange={handleQuantityChange}
-              aria-label="購入予定数量"
-              className="flex-1 text-base font-semibold bg-slate-100 dark:bg-slate-700 rounded-md py-1 pl-2 pr-8 text-center focus:ring-2 focus:ring-blue-500 focus:outline-hidden appearance-none tabular-nums"
-            >
-              {quantityOptions}
-            </select>
-          )}
-        </div>
-        <div className="flex items-center gap-1 relative z-10">
-          <span className="text-sm text-slate-600 dark:text-slate-300 whitespace-nowrap">
-            購入金額
-          </span>
-          {item.price !== null && (
-            <span className="text-slate-600 dark:text-slate-300 text-sm">
-              ¥
-            </span>
-          )}
-          <select
-            ref={nativeOptions ? priceOptionsRef : undefined}
-            value={item.price === null ? "" : item.price}
-            disabled={readOnly}
-            onChange={handlePriceChange}
-            aria-label="購入金額"
-            className={`flex-1 text-base font-semibold bg-slate-100 dark:bg-slate-700 rounded-md py-1 pl-2 pr-8 text-right focus:ring-2 focus:ring-blue-500 focus:outline-hidden appearance-none tabular-nums ${
-              item.price === null ? "text-red-600 dark:text-red-400" : ""
-            } ${highlightPrice && item.price === null ? "ring-2 ring-red-500 ring-offset-1 bg-red-50 dark:bg-red-900/30 animate-attention-outline attention-outline-red" : ""}`}
-          >
-            {priceOptions}
-          </select>
-        </div>
       </div>
-
       {purchaseStatusRadialMenu}
       {limitedPurchaseDialog}
       {menuVisible && !readOnly && (

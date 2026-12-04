@@ -133,14 +133,14 @@ describe("ShoppingItemCard purchase status control", () => {
     },
   );
 
-  it("uses readable dark-mode colors for the PC quantity and price labels", () => {
+  it("uses readable dark-mode colors for the PC quantity and price marks", () => {
     renderCard({ item: { ...baseItem, purchaseStatus: "Late" } });
 
-    expect(screen.getByText("数量")).toHaveClass(
+    expect(screen.getByText("×")).toHaveClass(
       "text-slate-600",
       "dark:text-slate-300",
     );
-    expect(screen.getByText("購入金額")).toHaveClass(
+    expect(screen.getByText("¥")).toHaveClass(
       "text-slate-600",
       "dark:text-slate-300",
     );

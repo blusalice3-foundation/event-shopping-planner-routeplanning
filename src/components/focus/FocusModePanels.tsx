@@ -254,6 +254,7 @@ const FocusItemRow = React.memo(
           onSelectItem={noopSelectItem}
           layoutMode={layoutMode}
           viewMode="focus"
+          hideLocation
           purchaseStatusControlMode={purchaseStatusControlMode}
           skipLimitedPurchaseForSingleQuantity={
             skipLimitedPurchaseForSingleQuantity
