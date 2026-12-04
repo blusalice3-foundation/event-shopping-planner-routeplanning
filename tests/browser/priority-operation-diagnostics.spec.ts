@@ -59,7 +59,7 @@ function makeBackup(count: number) {
           "2日目": [items[count - 1].id],
         },
       },
-      dayModes: { [eventName]: { "1日目": "edit", "2日目": "edit" } },
+      dayModes: { [eventName]: { "1日目": "execute", "2日目": "edit" } },
       mapData: { [eventName]: { "1日目マップ": map, "2日目マップ": map } },
       mapRotationSettings: {},
       mapViewportSettings: {},

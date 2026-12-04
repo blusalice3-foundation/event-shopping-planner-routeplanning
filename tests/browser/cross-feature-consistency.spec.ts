@@ -1882,6 +1882,8 @@ test.describe("spreadsheet and save-conflict connections", () => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const source = backup([item("1")]);
+      // 購入状態ボタンは実行モードのカードにだけある。
+      source.data.dayModes[eventName]["1日目"] = "execute";
       await restore(page, source);
       const before = await stored(page, "eventLists");
       const row = page.locator('[data-item-id="1"]');
@@ -4229,6 +4231,8 @@ for (const replaced of [false, true]) {
       data: {
         ...original.data,
         eventLists: { [eventName]: [{ ...item("1"), quantity: 5 }] },
+        // 購入状態ボタンは実行モードのカードにだけある。
+        dayModes: { [eventName]: { "1日目": "execute", "2日目": "edit" } },
       },
     };
     await restore(page, source);

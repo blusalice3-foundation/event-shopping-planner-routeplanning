@@ -2282,11 +2282,11 @@ for (const width of [320, 390]) {
           name: "price",
           locator: card.getByLabel("購入金額", { exact: true }),
         },
-        {
-          name: "status",
-          locator: card.getByRole("button", { name: /^Current status:/ }),
-        },
       ];
+      // 購入状態は実行・集中モードで変えるため、編集モードのカードには出さない。
+      await expect(
+        card.getByRole("button", { name: /^Current status:/ }),
+      ).toHaveCount(0);
       for (const { name, locator } of controls) {
         await expect(locator).toBeVisible();
         const geometry = await locator.evaluate((control) => {
