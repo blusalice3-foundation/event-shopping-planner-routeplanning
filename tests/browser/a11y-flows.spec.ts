@@ -513,7 +513,7 @@ test("@layout focus keeps the complete space header pinned across map, layout, a
   const sourceItem = focusHeaderBackup.data.eventLists[EVENT_NAME][0];
   const itemIds: string[] = [];
   focusHeaderBackup.data.eventLists[EVENT_NAME] = Array.from(
-    { length: 30 },
+    { length: 140 },
     (_, index) => {
       const id = `focus-header-item-${index + 1}`;
       itemIds.push(id);

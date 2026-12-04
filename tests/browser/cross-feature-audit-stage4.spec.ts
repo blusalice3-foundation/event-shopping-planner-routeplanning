@@ -370,7 +370,7 @@ test.describe("17番 スマートフォンレイアウトで保護設定を確�
     await expect(target.getByText(/[🔐🔒🔓]/u)).toHaveCount(0);
     const menuItem = page.getByRole("button", { name: /^保護設定：/ });
     const openMenu = async () => {
-      const text = target.getByText("サークルd1-a", { exact: true });
+      const text = target.getByText("新刊d1-a", { exact: true });
       await text.dispatchEvent("pointerdown", {
         button: 0,
         isPrimary: true,
@@ -415,7 +415,7 @@ test.describe("17番 スマートフォンレイアウトで保護設定を確�
     );
     const target = row(page, "d1-a").first();
     await expect(target).toBeVisible();
-    const text = target.getByText("サークルd1-a", { exact: true });
+    const text = target.getByText("新刊d1-a", { exact: true });
     await text.dispatchEvent("pointerdown", {
       button: 0,
       isPrimary: true,

@@ -1253,7 +1253,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       className={`h-8 min-w-0 truncate rounded-md bg-slate-100 px-2 text-[13px] placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700 dark:placeholder:text-slate-500 ${
         memoFocused
           ? "flex-1"
-          : `flex-none ${MEMO_WIDTH_CLASSES[item.remarks ? Math.min(Math.max(Math.ceil(memoUnits), 1), 7) : 2]}`
+          : `max-w-full shrink ${MEMO_WIDTH_CLASSES[item.remarks ? Math.min(Math.max(Math.ceil(memoUnits), 1), 7) : 2]}`
       }`}
     />
   );
@@ -1722,7 +1722,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       {/* 左サイドバー */}
       <div
         data-drag-handle={allowReorder || undefined}
-        className={`relative z-10 flex flex-none items-center gap-1 px-2 py-1 ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
+        className={`relative z-10 flex flex-none items-center gap-1 py-1 pl-5 pr-2 ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
       >
         {/* ホール内番号表示 */}
         {hallIndex !== undefined && (
