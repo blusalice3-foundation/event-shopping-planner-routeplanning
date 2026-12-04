@@ -358,7 +358,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
     void confirmPrompt({
       title: `ブロック${blocks.length}件をすべて削除しますか？`,
       message:
-        "絞り込みに関係なく、すべてのブロックを削除します。「適用」を押すまで、保存された定義は変わりません。",
+        "絞り込みに関係なく、すべてのブロックを削除します。「保存」を押すまで、保存された定義は変わりません。",
       confirmLabel: "すべて削除",
       danger: true,
     }).then((accepted) => {
@@ -368,7 +368,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
   const requestDelete = (block: BlockDefinition) => {
     void confirmPrompt({
       title: `「${block.name}」を削除しますか？`,
-      message: "「適用」を押すまで、保存された定義は変わりません。",
+      message: "「保存」を押すまで、保存された定義は変わりません。",
       confirmLabel: "削除",
       danger: true,
     }).then((accepted) => {
@@ -685,7 +685,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
                 }}
                 className="min-h-11 flex-[1.4] touch-manipulation select-none rounded-[10px] bg-blue-600 px-3 text-[15px] font-bold text-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-blue-700"
               >
-                適用
+                保存
               </button>
             </div>
           </>
@@ -933,7 +933,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
                 onClick={handleSaveBlock}
                 className="min-h-11 flex-1 touch-manipulation select-none rounded-[10px] bg-blue-600 px-3 text-[15px] font-bold text-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-blue-700"
               >
-                {isAddingNew ? "追加" : "この内容で確定"}
+                確定
               </button>
             </div>
           </>

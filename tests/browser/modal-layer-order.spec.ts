@@ -147,10 +147,8 @@ test("OP05 late lower restore dialog keeps Tab and Enter in the visible save con
   await page.getByRole("button", { name: /A.*1セル/ }).click();
   await page.getByRole("button", { name: "編集", exact: true }).click();
   await page.getByPlaceholder("例: ア, め, N").fill("B");
-  await page
-    .getByRole("button", { name: "この内容で確定", exact: true })
-    .click();
-  await page.getByRole("button", { name: "適用", exact: true }).click();
+  await page.getByRole("button", { name: "確定", exact: true }).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   const front = page.getByRole("dialog", {
     name: "所属・配置の変更を確認",
     exact: true,

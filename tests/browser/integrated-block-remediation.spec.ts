@@ -216,7 +216,7 @@ async function applyAndSave(
   panel: Locator,
   saveCompletionTimeout = 5_000,
 ) {
-  await panel.getByRole("button", { name: "適用", exact: true }).click();
+  await panel.getByRole("button", { name: "保存", exact: true }).click();
   await expect(panel).toBeHidden();
   const confirmation = page.getByRole("button", {
     name: "確認して保存",
@@ -273,7 +273,7 @@ for (const mode of ["通常", "壁", "複数範囲"] as const) {
       dialogs.push(dialog.type());
       await dialog.accept();
     });
-    await panel.getByRole("button", { name: "追加", exact: true }).click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     // 理由はアプリ内の通知で示し、ブラウザ標準のダイアログは出さない。
     await expect(page.getByTestId("map-prompt-notice")).toBeVisible();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -286,7 +286,7 @@ for (const mode of ["通常", "壁", "複数範囲"] as const) {
     await expect(blockButton(panel, "b")).toBeVisible();
     expect(await writes()).toBe(0);
     expect(await mapsInDatabase(page)).toEqual(original);
-    await panel.getByRole("button", { name: "適用", exact: true }).click();
+    await panel.getByRole("button", { name: "保存", exact: true }).click();
     await expect(panel).toBeHidden();
     await page.reload();
     const saved = await exportBackup(page);
@@ -349,9 +349,7 @@ for (const path of selectionPaths) {
     const writes = await watchInnerWrites(page);
     await editBlock(panel, "b");
     await panel.getByPlaceholder("例: ア, め, N").fill("b保存済み");
-    await panel
-      .getByRole("button", { name: "この内容で確定", exact: true })
-      .click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     await reverseOrder(panel, "降順に並べる");
     await editBlock(panel, "B");
     await panel.getByPlaceholder("例: ア, め, N").fill("B選択中");
@@ -389,9 +387,7 @@ for (const path of selectionPaths) {
       await expect(panel.getByText("個別2セル", { exact: true })).toHaveCount(
         1,
       );
-    await panel
-      .getByRole("button", { name: "この内容で確定", exact: true })
-      .click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     expect(await writes()).toBe(0);
     expect(await mapsInDatabase(page)).toEqual(before);
     await expect(blockButton(panel, "B確定後")).toBeVisible();
@@ -500,9 +496,7 @@ for (const changeSort of [false, true]) {
     }
     await editBlock(panel, "b");
     await panel.getByPlaceholder("例: ア, め, N").fill("b監査");
-    await panel
-      .getByRole("button", { name: "この内容で確定", exact: true })
-      .click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     await expect(blockButton(panel, "b監査")).toBeVisible();
     await expect(blockButton(panel, "b")).toHaveCount(0);
     await expect(blockButton(panel, "B")).toBeVisible();
