@@ -57,7 +57,7 @@ describe("HallDefinitionPanel accessibility", () => {
       view.getByRole("button", { name: "ホール定義エリア設定を閉じる" }),
     ).toBeInTheDocument();
     const firstButton = view.getByRole("button", { name: "+ 新規" });
-    const applyButton = view.getByRole("button", { name: "適用" });
+    const applyButton = view.getByRole("button", { name: "保存" });
     expect(firstButton).toHaveFocus();
     fireEvent.keyDown(firstButton, { key: "Tab", shiftKey: true });
     expect(applyButton).toHaveFocus();
@@ -114,9 +114,9 @@ describe("HallDefinitionPanel accessibility", () => {
       "text-red-700",
       "dark:text-red-300",
     );
-    expect(view.queryByRole("button", { name: "適用" })).toBeNull();
+    expect(view.queryByRole("button", { name: "保存" })).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "一覧へ戻る" }));
-    expect(view.getByRole("button", { name: "適用" })).toBeEnabled();
+    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
   });
 
   it("shows input mistakes next to the field instead of a notice", () => {
@@ -132,7 +132,7 @@ describe("HallDefinitionPanel accessibility", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "+ 新規" }));
-    fireEvent.click(view.getByRole("button", { name: "追加" }));
+    fireEvent.click(view.getByRole("button", { name: "確定" }));
 
     const alerts = view.getAllByRole("alert").map((node) => node.textContent);
     expect(alerts).toEqual([

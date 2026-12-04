@@ -365,7 +365,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
       const hall = localHalls[index];
       const accepted = await confirmPrompt({
         title: `「${hall.name}」を削除しますか？`,
-        message: "「適用」を押すまで、保存された定義は変わりません。",
+        message: "「保存」を押すまで、保存された定義は変わりません。",
         confirmLabel: "削除",
         danger: true,
       });
@@ -384,7 +384,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     setMenuOpen(false);
     const accepted = await confirmPrompt({
       title: `ホール${localHalls.length}件をすべて削除しますか？`,
-      message: "「適用」を押すまで、保存された定義は変わりません。",
+      message: "「保存」を押すまで、保存された定義は変わりません。",
       confirmLabel: "すべて削除",
       danger: true,
     });
@@ -667,7 +667,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
               }}
               className={`${hallPrimaryButtonClass} flex-[1.4]`}
             >
-              適用
+              保存
             </button>
           </div>
         </>
@@ -829,7 +829,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
               onClick={() => void handleSaveHall()}
               className={`${hallPrimaryButtonClass} flex-[1.4]`}
             >
-              {isAddingNew ? "追加" : "保存"}
+              確定
             </button>
           </div>
         </>

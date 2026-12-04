@@ -1304,8 +1304,8 @@ for (const kind of ["detailed", "simple"] as const) {
       .filter({ hasText: kind === "detailed" ? "東館" : "簡易ホール" })
       .click();
     await editor.getByPlaceholder("例: 東1ホール").fill("変更後のホール名");
+    await editor.getByRole("button", { name: "確定", exact: true }).click();
     await editor.getByRole("button", { name: "保存", exact: true }).click();
-    await editor.getByRole("button", { name: "適用", exact: true }).click();
     const confirm = page.getByRole("button", {
       name: "確認して保存",
       exact: true,
@@ -5435,9 +5435,9 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
       .click();
     await panel.getByPlaceholder("例: 東1ホール").fill(name);
     await expect(
-      panel.getByRole("button", { name: "適用", exact: true }),
+      panel.getByRole("button", { name: "保存", exact: true }),
     ).toHaveCount(0);
-    await panel.getByRole("button", { name: "保存", exact: true }).click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     await panel
       .getByRole("button", { name: "他の日に同期", exact: true })
       .click();
@@ -5484,7 +5484,7 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
     ).toBeVisible();
     currentName = name;
   }
-  await panel.getByRole("button", { name: "適用", exact: true }).click();
+  await panel.getByRole("button", { name: "保存", exact: true }).click();
   await expect(panel).toBeHidden();
   const definitions = (await stored(page, "hallDefinitions")) as Record<
     string,

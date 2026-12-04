@@ -77,8 +77,7 @@ function setup(
       />
     );
   const view = render(panel());
-  const finalButton = () =>
-    view.getByRole("button", { name: simple ? "保存" : "適用" });
+  const finalButton = () => view.getByRole("button", { name: "保存" });
   const editName = (name: string) => {
     fireEvent.click(
       view.getByRole("button", { name: /東館.*ブロック|ブロック.*東館/ }),
@@ -86,9 +85,7 @@ function setup(
     fireEvent.change(view.getByRole("textbox"), { target: { value: name } });
   };
   const acceptEditing = () =>
-    fireEvent.click(
-      view.getByRole("button", { name: simple ? "確定" : "保存" }),
-    );
+    fireEvent.click(view.getByRole("button", { name: "確定" }));
   // アプリ内の確認ダイアログで「上書きする」を押す。
   const acceptOverwrite = async () => {
     fireEvent.click(await view.findByRole("button", { name: "上書きする" }));
@@ -134,9 +131,7 @@ describe.each([true, false])(
       );
       expect(view.getByRole("textbox")).toHaveValue("編集中の名前");
       // 個別の編集中は、同期と最終の保存の操作を出さない。
-      expect(
-        view.queryByRole("button", { name: simple ? "保存" : "適用" }),
-      ).toBeNull();
+      expect(view.queryByRole("button", { name: "保存" })).toBeNull();
       expect(view.queryByRole("button", { name: "他の日に同期" })).toBeNull();
       view.acceptEditing();
       await view.startSync();

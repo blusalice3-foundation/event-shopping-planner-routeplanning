@@ -442,9 +442,7 @@ for (const simple of [true, false]) {
       .first()
       .click();
     await panel.getByPlaceholder("例: 東1ホール").fill(draftName);
-    await panel
-      .getByRole("button", { name: simple ? "確定" : "保存", exact: true })
-      .click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     await panel
       .getByRole("button", { name: "他の日に同期", exact: true })
       .click();
