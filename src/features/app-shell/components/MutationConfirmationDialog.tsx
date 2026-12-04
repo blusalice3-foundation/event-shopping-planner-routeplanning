@@ -2,6 +2,18 @@ import { useLayoutEffect } from "react";
 import type { useApplicationSnapshot } from "../../../app/state/useApplicationSnapshot";
 import { useModalDialogBehavior } from "../../../hooks/useModalDialogBehavior";
 
+// 見出しの行のあとに内部データ（JSON）が続く確認内容は、見出しとデータに分ける。
+// 内部データは折りたたんでおき、必要なときだけ開いて確かめられるようにする。
+function splitInternalData(
+  detail: string,
+): { label: string; data: string } | null {
+  const lineEnd = detail.indexOf("\n");
+  if (lineEnd <= 0) return null;
+  const data = detail.slice(lineEnd + 1);
+  if (!/^[{[]/.test(data) || !data.includes("\n")) return null;
+  return { label: detail.slice(0, lineEnd), data };
+}
+
 export function MutationConfirmationDialog({
   application,
 }: {
@@ -72,14 +84,33 @@ export function MutationConfirmationDialog({
               </select>
             </label>
           ))}
-          {confirmation.details.map((detail, index) => (
-            <pre
-              key={index}
-              className="whitespace-pre-wrap break-all text-sm my-3"
-            >
-              {detail}
-            </pre>
-          ))}
+          {confirmation.details.map((detail, index) => {
+            const internal = splitInternalData(detail);
+            return internal ? (
+              <details
+                key={index}
+                className="my-3 rounded border border-slate-200 px-3 dark:border-slate-600"
+                data-testid="mutation-confirmation-internal-data"
+              >
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">
+                  {internal.label}
+                  <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+                    内部データを表示
+                  </span>
+                </summary>
+                <pre className="whitespace-pre-wrap break-all pb-3 text-sm">
+                  {internal.data}
+                </pre>
+              </details>
+            ) : (
+              <pre
+                key={index}
+                className="whitespace-pre-wrap break-all text-sm my-3"
+              >
+                {detail}
+              </pre>
+            );
+          })}
         </div>
         <div className="mt-4 flex shrink-0 gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
           <button

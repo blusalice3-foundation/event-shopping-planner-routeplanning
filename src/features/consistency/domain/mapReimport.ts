@@ -192,12 +192,37 @@ export function planMapReimport(
         priority: item.priorityLevel,
       })),
   });
+  // 所属と巡回を判定し直す品目を、サークル名・タイトル・場所で示す。
+  const affectedItems = (
+    recordEntry(plan.snapshot.eventLists, eventName) as ShoppingItem[]
+  ).filter((item) =>
+    [...affectedDays].some((day) => sameDay(day, item.eventDate)),
+  );
+  const listedItemLimit = 20;
+  const affectedItemDetails =
+    affectedItems.length === 0
+      ? []
+      : [
+          [
+            `所属と巡回を判定し直す品目: ${affectedItems.length}件`,
+            ...affectedItems
+              .slice(0, listedItemLimit)
+              .map(
+                (item) =>
+                  `・${item.circle || "（サークル名なし）"}「${item.title || "（タイトルなし）"}」 ${item.eventDate} ${item.block}-${item.number}`,
+              ),
+            ...(affectedItems.length > listedItemLimit
+              ? [`ほか${affectedItems.length - listedItemLimit}件`]
+              : []),
+          ].join("\n"),
+        ];
   return {
     snapshot: plan.snapshot,
     confirmation: {
       title: "マップ再取り込みの影響を確認",
       details: [
         ...details,
+        ...affectedItemDetails,
         ...(plan.confirmation?.details ?? []),
         `変更後の関連設定\n${JSON.stringify(affected(plan.snapshot), null, 2)}`,
       ],

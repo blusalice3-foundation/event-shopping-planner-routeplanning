@@ -2404,6 +2404,12 @@ test("map reimport saves the chosen actual map and displays it after reload", as
     name: "取消",
     exact: true,
   });
+  // 内部データは折りたたんである。開いて、長い内容でも操作が隠れないことを確かめる。
+  await confirmation
+    .getByTestId("mutation-confirmation-internal-data")
+    .last()
+    .locator("summary")
+    .click();
   for (const viewport of [
     { width: 1280, height: 720 },
     { width: 390, height: 844 },

@@ -203,9 +203,44 @@ const MiniMapPreview: React.FC<MiniMapPreviewProps> = ({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const CELL_SIZE = 3;
-    const width = mapData.maxCol * CELL_SIZE;
-    const height = mapData.maxRow * CELL_SIZE;
+    // 内容のある範囲（色付きセルとブロック）だけを切り出す。
+    // 余白の多いマップでも、全体が小さくなりすぎないようにする。
+    let minRow = Number.POSITIVE_INFINITY;
+    let maxRow = 0;
+    let minCol = Number.POSITIVE_INFINITY;
+    let maxCol = 0;
+    const include = (row: number, col: number) => {
+      minRow = Math.min(minRow, row);
+      maxRow = Math.max(maxRow, row);
+      minCol = Math.min(minCol, col);
+      maxCol = Math.max(maxCol, col);
+    };
+    mapData.cells.forEach((cell) => {
+      if (cell.backgroundColor) include(cell.row, cell.col);
+    });
+    blocks.forEach((block) => {
+      include(block.startRow, block.startCol);
+      include(block.endRow, block.endCol);
+    });
+    if (maxRow === 0 || maxCol === 0) {
+      minRow = 1;
+      minCol = 1;
+      maxRow = Math.max(1, mapData.maxRow);
+      maxCol = Math.max(1, mapData.maxCol);
+    } else {
+      minRow = Math.max(1, minRow - 1);
+      minCol = Math.max(1, minCol - 1);
+      maxRow = Math.min(Math.max(maxRow, mapData.maxRow), maxRow + 1);
+      maxCol = Math.min(Math.max(maxCol, mapData.maxCol), maxCol + 1);
+    }
+    const cols = maxCol - minCol + 1;
+    const rows = maxRow - minRow + 1;
+    const CELL_SIZE = Math.max(
+      2,
+      Math.min(8, Math.floor(1400 / Math.max(cols, rows))),
+    );
+    const width = cols * CELL_SIZE;
+    const height = rows * CELL_SIZE;
 
     canvas.width = width;
     canvas.height = height;
@@ -213,6 +248,8 @@ const MiniMapPreview: React.FC<MiniMapPreviewProps> = ({
     // 背景を白にクリア
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, width, height);
+    // 切り出した範囲の左上を原点にして描く。
+    ctx.translate(-(minCol - 1) * CELL_SIZE, -(minRow - 1) * CELL_SIZE);
 
     // セルの背景色を描画
     mapData.cells.forEach((cell) => {
@@ -310,8 +347,16 @@ const MiniMapPreview: React.FC<MiniMapPreviewProps> = ({
       <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
         {sheetLabel}
       </p>
-      <div className="max-h-[200px] overflow-auto rounded border border-slate-200 dark:border-slate-600">
-        <canvas ref={canvasRef} className="block [image-rendering:pixelated]" />
+      <div
+        className="flex justify-center rounded border border-slate-200 bg-white dark:border-slate-600"
+        data-testid="map-import-preview"
+      >
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`${sheetLabel}の全体プレビュー`}
+          className="block h-[min(42vh,360px)] w-full object-contain"
+        />
       </div>
     </div>
   );
@@ -776,6 +821,186 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
               </span>
             </div>
 
+            {/* ===== プレビューボタン ===== */}
+            <div className="flex items-center gap-3">
+              <button
+                onClick={handlePreview}
+                disabled={isPreviewing}
+                className="px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-50 transition-colors"
+              >
+                {isPreviewing ? (
+                  <span className="flex items-center gap-1.5">
+                    <svg
+                      className="animate-spin w-4 h-4"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                      />
+                    </svg>
+                    検出中...
+                  </span>
+                ) : (
+                  "🔍 プレビュー（ブロック検出）"
+                )}
+              </button>
+              {previewData && (
+                <span className="text-sm text-green-600 dark:text-green-400">
+                  ✅ {totalBlockCount}ブロック検出
+                </span>
+              )}
+            </div>
+
+            {/* ===== プレビュー結果 ===== */}
+            {previewData && (
+              <div className="space-y-3 border border-slate-200 dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900/30">
+                {/* シートタブ（複数シートの場合） */}
+                {Object.keys(previewData).length > 1 && (
+                  <div className="flex gap-1 overflow-x-auto pb-1">
+                    {Object.keys(previewData).map((sheetName) => (
+                      <button
+                        key={sheetName}
+                        onClick={() => {
+                          setActivePreviewSheet(sheetName);
+                          setHighlightBlock(null);
+                        }}
+                        className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap transition-colors ${
+                          activePreviewSheet === sheetName
+                            ? "bg-blue-600 text-white"
+                            : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600"
+                        }`}
+                      >
+                        {sheetName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activePreviewMapData && (
+                  <>
+                    {/* 簡易マッププレビュー（全体） */}
+                    <MiniMapPreview
+                      mapData={activePreviewMapData}
+                      blocks={activePreviewMapData.blocks}
+                      highlightBlockName={highlightBlock}
+                      sheetLabel={activePreviewSheet}
+                    />
+
+                    {/* ブロック名一覧（折りたたみ） */}
+                    <details data-testid="map-import-block-list">
+                      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-slate-600 dark:text-slate-300">
+                        検出ブロック ({activePreviewMapData.blocks.length}件)
+                        <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+                          押すと一覧を開きます。名前を選ぶとマップ上で強調します。
+                        </span>
+                      </summary>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {sortedPreviewBlocks.length === 0 ? (
+                          <span className="text-xs text-slate-400 italic">
+                            ブロックが検出されませんでした
+                          </span>
+                        ) : (
+                          sortedPreviewBlocks.map((block, idx) => (
+                            <button
+                              key={`${block.name}-${idx}`}
+                              onClick={() =>
+                                setHighlightBlock(
+                                  highlightBlock === block.name
+                                    ? null
+                                    : block.name,
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md border transition-colors ${
+                                highlightBlock === block.name
+                                  ? "bg-blue-100 dark:bg-blue-900/40 border-blue-400 dark:border-blue-500 text-blue-800 dark:text-blue-200"
+                                  : "bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-600"
+                              }`}
+                            >
+                              <svg
+                                className="h-2.5 w-2.5 flex-shrink-0 rounded-sm"
+                                viewBox="0 0 10 10"
+                                aria-hidden="true"
+                              >
+                                <rect
+                                  width="10"
+                                  height="10"
+                                  rx="1"
+                                  fill={block.color || "#E3F2FD"}
+                                />
+                              </svg>
+                              <span className="font-medium">{block.name}</span>
+                              <span className="text-slate-400 dark:text-slate-500">
+                                ({block.numberCells.length})
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </details>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2 border border-slate-200 dark:border-slate-600 rounded-lg p-3">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                日別マップの初期角度（0〜359°、未設定は0°）
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                ここで設定した角度は「リセット」の戻り先になります。
+              </p>
+              {!previewData ? (
+                <p className="text-xs text-slate-400 dark:text-slate-500">
+                  プレビュー後に日別マップごとの角度を入力できます。
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {Object.keys(previewData).map((sheetName) => {
+                    const angle = initialAngles[sheetName] ?? 0;
+                    return (
+                      <label
+                        key={sheetName}
+                        className="flex items-center justify-between gap-3 text-sm text-slate-700 dark:text-slate-300"
+                      >
+                        <span className="font-medium">{sheetName}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={359}
+                          step={1}
+                          value={angle}
+                          onChange={(e) => {
+                            if (savePendingRef.current) return;
+                            const parsed = Number(e.target.value);
+                            const safeValue =
+                              Number.isFinite(parsed) && !Number.isNaN(parsed)
+                                ? Math.max(0, Math.min(359, parsed))
+                                : 0;
+                            setInitialAngles((prev) => ({
+                              ...prev,
+                              [sheetName]: safeValue,
+                            }));
+                          }}
+                          className="w-24 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 text-right"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* ===== 詳細設定アコーディオン ===== */}
             <div className="border border-slate-200 dark:border-slate-600 rounded-lg">
               <button
@@ -1049,183 +1274,6 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
                       ↩️ 初期値に戻す
                     </button>
                   </div>
-                </div>
-              )}
-            </div>
-
-            {/* ===== プレビューボタン ===== */}
-            <div className="flex items-center gap-3">
-              <button
-                onClick={handlePreview}
-                disabled={isPreviewing}
-                className="px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/50 disabled:opacity-50 transition-colors"
-              >
-                {isPreviewing ? (
-                  <span className="flex items-center gap-1.5">
-                    <svg
-                      className="animate-spin w-4 h-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                    >
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      />
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                      />
-                    </svg>
-                    検出中...
-                  </span>
-                ) : (
-                  "🔍 プレビュー（ブロック検出）"
-                )}
-              </button>
-              {previewData && (
-                <span className="text-sm text-green-600 dark:text-green-400">
-                  ✅ {totalBlockCount}ブロック検出
-                </span>
-              )}
-            </div>
-
-            {/* ===== プレビュー結果 ===== */}
-            {previewData && (
-              <div className="space-y-3 border border-slate-200 dark:border-slate-600 rounded-lg p-3 bg-slate-50 dark:bg-slate-900/30">
-                {/* シートタブ（複数シートの場合） */}
-                {Object.keys(previewData).length > 1 && (
-                  <div className="flex gap-1 overflow-x-auto pb-1">
-                    {Object.keys(previewData).map((sheetName) => (
-                      <button
-                        key={sheetName}
-                        onClick={() => {
-                          setActivePreviewSheet(sheetName);
-                          setHighlightBlock(null);
-                        }}
-                        className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap transition-colors ${
-                          activePreviewSheet === sheetName
-                            ? "bg-blue-600 text-white"
-                            : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600"
-                        }`}
-                      >
-                        {sheetName}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {activePreviewMapData && (
-                  <>
-                    {/* ブロック名一覧 */}
-                    <div>
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-                        検出ブロック ({activePreviewMapData.blocks.length}件)
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {sortedPreviewBlocks.length === 0 ? (
-                          <span className="text-xs text-slate-400 italic">
-                            ブロックが検出されませんでした
-                          </span>
-                        ) : (
-                          sortedPreviewBlocks.map((block, idx) => (
-                            <button
-                              key={`${block.name}-${idx}`}
-                              onClick={() =>
-                                setHighlightBlock(
-                                  highlightBlock === block.name
-                                    ? null
-                                    : block.name,
-                                )
-                              }
-                              className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md border transition-colors ${
-                                highlightBlock === block.name
-                                  ? "bg-blue-100 dark:bg-blue-900/40 border-blue-400 dark:border-blue-500 text-blue-800 dark:text-blue-200"
-                                  : "bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-600"
-                              }`}
-                            >
-                              <svg
-                                className="h-2.5 w-2.5 flex-shrink-0 rounded-sm"
-                                viewBox="0 0 10 10"
-                                aria-hidden="true"
-                              >
-                                <rect
-                                  width="10"
-                                  height="10"
-                                  rx="1"
-                                  fill={block.color || "#E3F2FD"}
-                                />
-                              </svg>
-                              <span className="font-medium">{block.name}</span>
-                              <span className="text-slate-400 dark:text-slate-500">
-                                ({block.numberCells.length})
-                              </span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </div>
-
-                    {/* 簡易マッププレビュー */}
-                    <MiniMapPreview
-                      mapData={activePreviewMapData}
-                      blocks={activePreviewMapData.blocks}
-                      highlightBlockName={highlightBlock}
-                      sheetLabel={activePreviewSheet}
-                    />
-                  </>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2 border border-slate-200 dark:border-slate-600 rounded-lg p-3">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                日別マップの初期角度（0〜359°、未設定は0°）
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                ここで設定した角度は「リセット」の戻り先になります。
-              </p>
-              {!previewData ? (
-                <p className="text-xs text-slate-400 dark:text-slate-500">
-                  プレビュー後に日別マップごとの角度を入力できます。
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {Object.keys(previewData).map((sheetName) => {
-                    const angle = initialAngles[sheetName] ?? 0;
-                    return (
-                      <label
-                        key={sheetName}
-                        className="flex items-center justify-between gap-3 text-sm text-slate-700 dark:text-slate-300"
-                      >
-                        <span className="font-medium">{sheetName}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={359}
-                          step={1}
-                          value={angle}
-                          onChange={(e) => {
-                            if (savePendingRef.current) return;
-                            const parsed = Number(e.target.value);
-                            const safeValue =
-                              Number.isFinite(parsed) && !Number.isNaN(parsed)
-                                ? Math.max(0, Math.min(359, parsed))
-                                : 0;
-                            setInitialAngles((prev) => ({
-                              ...prev,
-                              [sheetName]: safeValue,
-                            }));
-                          }}
-                          className="w-24 px-2 py-1 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 text-right"
-                        />
-                      </label>
-                    );
-                  })}
                 </div>
               )}
             </div>
