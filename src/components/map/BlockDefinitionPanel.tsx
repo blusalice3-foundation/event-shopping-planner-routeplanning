@@ -1,5 +1,6 @@
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
 import { useMapPrompt } from "./MapPrompt";
+import { BottomOverlayInsetMarker } from "../BottomOverlayInsetMarker";
 import type { MapEditorSession } from "../../features/map/domain/mapEditorSession";
 import React, {
   useState,
@@ -668,6 +669,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
               </div>
             )}
             <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
+              <BottomOverlayInsetMarker />
               <button
                 type="button"
                 onClick={handleClose}
@@ -915,6 +917,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
               </div>
             </div>
             <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
+              <BottomOverlayInsetMarker />
               {!isAddingNew && (
                 <button
                   type="button"

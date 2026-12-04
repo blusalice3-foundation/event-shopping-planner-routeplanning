@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { BottomOverlayInsetMarker } from "../../../components/BottomOverlayInsetMarker";
 
 interface MapSelectionPopupProps {
   label: string;
@@ -34,6 +35,7 @@ export default function MapSelectionPopup({
           : "inset-x-0 bottom-0 flex items-end gap-1.5 rounded-t-2xl border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pt-2 md:bottom-4 md:mx-auto md:w-fit md:min-w-[30rem] md:rounded-xl md:border"
       }`}
     >
+      <BottomOverlayInsetMarker />
       <button
         type="button"
         aria-label={buttonLabel}
