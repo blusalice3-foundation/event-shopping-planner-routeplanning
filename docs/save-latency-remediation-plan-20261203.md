@@ -388,7 +388,7 @@
 マップ上の編集:
 
 - `src/components/map/CellItemsPopup.tsx`: 編集の保存で優先度が変わったとき、優先度を別に保存する呼び出し（`onUpdateItemPriority`）の代わりに、ホール順だけを更新する呼び出し（`onUpdateHallOrderForPriorityChange`）を使う。優先度そのものは、品目の保存（`onUpdateItem`）が保存する。新しい呼び出しが渡されていない場合は、従来の呼び出しを使う。
-- `src/components/map/MapView.tsx`、`src/features/app-shell/components/AppMainContent.tsx`、`src/App.tsx`: 既存の `handleUpdateHallOrderForPriorityChangeFromEdit`（`useMapEditorCommands.ts`。これまで画面からは使われていなかった）を、マップのポップアップまで渡した。
+- `src/components/map/MapView.tsx`、`src/features/app-shell/components/AppMainContent.tsx`、`src/App.tsx`: 既存の `handleUpdateHallOrderForPriorityChangeFromEdit`（`useMapEditorCommands.ts`。これまでは編集ダイアログ（`AppOverlayLayer`）だけが使っていた。2026-12-04 訂正: 当初は「これまで画面からは使われていなかった」と書いていた）を、マップのポップアップまで渡した。
 - 品目の更新とホール順の更新は、同じ操作の中で続けて行うため、1回の保存にまとまる。ホール順の計算（`computeHallOrderForPriorityChange`）は、従来の計算（`computeUpdateItemPriority`）のホール順の部分と同じ規則である。訪問先の位置の付け直しは、品目の保存の側が従来から行っている。
 - 訪問先リストの「︙」からの優先度変更（`handleUpdateItemPriority`）は変えていない。
 
