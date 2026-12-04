@@ -131,6 +131,21 @@ function closeEdit(state: BlockEditingState): BlockEditingState {
     reservedResumeEditId: null,
   };
 }
+/**
+ * 自動検出された複数範囲ブロックは、範囲を「個別のセル」の集まりで持つ。
+ * 編集で範囲を選び直していない間は、その集まりをそのまま使う。
+ */
+export function inheritedBlockGroups(
+  state: Pick<BlockEditingState, "editMode" | "multiRanges" | "target">,
+): CellGroup[] | null {
+  if (state.editMode !== "multi" || state.multiRanges.length > 0) return null;
+  const baseline = state.target?.baselineBlock;
+  if (!baseline || baseline.isWallBlock) return null;
+  const groups = baseline.cellGroups || [];
+  return groups.some((g) => g.type === "individual" && g.cells?.length)
+    ? cloneGroups(groups)
+    : null;
+}
 export function beginBlockEdit(
   state: BlockEditingState,
   block: BlockDefinition,
@@ -383,6 +398,7 @@ export function prepareBlockSave(
   const name = draft.name.trim();
   let groups: CellGroup[] | undefined;
   let ranges: MultiRange[];
+  let inheritedNumberCells: NumberCellInfo[] | null = null;
   if (state.editMode === "wall") {
     if (!state.wallCellGroups.length)
       return failure("セル群を定義してください");
@@ -410,10 +426,36 @@ export function prepareBlockSave(
       }
     }
   } else if (state.editMode === "multi") {
-    if (!state.multiRanges.length)
-      return failure("少なくとも1つの範囲を定義してください");
-    ranges = state.multiRanges;
-    groups = ranges.map((r) => ({ type: "range", ...r }));
+    const inherited = inheritedBlockGroups(state);
+    if (inherited) {
+      // 自動検出の範囲を選び直していないときは、その範囲とセルのまま保存する。
+      groups = inherited;
+      inheritedNumberCells = (
+        state.target?.baselineBlock.numberCells || []
+      ).map((cell) => ({ ...cell }));
+      ranges = inherited.flatMap((g) =>
+        g.type === "range"
+          ? [
+              {
+                startRow: g.startRow || 0,
+                startCol: g.startCol || 0,
+                endRow: g.endRow || 0,
+                endCol: g.endCol || 0,
+              },
+            ]
+          : (g.cells || []).map((c) => ({
+              startRow: c.row,
+              startCol: c.col,
+              endRow: c.row,
+              endCol: c.col,
+            })),
+      );
+    } else {
+      if (!state.multiRanges.length)
+        return failure("少なくとも1つの範囲を定義してください");
+      ranges = state.multiRanges;
+      groups = ranges.map((r) => ({ type: "range", ...r }));
+    }
   } else {
     if (!draft.startRow || !draft.endRow)
       return failure("マップ上で4つの角をクリックして範囲を指定してください");
@@ -453,15 +495,17 @@ export function prepareBlockSave(
     startCol: Math.min(...ranges.map((r) => r.startCol)),
     endRow: Math.max(...ranges.map((r) => r.endRow)),
     endCol: Math.max(...ranges.map((r) => r.endCol)),
-    numberCells: groups
-      ? detectGroupedNumberCells(cellsMap, groups)
-      : detectBlockNumberCells(
-          cellsMap,
-          ranges[0].startRow,
-          ranges[0].startCol,
-          ranges[0].endRow,
-          ranges[0].endCol,
-        ),
+    numberCells: inheritedNumberCells
+      ? inheritedNumberCells
+      : groups
+        ? detectGroupedNumberCells(cellsMap, groups)
+        : detectBlockNumberCells(
+            cellsMap,
+            ranges[0].startRow,
+            ranges[0].startCol,
+            ranges[0].endRow,
+            ranges[0].endCol,
+          ),
     isAutoDetected: false,
     isWallBlock: state.editMode === "wall",
     ...(groups ? { cellGroups: groups } : {}),

@@ -919,8 +919,11 @@ test("block definition waits for renewed approval after another tab changes prio
   await expect(blocks).toBeVisible();
   await blocks.click();
   await page.getByRole("button", { name: /A.*2セル/ }).click();
+  await page.getByRole("button", { name: "編集", exact: true }).click();
   await page.getByPlaceholder("例: ア, め, N").fill("Ａ");
-  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page
+    .getByRole("button", { name: "この内容で確定", exact: true })
+    .click();
   await page.getByRole("button", { name: "適用", exact: true }).click();
   const confirmation = page.getByRole("dialog", {
     name: "所属・配置の変更を確認",
@@ -3230,8 +3233,11 @@ for (const timing of ["before apply", "confirmation"] as const) {
         await expect(blocks).toBeVisible();
         await blocks.click();
         await page.getByRole("button", { name: /A.*2セル/ }).click();
+        await page.getByRole("button", { name: "編集", exact: true }).click();
         await page.getByPlaceholder("例: ア, め, N").fill("Ａ");
-        await page.getByRole("button", { name: "保存", exact: true }).click();
+        await page
+          .getByRole("button", { name: "この内容で確定", exact: true })
+          .click();
         const confirmation = page.getByRole("dialog", {
           name: "所属・配置の変更を確認",
         });
@@ -5136,6 +5142,7 @@ async function startOP01Selection(page: Page, kind: "block" | "hall") {
   await action.click();
   if (kind === "block") {
     await page.getByRole("button", { name: /A.*2セル/ }).click();
+    await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByPlaceholder("例: ア, め, N").fill("session-A");
     await page
       .getByRole("button", { name: "マップ上で4つの角をクリックして選択" })

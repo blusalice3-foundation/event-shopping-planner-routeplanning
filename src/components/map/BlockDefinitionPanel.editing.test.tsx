@@ -123,10 +123,18 @@ function Harness({
     </>
   );
 }
+// 一覧のタイルを選び、「編集」で編集画面を開く。
 function selectBlock(name: string) {
   fireEvent.click(
-    screen.getByText(name, { selector: "span.relative" }).closest("button")!,
+    screen.getByRole("button", {
+      name: new RegExp(`^${name}( \\[.+\\])? \\d+セル`),
+    }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "編集" }));
+}
+function reverseOrder() {
+  fireEvent.click(screen.getByRole("button", { name: "その他の操作" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "降順に並べる" }));
 }
 function changeName(value: string) {
   fireEvent.change(screen.getByRole("textbox"), { target: { value } });
@@ -152,19 +160,17 @@ describe("BlockDefinitionPanel atomic editing", () => {
         onStartCellSelection={onStart}
       />,
     );
+    reverseOrder();
     selectBlock("b");
     changeName("b監査");
-    fireEvent.click(screen.getByRole("button", { name: "一覧" }));
-    fireEvent.click(screen.getByRole("button", { name: "↑昇順" }));
-    fireEvent.click(screen.getByRole("button", { name: "編集" }));
-    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "この内容で確定" }));
     fireEvent.click(screen.getByRole("button", { name: "+ 新規" }));
     changeName("B");
     fireEvent.click(screen.getByRole("button", { name: "追加" }));
     expect(screen.getAllByTestId("map-prompt-notice")).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue("B");
-    fireEvent.click(view.getAllByRole("button", { name: "キャンセル" })[0]);
+    fireEvent.click(view.getByRole("button", { name: "一覧へ戻る" }));
     fireEvent.click(screen.getByRole("button", { name: "適用" }));
     expect(onUpdate).toHaveBeenCalledOnce();
     expect(
@@ -238,7 +244,8 @@ describe("connected block panel and overlay under StrictMode", () => {
         fireEvent.click(screen.getByRole("button", { name: "open" }));
         selectBlock("B");
         changeName("B変更");
-        fireEvent.click(screen.getByRole("button", { name: "保存" }));
+        fireEvent.click(screen.getByRole("button", { name: "この内容で確定" }));
+        reverseOrder();
         selectBlock("b");
         changeName("b監査");
         if (type !== "corner")
@@ -247,9 +254,6 @@ describe("connected block panel and overlay under StrictMode", () => {
               name: type === "multiCorner" ? "複数範囲" : "壁",
             }),
           );
-        fireEvent.click(screen.getByRole("button", { name: "一覧" }));
-        fireEvent.click(screen.getByRole("button", { name: "↑昇順" }));
-        fireEvent.click(screen.getByRole("button", { name: "編集" }));
         fireEvent.click(
           screen.getByRole("button", { name: typeButtons[type] }),
         );
@@ -307,7 +311,9 @@ describe("connected block panel and overlay under StrictMode", () => {
         // Return to normal to make every cancelled-first case saveable without adding a range.
         fireEvent.click(screen.getByRole("button", { name: "通常" }));
         if (type === "corner") {
-          fireEvent.click(screen.getByRole("button", { name: "保存" }));
+          fireEvent.click(
+            screen.getByRole("button", { name: "この内容で確定" }),
+          );
           fireEvent.click(screen.getByRole("button", { name: "適用" }));
           expect(onUpdate).toHaveBeenCalledOnce();
           expect(
@@ -348,10 +354,7 @@ describe("number preview dependencies", () => {
       read.mockClear();
       changeName("b監査");
       changeName("b監査追記");
-      const color = view.container
-        .querySelectorAll("button svg rect[fill='#E8F5E9']")[0]
-        .closest("button")!;
-      fireEvent.click(color);
+      fireEvent.click(screen.getByRole("button", { name: "色: #E8F5E9" }));
       expect(read).not.toHaveBeenCalled();
       expect(screen.getByText("検出セル: 1個")).toBeInTheDocument();
       view.rerender(

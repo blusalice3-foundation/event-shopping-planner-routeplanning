@@ -141,6 +141,19 @@ async function openBlocks(page: Page) {
   return panel;
 }
 
+// 一覧のタイルを選び、「編集」で編集画面を開く。
+async function editBlock(panel: Locator, name: string) {
+  await blockButton(panel, name).click();
+  await panel.getByRole("button", { name: "編集", exact: true }).click();
+}
+
+async function reverseOrder(panel: Locator, label: string) {
+  await panel
+    .getByRole("button", { name: "その他の操作", exact: true })
+    .click();
+  await panel.getByRole("menuitem", { name: label, exact: true }).click();
+}
+
 function blockButton(panel: Locator, name: string) {
   return panel.locator("button").filter({
     has: panel
@@ -267,12 +280,9 @@ for (const mode of ["通常", "壁", "複数範囲"] as const) {
     expect(dialogs).toEqual([]);
     await expect(panel.getByPlaceholder("例: ア, め, N")).toHaveValue("b");
     await panel
-      .getByRole("button", { name: "キャンセル", exact: true })
-      .first()
+      .getByRole("button", { name: "一覧へ戻る", exact: true })
       .click();
-    await expect(
-      panel.getByText("定義済みブロック (3件)", { exact: true }),
-    ).toBeVisible();
+    await expect(panel.getByRole("heading")).toContainText("3件");
     await expect(blockButton(panel, "b")).toBeVisible();
     expect(await writes()).toBe(0);
     expect(await mapsInDatabase(page)).toEqual(original);
@@ -337,11 +347,13 @@ for (const path of selectionPaths) {
     const before = await mapsInDatabase(page);
     const panel = await openBlocks(page);
     const writes = await watchInnerWrites(page);
-    await blockButton(panel, "b").click();
+    await editBlock(panel, "b");
     await panel.getByPlaceholder("例: ア, め, N").fill("b保存済み");
-    await panel.getByRole("button", { name: "保存", exact: true }).click();
-    await panel.getByRole("button", { name: "↑昇順", exact: true }).click();
-    await blockButton(panel, "B").click();
+    await panel
+      .getByRole("button", { name: "この内容で確定", exact: true })
+      .click();
+    await reverseOrder(panel, "降順に並べる");
+    await editBlock(panel, "B");
     await panel.getByPlaceholder("例: ア, め, N").fill("B選択中");
     if (path.mode !== "通常")
       await panel.getByRole("button", { name: path.mode, exact: true }).click();
@@ -351,14 +363,8 @@ for (const path of selectionPaths) {
     await expect(panel.getByPlaceholder("例: ア, め, N")).toHaveValue(
       "B選択中",
     );
-    await panel.getByRole("button", { name: "一覧", exact: true }).click();
-    // Keep the existing display-direction reset on remount. The edit target
-    // must remain B even though selection began with the descending list.
-    await expect(
-      panel.getByRole("button", { name: "↑昇順", exact: true }),
-    ).toBeVisible();
-    await expect(blockButton(panel, "b保存済み")).toBeVisible();
-    await panel.getByRole("button", { name: "編集", exact: true }).click();
+    // The edit target must remain B even though selection began with the
+    // descending list.
     await panel.getByPlaceholder("例: ア, め, N").fill("B確定後");
     await panel.getByRole("button", { name: path.start, exact: true }).click();
     for (const cell of path.cells) {
@@ -383,7 +389,9 @@ for (const path of selectionPaths) {
       await expect(panel.getByText("個別2セル", { exact: true })).toHaveCount(
         1,
       );
-    await panel.getByRole("button", { name: "保存", exact: true }).click();
+    await panel
+      .getByRole("button", { name: "この内容で確定", exact: true })
+      .click();
     expect(await writes()).toBe(0);
     expect(await mapsInDatabase(page)).toEqual(before);
     await expect(blockButton(panel, "B確定後")).toBeVisible();
@@ -485,16 +493,16 @@ for (const changeSort of [false, true]) {
     await restore(page, attachmentMap);
     const panel = await openBlocks(page);
     const writes = await watchInnerWrites(page);
-    await blockButton(panel, "b").click();
-    await panel.getByPlaceholder("例: ア, め, N").fill("b監査");
     if (changeSort) {
-      await panel.getByRole("button", { name: "一覧", exact: true }).click();
-      await panel.getByRole("button", { name: "↑昇順", exact: true }).click();
-      await panel.getByRole("button", { name: "↓降順", exact: true }).click();
-      await panel.getByRole("button", { name: "↑昇順", exact: true }).click();
-      await panel.getByRole("button", { name: "編集", exact: true }).click();
+      await reverseOrder(panel, "降順に並べる");
+      await reverseOrder(panel, "昇順に並べる");
+      await reverseOrder(panel, "降順に並べる");
     }
-    await panel.getByRole("button", { name: "保存", exact: true }).click();
+    await editBlock(panel, "b");
+    await panel.getByPlaceholder("例: ア, め, N").fill("b監査");
+    await panel
+      .getByRole("button", { name: "この内容で確定", exact: true })
+      .click();
     await expect(blockButton(panel, "b監査")).toBeVisible();
     await expect(blockButton(panel, "b")).toHaveCount(0);
     await expect(blockButton(panel, "B")).toBeVisible();
