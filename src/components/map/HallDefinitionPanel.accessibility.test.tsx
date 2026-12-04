@@ -53,19 +53,16 @@ describe("HallDefinitionPanel accessibility", () => {
         name: "ホール定義エリア設定",
       }),
     ).toBeInTheDocument();
-    expect(view.getByRole("button", { name: "東ホールを削除" })).toHaveClass(
-      "text-red-700",
-      "dark:text-red-300",
-    );
-    const closeButton = view.getByRole("button", {
-      name: "ホール定義エリア設定を閉じる",
-    });
+    expect(
+      view.getByRole("button", { name: "ホール定義エリア設定を閉じる" }),
+    ).toBeInTheDocument();
+    const firstButton = view.getByRole("button", { name: "+ 新規" });
     const applyButton = view.getByRole("button", { name: "適用" });
-    expect(closeButton).toHaveFocus();
-    fireEvent.keyDown(closeButton, { key: "Tab", shiftKey: true });
+    expect(firstButton).toHaveFocus();
+    fireEvent.keyDown(firstButton, { key: "Tab", shiftKey: true });
     expect(applyButton).toHaveFocus();
     fireEvent.keyDown(applyButton, { key: "Tab" });
-    expect(closeButton).toHaveFocus();
+    expect(firstButton).toHaveFocus();
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
     view.rerender(renderPanel(false));
@@ -89,7 +86,7 @@ describe("HallDefinitionPanel accessibility", () => {
     const colorButtons = view.getAllByRole("button", { name: /^色: #/ });
     expect(colorButtons).toHaveLength(12);
     colorButtons.forEach((button) => {
-      expect(button).toHaveClass("relative", "h-8", "w-8", "overflow-hidden");
+      expect(button).toHaveClass("relative", "h-11", "w-11", "overflow-hidden");
       expect(button.querySelector("svg")).toHaveClass(
         "absolute",
         "inset-0",
@@ -97,5 +94,53 @@ describe("HallDefinitionPanel accessibility", () => {
         "w-full",
       );
     });
+  });
+
+  it("offers the destructive action with AA-safe text on the edit screen", () => {
+    const view = render(
+      <HallDefinitionPanel
+        isOpen
+        onClose={vi.fn()}
+        mapData={mapData}
+        halls={halls}
+        onUpdateHalls={vi.fn()}
+        onStartVertexSelection={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: /東ホール/ }));
+
+    expect(view.getByRole("button", { name: "東ホールを削除" })).toHaveClass(
+      "text-red-700",
+      "dark:text-red-300",
+    );
+    expect(view.queryByRole("button", { name: "適用" })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "一覧へ戻る" }));
+    expect(view.getByRole("button", { name: "適用" })).toBeEnabled();
+  });
+
+  it("shows input mistakes next to the field instead of a notice", () => {
+    const view = render(
+      <HallDefinitionPanel
+        isOpen
+        onClose={vi.fn()}
+        mapData={mapData}
+        halls={halls}
+        onUpdateHalls={vi.fn()}
+        onStartVertexSelection={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "+ 新規" }));
+    fireEvent.click(view.getByRole("button", { name: "追加" }));
+
+    const alerts = view.getAllByRole("alert").map((node) => node.textContent);
+    expect(alerts).toEqual([
+      "ホール名を入力してください。",
+      "4〜6個の頂点を選択してください。",
+    ]);
+    expect(view.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "西" } });
+    expect(view.getAllByRole("alert")).toHaveLength(1);
   });
 });

@@ -133,8 +133,11 @@ describe.each([true, false])(
         view.panel([{ ...hall, name: "無関係な購入更新後のprops" }]),
       );
       expect(view.getByRole("textbox")).toHaveValue("編集中の名前");
-      expect(view.getByText(/先に個別編集を/)).toBeInTheDocument();
-      if (!simple) expect(view.finalButton()).toBeDisabled();
+      // 個別の編集中は、同期と最終の保存の操作を出さない。
+      expect(
+        view.queryByRole("button", { name: simple ? "保存" : "適用" }),
+      ).toBeNull();
+      expect(view.queryByRole("button", { name: "他の日に同期" })).toBeNull();
       view.acceptEditing();
       await view.startSync();
       expect(onSync).toHaveBeenCalledWith(

@@ -5430,7 +5430,7 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
     await panel.getByPlaceholder("例: 東1ホール").fill(name);
     await expect(
       panel.getByRole("button", { name: "適用", exact: true }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
     await panel.getByRole("button", { name: "保存", exact: true }).click();
     await panel
       .getByRole("button", { name: "他の日に同期", exact: true })
