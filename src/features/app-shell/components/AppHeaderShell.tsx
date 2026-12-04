@@ -1248,7 +1248,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           onClick={() => handleSetViewMode(mode)}
                           aria-pressed={currentMode === mode}
                           aria-label={title}
-                          className={`touch-manipulation select-none px-3transition-colors [-webkit-tap-highlight-color:transparent] ${
+                          className={`touch-manipulation select-none px-3 transition-colors [-webkit-tap-highlight-color:transparent] ${
                             compactControls
                               ? "h-5 rounded-[10px] text-[13px]"
                               : "h-[23px] rounded-xl text-sm"
