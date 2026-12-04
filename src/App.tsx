@@ -1336,6 +1336,10 @@ const App: React.FC = () => {
     },
     effects: {
       notify: (message) => alert(message),
+      // 取り込み完了は操作を止めないアプリ内の通知で知らせる。エラーは従来どおり。
+      notifySuccess: (message) => {
+        overlayCommands.status.showSmartInsertToast(message, "success");
+      },
       reportDiagnostic: (message) => console.error(message),
       onCommittedFailure: application.stopWrites,
     },

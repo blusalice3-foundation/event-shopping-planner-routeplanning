@@ -507,6 +507,10 @@ test("map import can resume after a pending import parser is replaced by a real 
     .getByRole("button", { name: "確認して保存", exact: true })
     .click();
   await expect(dialog).toBeHidden();
+  // 取り込み完了はアプリ内の通知で知らせる（ブラウザ標準の通知は出さない）。
+  await expect(
+    page.getByText("1件のマップを取り込みました。", { exact: true }),
+  ).toBeVisible();
   const after = await allStores(page);
   expect(after.mapData).not.toEqual(before.mapData);
   expect(after.eventLists).toEqual(before.eventLists);
@@ -520,7 +524,7 @@ test("map import can resume after a pending import parser is replaced by a real 
   expect(reloaded.mapData).toEqual(after.mapData);
   expect(reloaded.eventLists).toEqual(before.eventLists);
   expect(errors).toEqual([]);
-  expect(alerts).toEqual(["1件のマップを取り込みました。"]);
+  expect(alerts).toEqual([]);
   await testInfo.attach("real-worker-parser-switch", {
     body: Buffer.from(
       JSON.stringify({
