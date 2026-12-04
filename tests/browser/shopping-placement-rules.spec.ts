@@ -106,6 +106,9 @@ async function restore(
     page.getByRole("heading", { name: eventName, exact: true }),
   ).toBeVisible();
   if (phone) {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page.getByTitle("表示項目の設定", { exact: true }).click();
     await page
       .getByTitle("スマートフォンモードに切替", { exact: true })

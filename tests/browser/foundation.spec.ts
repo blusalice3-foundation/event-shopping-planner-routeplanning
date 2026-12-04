@@ -420,6 +420,9 @@ test("persistence status visibility changes immediately and survives reload", as
     page.locator(".fixed.inset-0.z-40").click({ position: { x: 1, y: 1 } });
 
   await expect(status).toBeVisible();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await settingsButton.click();
   await expect(checkbox).toBeChecked();
 
@@ -435,6 +438,9 @@ test("persistence status visibility changes immediately and survives reload", as
   await page.reload();
   await page.getByText("表示設定テスト", { exact: true }).click();
   await expect(status).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await settingsButton.click();
   await expect(checkbox).not.toBeChecked();
 
@@ -445,6 +451,9 @@ test("persistence status visibility changes immediately and survives reload", as
   await page.reload();
   await page.getByText("表示設定テスト", { exact: true }).click();
   await expect(status).toBeVisible();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await settingsButton.click();
   await expect(checkbox).toBeChecked();
 });

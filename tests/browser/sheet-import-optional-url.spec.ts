@@ -164,7 +164,17 @@ for (const storage of ["direct", "worker"])
               name: "イベント一覧",
               exact: true,
             });
-            if (await list.isVisible()) await list.click();
+            if (!(await list.isVisible())) {
+              await page
+                .getByRole("button", { name: "メインメニュー", exact: true })
+                .click();
+              await page
+                .getByRole("button", {
+                  name: "イベント一覧画面へ",
+                  exact: true,
+                })
+                .click();
+            }
             await page
               .getByRole("button", { name: "メニュー", exact: true })
               .click();
@@ -550,7 +560,12 @@ test("OP11: failed URL update reopens with submitted URL and empty sheet name", 
     route.fulfill({ status: 503, body: "unavailable" }),
   );
   await restore(page, 2, "edit", true);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   await page
     .getByRole("button", { name: "🔄 アイテム更新", exact: true })

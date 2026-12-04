@@ -146,6 +146,9 @@ test("@ios-compat modal locking and price picker keep platform behavior", async 
     ).toBeVisible();
   }
   await restoreEvent(page);
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByRole("button", { name: "表示項目の設定" }).click();
   const body = page.locator("body");
   if (browserName === "webkit") {
@@ -252,6 +255,9 @@ for (const viewport of [
     await expect(
       page.getByRole("heading", { name: "iOS互換確認", exact: true }),
     ).toBeVisible();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page.getByRole("button", { name: "表示項目の設定" }).click();
     await page
       .locator(".fixed.inset-0.z-40")

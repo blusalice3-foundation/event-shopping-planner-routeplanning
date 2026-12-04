@@ -244,7 +244,12 @@ async function restore(
       { timeout: 60000 },
     )
     .toBe(historicalCount);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator('[data-item-id="perf-0"]')).toBeVisible();
 }
@@ -374,6 +379,7 @@ for (const count of [150, 500, 1500]) {
       inputResponseMs: memoResponse,
       completionMs: (await page.evaluate(() => performance.now())) - memoStart,
     });
+    await page.getByRole("button", { name: "検索", exact: true }).click();
     const search = page.getByPlaceholder("検索...");
     const searchInputStart = await page.evaluate(() => performance.now());
     await search.fill("ユーザー登録" + (count - 1));
@@ -418,6 +424,9 @@ for (const count of [150, 500, 1500]) {
       })!;
       return { key: row.dataset.rowKey!, top: row.getBoundingClientRect().top };
     });
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page.getByTitle("表示項目の設定", { exact: true }).click();
     await page.getByLabel("画面の表示倍率").selectOption("125");
     await expect(rows).toHaveAttribute("data-list-renderer", "virtual");
@@ -588,6 +597,9 @@ test("direct field commands review another tab and retain inputs across worker s
   test.setTimeout(90000);
   page.setDefaultTimeout(15000);
   await restore(page, 150);
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await page.getByLabel("画面の表示倍率").selectOption("125");
   await page
@@ -695,6 +707,9 @@ for (const count of [150, 500, 1500])
       await page.setViewportSize({ width: 1280, height: 900 });
       await restore(page, count, concentrated);
       if (layout === "smartphone") {
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         await page.getByTitle("表示項目の設定", { exact: true }).click();
         await page
           .getByTitle("スマートフォンモードに切替", { exact: true })
@@ -1722,7 +1737,12 @@ test("JSON backup keeps input responsive while exporting 10000 historical items 
     };
   });
   await restore(page, 500, false, 10000, true);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.evaluate(() => {
     const state = window as unknown as {
       backupFrameGaps: number[];
@@ -1866,7 +1886,10 @@ for (const session of [1, 2, 3])
       const samples: Array<Record<string, unknown>> = [];
       for (const parallel of [false, true]) {
         await page
-          .getByRole("button", { name: "イベント一覧", exact: true })
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "イベント一覧画面へ", exact: true })
           .click();
         const button = page.getByRole("button", {
           name: "JSONバックアップ保存",

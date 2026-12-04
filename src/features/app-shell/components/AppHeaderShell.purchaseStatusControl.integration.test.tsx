@@ -45,6 +45,7 @@ const minimalAppHeaderShellProps = (): MutableAppHeaderShellProps => ({
       activeTab: "Day1",
       currentMode: "execute",
       eventDates: ["Day1"],
+      eventSummaries: [],
       isMapTab: false,
     },
     map: {
@@ -125,6 +126,7 @@ const minimalAppHeaderShellProps = (): MutableAppHeaderShellProps => ({
     navigation: {
       getMapTabForDate: vi.fn(() => null),
       handleSetViewMode: vi.fn(),
+      onSelectEvent: vi.fn(),
       onShowEventList: vi.fn(),
       onShowImport: vi.fn(),
       onToggleEventSurface: vi.fn(),
@@ -418,7 +420,8 @@ describe("AppHeaderShell typed navigation integration", () => {
 
     render(<AppHeaderShell {...props} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "イベント一覧" }));
+    fireEvent.click(screen.getByRole("button", { name: "メインメニュー" }));
+    fireEvent.click(screen.getByRole("button", { name: "イベント一覧画面へ" }));
     expect(props.actions.navigation.onShowEventList).toHaveBeenCalledOnce();
 
     fireEvent.click(
@@ -570,6 +573,7 @@ describe("AppHeaderShell list controls on a day without a displayed map", () => 
     expect(props.actions.navigation.handleSetViewMode).toHaveBeenLastCalledWith(
       "execute",
     );
+    fireEvent.click(screen.getByRole("button", { name: "メインメニュー" }));
     expect(screen.getByTitle("ホール間移動順序")).toBeInTheDocument();
   });
 
@@ -582,6 +586,7 @@ describe("AppHeaderShell list controls on a day without a displayed map", () => 
 
     for (const title of modeTitles)
       expect(screen.queryByTitle(title)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "メインメニュー" }));
     expect(screen.queryByTitle("ホール間移動順序")).not.toBeInTheDocument();
   });
 });

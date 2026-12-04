@@ -323,7 +323,10 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
       if (route === "long-press") await longPressDay(page, "2日目");
       if (route === "event") {
         await page
-          .getByRole("button", { name: "イベント一覧", exact: true })
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "イベント一覧画面へ", exact: true })
           .click();
         await page.getByText(otherEventName, { exact: true }).click();
         await expect(

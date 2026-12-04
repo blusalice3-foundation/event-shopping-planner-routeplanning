@@ -123,6 +123,7 @@ const makeHeaderProps = (): MutableAppHeaderShellProps => ({
       activeTab: "Day1",
       currentMode: "execute",
       eventDates: ["Day1"],
+      eventSummaries: [],
       isMapTab: false,
     },
     map: {
@@ -203,6 +204,7 @@ const makeHeaderProps = (): MutableAppHeaderShellProps => ({
     navigation: {
       getMapTabForDate: vi.fn(() => null),
       handleSetViewMode: vi.fn(),
+      onSelectEvent: vi.fn(),
       onShowEventList: vi.fn(),
       onShowImport: vi.fn(),
       onToggleEventSurface: vi.fn(),

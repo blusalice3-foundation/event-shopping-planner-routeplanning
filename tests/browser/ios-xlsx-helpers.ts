@@ -289,7 +289,14 @@ export async function confirmRestore(page: Page, name: string, rename = false) {
 
 export async function exportBackup(page: Page) {
   const back = page.getByRole("button", { name: "イベント一覧", exact: true });
-  if (await back.isVisible()) await back.click();
+  if (!(await back.isVisible())) {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+      .click();
+  }
   const downloading = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "JSONバックアップ保存", exact: true })

@@ -256,7 +256,10 @@ for (const origin of [
       await expect(deletion).toBeHidden();
       await expect(page.locator('[data-item-id="last-item"]')).toHaveCount(0);
       await page
-        .getByRole("button", { name: "イベント一覧", exact: true })
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "イベント一覧画面へ", exact: true })
         .click();
     }
     await expect(page.getByText(eventName, { exact: true })).toBeVisible();
@@ -335,7 +338,10 @@ for (const origin of [
       page.getByText("追加後のサークル", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const after = await downloadSnapshot(page);
     const saved = after.eventLists[eventName] as ShoppingItem[];

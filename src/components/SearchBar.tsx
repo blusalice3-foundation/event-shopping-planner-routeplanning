@@ -6,9 +6,11 @@ interface SearchBarProps {
   onSearchNext: (keyword?: string) => void;
   matchCount: number;
   currentMatchIndex: number;
+  autoFocus?: boolean;
 }
 
 const SearchBar: React.FC<SearchBarProps> = ({
+  autoFocus = false,
   searchKeyword,
   onSearchKeywordChange,
   onSearchNext,
@@ -27,6 +29,10 @@ const SearchBar: React.FC<SearchBarProps> = ({
     setInputValue(searchKeyword);
   }, [searchKeyword]);
   const next = () => onSearchNext(latestInput.current);
+  const focusOnMount = useRef(autoFocus);
+  useEffect(() => {
+    if (focusOnMount.current) inputRef.current?.focus();
+  }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (
@@ -41,7 +47,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   return (
-    <div className="flex items-center gap-2 px-2">
+    <div className="flex items-center gap-2">
       <input
         ref={inputRef}
         type="text"

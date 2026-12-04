@@ -222,7 +222,14 @@ async function applyAndSave(
 
 async function exportBackup(page: Page): Promise<Backup> {
   const list = page.getByRole("button", { name: "イベント一覧", exact: true });
-  if (await list.count()) await list.click();
+  if (!(await list.isVisible())) {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+      .click();
+  }
   const downloading = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "JSONバックアップ保存", exact: true })

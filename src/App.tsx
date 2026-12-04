@@ -1647,6 +1647,24 @@ const App: React.FC = () => {
   const handleShowEventList = useCallback(() => {
     requestVisitListTabChange("eventList");
   }, [requestVisitListTabChange]);
+  const eventSummaries = useMemo(
+    () =>
+      Object.keys(eventLists)
+        .sort()
+        .map((name) => {
+          const eventItems = recordEntry(eventLists, name) ?? [];
+          return {
+            name,
+            itemCount: eventItems.length,
+            dayCount: new Set(
+              eventItems.map((item) =>
+                normalizeExecutionVisitDay(item.eventDate),
+              ),
+            ).size,
+          };
+        }),
+    [eventLists],
+  );
 
   const handleHighlightMapCell = useCallback(
     (row: number, col: number) => {
@@ -1838,17 +1856,21 @@ const App: React.FC = () => {
       tab: ActiveTab;
       label: string;
       count?: number;
+      compact?: boolean;
+      icon?: React.ReactNode;
       onClick?: () => void;
     }>
   >(
     () =>
-      function Tab({ tab, label, count, onClick }) {
+      function Tab({ tab, label, count, compact, icon, onClick }) {
         const current = tabActionsRef.current;
         return (
           <DayTabButton
             tab={tab}
             label={label}
             count={count}
+            compact={compact}
+            icon={icon}
             active={current.activeTab === tab}
             onSelect={() => tabActionsRef.current.select(tab, onClick)}
             onLongPress={
@@ -2493,6 +2515,7 @@ const App: React.FC = () => {
             activeTab,
             currentMode,
             eventDates,
+            eventSummaries,
             isMapTab,
           },
           map: {
@@ -2559,6 +2582,7 @@ const App: React.FC = () => {
           navigation: {
             getMapTabForDate,
             handleSetViewMode,
+            onSelectEvent: handleSelectEvent,
             onShowEventList: handleShowEventList,
             onShowImport: () => requestVisitListTabChange("import"),
             onToggleEventSurface: () => {

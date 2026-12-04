@@ -128,7 +128,12 @@ async function restore(page: Page, name: string, large = false) {
   await dialog.getByRole("button", { name: "置換して復元" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
 }
 
 async function storedEvent(page: Page, event: string) {

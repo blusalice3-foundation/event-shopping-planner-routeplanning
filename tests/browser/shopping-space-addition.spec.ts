@@ -142,6 +142,9 @@ for (const layout of ["pc", "smartphone"] as const) {
       await page.setViewportSize({ width: 1440, height: 1000 });
       await restore(page);
       if (layout === "smartphone") {
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         await page.getByTitle("表示項目の設定", { exact: true }).click();
         await page
           .getByTitle("スマートフォンモードに切替", { exact: true })
@@ -422,6 +425,9 @@ for (const layout of ["pc", "smartphone"] as const) {
       await page.setViewportSize({ width: 1440, height: 1000 });
       await restore(page);
       if (layout === "smartphone") {
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         await page.getByTitle("表示項目の設定", { exact: true }).click();
         await page
           .getByTitle("スマートフォンモードに切替", { exact: true })

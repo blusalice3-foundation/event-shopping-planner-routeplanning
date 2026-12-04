@@ -78,6 +78,9 @@ test("localStorage quota failures preserve the app, current settings, item persi
   await page.reload();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator(`[data-item-id="${sourceItem.id}"]`)).toBeVisible();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await page
     .getByTitle("システム設定 → ライトモードへ", { exact: true })
@@ -95,6 +98,9 @@ test("localStorage quota failures preserve the app, current settings, item persi
     .locator("div.fixed.inset-0.z-40")
     .first()
     .click({ position: { x: 2, y: 100 } });
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await expect(
     page.getByRole("checkbox", { name: /^保存状態を表示/ }),
@@ -113,7 +119,12 @@ test("localStorage quota failures preserve the app, current settings, item persi
   await expect
     .poll(async () => (await storedItems(page))[eventName][0].remarks)
     .toBe("設定障害中に保存したメモ");
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   const download = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "JSONバックアップ保存", exact: true })
@@ -213,7 +224,10 @@ for (const kind of ["read", "getter"] as const) {
       page.locator(`[data-item-id="${sourceItem.id}"]`),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const messages: string[] = [];
     page.on("dialog", async (dialog) => {

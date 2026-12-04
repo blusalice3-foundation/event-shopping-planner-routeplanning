@@ -83,6 +83,9 @@ for (const layout of ["pc", "smartphone"]) {
         page.getByRole("heading", { name: eventName, exact: true }),
       ).toBeVisible();
       if (layout === "smartphone") {
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         await page.getByTitle("表示項目の設定", { exact: true }).click();
         await page
           .getByTitle("スマートフォンモードに切替", { exact: true })

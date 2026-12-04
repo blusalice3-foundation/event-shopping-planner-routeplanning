@@ -6,6 +6,7 @@ import SearchBar from "../../../components/SearchBar";
 import MapRotationControls from "../../../components/map/MapRotationControls";
 import { SpaceNavigatorSettingsPanel } from "../../space-navigation/components/SpaceNavigatorSettingsPanel";
 import { useOptionalSpaceNavigator } from "../../space-navigation/SpaceNavigatorContext";
+import AppSideMenu, { type AppSideMenuEventSummary } from "./AppSideMenu";
 import {
   formatMovePlanCount,
   type MovePlan,
@@ -46,6 +47,8 @@ type TabButtonProps = {
   tab: ActiveTab;
   label: string;
   count?: number;
+  compact?: boolean;
+  icon?: React.ReactNode;
   onClick?: () => void;
 };
 
@@ -168,6 +171,7 @@ export type AppHeaderShellModel = {
     readonly activeTab: ActiveTab;
     readonly currentMode: ViewMode;
     readonly eventDates: string[];
+    readonly eventSummaries: readonly AppSideMenuEventSummary[];
     readonly isMapTab: boolean;
   };
   readonly map: {
@@ -240,6 +244,7 @@ export type AppHeaderShellActions = {
       mode: ViewMode,
       scrollToItemId?: string,
     ) => void;
+    readonly onSelectEvent: (eventName: string) => void;
     readonly onShowEventList: () => void;
     readonly onShowImport: (eventName: string | null) => void;
     readonly onToggleEventSurface: () => void;
@@ -362,6 +367,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       activeTab,
       currentMode,
       eventDates,
+      eventSummaries,
       isMapTab,
     },
     map: {
@@ -428,6 +434,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
     navigation: {
       getMapTabForDate,
       handleSetViewMode,
+      onSelectEvent,
       onShowEventList,
       onShowImport,
       onToggleEventSurface,
@@ -524,6 +531,36 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
     e.stopPropagation();
   };
 
+  const [sideMenuOpen, setSideMenuOpen] = React.useState(false);
+  const closeSideMenu = React.useCallback(() => setSideMenuOpen(false), []);
+  const [searchOpenRequested, setSearchOpenRequested] = React.useState(false);
+  const searchOpen = searchOpenRequested || searchKeyword.trim() !== "";
+  const compactControls = layoutMode !== "smartphone";
+  const headerControlSize = compactControls ? "h-6 w-6" : "h-[27px] w-[27px]";
+  const headerIconSize = compactControls ? "h-4 w-4" : "h-[18px] w-[18px]";
+  const showSimpleHallDefinition = Boolean(
+    activeEventName && mainContentVisible && !globalHallOrderMapTabName,
+  );
+  const showHallOrder = Boolean(
+    activeEventName &&
+    mainContentVisible &&
+    !isMapTab &&
+    (globalHallOrderMapTabName ||
+      globalHallOrderHalls.length > 0 ||
+      hasUndefinedPriorityItems),
+  );
+  const showEventListFromMenu = () => {
+    setItemToEdit(null);
+    handleClearSelection();
+    setSelectedBlockFilters(new Set());
+    onShowEventList();
+  };
+  const modeButtons = [
+    ["edit", "編集", "編集モード", "bg-blue-600 text-white"],
+    ["execute", "実行", "実行モード", "bg-blue-600 text-white"],
+    ["focus", "集中", "集中モード", "bg-violet-600 text-white"],
+  ] as const;
+
   return (
     <>
       {(showHeaderBar || showTabBar || hasNotice) && (
@@ -536,70 +573,25 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
         >
           {notice}
           {showHeaderBar && (
-            <div className="max-w-7xl mx-auto py-2 px-4 sm:px-6 lg:px-8 flex justify-between items-center">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-lg font-bold text-slate-900 dark:text-white truncate max-w-[200px]">
+            <div
+              className={`mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-4 ${
+                compactControls ? "py-[5px]" : "py-1"
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h1 className="min-w-[5rem] flex-1 truncate text-[17px] font-bold text-slate-900 dark:text-white">
                     {activeEventName || "即売会購入巡回表"}
                   </h1>
 
                   {activeEventName &&
                     mainContentVisible &&
-                    !globalHallOrderMapTabName && (
-                      <button
-                        onClick={() => setSimpleHallDefinitionMode(true)}
-                        className="p-2 rounded-md bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400 transition-colors duration-200"
-                        title="ホール定義（ブロック割当）"
-                      >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          className="w-5 h-5"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M2 12L12 6l10 6M4 12v6h16v-6"
-                          />
-                        </svg>
-                      </button>
-                    )}
-                  {activeEventName &&
-                    mainContentVisible &&
-                    !isMapTab &&
-                    (globalHallOrderMapTabName ||
-                      globalHallOrderHalls.length > 0 ||
-                      hasUndefinedPriorityItems) && (
-                      <button
-                        onClick={() => setGlobalHallOrderPanelOpen(true)}
-                        className="p-2 rounded-md bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400 transition-colors duration-200"
-                        title="ホール間移動順序"
-                      >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          className="w-5 h-5"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                          />
-                        </svg>
-                      </button>
-                    )}
-                  {activeEventName &&
-                    mainContentVisible &&
                     getMapTabForDate(activeEventDate || "") && (
-                      <div className="relative">
+                      <div className="relative flex-none">
                         <button
                           ref={mapToggleButtonRef}
+                          type="button"
+                          aria-pressed={mapViewActive}
                           onClick={() => {
                             if (mapToggleLongPressFiredRef.current) {
                               mapToggleLongPressFiredRef.current = false;
@@ -630,10 +622,10 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               mapToggleLongPressRef.current = null;
                             }
                           }}
-                          className={`p-2 rounded-md transition-colors duration-200 ${
+                          className={`flex touch-manipulation select-none items-center justify-center rounded-full transition-colors duration-200 [-webkit-tap-highlight-color:transparent] ${headerControlSize} ${
                             mapViewActive
-                              ? "bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300"
-                              : "bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400"
+                              ? "bg-blue-600 text-white"
+                              : "border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
                           }`}
                           title={
                             mapViewActive
@@ -642,7 +634,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           }
                         >
                           <svg
-                            className="w-5 h-5"
+                            className={`pointer-events-none ${headerIconSize}`}
                             fill="none"
                             stroke="currentColor"
                             viewBox="0 0 24 24"
@@ -695,41 +687,52 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       </div>
                     )}
                   {/* 表示処理の補足 */}
-                  <div className="relative">
+                  <div className="relative order-first flex-none">
                     <button
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        onToggleUiSettingsPanel();
+                        if (uiSettingsPanelOpen) onCloseUiSettingsPanel();
+                        setSideMenuOpen(true);
                       }}
-                      className={`min-h-11 min-w-11 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                        uiSettingsPanelOpen
-                          ? "bg-slate-200 dark:bg-slate-700"
-                          : "hover:bg-slate-200 dark:hover:bg-slate-700 active:bg-slate-300 dark:active:bg-slate-600"
-                      }`}
-                      title="表示項目の設定"
+                      className={`flex touch-manipulation select-none items-center justify-center rounded-full text-slate-700 transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-slate-200 active:bg-slate-300 dark:text-slate-200 dark:hover:bg-slate-700 dark:active:bg-slate-600 ${headerControlSize}`}
+                      aria-label="メインメニュー"
+                      aria-haspopup="dialog"
+                      aria-expanded={sideMenuOpen}
+                      title="メインメニュー"
                       type="button"
                     >
                       <svg
-                        className="w-5 h-5 text-slate-600 dark:text-slate-400 pointer-events-none"
+                        aria-hidden="true"
+                        className={`pointer-events-none ${headerIconSize}`}
                         fill="none"
                         stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
                         viewBox="0 0 24 24"
                       >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                        />
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                        />
+                        <path d="M4 7h16M4 12h16M4 17h16" />
                       </svg>
                     </button>
+                    <AppSideMenu
+                      open={sideMenuOpen}
+                      layoutMode={layoutMode}
+                      activeEventName={activeEventName}
+                      isEventListScreen={
+                        !activeEventName || activeTab === "eventList"
+                      }
+                      events={eventSummaries}
+                      showSimpleHallDefinition={showSimpleHallDefinition}
+                      showHallOrder={showHallOrder}
+                      onClose={closeSideMenu}
+                      onShowEventList={showEventListFromMenu}
+                      onSelectEvent={onSelectEvent}
+                      onOpenSimpleHallDefinition={() =>
+                        setSimpleHallDefinitionMode(true)
+                      }
+                      onOpenHallOrder={() => setGlobalHallOrderPanelOpen(true)}
+                      onOpenSettings={onToggleUiSettingsPanel}
+                    />
 
                     {/* 表示処理の補足 */}
                     {uiSettingsPanelOpen && (
@@ -1232,48 +1235,33 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
 
                   {/* 表示処理の補足 */}
                   {activeEventName && mainContentVisible && !isMapTab && (
-                    <div className="flex items-center gap-1 ml-2 border-l border-slate-300 dark:border-slate-600 pl-2">
-                      {/* 表示処理の補足 */}
-                      <button
-                        onClick={() => handleSetViewMode("edit")}
-                        className={`min-h-10 min-w-10 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                          currentMode === "edit"
-                            ? "bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400"
-                            : "hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400"
-                        }`}
-                        title="編集モード"
-                        type="button"
-                      >
-                        <span className="text-lg">📝</span>
-                      </button>
-
-                      {/* 表示処理の補足 */}
-                      <button
-                        onClick={() => handleSetViewMode("execute")}
-                        className={`min-h-10 min-w-10 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                          currentMode === "execute"
-                            ? "bg-green-100 dark:bg-green-900/50 text-green-600 dark:text-green-400"
-                            : "hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400"
-                        }`}
-                        title="実行モード"
-                        type="button"
-                      >
-                        <span className="text-lg">🏃‍♂️</span>
-                      </button>
-
-                      {/* 表示処理の補足 */}
-                      <button
-                        onClick={() => handleSetViewMode("focus")}
-                        className={`min-h-10 min-w-10 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                          currentMode === "focus"
-                            ? "bg-purple-100 dark:bg-purple-900/50 text-purple-600 dark:text-purple-400"
-                            : "hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400"
-                        }`}
-                        title="集中モード"
-                        type="button"
-                      >
-                        <span className="text-lg">🔍</span>
-                      </button>
+                    <div
+                      role="group"
+                      aria-label="モード切替"
+                      className={`flex flex-none bg-slate-200 p-0.5 dark:bg-slate-700 ${
+                        compactControls ? "rounded-xl" : "rounded-[14px]"
+                      }`}
+                    >
+                      {modeButtons.map(([mode, label, title, activeTone]) => (
+                        <button
+                          key={mode}
+                          onClick={() => handleSetViewMode(mode)}
+                          aria-pressed={currentMode === mode}
+                          className={`touch-manipulation select-none px-3 transition-colors [-webkit-tap-highlight-color:transparent] ${
+                            compactControls
+                              ? "h-5 rounded-[10px] text-[13px]"
+                              : "h-[23px] rounded-xl text-sm"
+                          } ${
+                            currentMode === mode
+                              ? `font-bold ${activeTone}`
+                              : "font-semibold text-slate-600 hover:bg-slate-300 dark:text-slate-300 dark:hover:bg-slate-600"
+                          }`}
+                          title={title}
+                          type="button"
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   )}
 
@@ -1580,18 +1568,20 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
             </div>
           )}
           {showTabBar && (
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-slate-200 dark:border-slate-700">
-              <div className="flex space-x-2 pt-2 pb-2 overflow-x-auto">
-                <TabButton
-                  tab="eventList"
-                  label="イベント一覧"
-                  onClick={() => {
-                    setItemToEdit(null);
-                    handleClearSelection();
-                    setSelectedBlockFilters(new Set());
-                    onShowEventList();
-                  }}
-                />
+            <div className="max-w-7xl mx-auto px-2 sm:px-4 border-t border-slate-200 dark:border-slate-700">
+              <div
+                className={`flex items-center gap-2 overflow-x-auto ${
+                  compactControls ? "py-[5px]" : "py-1"
+                }`}
+              >
+                {!activeEventName && (
+                  <TabButton
+                    tab="eventList"
+                    label="イベント一覧"
+                    compact={compactControls}
+                    onClick={showEventListFromMenu}
+                  />
+                )}
                 {activeEventName ? (
                   <>
                     {eventDates.map((eventDate) => {
@@ -1605,20 +1595,62 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                             tab={eventDate}
                             label={eventDate}
                             count={count}
+                            compact={compactControls}
                           />
                         </React.Fragment>
                       );
                     })}
-                    <TabButton tab="import" label={"アイテム追加"} />
-                    {activeEventName && (mainContentVisible || isMapTab) && (
-                      <SearchBar
-                        searchKeyword={searchKeyword}
-                        onSearchKeywordChange={setSearchKeyword}
-                        onSearchNext={handleSearchNext}
-                        matchCount={visibleSearchMatches.length}
-                        currentMatchIndex={currentSearchIndex}
-                      />
+                    <div className="min-w-0 flex-1" />
+                    {(mainContentVisible || isMapTab) && (
+                      <button
+                        type="button"
+                        aria-label="検索"
+                        title="検索"
+                        aria-expanded={searchOpen}
+                        aria-pressed={searchOpen}
+                        onClick={() =>
+                          setSearchOpenRequested(
+                            searchKeyword.trim() !== "" ? true : !searchOpen,
+                          )
+                        }
+                        className={`flex flex-none touch-manipulation select-none items-center justify-center rounded-full transition-colors [-webkit-tap-highlight-color:transparent] ${headerControlSize} ${
+                          searchOpen
+                            ? "bg-blue-600 text-white"
+                            : "border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          className={`pointer-events-none ${headerIconSize}`}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                          viewBox="0 0 24 24"
+                        >
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="M20 20l-4-4" />
+                        </svg>
+                      </button>
                     )}
+                    <TabButton
+                      tab="import"
+                      label={"アイテム追加"}
+                      compact={compactControls}
+                      icon={
+                        <svg
+                          aria-hidden="true"
+                          className={`pointer-events-none ${headerIconSize}`}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                          viewBox="0 0 24 24"
+                        >
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
+                      }
+                    />
                     {activeEventName &&
                       mainContentVisible &&
                       currentMode === "execute" &&
@@ -1645,16 +1677,32 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       setItemToEdit(null);
                       onShowImport(activeEventName);
                     }}
-                    className={`px-4 py-2 text-sm font-medium rounded-md transition-colors duration-200 whitespace-nowrap ${
+                    className={`inline-flex flex-none items-center rounded-full px-3 text-sm transition-colors duration-200 whitespace-nowrap ${
+                      compactControls ? "h-6" : "h-[27px]"
+                    } ${
                       activeTab === "import"
-                        ? "bg-blue-600 text-white"
-                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                        ? "bg-blue-600 font-bold text-white"
+                        : "border border-slate-300 font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
                     }`}
                   >
                     新規リスト作成
                   </button>
                 )}
               </div>
+              {searchOpen &&
+                activeEventName &&
+                (mainContentVisible || isMapTab) && (
+                  <div className="overflow-x-auto pb-1.5">
+                    <SearchBar
+                      autoFocus={searchOpenRequested}
+                      searchKeyword={searchKeyword}
+                      onSearchKeywordChange={setSearchKeyword}
+                      onSearchNext={handleSearchNext}
+                      matchCount={visibleSearchMatches.length}
+                      currentMatchIndex={currentSearchIndex}
+                    />
+                  </div>
+                )}
             </div>
           )}
         </header>

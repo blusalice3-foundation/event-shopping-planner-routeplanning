@@ -230,6 +230,9 @@ async function restore(
   await dialog.getByRole("button", { name: "置換して復元" }).click();
   await expect(dialog).toBeHidden({ timeout: 60000 });
   await expect(row(page, "r1")).toBeVisible();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await page.getByLabel("画面の表示倍率").selectOption("100");
   if (condition.layout === "smartphone") {

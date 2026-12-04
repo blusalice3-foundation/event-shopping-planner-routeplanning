@@ -569,6 +569,9 @@ test("@layout focus keeps the complete space header pinned across map, layout, a
   const settingsButton = page.getByTitle("表示項目の設定");
   const zoomSelect = page.locator("#app-display-zoom");
   const setDisplayZoom = async (zoom: number) => {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await settingsButton.click();
     await expect(zoomSelect).toBeVisible();
     await zoomSelect.selectOption(String(zoom));

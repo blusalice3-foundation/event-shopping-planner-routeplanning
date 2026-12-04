@@ -731,7 +731,13 @@ test.describe("sheet optional URL real-browser route measurements", () => {
                   }),
                 );
                 await page
-                  .getByRole("button", { name: "イベント一覧", exact: true })
+                  .getByRole("button", { name: "メインメニュー", exact: true })
+                  .click();
+                await page
+                  .getByRole("button", {
+                    name: "イベント一覧画面へ",
+                    exact: true,
+                  })
                   .click();
                 await page
                   .getByRole("button", { name: "メニュー", exact: true })

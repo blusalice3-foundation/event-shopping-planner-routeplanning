@@ -253,6 +253,7 @@ test("search brings an initially unmounted item into view and repeats after anot
   await page.getByRole("button", { name: "スペース別", exact: true }).click();
   await expect(page.locator('[data-list-renderer="virtual"]')).toBeVisible();
   await expect(page.locator('[data-item-id="110"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "検索", exact: true }).click();
   await page.getByPlaceholder("検索...").fill("サークル110");
   await page.getByRole("button", { name: "次を検索", exact: true }).click();
   await expect(page.locator('[data-item-id="110"]')).toBeInViewport();
@@ -263,7 +264,12 @@ test("search brings an initially unmounted item into view and repeats after anot
   await page.getByRole("button", { name: "次を検索", exact: true }).click();
   await expect(page.locator('[data-item-id="110"]')).toBeInViewport();
   await page.getByPlaceholder("検索...").fill("");
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator('[data-item-id="1"]')).toBeInViewport();
   await expect(page.locator('[data-item-id="110"]')).toHaveCount(0);
@@ -271,7 +277,12 @@ test("search brings an initially unmounted item into view and repeats after anot
   await page.getByPlaceholder("検索...").fill("サークル110");
   await page.getByRole("button", { name: "次を検索", exact: true }).click();
   await expect(page.locator('[data-item-id="110"]')).toBeInViewport();
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator('[data-item-id="1"]')).toBeInViewport();
   await expect(page.locator('[data-item-id="110"]')).toHaveCount(0);
@@ -460,7 +471,10 @@ for (const choice of ["保存して確定", "キャンセル（破棄）"] as co
       page.getByTitle("元に戻す (Ctrl+Z)", { exact: true }),
     ).toBeEnabled();
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const confirm = page.getByRole("heading", { name: "変更を保存しますか？" });
     await expect(confirm).toBeVisible();
@@ -1730,7 +1744,10 @@ test.describe("spreadsheet and save-conflict connections", () => {
     await restore(page, mapBackup());
     await reorderVisitList(page);
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const confirm = page.getByRole("heading", { name: "変更を保存しますか？" });
     await expect(confirm).toBeVisible();
@@ -1891,7 +1908,10 @@ test.describe("spreadsheet and save-conflict connections", () => {
       const openOperation = async () => {
         if (operation === "rename") {
           await page
-            .getByRole("button", { name: "イベント一覧", exact: true })
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "イベント一覧画面へ", exact: true })
             .click();
           await page
             .getByRole("button", { name: "メニュー", exact: true })
@@ -2233,7 +2253,12 @@ test("full Excel keeps undated mapless legacy halls through Worker export and re
     "eventConsistency",
   )) as EventConsistencyStore;
   expect(before[eventName].legacyPending).toHaveLength(1);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   await page.getByRole("button", { name: /Excel形式で出力/ }).click();
   await expect(
@@ -2331,7 +2356,12 @@ test("map reimport saves the chosen actual map and displays it after reload", as
   for (let row = 2; row <= 40; row++)
     for (let col = 1; col <= 20; col++)
       sheet.getCell(row, col).value = `確認用セル ${row}:${col}`;
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   const chooserPromise = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /マップデータ取り込み/ }).click();
@@ -3463,7 +3493,12 @@ test("map reimport skips impact review and preserves another selected map day", 
   sheet.getCell("A1").border = { top: border, bottom: border, left: border };
   sheet.getCell("B1").value = 1;
   sheet.getCell("B1").border = { top: border, bottom: border, right: border };
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /マップデータ取り込み/ }).click();
@@ -3915,7 +3950,10 @@ for (const action of [
     else if (action === "reorder") await dragSecondVisitFirst(page);
     else if (action === "discard transition") {
       await page
-        .getByRole("button", { name: "イベント一覧", exact: true })
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "イベント一覧画面へ", exact: true })
         .click();
       await page
         .getByRole("button", { name: "キャンセル（破棄）", exact: true })
@@ -4681,7 +4719,14 @@ test.describe("editable item URLs are not sheet identity", () => {
           name: "イベント一覧",
           exact: true,
         });
-        if (await eventList.isVisible()) await eventList.click();
+        if (!(await eventList.isVisible())) {
+          await page
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+            .click();
+        }
         if (kind === "items-only") {
           await page
             .getByRole("button", { name: "メニュー", exact: true })
@@ -4807,7 +4852,10 @@ test.describe("Excel identity provenance and decorated metadata", () => {
         const expectedExecution = await stored(page, "executeModeItems");
         const expectedDayModes = await stored(page, "dayModes");
         await page
-          .getByRole("button", { name: "イベント一覧", exact: true })
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "イベント一覧画面へ", exact: true })
           .click();
         await page
           .getByRole("button", { name: "メニュー", exact: true })
@@ -4949,7 +4997,14 @@ test.describe("Excel identity provenance and decorated metadata", () => {
             name: "イベント一覧",
             exact: true,
           });
-          if (await eventList.isVisible()) await eventList.click();
+          if (!(await eventList.isVisible())) {
+            await page
+              .getByRole("button", { name: "メインメニュー", exact: true })
+              .click();
+            await page
+              .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+              .click();
+          }
           await page
             .getByRole("button", { name: "メニュー", exact: true })
             .click();
