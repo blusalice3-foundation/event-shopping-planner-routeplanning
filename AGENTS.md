@@ -138,3 +138,36 @@ chcp 65001 > $null
 - 待ちの条件：案内線が画面内に来るまで（最大60フレーム）、`window.scrollY` が3フレーム続けて変わらなくなるまで（最大60フレーム）、その後2フレーム。落ち着かない場合は試験の失敗とする。`ESP_EVIDENCE_PHASE` が `before` の場合は適用しない。
 - 測定する操作（10回の往復）、入力の位置、時計、終了点、回数、時間基準（160／160ms）、局所性の期待、保存の検証、retry 0、対象条件（drag8）、fixture は変更しない。
 - 計測器（`tests/browser/shopping-cross-column-drag.spec.ts`）の hash が変わる。過去のraw・当初合否・元artifactは保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の性能は、手動測定を行うまで性能未確認とする。
+
+## transfer の測定を2並列にする（2026-12-04 ユーザー指定・履歴。下の「1並列へ戻す」で上書き）
+
+- 性能試験群 `transfer`（テストファイルが3つ）だけを、Playwright の2並列（`--workers=2`）で測定する。`shopping`／`range`／`drag` はテストファイルが1つで並列の差が出ないため、1並列のままとする。本節は、以前の各節の「測定条件は変更しない」のうち、`transfer` の並列数の部分だけを上書きする。
+- 根拠：同じコミット・同じビルドの診断で、2並列は全100ケースが基準（160／160ms）を満たし、所要時間は約30分から約20分になった。同じケースどうしの1並列との差の平均は、中央値で+2～5ms、95%点で+4～11msで、2並列のほうが遅い傾向がある（計画書 `docs/save-latency-remediation-plan-20261203.md` の 19.4・19.5）。この差を承知のうえで採用する。診断は合格の証拠ではない。
+- 対象条件（transfer100）、fixture、操作、ジェスチャー、ウォームアップ、終了点、時間基準（160／160ms）、回数（`completion` 各10回）、retry 0、保存の原子性・整合性の検証は変更しない。3並列以上は使わない。
+- 並列数は、runner（`scripts/run-shopping-browser-evidence.mjs`）と `npm run test:shopping-transfer-rendering-performance:run` が指定する。測定の記録の `environment.workers` と `run-result.json` の `environment.workerCountByGroup` に実際の値を記録する。検証・比較のスクリプトは、`transfer` に限り1並列と2並列の記録を受け付ける（過去の1並列の記録を検証できるようにするため）。並列数が異なる記録どうしは、前後比較に使わない。
+- GitHub Actions の手動測定も同じ runner を使うため、`transfer` は2並列になる。GitHub のマシンでの2並列は未確認である。
+- 計測器（`transfer` の3つの spec）の hash が変わる。過去の1並列のraw・当初合否・元artifactと診断の記録は保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の `transfer` の性能は、2並列の手動測定を行うまで性能未確認とする。
+
+## 一般機能のブラウザテストを4並列にする（2026-12-04 ユーザー指定）
+
+- 一般機能のブラウザテスト（性能4群と1,500品目の任意診断を除いたもの）は、Playwright の4並列（`--workers=4`）で実行する。対象は `npm run test:browser:functional`、`npm run test:browser:pr`、および runner（`npm run test:browser`／`npm run test:browser:completion`）の一般機能の部分である。GitHub の PR・main の通常CIと手動測定にも適用される。
+- runner の一般機能の部分に限り、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で、その実行の並列数を変えられる。`test:browser:functional`／`test:browser:pr` は4で固定する。
+- 根拠：この PC では、4並列・再試行2回（`CI=true`）で619件通過・失敗0件・再試行で通ったもの0件、約14分だった（1回。計画書 `docs/save-latency-remediation-plan-20261203.md` の 19.2）。既定の12並列・再試行なしでは、負荷で3件失敗した。GitHub のマシンでの4並列は未確認である。
+- 再試行の回数（`CI` があれば2回、無ければ0回）、テストの対象と除外条件、性能4群の並列数（`shopping`／`range`／`drag` は1、`transfer` は2）と再試行なしは変更しない。`--workers` を付けないその他の Playwright の実行（アクセシビリティ確認など）と、Foundation の専用 workflow は変更しない。
+- 一般機能の通過を、性能4群の合格へ読み替えない。
+
+## transfer の測定を1並列へ戻す（2026-12-04 ユーザー指定・最新版）
+
+- 性能試験群 `transfer` の測定を、1並列（`--workers=1`）へ戻す。性能4群は、すべて1並列・retry 0 で測定する。本節は、上記「transfer の測定を2並列にする」の並列数の部分を上書きする。一般機能のブラウザテストの4並列は変更しない。
+- 理由：2並列での最初の手動測定（コミット `67143c3`）で、`transfer` の1ケース（500品目・touch・grouping on・light・候補列→実行列の描画フレーム）が95%点162.9msとなり、基準160.0msを超えて不合格だった。同じケースは、1並列の2回では95%点81～100ms、2並列の3回では102～163msだった（計画書 `docs/save-latency-remediation-plan-20261203.md` の 22章）。
+- 検証・比較のスクリプトは、全群で1並列の記録だけを受け付ける。2並列で採取した記録は、合格の証拠にも前後比較にも使わない。
+- 測定の記録の `environment.workers` へ実際の並列数を書くことと、`run-result.json` の `environment.workerCountByGroup` は残す。
+- 2並列の不合格の記録（run `2026-12-03T18-13-08-167Z-8efb0e7b-615d-412c-b687-3ca7ec2e8aef`）と診断の記録は保持し、合格へ書き換えない。1並列へ戻した後の `transfer` の性能は、手動測定を行うまで性能未確認とする。過去の1並列の合格（コミット `d11e965`）は、計測器の hash が異なるため、変更後の合格証拠へ読み替えない。
+- 対象条件（transfer100）、fixture、操作、終了点、時間基準（160／160ms）、回数、保存の検証は変更しない。
+
+## GitHub 上の一般機能のブラウザテストは1並列とする（2026-12-04 ユーザー指定に基づく修正）
+
+- GitHub Actions では、一般機能のブラウザテストを1並列で実行する。`quality.yml` は `npm run test:browser:functional -- --workers=1`、手動測定の workflow は `ESP_FUNCTIONAL_WORKERS: "1"` を指定する。本節は、上記「一般機能のブラウザテストを4並列にする」のうち、GitHub の通常CIと手動測定にも4並列を適用するとした部分だけを上書きする。
+- 手元（GitHub Actions 以外）の4並列は変更しない。`npm run test:browser:functional`／`test:browser:pr` の `--workers=4` と、runner の既定の4も変更しない。
+- 理由：PR（`blusalice3-foundation/event-shopping-planner-routeplanning#42`）の最初の4並列の実行で、時間切れにより1件が失敗し、2件が再試行で通過した（計画書 `docs/save-latency-remediation-plan-20261203.md` の 25章）。利用者の指示（2026-12-04）は、マージ前チェックを通せなかった場合は動作内容を変更せずに通るようにする、である。
+- テストの内容・待ち時間・再試行の回数・対象と除外条件、製品のコードは変更しない。

@@ -32,6 +32,11 @@ import {
   performanceBrowserLaunchMetadata,
   resolvePerformanceBrowserLaunchOptions,
 } from "./lib/performance-browser-launch.mjs";
+import {
+  functionalWorkers,
+  performanceWorkersByGroup,
+  performanceWorkersForGroup,
+} from "./lib/performance-worker-policy.mjs";
 export const GROUPS = [
   { group: "functional", script: null },
   { group: "shopping", script: "test:shopping-performance:run" },
@@ -80,12 +85,20 @@ export function groupInvocation({
   const output = path.join(groupRoot, "test-results");
   const html = path.join(groupRoot, "html");
   const args = script
-    ? [npmCli, "run", script, "--", "--workers=1", "--retries=0"]
+    ? [
+        npmCli,
+        "run",
+        script,
+        "--",
+        `--workers=${performanceWorkersForGroup(group)}`,
+        "--retries=0",
+      ]
     : [
         path.join(cwd, "node_modules/@playwright/test/cli.js"),
         "test",
         "--grep-invert",
         `@shopping-performance|${shoppingLargeListDiagnosticTag}`,
+        `--workers=${functionalWorkers(env)}`,
       ];
   args.push("--output", output, "--reporter=line,html,json");
   return {
@@ -276,7 +289,10 @@ export async function collectBrowserEnvironment(cwd, env, sourceIdentity) {
         headed: env.PERFORMANCE_HEADED === "1",
         ...performanceBrowserLaunchMetadata(env),
         build: "npm run build:release-a",
+        // workerCount stays 1 for the groups that collect with one worker;
+        // workerCountByGroup is what each performance group is started with.
         workerCount: 1,
+        workerCountByGroup: { ...performanceWorkersByGroup },
         githubRunId: env.GITHUB_RUN_ID ?? null,
         githubRunAttempt: env.GITHUB_RUN_ATTEMPT ?? null,
       },
@@ -314,6 +330,7 @@ export async function collectBrowserProvenance(cwd, env) {
       "playwright.config.ts",
       "scripts/lib/performance-browser-launch.mjs",
       "scripts/lib/performance-browser-launch.d.mts",
+      "scripts/lib/performance-worker-policy.mjs",
       "scripts/shopping-performance-evidence-contract.mjs",
       "scripts/performance-quick-check-metadata.mjs",
       ...transferSources,

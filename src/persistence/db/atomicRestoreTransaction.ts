@@ -200,7 +200,22 @@ async function validateConsistencyMigrationEvidence(
   );
 }
 
-function storedValuesEqual(left: unknown, right: unknown): boolean {
+/**
+ * Strict structural equality of two stored values.
+ *
+ * `ignoreFreeze` skips only the writable/configurable property attributes.
+ * A shared observation is privately deep-frozen, while a snapshot submitted
+ * across the worker boundary is an unfrozen structured clone, so those two
+ * attributes always differ even when nothing changed. IndexedDB stores a
+ * structured clone, which does not keep either attribute, so they cannot
+ * change what is written. Keys, key order, prototypes, enumerability and
+ * accessor identity are still compared.
+ */
+function storedValuesEqual(
+  left: unknown,
+  right: unknown,
+  ignoreFreeze = false,
+): boolean {
   const pending: Array<[unknown, unknown]> = [[left, right]];
   const leftToRight = new WeakMap<object, object>();
   const rightToLeft = new WeakMap<object, object>();
@@ -254,13 +269,18 @@ function storedValuesEqual(left: unknown, right: unknown): boolean {
         !leftDescriptor ||
         !rightDescriptor ||
         leftDescriptor.enumerable !== rightDescriptor.enumerable ||
-        leftDescriptor.configurable !== rightDescriptor.configurable ||
+        (!ignoreFreeze &&
+          leftDescriptor.configurable !== rightDescriptor.configurable) ||
         "value" in leftDescriptor !== "value" in rightDescriptor
       ) {
         return false;
       }
       if ("value" in leftDescriptor && "value" in rightDescriptor) {
-        if (leftDescriptor.writable !== rightDescriptor.writable) return false;
+        if (
+          !ignoreFreeze &&
+          leftDescriptor.writable !== rightDescriptor.writable
+        )
+          return false;
         pending.push([leftDescriptor.value, rightDescriptor.value]);
       } else if (
         leftDescriptor.get !== rightDescriptor.get ||
@@ -627,6 +647,84 @@ interface ShoppingCommitReceiptOutput {
   read?: ApplicationSnapshotRead;
 }
 
+/**
+ * Returns the worker-owned cache only while every durable revision/checkpoint
+ * head and the migration/generation records still match it.
+ */
+async function currentVerifiedCommandCache(
+  database: IDBDatabase,
+  target: DayStorageTarget | undefined,
+  fallbackKey: string,
+): Promise<NonNullable<typeof verifiedCommandCache> | undefined> {
+  const cached = verifiedCommandCache;
+  if (
+    !(
+      cached?.database === database &&
+      (!cached.observation.scopeTarget ||
+        (target && sameDayScope(cached.observation.scopeTarget, target))) &&
+      (!target ||
+        dayRecordStores.every(
+          (store) =>
+            cached.observation.dayRecords.get(store)?.head.authenticatedRoots,
+        )) &&
+      cached.fallbackKey === fallbackKey &&
+      cached.observation.runtimeCandidates.length === 0 &&
+      !cached.observation.consistencyMissing &&
+      APPLICATION_SNAPSHOT_STORE_NAMES.every(
+        (store) =>
+          !cached.observation.roots.get(store)?.synthetic &&
+          cached.observation.checkpoints.get(store) != null,
+      )
+    )
+  )
+    return undefined;
+  const transaction = openCoordinatedTransaction(
+    database,
+    [STORES.SYNC_QUEUE],
+    "readonly",
+  );
+  const finished = transactionFinished(transaction);
+  const control = transaction.objectStore(STORES.SYNC_QUEUE);
+  const reads = APPLICATION_SNAPSHOT_STORE_NAMES.map(async (store) => {
+    const [metadata, checkpoint] = await Promise.all([
+      requestResult(control.get(createPersistenceMetadataKey(store, DATA_KEY))),
+      requestResult(
+        control.get(createPersistenceCheckpointKey(store, DATA_KEY)),
+      ),
+    ]);
+    const root = cached.observation.roots.get(store)!;
+    if (
+      !isStoredPersistenceMetadata(metadata, store, DATA_KEY) ||
+      !immutableObservedRootFieldsMatch(metadata, root)
+    )
+      return false;
+    try {
+      assertCurrentCheckpointMatchesExpected(
+        store,
+        DATA_KEY,
+        checkpoint,
+        cached.observation.checkpoints.get(store)!,
+      );
+    } catch {
+      return false;
+    }
+    return true;
+  });
+  const journal = requestResult(control.get(CONSISTENCY_MIGRATION_KEY));
+  const archive = requestResult(control.get(CONSISTENCY_ARCHIVE_KEY));
+  const generations = requestResult(control.get(EVENT_GENERATIONS_KEY));
+  const heads = await Promise.all(reads);
+  const evidence = await Promise.all([journal, archive, generations, finished]);
+  return heads.every(Boolean) &&
+    storedValuesEqual(evidence[0], cached.observation.journal) &&
+    storedValuesEqual(evidence[1], cached.observation.archive) &&
+    storedValuesEqual(
+      readEventGenerations(evidence[2]),
+      cached.observation.eventGenerations,
+    )
+    ? cached
+    : undefined;
+}
 /** Worker-owned immutable cache. Every transaction still checks all revision/checkpoint heads. */
 export async function readDayCommandSnapshot(
   target?: DayStorageTarget,
@@ -646,79 +744,8 @@ export async function readDayCommandSnapshot(
     throw new PersistenceConflictError(
       "未確定の復旧候補があります。最新の保存状態を確認してから再試行してください。",
     );
-  if (
-    cached?.database === database &&
-    (!cached.observation.scopeTarget ||
-      (target && sameDayScope(cached.observation.scopeTarget, target))) &&
-    (!target ||
-      dayRecordStores.every(
-        (store) =>
-          cached.observation.dayRecords.get(store)?.head.authenticatedRoots,
-      )) &&
-    cached.fallbackKey === fallbackKey &&
-    cached.observation.runtimeCandidates.length === 0 &&
-    !cached.observation.consistencyMissing &&
-    APPLICATION_SNAPSHOT_STORE_NAMES.every(
-      (store) =>
-        !cached.observation.roots.get(store)?.synthetic &&
-        cached.observation.checkpoints.get(store) != null,
-    )
-  ) {
-    const transaction = openCoordinatedTransaction(
-      database,
-      [STORES.SYNC_QUEUE],
-      "readonly",
-    );
-    const finished = transactionFinished(transaction);
-    const control = transaction.objectStore(STORES.SYNC_QUEUE);
-    const reads = APPLICATION_SNAPSHOT_STORE_NAMES.map(async (store) => {
-      const [metadata, checkpoint] = await Promise.all([
-        requestResult(
-          control.get(createPersistenceMetadataKey(store, DATA_KEY)),
-        ),
-        requestResult(
-          control.get(createPersistenceCheckpointKey(store, DATA_KEY)),
-        ),
-      ]);
-      const root = cached.observation.roots.get(store)!;
-      if (
-        !isStoredPersistenceMetadata(metadata, store, DATA_KEY) ||
-        !immutableObservedRootFieldsMatch(metadata, root)
-      )
-        return false;
-      try {
-        assertCurrentCheckpointMatchesExpected(
-          store,
-          DATA_KEY,
-          checkpoint,
-          cached.observation.checkpoints.get(store)!,
-        );
-      } catch {
-        return false;
-      }
-      return true;
-    });
-    const journal = requestResult(control.get(CONSISTENCY_MIGRATION_KEY));
-    const archive = requestResult(control.get(CONSISTENCY_ARCHIVE_KEY));
-    const generations = requestResult(control.get(EVENT_GENERATIONS_KEY));
-    const heads = await Promise.all(reads);
-    const evidence = await Promise.all([
-      journal,
-      archive,
-      generations,
-      finished,
-    ]);
-    if (
-      heads.every(Boolean) &&
-      storedValuesEqual(evidence[0], cached.observation.journal) &&
-      storedValuesEqual(evidence[1], cached.observation.archive) &&
-      storedValuesEqual(
-        readEventGenerations(evidence[2]),
-        cached.observation.eventGenerations,
-      )
-    )
-      return rememberObservation(cached.observation, true);
-  }
+  const hit = await currentVerifiedCommandCache(database, target, fallbackKey);
+  if (hit) return rememberObservation(hit.observation, true);
   verifiedCommandCache = undefined;
   let observation: AppDataRestoreObservation;
   if (target) {
@@ -857,23 +884,44 @@ export async function commitShoppingCommandSnapshot(
   }
   return receipt.read!;
 }
+/** True while a full write must first prepare the roots scoped commands rely on. */
+function needsScopedCommandPreparation(
+  observation: AppDataRestoreObservation,
+): boolean {
+  return (
+    !observation.dayRecords.get(STORES.EVENT_LISTS)?.head.authenticatedRoots ||
+    dayRecordStores.some(
+      (store) => !observation.dayRecords.get(store)?.head.authenticatedRoots,
+    ) ||
+    [...sidecarRecordStores, STORES.MAP_DATA].some(
+      (store) =>
+        observation.scopeReady.get(store) !==
+        observation.roots.get(store)?.revision,
+    )
+  );
+}
 export async function readApplicationSnapshot(
   options: { shareVerified?: boolean; prepareScopedCommands?: boolean } = {},
 ): Promise<ApplicationSnapshotRead> {
+  if (options.shareVerified && options.prepareScopedCommands) {
+    // The worker's full read reuses its verified complete snapshot while every
+    // durable head still matches it, instead of reading and validating every
+    // store again. The following commit still compares the current payloads,
+    // map entries and day records with this observation in its own transaction.
+    const hit = await currentVerifiedCommandCache(
+      await openDB(),
+      undefined,
+      runtimeFallbackKey(),
+    );
+    if (hit && !needsScopedCommandPreparation(hit.observation))
+      return rememberObservation(hit.observation, true);
+  }
   let observation = await observeAppDataRestoreState();
   if (
     options.prepareScopedCommands &&
     !observation.consistencyMissing &&
     !observation.runtimeCandidates.length &&
-    (!observation.dayRecords.get(STORES.EVENT_LISTS)?.head.authenticatedRoots ||
-      dayRecordStores.some(
-        (store) => !observation.dayRecords.get(store)?.head.authenticatedRoots,
-      ) ||
-      [...sidecarRecordStores, STORES.MAP_DATA].some(
-        (store) =>
-          observation.scopeReady.get(store) !==
-          observation.roots.get(store)?.revision,
-      ))
+    needsScopedCommandPreparation(observation)
   ) {
     const captured = rememberObservation(observation);
     await commitApplicationSnapshotAtomically(
@@ -1046,6 +1094,7 @@ export async function commitApplicationSnapshotAtomically(
       : storedValuesEqual(
           mapDescriptor.value,
           ownedObservation.snapshot.mapData,
+          true,
         ));
   // Capture all mutable caller data before awaiting. Only a private, previously
   // validated and unchanged map may bypass full restore preparation.
@@ -1153,6 +1202,7 @@ export async function commitApplicationSnapshotAtomically(
           : storedValuesEqual(
               observation.snapshot[storeName],
               restorePayloads.get(storeName),
+              true,
             )),
     ),
   );
@@ -1411,7 +1461,13 @@ export async function commitApplicationSnapshotAtomically(
     const roots = new Map(observation.roots),
       checkpoints = new Map(observation.checkpoints);
     preparedMetadata.forEach((metadata, store) => {
-      roots.set(store, metadata);
+      // Same root shape as a fresh read, so a cached observation can stand in for one.
+      roots.set(
+        store,
+        store === STORES.MAP_DATA
+          ? { ...metadata, missing: Object.keys(stableMapData).length === 0 }
+          : metadata,
+      );
       checkpoints.set(store, preparedCheckpoints.get(store)!);
     });
     return {

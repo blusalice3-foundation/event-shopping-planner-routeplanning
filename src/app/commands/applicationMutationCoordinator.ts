@@ -49,6 +49,36 @@ export interface MutationPlan {
   confirmation?: MutationConfirmation;
   invalidatedEvents?: string[];
 }
+// Test runs freeze every shared day map, so a planner that writes into one
+// fails there instead of silently changing the read it was planned from.
+const freezeSharedMapInTests = (value: unknown): void => {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const child of Object.values(value)) freezeSharedMapInTests(child);
+}; /**
+ * Planners may modify their input in place, except map geometry: they replace
+ * a day map and never write into one (the state layer owns immutable
+ * geometry). The copy handed to them therefore shares each day map with the
+ * read and copies everything else, the map records included.
+ */
+function clonePlanningInput(source: PersistenceSnapshot): PersistenceSnapshot {
+  const maps: unknown = source.mapData;
+  if (!maps || typeof maps !== "object") return structuredClone(source);
+  const current = structuredClone({ ...source, mapData: {} });
+  current.mapData = Object.fromEntries(
+    Object.entries(maps as PersistenceSnapshot["mapData"]).map(
+      ([eventName, eventMaps]) => {
+        if (!eventMaps || typeof eventMaps !== "object")
+          return [eventName, structuredClone(eventMaps)];
+        const shared = Object.fromEntries(Object.entries(eventMaps));
+        if (import.meta.env.MODE === "test")
+          for (const map of Object.values(shared)) freezeSharedMapInTests(map);
+        return [eventName, shared];
+      },
+    ),
+  );
+  return current;
+}
 export interface MutationIntent {
   id: string;
   events: string[];
@@ -442,7 +472,7 @@ export function createApplicationMutationCoordinator(
       if (afterRead) return afterRead;
       // Planning includes retained edits as well as the latest other-tab values.
       // They may be previewed, but must be saved or discarded before this commit.
-      const current = structuredClone(
+      const current = clonePlanningInput(
         scopedOperation
           ? scopeDaySnapshot(
               read.snapshot,
@@ -458,7 +488,7 @@ export function createApplicationMutationCoordinator(
       // A previous review remains mandatory even if its original cause clears.
       // Capture the input before planners can mutate it in place.
       const before = operation.confirmation
-        ? structuredClone(planning)
+        ? clonePlanningInput(planning)
         : undefined;
       let plan: MutationPlan;
       try {

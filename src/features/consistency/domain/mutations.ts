@@ -86,6 +86,33 @@ function replaceMapHallEntries<T>(
 const equal = semanticEqual;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+/**
+ * Copies a patched map store for a plan. A branch that already is the
+ * source's own object (an untouched day map, or its untouched cells) is
+ * immutable geometry and is kept by reference; everything else is copied.
+ */
+function clonePatchedMapData(value: unknown, source: unknown): unknown {
+  if (value === source || value === null || typeof value !== "object")
+    return value;
+  if (
+    Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    !isRecord(source)
+  )
+    return structuredClone(value);
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(value))
+    Object.defineProperty(result, key, {
+      value: clonePatchedMapData(
+        ownValue(value as Record<string, unknown>, key),
+        ownValue(source, key),
+      ),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  return result;
+}
 /** Captures changed fields instead of carrying an old whole snapshot into the queue. */
 export function applyChangedFields(
   base: unknown,
@@ -643,7 +670,11 @@ function planProjectedMutationAfterMerge(
   // The state layer owns immutable geometry. Map edits and public callers
   // retain the original copy isolation; other UI edits do not copy all cells.
   const keepMapData = reuseUnchangedMapData && patch.mapData === undefined;
-  const cloneSource = keepMapData ? { ...source, mapData: {} } : source;
+  // A patched map store replaces the source's below; do not copy that first.
+  const cloneSource =
+    keepMapData || patch.mapData !== undefined
+      ? { ...source, mapData: {} }
+      : source;
   // Only planShoppingMove discards these read-only planner items at its boundary.
   // Public planners and the day-merge path retain their original copy isolation.
   const shareItems = reuseReadonlyItems && ownShoppingRepairInput;
@@ -668,7 +699,12 @@ function planProjectedMutationAfterMerge(
   ] as const;
   for (const key of standard)
     if (patch[key] !== undefined)
-      Object.assign(next, { [key]: structuredClone(patch[key]) });
+      Object.assign(next, {
+        [key]:
+          key === "mapData"
+            ? clonePatchedMapData(patch.mapData, source.mapData)
+            : structuredClone(patch[key]),
+      });
   for (const key of ["executeModeItems", "dayModes"] as const)
     if (patch[key])
       Object.assign(next, {

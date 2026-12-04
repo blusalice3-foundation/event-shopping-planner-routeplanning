@@ -1575,6 +1575,46 @@ describe("useIndexedDbPersistence", () => {
     },
   );
 
+  it("saves an observed snapshot without the debounce wait only when asked", async () => {
+    const initial = createValues();
+    const setters = createSetters();
+    const { result } = renderHook(
+      ({ values }: { values: PersistedValues }) =>
+        useIndexedDbPersistence({ values, setters, saveDelayMs: 1000 }),
+      { initialProps: { values: initial } },
+    );
+    await act(flushMicrotasks);
+    const sorted = { ...initial, eventLists: { event: [] } };
+
+    let immediateSettled = false;
+    await act(async () => {
+      void result.current
+        .observeSnapshot(sorted, initial, { immediate: true })
+        .then(() => {
+          immediateSettled = true;
+        });
+      await flushMicrotasks();
+    });
+    expect(persistenceCommandMock.saveEventLists).toHaveBeenCalledTimes(1);
+    expect(immediateSettled).toBe(true);
+
+    const resorted = { ...sorted, eventLists: { other: [] } };
+    let debouncedSettled = false;
+    await act(async () => {
+      void result.current.observeSnapshot(resorted, sorted).then(() => {
+        debouncedSettled = true;
+      });
+      await flushMicrotasks();
+    });
+    expect(persistenceCommandMock.saveEventLists).toHaveBeenCalledTimes(1);
+    expect(debouncedSettled).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(persistenceCommandMock.saveEventLists).toHaveBeenCalledTimes(2);
+    expect(debouncedSettled).toBe(true);
+  });
+
   it("stops the next store and idle waiters when an in-flight write becomes unknown", async () => {
     const initial = createValues();
     const active = createDeferred<void>();

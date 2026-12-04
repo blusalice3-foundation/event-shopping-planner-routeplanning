@@ -118,10 +118,13 @@ export function createPersistenceWorkerServer(
       eventGenerations: read.eventGenerations,
     };
   };
-  const validate = (snapshot: PersistenceSnapshot) => {
+  const validate = (
+    snapshot: PersistenceSnapshot,
+    validatedMaps?: WeakSet<object>,
+  ) => {
     const errors = [
-      ...validateSnapshotStructure(snapshot),
-      ...validateSnapshotReferences(snapshot),
+      ...validateSnapshotStructure(snapshot, true, validatedMaps),
+      ...validateSnapshotReferences(snapshot, validatedMaps),
     ];
     if (errors.length) throw new Error(errors.join("\n"));
   };
@@ -417,21 +420,50 @@ export function createPersistenceWorkerServer(
       }
     },
     async commit(
-      snapshot: PersistenceSnapshot,
+      submitted: PersistenceSnapshot,
       options: AtomicSnapshotOptions & { observationId?: number } = {},
     ) {
-      validate(snapshot);
       const expectedRoots =
         options.observationId === undefined
           ? undefined
           : observations.get(options.observationId);
-      if (options.observationId !== undefined && !expectedRoots) {
+      const observed =
+        options.observationId === undefined
+          ? undefined
+          : observedSnapshots.get(options.observationId);
+      const { unchangedStores = [], ...commitOptions } = options;
+      if (
+        (options.observationId !== undefined && !expectedRoots) ||
+        (unchangedStores.length > 0 && !observed)
+      ) {
         const error = new Error("Persistence observation expired.");
         error.name = "PersistenceConflict";
         throw error;
       }
+      // Stores the client did not change since this observation were not
+      // transferred. Restore them from the observed snapshot, so the save
+      // validates and compares one complete snapshot as before.
+      const snapshot = { ...submitted };
+      for (const store of unchangedStores) {
+        if (
+          !observed ||
+          !Object.prototype.hasOwnProperty.call(observed, store) ||
+          Object.prototype.hasOwnProperty.call(submitted, store)
+        )
+          throw new Error("保存の計算基準が不正です。");
+        Object.assign(snapshot, { [store]: observed[store] });
+      }
+      // Day maps restored from this worker's own read are not validated cell
+      // by cell again; their bounds still take part in the reference checks.
+      // A map the client transferred is validated in full.
+      const observedMaps = new WeakSet<object>();
+      if (observed && unchangedStores.includes("mapData"))
+        for (const maps of Object.values(observed.mapData ?? {}))
+          for (const map of Object.values(maps ?? {}))
+            if (map && typeof map === "object") observedMaps.add(map);
+      validate(snapshot, observedMaps);
       await delegate.commitApplicationSnapshotAtomically(snapshot, {
-        ...options,
+        ...commitOptions,
         expectedRoots,
       });
       // The caller adopts its submitted snapshot when this commit resolves.

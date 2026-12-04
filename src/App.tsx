@@ -2859,6 +2859,7 @@ const App: React.FC = () => {
               handleRemoveFromExecuteListFromMap,
               handleReorderExecuteListByHallOrder,
               handleUpdateHallRouteSettings,
+              handleUpdateHallOrderForPriorityChangeFromEdit,
               handleUpdateItemPriorityFromEdit,
               setMapIsHallOrderOpen,
               setMapIsRouteVisible: handleSetMapRouteVisibility,

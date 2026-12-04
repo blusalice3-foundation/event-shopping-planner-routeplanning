@@ -12,6 +12,7 @@ import {
   validateBrowserArtifactEnvironment,
   verifyFrameFiles,
 } from "./verify-shopping-performance-evidence.mjs";
+import { allowedPerformanceWorkers } from "./lib/performance-worker-policy.mjs";
 import {
   expectedPerformanceCases,
   performanceGroupSpecs,
@@ -282,7 +283,8 @@ async function readRun(runRoot, phase, profile, historical = null) {
     sourceHashes = { "run-result.json": hash(bytes) },
     errors = [],
     functionalFailures = [],
-    baselineObservations = new Map();
+    baselineObservations = new Map(),
+    reportWorkers = {};
   for (const group of groups) {
     const definitions = expectedPerformanceCases(group),
       expected = definitions.map((row) => row.key),
@@ -298,11 +300,12 @@ async function readRun(runRoot, phase, profile, historical = null) {
         "incomplete report",
       );
       assert(
-        report.config?.workers === 1 &&
+        allowedPerformanceWorkers(group).includes(report.config?.workers) &&
           report.config.projects?.length === 1 &&
           report.config.projects[0].retries === 0,
         "worker/retry mismatch",
       );
+      reportWorkers[group] = report.config.workers;
       const tests = collect(report.suites);
       if (tests.length !== expected.length)
         errors.push(
@@ -345,6 +348,10 @@ async function readRun(runRoot, phase, profile, historical = null) {
           assert(body, "empty artifact");
           const artifact = JSON.parse(body.toString("utf8"));
           validatePerformanceBrowserLaunchMetadata(artifact.environment);
+          assert(
+            artifact.environment?.workers === report.config.workers,
+            "artifact worker count differs from the report",
+          );
           if (
             phase === "before" &&
             group === "transfer" &&
@@ -484,6 +491,7 @@ async function readRun(runRoot, phase, profile, historical = null) {
     errors,
     functionalFailures,
     baselineObservations,
+    reportWorkers,
   };
 }
 function expectedMetricRows() {
@@ -632,6 +640,15 @@ export async function compareBrowserEvidence({
           JSON.stringify(after.run.environment[field])
       )
         compatibility.push(`environment ${field} mismatch or missing`);
+    // A run collected with one worker is not comparable with a run collected
+    // with two (transfer, 2026-12-04). An unreadable report is already an error.
+    for (const group of groups)
+      if (
+        before.reportWorkers[group] !== undefined &&
+        after.reportWorkers[group] !== undefined &&
+        before.reportWorkers[group] !== after.reportWorkers[group]
+      )
+        compatibility.push(`${group}: worker count mismatch`);
     const runLaunchMismatch = browserLaunchMismatch(
       before.run.environment,
       after.run.environment,

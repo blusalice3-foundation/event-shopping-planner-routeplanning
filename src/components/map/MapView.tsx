@@ -133,6 +133,11 @@ interface MapViewProps {
     itemId: string,
     level: "none" | "priority" | "highest",
   ) => void;
+  onUpdateHallOrderForPriorityChange?: (
+    itemId: string,
+    newLevel: "none" | "priority" | "highest",
+    oldLevel: "none" | "priority" | "highest",
+  ) => void;
   onDeleteItem?: (itemId: string) => void;
   onEditRequest?: (item: ShoppingItem) => void;
   onAddNewItem?: (eventDate: string, block: string, number: string) => void;
@@ -205,6 +210,7 @@ const MapView: React.FC<MapViewProps> = ({
   onMoveToLast: _onMoveToLast,
   onUpdateItem,
   onUpdateItemPriority,
+  onUpdateHallOrderForPriorityChange,
   onDeleteItem,
   onEditRequest,
   onAddItem,
@@ -2256,6 +2262,10 @@ const MapView: React.FC<MapViewProps> = ({
             onUpdateItem={onUpdateItem && guardPopup(onUpdateItem)}
             onUpdateItemPriority={
               onUpdateItemPriority && guardPopup(onUpdateItemPriority)
+            }
+            onUpdateHallOrderForPriorityChange={
+              onUpdateHallOrderForPriorityChange &&
+              guardPopup(onUpdateHallOrderForPriorityChange)
             }
             onDeleteItem={onDeleteItem && guardPopup(onDeleteItem)}
             onAddItem={onAddItem && guardPopup(onAddItem)}

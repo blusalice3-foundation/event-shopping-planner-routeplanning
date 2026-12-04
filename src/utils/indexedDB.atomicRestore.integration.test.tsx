@@ -346,6 +346,156 @@ it("writes only changed stores while checking every durable root", async () => {
   }
 });
 
+it("writes only changed stores when the observed snapshot is privately frozen", async () => {
+  await db.restoreAppDataAtomically(makeAppData("凍結差分"));
+  // The worker's full read shares one deep-frozen snapshot; the main thread
+  // submits an unfrozen structured clone of it with its own changes.
+  const before = await db.readApplicationSnapshot({ shareVerified: true });
+  expect(Object.isFrozen(before.snapshot.mapData)).toBe(true);
+  const next = structuredClone(before.snapshot);
+  next.dayModes = { 凍結差分イベント: { "1日目": "execute" } };
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  const normalize = vi.spyOn(mapPersistence, "normalizeMapDataForPersistence");
+  try {
+    await db.commitApplicationSnapshotAtomically(next, {
+      expectedRoots: before.expectedRoots,
+      changedStoresOnly: true,
+    });
+    expect(
+      [
+        ...new Set(
+          put.mock.instances.map((store) => (store as IDBObjectStore).name),
+        ),
+      ].sort(),
+    ).toEqual([db.STORES.DAY_MODES, db.STORES.SYNC_QUEUE].sort());
+    expect(normalize).not.toHaveBeenCalled();
+  } finally {
+    put.mockRestore();
+    normalize.mockRestore();
+  }
+  expect(await db.getAllAppData()).toEqual(next);
+  const after = await db.readApplicationSnapshot();
+  const roots = (read: typeof before) =>
+    (read.expectedRoots as { roots: Map<string, unknown> }).roots;
+  for (const store of RESTORE_STORE_NAMES) {
+    if (store === db.STORES.DAY_MODES)
+      expect(roots(after).get(store)).not.toEqual(roots(before).get(store));
+    else expect(roots(after).get(store)).toEqual(roots(before).get(store));
+  }
+});
+
+it("reuses the verified cache for the worker's full read until a durable head changes", async () => {
+  await db.restoreAppDataAtomically(makeAppData("読直省略"));
+  const options = { shareVerified: true, prepareScopedCommands: true };
+  const first = await db.readApplicationSnapshot(options);
+  const readStores = async (read: () => Promise<unknown>) => {
+    const get = vi.spyOn(IDBObjectStore.prototype, "get");
+    const cursor = vi.spyOn(IDBObjectStore.prototype, "openCursor");
+    try {
+      await read();
+      return [
+        ...new Set(
+          [...get.mock.instances, ...cursor.mock.instances].map(
+            (store) => (store as IDBObjectStore).name,
+          ),
+        ),
+      ].sort();
+    } finally {
+      get.mockRestore();
+      cursor.mockRestore();
+    }
+  };
+  let second!: typeof first;
+  expect(
+    await readStores(async () => {
+      second = await db.readApplicationSnapshot(options);
+    }),
+  ).toEqual([db.STORES.SYNC_QUEUE]);
+  expect(second.snapshot).toBe(first.snapshot);
+  expect(second.expectedRoots).not.toBe(first.expectedRoots);
+
+  // A save from the cached read still writes only what changed and keeps the cache usable.
+  const next = structuredClone(second.snapshot);
+  next.dayModes = { 読直省略イベント: { "1日目": "execute" } };
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  try {
+    await db.commitApplicationSnapshotAtomically(next, {
+      expectedRoots: second.expectedRoots,
+      changedStoresOnly: true,
+    });
+    expect(
+      [
+        ...new Set(
+          put.mock.instances.map((store) => (store as IDBObjectStore).name),
+        ),
+      ].sort(),
+    ).toEqual([db.STORES.DAY_MODES, db.STORES.SYNC_QUEUE].sort());
+  } finally {
+    put.mockRestore();
+  }
+  let third!: typeof first;
+  expect(
+    await readStores(async () => {
+      third = await db.readApplicationSnapshot(options);
+    }),
+  ).toEqual([db.STORES.SYNC_QUEUE]);
+  expect(third.snapshot).toEqual(next);
+
+  // Another writer moves a durable head: the cache is refused and every store is read again.
+  const remoteModes = { 読直省略イベント: { "1日目": "focus" } };
+  await db.saveDayModes(remoteModes);
+  let fourth!: typeof first;
+  expect(
+    (
+      await readStores(async () => {
+        fourth = await db.readApplicationSnapshot(options);
+      })
+    ).length,
+  ).toBeGreaterThan(1);
+  expect(fourth.snapshot).not.toBe(third.snapshot);
+  expect(fourth.snapshot.dayModes).toEqual(remoteModes);
+  expect(await db.getAllAppData()).toEqual(fourth.snapshot);
+});
+
+it("rejects a save from the cached full read when a payload changed under an unchanged head", async () => {
+  await db.restoreAppDataAtomically(makeAppData("読直改変"));
+  const options = { shareVerified: true, prepareScopedCommands: true };
+  await db.readApplicationSnapshot(options);
+  const entries = await db.getAllData(db.STORES.MAP_DATA);
+  const key = Object.keys(entries)[0];
+  const original = entries[key];
+  const value = structuredClone(original) as DayMapData;
+  value.cells[0].value = "他の書き込み";
+  const database = await openDatabase();
+  const putMap = (entry: unknown) =>
+    new Promise<void>((resolve, reject) => {
+      const tx = database.transaction(db.STORES.MAP_DATA, "readwrite");
+      tx.objectStore(db.STORES.MAP_DATA).put(entry, key);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  await putMap(value);
+  try {
+    // The head still matches, so the read is served from the cache...
+    const cached = await db.readApplicationSnapshot(options);
+    const next = structuredClone(cached.snapshot);
+    next.eventMetadata = { 読直改変イベント: { source: "local" } };
+    // ...and the save's own transaction detects the changed payload.
+    await expect(
+      db.commitApplicationSnapshotAtomically(next, {
+        expectedRoots: cached.expectedRoots,
+        changedStoresOnly: true,
+      }),
+    ).rejects.toMatchObject({ name: "PersistenceConflict" });
+    expect(await db.getAllData(db.STORES.EVENT_METADATA)).toEqual({
+      data: cached.snapshot.eventMetadata,
+    });
+  } finally {
+    // Leave the shared test database valid for subsequent restore tests.
+    await putMap(original);
+  }
+});
+
 it("rejects a changed unrelated store during an optimized atomic save", async () => {
   await db.restoreAppDataAtomically(makeAppData("全領域競合"));
   const before = await db.readApplicationSnapshot();

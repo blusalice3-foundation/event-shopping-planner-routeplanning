@@ -17,6 +17,7 @@ import {
 } from "./run-shopping-browser-evidence.mjs";
 
 import { performanceAcceptanceCriteriaByGroup } from "./shopping-performance-evidence-contract.mjs";
+import { performanceWorkersForGroup } from "./lib/performance-worker-policy.mjs";
 
 import {
   performanceBrowserLaunchMetadata,
@@ -98,11 +99,20 @@ test("normal runner keeps group order, siblings, argument boundaries and parent 
         false,
       );
       assert.ok(!call.args.includes("--retries=0"));
+      // The general functional run uses four workers (2026-12-04).
+      assert.deepEqual(
+        call.args.filter((arg) => arg.startsWith("--workers")),
+        ["--workers=4"],
+      );
     } else {
       assert.equal(call.args[0], options.npmCli);
       assert.equal(call.args[3], "--");
       assert.ok(call.args.includes("--retries=0"));
-      assert.ok(call.args.includes("--workers=1"));
+      // Every performance group collects with one worker.
+      assert.deepEqual(
+        call.args.filter((arg) => arg.startsWith("--workers")),
+        ["--workers=1"],
+      );
     }
   }
   const saved = JSON.parse(
@@ -339,12 +349,17 @@ test("dedicated scripts preserve tags/specs, preflight and zero retries without 
   const pkg = JSON.parse(
     await readFile(path.join(repository, "package.json"), "utf8"),
   );
-  for (const { script } of GROUPS.filter((r) => r.script)) {
+  for (const { group, script } of GROUPS.filter((r) => r.script)) {
     assert.match(
       pkg.scripts[script],
       /^node scripts\/verify-shopping-performance-evidence\.mjs preflight && playwright test tests\/browser\//,
     );
-    assert.match(pkg.scripts[script], /--workers=1 --retries=0$/);
+    assert.ok(
+      pkg.scripts[script].endsWith(
+        ` --workers=${performanceWorkersForGroup(group)} --retries=0`,
+      ),
+    );
+    assert.equal(performanceWorkersForGroup(group), 1);
   }
   assert.match(
     pkg.scripts["test:browser"],
@@ -725,7 +740,7 @@ test("ordinary PR and main CI retain the functional selection without performanc
     pkg.scripts["test:browser:functional"],
     'npm run build:release-a && playwright test --grep-invert "' +
       exclusion +
-      '"',
+      '" --workers=4',
   );
   assert.equal(
     pkg.scripts["test:browser:pr"],

@@ -1006,3 +1006,62 @@ describe("non-worker adapter with real IndexedDB transactions", () => {
     expect(port.getWriteStopReason!()).toBeUndefined();
   });
 });
+
+it("copies only the changed stores of a committed snapshot", async () => {
+  const base = snapshot();
+  base.mapData = { event: { "1日目": { cells: ["大きなマップ"] } } } as never;
+  base.eventConsistency = { event: createEventConsistency() };
+  const expectedRoots = {};
+  const port = createIndexedDbPersistenceCommandAdapter(
+    createDelegate({
+      readApplicationSnapshot: vi.fn(async () => ({
+        snapshot: base,
+        expectedRoots,
+        consistencyMissing: false,
+      })),
+    }),
+    createAuxiliaryDelegate(),
+  );
+  await port.readApplicationSnapshot();
+  const next = structuredClone(base);
+  next.eventConsistency.event.blockDetectionSettings = {
+    ...DEFAULT_BLOCK_DETECTION_SETTINGS,
+  };
+  const unchangedStores = (
+    Object.keys(next) as Array<keyof PersistenceSnapshot>
+  ).filter((store) => store !== "eventConsistency");
+  const clone = vi.spyOn(globalThis, "structuredClone");
+  try {
+    await port.commitApplicationSnapshotAtomically(next, {
+      expectedRoots,
+      changedStoresOnly: true,
+      unchangedStores,
+    });
+    // The unchanged map is not copied again after the save.
+    expect(clone).toHaveBeenCalledOnce();
+    expect(Object.keys(clone.mock.calls[0][0] as object)).toEqual([
+      "eventConsistency",
+    ]);
+
+    // A changed store is still copied: a later mutation by the caller
+    // does not reach what the adapter observed.
+    next.eventConsistency.event.blockDetectionSettings = null;
+    clone.mockClear();
+    expect(port.readBlockDetectionSettings("event")).toEqual(
+      DEFAULT_BLOCK_DETECTION_SETTINGS,
+    );
+
+    // Without the read's observation, the whole snapshot is copied.
+    clone.mockClear();
+    await port.commitApplicationSnapshotAtomically(next, {
+      expectedRoots: {},
+      changedStoresOnly: true,
+      unchangedStores,
+    });
+    expect(Object.keys(clone.mock.calls[0][0] as object).sort()).toEqual(
+      Object.keys(next).sort(),
+    );
+  } finally {
+    clone.mockRestore();
+  }
+});

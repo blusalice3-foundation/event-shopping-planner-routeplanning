@@ -478,13 +478,99 @@ export async function validateMapSnapshot(
   };
 }
 
+const hasOwnProperty = Object.prototype.hasOwnProperty;
+
+/**
+ * Strict structural identity of two values read from IndexedDB. Whatever it
+ * cannot prove identical (objects that are not plain, sparse arrays, another
+ * key order, -0 against 0) counts as different.
+ */
+const storedValuesIdentical = (left: unknown, right: unknown): boolean => {
+  if (
+    left === null ||
+    typeof left !== "object" ||
+    right === null ||
+    typeof right !== "object"
+  )
+    return Object.is(left, right);
+  const prototype = Object.getPrototypeOf(left);
+  if (prototype !== Object.getPrototypeOf(right)) return false;
+  if (Array.isArray(left)) {
+    const rightItems = right as unknown[];
+    const length = left.length;
+    if (
+      prototype !== Array.prototype ||
+      rightItems.length !== length ||
+      Object.keys(left).length !== length ||
+      Object.keys(rightItems).length !== length
+    )
+      return false;
+    for (let index = 0; index < length; index += 1)
+      if (
+        !hasOwnProperty.call(left, index) ||
+        !hasOwnProperty.call(rightItems, index) ||
+        !storedValuesIdentical(left[index], rightItems[index])
+      )
+        return false;
+    return true;
+  }
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const keys = Object.keys(leftRecord);
+  const rightKeys = Object.keys(rightRecord);
+  if (rightKeys.length !== keys.length) return false;
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
+    if (
+      rightKeys[index] !== key ||
+      !storedValuesIdentical(leftRecord[key], rightRecord[key])
+    )
+      return false;
+  }
+  return true;
+};
+
+// The fingerprint of the stored map depends only on its stored entries. The
+// entries verified last are kept with their result. A later save that reads
+// identical entries reuses that result instead of expanding and serializing
+// every cell again; any other entries are computed as before. Callers pass
+// entries read inside their own transaction and never modify them.
+let verifiedMapEntries: {
+  entries: Record<string, unknown>;
+  fingerprint: ReturnType<typeof createSynchronousFingerprint>;
+  knownKeys: readonly string[];
+} | null = null;
+
+const fingerprintStoredMapEntries = (
+  entries: Record<string, unknown>,
+): {
+  fingerprint: ReturnType<typeof createSynchronousFingerprint>;
+  knownKeys: string[];
+} => {
+  const verified = verifiedMapEntries;
+  if (verified && storedValuesIdentical(verified.entries, entries))
+    return {
+      fingerprint: { ...verified.fingerprint },
+      knownKeys: [...verified.knownKeys],
+    };
+  const { data, knownKeys } = materializeMapData(entries);
+  const fingerprint = createSynchronousFingerprint(data);
+  verifiedMapEntries = {
+    entries,
+    fingerprint: { ...fingerprint },
+    knownKeys: [...knownKeys],
+  };
+  return { fingerprint, knownKeys };
+};
+
 export function assertCurrentMapMatchesExpected(
   entries: Record<string, unknown>,
   metadata: unknown,
   expected: ObservedRevisionRoot,
 ): string[] {
-  const { data, knownKeys } = materializeMapData(entries);
-  const currentFingerprint = createSynchronousFingerprint(data);
+  const { fingerprint: currentFingerprint, knownKeys } =
+    fingerprintStoredMapEntries(entries);
   const metadataMissing = metadata === undefined || metadata === null;
 
   if (expected.synthetic) {

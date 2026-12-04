@@ -342,11 +342,13 @@ function planBatch(
           for (const mapKey of Object.keys(
             recordEntry(batch.base.mapData, event) ?? {},
           ))
+            // The existence check comes first: it is cheap, and a map that
+            // still exists never needs its whole content compared here.
             if (
               desired?.[mapKey] !== undefined &&
+              recordEntry(latest.mapData, event)?.[mapKey] === undefined &&
               semanticSignature(old?.[mapKey]) !==
-                semanticSignature(desired[mapKey]) &&
-              recordEntry(latest.mapData, event)?.[mapKey] === undefined
+                semanticSignature(desired[mapKey])
             )
               throw new MutationTargetMissingError();
         }
@@ -458,6 +460,7 @@ export function useApplicationSnapshot(
     observeSnapshot?(
       snapshot: PersistedStateValues,
       base: PersistedStateValues,
+      options?: { immediate?: boolean },
     ): Promise<void>;
     applied(snapshot: PersistedStateValues, events: string[]): void;
   }>({
@@ -693,6 +696,9 @@ export function useApplicationSnapshot(
             await handlers.current.observeSnapshot(
               snapshot as unknown as PersistedStateValues,
               base as unknown as PersistedStateValues,
+              // Sorting only reorders the list: save it without the debounce
+              // wait. Visit-list reorders keep their existing timing.
+              { immediate: changedStores[0] === "eventLists" },
             );
             // Other stores may have changed in another tab during debounce.
             // Adopt their latest durable values without writing them back.
@@ -708,6 +714,11 @@ export function useApplicationSnapshot(
             await persistence.commitApplicationSnapshotAtomically(snapshot, {
               expectedRoots,
               changedStoresOnly: true,
+              // `base` is the snapshot read with `expectedRoots`; unchanged
+              // stores (usually the large map) need not cross the worker.
+              unchangedStores: keys.filter(
+                (key) => !changedStores.includes(key),
+              ),
               ...(invalidatedEvents?.length ? { invalidatedEvents } : {}),
             });
         },
@@ -1248,11 +1259,14 @@ export function useApplicationSnapshot(
             const previous = (draft.current?.draft ?? previewRef.current)[key];
             // React state updaters are immutable. Preserve all untouched date branches
             // for day commands instead of cloning historical visits and route settings.
-            const current = (dayMutationStores as readonly string[]).includes(
-              key,
-            )
-              ? previous
-              : structuredClone(previous);
+            // Map geometry is immutable as well: an updater replaces a day map
+            // (or its blocks) and keeps the untouched cells by reference, so the
+            // later comparisons do not walk every cell.
+            const current =
+              key === "mapData" ||
+              (dayMutationStores as readonly string[]).includes(key)
+                ? previous
+                : structuredClone(previous);
             const next =
               typeof action === "function"
                 ? (action as (value: typeof current) => typeof current)(current)

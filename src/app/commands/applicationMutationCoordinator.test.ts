@@ -1353,3 +1353,141 @@ describe("optional apply lifecycle prototype (source only; not yet executed)", (
     },
   );
 });
+
+it("plans on the read's day maps without copying their cells", async () => {
+  const dayMap = {
+    maxRow: 1,
+    maxCol: 1,
+    cells: [{ row: 1, col: 1, value: "ユーザー登録" }],
+    mergedCells: [],
+    blocks: [],
+  };
+  const read = {
+    eventLists: { event: [{ id: "A", remarks: "", purchaseStatus: "None" }] },
+    eventConsistency: { event: createEventConsistency() },
+    eventMetadata: {},
+    executeModeItems: {},
+    dayModes: {},
+    mapData: {
+      event: { "1日目マップ": dayMap, "2日目マップ": structuredClone(dayMap) },
+    },
+    mapRotationSettings: {},
+    mapViewportSettings: {},
+    routeSettings: {},
+    hallDefinitions: {},
+    hallRouteSettings: {},
+  } as unknown as PersistenceSnapshot;
+  const before = structuredClone(read);
+  const commit = vi.fn(async () => undefined);
+  const coordinator = createApplicationMutationCoordinator({
+    readCurrent: () => read,
+    drain: async () => undefined,
+    readDurable: async () => ({
+      snapshot: read,
+      expectedRoots: {},
+      consistencyMissing: false,
+    }),
+    commit,
+    apply: () => undefined,
+  });
+  const replacement = { ...dayMap, maxRow: 2 };
+  let writeIntoSharedMap: unknown;
+  await coordinator.request({
+    id: "map",
+    events: ["event"],
+    plan(snapshot) {
+      const maps = snapshot.mapData as unknown as Record<
+        string,
+        Record<string, unknown>
+      >;
+      // Everything a planner may modify in place is its own copy.
+      expect(snapshot).not.toBe(read);
+      expect(snapshot.eventLists.event).not.toBe(read.eventLists.event);
+      expect(maps).not.toBe(read.mapData);
+      expect(maps.event).not.toBe(read.mapData.event);
+      // The cells themselves are the read's.
+      expect(maps.event["1日目マップ"]).toBe(dayMap);
+      // Writing into a shared map fails in tests.
+      try {
+        (maps.event["1日目マップ"] as typeof dayMap).cells.push({
+          row: 2,
+          col: 2,
+          value: "",
+        });
+      } catch (error) {
+        writeIntoSharedMap = error;
+      }
+      // Replacing, removing and adding maps stays within the plan.
+      maps.event["1日目マップ"] = replacement;
+      delete maps.event["2日目マップ"];
+      maps.other = {};
+      (snapshot.eventLists.event[0] as { remarks: string }).remarks = "変更";
+      return { snapshot };
+    },
+  });
+  expect(writeIntoSharedMap).toBeInstanceOf(TypeError);
+  expect(read).toEqual(before);
+  expect(read.mapData.event["1日目マップ"]).toBe(dayMap);
+  const [saved, , base] = commit.mock.calls[0] as unknown as [
+    PersistenceSnapshot,
+    unknown,
+    PersistenceSnapshot,
+  ];
+  expect(base).toBe(read);
+  expect(saved.mapData).toEqual({
+    event: { "1日目マップ": replacement },
+    other: {},
+  });
+  expect(saved.eventLists.event[0]).toMatchObject({ remarks: "変更" });
+});
+
+it("keeps an untouched map identical to the read for the changed-store check", async () => {
+  const read = {
+    eventLists: { event: [{ id: "A", remarks: "", purchaseStatus: "None" }] },
+    eventConsistency: { event: createEventConsistency() },
+    eventMetadata: {},
+    executeModeItems: {},
+    dayModes: {},
+    mapData: {
+      event: {
+        "1日目マップ": {
+          maxRow: 1,
+          maxCol: 1,
+          cells: [],
+          mergedCells: [],
+          blocks: [],
+        },
+      },
+    },
+    mapRotationSettings: {},
+    mapViewportSettings: {},
+    routeSettings: {},
+    hallDefinitions: {},
+    hallRouteSettings: {},
+  } as unknown as PersistenceSnapshot;
+  const commit = vi.fn(async () => undefined);
+  const coordinator = createApplicationMutationCoordinator({
+    readCurrent: () => read,
+    drain: async () => undefined,
+    readDurable: async () => ({
+      snapshot: read,
+      expectedRoots: {},
+      consistencyMissing: false,
+    }),
+    commit,
+    apply: () => undefined,
+  });
+  await coordinator.request({
+    id: "remarks",
+    events: ["event"],
+    plan(snapshot) {
+      (snapshot.eventLists.event[0] as { remarks: string }).remarks = "変更";
+      return { snapshot };
+    },
+  });
+  const [saved] = commit.mock.calls[0] as unknown as [PersistenceSnapshot];
+  expect(saved.mapData).toEqual(read.mapData);
+  expect(saved.mapData.event["1日目マップ"]).toBe(
+    read.mapData.event["1日目マップ"],
+  );
+});

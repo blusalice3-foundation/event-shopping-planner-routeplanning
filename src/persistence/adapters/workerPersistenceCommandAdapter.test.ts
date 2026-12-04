@@ -435,3 +435,72 @@ it.each(["remove-error", "changed"])(
     expect(port.getWriteStopReason!()).toBeUndefined();
   },
 );
+
+it("does not transfer stores left unchanged since the worker observation", async () => {
+  const raw = emptyApplicationSnapshot();
+  raw.eventLists = { event: [{ id: "1", title: "ユーザー登録" }] as never[] };
+  raw.mapData = { event: { "1日目": { cells: ["大きなマップ"] } } } as never;
+  const posted: Array<{ method: string; args: unknown[] }> = [];
+  class MockWorker {
+    onmessage?: (event: MessageEvent) => void;
+    postMessage(request: { id: number; method: string; args: unknown[] }) {
+      posted.push(structuredClone(request));
+      queueMicrotask(() =>
+        this.onmessage?.({
+          data: {
+            id: request.id,
+            result:
+              request.method === "read"
+                ? {
+                    delta: { full: structuredClone(raw) },
+                    observationId: 7,
+                    consistencyMissing: false,
+                  }
+                : undefined,
+            storageChanges: [],
+          },
+        } as MessageEvent),
+      );
+    }
+    terminate() {}
+  }
+  vi.stubGlobal("localStorage", { length: 0, key: () => null });
+  vi.stubGlobal("Worker", MockWorker);
+  const port = createWorkerPersistenceCommandAdapter();
+  const read = await port.readApplicationSnapshot();
+  const next = {
+    ...read.snapshot,
+    eventLists: { event: [{ id: "1", title: "既刊" }] as never[] },
+  };
+  const unchangedStores = (
+    Object.keys(next) as Array<keyof typeof next>
+  ).filter((store) => store !== "eventLists");
+
+  await port.commitApplicationSnapshotAtomically(next, {
+    expectedRoots: read.expectedRoots,
+    changedStoresOnly: true,
+    unchangedStores,
+  });
+  const scoped = posted.at(-1)!;
+  expect(scoped.method).toBe("commit");
+  expect(scoped.args[0]).toEqual({ eventLists: next.eventLists });
+  expect(scoped.args[1]).toMatchObject({
+    observationId: 7,
+    changedStoresOnly: true,
+    unchangedStores,
+  });
+
+  // Without an observation or the changed-stores mode, everything is sent.
+  await port.commitApplicationSnapshotAtomically(next, {
+    changedStoresOnly: true,
+    unchangedStores,
+  });
+  expect(posted.at(-1)!.args[0]).toEqual(next);
+  expect(posted.at(-1)!.args[1]).toMatchObject({ unchangedStores: [] });
+  await port.commitApplicationSnapshotAtomically(next, {
+    expectedRoots: read.expectedRoots,
+    unchangedStores,
+  });
+  expect(posted.at(-1)!.args[0]).toEqual(next);
+  expect(posted.at(-1)!.args[1]).toMatchObject({ unchangedStores: [] });
+});

@@ -773,7 +773,13 @@ export function useIndexedDbPersistence({
   // Reuse the debounced watcher and its per-store queue, rather than a second
   // DB writer. Unchanged roots keep their baseline references.
   const observeSnapshot = useCallback(
-    async (snapshot: PersistedStateValues, base: PersistedStateValues) => {
+    async (
+      snapshot: PersistedStateValues,
+      base: PersistedStateValues,
+      // The coordinator already merges queued operations, so an order-only
+      // list change gains nothing from the debounce wait.
+      options?: { immediate?: boolean },
+    ) => {
       assertWritesAllowed();
       const previous = latestValuesRef.current;
       const changedStores = (Object.keys(base) as PersistedStoreName[]).filter(
@@ -788,7 +794,10 @@ export function useIndexedDbPersistence({
       latestValuesRef.current = observedSnapshotRef.current;
       updatePersistenceStatus("unsaved");
       try {
-        await new Promise<void>((resolve) => setTimeout(resolve, saveDelayMs));
+        if (!options?.immediate)
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, saveDelayMs),
+          );
         assertWritesAllowed();
         await flushPendingSave();
         assertWritesAllowed();
