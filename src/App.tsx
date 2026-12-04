@@ -357,7 +357,6 @@ const App: React.FC = () => {
   const xlsxOperationActivity =
     concurrentStatus.xlsxOperation?.activity ?? null;
   const {
-    mapTabMenuOpen,
     setMapTabMenuOpen,
     highlightedMapCell,
     setHighlightedMapCell,
@@ -381,10 +380,6 @@ const App: React.FC = () => {
       overlayCommands.status.showSmartInsertToast(message, tone);
     },
   );
-  const mapToggleLongPressRef = React.useRef<number | null>(null);
-  const mapToggleLongPressFiredRef = React.useRef(false);
-  const mapToggleButtonRef = React.useRef<HTMLButtonElement>(null);
-  const mapToggleMenuRef = React.useRef<HTMLDivElement>(null);
   const {
     selectedItemIds,
     selectedBlockFilters,
@@ -1488,22 +1483,6 @@ const App: React.FC = () => {
     return listProjectors.day(items, activeTab, true);
   }, [items, activeTab, activeEventName, eventDates, listProjectors]);
 
-  React.useEffect(() => {
-    if (mapTabMenuOpen !== "mapToggle") return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        mapToggleMenuRef.current &&
-        !mapToggleMenuRef.current.contains(e.target as Node) &&
-        mapToggleButtonRef.current &&
-        !mapToggleButtonRef.current.contains(e.target as Node)
-      ) {
-        setMapTabMenuOpen(null);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [mapTabMenuOpen, setMapTabMenuOpen]);
-
   const smartInsertLongPressRef = React.useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
@@ -2531,11 +2510,6 @@ const App: React.FC = () => {
             mapSelectedHallId,
             mapSmartInsertEnabled,
             mapSmartInsertMode,
-            mapTabMenuOpen,
-            mapToggleButtonRef,
-            mapToggleLongPressFiredRef,
-            mapToggleLongPressRef,
-            mapToggleMenuRef,
             mapViewActive,
             smartInsertLongPressRef,
             smartInsertLongPressTriggeredRef,
@@ -2596,6 +2570,7 @@ const App: React.FC = () => {
             getHallExecuteCount,
             getHallTotalItemCount,
             handleMapTabRotationAngleChange,
+            onImportMap: handleImportMapData,
             openVisitListPanel,
             setBlockDefinitionMode: (open) => {
               if (open) openMapEditor("block-definition");
@@ -2612,7 +2587,6 @@ const App: React.FC = () => {
             setMapSelectedHallId,
             setMapSmartInsertEnabled,
             setMapSmartInsertMode,
-            setMapTabMenuOpen,
             setSimpleHallDefinitionMode: (open) => {
               if (open) openMapEditor("simple-hall-definition");
             },

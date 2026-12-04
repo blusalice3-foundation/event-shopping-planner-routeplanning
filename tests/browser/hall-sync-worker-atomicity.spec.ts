@@ -291,14 +291,14 @@ async function openPanel(page: Page, simple: boolean) {
       .click();
   } else {
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-    await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-    await page.mouse.down();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     const action = page.getByRole("button", {
-      name: "🏛️ ホール定義",
+      name: "ホール定義",
       exact: true,
     });
     await expect(action).toBeVisible();
-    await page.mouse.up();
     await action.click();
   }
   return page.getByRole("dialog", {

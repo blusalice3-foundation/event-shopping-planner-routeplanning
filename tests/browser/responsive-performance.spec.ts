@@ -2109,14 +2109,14 @@ test("visit panel reorder, discard, save and long press stay scoped with 10000 h
     ).toBe(false);
   };
   const openPanel = async () => {
-    await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-    await page.mouse.down();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     const button = page.getByRole("button", {
-      name: "📍 訪問リスト",
+      name: "訪問リスト",
       exact: true,
     });
     await expect(button).toBeVisible();
-    await page.mouse.up();
     await button.click();
     await expect(page.locator("[data-drag-item]")).toHaveCount(5);
   };

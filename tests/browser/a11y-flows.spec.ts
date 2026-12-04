@@ -318,19 +318,10 @@ const auditCurrentState = async (
   return violations;
 };
 
-const openMapLongPressMenu = async (page: Page) => {
-  const mapToggle = page.getByTitle("リスト表示に切り替え");
-  await mapToggle.dispatchEvent("pointerdown", {
-    button: 0,
-    isPrimary: true,
-    pointerType: "mouse",
-  });
-  await page.waitForTimeout(550);
-  await mapToggle.dispatchEvent("pointerup", {
-    button: 0,
-    isPrimary: true,
-    pointerType: "mouse",
-  });
+const openMapToolsMenu = async (page: Page) => {
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
 };
 
 const openItemLongPressMenu = async (page: Page, itemId: string) => {
@@ -711,8 +702,11 @@ test("@a11y representative list, focus, map, and dialog flows have no moderate-o
   await expect(page.getByTitle("リスト表示に切り替え")).toBeVisible();
   violations.push(...(await auditCurrentState(page, "map-view")));
 
-  await openMapLongPressMenu(page);
-  const visitListAction = page.getByRole("button", { name: /訪問リスト/ });
+  await openMapToolsMenu(page);
+  const visitListAction = page.getByRole("button", {
+    name: "訪問リスト",
+    exact: true,
+  });
   await expect(visitListAction).toBeVisible();
   await visitListAction.click();
   await expect(
@@ -721,8 +715,11 @@ test("@a11y representative list, focus, map, and dialog flows have no moderate-o
   violations.push(...(await auditCurrentState(page, "map-visit-list-dialog")));
   await page.getByTitle("閉じる").click();
 
-  await openMapLongPressMenu(page);
-  const hallDefinitionAction = page.getByRole("button", { name: /ホール定義/ });
+  await openMapToolsMenu(page);
+  const hallDefinitionAction = page.getByRole("button", {
+    name: "ホール定義",
+    exact: true,
+  });
   await expect(hallDefinitionAction).toBeVisible();
   await hallDefinitionAction.click();
   await expect(

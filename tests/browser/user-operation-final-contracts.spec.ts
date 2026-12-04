@@ -177,11 +177,11 @@ async function storedMaps(page: Page) {
 }
 
 async function openMapTool(page: Page, name: string) {
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const action = page.getByRole("button", { name, exact: true });
   await expect(action).toBeVisible();
-  await page.mouse.up();
   await action.click();
 }
 
@@ -235,10 +235,7 @@ async function startSelection(
   kind: "block" | "hall",
   name: string,
 ) {
-  await openMapTool(
-    page,
-    kind === "block" ? "🔲 ブロック定義" : "🏛️ ホール定義",
-  );
+  await openMapTool(page, kind === "block" ? "ブロック定義" : "ホール定義");
   await page.getByRole("button", { name: "+ 新規", exact: true }).click();
   await page
     .getByPlaceholder(kind === "block" ? "例: ア, め, N" : "例: 東1ホール")
@@ -606,7 +603,7 @@ test("OP08 deleting the selected swap visit via the map popup rejects index reus
     "eventLists",
   );
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await openMapTool(page, "📍 訪問リスト");
+  await openMapTool(page, "訪問リスト");
   const rows = page.locator("[data-drag-item]");
   await expect(rows).toHaveCount(3);
   await page.getByRole("button", { name: "入れ替え", exact: true }).click();
@@ -670,7 +667,7 @@ test("OP08 deleting the selected swap visit via the map popup rejects index reus
   await page.reload();
   await page.getByText(eventName, { exact: true }).click();
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await openMapTool(page, "📍 訪問リスト");
+  await openMapTool(page, "訪問リスト");
   await expect(rows.first()).toContainText("サークル2");
   expect(await stored(page, "executeModeItems")).toMatchObject({
     [eventName]: { "1日目": ["2", "3"] },

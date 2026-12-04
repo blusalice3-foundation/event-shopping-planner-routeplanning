@@ -430,14 +430,14 @@ async function loadSavedSnapshot(page: Page, source: PersistenceSnapshot) {
   ).toBeVisible();
 }
 async function openVisitList(page: Page) {
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const openPanel = page.getByRole("button", {
-    name: "📍 訪問リスト",
+    name: "訪問リスト",
     exact: true,
   });
   await expect(openPanel).toBeVisible();
-  await page.mouse.up();
   await openPanel.click();
 }
 async function reorderVisitList(page: Page) {
@@ -909,14 +909,14 @@ test("block definition waits for renewed approval after another tab changes prio
 }) => {
   await restore(page, mapBackup());
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const blocks = page.getByRole("button", {
-    name: "🔲 ブロック定義",
+    name: "ブロック定義",
     exact: true,
   });
   await expect(blocks).toBeVisible();
-  await page.mouse.up();
   await blocks.click();
   await page.getByRole("button", { name: /A.*2セル/ }).click();
   await page.getByPlaceholder("例: ア, め, N").fill("Ａ");
@@ -1007,14 +1007,14 @@ for (const origin of ["visit panel", "map item edit"] as const) {
     await restore(page, source);
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
     if (origin === "visit panel") {
-      await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-      await page.mouse.down();
+      await page
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
       const openPanel = page.getByRole("button", {
-        name: "📍 訪問リスト",
+        name: "訪問リスト",
         exact: true,
       });
       await expect(openPanel).toBeVisible();
-      await page.mouse.up();
       await openPanel.click();
     } else {
       // At 100% zoom and the initial zero offset, A-1 is row 2 / column 2.
@@ -1199,14 +1199,14 @@ for (const origin of ["visit panel", "map item edit"] as const) {
       .getByRole("button", { name: "A-1のアイテム一覧を閉じる", exact: true })
       .click();
     if (origin === "visit panel") {
-      await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-      await page.mouse.down();
+      await page
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
       const openPanel = page.getByRole("button", {
-        name: "📍 訪問リスト",
+        name: "訪問リスト",
         exact: true,
       });
       await expect(openPanel).toBeVisible();
-      await page.mouse.up();
       await openPanel.click();
       await page.getByTitle("優先度を変更", { exact: true }).first().click();
       await page.getByRole("button", { name: "最優先", exact: true }).click();
@@ -1286,14 +1286,14 @@ for (const kind of ["detailed", "simple"] as const) {
     }
     await loadSavedSnapshot(page, source);
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-    await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-    await page.mouse.down();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     const openHalls = page.getByRole("button", {
-      name: "🏛️ ホール定義",
+      name: "ホール定義",
       exact: true,
     });
     await expect(openHalls).toBeVisible();
-    await page.mouse.up();
     await openHalls.click();
     const editor = page.getByRole("dialog", { name: "ホール定義エリア設定" });
     await editor
@@ -3220,14 +3220,14 @@ for (const timing of ["before apply", "confirmation"] as const) {
         page.on("pageerror", (error) => errors.push(error.message));
         await restore(page, mapBackup());
         await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-        await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-        await page.mouse.down();
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         const blocks = page.getByRole("button", {
-          name: "🔲 ブロック定義",
+          name: "ブロック定義",
           exact: true,
         });
         await expect(blocks).toBeVisible();
-        await page.mouse.up();
         await blocks.click();
         await page.getByRole("button", { name: /A.*2セル/ }).click();
         await page.getByPlaceholder("例: ア, め, N").fill("Ａ");
@@ -5125,14 +5125,14 @@ function op01Backup() {
   };
 }
 async function startOP01Selection(page: Page, kind: "block" | "hall") {
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const action = page.getByRole("button", {
-    name: kind === "block" ? "🔲 ブロック定義" : "🏛️ ホール定義",
+    name: kind === "block" ? "ブロック定義" : "ホール定義",
     exact: true,
   });
   await expect(action).toBeVisible();
-  await page.mouse.up();
   await action.click();
   if (kind === "block") {
     await page.getByRole("button", { name: /A.*2セル/ }).click();
@@ -5403,14 +5403,14 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
   await restore(page, op01Backup());
   const beforeItems = await stored(page, "eventLists");
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const action = page.getByRole("button", {
-    name: "🏛️ ホール定義",
+    name: "ホール定義",
     exact: true,
   });
   await expect(action).toBeVisible();
-  await page.mouse.up();
   await action.click();
   const panel = page.getByRole("dialog", { name: "ホール定義エリア設定" });
   let currentName = "東館";

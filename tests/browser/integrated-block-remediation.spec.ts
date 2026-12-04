@@ -132,13 +132,10 @@ async function restore(page: Page, map = createMap()) {
 async function openBlocks(page: Page) {
   const mapToggle = page.getByTitle("マップ表示に切り替え", { exact: true });
   if (await mapToggle.count()) await mapToggle.click();
-  // Exercise the existing long-press menu without changing touch/OS handling.
   await page
-    .getByTitle("リスト表示に切り替え", { exact: true })
-    .click({ delay: 650 });
-  await page
-    .getByRole("button", { name: "🔲 ブロック定義", exact: true })
+    .getByRole("button", { name: "メインメニュー", exact: true })
     .click();
+  await page.getByRole("button", { name: "ブロック定義", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "ブロック定義", exact: true });
   await expect(panel).toBeVisible();
   return panel;

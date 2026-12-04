@@ -187,11 +187,6 @@ export type AppHeaderShellModel = {
     readonly mapSelectedHallId: string;
     readonly mapSmartInsertEnabled: boolean;
     readonly mapSmartInsertMode: SmartInsertMode;
-    readonly mapTabMenuOpen: string | null;
-    readonly mapToggleButtonRef: React.MutableRefObject<HTMLButtonElement | null>;
-    readonly mapToggleLongPressFiredRef: React.MutableRefObject<boolean>;
-    readonly mapToggleLongPressRef: React.MutableRefObject<number | null>;
-    readonly mapToggleMenuRef: React.MutableRefObject<HTMLDivElement | null>;
     readonly mapViewActive: boolean;
     readonly smartInsertLongPressRef: React.MutableRefObject<ReturnType<
       typeof setTimeout
@@ -253,6 +248,7 @@ export type AppHeaderShellActions = {
     readonly getHallExecuteCount: (hallId: string) => number;
     readonly getHallTotalItemCount: (hallId: string) => number;
     readonly handleMapTabRotationAngleChange: (angle: number) => void;
+    readonly onImportMap: (eventName: string) => void;
     readonly openVisitListPanel: (mapTab: string) => void;
     readonly setBlockDefinitionMode: React.Dispatch<
       React.SetStateAction<boolean>
@@ -276,9 +272,6 @@ export type AppHeaderShellActions = {
     >;
     readonly setMapSmartInsertMode: React.Dispatch<
       React.SetStateAction<SmartInsertMode>
-    >;
-    readonly setMapTabMenuOpen: React.Dispatch<
-      React.SetStateAction<string | null>
     >;
     readonly setSimpleHallDefinitionMode: React.Dispatch<
       React.SetStateAction<boolean>
@@ -383,11 +376,6 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       mapSelectedHallId,
       mapSmartInsertEnabled,
       mapSmartInsertMode,
-      mapTabMenuOpen,
-      mapToggleButtonRef,
-      mapToggleLongPressFiredRef,
-      mapToggleLongPressRef,
-      mapToggleMenuRef,
       mapViewActive,
       smartInsertLongPressRef,
       smartInsertLongPressTriggeredRef,
@@ -443,6 +431,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       getHallExecuteCount,
       getHallTotalItemCount,
       handleMapTabRotationAngleChange,
+      onImportMap,
       openVisitListPanel,
       setBlockDefinitionMode,
       setGlobalHallOrderPanelOpen,
@@ -453,7 +442,6 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       setMapSelectedHallId,
       setMapSmartInsertEnabled,
       setMapSmartInsertMode,
-      setMapTabMenuOpen,
       setSimpleHallDefinitionMode,
       showSmartInsertToast,
     },
@@ -549,6 +537,26 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       globalHallOrderHalls.length > 0 ||
       hasUndefinedPriorityItems),
   );
+  // マップ単独表示のときだけ、表示中のマップに対する操作をメニューへ出す。
+  const mapTools =
+    activeEventName &&
+    mainContentVisible &&
+    mapViewActive &&
+    currentMapTabName &&
+    currentMode !== "focus"
+      ? {
+          mapName: currentMapTabName,
+          blockCount: currentMapData?.blocks.length ?? null,
+          onOpenVisitList: () => openVisitListPanel(currentMapTabName),
+          onOpenBlockDefinition: () => setBlockDefinitionMode(true),
+          onOpenHallDefinition: () => setHallDefinitionMode(true),
+          onOpenHallOrder:
+            currentMapData && currentHalls.length > 0
+              ? () => setMapIsHallOrderOpen(true)
+              : null,
+          onImportMap: () => onImportMap(activeEventName),
+        }
+      : null;
   const showEventListFromMenu = () => {
     setItemToEdit(null);
     handleClearSelection();
@@ -580,112 +588,48 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <h1 className="min-w-[5rem] flex-1 truncate text-[17px] font-bold text-slate-900 dark:text-white">
-                    {activeEventName || "即売会購入巡回表"}
-                  </h1>
+                  {/* イベント名のすぐ右に、マップ表示の切り替えを置く */}
+                  <div className="flex min-w-[5rem] flex-1 items-center gap-1.5">
+                    <h1 className="min-w-0 truncate text-[17px] font-bold text-slate-900 dark:text-white">
+                      {activeEventName || "即売会購入巡回表"}
+                    </h1>
 
-                  {activeEventName &&
-                    mainContentVisible &&
-                    getMapTabForDate(activeEventDate || "") && (
-                      <div className="relative -order-1 flex-none">
-                        <button
-                          ref={mapToggleButtonRef}
-                          type="button"
-                          aria-pressed={mapViewActive}
-                          onClick={() => {
-                            if (mapToggleLongPressFiredRef.current) {
-                              mapToggleLongPressFiredRef.current = false;
-                              return;
+                    {activeEventName &&
+                      mainContentVisible &&
+                      getMapTabForDate(activeEventDate || "") && (
+                        <div className="flex-none">
+                          <button
+                            type="button"
+                            aria-pressed={mapViewActive}
+                            onClick={onToggleEventSurface}
+                            className={`flex touch-manipulation select-none items-center justify-center rounded-full transition-colors duration-200 [-webkit-tap-highlight-color:transparent] ${headerControlSize} ${
+                              mapViewActive
+                                ? "bg-blue-600 text-white"
+                                : "border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
+                            }`}
+                            title={
+                              mapViewActive
+                                ? "リスト表示に切り替え"
+                                : "マップ表示に切り替え"
                             }
-                            onToggleEventSurface();
-                          }}
-                          onPointerDown={() => {
-                            if (!mapViewActive) return;
-                            mapToggleLongPressRef.current = window.setTimeout(
-                              () => {
-                                mapToggleLongPressFiredRef.current = true;
-                                setMapTabMenuOpen("mapToggle");
-                                mapToggleLongPressRef.current = null;
-                              },
-                              500,
-                            );
-                          }}
-                          onPointerUp={() => {
-                            if (mapToggleLongPressRef.current) {
-                              clearTimeout(mapToggleLongPressRef.current);
-                              mapToggleLongPressRef.current = null;
-                            }
-                          }}
-                          onPointerCancel={() => {
-                            if (mapToggleLongPressRef.current) {
-                              clearTimeout(mapToggleLongPressRef.current);
-                              mapToggleLongPressRef.current = null;
-                            }
-                          }}
-                          className={`flex touch-manipulation select-none items-center justify-center rounded-full transition-colors duration-200 [-webkit-tap-highlight-color:transparent] ${headerControlSize} ${
-                            mapViewActive
-                              ? "bg-blue-600 text-white"
-                              : "border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
-                          }`}
-                          title={
-                            mapViewActive
-                              ? "リスト表示に切り替え"
-                              : "マップ表示に切り替え"
-                          }
-                        >
-                          <svg
-                            className={`pointer-events-none ${headerIconSize}`}
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
                           >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
-                            />
-                          </svg>
-                        </button>
-                        {mapTabMenuOpen === "mapToggle" && (
-                          <div
-                            ref={mapToggleMenuRef}
-                            className="absolute left-1/2 top-[calc(100%+0.25rem)] z-50 min-w-[160px] -translate-x-1/2 rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800"
-                          >
-                            <div className="py-1">
-                              <button
-                                onClick={() => {
-                                  setMapTabMenuOpen(null);
-                                  if (currentMapTabName)
-                                    openVisitListPanel(currentMapTabName);
-                                }}
-                                className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2"
-                              >
-                                <span>📍</span> 訪問リスト
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setMapTabMenuOpen(null);
-                                  setBlockDefinitionMode(true);
-                                }}
-                                className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2"
-                              >
-                                <span>🔲</span> ブロック定義
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setMapTabMenuOpen(null);
-                                  setHallDefinitionMode(true);
-                                }}
-                                className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2"
-                              >
-                                <span>🏛️</span> ホール定義
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                            <svg
+                              className={`pointer-events-none ${headerIconSize}`}
+                              fill="none"
+                              stroke="currentColor"
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"
+                              />
+                            </svg>
+                          </button>
+                        </div>
+                      )}
+                  </div>
                   {/* 表示処理の補足 */}
                   <div className="relative -order-2 flex-none">
                     <button
@@ -724,6 +668,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       events={eventSummaries}
                       showSimpleHallDefinition={showSimpleHallDefinition}
                       showHallOrder={showHallOrder}
+                      mapTools={mapTools}
                       onClose={closeSideMenu}
                       onShowEventList={showEventListFromMenu}
                       onSelectEvent={onSelectEvent}

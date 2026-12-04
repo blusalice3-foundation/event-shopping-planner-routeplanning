@@ -9,6 +9,17 @@ export type AppSideMenuEventSummary = {
   readonly dayCount: number;
 };
 
+// マップ単独表示のときだけ渡す、表示中のマップに対する操作。
+export type AppSideMenuMapTools = {
+  readonly mapName: string;
+  readonly blockCount: number | null;
+  readonly onOpenVisitList: () => void;
+  readonly onOpenBlockDefinition: () => void;
+  readonly onOpenHallDefinition: () => void;
+  readonly onOpenHallOrder: (() => void) | null;
+  readonly onImportMap: () => void;
+};
+
 export type AppSideMenuProps = {
   readonly open: boolean;
   readonly layoutMode: LayoutMode;
@@ -17,6 +28,7 @@ export type AppSideMenuProps = {
   readonly events: readonly AppSideMenuEventSummary[];
   readonly showSimpleHallDefinition: boolean;
   readonly showHallOrder: boolean;
+  readonly mapTools?: AppSideMenuMapTools | null;
   readonly onClose: () => void;
   readonly onShowEventList: () => void;
   readonly onSelectEvent: (eventName: string) => void;
@@ -31,6 +43,21 @@ const secondaryButtonClass =
 const primaryButtonClass =
   "flex min-h-11 w-full touch-manipulation select-none items-center gap-2.5 rounded-[10px] border border-slate-300 bg-slate-50 px-3 text-left text-[15px] font-bold text-slate-900 transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700";
 
+const MapToolIcon: React.FC<{ readonly d: string }> = ({ d }) => (
+  <svg
+    aria-hidden="true"
+    className="pointer-events-none h-[18px] w-[18px] flex-none"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    viewBox="0 0 24 24"
+  >
+    <path d={d} />
+  </svg>
+);
+
 const AppSideMenu: React.FC<AppSideMenuProps> = ({
   open,
   layoutMode,
@@ -39,6 +66,7 @@ const AppSideMenu: React.FC<AppSideMenuProps> = ({
   events,
   showSimpleHallDefinition,
   showHallOrder,
+  mapTools = null,
   onClose,
   onShowEventList,
   onSelectEvent,
@@ -200,6 +228,70 @@ const AppSideMenu: React.FC<AppSideMenuProps> = ({
             )}
           </div>
         </div>
+
+        {mapTools && (
+          <div
+            role="group"
+            aria-label="このマップ"
+            data-testid="app-side-menu-map-tools"
+            className="flex flex-col gap-0.5 border-t border-slate-200 px-3 pb-1.5 pt-2 dark:border-slate-700"
+          >
+            <h3 className="flex items-baseline gap-1.5 px-1 pb-1 text-[13px] font-bold text-slate-500 dark:text-slate-400">
+              <span className="flex-none">このマップ</span>
+              <span className="min-w-0 truncate font-medium">
+                {mapTools.mapName}
+              </span>
+            </h3>
+            <button
+              type="button"
+              onClick={run(mapTools.onOpenVisitList)}
+              className={secondaryButtonClass}
+            >
+              <MapToolIcon d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" />
+              訪問リスト
+            </button>
+            <button
+              type="button"
+              onClick={run(mapTools.onOpenBlockDefinition)}
+              aria-label="ブロック定義"
+              className={secondaryButtonClass}
+            >
+              <MapToolIcon d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+              <span className="flex-1">ブロック定義</span>
+              {mapTools.blockCount !== null && (
+                <span className="flex-none text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {mapTools.blockCount}件
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={run(mapTools.onOpenHallDefinition)}
+              className={secondaryButtonClass}
+            >
+              <MapToolIcon d="M2 12L12 6l10 6M4 12v6h16v-6" />
+              ホール定義
+            </button>
+            {mapTools.onOpenHallOrder && (
+              <button
+                type="button"
+                onClick={run(mapTools.onOpenHallOrder)}
+                className={secondaryButtonClass}
+              >
+                <MapToolIcon d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                ホール間移動順序
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={run(mapTools.onImportMap)}
+              className={secondaryButtonClass}
+            >
+              <MapToolIcon d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" />
+              マップデータ取り込み
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-col gap-0.5 border-t border-slate-200 px-3 pb-3 pt-2 dark:border-slate-700">
           {showSimpleHallDefinition && (

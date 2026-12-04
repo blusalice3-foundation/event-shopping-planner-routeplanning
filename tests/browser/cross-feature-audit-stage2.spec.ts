@@ -430,14 +430,14 @@ test("11番 訪問リストの区間反転は複数スペースの範囲をス�
     ),
   );
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const openPanel = page.getByRole("button", {
-    name: "📍 訪問リスト",
+    name: "訪問リスト",
     exact: true,
   });
   await expect(openPanel).toBeVisible();
-  await page.mouse.up();
   await openPanel.click();
   const rows = page.locator("[data-drag-item]");
   const order = () =>
