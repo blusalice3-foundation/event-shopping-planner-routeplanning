@@ -834,7 +834,7 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
   await page.getByTitle("ホール順を編集", { exact: true }).click();
   const order = page.getByRole("dialog", { name: "ホール間移動順序" });
-  await order.getByRole("button", { name: "▼", exact: true }).click();
+  await order.getByRole("button", { name: /を下へ移動$/ }).click();
   await order.getByRole("button", { name: "保存", exact: true }).click();
   await expect
     .poll(() => stored(page, "eventConsistency"))
@@ -1622,7 +1622,7 @@ test.describe("spreadsheet and save-conflict connections", () => {
             order.locator(".font-medium").filter({ hasText: /^ホール[AB]$/ }),
           ).toHaveText(["ホールA", "ホールB"]);
           await order
-            .getByRole("button", { name: "▼", exact: true })
+            .getByRole("button", { name: /を下へ移動$/ })
             .first()
             .click();
           if (failure === "conflicts") await forceThreeSnapshotConflicts(page);

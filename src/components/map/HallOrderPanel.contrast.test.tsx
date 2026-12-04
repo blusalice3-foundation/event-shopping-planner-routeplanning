@@ -150,7 +150,7 @@ it.each([false, true])(
       />
     );
     const view = render(panel(true));
-    fireEvent.click(view.getAllByRole("button", { name: /^▼$/ })[0]);
+    fireEvent.click(view.getAllByRole("button", { name: /を下へ移動$/ })[0]);
     fireEvent.click(view.getByRole("button", { name: /^保存$/ }));
     expect(update).toHaveBeenCalledExactlyOnceWith({
       ...settings,
