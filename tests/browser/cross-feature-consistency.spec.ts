@@ -244,7 +244,7 @@ test("search brings an initially unmounted item into view and repeats after anot
     page,
     backup(Array.from({ length: 120 }, (_, index) => item(String(index + 1)))),
   );
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await expect
     .poll(async () => stored(page, "dayModes"))
     .toMatchObject({
@@ -2156,7 +2156,7 @@ test("focus map shows mixed execution counts separately from candidates and the 
     "2日目": [],
   };
   await restore(page, source);
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await page.getByTitle("集中モード", { exact: true }).click();
   await expect(page.locator("#focus-mode-footer")).toBeVisible();
   await page.getByTitle("マップを表示", { exact: true }).click();
@@ -5631,7 +5631,7 @@ test("OP09: resumed phase synchronizes replacement postponed targets before reco
     });
     observer.observe(document.body, { childList: true, subtree: true });
   });
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await page.getByTitle("集中モード", { exact: true }).click();
   await expect(page.getByLabel("phase", { exact: true })).toHaveValue(
     "postponed",

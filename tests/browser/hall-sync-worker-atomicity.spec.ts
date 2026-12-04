@@ -282,11 +282,14 @@ function payload<T>(rows: StoredRows, store: string): T {
 
 async function openPanel(page: Page, simple: boolean) {
   await page.getByRole("button", { name: /^1日目/ }).click();
-  if (simple)
+  if (simple) {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page
       .getByTitle("ホール定義（ブロック割当）", { exact: true })
       .click();
-  else {
+  } else {
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
     await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
     await page.mouse.down();

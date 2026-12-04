@@ -434,6 +434,9 @@ test("OP02 simple halls sync twice with committed display IDs and retain day-spe
   };
   await restore(page, source);
   const beforeItems = await stored(page, "eventLists");
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("ホール定義（ブロック割当）", { exact: true }).click();
   const panel = page.getByRole("dialog", {
     name: "ホール定義（ブロック割当）",
@@ -509,6 +512,9 @@ test("OP02 simple halls sync twice with committed display IDs and retain day-spe
   expect(await stored(page, "eventLists")).toEqual(beforeItems);
   await page.reload();
   await page.getByText(eventName, { exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("ホール定義（ブロック割当）", { exact: true }).click();
   await expect(
     panel.getByRole("button").filter({ hasText: "二度目の簡易ホール" }),
@@ -759,7 +765,7 @@ test("OP09 resume synchronizes a replacement late target before recovering an em
         trace.completionScreens++;
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await page.getByTitle("集中モード", { exact: true }).click();
   await expect(page.getByLabel("phase", { exact: true })).toHaveValue("late");
   await expect(page.locator('[data-item-id="3"]')).toBeVisible();

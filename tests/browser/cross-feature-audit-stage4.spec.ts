@@ -252,7 +252,10 @@ test.describe("15番 「アイテム追加」の参加日の初期値を表示�
             .map((entry) => entry.eventDate),
         )
         .toEqual([target]);
-      await expect(dayTab(page, target)).toHaveClass(/bg-blue-600/);
+      await expect(dayTab(page, target)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
       await expect(dayTab(page, "1日目")).toHaveCount(
         label === "2日目" ? 1 : 0,
       );
@@ -275,7 +278,7 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
     await row(page, "d1-a").getByRole("checkbox").check();
     await expect(page.getByTitle("選択を解除")).toBeVisible();
     await longPressDay(page, "2日目");
-    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await expect(dayTab(page, "2日目")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => ids(page, "candidate")).toEqual(["d2-a", "d2-b"]);
     await expect(page.getByTitle("選択を解除")).toHaveCount(0);
     await expect(blockFilter(page, "A")).not.toHaveClass(/bg-blue-600/);
@@ -334,7 +337,10 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
         ).toBeVisible();
       }
       if (route !== "event")
-        await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+        await expect(dayTab(page, "2日目")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
       await expect(
         page.getByRole("button", { name: "巡回順", exact: true }),
       ).toBeVisible();

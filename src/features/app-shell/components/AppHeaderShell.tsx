@@ -587,7 +587,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   {activeEventName &&
                     mainContentVisible &&
                     getMapTabForDate(activeEventDate || "") && (
-                      <div className="relative flex-none">
+                      <div className="relative -order-1 flex-none">
                         <button
                           ref={mapToggleButtonRef}
                           type="button"
@@ -687,7 +687,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       </div>
                     )}
                   {/* 表示処理の補足 */}
-                  <div className="relative order-first flex-none">
+                  <div className="relative -order-2 flex-none">
                     <button
                       onClick={(e) => {
                         e.preventDefault();
@@ -1247,7 +1247,8 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           key={mode}
                           onClick={() => handleSetViewMode(mode)}
                           aria-pressed={currentMode === mode}
-                          className={`touch-manipulation select-none px-3 transition-colors [-webkit-tap-highlight-color:transparent] ${
+                          aria-label={title}
+                          className={`touch-manipulation select-none px-3transition-colors [-webkit-tap-highlight-color:transparent] ${
                             compactControls
                               ? "h-5 rounded-[10px] text-[13px]"
                               : "h-[23px] rounded-xl text-sm"
@@ -1574,7 +1575,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   compactControls ? "py-[5px]" : "py-1"
                 }`}
               >
-                {!activeEventName && (
+                {(!activeEventName || activeTab === "eventList") && (
                   <TabButton
                     tab="eventList"
                     label="イベント一覧"

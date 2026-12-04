@@ -1346,9 +1346,9 @@ const modeTitles: Record<PerformanceMode, string> = {
   focus: "集中モード",
 };
 const modeClasses: Record<PerformanceMode, string> = {
-  edit: "bg-blue-100",
-  execute: "bg-green-100",
-  focus: "bg-purple-100",
+  edit: "bg-blue-600",
+  execute: "bg-blue-600",
+  focus: "bg-violet-600",
 };
 async function measureModeClick(page: Page, mode: PerformanceMode) {
   const button = page.getByTitle(modeTitles[mode], { exact: true });
@@ -1870,7 +1870,7 @@ for (const concentrated of [false, true]) {
     await page.reload();
     await page.getByText(eventName, { exact: true }).click();
     await expect(page.getByTitle(modeTitles.edit, { exact: true })).toHaveClass(
-      /bg-blue-100/,
+      /bg-blue-600/,
     );
     expect(errors).toEqual([]);
   });
@@ -2167,7 +2167,7 @@ test("visit panel reorder, discard, save and long press stay scoped with 10000 h
   await page.getByTitle("リスト表示に切り替え", { exact: true }).click();
   const execute = page.getByTitle("実行モード", { exact: true });
   await execute.click();
-  await expect(execute).toHaveClass(/bg-green-100/);
+  await expect(execute).toHaveClass(/bg-blue-600/);
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
   await openPanel();
   await reorder(reordered);

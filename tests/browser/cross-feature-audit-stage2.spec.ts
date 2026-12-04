@@ -128,10 +128,10 @@ test.describe("8番 表示中の日が無くなったら残っている日へ移
   }) => {
     await restore(page, backup([item("1"), item("2", "2日目")]));
     await dayTab(page, "2日目").click();
-    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await expect(dayTab(page, "2日目")).toHaveAttribute("aria-pressed", "true");
     await deleteCard(page, "2");
     await expect(dayTab(page, "2日目")).toHaveCount(0);
-    await expect(dayTab(page, "1日目")).toHaveClass(/bg-blue-600/);
+    await expect(dayTab(page, "1日目")).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-item-id="1"]').first()).toBeVisible();
     await expect(page.getByTitle("編集モード", { exact: true })).toBeVisible();
   });
@@ -144,7 +144,7 @@ test.describe("8番 表示中の日が無くなったら残っている日へ移
       backup([item("1"), item("2", "2日目"), item("3", "3日目")]),
     );
     await dayTab(page, "3日目").click();
-    await expect(dayTab(page, "3日目")).toHaveClass(/bg-blue-600/);
+    await expect(dayTab(page, "3日目")).toHaveAttribute("aria-pressed", "true");
     await openCardMenu(page, "3", "編集");
     const editor = page.getByRole("dialog", { name: "アイテム編集" });
     await editor
@@ -161,7 +161,7 @@ test.describe("8番 表示中の日が無くなったら残っている日へ移
     await expect(review).toBeHidden();
     await expect(editor).toBeHidden();
     await expect(dayTab(page, "3日目")).toHaveCount(0);
-    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await expect(dayTab(page, "2日目")).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-item-id="3"]').first()).toBeVisible();
     await expect(page.locator('[data-item-id="2"]').first()).toBeVisible();
   });
@@ -217,7 +217,7 @@ test("7番 マップ表示のままマップの無い日へ移ってもモード
     await expect(page.getByTitle(title, { exact: true })).toBeVisible();
   await page.getByTitle("実行モード", { exact: true }).click();
   await expect(page.getByTitle("実行モード", { exact: true })).toHaveClass(
-    /bg-green-100/,
+    /bg-blue-600/,
   );
 
   // マップのある日へ戻れば、持ち越したマップ表示の状態で再びマップが出る。

@@ -250,7 +250,7 @@ async function restore(
     await groups.click();
   await expect(groups).not.toHaveClass(/bg-blue-600/);
   await expect(page.getByTitle("編集モード", { exact: true })).toHaveClass(
-    /bg-blue-100/,
+    /bg-blue-600/,
   );
   await expect(list(page, condition.count)).toHaveCount(1);
   await assertRenderer(page, condition);

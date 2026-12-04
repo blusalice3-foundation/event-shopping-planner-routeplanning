@@ -664,6 +664,9 @@ test("@a11y representative list, focus, map, and dialog flows have no moderate-o
   violations.push(...(await auditCurrentState(page, "item-edit-dialog")));
   await page.getByRole("button", { name: "キャンセル", exact: true }).click();
 
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("ホール間移動順序").click();
   await expect(
     page.getByRole("heading", { name: "ホール間移動順序" }),
