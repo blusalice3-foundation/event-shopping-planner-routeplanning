@@ -280,7 +280,7 @@ const FocusItemRow = React.memo(
           key={item.id}
           rowKey={"focus:" + item.id}
           layoutKey={JSON.stringify(["focus", layoutMode])}
-          estimatedHeight={layoutMode === "pc" ? 220 : 136}
+          estimatedHeight={layoutMode === "pc" ? 52 : 80}
           defer={
             !prewarm &&
             size >= 80 &&
