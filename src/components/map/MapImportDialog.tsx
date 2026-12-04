@@ -149,37 +149,6 @@ function sortBlocksByCustomOrder(blocks: BlockDefinition[]): BlockDefinition[] {
 
 // ===== 簡易マッププレビューコンポーネント =====
 
-// 簡易プレビューは小さく表示するため、淡い色のままでは見分けにくい。
-// 色相は保ったまま、彩度を上げて明るさを抑えた色へ寄せる。
-// 黒・白・灰色（彩度がほぼない色）と、#RRGGBB 以外の表記はそのまま返す。
-function deepenPreviewColor(color: string, alpha = 1): string {
-  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
-  const r = parseInt(color.slice(1, 3), 16) / 255;
-  const g = parseInt(color.slice(3, 5), 16) / 255;
-  const b = parseInt(color.slice(5, 7), 16) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const lightness = (max + min) / 2;
-  const delta = max - min;
-  const saturation =
-    delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1));
-  if (saturation < 0.08) {
-    return alpha >= 1
-      ? color
-      : `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
-  }
-  let hue =
-    max === r
-      ? ((g - b) / delta) % 6
-      : max === g
-        ? (b - r) / delta + 2
-        : (r - g) / delta + 4;
-  hue = Math.round(hue * 60 + 360) % 360;
-  const deepSaturation = Math.round(Math.max(saturation, 0.65) * 100);
-  const deepLightness = Math.round(Math.min(lightness, 0.58) * 100);
-  return `hsla(${hue}, ${deepSaturation}%, ${deepLightness}%, ${alpha})`;
-}
-
 interface MiniMapPreviewProps {
   mapData: DayMapData;
   blocks: BlockDefinition[];
@@ -282,43 +251,53 @@ const MiniMapPreview: React.FC<MiniMapPreviewProps> = ({
     // 切り出した範囲の左上を原点にして描く。
     ctx.translate(-(minCol - 1) * CELL_SIZE, -(minRow - 1) * CELL_SIZE);
 
-    // セルの背景色を描画。ブロックを選んで強調している間は、
-    // 選んだブロックが目立つように元の淡い色のままにする。
+    // 実際のマップと同じ色で描く。
+    // 番号セルは白地に枠と番号の色、その他のセルは背景色のまま。
+    const numberCells = new Map<string, { row: number; col: number }>();
+    blocks.forEach((block) => {
+      block.numberCells.forEach((cell) =>
+        numberCells.set(`${cell.row}-${cell.col}`, cell),
+      );
+    });
     mapData.cells.forEach((cell) => {
-      if (cell.backgroundColor) {
-        ctx.fillStyle =
-          highlightBlockName === null
-            ? deepenPreviewColor(cell.backgroundColor)
-            : cell.backgroundColor;
-        ctx.fillRect(
-          (cell.col - 1) * CELL_SIZE,
-          (cell.row - 1) * CELL_SIZE,
-          CELL_SIZE,
-          CELL_SIZE,
-        );
+      if (!cell.backgroundColor) return;
+      if (numberCells.has(`${cell.row}-${cell.col}`)) return;
+      ctx.fillStyle = cell.backgroundColor;
+      ctx.fillRect(
+        (cell.col - 1) * CELL_SIZE,
+        (cell.row - 1) * CELL_SIZE,
+        CELL_SIZE,
+        CELL_SIZE,
+      );
+    });
+    // 番号は小さくて書けないため、番号の文字色の点で代える。
+    const numberMark = Math.max(1, Math.round(CELL_SIZE * 0.4));
+    const numberMarkOffset = (CELL_SIZE - numberMark) / 2;
+    ctx.lineWidth = 1;
+    numberCells.forEach((cell) => {
+      const x = (cell.col - 1) * CELL_SIZE;
+      const y = (cell.row - 1) * CELL_SIZE;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+      if (CELL_SIZE >= 4) {
+        ctx.strokeStyle = "#CBD5E1";
+        ctx.strokeRect(x + 0.5, y + 0.5, CELL_SIZE - 1, CELL_SIZE - 1);
       }
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(
+        x + numberMarkOffset,
+        y + numberMarkOffset,
+        numberMark,
+        numberMark,
+      );
     });
 
-    // ブロックをハイライト
+    // 選んだブロックだけを青で強調する。
     blocks.forEach((block) => {
       const blockKey = block.name + "_" + block.startRow + "_" + block.startCol;
       const cellSet = blockCellSets.get(blockKey);
-      const isHighlighted =
-        highlightBlockName === null || block.name === highlightBlockName;
-      const color = block.color || "#E3F2FD";
-
-      if (isHighlighted) {
-        // 濃い色へ寄せて、不透明で描く。
-        ctx.fillStyle = deepenPreviewColor(color);
-      } else {
-        // 強調していないブロックは、従来どおり淡く重ねる。
-        const r = parseInt(color.slice(1, 3), 16);
-        const g = parseInt(color.slice(3, 5), 16);
-        const b = parseInt(color.slice(5, 7), 16);
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.12)`;
-      }
-
-      if (cellSet) {
+      if (highlightBlockName && block.name === highlightBlockName && cellSet) {
+        ctx.fillStyle = "rgba(25, 118, 210, 0.3)";
         cellSet.forEach((key) => {
           const [rowStr, colStr] = key.split("-");
           const row = parseInt(rowStr, 10);
