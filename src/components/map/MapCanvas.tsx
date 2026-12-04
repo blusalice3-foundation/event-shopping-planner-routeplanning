@@ -434,30 +434,53 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     };
   }, [contentCellBounds, cellSize, rotateAroundMapCenter]);
 
+  // 最初の位置を決める目印にするセル。ブロックの番号セルを使い、
+  // ブロックが無いマップでは値の入ったセルを使う。
+  const initialAnchorCells = useMemo(() => {
+    const anchors: { row: number; col: number }[] = [];
+    mapData.blocks.forEach((block) => {
+      block.numberCells.forEach((cell) =>
+        anchors.push({ row: cell.row, col: cell.col }),
+      );
+    });
+    if (anchors.length > 0) return anchors;
+    mapData.cells.forEach((cell) => {
+      if (hasCellInputValue(cell.value))
+        anchors.push({ row: cell.row, col: cell.col });
+    });
+    return anchors;
+  }, [mapData.blocks, mapData.cells]);
+
   // 保存した表示位置が無いときの最初の位置。
-  // 内容が画面の半分より先から始まり、最初の画面がほぼ空白になるときだけ、
-  // 内容の左上へ寄せる。それ以外は従来どおり左上の原点から表示する。
+  // 左上の原点から表示して目印のセルが1つも画面に入らないときだけ、
+  // 原点に最も近い目印のセルへ寄せる。それ以外は従来どおり原点から表示する。
   const getDefaultOffset = useCallback(() => {
     const container = containerRef.current;
-    const rect = getContentViewRect();
     if (
       !container ||
-      !rect ||
       container.clientWidth === 0 ||
       container.clientHeight === 0
     )
       return { x: 0, y: 0 };
-    if (
-      rect.minX <= container.clientWidth / 2 &&
-      rect.minY <= container.clientHeight / 2
-    )
-      return { x: 0, y: 0 };
+    let nearest: { x: number; y: number } | null = null;
+    for (const cell of initialAnchorCells) {
+      const point = rotateAroundMapCenter(
+        (cell.col - 0.5) * cellSize,
+        (cell.row - 0.5) * cellSize,
+      );
+      if (point.x < 0 || point.y < 0) continue;
+      if (point.x <= container.clientWidth && point.y <= container.clientHeight)
+        return { x: 0, y: 0 };
+      if (!nearest || point.x + point.y < nearest.x + nearest.y)
+        nearest = point;
+    }
+    if (!nearest) return { x: 0, y: 0 };
     const pad = cellSize * 2;
     return {
-      x: Math.min(0, pad - rect.minX),
-      y: Math.min(0, pad - rect.minY),
+      x: Math.min(0, pad - nearest.x),
+      y: Math.min(0, pad - nearest.y),
     };
-  }, [cellSize, containerRef, getContentViewRect]);
+  }, [cellSize, containerRef, initialAnchorCells, rotateAroundMapCenter]);
 
   const initialFitOwnerRef = useRef<object | null>(null);
   useEffect(() => {
