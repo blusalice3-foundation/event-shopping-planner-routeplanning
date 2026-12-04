@@ -360,6 +360,11 @@ for (const count of [150, 500]) {
         .getByRole("combobox", { name: "購入予定数量", exact: true })
         .selectOption("5");
       await page.getByTitle("集中モード", { exact: true }).click();
+      // 実行モードの一覧にも同じ名前のボタンがあるため、集中モードへ切り替わるのを待つ。
+      await expect(page.locator("#focus-mode-footer")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "全限数", exact: true }),
+      ).toHaveCount(1);
       for (let sample = 0; sample < 21; sample++) {
         if (sample > 0) {
           await status.click();
