@@ -1,4 +1,5 @@
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { useMapPrompt } from "./MapPrompt";
 import type { MapEditorSession } from "../../features/map/domain/mapEditorSession";
 import React, {
   useState,
@@ -214,34 +215,39 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
     multiRangeNumberCells,
     detectNumberCells,
   ]);
+  const prompt = useMapPrompt();
+  const { confirm: confirmPrompt, notify } = prompt;
+  const currentSignature = `${state.editId}:${state.draftRevision}:${state.blocksRevision}`;
+  const latestSignature = useRef(currentSignature);
+  latestSignature.current = currentSignature;
   const handleSaveBlock = useCallback(() => {
     const signature = `${state.editId}:${state.draftRevision}:${state.blocksRevision}`;
     if (saving.current || submitted.current === signature) return;
-    saving.current = true;
-    try {
-      const result = prepareBlockSave(
-        state,
-        cellsMap,
-        mapData,
-        BLOCK_COLORS[0],
-      );
-      if (!result.ok) {
-        alert(result.message);
-        return;
-      }
-      if (
-        result.plan.kind === "replace" &&
-        !confirm(
-          `「${result.plan.candidate.name}」は既に存在します。置き換えますか？`,
-        )
-      )
-        return;
+    const result = prepareBlockSave(state, cellsMap, mapData, BLOCK_COLORS[0]);
+    if (!result.ok) {
+      notify(result.message);
+      return;
+    }
+    const commit = () => {
+      // 確認を待つ間に内容が変わっていたら、古い内容では保存しない。
+      if (latestSignature.current !== signature) return;
       submitted.current = signature;
       dispatch({ type: "save", plan: result.plan });
-    } finally {
-      saving.current = false;
+    };
+    if (result.plan.kind !== "replace") {
+      commit();
+      return;
     }
-  }, [state, cellsMap, mapData]);
+    saving.current = true;
+    void confirmPrompt({
+      title: `「${result.plan.candidate.name}」は既に存在します`,
+      message: "いまの定義を、この内容で置き換えます。",
+      confirmLabel: "置き換える",
+    }).then((accepted) => {
+      saving.current = false;
+      if (accepted) commit();
+    });
+  }, [state, cellsMap, mapData, confirmPrompt, notify]);
   const handleCancelEdit = () => {
     selectionInFlight.current = null;
     dispatch({ type: "cancel" });
@@ -340,9 +346,17 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
                     + 新規
                   </button>
                   <button
-                    onClick={() =>
-                      confirm("全て削除？") && dispatch({ type: "delete-all" })
-                    }
+                    onClick={() => {
+                      void confirmPrompt({
+                        title: `ブロック${blocks.length}件をすべて削除しますか？`,
+                        message:
+                          "「適用」を押すまで、保存された定義は変わりません。",
+                        confirmLabel: "すべて削除",
+                        danger: true,
+                      }).then((accepted) => {
+                        if (accepted) dispatch({ type: "delete-all" });
+                      });
+                    }}
                     className="px-3 py-1.5 text-xs rounded bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400"
                   >
                     全削除
@@ -419,9 +433,16 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm(`「${b.name}」を削除？`)) {
-                              dispatch({ type: "delete", block: b });
-                            }
+                            void confirmPrompt({
+                              title: `「${b.name}」を削除しますか？`,
+                              message:
+                                "「適用」を押すまで、保存された定義は変わりません。",
+                              confirmLabel: "削除",
+                              danger: true,
+                            }).then((accepted) => {
+                              if (accepted)
+                                dispatch({ type: "delete", block: b });
+                            });
                           }}
                           className="p-1 text-red-500 hover:text-red-700"
                         >
@@ -691,6 +712,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
           </button>
         </div>
       </div>
+      {prompt.element}
     </div>
   );
 };

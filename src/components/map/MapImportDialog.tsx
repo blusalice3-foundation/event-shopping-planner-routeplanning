@@ -1,4 +1,5 @@
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { useMapPrompt } from "./MapPrompt";
 import React, {
   useState,
   useId,
@@ -423,13 +424,18 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
     setInitialAngles({});
   }, [file, invalidatePreviewForInputChange]);
 
-  const notifySkippedSheets = useCallback((skippedSheets: string[]) => {
-    if (skippedSheets.length === 0) return;
-    const uniqueSheets = Array.from(new Set(skippedSheets));
-    alert(
-      `次のシートは解析に失敗したためスキップしました:\n${uniqueSheets.join("\n")}`,
-    );
-  }, []);
+  const prompt = useMapPrompt();
+  const { confirm: confirmPrompt, notify } = prompt;
+  const notifySkippedSheets = useCallback(
+    (skippedSheets: string[]) => {
+      if (skippedSheets.length === 0) return;
+      const uniqueSheets = Array.from(new Set(skippedSheets));
+      notify(
+        `次のシートは解析に失敗したためスキップしました:\n${uniqueSheets.join("\n")}`,
+      );
+    },
+    [notify],
+  );
 
   useEffect(() => {
     if (!previewData) return;
@@ -480,7 +486,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
         setPreviewData(null);
         setPreviewSkippedSheets([]);
         setPreviewSignature(null);
-        alert(`プレビューに失敗しました: ${parsedResult.error}`);
+        notify(`プレビューに失敗しました: ${parsedResult.error}`);
         return;
       }
 
@@ -494,7 +500,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
         if (firstKey) setActivePreviewSheet(firstKey);
       } else {
         setActivePreviewSheet("");
-        alert("マップデータの解析に失敗しました。");
+        notify("マップデータの解析に失敗しました。");
       }
     } catch {
       if (!isCurrentRequest()) return;
@@ -502,7 +508,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
       setPreviewData(null);
       setPreviewSkippedSheets([]);
       setPreviewSignature(null);
-      alert("プレビューに失敗しました。");
+      notify("プレビューに失敗しました。");
     } finally {
       if (parseRequestTokenRef.current === requestToken) {
         setIsPreviewing(false);
@@ -515,6 +521,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
     currentParseSignature,
     file,
     settings,
+    notify,
     notifySkippedSheets,
     xlsxExecutionPort,
   ]);
@@ -551,7 +558,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
         if (!isCurrentRequest()) return;
 
         if (parsedResult.error) {
-          alert(`マップデータの取り込みに失敗しました: ${parsedResult.error}`);
+          notify(`マップデータの取り込みに失敗しました: ${parsedResult.error}`);
           return;
         }
         data = parsedResult.data;
@@ -559,11 +566,22 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
       }
 
       if (!isCurrentRequest()) return;
-      notifySkippedSheets(skippedSheets);
 
       if (!data) {
-        alert("マップデータの解析に失敗しました。");
+        notifySkippedSheets(skippedSheets);
+        notify("マップデータの解析に失敗しました。");
         return;
+      }
+      // 取り込むと画面が閉じるため、スキップしたシートは先に確認してもらう。
+      if (skippedSheets.length > 0) {
+        const uniqueSheets = Array.from(new Set(skippedSheets));
+        const accepted = await confirmPrompt({
+          title: "解析できなかったシートがあります",
+          message: `次のシートは解析に失敗したためスキップします。\n${uniqueSheets.join("\n")}\n\n残りのシートを取り込みますか？`,
+          confirmLabel: "取り込む",
+          cancelLabel: "やめる",
+        });
+        if (!accepted || !isCurrentRequest()) return;
       }
 
       const angleMap: Record<string, number> = {};
@@ -595,7 +613,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
     } catch {
       if (!isCurrentRequest()) return;
       console.error("Map import failed (map-import-failed).");
-      alert("マップデータの取り込みに失敗しました。");
+      notify("マップデータの取り込みに失敗しました。");
     } finally {
       if (parseRequestTokenRef.current === requestToken) {
         setIsLoading(false);
@@ -613,6 +631,8 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
     previewSkippedSheets,
     onImport,
     initialAngles,
+    confirmPrompt,
+    notify,
     notifySkippedSheets,
     xlsxExecutionPort,
   ]);
@@ -1234,6 +1254,7 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
           </div>
         </div>
       </div>
+      {prompt.element}
     </div>
   );
 };

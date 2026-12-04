@@ -4,11 +4,18 @@ import type {
   HallEditorSync,
 } from "../../app/ports/HallEditorCommandPort";
 import { useHallEditorWrite } from "./useHallEditorWrite";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BlockDefinition, DayMapData, HallDefinition } from "../../types/map";
 import { isPointInPolygonInclusive } from "../../utils/mapRoutePolygon";
 import { validateHallPolygon } from "../../utils/polygonValidation";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { useMapPrompt } from "./MapPrompt";
 
 interface HallDefinitionPanelProps {
   isOpen: boolean;
@@ -211,9 +218,13 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     syncTargetDates,
   ]);
 
-  const handleSaveHall = useCallback(() => {
+  const prompt = useMapPrompt();
+  const { confirm: confirmPrompt, notify } = prompt;
+  const savingHall = useRef(false);
+  const handleSaveHall = useCallback(async () => {
+    if (savingHall.current) return;
     if (!editingHall?.name?.trim()) {
-      alert("ホール名を入力してください。");
+      notify("ホール名を入力してください。");
       return;
     }
 
@@ -227,7 +238,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
       editingHall.blockNames.length > 0;
 
     if (!hasPolygon && !isMaplessEdit) {
-      alert("4〜6個の頂点を選択してください。");
+      notify("4〜6個の頂点を選択してください。");
       return;
     }
 
@@ -245,7 +256,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
         (issue) => issue.level === "error",
       );
       if (errors.length > 0) {
-        alert(
+        notify(
           `保存できません:\n${errors.map((issue) => `・${issue.message}`).join("\n")}`,
         );
         return;
@@ -254,18 +265,26 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
         (issue) => issue.level === "warning",
       );
       if (warnings.length > 0) {
-        const confirmed = confirm(
-          `以下の警告があります:\n${warnings.map((issue) => `・${issue.message}`).join("\n")}\n\nこのまま保存しますか？`,
-        );
+        savingHall.current = true;
+        const confirmed = await confirmPrompt({
+          title: "このまま保存しますか？",
+          message: `次の点を確認してください。\n${warnings.map((issue) => `・${issue.message}`).join("\n")}`,
+          confirmLabel: "このまま保存",
+        });
+        savingHall.current = false;
         if (!confirmed) return;
       }
     }
 
     const name = editingHall.name.trim();
     if (isAddingNew && localHalls.find((hall) => hall.name === name)) {
-      const shouldReplace = confirm(
-        `「${name}」は既に存在します。置き換えますか？`,
-      );
+      savingHall.current = true;
+      const shouldReplace = await confirmPrompt({
+        title: `「${name}」は既に存在します`,
+        message: "いまの定義を、この内容で置き換えます。",
+        confirmLabel: "置き換える",
+      });
+      savingHall.current = false;
       if (!shouldReplace) return;
       setLocalHalls((prev) => prev.filter((hall) => hall.name !== name));
     }
@@ -294,11 +313,13 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     setIsAddingNew(false);
     setActiveTab("list");
   }, [
+    confirmPrompt,
     editingHall,
     isAddingNew,
     localHalls,
     mapData.maxRow,
     mapData.maxCol,
+    notify,
     selectedHallIndex,
   ]);
 
@@ -310,9 +331,15 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
   }, []);
 
   const handleDeleteHall = useCallback(
-    (index: number) => {
+    async (index: number) => {
       const hall = localHalls[index];
-      if (!confirm(`「${hall.name}」を削除しますか？`)) return;
+      const accepted = await confirmPrompt({
+        title: `「${hall.name}」を削除しますか？`,
+        message: "「適用」を押すまで、保存された定義は変わりません。",
+        confirmLabel: "削除",
+        danger: true,
+      });
+      if (!accepted) return;
       setLocalHalls((prev) => prev.filter((_, i) => i !== index));
       if (selectedHallIndex === index) {
         setSelectedHallIndex(null);
@@ -321,7 +348,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
         setActiveTab("list");
       }
     },
-    [localHalls, selectedHallIndex],
+    [confirmPrompt, localHalls, selectedHallIndex],
   );
 
   const handleToggleSyncDate = useCallback((date: string) => {
@@ -343,9 +370,11 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     )
       return;
     if (
-      !confirm(
-        `選択した${syncTargetDates.size}日分のホール定義を上書きします。よろしいですか？`,
-      )
+      !(await confirmPrompt({
+        title: `選択した${syncTargetDates.size}日分のホール定義を上書きしますか？`,
+        message: "選んだ日のホール定義を、この日の内容で置き換えます。",
+        confirmLabel: "上書きする",
+      }))
     )
       return;
     const saved = await submit(
@@ -359,6 +388,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     }
   }, [
     busy,
+    confirmPrompt,
     editingHall,
     localHalls,
     onSyncToOtherDates,
@@ -378,9 +408,11 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     )
       return;
     if (
-      !confirm(
-        `全ての他の日付（${otherMapDates.length}日分）のホール定義を上書きします。よろしいですか？`,
-      )
+      !(await confirmPrompt({
+        title: `他のすべての日（${otherMapDates.length}日分）のホール定義を上書きしますか？`,
+        message: "他の日のホール定義を、この日の内容で置き換えます。",
+        confirmLabel: "上書きする",
+      }))
     )
       return;
     const saved = await submit(
@@ -393,6 +425,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
     }
   }, [
     busy,
+    confirmPrompt,
     editingHall,
     localHalls,
     onSyncToOtherDates,
@@ -485,10 +518,17 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
                     + 新規
                   </button>
                   <button
-                    onClick={() =>
-                      confirm("すべてのホール定義を削除しますか？") &&
-                      setLocalHalls([])
-                    }
+                    onClick={() => {
+                      void confirmPrompt({
+                        title: `ホール${localHalls.length}件をすべて削除しますか？`,
+                        message:
+                          "「適用」を押すまで、保存された定義は変わりません。",
+                        confirmLabel: "すべて削除",
+                        danger: true,
+                      }).then((accepted) => {
+                        if (accepted) setLocalHalls([]);
+                      });
+                    }}
                     className="rounded bg-red-100 px-3 py-1.5 text-xs text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400"
                   >
                     全削除
@@ -546,7 +586,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
                             </div>
                           </button>
                           <button
-                            onClick={() => handleDeleteHall(i)}
+                            onClick={() => void handleDeleteHall(i)}
                             aria-label={`${hall.name}を削除`}
                             className="p-1 text-red-700 hover:text-red-800 dark:text-red-300 dark:hover:text-red-200"
                           >
@@ -692,7 +732,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
 
                   <div className="flex gap-2 pt-2">
                     <button
-                      onClick={handleSaveHall}
+                      onClick={() => void handleSaveHall()}
                       className="flex-1 rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
                     >
                       {isAddingNew ? "追加" : "保存"}
@@ -827,6 +867,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
           </div>
         </div>
       </fieldset>
+      {prompt.element}
     </div>
   );
 };

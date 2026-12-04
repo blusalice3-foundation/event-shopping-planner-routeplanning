@@ -12,6 +12,7 @@ import type {
 } from "../../app/ports/HallEditorCommandPort";
 import { useHallEditorWrite } from "./useHallEditorWrite";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { useMapPrompt } from "./MapPrompt";
 import type { HallDefinition } from "../../types/map";
 import { normalizeBlockName } from "../../utils/hallFallback";
 
@@ -143,10 +144,12 @@ export const SimpleHallDefinitionPanel: React.FC<
     });
   }, []);
 
+  const prompt = useMapPrompt();
+  const { confirm: confirmPrompt, notify } = prompt;
   const handleSaveEditing = useCallback(() => {
     if (!editing) return;
     if (!editing.name.trim()) {
-      alert("ホール名を入力してください");
+      notify("ホール名を入力してください。");
       return;
     }
     const saved: HallDefinition = {
@@ -167,14 +170,20 @@ export const SimpleHallDefinitionPanel: React.FC<
       return [...prev, saved];
     });
     setEditing(null);
-  }, [editing]);
+  }, [editing, notify]);
 
-  const handleDeleteEditing = useCallback(() => {
+  const handleDeleteEditing = useCallback(async () => {
     if (!editing) return;
-    if (!confirm(`ホール「${editing.name}」を削除しますか？`)) return;
+    const accepted = await confirmPrompt({
+      title: `ホール「${editing.name}」を削除しますか？`,
+      message: "「保存」を押すまで、保存された定義は変わりません。",
+      confirmLabel: "削除",
+      danger: true,
+    });
+    if (!accepted) return;
     setLocalHalls((prev) => prev.filter((h) => h.id !== editing.id));
     setEditing(null);
-  }, [editing]);
+  }, [confirmPrompt, editing]);
 
   const handleCancelEditing = useCallback(() => {
     setEditing(null);
@@ -207,9 +216,11 @@ export const SimpleHallDefinitionPanel: React.FC<
     )
       return;
     if (
-      !confirm(
-        `選択した${syncTargetDates.size}日分のホール定義を上書きします。よろしいですか？`,
-      )
+      !(await confirmPrompt({
+        title: `選択した${syncTargetDates.size}日分のホール定義を上書きしますか？`,
+        message: "選んだ日のホール定義を、この日の内容で置き換えます。",
+        confirmLabel: "上書きする",
+      }))
     )
       return;
     const saved = await submit(
@@ -223,6 +234,7 @@ export const SimpleHallDefinitionPanel: React.FC<
     }
   }, [
     busy,
+    confirmPrompt,
     editing,
     localHalls,
     onSyncToOtherDates,
@@ -242,9 +254,11 @@ export const SimpleHallDefinitionPanel: React.FC<
     )
       return;
     if (
-      !confirm(
-        `全ての他の日付（${otherDates.length}日分）のホール定義を上書きします。よろしいですか？`,
-      )
+      !(await confirmPrompt({
+        title: `他のすべての日（${otherDates.length}日分）のホール定義を上書きしますか？`,
+        message: "他の日のホール定義を、この日の内容で置き換えます。",
+        confirmLabel: "上書きする",
+      }))
     )
       return;
     const saved = await submit(
@@ -257,6 +271,7 @@ export const SimpleHallDefinitionPanel: React.FC<
     }
   }, [
     busy,
+    confirmPrompt,
     editing,
     localHalls,
     onSyncToOtherDates,
@@ -441,7 +456,7 @@ export const SimpleHallDefinitionPanel: React.FC<
                 </button>
                 {localHalls.some((h) => h.id === editing.id) && (
                   <button
-                    onClick={handleDeleteEditing}
+                    onClick={() => void handleDeleteEditing()}
                     className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 dark:bg-red-900/30 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/50"
                   >
                     削除
@@ -609,6 +624,7 @@ export const SimpleHallDefinitionPanel: React.FC<
           </div>
         )}
       </fieldset>
+      {prompt.element}
     </div>
   );
 };

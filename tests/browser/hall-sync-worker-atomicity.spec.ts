@@ -409,8 +409,8 @@ async function installAbort(page: Page, simple: boolean) {
 }
 
 async function sync(page: Page, panel: Locator) {
-  page.once("dialog", (dialog) => dialog.accept());
   await panel.getByRole("button", { name: /選択した日に同期/ }).click();
+  await page.getByRole("button", { name: "上書きする", exact: true }).click();
   const confirmation = page.getByRole("button", {
     name: "確認して保存",
     exact: true,

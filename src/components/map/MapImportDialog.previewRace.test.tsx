@@ -103,7 +103,6 @@ function renderDialog(
 describe("MapImportDialog preview input race", () => {
   beforeEach(() => {
     importWorkbookMock.mockReset();
-    vi.stubGlobal("alert", vi.fn());
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   });
 
@@ -152,7 +151,7 @@ describe("MapImportDialog preview input race", () => {
     });
 
     expect(screen.queryByText("旧設定ブロック")).not.toBeInTheDocument();
-    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("map-prompt-notice")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "取り込む" }));
 
@@ -369,7 +368,9 @@ describe("MapImportDialog preview input race", () => {
         });
       });
       expect(onImport).not.toHaveBeenCalled();
-      expect(alert).toHaveBeenCalledTimes(previewOutcome === "success" ? 0 : 1);
+      expect(screen.queryAllByTestId("map-prompt-notice")).toHaveLength(
+        previewOutcome === "success" ? 0 : 1,
+      );
       expect(
         screen.queryByText("失効した取込ブロック"),
       ).not.toBeInTheDocument();
@@ -432,7 +433,7 @@ describe("MapImportDialog preview input race", () => {
       stalePreview.reject(new Error("superseded preview rejected"));
     });
     expect(onImport).not.toHaveBeenCalled();
-    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("map-prompt-notice")).not.toBeInTheDocument();
     expect(console.error).not.toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: "取り込み中..." }),

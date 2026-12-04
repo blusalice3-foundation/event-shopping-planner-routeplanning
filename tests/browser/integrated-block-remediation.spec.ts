@@ -261,7 +261,10 @@ for (const mode of ["通常", "壁", "複数範囲"] as const) {
       await dialog.accept();
     });
     await panel.getByRole("button", { name: "追加", exact: true }).click();
-    expect(dialogs).toEqual(["alert"]);
+    // 理由はアプリ内の通知で示し、ブラウザ標準のダイアログは出さない。
+    await expect(page.getByTestId("map-prompt-notice")).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(dialogs).toEqual([]);
     await expect(panel.getByPlaceholder("例: ア, め, N")).toHaveValue("b");
     await panel
       .getByRole("button", { name: "キャンセル", exact: true })

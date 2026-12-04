@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, useEffect } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BlockDefinition, CellData, DayMapData } from "../../types/map";
 import type { MapEditorSession } from "../../features/map/domain/mapEditorSession";
@@ -160,11 +160,9 @@ describe("BlockDefinitionPanel atomic editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     fireEvent.click(screen.getByRole("button", { name: "+ 新規" }));
     changeName("B");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     fireEvent.click(screen.getByRole("button", { name: "追加" }));
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId("map-prompt-notice")).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue("B");
     fireEvent.click(view.getAllByRole("button", { name: "キャンセル" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "適用" }));
@@ -175,15 +173,21 @@ describe("BlockDefinitionPanel atomic editing", () => {
     expect(onUpdate.mock.calls[0][0][1]).toBe(mapData.blocks[1]);
     expect(onStart).not.toHaveBeenCalled();
   });
-  it("keeps a valid replacement on cancellation, supports retry and applies it once under StrictMode", () => {
+  it("keeps a valid replacement on cancellation, supports retry and applies it once under StrictMode", async () => {
     const onReady = vi.fn<(value: Terminals) => void>(),
       onStart =
         vi.fn<(type: BlockSelectionType, data: EditingBlockData) => void>(),
       onUpdate = vi.fn();
-    const confirm = vi
-      .spyOn(window, "confirm")
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
+    // アプリ内の確認ダイアログで答える。
+    const answer = async (name: string) => {
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name,
+        }),
+      );
+      await act(async () => {});
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    };
     render(
       <StrictMode>
         <Harness onReady={onReady} onStart={onStart} onUpdate={onUpdate} />
@@ -195,11 +199,14 @@ describe("BlockDefinitionPanel atomic editing", () => {
     fireEvent.click(screen.getByRole("button", { name: typeButtons.corner }));
     act(() => onReady.mock.lastCall![0].confirm());
     fireEvent.click(screen.getByRole("button", { name: "追加" }));
-    expect(confirm).toHaveBeenCalledOnce();
+    // 確認中にもう一度押しても、確認は1つだけ。
+    fireEvent.click(screen.getByRole("button", { name: "追加" }));
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    await answer("キャンセル");
     expect(screen.getByRole("textbox")).toHaveValue("b");
     expect(onUpdate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "追加" }));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    await answer("置き換える");
     fireEvent.click(screen.getByRole("button", { name: "適用" }));
     expect(onUpdate).toHaveBeenCalledOnce();
     expect(

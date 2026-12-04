@@ -5429,8 +5429,9 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
       .getByRole("button", { name: "他の日に同期", exact: true })
       .click();
     await panel.getByRole("checkbox", { name: "2日目", exact: true }).check();
-    page.once("dialog", (dialog) => dialog.accept());
     await panel.getByRole("button", { name: /選択した日に同期/ }).click();
+    await page.getByRole("button", { name: "上書きする", exact: true }).click();
+
     const confirm = page.getByRole("button", {
       name: "確認して保存",
       exact: true,
