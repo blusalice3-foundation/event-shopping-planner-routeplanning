@@ -128,6 +128,8 @@ const statusConfig: Record<
     color: string;
     dim: boolean;
     bg: string;
+    pill: string;
+    pillText: string;
   }
 > = {
   None: {
@@ -136,6 +138,8 @@ const statusConfig: Record<
     color: "text-slate-600 dark:text-slate-300",
     dim: false,
     bg: "",
+    pill: "border-slate-300 bg-white/80 hover:bg-white dark:border-slate-500 dark:bg-slate-700/80 dark:hover:bg-slate-600",
+    pillText: "text-slate-600 dark:text-slate-300",
   },
   Purchased: {
     label: "購入済",
@@ -143,6 +147,8 @@ const statusConfig: Record<
     color: "text-green-600 dark:text-green-400",
     dim: true,
     bg: "bg-green-500/20 dark:bg-green-500/30",
+    pill: "border-green-700 bg-green-700 hover:bg-green-800 dark:border-green-600 dark:bg-green-700 dark:hover:bg-green-600",
+    pillText: "text-white",
   },
   SoldOut: {
     label: "売切",
@@ -150,6 +156,8 @@ const statusConfig: Record<
     color: "text-red-600 dark:text-red-400",
     dim: true,
     bg: "bg-red-500/20 dark:bg-red-500/30",
+    pill: "border-red-500 bg-white/80 hover:bg-white dark:bg-slate-900/50 dark:hover:bg-slate-900/70",
+    pillText: "text-red-600 dark:text-red-400",
   },
   Absent: {
     label: "欠席",
@@ -157,6 +165,8 @@ const statusConfig: Record<
     color: "text-yellow-600 dark:text-yellow-400",
     dim: true,
     bg: "bg-yellow-500/20 dark:bg-yellow-500/30",
+    pill: "border-yellow-600 bg-white/80 hover:bg-white dark:bg-slate-900/50 dark:hover:bg-slate-900/70",
+    pillText: "text-yellow-600 dark:text-yellow-400",
   },
   Postpone: {
     label: "後回し",
@@ -164,6 +174,8 @@ const statusConfig: Record<
     color: "text-purple-600 dark:text-purple-300",
     dim: false,
     bg: "bg-purple-500/20 dark:bg-purple-500/30",
+    pill: "border-purple-500 bg-white/80 hover:bg-white dark:bg-slate-900/50 dark:hover:bg-slate-900/70",
+    pillText: "text-purple-600 dark:text-purple-300",
   },
   Late: {
     label: "遅参",
@@ -171,6 +183,8 @@ const statusConfig: Record<
     color: "text-blue-600 dark:text-blue-300",
     dim: false,
     bg: "bg-blue-500/20 dark:bg-blue-500/30",
+    pill: "border-blue-500 bg-white/80 hover:bg-white dark:bg-slate-900/50 dark:hover:bg-slate-900/70",
+    pillText: "text-blue-600 dark:text-blue-300",
   },
   LimitedPurchase: {
     label: "限数",
@@ -178,6 +192,8 @@ const statusConfig: Record<
     color: "text-orange-600 dark:text-orange-400",
     dim: true,
     bg: "bg-orange-500/20 dark:bg-orange-500/30",
+    pill: "border-orange-500 bg-white/80 hover:bg-white dark:bg-slate-900/50 dark:hover:bg-slate-900/70",
+    pillText: "text-orange-600 dark:text-orange-400",
   },
 };
 
@@ -1272,7 +1288,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             setLimitedDialogSource("current");
             setLimitedDialogOpen(true);
           }}
-          className={`h-8 min-w-10 rounded bg-orange-50 px-1.5 text-center text-xs font-semibold text-orange-700 dark:bg-orange-900/30 dark:text-orange-200 ${
+          className={`h-8 min-w-10 rounded-md bg-orange-50 px-1.5 text-center text-[13px] font-semibold text-orange-700 dark:bg-orange-900/30 dark:text-orange-200 ${
             highlightLimitedMissing
               ? "ring-2 ring-orange-500 animate-attention-outline attention-outline-orange"
               : ""
@@ -1287,7 +1303,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           disabled={readOnly}
           onChange={handleQuantityChange}
           aria-label="購入予定数量"
-          className="h-8 w-10 appearance-none rounded bg-slate-100 px-0.5 text-center text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700"
+          className="h-8 w-10 appearance-none rounded-md bg-slate-100 px-0.5 text-center text-[13px] font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700"
         >
           {quantityOptions}
         </select>
@@ -1296,9 +1312,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
     const compactPriceControl = (
       <div className="flex items-center gap-0.5">
         {item.price !== null && (
-          <span className="text-[10px] text-slate-500 dark:text-slate-400">
-            ¥
-          </span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">¥</span>
         )}
         <select
           ref={nativeOptions ? priceOptionsRef : undefined}
@@ -1306,7 +1320,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           disabled={readOnly}
           onChange={handlePriceChange}
           aria-label="購入金額"
-          className={`h-8 w-16 appearance-none rounded bg-slate-100 px-0.5 text-right text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700 ${
+          className={`h-8 w-16 appearance-none rounded-md bg-slate-100 px-0.5 text-right text-[13px] font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:bg-slate-700 ${
             item.price === null ? "text-red-600 dark:text-red-400" : ""
           } ${highlightPrice && item.price === null ? "ring-2 ring-red-500 ring-offset-1 bg-red-50 dark:bg-red-900/30 animate-attention-outline attention-outline-red" : ""}`}
         >
@@ -1329,13 +1343,13 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             ? purchaseStatusMenuOpen
             : undefined
         }
-        className="flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-md bg-slate-100 px-1 transition-colors hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600"
+        className={`flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-full border px-1.5 transition-colors ${currentStatus.pill}`}
         aria-label={`Current status: ${currentStatus.label}. Click to change.`}
         title={currentStatus.label}
       >
-        <IconComponent className={`w-4 h-4 ${currentStatus.color}`} />
+        <IconComponent className={`w-4 h-4 ${currentStatus.pillText}`} />
         <span
-          className={`hidden whitespace-nowrap text-[10px] font-semibold min-[360px]:inline ${currentStatus.color}`}
+          className={`hidden whitespace-nowrap text-xs font-bold min-[360px]:inline ${currentStatus.pillText}`}
         >
           {currentStatus.label}
         </span>
@@ -1362,7 +1376,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           <div className="flex min-w-0">
             <div className="relative z-10 min-w-0 flex-1 px-2 py-1.5">
               <div className="flex min-w-0 items-center gap-1">
-                <p className="max-w-[48%] flex-shrink-0 truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                <p className="max-w-[48%] flex-shrink-0 truncate text-[13px] font-extrabold text-blue-700 dark:text-blue-300">
                   {item.eventDate} {locationString}
                 </p>
                 <p
@@ -1395,7 +1409,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                 )}
               </div>
               <p
-                className={`mt-0.5 truncate text-xs font-semibold text-slate-700 dark:text-slate-200 ${
+                className={`mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100 ${
                   currentStatus.dim ? "line-through" : ""
                 }`}
                 title={item.title}
@@ -1451,7 +1465,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           >
             {hallIndex !== undefined && (
               <div
-                className={`w-5 h-5 flex items-center justify-center text-white rounded-full text-[10px] font-bold flex-shrink-0 ${
+                className={`w-5 h-5 flex items-center justify-center text-white rounded-full text-[11px] font-bold flex-shrink-0 ${
                   priorityLevel === "highest"
                     ? "bg-red-600"
                     : priorityLevel === "priority"
@@ -1505,7 +1519,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           <div className="flex-grow flex flex-col min-w-0 relative z-10">
             <div className={`p-1.5 pb-0.5 ${focusInfoAreaClassName}`}>
               <div className="flex items-center gap-1 flex-wrap min-w-0">
-                <span className="font-bold text-xs text-slate-900 dark:text-slate-100 flex-shrink-0">
+                <span className="font-extrabold text-[13px] text-blue-700 dark:text-blue-300 flex-shrink-0">
                   {locationString}
                 </span>
                 <span
@@ -1525,7 +1539,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
               </div>
               <div className="flex items-center gap-0.5 mt-0.5">
                 <p
-                  className={`text-xs font-semibold text-slate-700 dark:text-slate-200 truncate flex-1 ${currentStatus.dim ? "line-through" : ""}`}
+                  className={`text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate flex-1 ${currentStatus.dim ? "line-through" : ""}`}
                   title={item.title}
                 >
                   {item.title || "（タイトルなし）"}
@@ -1840,14 +1854,14 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
               ? purchaseStatusMenuOpen
               : undefined
           }
-          className="relative z-10 flex items-center justify-start space-x-2 rounded-md bg-slate-100 p-2 transition-colors hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600"
+          className={`relative z-10 flex items-center justify-start space-x-2 rounded-full border px-3 py-1.5 transition-colors ${currentStatus.pill}`}
           aria-label={`Current status: ${currentStatus.label}. Click to change.`}
         >
           <IconComponent
-            className={`w-7 h-7 flex-shrink-0 ${currentStatus.color}`}
+            className={`w-6 h-6 flex-shrink-0 ${currentStatus.pillText}`}
           />
           <span
-            className={`font-semibold whitespace-nowrap ${currentStatus.color}`}
+            className={`font-bold whitespace-nowrap ${currentStatus.pillText}`}
           >
             {currentStatus.label}
           </span>
