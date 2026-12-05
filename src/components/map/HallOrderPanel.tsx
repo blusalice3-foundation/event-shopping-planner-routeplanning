@@ -327,7 +327,7 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
 
         {/* フッター */}
         <div className="flex flex-none flex-col gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-          <BottomOverlayInsetMarker />
+          <BottomOverlayInsetMarker sheet />
           {onReorderExecuteList && groupsWithItems.length > 0 && (
             <button
               type="button"

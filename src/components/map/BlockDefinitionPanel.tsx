@@ -669,7 +669,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
               </div>
             )}
             <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-              <BottomOverlayInsetMarker />
+              <BottomOverlayInsetMarker sheet />
               <button
                 type="button"
                 onClick={handleClose}
@@ -917,7 +917,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
               </div>
             </div>
             <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-              <BottomOverlayInsetMarker />
+              <BottomOverlayInsetMarker sheet />
               {!isAddingNew && (
                 <button
                   type="button"

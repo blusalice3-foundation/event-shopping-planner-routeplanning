@@ -480,7 +480,7 @@ export const SimpleHallDefinitionPanel: React.FC<
             )}
           </div>
           <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-            <BottomOverlayInsetMarker />
+            <BottomOverlayInsetMarker sheet />
             <button
               type="button"
               onClick={handleClose}
@@ -657,7 +657,7 @@ export const SimpleHallDefinitionPanel: React.FC<
             </div>
           </div>
           <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-            <BottomOverlayInsetMarker />
+            <BottomOverlayInsetMarker sheet />
             {isExistingHall && (
               <button
                 type="button"

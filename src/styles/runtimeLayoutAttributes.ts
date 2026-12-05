@@ -8,6 +8,7 @@ const appHeaderHeightOwners = new Map<
 >();
 
 const bottomOverlayInsetOwners = new Map<string, number>();
+const bottomOverlaySheetOwners = new Set<string>();
 
 let footerHeightRevision = 0;
 let appHeaderHeightRevision = 0;
@@ -86,6 +87,16 @@ const syncBottomOverlayInsetAttribute = (): void => {
   } else {
     delete document.documentElement.dataset.bottomOverlayInset;
   }
+
+  // シートが右下を覆っている間の印。狭い画面で「保存済み」の表示を隠すために使う。
+  const sheetCovers = [...bottomOverlaySheetOwners].some(
+    (ownerId) => (bottomOverlayInsetOwners.get(ownerId) ?? 0) > 0,
+  );
+  if (sheetCovers) {
+    document.documentElement.dataset.bottomOverlaySheet = "";
+  } else {
+    delete document.documentElement.dataset.bottomOverlaySheet;
+  }
 };
 
 /**
@@ -95,13 +106,17 @@ const syncBottomOverlayInsetAttribute = (): void => {
 export const setBottomOverlayInsetAttribute = (
   ownerId: string,
   insetPx: number,
+  isSheet = false,
 ): void => {
   if (!Number.isFinite(insetPx)) return;
   bottomOverlayInsetOwners.set(ownerId, Math.max(0, Math.ceil(insetPx)));
+  if (isSheet) bottomOverlaySheetOwners.add(ownerId);
+  else bottomOverlaySheetOwners.delete(ownerId);
   syncBottomOverlayInsetAttribute();
 };
 
 export const clearBottomOverlayInsetAttribute = (ownerId: string): void => {
   bottomOverlayInsetOwners.delete(ownerId);
+  bottomOverlaySheetOwners.delete(ownerId);
   syncBottomOverlayInsetAttribute();
 };

@@ -651,7 +651,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
             )}
           </div>
           <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-            <BottomOverlayInsetMarker />
+            <BottomOverlayInsetMarker sheet />
             <button
               type="button"
               onClick={handleClose}
@@ -806,7 +806,7 @@ const HallDefinitionPanel: React.FC<HallDefinitionPanelProps> = ({
             </div>
           </div>
           <div className="flex flex-none gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
-            <BottomOverlayInsetMarker />
+            <BottomOverlayInsetMarker sheet />
             {!isAddingNew && selectedHallIndex !== null && (
               <button
                 type="button"
