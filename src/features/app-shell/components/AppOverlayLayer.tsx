@@ -960,7 +960,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
 
       {smartInsertToast && (
         <div
-          className={`fixed top-16 left-1/2 transform -translate-x-1/2 z-[10000] whitespace-pre-line text-center text-white px-5 py-2.5 rounded-lg shadow-lg text-sm font-medium animate-attention-outline ${
+          className={`fixed top-16 left-1/2 transform -translate-x-1/2 z-[10000] text-white px-5 py-2.5 rounded-lg shadow-lg text-sm font-medium animate-attention-outline ${
             smartInsertToastType === "error"
               ? "bg-red-600 attention-outline-red"
               : "bg-green-700 attention-outline-green"

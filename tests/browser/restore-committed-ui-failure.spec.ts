@@ -7,16 +7,10 @@ async function storedEventLists(page: Page) {
   return readBrowserEventLists(page);
 }
 
-// 完了の知らせが保存後に失敗した場合に書き込みを止めることは、
-// useEventTransferCommands の単体テストで確かめる（アプリ内の通知はページの外から壊せないため）。
-test("a real XLSX restore commits once and reports completion with the in-app notice", async ({
+test("a real XLSX restore stops every later write after its committed completion alert throws", async ({
   page,
 }, testInfo) => {
-  const nativeDialogs: string[] = [];
-  page.on("dialog", (dialog) => {
-    nativeDialogs.push(dialog.message());
-    void dialog.accept();
-  });
+  page.on("dialog", (dialog) => void dialog.accept());
   await page.addInitScript(() => {
     const trace = { workers: 0, writeMethods: [] as string[] };
     Object.assign(window, { __restoreUiWriteTrace: trace });
@@ -151,24 +145,30 @@ test("a real XLSX restore commits once and reports completion with the in-app no
       return result;
     };
   });
-  await page.evaluate(() => {
+  const completionMessage = `${restoredEvent}を作成しました。\n1件`;
+  await page.evaluate((completionMessage) => {
+    const nativeAlert = window.alert;
+    const trace = { failures: 0, messages: [] as string[] };
+    Object.assign(window, { __restoreCompletionUiTrace: trace });
     (
       window as unknown as { __restoreUiWriteTrace: { writeMethods: string[] } }
     ).__restoreUiWriteTrace.writeMethods.length = 0;
-  });
-  nativeDialogs.length = 0;
+    window.alert = (message?: unknown) => {
+      if (String(message) === completionMessage) {
+        trace.failures++;
+        trace.messages.push(String(message));
+        throw new Error("Injected post-commit restore completion UI failure");
+      }
+      nativeAlert(message);
+    };
+  }, completionMessage);
   await candidate
     .getByRole("button", { name: "別名で復元", exact: true })
     .click();
-  // 完了はアプリ内の通知で知らせる（ブラウザ標準の通知は出さない）。
-  await expect(
-    page.getByText(`${restoredEvent}を作成しました。 1件`, { exact: true }),
-  ).toBeVisible();
-  await expect(candidate).toBeHidden();
   await expect(
     page.getByRole("button", { name: "再読み込み", exact: true }),
-  ).toHaveCount(0);
-  expect(nativeDialogs).toEqual([]);
+  ).toBeVisible();
+  await expect(candidate).toBeHidden();
   const saved = await storedEventLists(page);
   expect(saved[restoredEvent]).toMatchObject([
     {
@@ -179,26 +179,81 @@ test("a real XLSX restore commits once and reports completion with the in-app no
     },
   ]);
   expect(saved[originalEvent]).toEqual(originalItems);
-  const physical = await worker.evaluate(
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __restoreCompletionUiTrace: unknown })
+          .__restoreCompletionUiTrace,
+    ),
+  ).toEqual({ failures: 1, messages: [completionMessage] });
+  const beforeRetries = await worker.evaluate(
     () =>
       (self as unknown as { __restoreUiPhysicalTrace: unknown })
         .__restoreUiPhysicalTrace,
   );
-  expect(physical).toMatchObject({ started: 1, completed: 1 });
+  expect(beforeRetries).toMatchObject({ started: 1, completed: 1 });
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __restoreUiWriteTrace: unknown })
+          .__restoreUiWriteTrace,
+    ),
+  ).toEqual({ workers: 1, writeMethods: ["commit"] });
+  // Re-selecting the same XLSX and a JSON candidate cannot reopen a stopped owner.
+  await page
+    .locator('input[aria-label="Excelファイルを選択"]')
+    .setInputFiles(xlsxFile);
+  await page
+    .locator('input[aria-label="バックアップファイルを選択"]')
+    .setInputFiles(jsonFile);
+  await expect(candidate).toBeHidden();
+  await expect(
+    page.locator('input[aria-label="Excelファイルを選択"]'),
+  ).toHaveValue("");
+  await expect(
+    page.locator('input[aria-label="バックアップファイルを選択"]'),
+  ).toHaveValue("");
+  await page.getByRole("button", { name: "保存を再試行", exact: true }).click();
+  await page.getByRole("button", { name: "保存を再試行", exact: true }).click();
+  const row = page.locator('[data-item-id="1"]').first();
+  await row.locator('button[aria-label^="Current status:"]').click();
+  // Outlast both memo debounce timers and any queued follow-up work.
+  await page.waitForTimeout(1100);
+  const backupDownloading = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "JSONバックアップを保存", exact: true })
+    .click();
+  const backupStream = await (await backupDownloading).createReadStream();
+  if (!backupStream) throw new Error("Recovery JSON stream missing");
+  const backupChunks: Buffer[] = [];
+  for await (const chunk of backupStream) backupChunks.push(Buffer.from(chunk));
+  const exported = JSON.parse(Buffer.concat(backupChunks).toString("utf8"));
+  expect(exported.data.eventLists[restoredEvent]).toEqual(saved[restoredEvent]);
+  expect(exported.data.eventLists[originalEvent]).toEqual(originalItems);
+  expect(await storedEventLists(page)).toEqual(saved);
+  const afterRetries = await worker.evaluate(
+    () =>
+      (self as unknown as { __restoreUiPhysicalTrace: unknown })
+        .__restoreUiPhysicalTrace,
+  );
+  expect(afterRetries).toEqual(beforeRetries);
   const rpc = await page.evaluate(
     () =>
       (window as unknown as { __restoreUiWriteTrace: unknown })
         .__restoreUiWriteTrace,
   );
   expect(rpc).toEqual({ workers: 1, writeMethods: ["commit"] });
-  await testInfo.attach("restore-completion-notice", {
+  await testInfo.attach("restore-committed-ui-failure", {
     contentType: "application/json",
     body: JSON.stringify({
-      physical,
+      completionMessage,
+      injectedFailures: 1,
+      beforeRetries,
+      afterRetries,
       rpc,
       restoredEvent,
       originalEventUnchanged: true,
-      nativeDialogs,
+      committedSnapshotExported: true,
     }),
   });
   await page.reload();
