@@ -55,7 +55,7 @@ export function MutationConfirmationDialog({
       aria-label={confirmation.title}
       aria-busy={application.isConfirmationBusy}
     >
-      <section className="flex max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded bg-white p-5 dark:bg-slate-800">
+      <section className="flex max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-800">
         <h2 className="mb-3 shrink-0 text-lg font-bold">
           {confirmation.title}
         </h2>
@@ -105,22 +105,23 @@ export function MutationConfirmationDialog({
             ) : (
               <pre
                 key={index}
-                className="whitespace-pre-wrap break-all text-sm my-3"
+                className="whitespace-pre-wrap break-all font-sans text-sm my-3"
               >
                 {detail}
               </pre>
             );
           })}
         </div>
-        <div className="mt-4 flex shrink-0 gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+        <div className="mt-4 flex shrink-0 gap-3 border-t border-slate-200 pt-4 dark:border-slate-700 sm:justify-end">
           <button
+            className="min-h-11 flex-1 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300 disabled:opacity-50 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500 sm:min-w-28 sm:flex-none"
             disabled={application.isConfirmationBusy}
             onClick={() => application.cancel(token)}
           >
             取消
           </button>
           <button
-            className="min-h-11 bg-blue-600 text-white rounded-lg px-4 py-2 flex-1 sm:flex-none sm:min-w-28"
+            className="min-h-11 flex-[1.4] rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 sm:min-w-28 sm:flex-none"
             disabled={application.isConfirmationBusy}
             onClick={() => application.confirm(token)}
           >

@@ -255,8 +255,8 @@ export const HallSyncSection: React.FC<HallSyncSectionProps> = ({
   onSyncSelected,
   onDismiss,
 }) => (
-  <div className="space-y-2 rounded-[10px] border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-700 dark:bg-indigo-900/20">
-    <div className="text-[13px] font-bold text-indigo-700 dark:text-indigo-300">
+  <div className="space-y-2 rounded-[10px] border border-blue-200 bg-blue-50 p-3 dark:border-blue-700 dark:bg-blue-900/20">
+    <div className="text-[13px] font-bold text-blue-700 dark:text-blue-300">
       同期先の日付を選択（現在: {activeEventDate}）
     </div>
     {dates.length === 0 ? (
@@ -268,13 +268,13 @@ export const HallSyncSection: React.FC<HallSyncSectionProps> = ({
         {dates.map((date) => (
           <label
             key={date}
-            className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 hover:bg-indigo-100 dark:hover:bg-indigo-800/30"
+            className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 hover:bg-blue-100 dark:hover:bg-blue-800/30"
           >
             <input
               type="checkbox"
               checked={selected.has(date)}
               onChange={() => onToggle(date)}
-              className="h-5 w-5 rounded text-indigo-600"
+              className="h-5 w-5 rounded text-blue-600"
             />
             <span className="text-[15px] text-slate-700 dark:text-slate-200">
               {date}
@@ -290,7 +290,7 @@ export const HallSyncSection: React.FC<HallSyncSectionProps> = ({
             type="button"
             disabled={disabled}
             onClick={onSyncAll}
-            className="min-h-11 flex-1 whitespace-nowrap rounded-[10px] bg-indigo-100 px-3 text-sm font-bold text-indigo-700 hover:bg-indigo-200 disabled:opacity-50 dark:bg-indigo-800/40 dark:text-indigo-300 dark:hover:bg-indigo-800/60"
+            className="min-h-11 flex-1 whitespace-nowrap rounded-[10px] bg-blue-100 px-3 text-sm font-bold text-blue-700 hover:bg-blue-200 disabled:opacity-50 dark:bg-blue-800/40 dark:text-blue-300 dark:hover:bg-blue-800/60"
           >
             全日付に適用
           </button>
@@ -298,7 +298,7 @@ export const HallSyncSection: React.FC<HallSyncSectionProps> = ({
             type="button"
             onClick={onSyncSelected}
             disabled={disabled || selected.size === 0}
-            className="min-h-11 flex-1 whitespace-nowrap rounded-[10px] bg-indigo-600 px-3 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-11 flex-1 whitespace-nowrap rounded-[10px] bg-blue-600 px-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             選択した日に同期 ({selected.size})
           </button>
@@ -307,7 +307,7 @@ export const HallSyncSection: React.FC<HallSyncSectionProps> = ({
       <button
         type="button"
         onClick={onDismiss}
-        className="min-h-11 whitespace-nowrap rounded-[10px] px-3 text-sm font-bold text-slate-600 hover:bg-indigo-100 dark:text-slate-300 dark:hover:bg-indigo-800/30"
+        className="min-h-11 whitespace-nowrap rounded-[10px] px-3 text-sm font-bold text-slate-600 hover:bg-blue-100 dark:text-slate-300 dark:hover:bg-blue-800/30"
       >
         閉じる
       </button>
