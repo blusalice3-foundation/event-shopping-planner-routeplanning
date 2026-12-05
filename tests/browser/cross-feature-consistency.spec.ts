@@ -4754,6 +4754,7 @@ test.describe("editable item URLs are not sheet identity", () => {
             .getByRole("button", { name: "新規リスト作成", exact: true })
             .click();
           await page.getByLabel("即売会名", { exact: true }).fill(eventName);
+          await page.getByRole("tab", { name: "URL", exact: true }).click();
           await page
             .getByLabel("スプレッドシートURLからインポート", { exact: true })
             .fill(nextUrl);

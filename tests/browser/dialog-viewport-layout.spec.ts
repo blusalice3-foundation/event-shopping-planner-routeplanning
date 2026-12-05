@@ -402,6 +402,7 @@ for (const size of [sizes[0], sizes[1], sizes[2], sizes[6], sizes[7]]) {
       .getByRole("button", { name: "新規リスト作成", exact: true })
       .click();
     await page.getByLabel("即売会名", { exact: true }).fill(eventName);
+    await page.getByRole("tab", { name: "URL", exact: true }).click();
     await page
       .getByLabel("スプレッドシートURLからインポート", { exact: true })
       .fill("https://docs.google.com/spreadsheets/d/dialog-layout-source/edit");

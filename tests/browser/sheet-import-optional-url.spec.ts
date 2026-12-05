@@ -254,6 +254,7 @@ for (const storage of ["direct", "worker"])
         .getByRole("button", { name: "新規リスト作成", exact: true })
         .click();
       await page.getByLabel("即売会名", { exact: true }).fill(SHEET_EVENT);
+      await page.getByRole("tab", { name: "URL", exact: true }).click();
       const input = page.getByLabel("スプレッドシートURLからインポート", {
         exact: true,
       });

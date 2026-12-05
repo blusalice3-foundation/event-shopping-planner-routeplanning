@@ -270,6 +270,7 @@ async function importGoogleCsv(csv: string) {
   fireEvent.change(screen.getByLabelText("即売会名"), {
     target: { value: "テストイベント" },
   });
+  fireEvent.click(screen.getByRole("tab", { name: "URL" }));
   fireEvent.change(screen.getByLabelText("スプレッドシートURLからインポート"), {
     target: { value: "https://docs.google.com/spreadsheets/d/test/edit" },
   });

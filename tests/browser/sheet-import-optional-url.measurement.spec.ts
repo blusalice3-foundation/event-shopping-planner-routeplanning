@@ -683,6 +683,9 @@ test.describe("sheet optional URL real-browser route measurements", () => {
                   .getByLabel("即売会名", { exact: true })
                   .fill(SHEET_EVENT);
                 await page
+                  .getByRole("tab", { name: "URL", exact: true })
+                  .click();
+                await page
                   .getByLabel("スプレッドシートURLからインポート", {
                     exact: true,
                   })

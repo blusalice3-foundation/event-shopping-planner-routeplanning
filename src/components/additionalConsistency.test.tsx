@@ -232,6 +232,7 @@ it("new import must not announce completion or clear its URL before persistence 
   fireEvent.change(screen.getByLabelText("即売会名"), {
     target: { value: "新規イベント" },
   });
+  fireEvent.click(screen.getByRole("tab", { name: "URL" }));
   const url = screen.getByLabelText(
     "スプレッドシートURLからインポート",
   ) as HTMLInputElement;

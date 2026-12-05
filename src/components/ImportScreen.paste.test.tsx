@@ -404,6 +404,7 @@ describe("ImportScreenの7列貼り付け", () => {
     fireEvent.change(screen.getByLabelText("即売会名"), {
       target: { value: "新イベント" },
     });
+    fireEvent.click(screen.getByRole("tab", { name: "URL" }));
     fireEvent.change(
       screen.getByLabelText("スプレッドシートURLからインポート"),
       {
