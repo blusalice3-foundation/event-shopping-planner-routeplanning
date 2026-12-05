@@ -312,7 +312,19 @@ const getGroupHeaderStyle = (
 
 // Constants for drag-and-drop auto-scrolling
 const SCROLL_SPEED = 20;
-const TOP_SCROLL_TRIGGER_PX = 150;
+// ドラッグ中に上へ自動スクロールを始める範囲。ヘッダーの下からこの高さまで。
+// ヘッダーが 114px だったときの「画面上端から 150px」と同じ範囲を保つ。
+const TOP_SCROLL_TRIGGER_BELOW_HEADER_PX = 36;
+const TOP_SCROLL_TRIGGER_FALLBACK_PX = 150;
+// ヘッダーの高さは <html> の属性に記録済みの値を読む（レイアウトの読み取りをしない）。
+const getTopScrollTriggerPx = (): number => {
+  const headerHeight = Number.parseFloat(
+    document.documentElement.dataset.appHeaderHeight ?? "",
+  );
+  return Number.isFinite(headerHeight)
+    ? headerHeight + TOP_SCROLL_TRIGGER_BELOW_HEADER_PX
+    : TOP_SCROLL_TRIGGER_FALLBACK_PX;
+};
 const BOTTOM_SCROLL_TRIGGER_PX = 100;
 const EMPTY_HALL_DEFINITIONS: HallDefinition[] = [];
 const EMPTY_HALL_ORDER: string[] = [];
@@ -2811,7 +2823,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
 
     const clientY = e.clientY;
     const windowHeight = window.innerHeight;
-    if (clientY < TOP_SCROLL_TRIGGER_PX) {
+    if (clientY < getTopScrollTriggerPx()) {
       window.scrollBy(0, -SCROLL_SPEED);
     } else if (clientY > windowHeight - BOTTOM_SCROLL_TRIGGER_PX) {
       window.scrollBy(0, SCROLL_SPEED);
@@ -3221,7 +3233,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         clearInterval(touchScrollInterval.current);
         touchScrollInterval.current = null;
       }
-      if (clientY < TOP_SCROLL_TRIGGER_PX) {
+      if (clientY < getTopScrollTriggerPx()) {
         touchScrollInterval.current = setInterval(
           () => window.scrollBy(0, -SCROLL_SPEED),
           16,
