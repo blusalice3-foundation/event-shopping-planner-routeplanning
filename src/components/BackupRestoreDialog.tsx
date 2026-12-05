@@ -168,7 +168,7 @@ const BackupRestoreDialog: React.FC<BackupRestoreDialogProps> = ({
         <label className="mt-5 block text-sm font-medium text-slate-700 dark:text-slate-200">
           復元するイベント
           <select
-            className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+            className="min-h-11 mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
             value={sourceEventName}
             onChange={(event) => handleSourceChange(event.target.value)}
             disabled={isRestoring || requiresReload}
@@ -238,7 +238,7 @@ const BackupRestoreDialog: React.FC<BackupRestoreDialogProps> = ({
             復元後のイベント名
             <input
               type="text"
-              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+              className="min-h-11 mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
               value={targetEventName}
               onChange={(event) => {
                 setTargetEventName(event.target.value);
@@ -283,7 +283,7 @@ const BackupRestoreDialog: React.FC<BackupRestoreDialogProps> = ({
         <div className="esp-dialog-actions mt-6 flex justify-end gap-3">
           <button
             type="button"
-            className="rounded-lg px-4 py-2 text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="min-h-11 rounded-lg px-4 py-2 text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-700"
             onClick={onClose}
             disabled={isRestoring || requiresReload}
           >

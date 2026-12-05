@@ -301,7 +301,7 @@ export default function LimitedPurchaseDialog({
                 setActualText(e.target.value);
                 setError(null);
               }}
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              className="min-h-11 mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               inputMode="numeric"
             />
           </label>
@@ -314,7 +314,7 @@ export default function LimitedPurchaseDialog({
                 setPlannedText(e.target.value);
                 setError(null);
               }}
-              className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              className="min-h-11 mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               inputMode="numeric"
             />
           </label>
@@ -332,7 +332,7 @@ export default function LimitedPurchaseDialog({
               <button
                 type="button"
                 onClick={handleDefer}
-                className="rounded px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 dark:text-orange-200 dark:hover:bg-orange-900/30"
+                className="min-h-11 rounded px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 dark:text-orange-200 dark:hover:bg-orange-900/30"
               >
                 この商品を後で入力
               </button>
@@ -340,7 +340,7 @@ export default function LimitedPurchaseDialog({
             <button
               type="button"
               onClick={onCancel}
-              className="rounded px-3 py-2 text-sm"
+              className="min-h-11 rounded px-3 py-2 text-sm"
             >
               キャンセル
             </button>
@@ -348,7 +348,7 @@ export default function LimitedPurchaseDialog({
               ref={saveButtonRef}
               type="button"
               onClick={handleSubmit}
-              className="rounded bg-blue-600 px-3 py-2 text-sm font-semibold text-white"
+              className="min-h-11 rounded bg-blue-600 px-3 py-2 text-sm font-semibold text-white"
             >
               保存
             </button>

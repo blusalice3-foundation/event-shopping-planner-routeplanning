@@ -137,14 +137,14 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100"
+                className="min-h-11 rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100"
               >
                 キャンセル
               </button>
               <button
                 type="button"
                 onClick={handleSameSourceUpdate}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                className="min-h-11 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
               >
                 アイテム更新へ
               </button>
@@ -289,7 +289,7 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100"
+                className="min-h-11 rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100"
               >
                 キャンセル
               </button>
@@ -297,7 +297,7 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
                 type="button"
                 onClick={handleDifferentSourceChoice}
                 disabled={choice === "create-alias" && !!aliasError}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {choice === "create-alias"
                   ? "別名で作成"

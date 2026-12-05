@@ -790,7 +790,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     () => {},
                   );
                 }}
-                className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
+                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
               >
                 キャンセル（破棄）
               </button>
@@ -800,7 +800,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     () => {},
                   );
                 }}
-                className="px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700"
+                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700"
               >
                 保存して確定
               </button>
@@ -933,7 +933,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
         mainContentVisible &&
         items.length > 0 &&
         selectedItemIds.size > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2">
+          <div className="min-h-11 fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2">
             <div className="flex items-center justify-between gap-2">
               <BulkActionControls
                 onSort={
@@ -949,7 +949,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     onClick={() =>
                       handleMoveToExecuteColumn(candidateMovePlan.requested)
                     }
-                    className="px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
+                    className="min-h-11 px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
                   >
                     ⇦実行列へ ({formatMovePlanCount(candidateMovePlan)})
                   </button>
@@ -959,7 +959,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     onClick={() =>
                       handleRemoveFromExecuteColumn(executeMovePlan.requested)
                     }
-                    className="px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
+                    className="min-h-11 px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
                   >
                     ⇨候補へ ({formatMovePlanCount(executeMovePlan)})
                   </button>

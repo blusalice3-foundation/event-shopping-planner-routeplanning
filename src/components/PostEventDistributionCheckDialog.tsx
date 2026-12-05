@@ -132,7 +132,7 @@ const PostEventDistributionCheckDialog: React.FC<
                 aria-label={isBulk ? "一括回答" : "回答内容"}
                 value={selectedAnswer}
                 onChange={(event) => setSelectedAnswer(event.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                className="min-h-11 mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
               >
                 <option value="">未確認</option>
                 {POST_EVENT_DISTRIBUTION_OPTIONS.map((option) => (
@@ -147,7 +147,7 @@ const PostEventDistributionCheckDialog: React.FC<
                 type="button"
                 onClick={applyBulkAnswerToSelectedItems}
                 disabled={!canApply}
-                className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950/30 dark:disabled:border-slate-600 dark:disabled:text-slate-500"
+                className="min-h-11 rounded-md border border-blue-300 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950/30 dark:disabled:border-slate-600 dark:disabled:text-slate-500"
               >
                 選択中に一括適用
               </button>
@@ -189,7 +189,7 @@ const PostEventDistributionCheckDialog: React.FC<
                         setItemAnswer(item.id, event.target.value)
                       }
                       disabled={!selectedItemIds.has(item.id)}
-                      className="col-span-2 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-700 dark:text-white dark:disabled:bg-slate-800 sm:col-span-1"
+                      className="col-span-2 min-h-11 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-700 dark:text-white dark:disabled:bg-slate-800 sm:col-span-1"
                     >
                       <option value="">未確認</option>
                       {POST_EVENT_DISTRIBUTION_OPTIONS.map((option) => (
@@ -203,7 +203,7 @@ const PostEventDistributionCheckDialog: React.FC<
               </div>
             </div>
           ) : (
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
+            <div className="min-h-11 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
               {getItemLabel(targets[0])}
             </div>
           )}
@@ -213,7 +213,7 @@ const PostEventDistributionCheckDialog: React.FC<
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
+            className="min-h-11 rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700"
           >
             キャンセル
           </button>
@@ -221,7 +221,7 @@ const PostEventDistributionCheckDialog: React.FC<
             type="button"
             onClick={handleApply}
             disabled={!canApply}
-            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+            className="min-h-11 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400"
           >
             記録
           </button>
