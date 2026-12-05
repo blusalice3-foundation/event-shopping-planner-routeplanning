@@ -102,9 +102,10 @@ export const HallPanelFrame: React.FC<HallPanelFrameProps> = ({
       onClick={(event) => event.stopPropagation()}
       className="flex max-h-[68dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] text-slate-900 shadow-[0_-8px_30px_rgba(15,23,42,0.25)] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 md:h-full md:max-h-none md:w-[420px] md:rounded-none md:border-l md:border-t-0"
     >
+      {/* fieldset は親の高さの上限に合わせて縮まないため、シートと同じ上限を直接指定する。 */}
       <fieldset
         disabled={busy}
-        className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0"
+        className="m-0 flex max-h-[calc(68dvh_-_1px_-_env(safe-area-inset-bottom))] min-h-0 min-w-0 flex-1 flex-col border-0 p-0 md:max-h-none"
       >
         {children}
       </fieldset>
