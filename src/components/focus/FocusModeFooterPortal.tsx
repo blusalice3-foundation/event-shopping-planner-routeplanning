@@ -77,7 +77,12 @@ export function FocusModeFooterPortal({
     remainingCost,
     hasMapData,
     spaceNavigatorFooterEnabled,
+    // 「ナビ」ボタンは、スペースの一覧が登録されてから現れる。
+    spaceNavigator?.registration?.entries.length ?? 0,
+    spaceNavigator?.registration?.layoutMode ?? "",
   ].join("|");
+  // 中身の幅が後から変わったとき（ボタンの出現や書体の読み込み）に、収まりを確かめ直す。
+  const [contentRevision, setContentRevision] = useState(0);
   const fittedKeyRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
@@ -95,7 +100,18 @@ export function FocusModeFooterPortal({
       textStep < FOOTER_TEXT_STEPS.length - 1
     )
       setTextStep(textStep + 1);
-  }, [fitKey, textStep]);
+  }, [contentRevision, fitKey, textStep]);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (row.scrollWidth > row.clientWidth)
+        setContentRevision((revision) => revision + 1);
+    });
+    for (const child of row.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const element = footerRef.current;
