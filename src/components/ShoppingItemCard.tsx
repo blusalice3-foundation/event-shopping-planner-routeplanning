@@ -233,15 +233,25 @@ type PurchaseStatusRadialMenuProps = {
   onCancel: () => void;
 };
 
+// 48px の項目7個を半径54pxの円周に隙間なく並べる（中心からの左上の位置）。
 const RADIAL_MENU_POSITION_CLASSES = [
-  "-left-5 -top-[66px]",
-  "left-4 -top-[49px]",
-  "left-[25px] -top-2.5",
-  "left-0 top-[21px]",
-  "-left-10 top-[21px]",
-  "-left-[65px] -top-2.5",
-  "-left-14 -top-[49px]",
+  "-left-6 -top-[78px]",
+  "left-[18px] -top-[58px]",
+  "left-[29px] -top-3",
+  "-left-px top-[25px]",
+  "-left-[47px] top-[25px]",
+  "-left-[77px] -top-3",
+  "-left-[66px] -top-[58px]",
 ] as const;
+// メニュー全体（直径160px）が画面からはみ出さないための、中心と画面端の最小距離。
+const RADIAL_MENU_EDGE_DISTANCE_PX = 84;
+const clampRadialMenuCenter = (value: number, viewportSize: number) =>
+  viewportSize < RADIAL_MENU_EDGE_DISTANCE_PX * 2
+    ? value
+    : Math.min(
+        Math.max(value, RADIAL_MENU_EDGE_DISTANCE_PX),
+        viewportSize - RADIAL_MENU_EDGE_DISTANCE_PX,
+      );
 export const OUTSIDE_CLICK_FALLBACK_CLOSE_DELAY_MS = 300;
 
 const ITEM_NOT_FOUND_MESSAGE =
@@ -297,8 +307,11 @@ const PurchaseStatusRadialMenu: React.FC<PurchaseStatusRadialMenuProps> = ({
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect) return;
       setCenter({
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
+        x: clampRadialMenuCenter(rect.left + rect.width / 2, window.innerWidth),
+        y: clampRadialMenuCenter(
+          rect.top + rect.height / 2,
+          window.innerHeight,
+        ),
       });
     };
 
@@ -363,7 +376,7 @@ const PurchaseStatusRadialMenu: React.FC<PurchaseStatusRadialMenuProps> = ({
         onMouseUp={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="absolute -translate-x-1/2 -translate-y-1/2 w-34 h-34 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow-2xl backdrop-blur-sm" />
+        <div className="absolute -translate-x-1/2 -translate-y-1/2 h-40 w-40 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow-2xl backdrop-blur-sm" />
 
         <div role="radiogroup" aria-label="購入状態">
           {PurchaseStatuses.map((status, index) => {
@@ -384,15 +397,14 @@ const PurchaseStatusRadialMenu: React.FC<PurchaseStatusRadialMenuProps> = ({
                 title={config.label}
                 data-status={status}
                 onClick={() => onSelect(status)}
-                className={`absolute flex h-10 w-10 items-center justify-center rounded-full border shadow-md transition-transform hover:scale-110 focus:outline-hidden focus:ring-2 focus:ring-blue-500 ${RADIAL_MENU_POSITION_CLASSES[index]} ${
+                className={`absolute flex h-12 w-12 flex-col items-center justify-center rounded-full border text-[10px] font-bold leading-tight shadow-md transition-transform hover:z-10 hover:scale-110 focus:z-10 focus:outline-hidden focus:ring-2 focus:ring-blue-500 ${RADIAL_MENU_POSITION_CLASSES[index]} ${
                   selected
                     ? "bg-blue-600 border-blue-500 text-white"
-                    : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                    : `bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 ${config.color}`
                 }`}
               >
-                <Icon
-                  className={`w-5 h-5 ${selected ? "text-white" : config.color}`}
-                />
+                <Icon className="h-4 w-4" />
+                <span>{config.label}</span>
               </button>
             );
           })}
@@ -401,11 +413,24 @@ const PurchaseStatusRadialMenu: React.FC<PurchaseStatusRadialMenuProps> = ({
         <button
           type="button"
           onClick={onCancel}
-          className="absolute -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-slate-700 text-white shadow-lg border border-slate-500 hover:bg-slate-600 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+          className="absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-slate-500 bg-slate-700 text-white shadow-lg hover:bg-slate-600 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
           aria-label="キャンセル"
           title="キャンセル"
         >
-          x
+          <svg
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2.4}
+              d="M6 18L18 6M6 6l12 12"
+            />
+          </svg>
         </button>
       </div>
     </div>,
