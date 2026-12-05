@@ -832,7 +832,12 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
   };
   await check();
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("ホール順を編集", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "ホール間移動順序", exact: true })
+    .click();
   const order = page.getByRole("dialog", { name: "ホール間移動順序" });
   await order.getByRole("button", { name: /を下へ移動$/ }).click();
   await order.getByRole("button", { name: "保存", exact: true }).click();
@@ -1614,7 +1619,12 @@ test.describe("spreadsheet and save-conflict connections", () => {
           await page
             .getByTitle("マップ表示に切り替え", { exact: true })
             .click();
-          await page.getByTitle("ホール順を編集", { exact: true }).click();
+          await page
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "ホール間移動順序", exact: true })
+            .click();
           const order = page.getByRole("dialog", { name: "ホール間移動順序" });
           await expect(
             order.locator(".font-medium").filter({ hasText: /^ホール[AB]$/ }),
@@ -1664,7 +1674,12 @@ test.describe("spreadsheet and save-conflict connections", () => {
             "2",
           ]);
           expect(exported.data.eventConsistency).toEqual(beforeConsistency);
-          await page.getByTitle("ホール順を編集", { exact: true }).click();
+          await page
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "ホール間移動順序", exact: true })
+            .click();
           await expect(
             order.locator(".font-medium").filter({ hasText: /^ホール[AB]$/ }),
           ).toHaveText(["ホールA", "ホールB"]);
@@ -2125,7 +2140,12 @@ test("priority text inside a hall ID keeps the hall name in the map order dialog
       Object.assign(shoppingItem, { priorityLevel: "priority" });
   await restore(page, createAppBackup(data));
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("ホール順を編集", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "ホール間移動順序", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", { name: "ホール間移動順序" });
   await expect(dialog.getByText("西館優先", { exact: true })).toBeVisible();
   await expect(
@@ -3193,7 +3213,12 @@ test("legacy mixed hall order keeps the saved simple sequence in the editor afte
     ).toBeVisible();
     const mapToggle = page.getByTitle("マップ表示に切り替え", { exact: true });
     if (await mapToggle.isVisible()) await mapToggle.click();
-    await page.getByTitle("ホール順を編集", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "ホール間移動順序", exact: true })
+      .click();
     const dialog = page.getByRole("dialog", { name: "ホール間移動順序" });
     await expect(dialog.getByText(/^(東館|簡易1|簡易2)$/)).toHaveText([
       "東館",
