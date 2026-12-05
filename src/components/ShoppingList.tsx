@@ -2813,6 +2813,21 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     }, 0);
   };
 
+  // 画面の上端・下端の近くへドラッグしたら、一覧を自動でスクロールする。
+  const scrollAtDragEdge = (clientY: number) => {
+    if (clientY < getTopScrollTriggerPx()) {
+      window.scrollBy(0, -SCROLL_SPEED);
+    } else if (clientY > window.innerHeight - BOTTOM_SCROLL_TRIGGER_PX) {
+      window.scrollBy(0, SCROLL_SPEED);
+    }
+  };
+  // カードが低いと、ポインターが1回の移動で次のカードへ入り、同じカードの上での
+  // dragover が続かないことがある。カードへ入った時点でも端の自動スクロールを行う。
+  const handleDragEnterForEdgeScroll = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!allowReorderRef.current) return;
+    scrollAtDragEdge(e.clientY);
+  };
+
   const handleDragOver = (
     e: React.DragEvent<HTMLDivElement>,
     item: ShoppingItem,
@@ -2821,13 +2836,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    const clientY = e.clientY;
-    const windowHeight = window.innerHeight;
-    if (clientY < getTopScrollTriggerPx()) {
-      window.scrollBy(0, -SCROLL_SPEED);
-    } else if (clientY > windowHeight - BOTTOM_SCROLL_TRIGGER_PX) {
-      window.scrollBy(0, SCROLL_SPEED);
-    }
+    scrollAtDragEdge(e.clientY);
 
     if (
       columnType &&
@@ -3156,10 +3165,23 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       touchContact.current = null;
       // A second finger cancels a pending long press, but not an active drag.
       if (e.touches.length !== 1) return;
-      const target = e.target as HTMLElement;
-      if (target.closest("[data-no-long-press]")) return;
-
       const touch = e.touches[0];
+      const target = e.target as HTMLElement;
+      if (target.closest("[data-no-long-press]")) {
+        // ブラウザは、指の近くにあるボタンへタッチの対象を寄せることがある。
+        // 指の真下がボタンでなくカードの余白なら、ドラッグを始められるようにする。
+        const underFinger = document.elementFromPoint(
+          touch.clientX,
+          touch.clientY,
+        );
+        if (
+          !underFinger ||
+          !e.currentTarget.contains(underFinger) ||
+          underFinger.closest("[data-no-long-press]")
+        )
+          return;
+      }
+
       const contact = { identifier: touch.identifier };
       touchContact.current = contact;
       touchStartX.current = touch.clientX;
@@ -4506,6 +4528,9 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                           ? (e) => handleDragStart(e, item)
                           : undefined
                       }
+                      onDragEnter={
+                        allowReorder ? handleDragEnterForEdgeScroll : undefined
+                      }
                       onDragOver={
                         allowReorder
                           ? (e) => handleDragOver(e, item)
@@ -5372,6 +5397,9 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                   onDragStart={
                     allowReorder ? (e) => handleDragStart(e, item) : undefined
                   }
+                  onDragEnter={
+                    allowReorder ? handleDragEnterForEdgeScroll : undefined
+                  }
                   onDragOver={
                     allowReorder ? (e) => handleDragOver(e, item) : undefined
                   }
@@ -5705,6 +5733,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         data-space-navigation-anchor="item"
         draggable={allowReorder}
         onDragStart={allowReorder ? (e) => handleDragStart(e, item) : undefined}
+        onDragEnter={allowReorder ? handleDragEnterForEdgeScroll : undefined}
         onDragOver={allowReorder ? (e) => handleDragOver(e, item) : undefined}
         onDrop={allowReorder ? handleDrop : undefined}
         onDragEnd={allowReorder ? cleanUp : undefined}

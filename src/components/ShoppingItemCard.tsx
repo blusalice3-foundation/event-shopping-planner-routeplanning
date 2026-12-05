@@ -1852,7 +1852,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       {/* 左サイドバー */}
       <div
         data-drag-handle={allowReorder || undefined}
-        className={`relative z-10 flex flex-none items-center ${pcStacked ? "flex-col justify-center gap-0.5 px-2 py-1.5 [&>button]:py-0 [&>svg]:h-5" : "gap-1 py-1 pl-5 pr-2"} ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
+        className={`relative z-10 flex flex-none items-center ${pcStacked ? "flex-col justify-center gap-0.5 px-2 py-2 [&>button]:py-0 [&>svg]:h-5" : "gap-1 py-1 pl-5 pr-2"} ${allowReorder ? "cursor-grab" : ""} border-r border-slate-200/80 text-slate-400 dark:border-slate-700/80 dark:text-slate-500`}
       >
         {/* ホール内番号表示 */}
         {hallIndex !== undefined && (
