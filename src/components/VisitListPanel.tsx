@@ -1427,6 +1427,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
   return (
     <aside
       aria-labelledby="visit-list-title-desktop"
+      data-hides-saved-status=""
       className={`fixed top-0 bottom-0 ${panelPosition === "left" ? "left-0" : "right-0"} w-[30%] min-w-[300px] max-w-[400px] bg-white dark:bg-slate-900 shadow-2xl z-40 flex flex-col`}
     >
       {/* ヘッダー */}
