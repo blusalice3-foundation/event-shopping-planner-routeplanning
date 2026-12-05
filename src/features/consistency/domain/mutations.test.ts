@@ -552,6 +552,64 @@ describe("day and map route isolation", () => {
   });
 });
 
+describe("hall definition confirmation wording", () => {
+  const sourceWith = (items: ShoppingItem[]): PersistenceSnapshot => {
+    const source = snapshot();
+    const ids = items.map((entry) => entry.id);
+    source.eventLists.event = items;
+    source.executeModeItems.event = { " 1日目　": ids };
+    const mapless = source.eventConsistency.event.days[" 1日目　"].mapless;
+    if (!mapless) throw new Error("mapless context is required");
+    mapless.hallVisitLists[0].itemIds = ids;
+    return source;
+  };
+  const planHall = (source: PersistenceSnapshot) =>
+    planProjectedMutation(
+      source,
+      {
+        hallDefinitions: {
+          event: {
+            "__mapless__:1日目": [
+              { id: "east", name: "東館", vertices: [], blockNames: ["A"] },
+            ],
+          },
+        },
+      },
+      { eventName: "event", day: "1日目" },
+    );
+
+  it("names each item by its space and circle instead of its internal id", () => {
+    const source = sourceWith([
+      item("id-1", { number: "01a", circle: "ねこばす亭" }),
+      item("id-2", { block: "B", number: "22a", circle: "" }),
+    ]);
+    const plan = planHall(source);
+    const details = plan.confirmation?.details ?? [];
+    expect(plan.confirmation?.title).toBe("所属・配置の変更を確認");
+    expect(details).toContain(" 1日目　 / マップなし: A-01a ねこばす亭 → 東館");
+    expect(details).toContain(" 1日目　 / マップなし: B-22a → 未割当");
+    expect(details.join("\n")).not.toMatch(/id-\d/);
+    valid(plan.snapshot);
+  });
+
+  it("merges identical labels and folds the fourth and later ones into a count", () => {
+    const shared = { number: "01a" };
+    const source = sourceWith([
+      item("id-1", { ...shared, circle: "一" }),
+      item("id-2", { ...shared, circle: "一" }),
+      item("id-3", { ...shared, circle: "二" }),
+      item("id-4", { ...shared, circle: "三" }),
+      item("id-5", { ...shared, circle: "四" }),
+      item("id-6", { ...shared, circle: "五" }),
+    ]);
+    const details = planHall(source).confirmation?.details ?? [];
+    expect(details).toContain(
+      " 1日目　 / マップなし: A-01a 一、A-01a 二、A-01a 三 ほか 2 件 → 東館",
+    );
+    expect(details.join("\n")).not.toMatch(/id-\d/);
+  });
+});
+
 describe("definition dependency scope", () => {
   it("keeps duplicate buckets on an unrelated day unchanged", () => {
     const source = snapshot();
