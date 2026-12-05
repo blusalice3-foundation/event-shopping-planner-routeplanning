@@ -163,26 +163,33 @@ export function SpaceNavigatorPicker({
         aria-label="スペース一覧"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <header className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
-          <div>
-            <h2 className="font-bold text-slate-900 dark:text-white">
-              スペース一覧
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {candidateIndex + 1} / {entries.length} 訪問
+        <header className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-200 py-2 pl-4 pr-1 dark:border-slate-700">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                スペース一覧
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {candidateIndex + 1} / {entries.length} 訪問
+              </p>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+              {layoutMode === "pc"
+                ? "ホイールまたは上下ドラッグで候補を移動し、スペースをクリックしてください。"
+                : "一覧を上下にスクロールして、移動先のスペースをタップしてください。"}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 min-w-11 rounded-full text-xl text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="min-h-11 min-w-11 shrink-0 rounded-full text-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
             aria-label="スペース一覧を閉じる"
           >
             ×
           </button>
         </header>
 
-        <div className="shrink-0 px-4 py-2">
+        <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-2 dark:border-slate-700 dark:bg-slate-950/40">
           <SpaceNavigatorLegend compact />
         </div>
 
@@ -352,33 +359,33 @@ export function SpaceNavigatorPicker({
                 }}
                 aria-current={isSelected ? "true" : undefined}
               >
-                <span className="w-9 shrink-0 text-center text-xs text-slate-500 dark:text-slate-400">
+                <span className="w-9 shrink-0 text-center text-sm text-slate-600 dark:text-slate-300">
                   {index + 1}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
                     <span className="truncate font-bold">{entry.label}</span>
                     {entry.phase && (
-                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] dark:bg-slate-700">
+                      <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[11px] dark:bg-slate-700">
                         {phaseLabels[entry.phase]}
                       </span>
                     )}
                     {entry.priorityLevel !== "none" && (
-                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] text-rose-700 dark:bg-rose-900/50 dark:text-rose-200">
+                      <span className="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-[11px] text-rose-700 dark:bg-rose-900/50 dark:text-rose-200">
                         {entry.priorityLevel === "highest" ? "最優先" : "優先"}
                       </span>
                     )}
                   </span>
-                  <span className="block truncate text-xs font-normal text-slate-500 dark:text-slate-400">
+                  <span className="block truncate text-xs font-normal text-slate-600 dark:text-slate-300">
                     {visibleCircles.join("・")}
                     {otherCircleCount > 0 ? `・ほか${otherCircleCount}件` : ""}
                   </span>
                 </span>
-                <span className="flex max-w-[92px] flex-wrap justify-end gap-1">
+                <span className="flex max-w-[104px] flex-wrap justify-end gap-1">
                   {entry.statusSegments.map((segment) => (
                     <span
                       key={segment.kind}
-                      className={`rounded px-1 py-0.5 text-[10px] font-bold text-white ${NAVIGATOR_STATUS_CLASS_NAMES[segment.kind]}`}
+                      className={`rounded px-1.5 py-0.5 text-xs font-bold text-white ${NAVIGATOR_STATUS_CLASS_NAMES[segment.kind]}`}
                       title={`${statusAbbreviations[segment.kind]} ${segment.count}件`}
                     >
                       {statusAbbreviations[segment.kind]}
@@ -387,7 +394,7 @@ export function SpaceNavigatorPicker({
                   ))}
                   {entry.warningKinds.length > 0 && (
                     <span
-                      className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-100"
+                      className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-100"
                       title="入力警告があります"
                     >
                       ⚠
@@ -398,12 +405,6 @@ export function SpaceNavigatorPicker({
             );
           })}
         </div>
-
-        <p className="shrink-0 px-4 pb-3 text-center text-[11px] text-slate-500 dark:text-slate-400">
-          {layoutMode === "pc"
-            ? "ホイールまたは上下ドラッグで候補を移動し、スペースをクリックしてください。"
-            : "一覧を上下にスクロールして、移動先のスペースをタップしてください。"}
-        </p>
       </section>
     </div>
   );

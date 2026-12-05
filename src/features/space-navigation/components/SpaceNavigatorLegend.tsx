@@ -26,7 +26,7 @@ export function SpaceNavigatorLegend({
   return (
     <div
       className={`flex flex-wrap items-center text-slate-600 dark:text-slate-300 ${
-        compact ? "gap-x-2 gap-y-1 text-[10px]" : "gap-x-3 gap-y-1 text-xs"
+        compact ? "gap-x-2.5 gap-y-1 text-xs" : "gap-x-3 gap-y-1 text-xs"
       }`}
       aria-label="スペースナビの色凡例"
     >
