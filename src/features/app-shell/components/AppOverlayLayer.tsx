@@ -790,7 +790,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     () => {},
                   );
                 }}
-                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
+                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 flex-1 sm:flex-none sm:min-w-28"
               >
                 キャンセル（破棄）
               </button>
@@ -800,7 +800,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     () => {},
                   );
                 }}
-                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700"
+                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex-1 sm:flex-none sm:min-w-28"
               >
                 保存して確定
               </button>

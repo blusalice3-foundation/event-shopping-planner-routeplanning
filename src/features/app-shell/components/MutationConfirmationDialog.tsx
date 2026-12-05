@@ -120,7 +120,7 @@ export function MutationConfirmationDialog({
             取消
           </button>
           <button
-            className="min-h-11 bg-blue-600 text-white rounded px-4 py-2"
+            className="min-h-11 bg-blue-600 text-white rounded-lg px-4 py-2 flex-1 sm:flex-none sm:min-w-28"
             disabled={application.isConfirmationBusy}
             onClick={() => application.confirm(token)}
           >

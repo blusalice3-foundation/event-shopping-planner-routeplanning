@@ -1311,14 +1311,14 @@ const MapImportDialog: React.FC<MapImportDialogProps> = ({
             <button
               disabled={savePending && !canCancel}
               onClick={handleClose}
-              className="min-h-11 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-lg transition-colors"
+              className="min-h-11 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-lg transition-colors flex-1 sm:flex-none sm:min-w-28"
             >
               キャンセル
             </button>
             <button
               onClick={handleImport}
               disabled={isLoading || savePending}
-              className="min-h-11 px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50"
+              className="min-h-11 px-4 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50 flex-1 sm:flex-none sm:min-w-28"
             >
               {isLoading || savePending ? "取り込み中..." : "取り込む"}
             </button>

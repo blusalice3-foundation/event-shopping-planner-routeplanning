@@ -137,14 +137,14 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="min-h-11 rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100"
+                className="min-h-11 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 flex-1 sm:flex-none sm:min-w-28"
               >
                 キャンセル
               </button>
               <button
                 type="button"
                 onClick={handleSameSourceUpdate}
-                className="min-h-11 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 flex-1 sm:flex-none sm:min-w-28"
               >
                 アイテム更新へ
               </button>
@@ -289,7 +289,7 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="min-h-11 rounded-md bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100"
+                className="min-h-11 rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 flex-1 sm:flex-none sm:min-w-28"
               >
                 キャンセル
               </button>
@@ -297,7 +297,7 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
                 type="button"
                 onClick={handleDifferentSourceChoice}
                 disabled={choice === "create-alias" && !!aliasError}
-                className="min-h-11 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 flex-1 sm:flex-none sm:min-w-28"
               >
                 {choice === "create-alias"
                   ? "別名で作成"

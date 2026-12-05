@@ -110,7 +110,7 @@ export default function LimitedPurchaseConfirmDialog({
             ref={cancelButtonRef}
             type="button"
             onClick={onCancel}
-            className="min-h-11 rounded px-3 py-2 text-sm"
+            className="min-h-11 rounded-lg px-3 py-2 text-sm bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 flex-1 sm:flex-none sm:min-w-28"
           >
             {cancelLabel}
           </button>
@@ -118,7 +118,7 @@ export default function LimitedPurchaseConfirmDialog({
             ref={confirmButtonRef}
             type="button"
             onClick={onConfirm}
-            className="min-h-11 rounded bg-blue-600 px-3 py-2 text-sm font-semibold text-white"
+            className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white flex-1 sm:flex-none sm:min-w-28"
           >
             {confirmLabel}
           </button>

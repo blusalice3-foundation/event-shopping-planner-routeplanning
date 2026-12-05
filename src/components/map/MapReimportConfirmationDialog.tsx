@@ -198,7 +198,7 @@ export default function MapReimportConfirmationDialog({
             type="button"
             disabled={confirmationDisabled}
             onClick={() => confirmImport()}
-            className="min-h-11 rounded-md border-0 bg-amber-700 px-3.5 py-2 font-bold text-white"
+            className="min-h-11 rounded-lg border-0 bg-amber-700 px-3.5 py-2 font-bold text-white flex-1 sm:flex-none sm:min-w-28"
           >
             影響範囲を確認する
           </button>
@@ -206,7 +206,7 @@ export default function MapReimportConfirmationDialog({
             type="button"
             disabled={confirmationDisabled}
             onClick={() => confirmImport(true)}
-            className="min-h-11 rounded-md border-0 bg-blue-700 px-3.5 py-2 font-bold text-white"
+            className="min-h-11 rounded-lg border-0 bg-blue-700 px-3.5 py-2 font-bold text-white flex-1 sm:flex-none sm:min-w-28"
           >
             影響を確認せずに取り込む
           </button>
