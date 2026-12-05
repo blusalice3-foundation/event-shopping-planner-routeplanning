@@ -226,10 +226,24 @@ const ExportOptionsDialog: React.FC<ExportOptionsDialogProps> = ({
           )}
           {manifest && (
             <details
-              className="rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-700 dark:border-slate-600 dark:bg-slate-900/40 dark:text-slate-200"
+              className="group rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-700 dark:border-slate-600 dark:bg-slate-900/40 dark:text-slate-200"
               open={manifest.omissions.length > 0}
             >
-              <summary className="flex min-h-12 cursor-pointer flex-col justify-center px-3 py-2">
+              <summary className="relative flex min-h-12 cursor-pointer list-none flex-col justify-center py-2 pl-3 pr-10 [&::-webkit-details-marker]:hidden">
+                <svg
+                  className="absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500 transition-transform group-open:rotate-180 dark:text-slate-300"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M19 9l-7 7-7-7"
+                  />
+                </svg>
                 <span className="font-semibold">出力される件数の内訳</span>
                 <span
                   className={

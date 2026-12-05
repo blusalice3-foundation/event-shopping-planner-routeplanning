@@ -1000,8 +1000,8 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
               <p className="text-sm text-slate-600 dark:text-slate-300">
                 {`スプレッドシートの${SPREADSHEET_PASTE_COLUMN_GUIDE}をこの順番でコピーし、下の「${SPREADSHEET_PASTE_COLUMN_LABELS.circles}」欄に貼り付けてください。データが自動で振り分けられます。`}
               </p>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-6 md:gap-4">
-                <div className="col-span-2 md:col-span-1">
+              <div className="grid grid-cols-3 items-end gap-3 md:grid-cols-6 md:gap-4">
+                <div className="col-span-3 md:col-span-1">
                   <label htmlFor="circles" className={labelClass}>
                     {SPREADSHEET_PASTE_COLUMN_LABELS.circles}{" "}
                   </label>
@@ -1050,7 +1050,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                     placeholder="01a&#10;03b"
                   />
                 </div>
-                <div className="md:col-span-1">
+                <div className="col-span-2 md:col-span-1">
                   <label htmlFor="titles" className={labelClass}>
                     {SPREADSHEET_PASTE_COLUMN_LABELS.titles}{" "}
                   </label>
