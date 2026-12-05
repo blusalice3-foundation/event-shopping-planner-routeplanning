@@ -882,6 +882,36 @@ describe("useMapEditorCommands", () => {
     expect(harness.stores.hallDefinitionMode).toBe(true);
   });
 
+  it("removes only the last selected vertex with undo and does nothing when none is left", () => {
+    const harness = createHarness();
+    const { result, rerender } = renderHarness(harness);
+
+    act(() => result.current.handleStartVertexSelection({ hallId: "undo" }));
+    rerender({ ports: harness.createPorts() });
+    act(() => {
+      [
+        [0, 0],
+        [0, 5],
+        [5, 5],
+      ].forEach(([row, col]) =>
+        clickCell(harness.selectionEventTarget, row, col),
+      );
+    });
+    rerender({ ports: harness.createPorts() });
+    act(() => result.current.handleUndoVertexSelection());
+    expect(harness.stores.vertexSelectionMode?.clickedVertices).toEqual([
+      { row: 0, col: 0 },
+      { row: 0, col: 5 },
+    ]);
+
+    for (let count = 0; count < 3; count++) {
+      rerender({ ports: harness.createPorts() });
+      act(() => result.current.handleUndoVertexSelection());
+    }
+    expect(harness.stores.vertexSelectionMode?.clickedVertices).toEqual([]);
+    expect(harness.stores.pendingVertexSelection).toBeNull();
+  });
+
   it("commits non-crossing vertices in click order so concave halls keep their shape", () => {
     const editingData = { hallId: "l-shape" };
     const harness = createHarness();

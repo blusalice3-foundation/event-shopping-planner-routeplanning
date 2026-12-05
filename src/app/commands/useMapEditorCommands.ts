@@ -218,6 +218,8 @@ export interface MapEditorCommands {
   handleStartVertexSelection(editingData?: unknown): void;
   handleConfirmVertexSelection(): void;
   handleCancelVertexSelection(): void;
+  /** 最後に選んだ頂点を1つ外す。 */
+  handleUndoVertexSelection(): void;
   handleStartCellSelection(
     type: CellSelectionType,
     editingData: EditingBlockData,
@@ -1201,6 +1203,14 @@ export const useMapEditorCommands = ({
       finishVertexSelection(null);
   }, [finishVertexSelection, sessionIsCurrent, vertexSelectionMode]);
 
+  const handleUndoVertexSelection = useCallback((): void => {
+    if (!vertexSelectionMode || !sessionIsCurrent(vertexSelectionMode.session))
+      return;
+    const last = vertexSelectionMode.clickedVertices.at(-1);
+    // 選択済みの頂点をもう一度選ぶと外れるので、最後の頂点で同じ操作をする。
+    if (last) toggleVertexSelection({ row: last.row, col: last.col });
+  }, [sessionIsCurrent, toggleVertexSelection, vertexSelectionMode]);
+
   useEffect(() => {
     const handleMapCellClickForVertex = (event: Event): void => {
       if (
@@ -1334,6 +1344,7 @@ export const useMapEditorCommands = ({
     handleStartVertexSelection,
     handleConfirmVertexSelection,
     handleCancelVertexSelection,
+    handleUndoVertexSelection,
     handleStartCellSelection,
     handleConfirmCellSelection,
     handleCancelCellSelection,

@@ -161,6 +161,7 @@ type AppOverlayLayerFields = {
   >;
   handleConfirmVertexSelection: () => void;
   handleCancelVertexSelection: () => void;
+  handleUndoVertexSelection: () => void;
   mapFileInputRef: React.RefObject<HTMLInputElement>;
   handleMapFileChange: (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -276,6 +277,7 @@ export type AppOverlayLayerActions = {
     | "handleCancelVertexSelection"
     | "handleConfirmCellSelection"
     | "handleConfirmVertexSelection"
+    | "handleUndoVertexSelection"
     | "handleReorderExecuteListByHallOrder"
     | "handleStartCellSelection"
     | "handleStartVertexSelection"
@@ -402,6 +404,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
       handleCancelVertexSelection,
       handleConfirmCellSelection,
       handleConfirmVertexSelection,
+      handleUndoVertexSelection,
       handleReorderExecuteListByHallOrder,
       handleStartCellSelection,
       handleStartVertexSelection,
@@ -856,6 +859,14 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             )}
           >
             座標尺
+          </button>
+          <button
+            type="button"
+            onClick={handleUndoVertexSelection}
+            disabled={vertexSelectionMode.clickedVertices.length === 0}
+            className={mapSelectionGhostButtonClass}
+          >
+            1つ戻す
           </button>
           <button
             type="button"

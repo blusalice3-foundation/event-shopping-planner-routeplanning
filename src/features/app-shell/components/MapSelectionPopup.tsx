@@ -69,7 +69,8 @@ export default function MapSelectionPopup({
             {detail}
           </div>
         )}
-        <div className="flex items-center gap-1.5">{children}</div>
+        {/* 狭い画面でボタンが収まらないときは、画面外へ出さずに2段へ折り返す。 */}
+        <div className="flex flex-wrap items-center gap-1.5">{children}</div>
       </div>
     </section>
   );
