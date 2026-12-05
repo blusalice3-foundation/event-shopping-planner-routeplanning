@@ -353,29 +353,6 @@ export function CellItemPopup({
             </svg>
           </button>
         </div>
-        {canAddItem && (
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
-            <button
-              onClick={onAddItem}
-              className="min-h-11 w-full py-2 px-4 bg-green-700 hover:bg-green-800 text-white rounded-lg font-medium transition-colors flex items-center justify-center gap-2"
-            >
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-              新規アイテム追加
-            </button>
-          </div>
-        )}
         <div className="max-h-60 overflow-y-auto">
           {state.items.length === 0 ? (
             <div className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
@@ -402,7 +379,32 @@ export function CellItemPopup({
             ))
           )}
         </div>
-        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-700">
+        {canAddItem && (
+          <div className="px-4 pt-3 border-t border-slate-200 dark:border-slate-700">
+            <button
+              onClick={onAddItem}
+              className="min-h-12 w-full py-2 px-4 bg-green-700 hover:bg-green-800 text-white rounded-lg font-bold transition-colors flex items-center justify-center gap-2"
+            >
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              新規アイテム追加
+            </button>
+          </div>
+        )}
+        <div
+          className={`px-4 py-3 ${canAddItem ? "" : "border-t border-slate-200 dark:border-slate-700"}`}
+        >
           <button
             onClick={onClose}
             className="min-h-11 w-full py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"

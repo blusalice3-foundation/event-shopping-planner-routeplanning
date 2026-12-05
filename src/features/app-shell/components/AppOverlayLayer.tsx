@@ -933,7 +933,10 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
         mainContentVisible &&
         items.length > 0 &&
         selectedItemIds.size > 0 && (
-          <div className="min-h-11 fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2">
+          <div
+            data-hides-saved-status=""
+            className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2"
+          >
             <div className="flex items-center justify-between gap-2">
               <BulkActionControls
                 onSort={
@@ -949,7 +952,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     onClick={() =>
                       handleMoveToExecuteColumn(candidateMovePlan.requested)
                     }
-                    className="min-h-11 px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
+                    className="min-h-11 px-4 py-2 text-sm font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
                   >
                     ⇦実行列へ ({formatMovePlanCount(candidateMovePlan)})
                   </button>
@@ -959,7 +962,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     onClick={() =>
                       handleRemoveFromExecuteColumn(executeMovePlan.requested)
                     }
-                    className="min-h-11 px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
+                    className="min-h-11 px-4 py-2 text-sm font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
                   >
                     ⇨候補へ ({formatMovePlanCount(executeMovePlan)})
                   </button>
