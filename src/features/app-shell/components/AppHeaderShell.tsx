@@ -1460,7 +1460,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               candidateMovePlan.requested,
                             )
                           }
-                          className="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors flex-shrink-0"
+                          className="flex h-6 flex-shrink-0 items-center whitespace-nowrap rounded-full bg-blue-600 px-3 text-xs font-bold text-white transition-colors hover:bg-blue-700"
                         >
                           選択したアイテムを実行列に移動 (
                           {formatMovePlanCount(candidateMovePlan)})
@@ -1473,7 +1473,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               executeMovePlan.requested,
                             )
                           }
-                          className="px-3 py-1.5 text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors flex-shrink-0"
+                          className="flex h-6 flex-shrink-0 items-center whitespace-nowrap rounded-full bg-blue-600 px-3 text-xs font-bold text-white transition-colors hover:bg-blue-700"
                         >
                           選択したアイテムを実行列から戻す (
                           {formatMovePlanCount(executeMovePlan)})
@@ -1487,7 +1487,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   currentMode === "execute" && (
                     <button
                       onClick={handleSortToggle}
-                      className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors duration-200 text-blue-600 bg-blue-100 hover:bg-blue-200 dark:text-blue-300 dark:bg-blue-900/50 dark:hover:bg-blue-900 flex-shrink-0"
+                      className="flex h-6 flex-shrink-0 items-center whitespace-nowrap rounded-full bg-blue-100 px-3 text-xs font-bold text-blue-700 transition-colors duration-200 hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 dark:hover:bg-blue-900"
                     >
                       {sortDisplayLabel}
                     </button>

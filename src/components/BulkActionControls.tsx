@@ -22,27 +22,28 @@ const BulkActionControls: React.FC<BulkActionControlsProps> = ({
     setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
   };
 
+  // ヘッダーの行の高さを変えない大きさにする（高さが変わると一覧全体の再計算が起きる）。
   return (
     <div className="flex items-center gap-2 animate-fade-in">
       {onSort && (
         <button
           onClick={handleSortClick}
-          className="p-2 rounded-md bg-white dark:bg-slate-700 hover:bg-blue-100 dark:hover:bg-blue-900 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+          className="flex h-6 w-6 items-center justify-center rounded-full bg-white dark:bg-slate-700 hover:bg-blue-100 dark:hover:bg-blue-900 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
           title={`ナンバーで${sortDirection === "asc" ? "昇順" : "降順"}に並び替え`}
         >
           {sortDirection === "asc" ? (
-            <SortAscendingIcon className="w-5 h-5" />
+            <SortAscendingIcon className="h-4 w-4" />
           ) : (
-            <SortDescendingIcon className="w-5 h-5" />
+            <SortDescendingIcon className="h-4 w-4" />
           )}
         </button>
       )}
       <button
         onClick={onClear}
-        className="p-2 rounded-md bg-white dark:bg-slate-700 hover:bg-red-100 dark:hover:bg-red-900 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+        className="flex h-6 w-6 items-center justify-center rounded-full bg-white dark:bg-slate-700 hover:bg-red-100 dark:hover:bg-red-900 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 transition-colors"
         title="選択を解除"
       >
-        <XIcon className="w-5 h-5" />
+        <XIcon className="h-4 w-4" />
       </button>
     </div>
   );
