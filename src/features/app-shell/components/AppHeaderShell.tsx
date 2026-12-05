@@ -43,6 +43,25 @@ const selectDayCounts = createDayItemCountSelector();
 
 const APP_ZOOM_OPTIONS = [15, 30, 50, 75, 100, 125, 150] as const;
 
+const SETTINGS_HEADING_CLASS =
+  "mb-2 px-1 text-sm font-bold text-slate-700 dark:text-slate-200";
+const SETTINGS_CARD_CLASS =
+  "overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800";
+const SETTINGS_ROW_CLASS =
+  "flex min-h-14 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0 dark:border-slate-700";
+const SETTINGS_LABEL_CLASS =
+  "text-sm font-medium text-slate-800 dark:text-slate-100";
+const SETTINGS_NOTE_CLASS =
+  "mt-0.5 block text-xs text-slate-600 dark:text-slate-400";
+const SETTINGS_CHECKBOX_CLASS =
+  "h-6 w-6 flex-none rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-600";
+const SETTINGS_RADIO_CLASS =
+  "h-5 w-5 flex-none text-blue-600 focus:ring-blue-500";
+const SETTINGS_SEGMENT_ACTIVE_CLASS =
+  "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white";
+const SETTINGS_SEGMENT_IDLE_CLASS =
+  "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white";
+
 type TabButtonProps = {
   tab: ActiveTab;
   label: string;
@@ -62,45 +81,43 @@ export type PurchaseStatusControlModeSettingsProps = {
 export const PurchaseStatusControlModeSettings: React.FC<
   PurchaseStatusControlModeSettingsProps
 > = ({ purchaseStatusControlMode, setPurchaseStatusControlMode }) => (
-  <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700">
-    <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+  <fieldset className={`mt-3 ${SETTINGS_CARD_CLASS}`}>
+    <legend className="sr-only">購入状態ボタン</legend>
+    <div
+      aria-hidden="true"
+      className="border-b border-slate-100 px-4 pb-1 pt-3 text-xs font-bold text-slate-500 dark:border-slate-700 dark:text-slate-400"
+    >
       購入状態ボタン
     </div>
-    <div className="space-y-1">
-      {(
+    {(
+      [
+        ["cycle", "循環クリック", "クリックするたびに次の状態へ進みます"],
         [
-          ["cycle", "循環クリック", "クリックするたびに次の状態へ進みます"],
-          [
-            "radial",
-            "放射状メニュー",
-            "クリックで7状態を直接選べるメニューを開きます",
-          ],
-        ] as const
-      ).map(([value, label, description]) => (
-        <label
-          key={value}
-          className="flex items-start gap-2 cursor-pointer text-xs"
-        >
-          <input
-            type="radio"
-            name="purchaseStatusControlMode"
-            value={value}
-            checked={purchaseStatusControlMode === value}
-            onChange={() => setPurchaseStatusControlMode(value)}
-            className="mt-0.5 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-          />
-          <span className="flex-1">
-            <span className="block text-slate-700 dark:text-slate-300">
-              {label}
-            </span>
-            <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {description}
-            </span>
-          </span>
-        </label>
-      ))}
-    </div>
-  </div>
+          "radial",
+          "放射状メニュー",
+          "クリックで7状態を直接選べるメニューを開きます",
+        ],
+      ] as const
+    ).map(([value, label, description]) => (
+      <label
+        key={value}
+        className="flex min-h-14 cursor-pointer items-center gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0 dark:border-slate-700"
+      >
+        <input
+          type="radio"
+          name="purchaseStatusControlMode"
+          value={value}
+          checked={purchaseStatusControlMode === value}
+          onChange={() => setPurchaseStatusControlMode(value)}
+          className={SETTINGS_RADIO_CLASS}
+        />
+        <span className="min-w-0 flex-1">
+          <span className={`block ${SETTINGS_LABEL_CLASS}`}>{label}</span>
+          <span className={SETTINGS_NOTE_CLASS}>{description}</span>
+        </span>
+      </label>
+    ))}
+  </fieldset>
 );
 
 export type DisplaySettingsResetButtonProps = {
@@ -157,7 +174,8 @@ export const DisplaySettingsResetButton: React.FC<
         setPurchaseStatusControlMode(DEFAULT_PURCHASE_STATUS_CONTROL_MODE);
         spaceNavigator?.resetSettings();
       }}
-      className="w-full mt-1 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded transition-colors"
+      type="button"
+      className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
     >
       デフォルトに戻す
     </button>
@@ -563,6 +581,22 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
     setSelectedBlockFilters(new Set());
     onShowEventList();
   };
+  const settingsIdPrefix = React.useId();
+  const hasSpaceNavigatorSettings = useOptionalSpaceNavigator() !== null;
+  const settingsSections = (
+    [
+      ["display", "表示"],
+      ["map", "マップ"],
+      ["purchase", "購入確認"],
+      ["navigator", "スペースナビ"],
+    ] as const
+  ).filter(([key]) => key !== "navigator" || hasSpaceNavigatorSettings);
+  const scrollToSettingsSection = (key: string) => {
+    const section = document.getElementById(`${settingsIdPrefix}-${key}`);
+    if (typeof section?.scrollIntoView === "function") {
+      section.scrollIntoView({ block: "start" });
+    }
+  };
   const modeButtons = [
     ["edit", "編集", "編集モード", "bg-blue-600 text-white"],
     ["execute", "実行", "実行モード", "bg-blue-600 text-white"],
@@ -689,490 +723,476 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           onWheel={stopUiSettingsBackgroundScroll}
                         />
                         <div
-                          className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-3 right-3 top-[calc(env(safe-area-inset-top)+4.5rem)] z-50 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-4 shadow-lg dark:border-slate-700 dark:bg-slate-800 sm:absolute sm:bottom-auto sm:left-0 sm:right-auto sm:top-full sm:mt-1 sm:max-h-[70vh] sm:min-w-[320px]"
+                          className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] left-3 right-3 top-[calc(env(safe-area-inset-top)+4.5rem)] z-50 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-800 sm:absolute sm:bottom-auto sm:left-0 sm:right-auto sm:top-full sm:mt-1 sm:max-h-[70vh] sm:w-[26rem] sm:max-w-[calc(100vw-2rem)]"
                           onClick={stopUiSettingsPanelPropagation}
                           onTouchMove={stopUiSettingsPanelPropagation}
                           onWheel={stopUiSettingsPanelPropagation}
                         >
-                          {/* テーマ切替 */}
-                          <div className="mb-3 flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                              テーマ
-                            </span>
+                          <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 py-1 pl-4 pr-1 dark:border-slate-700">
+                            <h2 className="min-w-0 flex-1 text-lg font-bold text-slate-900 dark:text-slate-100">
+                              設定
+                            </h2>
                             <button
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setThemeMode((prev) => {
-                                  const next =
-                                    prev === "system"
-                                      ? "light"
-                                      : prev === "light"
-                                        ? "dark"
-                                        : "system";
-                                  return next;
-                                });
-                              }}
-                              className="touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors hover:bg-slate-200 active:bg-slate-300 dark:hover:bg-slate-700 dark:active:bg-slate-600"
-                              title={
-                                themeMode === "system"
-                                  ? "システム設定 → ライトモードへ"
-                                  : themeMode === "light"
-                                    ? "ライトモード → ダークモードへ"
-                                    : "ダークモード → システム設定へ"
-                              }
                               type="button"
+                              onClick={onCloseUiSettingsPanel}
+                              aria-label="設定を閉じる"
+                              className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
-                              {themeMode === "system" ? (
-                                <svg
-                                  className="w-5 h-5 text-slate-600 dark:text-slate-400 pointer-events-none"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                                  />
-                                </svg>
-                              ) : themeMode === "light" ? (
-                                <svg
-                                  className="w-5 h-5 text-amber-500 pointer-events-none"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-                                  />
-                                </svg>
-                              ) : (
-                                <svg
-                                  className="w-5 h-5 text-indigo-400 pointer-events-none"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-                                  />
-                                </svg>
-                              )}
+                              <svg
+                                className="h-5 w-5"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                                aria-hidden="true"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M6 18L18 6M6 6l12 12"
+                                />
+                              </svg>
                             </button>
                           </div>
-
-                          {/* レイアウト切替 */}
-                          <div className="mb-3 pb-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                              レイアウト
-                            </span>
-                            <button
-                              onClick={() =>
-                                setLayoutMode(
-                                  layoutMode === "pc" ? "smartphone" : "pc",
-                                )
-                              }
-                              className={`touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                                layoutMode === "smartphone"
-                                  ? "bg-blue-600 text-white"
-                                  : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
-                              }`}
-                              title={
-                                layoutMode === "pc"
-                                  ? "スマートフォンモードに切替"
-                                  : "タブレット/PCモードに切替"
-                              }
-                              type="button"
+                          <nav
+                            aria-label="設定の分類"
+                            className="flex shrink-0 gap-2 overflow-x-auto border-b border-slate-200 px-3 py-2 dark:border-slate-700"
+                          >
+                            {settingsSections.map(([key, label]) => (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => scrollToSettingsSection(key)}
+                                className="min-h-10 shrink-0 rounded-full border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </nav>
+                          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-slate-50 p-3 dark:bg-slate-900/40">
+                            <section
+                              id={`${settingsIdPrefix}-display`}
+                              className="scroll-mt-2"
                             >
-                              {layoutMode === "smartphone" ? (
-                                <svg
-                                  className="w-5 h-5"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
-                                  />
-                                </svg>
-                              ) : (
-                                <svg
-                                  className="w-5 h-5"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                                  />
-                                </svg>
-                              )}
-                            </button>
-                          </div>
-
-                          <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-700">
-                            <label
-                              htmlFor="app-display-zoom"
-                              className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-                            >
-                              画面の表示倍率
-                            </label>
-                            <select
-                              id="app-display-zoom"
-                              value={zoomLevel}
-                              onChange={(event) =>
-                                handleZoomChange(Number(event.target.value))
-                              }
-                              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
-                            >
-                              {APP_ZOOM_OPTIONS.map((zoom) => (
-                                <option key={zoom} value={zoom}>
-                                  {zoom}%
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="mb-3 border-b border-slate-200 pb-3 dark:border-slate-700">
-                            <label className="flex cursor-pointer items-start gap-2 text-xs">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  uiVisibilitySettings.showPersistenceStatus
-                                }
-                                onChange={(event) => {
-                                  const { checked } = event.target;
-                                  setUiVisibilitySettings((previous) => ({
-                                    ...previous,
-                                    showPersistenceStatus: checked,
-                                  }));
-                                }}
-                                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-600"
-                              />
-                              <span className="flex-1">
-                                <span className="block font-semibold text-slate-700 dark:text-slate-300">
-                                  保存状態を表示
-                                </span>
-                                <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
-                                  右下に「未保存」「保存中」「保存済み」を表示します（保存失敗は常に表示）
-                                </span>
-                              </span>
-                            </label>
-                          </div>
-
-                          <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-3">
-                            ヘッダー/タブバー表示設定
-                          </h3>
-
-                          {/* 表示処理の補足 */}
-                          <div className="mb-3">
-                            <h4 className="text-xs font-semibold text-purple-600 dark:text-purple-400 mb-2">
-                              集中モード
-                            </h4>
-                            <div className="space-y-2">
-                              {(
-                                [
-                                  ["focus_sp_mapOn", "スマホ・マップ表示"],
-                                  ["focus_sp_mapOff", "スマホ・マップ非表示"],
-                                  ["focus_pc_mapOn", "パソコン・マップ表示"],
-                                  ["focus_pc_mapOff", "パソコン・マップ非表示"],
-                                ] as [UIVisibilityModeKey, string][]
-                              ).map(([key, label]) => (
-                                <div
-                                  key={String(key)}
-                                  className="flex items-center justify-between text-xs"
-                                >
-                                  <span className="text-slate-600 dark:text-slate-400 min-w-[110px]">
-                                    {label}
+                              <h3 className={SETTINGS_HEADING_CLASS}>表示</h3>
+                              <div className={SETTINGS_CARD_CLASS}>
+                                <div className={SETTINGS_ROW_CLASS}>
+                                  <span className={SETTINGS_LABEL_CLASS}>
+                                    テーマ
                                   </span>
-                                  <div className="flex items-center gap-3">
-                                    <label className="flex items-center gap-1 cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={
-                                          uiVisibilitySettings[key].header
-                                        }
-                                        onChange={(e) =>
-                                          updateUIVisibilityConfig(
-                                            key,
-                                            "header",
-                                            e.target.checked,
-                                          )
-                                        }
-                                        className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                      />
-                                      <span className="text-slate-500 dark:text-slate-400">
-                                        ヘッダー
-                                      </span>
-                                    </label>
-                                    <label className="flex items-center gap-1 cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={
-                                          uiVisibilitySettings[key].tabBar
-                                        }
-                                        onChange={(e) =>
-                                          updateUIVisibilityConfig(
-                                            key,
-                                            "tabBar",
-                                            e.target.checked,
-                                          )
-                                        }
-                                        className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                      />
-                                      <span className="text-slate-500 dark:text-slate-400">
-                                        タブバー
-                                      </span>
-                                    </label>
+                                  <div
+                                    role="group"
+                                    aria-label="テーマ"
+                                    className="flex flex-none rounded-lg bg-slate-200 p-0.5 dark:bg-slate-700"
+                                  >
+                                    {(
+                                      [
+                                        [
+                                          "light",
+                                          "ライト",
+                                          "system",
+                                          "システム設定 → ライトモードへ",
+                                        ],
+                                        [
+                                          "dark",
+                                          "ダーク",
+                                          "light",
+                                          "ライトモード → ダークモードへ",
+                                        ],
+                                        [
+                                          "system",
+                                          "端末",
+                                          "dark",
+                                          "ダークモード → システム設定へ",
+                                        ],
+                                      ] as const
+                                    ).map(
+                                      ([
+                                        value,
+                                        label,
+                                        previous,
+                                        cycleTitle,
+                                      ]) => (
+                                        <button
+                                          key={value}
+                                          type="button"
+                                          aria-pressed={themeMode === value}
+                                          title={
+                                            themeMode === previous
+                                              ? cycleTitle
+                                              : undefined
+                                          }
+                                          onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setThemeMode(value);
+                                          }}
+                                          className={`min-h-10 touch-manipulation select-none rounded-md px-3 text-sm font-semibold transition-colors [-webkit-tap-highlight-color:transparent] ${
+                                            themeMode === value
+                                              ? SETTINGS_SEGMENT_ACTIVE_CLASS
+                                              : SETTINGS_SEGMENT_IDLE_CLASS
+                                          }`}
+                                        >
+                                          {label}
+                                        </button>
+                                      ),
+                                    )}
                                   </div>
                                 </div>
-                              ))}
-                            </div>
-                          </div>
-
-                          {/* 表示処理の補足 */}
-                          <div className="mb-3">
-                            <h4 className="text-xs font-semibold text-green-600 dark:text-green-400 mb-2">
-                              実行モード
-                            </h4>
-                            <div className="space-y-2">
-                              {(
-                                [
-                                  ["execute_sp", "スマートフォン"],
-                                  ["execute_pc", "パソコン / タブレット"],
-                                ] as [UIVisibilityModeKey, string][]
-                              ).map(([key, label]) => (
-                                <div
-                                  key={String(key)}
-                                  className="flex items-center justify-between text-xs"
-                                >
-                                  <span className="text-slate-600 dark:text-slate-400 min-w-[110px]">
-                                    {label}
+                                <div className={SETTINGS_ROW_CLASS}>
+                                  <span className={SETTINGS_LABEL_CLASS}>
+                                    レイアウト
                                   </span>
-                                  <div className="flex items-center gap-3">
-                                    <label className="flex items-center gap-1 cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={
-                                          uiVisibilitySettings[key].header
+                                  <div
+                                    role="group"
+                                    aria-label="レイアウト"
+                                    className="flex flex-none rounded-lg bg-slate-200 p-0.5 dark:bg-slate-700"
+                                  >
+                                    {(
+                                      [
+                                        [
+                                          "smartphone",
+                                          "スマホ",
+                                          "スマートフォンモードに切替",
+                                        ],
+                                        [
+                                          "pc",
+                                          "PC",
+                                          "タブレット/PCモードに切替",
+                                        ],
+                                      ] as const
+                                    ).map(([value, label, switchTitle]) => (
+                                      <button
+                                        key={value}
+                                        type="button"
+                                        aria-pressed={layoutMode === value}
+                                        aria-label={
+                                          layoutMode === value
+                                            ? undefined
+                                            : switchTitle
                                         }
-                                        onChange={(e) =>
-                                          updateUIVisibilityConfig(
-                                            key,
-                                            "header",
-                                            e.target.checked,
-                                          )
+                                        title={
+                                          layoutMode === value
+                                            ? undefined
+                                            : switchTitle
                                         }
-                                        className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                      />
-                                      <span className="text-slate-500 dark:text-slate-400">
-                                        ヘッダー
-                                      </span>
-                                    </label>
-                                    <label className="flex items-center gap-1 cursor-pointer">
-                                      <input
-                                        type="checkbox"
-                                        checked={
-                                          uiVisibilitySettings[key].tabBar
-                                        }
-                                        onChange={(e) =>
-                                          updateUIVisibilityConfig(
-                                            key,
-                                            "tabBar",
-                                            e.target.checked,
-                                          )
-                                        }
-                                        className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                      />
-                                      <span className="text-slate-500 dark:text-slate-400">
-                                        タブバー
-                                      </span>
-                                    </label>
+                                        onClick={() => {
+                                          if (layoutMode !== value)
+                                            setLayoutMode(value);
+                                        }}
+                                        className={`min-h-10 touch-manipulation select-none rounded-md px-4 text-sm font-semibold transition-colors [-webkit-tap-highlight-color:transparent] ${
+                                          layoutMode === value
+                                            ? SETTINGS_SEGMENT_ACTIVE_CLASS
+                                            : SETTINGS_SEGMENT_IDLE_CLASS
+                                        }`}
+                                      >
+                                        {label}
+                                      </button>
+                                    ))}
                                   </div>
                                 </div>
-                              ))}
-                            </div>
-                          </div>
-
-                          {/* セル輪郭スタイル */}
-                          <div className="mb-3 pt-3 border-t border-slate-200 dark:border-slate-700">
-                            <h4 className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-2">
-                              セル輪郭スタイル
-                            </h4>
-                            <div className="space-y-1">
-                              {(
-                                [
-                                  ["rounded", "角丸（デフォルト）"],
-                                  ["square", "直角"],
-                                  ["dashed", "破線"],
-                                  ["none", "輪郭なし"],
-                                ] as [NumberCellOutlineStyle, string][]
-                              ).map(([value, label]) => (
-                                <label
-                                  key={value}
-                                  className="flex items-center gap-2 cursor-pointer text-xs"
-                                >
-                                  <input
-                                    type="radio"
-                                    name="numberCellOutlineStyle"
-                                    value={value}
-                                    checked={numberCellOutlineStyle === value}
-                                    onChange={() =>
-                                      setNumberCellOutlineStyle(value)
+                                <div className={SETTINGS_ROW_CLASS}>
+                                  <label
+                                    htmlFor="app-display-zoom"
+                                    className={SETTINGS_LABEL_CLASS}
+                                  >
+                                    画面の表示倍率
+                                  </label>
+                                  <select
+                                    id="app-display-zoom"
+                                    value={zoomLevel}
+                                    onChange={(event) =>
+                                      handleZoomChange(
+                                        Number(event.target.value),
+                                      )
                                     }
-                                    className="text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                  />
-                                  <span className="text-slate-600 dark:text-slate-400">
-                                    {label}
+                                    className="min-h-11 flex-none rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+                                  >
+                                    {APP_ZOOM_OPTIONS.map((zoom) => (
+                                      <option key={zoom} value={zoom}>
+                                        {zoom}%
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <label
+                                  className={`${SETTINGS_ROW_CLASS} cursor-pointer`}
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span
+                                      className={`block ${SETTINGS_LABEL_CLASS}`}
+                                    >
+                                      保存状態を表示
+                                    </span>
+                                    <span className={SETTINGS_NOTE_CLASS}>
+                                      右下に「未保存」「保存中」「保存済み」を表示します（保存失敗は常に表示）
+                                    </span>
                                   </span>
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      uiVisibilitySettings.showPersistenceStatus
+                                    }
+                                    onChange={(event) => {
+                                      const { checked } = event.target;
+                                      setUiVisibilitySettings((previous) => ({
+                                        ...previous,
+                                        showPersistenceStatus: checked,
+                                      }));
+                                    }}
+                                    className={SETTINGS_CHECKBOX_CLASS}
+                                  />
                                 </label>
-                              ))}
-                            </div>
-                          </div>
+                              </div>
 
-                          {/* 購入管理 */}
-                          <div className="mb-3 pt-3 border-t border-slate-200 dark:border-slate-700">
-                            <h4 className="text-xs font-semibold text-rose-600 dark:text-rose-400 mb-2">
-                              購入管理
-                            </h4>
-                            <label className="flex items-start gap-2 cursor-pointer text-xs">
-                              <input
-                                type="checkbox"
-                                checked={disablePriceUndefinedCheck}
-                                onChange={(e) =>
-                                  setDisablePriceUndefinedCheck(
-                                    e.target.checked,
-                                  )
+                              <h4 className={`mt-4 ${SETTINGS_HEADING_CLASS}`}>
+                                ヘッダーとタブバーの表示
+                              </h4>
+                              <div className={SETTINGS_CARD_CLASS}>
+                                <div
+                                  aria-hidden="true"
+                                  className="grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem] items-center border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300"
+                                >
+                                  <span />
+                                  <span className="text-center">ヘッダー</span>
+                                  <span className="text-center">タブバー</span>
+                                </div>
+                                {(
+                                  [
+                                    [
+                                      "集中モード",
+                                      [
+                                        [
+                                          "focus_sp_mapOn",
+                                          "スマホ・マップ表示",
+                                        ],
+                                        [
+                                          "focus_sp_mapOff",
+                                          "スマホ・マップ非表示",
+                                        ],
+                                        [
+                                          "focus_pc_mapOn",
+                                          "パソコン・マップ表示",
+                                        ],
+                                        [
+                                          "focus_pc_mapOff",
+                                          "パソコン・マップ非表示",
+                                        ],
+                                      ],
+                                    ],
+                                    [
+                                      "実行モード",
+                                      [
+                                        ["execute_sp", "スマートフォン"],
+                                        ["execute_pc", "パソコン / タブレット"],
+                                      ],
+                                    ],
+                                  ] as [
+                                    string,
+                                    [UIVisibilityModeKey, string][],
+                                  ][]
+                                ).map(([groupLabel, rows]) => (
+                                  <React.Fragment key={groupLabel}>
+                                    <div className="border-b border-slate-100 px-4 pb-1 pt-3 text-xs font-bold text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                                      {groupLabel}
+                                    </div>
+                                    {rows.map(([key, label]) => (
+                                      <div
+                                        key={String(key)}
+                                        role="group"
+                                        aria-label={`${groupLabel} ${label}`}
+                                        className="grid min-h-12 grid-cols-[minmax(0,1fr)_4.5rem_4.5rem] items-center border-b border-slate-100 px-4 last:border-b-0 dark:border-slate-700"
+                                      >
+                                        <span className="text-sm text-slate-800 dark:text-slate-100">
+                                          {label}
+                                        </span>
+                                        {(
+                                          [
+                                            ["header", "ヘッダー"],
+                                            ["tabBar", "タブバー"],
+                                          ] as const
+                                        ).map(([field, fieldLabel]) => (
+                                          <label
+                                            key={field}
+                                            className="flex h-12 cursor-pointer items-center justify-center"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              aria-label={fieldLabel}
+                                              checked={
+                                                uiVisibilitySettings[key][field]
+                                              }
+                                              onChange={(e) =>
+                                                updateUIVisibilityConfig(
+                                                  key,
+                                                  field,
+                                                  e.target.checked,
+                                                )
+                                              }
+                                              className={
+                                                SETTINGS_CHECKBOX_CLASS
+                                              }
+                                            />
+                                          </label>
+                                        ))}
+                                      </div>
+                                    ))}
+                                  </React.Fragment>
+                                ))}
+                              </div>
+                            </section>
+
+                            <section
+                              id={`${settingsIdPrefix}-map`}
+                              className="scroll-mt-2"
+                            >
+                              <h3 className={SETTINGS_HEADING_CLASS}>マップ</h3>
+                              <fieldset className={SETTINGS_CARD_CLASS}>
+                                <legend className="sr-only">
+                                  セル輪郭スタイル
+                                </legend>
+                                <div
+                                  aria-hidden="true"
+                                  className="border-b border-slate-100 px-4 pb-1 pt-3 text-xs font-bold text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                                >
+                                  セル輪郭スタイル
+                                </div>
+                                {(
+                                  [
+                                    ["rounded", "角丸（デフォルト）"],
+                                    ["square", "直角"],
+                                    ["dashed", "破線"],
+                                    ["none", "輪郭なし"],
+                                  ] as [NumberCellOutlineStyle, string][]
+                                ).map(([value, label]) => (
+                                  <label
+                                    key={value}
+                                    className="flex min-h-12 cursor-pointer items-center gap-3 border-b border-slate-100 px-4 last:border-b-0 dark:border-slate-700"
+                                  >
+                                    <input
+                                      type="radio"
+                                      name="numberCellOutlineStyle"
+                                      value={value}
+                                      checked={numberCellOutlineStyle === value}
+                                      onChange={() =>
+                                        setNumberCellOutlineStyle(value)
+                                      }
+                                      className={SETTINGS_RADIO_CLASS}
+                                    />
+                                    <span className="text-sm text-slate-800 dark:text-slate-100">
+                                      {label}
+                                    </span>
+                                  </label>
+                                ))}
+                              </fieldset>
+                            </section>
+
+                            <section
+                              id={`${settingsIdPrefix}-purchase`}
+                              className="scroll-mt-2"
+                            >
+                              <h3 className={SETTINGS_HEADING_CLASS}>
+                                購入確認
+                              </h3>
+                              <div className={SETTINGS_CARD_CLASS}>
+                                {(
+                                  [
+                                    [
+                                      "価格未定チェックを無効化",
+                                      "にすると、購入済みで価格未定のアイテムがあっても次のスペースへ進めます（視覚警告は表示）",
+                                      disablePriceUndefinedCheck,
+                                      setDisablePriceUndefinedCheck,
+                                    ],
+                                    [
+                                      "限数未入力チェックを無効化",
+                                      "にすると、限数の実購入数が未入力でも次のスペースへ進めます",
+                                      disableLimitedPurchaseQuantityCheck,
+                                      setDisableLimitedPurchaseQuantityCheck,
+                                    ],
+                                    [
+                                      "数量1の限数スキップを有効化",
+                                      "にすると、数量1の新規限数入力を購入済み扱いの導線に寄せます",
+                                      skipLimitedPurchaseForSingleQuantity,
+                                      setSkipLimitedPurchaseForSingleQuantity,
+                                    ],
+                                    [
+                                      "事後通販･頒布可否確認を有効化",
+                                      "にすると、売切･限数へ変更した時に確認結果を備考へ記録できます",
+                                      postEventDistributionCheckEnabled,
+                                      setPostEventDistributionCheckEnabled,
+                                    ],
+                                  ] as const
+                                ).map(([label, note, checked, setChecked]) => (
+                                  <label
+                                    key={label}
+                                    className={`${SETTINGS_ROW_CLASS} cursor-pointer`}
+                                  >
+                                    <span className="min-w-0 flex-1">
+                                      <span
+                                        className={`block ${SETTINGS_LABEL_CLASS}`}
+                                      >
+                                        {label}
+                                      </span>
+                                      <span className={SETTINGS_NOTE_CLASS}>
+                                        ON {note}
+                                      </span>
+                                    </span>
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) =>
+                                        setChecked(e.target.checked)
+                                      }
+                                      className={SETTINGS_CHECKBOX_CLASS}
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                              <PurchaseStatusControlModeSettings
+                                purchaseStatusControlMode={
+                                  purchaseStatusControlMode
                                 }
-                                className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                              />
-                              <span className="flex-1">
-                                <span className="block text-slate-700 dark:text-slate-300">
-                                  価格未定チェックを無効化
-                                </span>
-                                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                  ON
-                                  にすると、購入済みで価格未定のアイテムがあっても次のスペースへ進めます（視覚警告は表示）
-                                </span>
-                              </span>
-                            </label>
-                            <label className="mt-2 flex items-start gap-2 cursor-pointer text-xs">
-                              <input
-                                type="checkbox"
-                                checked={disableLimitedPurchaseQuantityCheck}
-                                onChange={(e) =>
-                                  setDisableLimitedPurchaseQuantityCheck(
-                                    e.target.checked,
-                                  )
+                                setPurchaseStatusControlMode={
+                                  setPurchaseStatusControlMode
                                 }
-                                className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
                               />
-                              <span className="flex-1">
-                                <span className="block text-slate-700 dark:text-slate-300">
-                                  限数未入力チェックを無効化
-                                </span>
-                                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                  ON
-                                  にすると、限数の実購入数が未入力でも次のスペースへ進めます
-                                </span>
-                              </span>
-                            </label>
-                            <label className="mt-2 flex items-start gap-2 cursor-pointer text-xs">
-                              <input
-                                type="checkbox"
-                                checked={skipLimitedPurchaseForSingleQuantity}
-                                onChange={(e) =>
-                                  setSkipLimitedPurchaseForSingleQuantity(
-                                    e.target.checked,
-                                  )
-                                }
-                                className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                              />
-                              <span className="flex-1">
-                                <span className="block text-slate-700 dark:text-slate-300">
-                                  数量1の限数スキップを有効化
-                                </span>
-                                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                  ON
-                                  にすると、数量1の新規限数入力を購入済み扱いの導線に寄せます
-                                </span>
-                              </span>
-                            </label>
-                            <label className="mt-2 flex items-start gap-2 cursor-pointer text-xs">
-                              <input
-                                type="checkbox"
-                                checked={postEventDistributionCheckEnabled}
-                                onChange={(e) =>
-                                  setPostEventDistributionCheckEnabled(
-                                    e.target.checked,
-                                  )
-                                }
-                                className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                              />
-                              <span className="flex-1">
-                                <span className="block text-slate-700 dark:text-slate-300">
-                                  事後通販･頒布可否確認を有効化
-                                </span>
-                                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                  ON
-                                  にすると、売切･限数へ変更した時に確認結果を備考へ記録できます
-                                </span>
-                              </span>
-                            </label>
-                            <PurchaseStatusControlModeSettings
-                              purchaseStatusControlMode={
-                                purchaseStatusControlMode
+                            </section>
+
+                            <div
+                              id={`${settingsIdPrefix}-navigator`}
+                              className="scroll-mt-2"
+                            >
+                              <SpaceNavigatorSettingsPanel />
+                            </div>
+
+                            <DisplaySettingsResetButton
+                              DEFAULT_OUTLINE_STYLE={DEFAULT_OUTLINE_STYLE}
+                              DEFAULT_PURCHASE_STATUS_CONTROL_MODE={
+                                DEFAULT_PURCHASE_STATUS_CONTROL_MODE
+                              }
+                              DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY={
+                                DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY
+                              }
+                              DEFAULT_UI_VISIBILITY={DEFAULT_UI_VISIBILITY}
+                              setDisablePriceUndefinedCheck={
+                                setDisablePriceUndefinedCheck
+                              }
+                              setDisableLimitedPurchaseQuantityCheck={
+                                setDisableLimitedPurchaseQuantityCheck
+                              }
+                              setSkipLimitedPurchaseForSingleQuantity={
+                                setSkipLimitedPurchaseForSingleQuantity
+                              }
+                              setNumberCellOutlineStyle={
+                                setNumberCellOutlineStyle
                               }
                               setPurchaseStatusControlMode={
                                 setPurchaseStatusControlMode
                               }
+                              setUiVisibilitySettings={setUiVisibilitySettings}
+                              setZoomLevel={handleZoomChange}
                             />
                           </div>
-
-                          <SpaceNavigatorSettingsPanel />
-
-                          {/* 表示処理の補足 */}
-                          <DisplaySettingsResetButton
-                            DEFAULT_OUTLINE_STYLE={DEFAULT_OUTLINE_STYLE}
-                            DEFAULT_PURCHASE_STATUS_CONTROL_MODE={
-                              DEFAULT_PURCHASE_STATUS_CONTROL_MODE
-                            }
-                            DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY={
-                              DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY
-                            }
-                            DEFAULT_UI_VISIBILITY={DEFAULT_UI_VISIBILITY}
-                            setDisablePriceUndefinedCheck={
-                              setDisablePriceUndefinedCheck
-                            }
-                            setDisableLimitedPurchaseQuantityCheck={
-                              setDisableLimitedPurchaseQuantityCheck
-                            }
-                            setSkipLimitedPurchaseForSingleQuantity={
-                              setSkipLimitedPurchaseForSingleQuantity
-                            }
-                            setNumberCellOutlineStyle={
-                              setNumberCellOutlineStyle
-                            }
-                            setPurchaseStatusControlMode={
-                              setPurchaseStatusControlMode
-                            }
-                            setUiVisibilitySettings={setUiVisibilitySettings}
-                            setZoomLevel={handleZoomChange}
-                          />
                         </div>
                       </>
                     )}
