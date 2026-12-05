@@ -4905,20 +4905,26 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                 aria-modal="true"
                 aria-labelledby={addDialogIds.title}
                 aria-describedby={addDialogIds.description}
-                className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 overflow-hidden max-h-[90vh] overflow-y-auto"
+                className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 flex max-h-[90dvh] flex-col overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={handleAddDialogKeyDown}
               >
-                <div className="bg-gradient-to-r from-green-700 to-emerald-700 text-white p-4">
-                  <h2 id={addDialogIds.title} className="text-lg font-bold">
+                <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+                  <h2
+                    id={addDialogIds.title}
+                    className="min-w-0 flex-1 text-lg font-bold text-slate-900 dark:text-slate-100"
+                  >
                     新規アイテム追加
                   </h2>
-                  <p id={addDialogIds.description} className="text-sm mt-1">
+                  <p
+                    id={addDialogIds.description}
+                    className="max-w-[60%] truncate rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-600 dark:bg-slate-700 dark:text-slate-200"
+                  >
                     {addDialogDefaults.eventDate} {addDialogDefaults.block}-
                     {addDialogDefaults.number}
                   </p>
                 </div>
-                <div className="p-4 space-y-4">
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label
@@ -4976,7 +4982,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-3 gap-2 md:gap-4">
                     <div>
                       <label
                         htmlFor={addDialogIds.eventDate}
@@ -5076,7 +5082,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       </p>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                  <div className="grid grid-cols-2 items-end gap-2 md:gap-4">
                     <div className="relative">
                       <label
                         htmlFor={addDialogIds.price}
@@ -5141,7 +5147,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       </PriceQuickSelect>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-2 md:gap-4">
                     <div>
                       <label
                         htmlFor={addDialogIds.quantity}
@@ -5237,11 +5243,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="p-4 border-t border-slate-200 dark:border-slate-700 flex gap-2">
+                <div className="flex shrink-0 gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
                   <button
                     type="button"
                     onClick={closeAddDialog}
-                    className="flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
+                    className="min-h-12 flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
                   >
                     キャンセル
                   </button>
@@ -5252,7 +5258,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       !newItemForm.circle.trim() ||
                       newItemForm.priorityLevel === ""
                     }
-                    className="flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-medium transition-colors"
+                    className="min-h-12 flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-bold transition-colors"
                   >
                     リストに追加
                   </button>

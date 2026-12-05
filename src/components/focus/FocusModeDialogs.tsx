@@ -133,11 +133,17 @@ export function PhaseChangeDialogView({
         onKeyDown={onDialogKeyDown}
         className="esp-dialog-panel bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-md w-full"
       >
-        <div className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-4">
-          <h2 id={titleId} className="text-lg font-bold">
+        <div className="shrink-0 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+          <h2
+            id={titleId}
+            className="text-lg font-bold text-slate-900 dark:text-slate-100"
+          >
             フェーズを切り替えますか？
           </h2>
-          <p id={descriptionId} className="text-sm mt-1">
+          <p
+            id={descriptionId}
+            className="mt-0.5 text-sm text-slate-600 dark:text-slate-300"
+          >
             {targetPhaseName}フェーズに移動します
           </p>
         </div>
@@ -445,9 +451,15 @@ export function TemporaryPhaseChoiceDialog({
       onWheel={(event) => event.stopPropagation()}
     >
       <div className="esp-dialog-panel w-full max-w-lg rounded-xl bg-white shadow-2xl dark:bg-slate-800">
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white">
-          <h2 className="text-lg font-bold">{title}</h2>
-          {description && <p className="mt-1 text-sm">{description}</p>}
+        <div className="shrink-0 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            {title}
+          </h2>
+          {description && (
+            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+              {description}
+            </p>
+          )}
         </div>
         <div className="space-y-2 p-4">
           {choices.map((choice) => (
@@ -513,9 +525,13 @@ export function TemporaryRemainingSpacesDialog({
       onWheel={(event) => event.stopPropagation()}
     >
       <div className="flex max-h-[85dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-slate-800">
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white">
-          <h2 className="text-lg font-bold">残りスペース</h2>
-          <p className="mt-1 text-sm">購入状態を再集計した最新の候補です</p>
+        <div className="shrink-0 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            残りスペース
+          </h2>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+            購入状態を再集計した最新の候補です
+          </p>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           <button
@@ -568,7 +584,7 @@ export function TemporaryRemainingSpacesDialog({
           <button
             type="button"
             onClick={onCancel}
-            className="w-full rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+            className="min-h-11 w-full rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
           >
             表示中のスペースへ戻る
           </button>
@@ -645,17 +661,23 @@ export function AddItemDialogView({
         aria-labelledby={ids.dialogTitle}
         aria-describedby={ids.dialogDescription}
         onKeyDown={onDialogKeyDown}
-        className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 overflow-hidden max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 flex max-h-[90dvh] flex-col overflow-hidden"
       >
-        <div className="bg-gradient-to-r from-green-700 to-emerald-700 text-white p-4">
-          <h2 id={ids.dialogTitle} className="text-lg font-bold">
+        <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+          <h2
+            id={ids.dialogTitle}
+            className="min-w-0 flex-1 text-lg font-bold text-slate-900 dark:text-slate-100"
+          >
             新規アイテム追加
           </h2>
-          <p id={ids.dialogDescription} className="text-sm mt-1">
+          <p
+            id={ids.dialogDescription}
+            className="max-w-[60%] truncate rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-600 dark:bg-slate-700 dark:text-slate-200"
+          >
             {dialog.eventDate} {dialog.block}-{dialog.number}
           </p>
         </div>
-        <div className="p-4 space-y-4">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <TextField
               id={ids.circle}
@@ -687,7 +709,7 @@ export function AddItemDialogView({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-3 gap-2 md:gap-4">
             <TextField
               id={ids.eventDate}
               label="参加日"
@@ -711,7 +733,7 @@ export function AddItemDialogView({
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+          <div className="grid grid-cols-2 items-end gap-2 md:gap-4">
             <div className="relative">
               <label htmlFor={ids.price} className={labelClass}>
                 購入金額
@@ -753,7 +775,7 @@ export function AddItemDialogView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-2 md:gap-4">
             <SelectField
               id={ids.quantity}
               label="数量"
@@ -797,11 +819,11 @@ export function AddItemDialogView({
             />
           </div>
         </div>
-        <div className="p-4 border-t border-slate-200 dark:border-slate-700 flex gap-2">
+        <div className="flex shrink-0 gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
+            className="min-h-12 flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
           >
             キャンセル
           </button>
@@ -809,7 +831,7 @@ export function AddItemDialogView({
             type="button"
             onClick={onSubmit}
             disabled={!form.circle.trim()}
-            className="flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-medium transition-colors"
+            className="min-h-12 flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-bold transition-colors"
           >
             リストに追加
           </button>

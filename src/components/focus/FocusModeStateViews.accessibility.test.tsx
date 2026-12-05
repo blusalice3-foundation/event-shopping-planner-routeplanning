@@ -36,11 +36,8 @@ describe("focus mode accessible white-text backgrounds", () => {
       "items-center",
     );
     expect(dialog.parentElement?.parentElement).toBe(document.body);
-    expect(heading.parentElement).toHaveClass(
-      "from-teal-700",
-      "to-indigo-600",
-      "text-white",
-    );
+    expect(heading).toHaveClass("text-slate-900", "dark:text-slate-100");
+    expect(heading.parentElement).not.toHaveClass("text-white");
     expect(
       screen.getByText("どこから再開するか選んでください"),
     ).not.toHaveClass("text-white/85", "opacity-85");
@@ -49,8 +46,8 @@ describe("focus mode accessible white-text backgrounds", () => {
       name: /最後に購入状態を変更したスペース/,
     });
     expect(lastChangeButton).toHaveClass(
-      "bg-teal-700",
-      "hover:bg-teal-800",
+      "bg-blue-600",
+      "hover:bg-blue-700",
       "text-white",
     );
     expect(within(lastChangeButton).getByText(/A-01 Circle/)).not.toHaveClass(

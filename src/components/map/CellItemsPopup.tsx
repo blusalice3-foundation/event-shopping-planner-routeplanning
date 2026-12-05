@@ -751,7 +751,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                             onEditRequest(item);
                             onClose();
                           }}
-                          className="rounded bg-orange-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-800"
+                          className="min-h-11 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800"
                         >
                           限数を編集
                         </button>
@@ -800,7 +800,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
           onClick={() => setLongPressItem(null)}
         >
           <div
-            className="bg-white dark:bg-slate-800 rounded-lg shadow-xl w-64"
+            className="w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-white shadow-xl dark:bg-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-3 border-b border-slate-200 dark:border-slate-700">
@@ -816,7 +816,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
             <div className="py-1">
               <button
                 onClick={handleEdit}
-                className="w-full px-4 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="flex min-h-12 w-full items-center px-4 py-2 text-left text-base text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 ✏️ 編集
               </button>
@@ -826,7 +826,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setLongPressItem(null)}
-                  className="block w-full px-4 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  className="flex min-h-12 w-full items-center px-4 py-2 text-left text-base text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   🔗 URLを開く
                 </a>
@@ -834,7 +834,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
               {onDeleteItem && (
                 <button
                   onClick={handleDelete}
-                  className="w-full px-4 py-2 text-left text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                  className="flex min-h-12 w-full items-center px-4 py-2 text-left text-base text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
                 >
                   🗑️ 削除
                 </button>
@@ -843,7 +843,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
             <div className="p-2 border-t border-slate-200 dark:border-slate-700">
               <button
                 onClick={() => setLongPressItem(null)}
-                className="w-full px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded"
+                className="min-h-11 w-full rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600"
               >
                 キャンセル
               </button>
@@ -869,16 +869,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
             onClick={(e) => e.stopPropagation()}
             onKeyDown={onEditDialogKeyDown}
           >
-            <div className="p-4 border-b border-slate-200 dark:border-slate-700">
+            <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
               <h2
                 id={editDialogIds.title}
-                className="text-lg font-bold text-slate-900 dark:text-white"
+                className="min-w-0 flex-1 text-lg font-bold text-slate-900 dark:text-slate-100"
               >
                 アイテム編集
               </h2>
               <p
                 id={editDialogIds.description}
-                className="text-sm text-slate-500 dark:text-slate-400 mt-0.5"
+                className="max-w-[60%] truncate rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-600 dark:bg-slate-700 dark:text-slate-200"
               >
                 {editingItem.block}-{editingItem.number}
               </p>
@@ -914,16 +914,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                         onEditRequest?.(editingItem);
                         onClose();
                       }}
-                      className="mt-3 min-h-11 rounded bg-orange-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-800"
+                      className="mt-3 min-h-11 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800"
                     >
                       限数を編集
                     </button>
                   </div>
                 </div>
-                <div className="esp-dialog-actions p-4 border-t border-slate-200 dark:border-slate-700 flex gap-2 justify-end">
+                <div className="esp-dialog-actions flex gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
                   <button
                     onClick={() => setEditingItem(null)}
-                    className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded"
+                    className="min-h-12 flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
                   >
                     閉じる
                   </button>
@@ -931,7 +931,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
               </>
             ) : (
               <>
-                <div className="p-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                <div className="p-4 space-y-3 max-h-[60vh] overflow-y-auto">
                   <div>
                     <label
                       htmlFor={editDialogIds.circle}
@@ -1218,16 +1218,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     )}
                   </div>
                 </div>
-                <div className="esp-dialog-actions p-4 border-t border-slate-200 dark:border-slate-700 flex gap-2 justify-end">
+                <div className="esp-dialog-actions flex gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
                   <button
                     onClick={() => setEditingItem(null)}
-                    className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded"
+                    className="min-h-12 flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
                   >
                     キャンセル
                   </button>
                   <button
                     onClick={handleSaveEdit}
-                    className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
+                    className="min-h-12 flex-1 py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold transition-colors"
                   >
                     保存
                   </button>
@@ -1250,22 +1250,25 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
             aria-modal="true"
             aria-labelledby={addDialogIds.title}
             aria-describedby={addDialogIds.description}
-            className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 overflow-hidden max-h-[90vh] overflow-y-auto"
+            className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 flex max-h-[90dvh] flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={onAddDialogKeyDown}
           >
-            <div className="bg-gradient-to-r from-green-700 to-emerald-700 text-white p-4">
-              <h2 id={addDialogIds.title} className="text-lg font-bold">
+            <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+              <h2
+                id={addDialogIds.title}
+                className="min-w-0 flex-1 text-lg font-bold text-slate-900 dark:text-slate-100"
+              >
                 新規アイテム追加
               </h2>
               <p
                 id={addDialogIds.description}
-                className="text-sm text-white mt-1"
+                className="max-w-[60%] truncate rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-600 dark:bg-slate-700 dark:text-slate-200"
               >
                 {eventDate} {blockName}-{number}
               </p>
             </div>
-            <div className="p-4 space-y-4">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor={addDialogIds.circle} className={labelClass}>
@@ -1323,7 +1326,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-3 gap-2 md:gap-4">
                 <div>
                   <label
                     htmlFor={addDialogIds.eventDate}
@@ -1370,7 +1373,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <div className="grid grid-cols-2 items-end gap-2 md:gap-4">
                 <div className="relative">
                   <label htmlFor={addDialogIds.price} className={labelClass}>
                     購入金額
@@ -1416,7 +1419,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                   </PriceQuickSelect>
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-2 md:gap-4">
                 <div>
                   <label htmlFor={addDialogIds.quantity} className={labelClass}>
                     数量
@@ -1512,17 +1515,17 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                 </div>
               </div>
             </div>
-            <div className="p-4 border-t border-slate-200 dark:border-slate-700 flex gap-2">
+            <div className="flex shrink-0 gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
               <button
                 onClick={closeAddDialog}
-                className="flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
+                className="min-h-12 flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
               >
                 キャンセル
               </button>
               <button
                 onClick={handleAddItem}
                 disabled={!newItemForm.circle.trim()}
-                className="flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-medium transition-colors"
+                className="min-h-12 flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-bold transition-colors"
               >
                 リストに追加
               </button>
