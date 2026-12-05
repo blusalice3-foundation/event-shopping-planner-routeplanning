@@ -544,6 +544,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
   const compactControls = layoutMode !== "smartphone";
   const headerControlSize = compactControls ? "h-6 w-6" : "h-[27px] w-[27px]";
   const headerIconSize = compactControls ? "h-4 w-4" : "h-[18px] w-[18px]";
+  // マップ表示のヘッダのボタン。マップ切替と同じ丸い形にそろえる。
+  const mapToolButtonBase = `relative flex flex-none touch-manipulation select-none items-center justify-center rounded-full transition-colors duration-200 [-webkit-tap-highlight-color:transparent] ${headerControlSize}`;
+  const mapToolButtonOn = "bg-blue-600 text-white hover:bg-blue-700";
+  const mapToolButtonOff =
+    "border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700";
   const showSimpleHallDefinition = Boolean(
     activeEventName && mainContentVisible && !globalHallOrderMapTabName,
   );
@@ -1242,17 +1247,18 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               onClick={() =>
                                 setMapHallSelectorOpen(!mapHallSelectorOpen)
                               }
-                              className={`min-h-11 min-w-11 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                                mapHallSelectorOpen
-                                  ? "bg-slate-200 dark:bg-slate-700"
-                                  : "hover:bg-slate-200 dark:hover:bg-slate-700 active:bg-slate-300 dark:active:bg-slate-600"
+                              className={`${mapToolButtonBase} ${
+                                mapHallSelectorOpen ||
+                                mapSelectedHallId !== "all"
+                                  ? mapToolButtonOn
+                                  : mapToolButtonOff
                               }`}
                               title={`表示ホール: ${mapSelectedHallId === "all" ? "全ホール" : currentHalls.find((h) => h.id === mapSelectedHallId)?.name || ""}`}
                               type="button"
                             >
                               {/* 表示処理の補足 */}
                               <svg
-                                className="w-5 h-5 text-slate-600 dark:text-slate-400 pointer-events-none"
+                                className={`pointer-events-none ${headerIconSize}`}
                                 viewBox="0 0 24 24"
                                 fill="currentColor"
                               >
@@ -1261,7 +1267,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               </svg>
                             </button>
                             {mapSelectedHallId !== "all" && (
-                              <span className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 rounded-full"></span>
+                              <span className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border border-white bg-blue-500 dark:border-slate-800"></span>
                             )}
 
                             {/* 表示処理の補足 */}
@@ -1321,12 +1327,12 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           {/* 表示処理の補足 */}
                           <button
                             onClick={() => setMapIsHallOrderOpen(true)}
-                            className="min-h-11 min-w-11 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors hover:bg-slate-200 active:bg-slate-300 dark:hover:bg-slate-700 dark:active:bg-slate-600"
+                            className={`${mapToolButtonBase} ${mapToolButtonOff}`}
                             title="ホール順を編集"
                             type="button"
                           >
                             <svg
-                              className="w-5 h-5 text-slate-600 dark:text-slate-400 pointer-events-none"
+                              className={`pointer-events-none ${headerIconSize}`}
                               fill="none"
                               stroke="currentColor"
                               viewBox="0 0 24 24"
@@ -1345,10 +1351,9 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       {/* 表示処理の補足 */}
                       <button
                         onClick={() => setMapIsRouteVisible(!mapIsRouteVisible)}
-                        className={`min-h-11 min-w-11 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
-                          mapIsRouteVisible
-                            ? "bg-blue-100 dark:bg-blue-900/50 hover:bg-blue-200 dark:hover:bg-blue-800"
-                            : "hover:bg-slate-200 dark:hover:bg-slate-700 active:bg-slate-300 dark:active:bg-slate-600"
+                        aria-pressed={mapIsRouteVisible}
+                        className={`${mapToolButtonBase} ${
+                          mapIsRouteVisible ? mapToolButtonOn : mapToolButtonOff
                         }`}
                         title={
                           mapIsRouteVisible
@@ -1359,19 +1364,19 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       >
                         {/* 表示処理の補足 */}
                         <svg
-                          className={`w-5 h-5 pointer-events-none ${mapIsRouteVisible ? "text-blue-600 dark:text-blue-400" : "text-slate-600 dark:text-slate-400"}`}
+                          aria-hidden="true"
+                          className={`pointer-events-none ${headerIconSize}`}
                           fill="none"
                           stroke="currentColor"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
                           viewBox="0 0 24 24"
                         >
-                          <circle cx="6" cy="6" r="2" strokeWidth={2} />
-                          <circle cx="18" cy="18" r="2" strokeWidth={2} />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M6 8v4a4 4 0 004 4h4M14 12l4 4m0 0l-4 4"
-                          />
+                          <path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+                          <path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4" />
+                          <path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5" />
+                          {!mapIsRouteVisible && <path d="M4 4l16 16" />}
                         </svg>
                       </button>
 
@@ -1410,36 +1415,36 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           }
                           setMapSmartInsertEnabled(!mapSmartInsertEnabled);
                         }}
-                        className={`relative min-h-11 min-w-11 touch-manipulation select-none rounded-md p-2 [-webkit-tap-highlight-color:transparent] transition-colors ${
+                        aria-pressed={mapSmartInsertEnabled}
+                        className={`${mapToolButtonBase} ${
                           mapSmartInsertEnabled
-                            ? "bg-green-100 dark:bg-green-900/50 hover:bg-green-200 dark:hover:bg-green-800"
-                            : "hover:bg-slate-200 dark:hover:bg-slate-700 active:bg-slate-300 dark:active:bg-slate-600"
+                            ? mapToolButtonOn
+                            : mapToolButtonOff
                         }`}
                         title={`スマート挿入: ${mapSmartInsertEnabled ? "有効" : "無効"}（${mapSmartInsertMode === "map" ? "マップ" : "プレビュー"}）`}
                         type="button"
                       >
                         <svg
-                          className={`w-5 h-5 pointer-events-none ${mapSmartInsertEnabled ? "text-green-600 dark:text-green-400" : "text-slate-600 dark:text-slate-400"}`}
+                          aria-hidden="true"
+                          className={`pointer-events-none ${headerIconSize}`}
                           fill="none"
                           stroke="currentColor"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
                           viewBox="0 0 24 24"
                         >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M12 4v16m0-8l-4-4m4 4l4-4"
-                          />
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M5 12h14"
-                          />
+                          <path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
+                          <path d="M12.794 21.322a2 2 0 0 1 -2.207 -.422l-4.244 -4.243a8 8 0 1 1 13.59 -4.616" />
+                          <path d="M16 19h6" />
+                          <path d="M19 16v6" />
                         </svg>
                         {/* 表示処理の補足 */}
                         {mapSmartInsertEnabled && (
-                          <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 text-[8px] font-bold leading-none text-green-600 dark:text-green-400">
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -bottom-1.5 -right-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border border-blue-600 bg-white px-0.5 text-[9px] font-bold leading-none text-blue-700 dark:bg-slate-800 dark:text-blue-300"
+                          >
                             {mapSmartInsertMode === "preview" ? "P" : "M"}
                           </div>
                         )}
