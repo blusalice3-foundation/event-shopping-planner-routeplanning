@@ -561,12 +561,9 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       hasUndefinedPriorityItems),
   );
   // マップ単独表示のときだけ、表示中のマップに対する操作をメニューへ出す。
+  // 集中モードから切り替えたマップ単独表示でも出す（以前の長押しメニューと同じ条件）。
   const mapTools =
-    activeEventName &&
-    mainContentVisible &&
-    mapViewActive &&
-    currentMapTabName &&
-    currentMode !== "focus"
+    activeEventName && mainContentVisible && mapViewActive && currentMapTabName
       ? {
           mapName: currentMapTabName,
           blockCount: currentMapData?.blocks.length ?? null,
