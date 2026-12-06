@@ -134,7 +134,12 @@ const PersistenceStatusIndicator: React.FC<PersistenceStatusIndicatorProps> = ({
 
   return (
     <div
-      className={`pointer-events-none fixed bottom-[calc(var(--footer-height,0px)+1rem)] right-4 z-[80] rounded-full border px-3 py-1.5 text-xs font-medium shadow ${presentation.className}`}
+      className={`pointer-events-none fixed bottom-[calc(max(var(--footer-height,0px),var(--bottom-overlay-inset,0px))+1rem)] right-4 z-[80] rounded-full border px-3 py-1.5 text-xs font-medium shadow ${
+        // 下からのシート（狭い画面）やダイアログ・訪問リストが開いている間は、中のボタンに重なるため「保存済み」だけ隠す。
+        status === "saved"
+          ? "max-md:[html[data-bottom-overlay-sheet]_&]:hidden [html:has([aria-modal=true],[data-hides-saved-status])_&]:hidden"
+          : ""
+      } ${presentation.className}`}
       role="status"
       aria-live="polite"
       aria-label={presentation.label}

@@ -4,6 +4,7 @@ const OWNER_ATTRIBUTE = "data-esp-runtime-layout";
 const attributeProperties = {
   "data-footer-height": "--footer-height",
   "data-app-header-height": "--app-header-height",
+  "data-bottom-overlay-inset": "--bottom-overlay-inset",
   "data-layout-left": "left",
   "data-layout-right": "right",
   "data-layout-top": "top",

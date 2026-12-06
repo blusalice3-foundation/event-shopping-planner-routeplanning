@@ -254,6 +254,7 @@ const FocusItemRow = React.memo(
           onSelectItem={noopSelectItem}
           layoutMode={layoutMode}
           viewMode="focus"
+          hideLocation
           purchaseStatusControlMode={purchaseStatusControlMode}
           skipLimitedPurchaseForSingleQuantity={
             skipLimitedPurchaseForSingleQuantity
@@ -279,7 +280,7 @@ const FocusItemRow = React.memo(
           key={item.id}
           rowKey={"focus:" + item.id}
           layoutKey={JSON.stringify(["focus", layoutMode])}
-          estimatedHeight={layoutMode === "pc" ? 220 : 136}
+          estimatedHeight={layoutMode === "pc" ? 52 : 80}
           defer={
             !prewarm &&
             size >= 80 &&
@@ -589,7 +590,7 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
     const bulkStatusButtonClassName =
       "inline-flex h-auto min-h-0 flex-shrink-0 items-center whitespace-nowrap rounded px-2 py-px text-xs font-medium leading-none transition-colors";
     const smartphoneBulkStatusButtonClassName =
-      "inline-flex h-auto min-h-0 flex-shrink-0 items-center whitespace-nowrap rounded px-1.5 py-px text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70";
+      "inline-flex h-auto min-h-0 flex-shrink-0 items-center whitespace-nowrap rounded px-1 py-px text-[10px] font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70";
 
     const renderPhaseSelect = (className: string) => (
       <select
@@ -702,7 +703,7 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
         </div>
 
         <div
-          className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-white/20 pt-0.5"
+          className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-t border-white/20 pt-0.5"
           data-testid="focus-header-smartphone-payment"
         >
           <span className="text-[10px] leading-none opacity-80">支払額</span>
@@ -727,7 +728,7 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
             data-testid="focus-header-bulk-scroll"
           >
             <div
-              className="ml-auto flex w-max max-w-none flex-nowrap justify-end gap-1.5"
+              className="ml-auto flex w-max max-w-none flex-nowrap justify-end gap-1"
               data-testid="focus-header-bulk-row"
             >
               {renderBulkStatusButtons(smartphoneBulkStatusButtonClassName)}
@@ -737,8 +738,11 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
       </>
     ) : (
       <>
-        <div className="flex justify-between items-start">
-          <div>
+        <div
+          className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-x-3"
+          data-testid="focus-header-desktop-main"
+        >
+          <div className="min-w-0">
             <div className={labelClassName}>訪問先</div>
             <div className={titleClassName}>{spaceInfo}</div>
             <div className="flex items-center gap-2">
@@ -748,7 +752,10 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
               </span>
             </div>
           </div>
-          <div className="flex-1 flex items-center justify-center">
+          <div
+            className="flex items-center justify-center"
+            data-testid="focus-header-desktop-payment"
+          >
             <div className="text-center">
               <div className={labelClassName}>この訪問の支払額</div>
               <div className={totalClassName}>
@@ -770,7 +777,7 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
               </div>
             </div>
           </div>
-          <div className="text-right">
+          <div className="min-w-0 justify-self-end text-right">
             {!isSpaceAggregate && (
               <div className={labelClassName}>フェーズ</div>
             )}

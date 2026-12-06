@@ -171,7 +171,10 @@ for (const scope of ["map", "focus"] as const) {
     });
     if (await reveal.isVisible()) await reveal.click();
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     await expect(page.getByText(eventName, { exact: true })).toBeVisible();
     const screen = scope === "map" ? "mapTabAngle" : "focusModeAngle";

@@ -357,7 +357,6 @@ const App: React.FC = () => {
   const xlsxOperationActivity =
     concurrentStatus.xlsxOperation?.activity ?? null;
   const {
-    mapTabMenuOpen,
     setMapTabMenuOpen,
     highlightedMapCell,
     setHighlightedMapCell,
@@ -381,10 +380,6 @@ const App: React.FC = () => {
       overlayCommands.status.showSmartInsertToast(message, tone);
     },
   );
-  const mapToggleLongPressRef = React.useRef<number | null>(null);
-  const mapToggleLongPressFiredRef = React.useRef(false);
-  const mapToggleButtonRef = React.useRef<HTMLButtonElement>(null);
-  const mapToggleMenuRef = React.useRef<HTMLDivElement>(null);
   const {
     selectedItemIds,
     selectedBlockFilters,
@@ -1341,6 +1336,10 @@ const App: React.FC = () => {
     },
     effects: {
       notify: (message) => alert(message),
+      // 取り込み完了は操作を止めないアプリ内の通知で知らせる。エラーは従来どおり。
+      notifySuccess: (message) => {
+        overlayCommands.status.showSmartInsertToast(message, "success");
+      },
       reportDiagnostic: (message) => console.error(message),
       onCommittedFailure: application.stopWrites,
     },
@@ -1369,6 +1368,7 @@ const App: React.FC = () => {
     handleStartVertexSelection,
     handleConfirmVertexSelection,
     handleCancelVertexSelection,
+    handleUndoVertexSelection,
     handleStartCellSelection,
     handleConfirmCellSelection,
     handleCancelCellSelection,
@@ -1487,22 +1487,6 @@ const App: React.FC = () => {
     if (!activeEventName || !eventDates.includes(activeTab)) return [];
     return listProjectors.day(items, activeTab, true);
   }, [items, activeTab, activeEventName, eventDates, listProjectors]);
-
-  React.useEffect(() => {
-    if (mapTabMenuOpen !== "mapToggle") return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        mapToggleMenuRef.current &&
-        !mapToggleMenuRef.current.contains(e.target as Node) &&
-        mapToggleButtonRef.current &&
-        !mapToggleButtonRef.current.contains(e.target as Node)
-      ) {
-        setMapTabMenuOpen(null);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [mapTabMenuOpen, setMapTabMenuOpen]);
 
   const smartInsertLongPressRef = React.useRef<ReturnType<
     typeof setTimeout
@@ -1647,6 +1631,24 @@ const App: React.FC = () => {
   const handleShowEventList = useCallback(() => {
     requestVisitListTabChange("eventList");
   }, [requestVisitListTabChange]);
+  const eventSummaries = useMemo(
+    () =>
+      Object.keys(eventLists)
+        .sort()
+        .map((name) => {
+          const eventItems = recordEntry(eventLists, name) ?? [];
+          return {
+            name,
+            itemCount: eventItems.length,
+            dayCount: new Set(
+              eventItems.map((item) =>
+                normalizeExecutionVisitDay(item.eventDate),
+              ),
+            ).size,
+          };
+        }),
+    [eventLists],
+  );
 
   const handleHighlightMapCell = useCallback(
     (row: number, col: number) => {
@@ -1838,17 +1840,21 @@ const App: React.FC = () => {
       tab: ActiveTab;
       label: string;
       count?: number;
+      compact?: boolean;
+      icon?: React.ReactNode;
       onClick?: () => void;
     }>
   >(
     () =>
-      function Tab({ tab, label, count, onClick }) {
+      function Tab({ tab, label, count, compact, icon, onClick }) {
         const current = tabActionsRef.current;
         return (
           <DayTabButton
             tab={tab}
             label={label}
             count={count}
+            compact={compact}
+            icon={icon}
             active={current.activeTab === tab}
             onSelect={() => tabActionsRef.current.select(tab, onClick)}
             onLongPress={
@@ -2493,6 +2499,7 @@ const App: React.FC = () => {
             activeTab,
             currentMode,
             eventDates,
+            eventSummaries,
             isMapTab,
           },
           map: {
@@ -2508,11 +2515,6 @@ const App: React.FC = () => {
             mapSelectedHallId,
             mapSmartInsertEnabled,
             mapSmartInsertMode,
-            mapTabMenuOpen,
-            mapToggleButtonRef,
-            mapToggleLongPressFiredRef,
-            mapToggleLongPressRef,
-            mapToggleMenuRef,
             mapViewActive,
             smartInsertLongPressRef,
             smartInsertLongPressTriggeredRef,
@@ -2559,6 +2561,7 @@ const App: React.FC = () => {
           navigation: {
             getMapTabForDate,
             handleSetViewMode,
+            onSelectEvent: handleSelectEvent,
             onShowEventList: handleShowEventList,
             onShowImport: () => requestVisitListTabChange("import"),
             onToggleEventSurface: () => {
@@ -2572,6 +2575,7 @@ const App: React.FC = () => {
             getHallExecuteCount,
             getHallTotalItemCount,
             handleMapTabRotationAngleChange,
+            onImportMap: handleImportMapData,
             openVisitListPanel,
             setBlockDefinitionMode: (open) => {
               if (open) openMapEditor("block-definition");
@@ -2588,7 +2592,6 @@ const App: React.FC = () => {
             setMapSelectedHallId,
             setMapSmartInsertEnabled,
             setMapSmartInsertMode,
-            setMapTabMenuOpen,
             setSimpleHallDefinitionMode: (open) => {
               if (open) openMapEditor("simple-hall-definition");
             },
@@ -3010,6 +3013,7 @@ const App: React.FC = () => {
             handleReorderExecuteListByHallOrder,
             handleStartCellSelection,
             handleStartVertexSelection,
+            handleUndoVertexSelection,
             handleSyncMaplessHallsToOtherDates,
             handleSyncPolygonHallsToOtherDates,
             handleUpdateBlocks,

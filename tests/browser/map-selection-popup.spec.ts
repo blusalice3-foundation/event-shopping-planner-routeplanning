@@ -106,11 +106,11 @@ async function openEditor(page: Page, hall: boolean) {
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
   await page
-    .getByTitle("リスト表示に切り替え", { exact: true })
-    .click({ delay: 650 });
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page
     .getByRole("button", {
-      name: hall ? "🏛️ ホール定義" : "🔲 ブロック定義",
+      name: hall ? "ホール定義" : "ブロック定義",
       exact: true,
     })
     .click();

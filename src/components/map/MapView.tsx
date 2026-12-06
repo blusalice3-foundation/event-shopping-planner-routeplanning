@@ -258,6 +258,7 @@ const MapView: React.FC<MapViewProps> = ({
     onViewportChange,
     mapData,
   );
+  const [fitContentRequest, setFitContentRequest] = useState(0);
   const [internalIsRouteVisible, setInternalIsRouteVisible] = useState(true);
   const [visitMergeNotice, setVisitMergeNotice] = useState<string | null>(null);
   const [visitMergeNoticeRevision, setVisitMergeNoticeRevision] = useState(0);
@@ -2134,7 +2135,16 @@ const MapView: React.FC<MapViewProps> = ({
           </label>
         </div>
       )}
-      <div className="absolute bottom-4 left-4 z-10">
+      <div className="absolute bottom-4 left-4 z-10 flex flex-col items-start gap-2">
+        <button
+          type="button"
+          onClick={() => setFitContentRequest((value) => value + 1)}
+          aria-label="マップ全体を表示"
+          title="マップ全体を表示"
+          className="min-h-11 touch-manipulation select-none rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 shadow-md [-webkit-tap-highlight-color:transparent] hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          全体
+        </button>
         <div className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm shadow-md text-slate-700 dark:text-slate-300 select-none">
           {zoomLevel}%
         </div>
@@ -2232,6 +2242,7 @@ const MapView: React.FC<MapViewProps> = ({
               ? { x: initialViewport.offsetX, y: initialViewport.offsetY }
               : undefined
           }
+          fitContentRequest={fitContentRequest}
           offsetRef={canvasOffsetRef}
           viewportZoomRef={zoomLevelRef}
           numberCellOutlineStyle={numberCellOutlineStyle}

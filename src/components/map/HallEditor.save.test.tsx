@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HallDefinition } from "../../types/map";
 import type { MapEditorSession } from "../../features/map/domain/mapEditorSession";
 import type {
@@ -77,8 +77,7 @@ function setup(
       />
     );
   const view = render(panel());
-  const finalButton = () =>
-    view.getByRole("button", { name: simple ? "保存" : "適用" });
+  const finalButton = () => view.getByRole("button", { name: "保存" });
   const editName = (name: string) => {
     fireEvent.click(
       view.getByRole("button", { name: /東館.*ブロック|ブロック.*東館/ }),
@@ -86,13 +85,17 @@ function setup(
     fireEvent.change(view.getByRole("textbox"), { target: { value: name } });
   };
   const acceptEditing = () =>
-    fireEvent.click(
-      view.getByRole("button", { name: simple ? "確定" : "保存" }),
-    );
-  const startSync = () => {
+    fireEvent.click(view.getByRole("button", { name: "確定" }));
+  // アプリ内の確認ダイアログで「上書きする」を押す。
+  const acceptOverwrite = async () => {
+    fireEvent.click(await view.findByRole("button", { name: "上書きする" }));
+    await act(async () => {});
+  };
+  const startSync = async () => {
     fireEvent.click(view.getByRole("button", { name: "他の日に同期" }));
     fireEvent.click(view.getByRole("checkbox", { name: "2日目" }));
     fireEvent.click(view.getByRole("button", { name: /選択した日に同期/ }));
+    await acceptOverwrite();
   };
   return {
     ...view,
@@ -102,17 +105,10 @@ function setup(
     finalButton,
     editName,
     acceptEditing,
+    acceptOverwrite,
     startSync,
   };
 }
-
-beforeEach(() =>
-  vi.stubGlobal(
-    "confirm",
-    vi.fn(() => true),
-  ),
-);
-afterEach(() => vi.unstubAllGlobals());
 
 describe.each([true, false])(
   "hall editor saved results (simple=%s)",
@@ -134,10 +130,11 @@ describe.each([true, false])(
         view.panel([{ ...hall, name: "無関係な購入更新後のprops" }]),
       );
       expect(view.getByRole("textbox")).toHaveValue("編集中の名前");
-      expect(view.getByText(/先に個別編集を/)).toBeInTheDocument();
-      if (!simple) expect(view.finalButton()).toBeDisabled();
+      // 個別の編集中は、同期と最終の保存の操作を出さない。
+      expect(view.queryByRole("button", { name: "保存" })).toBeNull();
+      expect(view.queryByRole("button", { name: "他の日に同期" })).toBeNull();
       view.acceptEditing();
-      view.startSync();
+      await view.startSync();
       expect(onSync).toHaveBeenCalledWith(
         ["2日目"],
         [{ ...hall, name: "編集中の名前", color: "#FFE0B2" }],
@@ -157,6 +154,7 @@ describe.each([true, false])(
         }),
       ).toBeInTheDocument();
       fireEvent.click(view.getByRole("button", { name: /選択した日に同期/ }));
+      await view.acceptOverwrite();
       await waitFor(() =>
         expect(
           view.getByRole("button", {
@@ -168,6 +166,7 @@ describe.each([true, false])(
       fireEvent.click(view.getByRole("button", { name: "他の日に同期" }));
       fireEvent.click(view.getByRole("checkbox", { name: "3日目" }));
       fireEvent.click(view.getByRole("button", { name: /選択した日に同期/ }));
+      await view.acceptOverwrite();
       await waitFor(() => expect(onSync).toHaveBeenCalledTimes(3));
       expect(onSync.mock.calls[2][1]).toEqual([
         { ...hall, name: "保存済みの表示" },

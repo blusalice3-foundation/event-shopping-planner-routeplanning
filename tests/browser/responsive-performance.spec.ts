@@ -244,7 +244,12 @@ async function restore(
       { timeout: 60000 },
     )
     .toBe(historicalCount);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator('[data-item-id="perf-0"]')).toBeVisible();
 }
@@ -374,6 +379,7 @@ for (const count of [150, 500, 1500]) {
       inputResponseMs: memoResponse,
       completionMs: (await page.evaluate(() => performance.now())) - memoStart,
     });
+    await page.getByRole("button", { name: "検索", exact: true }).click();
     const search = page.getByPlaceholder("検索...");
     const searchInputStart = await page.evaluate(() => performance.now());
     await search.fill("ユーザー登録" + (count - 1));
@@ -418,6 +424,9 @@ for (const count of [150, 500, 1500]) {
       })!;
       return { key: row.dataset.rowKey!, top: row.getBoundingClientRect().top };
     });
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page.getByTitle("表示項目の設定", { exact: true }).click();
     await page.getByLabel("画面の表示倍率").selectOption("125");
     await expect(rows).toHaveAttribute("data-list-renderer", "virtual");
@@ -588,6 +597,9 @@ test("direct field commands review another tab and retain inputs across worker s
   test.setTimeout(90000);
   page.setDefaultTimeout(15000);
   await restore(page, 150);
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await page.getByLabel("画面の表示倍率").selectOption("125");
   await page
@@ -695,6 +707,9 @@ for (const count of [150, 500, 1500])
       await page.setViewportSize({ width: 1280, height: 900 });
       await restore(page, count, concentrated);
       if (layout === "smartphone") {
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         await page.getByTitle("表示項目の設定", { exact: true }).click();
         await page
           .getByTitle("スマートフォンモードに切替", { exact: true })
@@ -1331,9 +1346,9 @@ const modeTitles: Record<PerformanceMode, string> = {
   focus: "集中モード",
 };
 const modeClasses: Record<PerformanceMode, string> = {
-  edit: "bg-blue-100",
-  execute: "bg-green-100",
-  focus: "bg-purple-100",
+  edit: "bg-blue-600",
+  execute: "bg-blue-600",
+  focus: "bg-violet-600",
 };
 async function measureModeClick(page: Page, mode: PerformanceMode) {
   const button = page.getByTitle(modeTitles[mode], { exact: true });
@@ -1722,7 +1737,12 @@ test("JSON backup keeps input responsive while exporting 10000 historical items 
     };
   });
   await restore(page, 500, false, 10000, true);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.evaluate(() => {
     const state = window as unknown as {
       backupFrameGaps: number[];
@@ -1850,7 +1870,7 @@ for (const concentrated of [false, true]) {
     await page.reload();
     await page.getByText(eventName, { exact: true }).click();
     await expect(page.getByTitle(modeTitles.edit, { exact: true })).toHaveClass(
-      /bg-blue-100/,
+      /bg-blue-600/,
     );
     expect(errors).toEqual([]);
   });
@@ -1866,8 +1886,14 @@ for (const session of [1, 2, 3])
       const samples: Array<Record<string, unknown>> = [];
       for (const parallel of [false, true]) {
         await page
-          .getByRole("button", { name: "イベント一覧", exact: true })
+          .getByRole("button", { name: "メインメニュー", exact: true })
           .click();
+        const toEventList = page.getByRole("button", {
+          name: "イベント一覧画面へ",
+          exact: true,
+        });
+        if (await toEventList.isVisible()) await toEventList.click();
+        else await page.keyboard.press("Escape");
         const button = page.getByRole("button", {
           name: "JSONバックアップ保存",
           exact: true,
@@ -2083,14 +2109,14 @@ test("visit panel reorder, discard, save and long press stay scoped with 10000 h
     ).toBe(false);
   };
   const openPanel = async () => {
-    await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-    await page.mouse.down();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     const button = page.getByRole("button", {
-      name: "📍 訪問リスト",
+      name: "訪問リスト",
       exact: true,
     });
     await expect(button).toBeVisible();
-    await page.mouse.up();
     await button.click();
     await expect(page.locator("[data-drag-item]")).toHaveCount(5);
   };
@@ -2144,7 +2170,7 @@ test("visit panel reorder, discard, save and long press stay scoped with 10000 h
   await page.getByTitle("リスト表示に切り替え", { exact: true }).click();
   const execute = page.getByTitle("実行モード", { exact: true });
   await execute.click();
-  await expect(execute).toHaveClass(/bg-green-100/);
+  await expect(execute).toHaveClass(/bg-blue-600/);
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
   await openPanel();
   await reorder(reordered);

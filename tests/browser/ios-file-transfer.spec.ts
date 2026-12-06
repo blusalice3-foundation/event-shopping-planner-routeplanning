@@ -182,7 +182,12 @@ test("@ios-compat XLSX export and reimport preserve Japanese event data in a dow
       buffer: Buffer.from(JSON.stringify(backup), "utf8"),
     });
   await confirmRestore(page, eventName);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   await page.getByRole("button", { name: /Excel形式で出力/ }).click();
   const downloading = page.waitForEvent("download");

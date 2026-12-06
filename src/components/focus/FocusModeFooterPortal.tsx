@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import { SpaceNavigatorFooterButton } from "../../features/space-navigation/components/SpaceNavigatorFooterButton";
 import { useOptionalSpaceNavigator } from "../../features/space-navigation/SpaceNavigatorContext";
@@ -24,6 +24,18 @@ interface FocusModeFooterPortalProps {
   onLayoutModeChange: (mode: "pc" | "smartphone") => void;
 }
 
+// 下部の文字の大きさの段階。1行に収まらないときは、収まる段階まで小さくする。
+// 先頭が通常の大きさ（上限）で、これより大きくはしない。
+const FOOTER_TEXT_STEPS = [
+  "text-[16px]",
+  "text-[15px]",
+  "text-[14px]",
+  "text-[13px]",
+  "text-[12px]",
+  "text-[11px]",
+  "text-[10px]",
+] as const;
+
 export function FocusModeFooterPortal({
   compact = false,
   layoutMode,
@@ -47,11 +59,66 @@ export function FocusModeFooterPortal({
     spaceNavigator?.settings.footerButtonVisible,
   );
 
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [textStep, setTextStep] = useState(0);
+  const [footerWidth, setFooterWidth] = useState(0);
+  // 表示する内容か幅が変わったら、通常の大きさから合わせ直す。
+  const fitKey = [
+    compact,
+    layoutMode,
+    footerWidth,
+    phaseDisplayName,
+    currentPhaseIndex,
+    currentPhaseVisitsLength,
+    currentVisitNumber,
+    totalVisits,
+    purchasedCount,
+    executeItemsLength,
+    remainingCost,
+    hasMapData,
+    spaceNavigatorFooterEnabled,
+    // 「ナビ」ボタンは、スペースの一覧が登録されてから現れる。
+    spaceNavigator?.registration?.entries.length ?? 0,
+    spaceNavigator?.registration?.layoutMode ?? "",
+  ].join("|");
+  // 中身の幅が後から変わったとき（ボタンの出現や書体の読み込み）に、収まりを確かめ直す。
+  const [contentRevision, setContentRevision] = useState(0);
+  const fittedKeyRef = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    if (fittedKeyRef.current !== fitKey) {
+      fittedKeyRef.current = fitKey;
+      if (textStep !== 0) {
+        setTextStep(0);
+        return;
+      }
+    }
+    if (
+      row.scrollWidth > row.clientWidth &&
+      textStep < FOOTER_TEXT_STEPS.length - 1
+    )
+      setTextStep(textStep + 1);
+  }, [contentRevision, fitKey, textStep]);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (row.scrollWidth > row.clientWidth)
+        setContentRevision((revision) => revision + 1);
+    });
+    for (const child of row.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const element = footerRef.current;
     if (!element) return;
     const updateHeight = () => {
       setFooterHeightAttribute(footerHeightOwnerId, element.offsetHeight);
+      setFooterWidth(element.offsetWidth);
     };
     const observer = new ResizeObserver(updateHeight);
     observer.observe(element);
@@ -81,39 +148,42 @@ export function FocusModeFooterPortal({
         }
       >
         <div
-          className={
+          ref={rowRef}
+          className={`whitespace-nowrap ${FOOTER_TEXT_STEPS[textStep]} ${
             compact
               ? "flex justify-between items-center"
               : "flex flex-col sm:flex-row justify-between items-center text-center sm:text-left gap-2"
-          }
+          }`}
         >
           <div className="text-slate-700 dark:text-slate-300">
             <span
               className={
                 compact
-                  ? "font-bold text-lg text-indigo-600 dark:text-indigo-400"
-                  : "font-bold text-xl text-indigo-600 dark:text-indigo-400"
+                  ? "font-bold text-[1.125em] text-indigo-600 dark:text-indigo-400"
+                  : "font-bold text-[1.25em] text-indigo-600 dark:text-indigo-400"
               }
             >
               {phaseDisplayName}: {currentPhaseIndex + 1}/
               {currentPhaseVisitsLength}
             </span>
             {!compact && (
-              <span className="ml-3 text-sm text-slate-500 dark:text-slate-400">
+              <span className="ml-3 text-[0.875em] text-slate-500 dark:text-slate-400">
                 ({currentVisitNumber}/{totalVisits})
               </span>
             )}
           </div>
           <div
             className={
-              compact ? "flex items-center gap-2" : "flex items-center gap-3"
+              compact
+                ? "flex items-center gap-[0.5em]"
+                : "flex items-center gap-[0.75em]"
             }
           >
-            <SpaceNavigatorFooterButton compact={compact} />
+            <SpaceNavigatorFooterButton compact={compact} scaleWithParent />
             <div
               className={
                 compact
-                  ? "text-sm text-slate-700 dark:text-slate-300"
+                  ? "text-[0.875em] text-slate-700 dark:text-slate-300"
                   : "text-slate-700 dark:text-slate-300"
               }
             >
@@ -122,9 +192,9 @@ export function FocusModeFooterPortal({
                 ? `/${executeItemsLength}`
                 : ` / ${executeItemsLength} 件購入済み`}
             </div>
-            <div className={compact ? "text-sm" : ""}>
+            <div className={compact ? "text-[0.875em]" : ""}>
               {!compact && (
-                <span className="text-sm text-slate-500 dark:text-slate-400">
+                <span className="text-[0.875em] text-slate-500 dark:text-slate-400">
                   残りの合計:{" "}
                 </span>
               )}
@@ -132,7 +202,7 @@ export function FocusModeFooterPortal({
                 className={
                   compact
                     ? "font-bold text-blue-600 dark:text-blue-400"
-                    : "font-bold text-xl text-blue-600 dark:text-blue-400"
+                    : "font-bold text-[1.25em] text-blue-600 dark:text-blue-400"
                 }
               >
                 ¥{remainingCost.toLocaleString()}
@@ -141,7 +211,7 @@ export function FocusModeFooterPortal({
             {hasMapData && (
               <button
                 onClick={onToggleMapVisibility}
-                className={`p-2 rounded-md transition-colors ${
+                className={`flex-none p-2 rounded-md transition-colors ${
                   isMapVisible
                     ? "bg-blue-600 text-white"
                     : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"

@@ -172,7 +172,7 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
           {onImportExportFile && (
             <button
               onClick={onImportExportFile}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${importActionColorClassName}`}
+              className={`inline-flex items-center gap-2 min-h-11 rounded-lg px-3 py-1.5 text-sm ${importActionColorClassName}`}
             >
               <DocumentArrowUpIcon className="w-4 h-4" />
               Excel取り込み
@@ -181,7 +181,7 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
           {onExportBackup && (
             <button
               onClick={onExportBackup}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${exportBackupActionColorClassName}`}
+              className={`inline-flex items-center gap-2 min-h-11 rounded-lg px-3 py-1.5 text-sm ${exportBackupActionColorClassName}`}
             >
               <DocumentArrowDownIcon className="h-4 w-4" />
               JSONバックアップ保存
@@ -190,7 +190,7 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
           {onRestoreBackup && (
             <button
               onClick={onRestoreBackup}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${restoreBackupActionColorClassName}`}
+              className={`inline-flex items-center gap-2 min-h-11 rounded-lg px-3 py-1.5 text-sm ${restoreBackupActionColorClassName}`}
             >
               <DocumentArrowUpIcon className="h-4 w-4" />
               JSONバックアップ復元

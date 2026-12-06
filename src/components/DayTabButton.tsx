@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 export interface DayTabButtonProps {
   tab: string;
   label: string;
   count?: number;
   active: boolean;
+  compact?: boolean;
+  icon?: ReactNode;
   onSelect(): void;
   onLongPress?: () => void;
 }
@@ -11,6 +13,8 @@ export default function DayTabButton({
   label,
   count,
   active,
+  compact = false,
+  icon,
   onSelect,
   onLongPress,
 }: DayTabButtonProps) {
@@ -23,8 +27,16 @@ export default function DayTabButton({
     timer.current = null;
   };
   useEffect(() => () => clear(), []);
+  const height = compact ? "h-6" : "h-[27px]";
+  const tone = active
+    ? "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900"
+    : "border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700";
   return (
     <button
+      type="button"
+      aria-label={icon ? label : undefined}
+      title={icon ? label : undefined}
+      aria-pressed={active}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0 || !latest.current) return;
         clear();
@@ -46,13 +58,19 @@ export default function DayTabButton({
         }
         onSelect();
       }}
-      className={`px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${active ? "bg-blue-600 text-white" : "text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"}`}
+      className={`inline-flex flex-none touch-manipulation select-none items-center justify-center rounded-full text-sm transition-colors whitespace-nowrap [-webkit-tap-highlight-color:transparent] ${height} ${tone} ${
+        icon
+          ? compact
+            ? "w-6"
+            : "w-[27px]"
+          : active
+            ? "px-3 font-bold"
+            : "px-3 font-semibold"
+      }`}
     >
-      {label}
-      {count !== undefined && (
-        <span className="text-xs bg-slate-200 dark:bg-slate-700 rounded-full px-2 py-0.5 ml-1">
-          {count}
-        </span>
+      {icon ?? label}
+      {!icon && count !== undefined && (
+        <span className="ml-1 font-normal">{count}</span>
       )}
     </button>
   );

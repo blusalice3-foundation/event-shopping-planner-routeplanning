@@ -137,7 +137,10 @@ for (const entry of cases)
     await restore(page, entry.kind === "update");
     const worker = await holdNextWrite(page);
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     await page.getByRole("button", { name: "メニュー", exact: true }).click();
     if (entry.kind === "map") {

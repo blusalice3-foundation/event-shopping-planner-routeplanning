@@ -1318,6 +1318,24 @@ function planProjectedMutationAfterMerge(
           if (!units.has(resolution.sharedKey))
             units.set(resolution.sharedKey, resolution);
         }
+        // 確認文では、品目を内部の ID ではなく配置番号とサークル名で示す。
+        const dayItemById = new Map(dayItems.map((item) => [item.id, item]));
+        const describeMembers = (memberIds: readonly string[]): string => {
+          const labels = [
+            ...new Set(
+              memberIds.map((id) => {
+                const member = dayItemById.get(id);
+                if (!member) return id;
+                const space = `${member.block}-${member.number}`;
+                return member.circle ? `${space} ${member.circle}` : space;
+              }),
+            ),
+          ];
+          const shown = labels.slice(0, 3).join("、");
+          return labels.length > 3
+            ? `${shown} ほか ${labels.length - 3} 件`
+            : shown;
+        };
         for (const resolution of units.values()) {
           const label = resolution.hall
             ? (halls.find((hall) => sameHall(hall.ref, resolution.hall))
@@ -1326,7 +1344,7 @@ function planProjectedMutationAfterMerge(
               ? "所属確認が必要"
               : "未割当";
           details.push(
-            `${day} / ${mapKey ?? "マップなし"}: ${resolution.memberIds.join("、")} → ${label}`,
+            `${day} / ${mapKey ?? "マップなし"}: ${describeMembers(resolution.memberIds)} → ${label}`,
           );
         }
         comparisons.push({

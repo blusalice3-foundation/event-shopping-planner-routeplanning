@@ -312,7 +312,19 @@ const getGroupHeaderStyle = (
 
 // Constants for drag-and-drop auto-scrolling
 const SCROLL_SPEED = 20;
-const TOP_SCROLL_TRIGGER_PX = 150;
+// ドラッグ中に上へ自動スクロールを始める範囲。ヘッダーの下からこの高さまで。
+// ヘッダーが 114px だったときの「画面上端から 150px」と同じ範囲を保つ。
+const TOP_SCROLL_TRIGGER_BELOW_HEADER_PX = 36;
+const TOP_SCROLL_TRIGGER_FALLBACK_PX = 150;
+// ヘッダーの高さは <html> の属性に記録済みの値を読む（レイアウトの読み取りをしない）。
+const getTopScrollTriggerPx = (): number => {
+  const headerHeight = Number.parseFloat(
+    document.documentElement.dataset.appHeaderHeight ?? "",
+  );
+  return Number.isFinite(headerHeight)
+    ? headerHeight + TOP_SCROLL_TRIGGER_BELOW_HEADER_PX
+    : TOP_SCROLL_TRIGGER_FALLBACK_PX;
+};
 const BOTTOM_SCROLL_TRIGGER_PX = 100;
 const EMPTY_HALL_DEFINITIONS: HallDefinition[] = [];
 const EMPTY_HALL_ORDER: string[] = [];
@@ -2801,6 +2813,21 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     }, 0);
   };
 
+  // 画面の上端・下端の近くへドラッグしたら、一覧を自動でスクロールする。
+  const scrollAtDragEdge = (clientY: number) => {
+    if (clientY < getTopScrollTriggerPx()) {
+      window.scrollBy(0, -SCROLL_SPEED);
+    } else if (clientY > window.innerHeight - BOTTOM_SCROLL_TRIGGER_PX) {
+      window.scrollBy(0, SCROLL_SPEED);
+    }
+  };
+  // カードが低いと、ポインターが1回の移動で次のカードへ入り、同じカードの上での
+  // dragover が続かないことがある。カードへ入った時点でも端の自動スクロールを行う。
+  const handleDragEnterForEdgeScroll = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!allowReorderRef.current) return;
+    scrollAtDragEdge(e.clientY);
+  };
+
   const handleDragOver = (
     e: React.DragEvent<HTMLDivElement>,
     item: ShoppingItem,
@@ -2809,13 +2836,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    const clientY = e.clientY;
-    const windowHeight = window.innerHeight;
-    if (clientY < TOP_SCROLL_TRIGGER_PX) {
-      window.scrollBy(0, -SCROLL_SPEED);
-    } else if (clientY > windowHeight - BOTTOM_SCROLL_TRIGGER_PX) {
-      window.scrollBy(0, SCROLL_SPEED);
-    }
+    scrollAtDragEdge(e.clientY);
 
     if (
       columnType &&
@@ -3144,10 +3165,23 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       touchContact.current = null;
       // A second finger cancels a pending long press, but not an active drag.
       if (e.touches.length !== 1) return;
-      const target = e.target as HTMLElement;
-      if (target.closest("[data-no-long-press]")) return;
-
       const touch = e.touches[0];
+      const target = e.target as HTMLElement;
+      if (target.closest("[data-no-long-press]")) {
+        // ブラウザは、指の近くにあるボタンへタッチの対象を寄せることがある。
+        // 指の真下がボタンでなくカードの余白なら、ドラッグを始められるようにする。
+        const underFinger = document.elementFromPoint(
+          touch.clientX,
+          touch.clientY,
+        );
+        if (
+          !underFinger ||
+          !e.currentTarget.contains(underFinger) ||
+          underFinger.closest("[data-no-long-press]")
+        )
+          return;
+      }
+
       const contact = { identifier: touch.identifier };
       touchContact.current = contact;
       touchStartX.current = touch.clientX;
@@ -3221,7 +3255,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         clearInterval(touchScrollInterval.current);
         touchScrollInterval.current = null;
       }
-      if (clientY < TOP_SCROLL_TRIGGER_PX) {
+      if (clientY < getTopScrollTriggerPx()) {
         touchScrollInterval.current = setInterval(
           () => window.scrollBy(0, -SCROLL_SPEED),
           16,
@@ -4494,6 +4528,9 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                           ? (e) => handleDragStart(e, item)
                           : undefined
                       }
+                      onDragEnter={
+                        allowReorder ? handleDragEnterForEdgeScroll : undefined
+                      }
                       onDragOver={
                         allowReorder
                           ? (e) => handleDragOver(e, item)
@@ -4518,6 +4555,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                     >
                       <ShoppingItemCard
                         preferNativeOptions={preferNativeOptions}
+                        hideLocation
                         item={item}
                         onUpdate={updateItemWithDeferredCleanup}
                         isStriped={globalIndex % 2 !== 0}
@@ -4904,20 +4942,26 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                 aria-modal="true"
                 aria-labelledby={addDialogIds.title}
                 aria-describedby={addDialogIds.description}
-                className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 overflow-hidden max-h-[90vh] overflow-y-auto"
+                className="bg-white dark:bg-slate-800 rounded-lg shadow-2xl max-w-lg w-full mx-4 flex max-h-[90dvh] flex-col overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={handleAddDialogKeyDown}
               >
-                <div className="bg-gradient-to-r from-green-700 to-emerald-700 text-white p-4">
-                  <h2 id={addDialogIds.title} className="text-lg font-bold">
+                <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+                  <h2
+                    id={addDialogIds.title}
+                    className="min-w-0 flex-1 text-lg font-bold text-slate-900 dark:text-slate-100"
+                  >
                     新規アイテム追加
                   </h2>
-                  <p id={addDialogIds.description} className="text-sm mt-1">
+                  <p
+                    id={addDialogIds.description}
+                    className="max-w-[60%] truncate rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-600 dark:bg-slate-700 dark:text-slate-200"
+                  >
                     {addDialogDefaults.eventDate} {addDialogDefaults.block}-
                     {addDialogDefaults.number}
                   </p>
                 </div>
-                <div className="p-4 space-y-4">
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label
@@ -4975,7 +5019,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-3 gap-2 md:gap-4">
                     <div>
                       <label
                         htmlFor={addDialogIds.eventDate}
@@ -5075,7 +5119,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       </p>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                  <div className="grid grid-cols-2 items-end gap-2 md:gap-4">
                     <div className="relative">
                       <label
                         htmlFor={addDialogIds.price}
@@ -5140,7 +5184,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       </PriceQuickSelect>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-2 md:gap-4">
                     <div>
                       <label
                         htmlFor={addDialogIds.quantity}
@@ -5236,11 +5280,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="p-4 border-t border-slate-200 dark:border-slate-700 flex gap-2">
+                <div className="flex shrink-0 gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-700">
                   <button
                     type="button"
                     onClick={closeAddDialog}
-                    className="flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
+                    className="min-h-12 flex-1 py-2 px-4 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 rounded-lg font-medium transition-colors"
                   >
                     キャンセル
                   </button>
@@ -5251,7 +5295,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       !newItemForm.circle.trim() ||
                       newItemForm.priorityLevel === ""
                     }
-                    className="flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-medium transition-colors"
+                    className="min-h-12 flex-1 py-2 px-4 bg-green-700 hover:bg-green-800 disabled:bg-slate-400 text-white rounded-lg font-bold transition-colors"
                   >
                     リストに追加
                   </button>
@@ -5352,6 +5396,9 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                   draggable={allowReorder}
                   onDragStart={
                     allowReorder ? (e) => handleDragStart(e, item) : undefined
+                  }
+                  onDragEnter={
+                    allowReorder ? handleDragEnterForEdgeScroll : undefined
                   }
                   onDragOver={
                     allowReorder ? (e) => handleDragOver(e, item) : undefined
@@ -5686,6 +5733,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         data-space-navigation-anchor="item"
         draggable={allowReorder}
         onDragStart={allowReorder ? (e) => handleDragStart(e, item) : undefined}
+        onDragEnter={allowReorder ? handleDragEnterForEdgeScroll : undefined}
         onDragOver={allowReorder ? (e) => handleDragOver(e, item) : undefined}
         onDrop={allowReorder ? handleDrop : undefined}
         onDragEnd={allowReorder ? cleanUp : undefined}

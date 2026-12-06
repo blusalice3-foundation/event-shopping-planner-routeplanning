@@ -1063,18 +1063,23 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
           </div>
 
           {/* ヘッダー */}
-          <div className="flex items-center justify-between px-4 py-2 border-b border-slate-200 dark:border-slate-700">
-            <h2
-              id="visit-list-title-mobile"
-              className="font-bold text-lg text-slate-900 dark:text-slate-100"
-            >
-              訪問先リスト
-            </h2>
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between border-b border-slate-200 py-1 pl-4 pr-1 dark:border-slate-700">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h2
+                id="visit-list-title-mobile"
+                className="font-bold text-lg text-slate-900 dark:text-slate-100"
+              >
+                訪問先リスト
+              </h2>
+              <span className="text-sm text-slate-600 dark:text-slate-300">
+                全{items.length}件
+              </span>
+            </div>
+            <div className="flex items-center">
               <button
                 onClick={handleUndo}
                 disabled={historyIndex <= 0}
-                className={`p-2 rounded-md ${historyIndex <= 0 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
+                className={`flex h-11 w-11 items-center justify-center rounded-md ${historyIndex <= 0 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
                 title="元に戻す"
               >
                 <svg
@@ -1094,7 +1099,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
               <button
                 onClick={handleRedo}
                 disabled={historyIndex >= history.length - 1}
-                className={`p-2 rounded-md ${historyIndex >= history.length - 1 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
+                className={`flex h-11 w-11 items-center justify-center rounded-md ${historyIndex >= history.length - 1 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
                 title="やり直す"
               >
                 <svg
@@ -1126,7 +1131,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
                 setRangeStartIndex(null);
                 setRangeEndIndex(null);
               }}
-              className={`px-3 py-1.5 text-sm rounded-md ${swapMode ? "bg-blue-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"}`}
+              className={`min-h-11 px-4 text-sm rounded-md ${swapMode ? "bg-blue-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"}`}
             >
               入れ替え
             </button>
@@ -1141,7 +1146,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
                 setSwapFirstHallId(null);
                 setSwapFirstItemId(null);
               }}
-              className={`px-3 py-1.5 text-sm rounded-md ${rangeSelectionMode ? "bg-purple-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"}`}
+              className={`min-h-11 px-4 text-sm rounded-md ${rangeSelectionMode ? "bg-purple-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"}`}
             >
               範囲選択
             </button>
@@ -1157,7 +1162,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
                       rangeEndIndex,
                     )
                   }
-                  className="px-3 py-1.5 text-sm rounded-md bg-orange-700 text-white"
+                  className="min-h-11 px-4 text-sm rounded-md bg-orange-700 text-white"
                 >
                   区間反転
                 </button>
@@ -1355,7 +1360,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
                         {onUpdateItemPriority && (
                           <button
                             onClick={(e) => handleOpenMenu(e, item)}
-                            className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300"
                             title="優先度を変更"
                           >
                             <svg
@@ -1381,16 +1386,16 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
           </div>
 
           {/* フッター */}
-          <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800">
             <button
               onClick={handleCancel}
-              className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
+              className="min-h-12 px-4 py-2 font-semibold rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
             >
               キャンセル
             </button>
             <button
               onClick={handleConfirm}
-              className="px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700"
+              className="min-h-12 px-4 py-2 font-bold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
             >
               確定
             </button>
@@ -1427,6 +1432,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
   return (
     <aside
       aria-labelledby="visit-list-title-desktop"
+      data-hides-saved-status=""
       className={`fixed top-0 bottom-0 ${panelPosition === "left" ? "left-0" : "right-0"} w-[30%] min-w-[300px] max-w-[400px] bg-white dark:bg-slate-900 shadow-2xl z-40 flex flex-col`}
     >
       {/* ヘッダー */}
@@ -1443,7 +1449,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
             onClick={() =>
               setPanelPosition(panelPosition === "left" ? "right" : "left")
             }
-            className="p-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             title={panelPosition === "left" ? "右側に移動" : "左側に移動"}
           >
             <svg
@@ -1474,7 +1480,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
           <button
             onClick={handleUndo}
             disabled={historyIndex <= 0}
-            className={`p-2 rounded-md ${historyIndex <= 0 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
+            className={`flex h-11 w-11 items-center justify-center rounded-md ${historyIndex <= 0 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
             title="元に戻す (Ctrl+Z)"
           >
             <svg
@@ -1496,7 +1502,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
           <button
             onClick={handleRedo}
             disabled={historyIndex >= history.length - 1}
-            className={`p-2 rounded-md ${historyIndex >= history.length - 1 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
+            className={`flex h-11 w-11 items-center justify-center rounded-md ${historyIndex >= history.length - 1 ? "text-slate-300 dark:text-slate-600" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`}
             title="やり直す (Ctrl+Y)"
           >
             <svg
@@ -1517,7 +1523,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
           {/* 閉じる */}
           <button
             onClick={onClose}
-            className="p-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             title="閉じる"
           >
             <svg
@@ -1549,7 +1555,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
             setRangeStartIndex(null);
             setRangeEndIndex(null);
           }}
-          className={`px-3 py-1.5 text-sm rounded-md transition-colors ${swapMode ? "bg-blue-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"}`}
+          className={`min-h-11 px-4 text-sm rounded-md transition-colors ${swapMode ? "bg-blue-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"}`}
         >
           入れ替え
         </button>
@@ -1564,7 +1570,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
             setSwapFirstHallId(null);
             setSwapFirstItemId(null);
           }}
-          className={`px-3 py-1.5 text-sm rounded-md transition-colors ${rangeSelectionMode ? "bg-purple-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"}`}
+          className={`min-h-11 px-4 text-sm rounded-md transition-colors ${rangeSelectionMode ? "bg-purple-600 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"}`}
         >
           範囲選択
         </button>
@@ -1580,7 +1586,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
                   rangeEndIndex,
                 )
               }
-              className="px-3 py-1.5 text-sm rounded-md bg-orange-700 text-white hover:bg-orange-800 transition-colors"
+              className="min-h-11 px-4 text-sm rounded-md bg-orange-700 text-white hover:bg-orange-800 transition-colors"
             >
               区間反転
             </button>
@@ -1781,7 +1787,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
                     {onUpdateItemPriority && (
                       <button
                         onClick={(e) => handleOpenMenu(e, item)}
-                        className="p-2 rounded hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300"
                         title="優先度を変更"
                       >
                         <svg
@@ -1867,13 +1873,13 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={handleCancel}
-            className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+            className="min-h-11 px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
           >
             キャンセル
           </button>
           <button
             onClick={handleConfirm}
-            className="px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+            className="min-h-11 px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors"
           >
             確定
           </button>

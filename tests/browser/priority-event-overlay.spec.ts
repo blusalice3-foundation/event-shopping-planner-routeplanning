@@ -55,7 +55,12 @@ const restoreAndOpenEventList = async (page: Page) => {
   await expect(
     page.getByRole("heading", { name: eventName, exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
 };
 
 const openRename = async (page: Page) => {

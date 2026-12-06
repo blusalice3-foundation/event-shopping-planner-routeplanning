@@ -138,7 +138,12 @@ async function selectDay(page: Page, day: number, zoom: number) {
 }
 
 async function exportBackup(page: Page): Promise<Backup> {
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await expect(page.getByText(eventName, { exact: true })).toBeVisible();
   const downloading = page.waitForEvent("download");
   await page

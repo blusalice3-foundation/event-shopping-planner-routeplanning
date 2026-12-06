@@ -79,6 +79,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const [importRequiresReload, setImportRequiresReload] = useState(false);
   const [fileFormat, setFileFormat] = useState("auto");
   const [fileText, setFileText] = useState<string | null>(null);
+  // 新規リスト作成で表示する取り込み方法。隠した方法の入力内容は保持する。
+  const [importMethod, setImportMethod] = useState<"paste" | "file" | "url">(
+    "paste",
+  );
   const [sheetImportSummary, setSheetImportSummary] =
     useState<SheetImportDiagnostics | null>(null);
   const inputGeneration = useRef(0);
@@ -381,6 +385,8 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     const file = input.files?.[0];
     input.value = "";
     if (!file || importInFlight.current || importRequiresReload) return;
+    // 再試行ボタンと列形式の選択はファイルの欄にあるため、選んだ時点でその欄を表示する。
+    setImportMethod("file");
     const generation = ++inputGeneration.current;
     setFileText(null);
     // 選択は上で空に戻しているため、名前を入れてから同じファイルを選び直せる。
@@ -793,7 +799,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-lg shadow-lg p-6 sm:p-8 animate-fade-in">
+    <div
+      className="bg-white dark:bg-slate-800 rounded-lg shadow-lg p-6 sm:p-8 animate-fade-in"
+      data-hides-saved-status=""
+    >
       <h2 className="text-xl sm:text-2xl font-bold mb-2 text-slate-900 dark:text-white text-center">
         {isEditing
           ? "アイテムを編集"
@@ -803,7 +812,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       </h2>
       <p className="text-center text-slate-600 dark:text-slate-400 mb-6">
         {isCreatingNew
-          ? `スプレッドシートの${SPREADSHEET_PASTE_COLUMN_GUIDE}をこの順番でコピーし、下の「${SPREADSHEET_PASTE_COLUMN_LABELS.circles}」欄に貼り付けてください。データが自動で振り分けられます。`
+          ? "即売会名を入力し、取り込み方法を選んでください。"
           : isEditing
             ? "アイテムの情報を編集してください。"
             : "追加するアイテムのデータを入力してください。"}
@@ -843,45 +852,120 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
               />
             </div>
 
-            {/* インポート方法の選択 */}
+            {/* 取り込み方法の選択 */}
             <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">
-                インポート方法
+              <h3
+                id="import-method-heading"
+                className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-300"
+              >
+                取り込み方法
               </h3>
+              <div
+                role="tablist"
+                aria-labelledby="import-method-heading"
+                className="flex gap-1 rounded-xl bg-slate-200 p-1 dark:bg-slate-700"
+              >
+                {(
+                  [
+                    ["paste", "貼り付け"],
+                    ["file", "ファイル"],
+                    ["url", "URL"],
+                  ] as const
+                ).map(([method, label]) => (
+                  <button
+                    key={method}
+                    type="button"
+                    role="tab"
+                    id={`import-method-tab-${method}`}
+                    aria-selected={importMethod === method}
+                    aria-controls={`import-method-panel-${method}`}
+                    onClick={() => setImportMethod(method)}
+                    className={`min-h-11 flex-1 rounded-lg px-2 text-sm transition-colors ${
+                      importMethod === method
+                        ? "bg-white font-bold text-slate-900 shadow dark:bg-slate-900 dark:text-white"
+                        : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-600"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-              {/* URLインポート */}
-              <div className="mb-4">
+            {/* URLインポート */}
+            <div
+              role="tabpanel"
+              id="import-method-panel-url"
+              aria-labelledby="import-method-tab-url"
+              hidden={importMethod !== "url"}
+              className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700"
+            >
+              <div>
                 <label htmlFor="spreadsheetUrl" className={labelClass}>
                   スプレッドシートURLからインポート
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    id="spreadsheetUrl"
-                    value={spreadsheetUrl}
-                    onChange={(e) => setSpreadsheetUrl(e.target.value)}
-                    className={formInputClass}
-                    placeholder="https://docs.google.com/spreadsheets/d/..../edit"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleUrlImport}
-                    className="px-4 py-2 bg-green-700 hover:bg-green-800 text-white rounded-md transition-colors whitespace-nowrap"
-                  >
-                    URLからインポート
-                  </button>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  シート名「品目表」のM列からR列とW列をインポートします
-                </p>
+                <input
+                  type="text"
+                  id="spreadsheetUrl"
+                  value={spreadsheetUrl}
+                  onChange={(e) => setSpreadsheetUrl(e.target.value)}
+                  className={formInputClass}
+                  placeholder="https://docs.google.com/spreadsheets/d/..../edit"
+                />
               </div>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                シート名「品目表」のM列からR列とW列をインポートします
+              </p>
+              <button
+                type="button"
+                onClick={handleUrlImport}
+                className="min-h-12 w-full rounded-lg bg-green-700 px-4 py-2 font-bold text-white transition-colors hover:bg-green-800"
+              >
+                URLからインポート
+              </button>
+            </div>
 
-              <label className="block text-sm">
+            {/* CSVファイルインポート */}
+            <div
+              role="tabpanel"
+              id="import-method-panel-file"
+              aria-labelledby="import-method-tab-file"
+              hidden={importMethod !== "file"}
+              className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700"
+            >
+              <div>
+                <label htmlFor="csvFile" className={labelClass}>
+                  CSVファイルからインポート
+                </label>
+                <p className="mb-2 text-sm text-slate-600 dark:text-slate-300">
+                  ファイルを選ぶと、すぐに取り込みます。先に即売会名を入力してください。
+                </p>
+                <button
+                  type="button"
+                  disabled={importPhase !== null}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-12 w-full rounded-lg border border-dashed border-blue-600 bg-blue-50 px-4 py-2 font-bold text-blue-800 transition-colors hover:bg-blue-100 disabled:opacity-50 dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-200"
+                >
+                  CSVファイルを選ぶ
+                </button>
+                <input
+                  type="file"
+                  id="csvFile"
+                  ref={fileInputRef}
+                  accept=".csv"
+                  disabled={importPhase !== null}
+                  onChange={handleFileImport}
+                  tabIndex={-1}
+                  className="sr-only"
+                />
+              </div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 CSVの列形式
                 <select
                   aria-label="CSVの列形式"
                   value={fileFormat}
                   onChange={(e) => setFileFormat(e.target.value)}
+                  className={`mt-1 ${formInputClass}`}
                 >
                   <option value="auto">見出しから自動判定</option>
                   <option value="legacy-header">A列開始・見出しあり</option>
@@ -890,138 +974,132 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   <option value="google-data">M列開始・見出しなし</option>
                 </select>
               </label>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                見出しから形式を判定します。見出しがない場合は列形式を指定してください。
+              </p>
               {fileText !== null && (
                 <button
                   type="button"
                   disabled={importPhase !== null}
                   onClick={() => void importFileText(fileText)}
+                  className="min-h-11 w-full rounded-lg bg-slate-200 px-4 py-2 font-medium text-slate-800 hover:bg-slate-300 disabled:opacity-50 dark:bg-slate-700 dark:text-slate-100"
                 >
                   選択したCSVを再試行
                 </button>
               )}
-              {/* CSVファイルインポート */}
-              <div className="mb-4">
-                <label htmlFor="csvFile" className={labelClass}>
-                  CSVファイルからインポート
-                </label>
-                <input
-                  type="file"
-                  id="csvFile"
-                  ref={fileInputRef}
-                  accept=".csv"
-                  disabled={importPhase !== null}
-                  onChange={handleFileImport}
-                  className={formInputClass}
-                />
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  見出しから形式を判定します。見出しがない場合は列形式を指定してください。
-                </p>
-              </div>
-
-              <div className="text-center text-slate-500 dark:text-slate-400 my-4">
-                または
-              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-              <div className="md:col-span-1">
-                <label htmlFor="circles" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.circles}{" "}
-                </label>
-                <textarea
-                  id="circles"
-                  value={circles}
-                  onChange={(e) => setCircles(e.target.value)}
-                  onPaste={handlePaste}
-                  className={formTextareaClass}
-                  placeholder="サークルA&#10;サークルB"
-                />
+            {/* 貼り付け */}
+            <div
+              role="tabpanel"
+              id="import-method-panel-paste"
+              aria-labelledby="import-method-tab-paste"
+              hidden={importMethod !== "paste"}
+              className="space-y-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700"
+            >
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {`スプレッドシートの${SPREADSHEET_PASTE_COLUMN_GUIDE}をこの順番でコピーし、下の「${SPREADSHEET_PASTE_COLUMN_LABELS.circles}」欄に貼り付けてください。データが自動で振り分けられます。`}
+              </p>
+              <div className="grid grid-cols-3 items-end gap-3 md:grid-cols-6 md:gap-4">
+                <div className="col-span-3 md:col-span-1">
+                  <label htmlFor="circles" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.circles}{" "}
+                  </label>
+                  <textarea
+                    id="circles"
+                    value={circles}
+                    onChange={(e) => setCircles(e.target.value)}
+                    onPaste={handlePaste}
+                    className={formTextareaClass}
+                    placeholder="サークルA&#10;サークルB"
+                  />
+                </div>
+                <div className="md:col-span-1">
+                  <label htmlFor="event-dates" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.eventDates}{" "}
+                  </label>
+                  <textarea
+                    id="event-dates"
+                    value={eventDates}
+                    onChange={(e) => setEventDates(e.target.value)}
+                    className={formTextareaClass}
+                    placeholder="1日目&#10;2日目"
+                  />
+                </div>
+                <div className="md:col-span-1">
+                  <label htmlFor="blocks" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.blocks}{" "}
+                  </label>
+                  <textarea
+                    id="blocks"
+                    value={blocks}
+                    onChange={(e) => setBlocks(e.target.value)}
+                    className={formTextareaClass}
+                    placeholder="G&#10;カ"
+                  />
+                </div>
+                <div className="md:col-span-1">
+                  <label htmlFor="numbers" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.numbers}{" "}
+                  </label>
+                  <textarea
+                    id="numbers"
+                    value={numbers}
+                    onChange={(e) => setNumbers(e.target.value)}
+                    className={formTextareaClass}
+                    placeholder="01a&#10;03b"
+                  />
+                </div>
+                <div className="col-span-2 md:col-span-1">
+                  <label htmlFor="titles" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.titles}{" "}
+                  </label>
+                  <textarea
+                    id="titles"
+                    value={titles}
+                    onChange={(e) => setTitles(e.target.value)}
+                    className={formTextareaClass}
+                    placeholder="新刊セット&#10;既刊1"
+                  />
+                </div>
+                <div className="md:col-span-1">
+                  <label htmlFor="prices" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.prices}{" "}
+                  </label>
+                  <textarea
+                    id="prices"
+                    value={prices}
+                    onChange={(e) => setPrices(e.target.value)}
+                    className={formTextareaClass}
+                    placeholder="1000&#10;500"
+                  />
+                </div>
               </div>
-              <div className="md:col-span-1">
-                <label htmlFor="event-dates" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.eventDates}{" "}
-                </label>
-                <textarea
-                  id="event-dates"
-                  value={eventDates}
-                  onChange={(e) => setEventDates(e.target.value)}
-                  className={formTextareaClass}
-                  placeholder="1日目&#10;2日目"
-                />
-              </div>
-              <div className="md:col-span-1">
-                <label htmlFor="blocks" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.blocks}{" "}
-                </label>
-                <textarea
-                  id="blocks"
-                  value={blocks}
-                  onChange={(e) => setBlocks(e.target.value)}
-                  className={formTextareaClass}
-                  placeholder="G&#10;カ"
-                />
-              </div>
-              <div className="md:col-span-1">
-                <label htmlFor="numbers" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.numbers}{" "}
-                </label>
-                <textarea
-                  id="numbers"
-                  value={numbers}
-                  onChange={(e) => setNumbers(e.target.value)}
-                  className={formTextareaClass}
-                  placeholder="01a&#10;03b"
-                />
-              </div>
-              <div className="md:col-span-1">
-                <label htmlFor="titles" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.titles}{" "}
-                </label>
-                <textarea
-                  id="titles"
-                  value={titles}
-                  onChange={(e) => setTitles(e.target.value)}
-                  className={formTextareaClass}
-                  placeholder="新刊セット&#10;既刊1"
-                />
-              </div>
-              <div className="md:col-span-1">
-                <label htmlFor="prices" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.prices}{" "}
-                </label>
-                <textarea
-                  id="prices"
-                  value={prices}
-                  onChange={(e) => setPrices(e.target.value)}
-                  className={formTextareaClass}
-                  placeholder="1000&#10;500"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="remarks" className={labelClass}>
-                  {SPREADSHEET_PASTE_COLUMN_LABELS.remarks}{" "}
-                </label>
-                <textarea
-                  id="remarks"
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  className={`${formTextareaClass} h-16`}
-                  placeholder="スケブお願い&#10;挨拶に行く"
-                />
-              </div>
-              <div>
-                <label htmlFor="urls" className={labelClass}>
-                  URL（7列貼り付け対象外）{" "}
-                </label>
-                <textarea
-                  id="urls"
-                  value={urls}
-                  onChange={(e) => setUrls(e.target.value)}
-                  className={`${formTextareaClass} h-16`}
-                  placeholder="https://example.com&#10;https://example2.com"
-                />
+              <div className="grid grid-cols-2 gap-3 md:gap-4">
+                <div>
+                  <label htmlFor="remarks" className={labelClass}>
+                    {SPREADSHEET_PASTE_COLUMN_LABELS.remarks}{" "}
+                  </label>
+                  <textarea
+                    id="remarks"
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    className={`${formTextareaClass} h-16`}
+                    placeholder="スケブお願い&#10;挨拶に行く"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="urls" className={labelClass}>
+                    URL（7列貼り付け対象外）{" "}
+                  </label>
+                  <textarea
+                    id="urls"
+                    value={urls}
+                    onChange={(e) => setUrls(e.target.value)}
+                    className={`${formTextareaClass} h-16`}
+                    placeholder="https://example.com&#10;https://example2.com"
+                  />
+                </div>
               </div>
             </div>
           </>
@@ -1259,7 +1337,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
           </div>
         )}
 
-        <div className="pt-4 flex flex-col sm:flex-row-reverse sm:justify-start sm:space-x-4 sm:space-x-reverse space-y-4 sm:space-y-0">
+        <div
+          hidden={isCreatingNew && importMethod !== "paste"}
+          className="sticky bottom-0 -mx-6 flex flex-col space-y-4 border-t border-slate-200 bg-white px-6 py-3 dark:border-slate-700 dark:bg-slate-800 sm:-mx-8 sm:flex-row-reverse sm:justify-start sm:space-x-4 sm:space-y-0 sm:space-x-reverse sm:px-8"
+        >
           <button
             type="submit"
             className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 border border-transparent text-base font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-slate-400 dark:disabled:bg-slate-600 disabled:cursor-not-allowed transition-colors duration-200"

@@ -130,6 +130,7 @@ for (const grouping of [false, true]) {
       "cand-b",
     ]);
 
+    await page.getByRole("button", { name: "検索", exact: true }).click();
     await page.getByPlaceholder("検索...").fill("新刊");
     const next = page.getByRole("button", { name: "次を検索", exact: true });
     const visited: Array<string | null> = [];

@@ -41,18 +41,23 @@ export function ResumeChoiceDialogView({
         aria-modal="true"
         aria-labelledby="resume-choice-title"
       >
-        <div className="bg-gradient-to-r from-teal-700 to-indigo-600 px-6 py-5 text-white">
-          <h2 id="resume-choice-title" className="text-xl font-bold">
+        <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+          <h2
+            id="resume-choice-title"
+            className="text-lg font-bold text-slate-900 dark:text-slate-100"
+          >
             集中モードを再開しますか？
           </h2>
-          <p className="mt-1 text-sm">どこから再開するか選んでください</p>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+            どこから再開するか選んでください
+          </p>
         </div>
-        <div className="space-y-3 p-6">
+        <div className="space-y-2 p-4">
           <button
             type="button"
             onClick={() => onChoice("lastChange")}
             disabled={!dialog.lastChangeEnabled}
-            className="w-full rounded-lg bg-teal-700 px-4 py-3 text-left font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-12 w-full rounded-lg bg-blue-600 px-4 py-3 text-left font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="block">最後に購入状態を変更したスペース</span>
             <span className="mt-1 block text-sm font-normal">
@@ -62,7 +67,7 @@ export function ResumeChoiceDialogView({
           <button
             type="button"
             onClick={() => onChoice("pointer")}
-            className="w-full rounded-lg bg-indigo-600 px-4 py-3 text-left font-medium text-white transition-colors hover:bg-indigo-700"
+            className="min-h-12 w-full rounded-lg bg-slate-100 px-4 py-3 text-left font-medium text-slate-800 transition-colors hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
           >
             離脱時のポインタ位置
           </button>
@@ -70,7 +75,7 @@ export function ResumeChoiceDialogView({
             type="button"
             onClick={() => onChoice("phaseStart")}
             disabled={!dialog.phaseStartEnabled}
-            className="w-full rounded-lg bg-slate-100 px-4 py-3 text-left font-medium text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+            className="min-h-12 w-full rounded-lg bg-slate-100 px-4 py-3 text-left font-medium text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
           >
             現在のフェーズの最初から
           </button>
@@ -78,7 +83,7 @@ export function ResumeChoiceDialogView({
             type="button"
             onClick={() => onChoice("normalStart")}
             disabled={!dialog.normalStartEnabled}
-            className="w-full rounded-lg bg-slate-100 px-4 py-3 text-left font-medium text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+            className="min-h-12 w-full rounded-lg bg-slate-100 px-4 py-3 text-left font-medium text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
           >
             通常フェーズの最初から
           </button>

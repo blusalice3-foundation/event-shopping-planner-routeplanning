@@ -2,6 +2,7 @@
   --esp-runtime-layout-sheet: 1;
   --footer-height: 0px;
   --app-header-height: 0px;
+  --bottom-overlay-inset: 0px;
   --app-main-content-padding: 1rem;
 }
 
@@ -55,5 +56,6 @@
   :root {
     --footer-height: attr(data-footer-height type(<length>), 0px);
     --app-header-height: attr(data-app-header-height type(<length>), 0px);
+    --bottom-overlay-inset: attr(data-bottom-overlay-inset type(<length>), 0px);
   }
 }

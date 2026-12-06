@@ -106,6 +106,8 @@ export interface MapImportNavigationPort {
 export interface MapImportEffectPort {
   onCommittedFailure?(error: Error): void;
   notify(message: string): void;
+  /** 取り込み完了の知らせ。無ければ notify を使う。 */
+  notifySuccess?(message: string): void;
   reportDiagnostic(message: string): void;
 }
 
@@ -314,7 +316,7 @@ export const useMapImportCommands = ({
           if (first)
             openEvent(name, first.eventDate, mapViewActive ? "map" : "list");
           finishImport();
-          notify(
+          (effects.notifySuccess ?? notify)(
             `${preparedImport.plan.targets.length}件のマップを取り込みました。`,
           );
           return;

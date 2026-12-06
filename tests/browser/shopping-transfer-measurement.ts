@@ -341,13 +341,19 @@ export async function restoreTransferFixture(
   }
   if (condition.load === "practical") {
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     await page.getByText(transferEventName, { exact: true }).click();
   }
   await expect(
     page.getByRole("heading", { name: transferEventName, exact: true }),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await page.getByLabel("画面の表示倍率").selectOption("100");
   await page

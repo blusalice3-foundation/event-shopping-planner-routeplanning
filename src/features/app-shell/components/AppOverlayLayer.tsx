@@ -4,7 +4,11 @@ import type { HallSelectionIntent } from "../../../types/consistency";
 import type { ItemMembershipPreview } from "../../consistency/domain/itemEdit";
 import { applyChangedFields } from "../../consistency/domain/mutations";
 import React, { useId } from "react";
-import MapSelectionPopup from "./MapSelectionPopup";
+import MapSelectionPopup, {
+  mapSelectionGhostButtonClass,
+  mapSelectionPrimaryButtonClass,
+  mapSelectionToggleButtonClass,
+} from "./MapSelectionPopup";
 import DeleteConfirmationModal from "../../../components/DeleteConfirmationModal";
 import { ItemEditDialog } from "../../../components/ItemEditDialog";
 import UpdateConfirmationModal from "../../../components/UpdateConfirmationModal";
@@ -157,6 +161,7 @@ type AppOverlayLayerFields = {
   >;
   handleConfirmVertexSelection: () => void;
   handleCancelVertexSelection: () => void;
+  handleUndoVertexSelection: () => void;
   mapFileInputRef: React.RefObject<HTMLInputElement>;
   handleMapFileChange: (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -272,6 +277,7 @@ export type AppOverlayLayerActions = {
     | "handleCancelVertexSelection"
     | "handleConfirmCellSelection"
     | "handleConfirmVertexSelection"
+    | "handleUndoVertexSelection"
     | "handleReorderExecuteListByHallOrder"
     | "handleStartCellSelection"
     | "handleStartVertexSelection"
@@ -398,6 +404,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
       handleCancelVertexSelection,
       handleConfirmCellSelection,
       handleConfirmVertexSelection,
+      handleUndoVertexSelection,
       handleReorderExecuteListByHallOrder,
       handleStartCellSelection,
       handleStartVertexSelection,
@@ -633,64 +640,53 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
       )}
 
       {cellSelectionMode && (
-        <MapSelectionPopup label="ブロック範囲選択">
-          <div className="text-center mb-3 px-6">
-            <div className="text-xs font-medium text-blue-600 dark:text-blue-400 mb-1">
-              {(() => {
-                const data = cellSelectionMode.editingBlockData as
-                  | { block?: { name?: string } }
-                  | undefined;
-                const name = data?.block?.name?.trim();
-                return name
-                  ? `「${name}」設定中`
-                  : "「名称不明ブロック」設定中";
-              })()}
-            </div>
-            <div className="text-sm font-semibold text-slate-800 dark:text-white mb-1">
-              {cellSelectionMode.type === "corner" &&
-                `セルをクリックして角を選択 (${cellSelectionMode.clickedCells.length}/4)`}
-              {cellSelectionMode.type === "multiCorner" &&
-                `セルをクリックして角を選択 (${cellSelectionMode.clickedCells.length}/4)`}
-              {cellSelectionMode.type === "rangeStart" &&
-                `対角の2セルをクリック (${cellSelectionMode.clickedCells.length}/2)`}
-              {cellSelectionMode.type === "individual" &&
-                `対象セルをクリック (${cellSelectionMode.clickedCells.length}セル選択中)`}
-            </div>
-            {cellSelectionMode.clickedCells.length > 0 && (
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                選択:{" "}
-                {cellSelectionMode.clickedCells
+        <MapSelectionPopup
+          label="ブロック範囲選択"
+          heading={(() => {
+            const data = cellSelectionMode.editingBlockData as
+              | { block?: { name?: string } }
+              | undefined;
+            const name = data?.block?.name?.trim();
+            return name ? `「${name}」設定中` : "「名称不明ブロック」設定中";
+          })()}
+          status={
+            cellSelectionMode.type === "rangeStart"
+              ? `対角の2セルをクリック (${cellSelectionMode.clickedCells.length}/2)`
+              : cellSelectionMode.type === "individual"
+                ? `対象セルをクリック (${cellSelectionMode.clickedCells.length}セル選択中)`
+                : `セルをクリックして角を選択 (${cellSelectionMode.clickedCells.length}/4)`
+          }
+          detail={
+            cellSelectionMode.clickedCells.length > 0
+              ? `選択: ${cellSelectionMode.clickedCells
                   .map((c) => `(${c.row},${c.col})`)
-                  .join(", ")}
-              </div>
-            )}
-            <div className="text-xs text-blue-500 dark:text-blue-400 mt-1">
-              マーカーをクリックで選択解除
-            </div>
-          </div>
-          <div className="flex gap-2 justify-center">
-            <button
-              onClick={handleConfirmCellSelection}
-              disabled={
-                ((cellSelectionMode.type === "corner" ||
-                  cellSelectionMode.type === "multiCorner") &&
-                  cellSelectionMode.clickedCells.length < 4) ||
-                (cellSelectionMode.type === "rangeStart" &&
-                  cellSelectionMode.clickedCells.length < 2) ||
-                (cellSelectionMode.type === "individual" &&
-                  cellSelectionMode.clickedCells.length === 0)
-              }
-              className="px-4 py-2 text-sm font-medium rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              選択を確定
-            </button>
-            <button
-              onClick={handleCancelCellSelection}
-              className="px-4 py-2 text-sm font-medium rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
-            >
-              キャンセル
-            </button>
-          </div>
+                  .join(", ")}`
+              : "マーカーをクリックで選択解除"
+          }
+        >
+          <button
+            type="button"
+            onClick={handleCancelCellSelection}
+            className={mapSelectionGhostButtonClass}
+          >
+            キャンセル
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmCellSelection}
+            disabled={
+              ((cellSelectionMode.type === "corner" ||
+                cellSelectionMode.type === "multiCorner") &&
+                cellSelectionMode.clickedCells.length < 4) ||
+              (cellSelectionMode.type === "rangeStart" &&
+                cellSelectionMode.clickedCells.length < 2) ||
+              (cellSelectionMode.type === "individual" &&
+                cellSelectionMode.clickedCells.length === 0)
+            }
+            className={mapSelectionPrimaryButtonClass}
+          >
+            選択を確定
+          </button>
         </MapSelectionPopup>
       )}
 
@@ -794,7 +790,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     () => {},
                   );
                 }}
-                className="px-4 py-2 text-sm font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
+                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 flex-1 sm:flex-none sm:min-w-28"
               >
                 キャンセル（破棄）
               </button>
@@ -804,7 +800,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     () => {},
                   );
                 }}
-                className="px-4 py-2 text-sm font-semibold rounded-md bg-blue-600 text-white hover:bg-blue-700"
+                className="min-h-11 px-4 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex-1 sm:flex-none sm:min-w-28"
               >
                 保存して確定
               </button>
@@ -814,81 +810,79 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
       )}
 
       {vertexSelectionMode && (
-        <MapSelectionPopup label="ホール頂点選択">
-          <div className="text-center mb-3 px-6">
-            <div className="text-xs font-medium text-blue-600 dark:text-blue-400 mb-1">
-              {(() => {
-                const data = vertexSelectionMode.editingData as
-                  | { hall?: { name?: string } }
-                  | undefined;
-                const name = data?.hall?.name?.trim();
-                return name ? `「${name}」設定中` : "「名称不明ホール」設定中";
-              })()}
-            </div>
-            <div className="text-sm font-semibold text-slate-800 dark:text-white mb-1">
-              ホールの頂点をクリック (
-              {vertexSelectionMode.clickedVertices.length}
-              /6)
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-              外周に沿って順にクリックしてください。線が交差する場合は自動で並べ替えます。
-            </div>
-            {vertexSelectionMode.clickedVertices.length > 0 && (
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                選択:{" "}
-                {vertexSelectionMode.clickedVertices
+        <MapSelectionPopup
+          label="ホール頂点選択"
+          heading={(() => {
+            const data = vertexSelectionMode.editingData as
+              | { hall?: { name?: string } }
+              | undefined;
+            const name = data?.hall?.name?.trim();
+            return name ? `「${name}」設定中` : "「名称不明ホール」設定中";
+          })()}
+          status={`ホールの頂点をクリック (${vertexSelectionMode.clickedVertices.length}/6)`}
+          detail={
+            vertexSelectionMode.clickedVertices.length > 0
+              ? `選択: ${vertexSelectionMode.clickedVertices
                   .map((v) => `(${v.row},${v.col})`)
-                  .join(" → ")}
-              </div>
+                  .join(" → ")}`
+              : "外周に沿って順にクリック（4〜6個）。線が交差する場合は自動で並べ替えます。"
+          }
+        >
+          <button
+            type="button"
+            aria-label={`補助グリッド ${vertexGuideOptions.showGrid ? "ON" : "OFF"}`}
+            aria-pressed={vertexGuideOptions.showGrid}
+            onClick={() =>
+              setVertexGuideOptions((prev) => ({
+                ...prev,
+                showGrid: !prev.showGrid,
+              }))
+            }
+            className={mapSelectionToggleButtonClass(
+              vertexGuideOptions.showGrid,
             )}
-          </div>
-          <div className="flex gap-2 justify-center mb-3">
-            <button
-              onClick={() =>
-                setVertexGuideOptions((prev) => ({
-                  ...prev,
-                  showGrid: !prev.showGrid,
-                }))
-              }
-              className={`px-3 py-1.5 text-xs rounded transition-colors ${
-                vertexGuideOptions.showGrid
-                  ? "bg-blue-600 text-white"
-                  : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
-              }`}
-            >
-              補助グリッド {vertexGuideOptions.showGrid ? "ON" : "OFF"}
-            </button>
-            <button
-              onClick={() =>
-                setVertexGuideOptions((prev) => ({
-                  ...prev,
-                  showRuler: !prev.showRuler,
-                }))
-              }
-              className={`px-3 py-1.5 text-xs rounded transition-colors ${
-                vertexGuideOptions.showRuler
-                  ? "bg-blue-600 text-white"
-                  : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
-              }`}
-            >
-              座標尺 {vertexGuideOptions.showRuler ? "ON" : "OFF"}
-            </button>
-          </div>
-          <div className="flex gap-2 justify-center">
-            <button
-              onClick={handleConfirmVertexSelection}
-              disabled={vertexSelectionMode.clickedVertices.length < 4}
-              className="px-4 py-2 text-sm font-medium rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              確定
-            </button>
-            <button
-              onClick={handleCancelVertexSelection}
-              className="px-4 py-2 text-sm font-medium rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
-            >
-              キャンセル
-            </button>
-          </div>
+          >
+            グリッド
+          </button>
+          <button
+            type="button"
+            aria-label={`座標尺 ${vertexGuideOptions.showRuler ? "ON" : "OFF"}`}
+            aria-pressed={vertexGuideOptions.showRuler}
+            onClick={() =>
+              setVertexGuideOptions((prev) => ({
+                ...prev,
+                showRuler: !prev.showRuler,
+              }))
+            }
+            className={mapSelectionToggleButtonClass(
+              vertexGuideOptions.showRuler,
+            )}
+          >
+            座標尺
+          </button>
+          <button
+            type="button"
+            onClick={handleUndoVertexSelection}
+            disabled={vertexSelectionMode.clickedVertices.length === 0}
+            className={mapSelectionGhostButtonClass}
+          >
+            1つ戻す
+          </button>
+          <button
+            type="button"
+            onClick={handleCancelVertexSelection}
+            className={mapSelectionGhostButtonClass}
+          >
+            キャンセル
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmVertexSelection}
+            disabled={vertexSelectionMode.clickedVertices.length < 4}
+            className={mapSelectionPrimaryButtonClass}
+          >
+            確定
+          </button>
         </MapSelectionPopup>
       )}
 
@@ -939,7 +933,10 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
         mainContentVisible &&
         items.length > 0 &&
         selectedItemIds.size > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2">
+          <div
+            data-hides-saved-status=""
+            className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2"
+          >
             <div className="flex items-center justify-between gap-2">
               <BulkActionControls
                 onSort={
@@ -955,7 +952,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     onClick={() =>
                       handleMoveToExecuteColumn(candidateMovePlan.requested)
                     }
-                    className="px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
+                    className="min-h-11 px-4 py-2 text-sm font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
                   >
                     ⇦実行列へ ({formatMovePlanCount(candidateMovePlan)})
                   </button>
@@ -965,7 +962,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     onClick={() =>
                       handleRemoveFromExecuteColumn(executeMovePlan.requested)
                     }
-                    className="px-3 py-2 text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
+                    className="min-h-11 px-4 py-2 text-sm font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors"
                   >
                     ⇨候補へ ({formatMovePlanCount(executeMovePlan)})
                   </button>

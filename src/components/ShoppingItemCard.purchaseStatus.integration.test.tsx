@@ -133,14 +133,14 @@ describe("ShoppingItemCard purchase status control", () => {
     },
   );
 
-  it("uses readable dark-mode colors for the PC quantity and price labels", () => {
+  it("uses readable dark-mode colors for the PC quantity and price marks", () => {
     renderCard({ item: { ...baseItem, purchaseStatus: "Late" } });
 
-    expect(screen.getByText("数量")).toHaveClass(
+    expect(screen.getByText("×")).toHaveClass(
       "text-slate-600",
       "dark:text-slate-300",
     );
-    expect(screen.getByText("購入金額")).toHaveClass(
+    expect(screen.getByText("¥")).toHaveClass(
       "text-slate-600",
       "dark:text-slate-300",
     );
@@ -856,11 +856,11 @@ describe("ShoppingItemCard purchase status control", () => {
     expect(backgroundClick).not.toHaveBeenCalled();
   });
 
-  it("enables radial behavior in smartphone edit and execute layouts", () => {
+  it("enables radial behavior in smartphone execute and focus layouts", () => {
     const { rerender } = renderCard({
       purchaseStatusControlMode: "radial",
       layoutMode: "smartphone",
-      viewMode: "edit",
+      viewMode: "execute",
     });
 
     expect(getStatusButton()).toHaveAttribute("aria-haspopup", "dialog");
@@ -870,10 +870,27 @@ describe("ShoppingItemCard purchase status control", () => {
     rerender({
       purchaseStatusControlMode: "radial",
       layoutMode: "smartphone",
-      viewMode: "execute",
+      viewMode: "focus",
     });
     expect(getStatusButton()).toHaveAttribute("aria-haspopup", "dialog");
   });
+
+  it.each(["pc", "smartphone"] as const)(
+    "does not show the purchase status button on %s edit cards",
+    (layoutMode) => {
+      renderCard({ layoutMode, viewMode: "edit" });
+
+      expect(
+        screen.queryByRole("button", { name: /Current status/i }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("combobox", { name: "購入予定数量" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("combobox", { name: "購入金額" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("uses the dense smartphone focus card without inactive selection controls", () => {
     renderCard({

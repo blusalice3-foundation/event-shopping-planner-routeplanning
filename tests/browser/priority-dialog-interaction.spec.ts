@@ -117,6 +117,9 @@ for (const layout of ["pc", "smartphone"] as const)
     page.on("pageerror", (error) => errors.push(error.message));
     await restore(page);
     if (layout === "smartphone") {
+      await page
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
       await page.getByTitle("表示項目の設定", { exact: true }).click();
       await page
         .getByTitle("スマートフォンモードに切替", { exact: true })

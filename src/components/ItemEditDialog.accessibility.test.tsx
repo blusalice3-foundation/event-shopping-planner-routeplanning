@@ -125,7 +125,7 @@ describe("ItemEditDialog accessibility", () => {
       [dialogQueries.getByRole("textbox", { name: "ナンバー" }), "ナンバー"],
       [
         dialogQueries.getByRole("textbox", { name: "購入金額" }),
-        "購入金額（利用者が編集）",
+        "購入金額（円）",
       ],
       [
         dialogQueries.getByRole("combobox", { name: "クイック選択" }),
@@ -138,10 +138,7 @@ describe("ItemEditDialog accessibility", () => {
         "ホール設定",
       ],
       [dialogQueries.getByRole("combobox", { name: "優先度" }), "優先度"],
-      [
-        dialogQueries.getByRole("textbox", { name: "利用者メモ" }),
-        "利用者メモ",
-      ],
+      [dialogQueries.getByRole("textbox", { name: "利用者メモ" }), "メモ"],
       [dialogQueries.getByRole("textbox", { name: "URL" }), "URL"],
     ];
 

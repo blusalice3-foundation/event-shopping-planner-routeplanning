@@ -301,7 +301,10 @@ for (const size of sizes) {
     expect(saved[20]).toMatchObject({ purchaseStatus: "None" });
 
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     await page.getByRole("button", { name: "メニュー", exact: true }).click();
     const menu = page.getByRole("dialog", {
@@ -390,12 +393,16 @@ for (const size of [sizes[0], sizes[1], sizes[2], sizes[6], sizes[7]]) {
       }),
     );
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     await page
       .getByRole("button", { name: "新規リスト作成", exact: true })
       .click();
     await page.getByLabel("即売会名", { exact: true }).fill(eventName);
+    await page.getByRole("tab", { name: "URL", exact: true }).click();
     await page
       .getByLabel("スプレッドシートURLからインポート", { exact: true })
       .fill("https://docs.google.com/spreadsheets/d/dialog-layout-source/edit");
@@ -449,7 +456,12 @@ test("real exported XLSX restore can scroll, edit, cancel and save in landscape"
   await page.setViewportSize({ width: 1280, height: 900 });
   await launch(page);
   await restore(page);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   await page.getByRole("button", { name: /Excel形式で出力/ }).click();
   const downloading = page.waitForEvent("download");
@@ -611,7 +623,10 @@ for (const size of sizes.slice(0, 3)) {
     await launch(page);
     await restore(page);
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const started = await page.evaluate(() => performance.now());
     await page.getByRole("button", { name: "メニュー", exact: true }).click();

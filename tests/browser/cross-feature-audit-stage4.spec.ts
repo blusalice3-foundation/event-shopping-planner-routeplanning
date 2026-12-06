@@ -252,7 +252,10 @@ test.describe("15番 「アイテム追加」の参加日の初期値を表示�
             .map((entry) => entry.eventDate),
         )
         .toEqual([target]);
-      await expect(dayTab(page, target)).toHaveClass(/bg-blue-600/);
+      await expect(dayTab(page, target)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
       await expect(dayTab(page, "1日目")).toHaveCount(
         label === "2日目" ? 1 : 0,
       );
@@ -275,7 +278,7 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
     await row(page, "d1-a").getByRole("checkbox").check();
     await expect(page.getByTitle("選択を解除")).toBeVisible();
     await longPressDay(page, "2日目");
-    await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+    await expect(dayTab(page, "2日目")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => ids(page, "candidate")).toEqual(["d2-a", "d2-b"]);
     await expect(page.getByTitle("選択を解除")).toHaveCount(0);
     await expect(blockFilter(page, "A")).not.toHaveClass(/bg-blue-600/);
@@ -323,7 +326,10 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
       if (route === "long-press") await longPressDay(page, "2日目");
       if (route === "event") {
         await page
-          .getByRole("button", { name: "イベント一覧", exact: true })
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "イベント一覧画面へ", exact: true })
           .click();
         await page.getByText(otherEventName, { exact: true }).click();
         await expect(
@@ -331,7 +337,10 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
         ).toBeVisible();
       }
       if (route !== "event")
-        await expect(dayTab(page, "2日目")).toHaveClass(/bg-blue-600/);
+        await expect(dayTab(page, "2日目")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
       await expect(
         page.getByRole("button", { name: "巡回順", exact: true }),
       ).toBeVisible();
@@ -361,7 +370,7 @@ test.describe("17番 スマートフォンレイアウトで保護設定を確�
     await expect(target.getByText(/[🔐🔒🔓]/u)).toHaveCount(0);
     const menuItem = page.getByRole("button", { name: /^保護設定：/ });
     const openMenu = async () => {
-      const text = target.getByText("サークルd1-a", { exact: true });
+      const text = target.getByText("新刊d1-a", { exact: true });
       await text.dispatchEvent("pointerdown", {
         button: 0,
         isPrimary: true,
@@ -406,7 +415,7 @@ test.describe("17番 スマートフォンレイアウトで保護設定を確�
     );
     const target = row(page, "d1-a").first();
     await expect(target).toBeVisible();
-    const text = target.getByText("サークルd1-a", { exact: true });
+    const text = target.getByText("新刊d1-a", { exact: true });
     await text.dispatchEvent("pointerdown", {
       button: 0,
       isPrimary: true,

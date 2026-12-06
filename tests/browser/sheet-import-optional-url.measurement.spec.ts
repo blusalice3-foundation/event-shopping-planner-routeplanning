@@ -683,6 +683,9 @@ test.describe("sheet optional URL real-browser route measurements", () => {
                   .getByLabel("即売会名", { exact: true })
                   .fill(SHEET_EVENT);
                 await page
+                  .getByRole("tab", { name: "URL", exact: true })
+                  .click();
+                await page
                   .getByLabel("スプレッドシートURLからインポート", {
                     exact: true,
                   })
@@ -731,7 +734,13 @@ test.describe("sheet optional URL real-browser route measurements", () => {
                   }),
                 );
                 await page
-                  .getByRole("button", { name: "イベント一覧", exact: true })
+                  .getByRole("button", { name: "メインメニュー", exact: true })
+                  .click();
+                await page
+                  .getByRole("button", {
+                    name: "イベント一覧画面へ",
+                    exact: true,
+                  })
                   .click();
                 await page
                   .getByRole("button", { name: "メニュー", exact: true })

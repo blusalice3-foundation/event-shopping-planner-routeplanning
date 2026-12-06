@@ -178,11 +178,8 @@ describe("focus dialog accessible white-text backgrounds", () => {
     expect(document.getElementById(descriptionId!)).toHaveTextContent(
       "後回しフェーズに移動します",
     );
-    expect(heading.parentElement).toHaveClass(
-      "from-indigo-600",
-      "to-purple-600",
-      "text-white",
-    );
+    expect(heading).toHaveClass("text-slate-900", "dark:text-slate-100");
+    expect(heading.parentElement).not.toHaveClass("text-white");
     expect(screen.getByText("後回しフェーズに移動します")).not.toHaveClass(
       "opacity-80",
     );

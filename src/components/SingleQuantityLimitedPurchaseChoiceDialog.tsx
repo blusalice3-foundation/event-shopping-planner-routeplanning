@@ -132,7 +132,7 @@ function OpenSingleQuantityLimitedPurchaseChoiceDialog({
             ref={cancelButtonRef}
             type="button"
             onClick={onCancel}
-            className="rounded px-3 py-2 text-sm"
+            className="min-h-11 rounded-lg px-3 py-2 text-sm bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 flex-1 sm:flex-none sm:min-w-28"
           >
             キャンセル
           </button>
@@ -140,7 +140,7 @@ function OpenSingleQuantityLimitedPurchaseChoiceDialog({
             ref={limitedButtonRef}
             type="button"
             onClick={onLimited}
-            className="rounded px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 dark:text-orange-200 dark:hover:bg-orange-900/30"
+            className="min-h-11 rounded-lg px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 dark:text-orange-200 dark:hover:bg-orange-900/30 border border-orange-300 dark:border-orange-700 flex-1 sm:flex-none sm:min-w-28"
           >
             限数
           </button>
@@ -148,7 +148,7 @@ function OpenSingleQuantityLimitedPurchaseChoiceDialog({
             ref={purchasedButtonRef}
             type="button"
             onClick={onPurchased}
-            className="rounded bg-blue-600 px-3 py-2 text-sm font-semibold text-white"
+            className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white flex-1 sm:flex-none sm:min-w-28"
           >
             購入済
           </button>

@@ -39,6 +39,7 @@ function setup(
   fireEvent.change(screen.getByLabelText("即売会名"), {
     target: { value: "イベント" },
   });
+  fireEvent.click(screen.getByRole("tab", { name: "URL" }));
   fireEvent.change(screen.getByLabelText("スプレッドシートURLからインポート"), {
     target: { value: url },
   });
@@ -207,6 +208,7 @@ it("reports CSV read errors and can reselect the same file without erasing newer
 });
 describe("CSV file import requires an event name like URL and paste imports", () => {
   const selectCsv = (csv: string) => {
+    fireEvent.click(screen.getByRole("tab", { name: "ファイル" }));
     const input =
       document.querySelector<HTMLInputElement>('input[type="file"]')!;
     const file = new File([csv], "items.csv", { type: "text/csv" });

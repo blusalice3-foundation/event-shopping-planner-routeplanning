@@ -228,16 +228,22 @@ const InsertPositionDialog: React.FC<InsertPositionDialogProps> = ({
         onKeyDown={onDialogKeyDown}
         className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-[340px] max-h-[80vh] flex flex-col overflow-hidden"
       >
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-4 py-3">
+        <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">
           <div className="flex items-center justify-between">
-            <h2 id={titleId} className="text-sm font-bold">
+            <h2
+              id={titleId}
+              className="text-lg font-bold text-slate-900 dark:text-slate-100"
+            >
               追加位置を選択
             </h2>
-            <span className="text-[10px] bg-blue-800 text-white px-1.5 py-0.5 rounded">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600 dark:bg-slate-700 dark:text-slate-200">
               プレビュー
             </span>
           </div>
-          <div id={descriptionId} className="text-xs text-white mt-1">
+          <div
+            id={descriptionId}
+            className="mt-0.5 text-sm text-slate-600 dark:text-slate-300"
+          >
             {addingItem.block}-{addingItem.number}
             {addingItem.circle ? ` (${addingItem.circle})` : ""}
           </div>
@@ -264,7 +270,7 @@ const InsertPositionDialog: React.FC<InsertPositionDialogProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="w-full px-3 py-2 text-sm text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+            className="min-h-11 w-full rounded-lg bg-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600"
           >
             キャンセル
           </button>

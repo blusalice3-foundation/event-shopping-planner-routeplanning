@@ -106,6 +106,9 @@ async function restore(
     page.getByRole("heading", { name: eventName, exact: true }),
   ).toBeVisible();
   if (phone) {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page.getByTitle("表示項目の設定", { exact: true }).click();
     await page
       .getByTitle("スマートフォンモードに切替", { exact: true })
@@ -751,14 +754,14 @@ test("fragmented visits keep list, map visit list and navigator order without di
 
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
   await expect(page.locator('[data-route-item-count="3"]')).toBeVisible();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const openPanel = page.getByRole("button", {
-    name: "📍 訪問リスト",
+    name: "訪問リスト",
     exact: true,
   });
   await expect(openPanel).toBeVisible();
-  await page.mouse.up();
   await openPanel.click();
   const mapRows = page.locator("[data-drag-item]");
   await expect(mapRows).toHaveCount(5);

@@ -230,6 +230,9 @@ async function restore(
   await dialog.getByRole("button", { name: "置換して復元" }).click();
   await expect(dialog).toBeHidden({ timeout: 60000 });
   await expect(row(page, "r1")).toBeVisible();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   await page.getByTitle("表示項目の設定", { exact: true }).click();
   await page.getByLabel("画面の表示倍率").selectOption("100");
   if (condition.layout === "smartphone") {
@@ -247,7 +250,7 @@ async function restore(
     await groups.click();
   await expect(groups).not.toHaveClass(/bg-blue-600/);
   await expect(page.getByTitle("編集モード", { exact: true })).toHaveClass(
-    /bg-blue-100/,
+    /bg-blue-600/,
   );
   await expect(list(page, condition.count)).toHaveCount(1);
   await assertRenderer(page, condition);
@@ -2279,11 +2282,11 @@ for (const width of [320, 390]) {
           name: "price",
           locator: card.getByLabel("購入金額", { exact: true }),
         },
-        {
-          name: "status",
-          locator: card.getByRole("button", { name: /^Current status:/ }),
-        },
       ];
+      // 購入状態は実行・集中モードで変えるため、編集モードのカードには出さない。
+      await expect(
+        card.getByRole("button", { name: /^Current status:/ }),
+      ).toHaveCount(0);
       for (const { name, locator } of controls) {
         await expect(locator).toBeVisible();
         const geometry = await locator.evaluate((control) => {

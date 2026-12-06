@@ -244,7 +244,7 @@ test("search brings an initially unmounted item into view and repeats after anot
     page,
     backup(Array.from({ length: 120 }, (_, index) => item(String(index + 1)))),
   );
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await expect
     .poll(async () => stored(page, "dayModes"))
     .toMatchObject({
@@ -253,6 +253,7 @@ test("search brings an initially unmounted item into view and repeats after anot
   await page.getByRole("button", { name: "スペース別", exact: true }).click();
   await expect(page.locator('[data-list-renderer="virtual"]')).toBeVisible();
   await expect(page.locator('[data-item-id="110"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "検索", exact: true }).click();
   await page.getByPlaceholder("検索...").fill("サークル110");
   await page.getByRole("button", { name: "次を検索", exact: true }).click();
   await expect(page.locator('[data-item-id="110"]')).toBeInViewport();
@@ -263,7 +264,12 @@ test("search brings an initially unmounted item into view and repeats after anot
   await page.getByRole("button", { name: "次を検索", exact: true }).click();
   await expect(page.locator('[data-item-id="110"]')).toBeInViewport();
   await page.getByPlaceholder("検索...").fill("");
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator('[data-item-id="1"]')).toBeInViewport();
   await expect(page.locator('[data-item-id="110"]')).toHaveCount(0);
@@ -271,7 +277,12 @@ test("search brings an initially unmounted item into view and repeats after anot
   await page.getByPlaceholder("検索...").fill("サークル110");
   await page.getByRole("button", { name: "次を検索", exact: true }).click();
   await expect(page.locator('[data-item-id="110"]')).toBeInViewport();
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByText(eventName, { exact: true }).click();
   await expect(page.locator('[data-item-id="1"]')).toBeInViewport();
   await expect(page.locator('[data-item-id="110"]')).toHaveCount(0);
@@ -419,14 +430,14 @@ async function loadSavedSnapshot(page: Page, source: PersistenceSnapshot) {
   ).toBeVisible();
 }
 async function openVisitList(page: Page) {
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const openPanel = page.getByRole("button", {
-    name: "📍 訪問リスト",
+    name: "訪問リスト",
     exact: true,
   });
   await expect(openPanel).toBeVisible();
-  await page.mouse.up();
   await openPanel.click();
 }
 async function reorderVisitList(page: Page) {
@@ -460,7 +471,10 @@ for (const choice of ["保存して確定", "キャンセル（破棄）"] as co
       page.getByTitle("元に戻す (Ctrl+Z)", { exact: true }),
     ).toBeEnabled();
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const confirm = page.getByRole("heading", { name: "変更を保存しますか？" });
     await expect(confirm).toBeVisible();
@@ -818,9 +832,14 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
   };
   await check();
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("ホール順を編集", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "ホール間移動順序", exact: true })
+    .click();
   const order = page.getByRole("dialog", { name: "ホール間移動順序" });
-  await order.getByRole("button", { name: "▼", exact: true }).click();
+  await order.getByRole("button", { name: /を下へ移動$/ }).click();
   await order.getByRole("button", { name: "保存", exact: true }).click();
   await expect
     .poll(() => stored(page, "eventConsistency"))
@@ -895,19 +914,20 @@ test("block definition waits for renewed approval after another tab changes prio
 }) => {
   await restore(page, mapBackup());
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const blocks = page.getByRole("button", {
-    name: "🔲 ブロック定義",
+    name: "ブロック定義",
     exact: true,
   });
   await expect(blocks).toBeVisible();
-  await page.mouse.up();
   await blocks.click();
   await page.getByRole("button", { name: /A.*2セル/ }).click();
+  await page.getByRole("button", { name: "編集", exact: true }).click();
   await page.getByPlaceholder("例: ア, め, N").fill("Ａ");
+  await page.getByRole("button", { name: "確定", exact: true }).click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await page.getByRole("button", { name: "適用", exact: true }).click();
   const confirmation = page.getByRole("dialog", {
     name: "所属・配置の変更を確認",
   });
@@ -993,14 +1013,14 @@ for (const origin of ["visit panel", "map item edit"] as const) {
     await restore(page, source);
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
     if (origin === "visit panel") {
-      await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-      await page.mouse.down();
+      await page
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
       const openPanel = page.getByRole("button", {
-        name: "📍 訪問リスト",
+        name: "訪問リスト",
         exact: true,
       });
       await expect(openPanel).toBeVisible();
-      await page.mouse.up();
       await openPanel.click();
     } else {
       // At 100% zoom and the initial zero offset, A-1 is row 2 / column 2.
@@ -1185,14 +1205,14 @@ for (const origin of ["visit panel", "map item edit"] as const) {
       .getByRole("button", { name: "A-1のアイテム一覧を閉じる", exact: true })
       .click();
     if (origin === "visit panel") {
-      await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-      await page.mouse.down();
+      await page
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
       const openPanel = page.getByRole("button", {
-        name: "📍 訪問リスト",
+        name: "訪問リスト",
         exact: true,
       });
       await expect(openPanel).toBeVisible();
-      await page.mouse.up();
       await openPanel.click();
       await page.getByTitle("優先度を変更", { exact: true }).first().click();
       await page.getByRole("button", { name: "最優先", exact: true }).click();
@@ -1272,14 +1292,14 @@ for (const kind of ["detailed", "simple"] as const) {
     }
     await loadSavedSnapshot(page, source);
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-    await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-    await page.mouse.down();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     const openHalls = page.getByRole("button", {
-      name: "🏛️ ホール定義",
+      name: "ホール定義",
       exact: true,
     });
     await expect(openHalls).toBeVisible();
-    await page.mouse.up();
     await openHalls.click();
     const editor = page.getByRole("dialog", { name: "ホール定義エリア設定" });
     await editor
@@ -1287,8 +1307,8 @@ for (const kind of ["detailed", "simple"] as const) {
       .filter({ hasText: kind === "detailed" ? "東館" : "簡易ホール" })
       .click();
     await editor.getByPlaceholder("例: 東1ホール").fill("変更後のホール名");
+    await editor.getByRole("button", { name: "確定", exact: true }).click();
     await editor.getByRole("button", { name: "保存", exact: true }).click();
-    await editor.getByRole("button", { name: "適用", exact: true }).click();
     const confirm = page.getByRole("button", {
       name: "確認して保存",
       exact: true,
@@ -1599,13 +1619,18 @@ test.describe("spreadsheet and save-conflict connections", () => {
           await page
             .getByTitle("マップ表示に切り替え", { exact: true })
             .click();
-          await page.getByTitle("ホール順を編集", { exact: true }).click();
+          await page
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "ホール間移動順序", exact: true })
+            .click();
           const order = page.getByRole("dialog", { name: "ホール間移動順序" });
           await expect(
             order.locator(".font-medium").filter({ hasText: /^ホール[AB]$/ }),
           ).toHaveText(["ホールA", "ホールB"]);
           await order
-            .getByRole("button", { name: "▼", exact: true })
+            .getByRole("button", { name: /を下へ移動$/ })
             .first()
             .click();
           if (failure === "conflicts") await forceThreeSnapshotConflicts(page);
@@ -1649,7 +1674,12 @@ test.describe("spreadsheet and save-conflict connections", () => {
             "2",
           ]);
           expect(exported.data.eventConsistency).toEqual(beforeConsistency);
-          await page.getByTitle("ホール順を編集", { exact: true }).click();
+          await page
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "ホール間移動順序", exact: true })
+            .click();
           await expect(
             order.locator(".font-medium").filter({ hasText: /^ホール[AB]$/ }),
           ).toHaveText(["ホールA", "ホールB"]);
@@ -1730,7 +1760,10 @@ test.describe("spreadsheet and save-conflict connections", () => {
     await restore(page, mapBackup());
     await reorderVisitList(page);
     await page
-      .getByRole("button", { name: "イベント一覧", exact: true })
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "イベント一覧画面へ", exact: true })
       .click();
     const confirm = page.getByRole("heading", { name: "変更を保存しますか？" });
     await expect(confirm).toBeVisible();
@@ -1865,6 +1898,8 @@ test.describe("spreadsheet and save-conflict connections", () => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const source = backup([item("1")]);
+      // 購入状態ボタンは実行モードのカードにだけある。
+      source.data.dayModes[eventName]["1日目"] = "execute";
       await restore(page, source);
       const before = await stored(page, "eventLists");
       const row = page.locator('[data-item-id="1"]');
@@ -1891,7 +1926,10 @@ test.describe("spreadsheet and save-conflict connections", () => {
       const openOperation = async () => {
         if (operation === "rename") {
           await page
-            .getByRole("button", { name: "イベント一覧", exact: true })
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "イベント一覧画面へ", exact: true })
             .click();
           await page
             .getByRole("button", { name: "メニュー", exact: true })
@@ -2102,7 +2140,12 @@ test("priority text inside a hall ID keeps the hall name in the map order dialog
       Object.assign(shoppingItem, { priorityLevel: "priority" });
   await restore(page, createAppBackup(data));
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("ホール順を編集", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "ホール間移動順序", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", { name: "ホール間移動順序" });
   await expect(dialog.getByText("西館優先", { exact: true })).toBeVisible();
   await expect(
@@ -2136,7 +2179,7 @@ test("focus map shows mixed execution counts separately from candidates and the 
     "2日目": [],
   };
   await restore(page, source);
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await page.getByTitle("集中モード", { exact: true }).click();
   await expect(page.locator("#focus-mode-footer")).toBeVisible();
   await page.getByTitle("マップを表示", { exact: true }).click();
@@ -2233,7 +2276,12 @@ test("full Excel keeps undated mapless legacy halls through Worker export and re
     "eventConsistency",
   )) as EventConsistencyStore;
   expect(before[eventName].legacyPending).toHaveLength(1);
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   await page.getByRole("button", { name: /Excel形式で出力/ }).click();
   await expect(
@@ -2331,7 +2379,12 @@ test("map reimport saves the chosen actual map and displays it after reload", as
   for (let row = 2; row <= 40; row++)
     for (let col = 1; col <= 20; col++)
       sheet.getCell(row, col).value = `確認用セル ${row}:${col}`;
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   const chooserPromise = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /マップデータ取り込み/ }).click();
@@ -2369,6 +2422,12 @@ test("map reimport saves the chosen actual map and displays it after reload", as
     name: "取消",
     exact: true,
   });
+  // 内部データは折りたたんである。開いて、長い内容でも操作が隠れないことを確かめる。
+  await confirmation
+    .getByTestId("mutation-confirmation-internal-data")
+    .last()
+    .locator("summary")
+    .click();
   for (const viewport of [
     { width: 1280, height: 720 },
     { width: 390, height: 844 },
@@ -3154,7 +3213,12 @@ test("legacy mixed hall order keeps the saved simple sequence in the editor afte
     ).toBeVisible();
     const mapToggle = page.getByTitle("マップ表示に切り替え", { exact: true });
     if (await mapToggle.isVisible()) await mapToggle.click();
-    await page.getByTitle("ホール順を編集", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "ホール間移動順序", exact: true })
+      .click();
     const dialog = page.getByRole("dialog", { name: "ホール間移動順序" });
     await expect(dialog.getByText(/^(東館|簡易1|簡易2)$/)).toHaveText([
       "東館",
@@ -3188,23 +3252,24 @@ for (const timing of ["before apply", "confirmation"] as const) {
         page.on("pageerror", (error) => errors.push(error.message));
         await restore(page, mapBackup());
         await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-        await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-        await page.mouse.down();
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
         const blocks = page.getByRole("button", {
-          name: "🔲 ブロック定義",
+          name: "ブロック定義",
           exact: true,
         });
         await expect(blocks).toBeVisible();
-        await page.mouse.up();
         await blocks.click();
         await page.getByRole("button", { name: /A.*2セル/ }).click();
+        await page.getByRole("button", { name: "編集", exact: true }).click();
         await page.getByPlaceholder("例: ア, め, N").fill("Ａ");
-        await page.getByRole("button", { name: "保存", exact: true }).click();
+        await page.getByRole("button", { name: "確定", exact: true }).click();
         const confirmation = page.getByRole("dialog", {
           name: "所属・配置の変更を確認",
         });
         if (timing === "confirmation") {
-          await page.getByRole("button", { name: "適用", exact: true }).click();
+          await page.getByRole("button", { name: "保存", exact: true }).click();
           await expect(confirmation).toBeVisible();
         }
         const replacement =
@@ -3253,12 +3318,12 @@ for (const timing of ["before apply", "confirmation"] as const) {
             .getByRole("button", { name: "確認して保存" })
             .click();
         else
-          await page.getByRole("button", { name: "適用", exact: true }).click();
+          await page.getByRole("button", { name: "保存", exact: true }).click();
         await expect(confirmation).toBeHidden();
         // A lifecycle replacement now expires the whole editing session before
         // its planner runs, including a review that was already open.
         await expect(
-          page.getByRole("button", { name: "適用", exact: true }),
+          page.getByRole("button", { name: "保存", exact: true }),
         ).toHaveCount(0);
         expect(await storedMaps(page)).toEqual(beforeMaps);
         expect(
@@ -3463,7 +3528,12 @@ test("map reimport skips impact review and preserves another selected map day", 
   sheet.getCell("A1").border = { top: border, bottom: border, left: border };
   sheet.getCell("B1").value = 1;
   sheet.getCell("B1").border = { top: border, bottom: border, right: border };
-  await page.getByRole("button", { name: "イベント一覧", exact: true }).click();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "イベント一覧画面へ", exact: true })
+    .click();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: /マップデータ取り込み/ }).click();
@@ -3915,7 +3985,10 @@ for (const action of [
     else if (action === "reorder") await dragSecondVisitFirst(page);
     else if (action === "discard transition") {
       await page
-        .getByRole("button", { name: "イベント一覧", exact: true })
+        .getByRole("button", { name: "メインメニュー", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "イベント一覧画面へ", exact: true })
         .click();
       await page
         .getByRole("button", { name: "キャンセル（破棄）", exact: true })
@@ -4191,6 +4264,8 @@ for (const replaced of [false, true]) {
       data: {
         ...original.data,
         eventLists: { [eventName]: [{ ...item("1"), quantity: 5 }] },
+        // 購入状態ボタンは実行モードのカードにだけある。
+        dayModes: { [eventName]: { "1日目": "execute", "2日目": "edit" } },
       },
     };
     await restore(page, source);
@@ -4681,7 +4756,17 @@ test.describe("editable item URLs are not sheet identity", () => {
           name: "イベント一覧",
           exact: true,
         });
-        if (await eventList.isVisible()) await eventList.click();
+        if (!(await eventList.isVisible())) {
+          await page
+            .getByRole("button", { name: "メインメニュー", exact: true })
+            .click();
+          const toEventList = page.getByRole("button", {
+            name: "イベント一覧画面へ",
+            exact: true,
+          });
+          if (await toEventList.isVisible()) await toEventList.click();
+          else await page.keyboard.press("Escape");
+        }
         if (kind === "items-only") {
           await page
             .getByRole("button", { name: "メニュー", exact: true })
@@ -4694,6 +4779,7 @@ test.describe("editable item URLs are not sheet identity", () => {
             .getByRole("button", { name: "新規リスト作成", exact: true })
             .click();
           await page.getByLabel("即売会名", { exact: true }).fill(eventName);
+          await page.getByRole("tab", { name: "URL", exact: true }).click();
           await page
             .getByLabel("スプレッドシートURLからインポート", { exact: true })
             .fill(nextUrl);
@@ -4807,7 +4893,10 @@ test.describe("Excel identity provenance and decorated metadata", () => {
         const expectedExecution = await stored(page, "executeModeItems");
         const expectedDayModes = await stored(page, "dayModes");
         await page
-          .getByRole("button", { name: "イベント一覧", exact: true })
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "イベント一覧画面へ", exact: true })
           .click();
         await page
           .getByRole("button", { name: "メニュー", exact: true })
@@ -4949,7 +5038,17 @@ test.describe("Excel identity provenance and decorated metadata", () => {
             name: "イベント一覧",
             exact: true,
           });
-          if (await eventList.isVisible()) await eventList.click();
+          if (!(await eventList.isVisible())) {
+            await page
+              .getByRole("button", { name: "メインメニュー", exact: true })
+              .click();
+            const toEventList = page.getByRole("button", {
+              name: "イベント一覧画面へ",
+              exact: true,
+            });
+            if (await toEventList.isVisible()) await toEventList.click();
+            else await page.keyboard.press("Escape");
+          }
           await page
             .getByRole("button", { name: "メニュー", exact: true })
             .click();
@@ -5060,17 +5159,18 @@ function op01Backup() {
   };
 }
 async function startOP01Selection(page: Page, kind: "block" | "hall") {
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const action = page.getByRole("button", {
-    name: kind === "block" ? "🔲 ブロック定義" : "🏛️ ホール定義",
+    name: kind === "block" ? "ブロック定義" : "ホール定義",
     exact: true,
   });
   await expect(action).toBeVisible();
-  await page.mouse.up();
   await action.click();
   if (kind === "block") {
     await page.getByRole("button", { name: /A.*2セル/ }).click();
+    await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByPlaceholder("例: ア, め, N").fill("session-A");
     await page
       .getByRole("button", { name: "マップ上で4つの角をクリックして選択" })
@@ -5338,14 +5438,14 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
   await restore(page, op01Backup());
   const beforeItems = await stored(page, "eventLists");
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
   const action = page.getByRole("button", {
-    name: "🏛️ ホール定義",
+    name: "ホール定義",
     exact: true,
   });
   await expect(action).toBeVisible();
-  await page.mouse.up();
   await action.click();
   const panel = page.getByRole("dialog", { name: "ホール定義エリア設定" });
   let currentName = "東館";
@@ -5357,15 +5457,16 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
       .click();
     await panel.getByPlaceholder("例: 東1ホール").fill(name);
     await expect(
-      panel.getByRole("button", { name: "適用", exact: true }),
-    ).toBeDisabled();
-    await panel.getByRole("button", { name: "保存", exact: true }).click();
+      panel.getByRole("button", { name: "保存", exact: true }),
+    ).toHaveCount(0);
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     await panel
       .getByRole("button", { name: "他の日に同期", exact: true })
       .click();
     await panel.getByRole("checkbox", { name: "2日目", exact: true }).check();
-    page.once("dialog", (dialog) => dialog.accept());
     await panel.getByRole("button", { name: /選択した日に同期/ }).click();
+    await page.getByRole("button", { name: "上書きする", exact: true }).click();
+
     const confirm = page.getByRole("button", {
       name: "確認して保存",
       exact: true,
@@ -5405,7 +5506,7 @@ test("OP02 edited hall sync saves source and target, keeps its panel and uses co
     ).toBeVisible();
     currentName = name;
   }
-  await panel.getByRole("button", { name: "適用", exact: true }).click();
+  await panel.getByRole("button", { name: "保存", exact: true }).click();
   await expect(panel).toBeHidden();
   const definitions = (await stored(page, "hallDefinitions")) as Record<
     string,
@@ -5576,7 +5677,7 @@ test("OP09: resumed phase synchronizes replacement postponed targets before reco
     });
     observer.observe(document.body, { childList: true, subtree: true });
   });
-  await page.getByRole("button", { name: "🏃‍♂️", exact: true }).click();
+  await page.getByTitle("実行モード", { exact: true }).click();
   await page.getByTitle("集中モード", { exact: true }).click();
   await expect(page.getByLabel("phase", { exact: true })).toHaveValue(
     "postponed",

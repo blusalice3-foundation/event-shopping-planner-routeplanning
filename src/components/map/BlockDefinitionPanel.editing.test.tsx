@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, useEffect } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BlockDefinition, CellData, DayMapData } from "../../types/map";
 import type { MapEditorSession } from "../../features/map/domain/mapEditorSession";
@@ -123,10 +123,18 @@ function Harness({
     </>
   );
 }
+// 一覧のタイルを選び、「編集」で編集画面を開く。
 function selectBlock(name: string) {
   fireEvent.click(
-    screen.getByText(name, { selector: "span.relative" }).closest("button")!,
+    screen.getByRole("button", {
+      name: new RegExp(`^${name}( \\[.+\\])? \\d+セル`),
+    }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "編集" }));
+}
+function reverseOrder() {
+  fireEvent.click(screen.getByRole("button", { name: "その他の操作" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "降順に並べる" }));
 }
 function changeName(value: string) {
   fireEvent.change(screen.getByRole("textbox"), { target: { value } });
@@ -152,22 +160,18 @@ describe("BlockDefinitionPanel atomic editing", () => {
         onStartCellSelection={onStart}
       />,
     );
+    reverseOrder();
     selectBlock("b");
     changeName("b監査");
-    fireEvent.click(screen.getByRole("button", { name: "一覧" }));
-    fireEvent.click(screen.getByRole("button", { name: "↑昇順" }));
-    fireEvent.click(screen.getByRole("button", { name: "編集" }));
-    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
     fireEvent.click(screen.getByRole("button", { name: "+ 新規" }));
     changeName("B");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
-    fireEvent.click(screen.getByRole("button", { name: "追加" }));
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    expect(screen.getAllByTestId("map-prompt-notice")).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue("B");
-    fireEvent.click(view.getAllByRole("button", { name: "キャンセル" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+    fireEvent.click(view.getByRole("button", { name: "一覧へ戻る" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(onUpdate).toHaveBeenCalledOnce();
     expect(
       onUpdate.mock.calls[0][0].map((b: BlockDefinition) => b.name),
@@ -175,15 +179,21 @@ describe("BlockDefinitionPanel atomic editing", () => {
     expect(onUpdate.mock.calls[0][0][1]).toBe(mapData.blocks[1]);
     expect(onStart).not.toHaveBeenCalled();
   });
-  it("keeps a valid replacement on cancellation, supports retry and applies it once under StrictMode", () => {
+  it("keeps a valid replacement on cancellation, supports retry and applies it once under StrictMode", async () => {
     const onReady = vi.fn<(value: Terminals) => void>(),
       onStart =
         vi.fn<(type: BlockSelectionType, data: EditingBlockData) => void>(),
       onUpdate = vi.fn();
-    const confirm = vi
-      .spyOn(window, "confirm")
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
+    // アプリ内の確認ダイアログで答える。
+    const answer = async (name: string) => {
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name,
+        }),
+      );
+      await act(async () => {});
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    };
     render(
       <StrictMode>
         <Harness onReady={onReady} onStart={onStart} onUpdate={onUpdate} />
@@ -194,13 +204,16 @@ describe("BlockDefinitionPanel atomic editing", () => {
     changeName("b");
     fireEvent.click(screen.getByRole("button", { name: typeButtons.corner }));
     act(() => onReady.mock.lastCall![0].confirm());
-    fireEvent.click(screen.getByRole("button", { name: "追加" }));
-    expect(confirm).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    // 確認中にもう一度押しても、確認は1つだけ。
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    await answer("キャンセル");
     expect(screen.getByRole("textbox")).toHaveValue("b");
     expect(onUpdate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "追加" }));
-    expect(confirm).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    await answer("置き換える");
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(onUpdate).toHaveBeenCalledOnce();
     expect(
       onUpdate.mock.calls[0][0].map((b: BlockDefinition) => b.name),
@@ -231,7 +244,8 @@ describe("connected block panel and overlay under StrictMode", () => {
         fireEvent.click(screen.getByRole("button", { name: "open" }));
         selectBlock("B");
         changeName("B変更");
-        fireEvent.click(screen.getByRole("button", { name: "保存" }));
+        fireEvent.click(screen.getByRole("button", { name: "確定" }));
+        reverseOrder();
         selectBlock("b");
         changeName("b監査");
         if (type !== "corner")
@@ -240,9 +254,6 @@ describe("connected block panel and overlay under StrictMode", () => {
               name: type === "multiCorner" ? "複数範囲" : "壁",
             }),
           );
-        fireEvent.click(screen.getByRole("button", { name: "一覧" }));
-        fireEvent.click(screen.getByRole("button", { name: "↑昇順" }));
-        fireEvent.click(screen.getByRole("button", { name: "編集" }));
         fireEvent.click(
           screen.getByRole("button", { name: typeButtons[type] }),
         );
@@ -300,8 +311,8 @@ describe("connected block panel and overlay under StrictMode", () => {
         // Return to normal to make every cancelled-first case saveable without adding a range.
         fireEvent.click(screen.getByRole("button", { name: "通常" }));
         if (type === "corner") {
+          fireEvent.click(screen.getByRole("button", { name: "確定" }));
           fireEvent.click(screen.getByRole("button", { name: "保存" }));
-          fireEvent.click(screen.getByRole("button", { name: "適用" }));
           expect(onUpdate).toHaveBeenCalledOnce();
           expect(
             onUpdate.mock.calls[0][0].map((b: BlockDefinition) => b.name),
@@ -341,10 +352,7 @@ describe("number preview dependencies", () => {
       read.mockClear();
       changeName("b監査");
       changeName("b監査追記");
-      const color = view.container
-        .querySelectorAll("button svg rect[fill='#E8F5E9']")[0]
-        .closest("button")!;
-      fireEvent.click(color);
+      fireEvent.click(screen.getByRole("button", { name: "色: #E8F5E9" }));
       expect(read).not.toHaveBeenCalled();
       expect(screen.getByText("検出セル: 1個")).toBeInTheDocument();
       view.rerender(

@@ -134,6 +134,8 @@ test("expanded map settings and preview scroll while header and actions stay fix
   await content.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
+  // 初期角度はプレビューのすぐ下にある。詳細設定を開いた下端からでも届く。
+  await angle.scrollIntoViewIfNeeded();
   await expect(angle).toBeInViewport({ ratio: 1 });
   await angle.fill("90");
   await expect(angle).toHaveValue("90");
@@ -144,27 +146,36 @@ test("expanded map settings and preview scroll while header and actions stay fix
   await expect(dialog).toBeHidden();
 });
 
-test("map preview scrolls without moving the surrounding settings", async ({
+test("map preview shows the whole map without its own scrolling", async ({
   page,
 }) => {
-  const { dialog, content } = await openExpandedPreview(page);
-  const preview = dialog.locator("canvas").locator("..");
+  const { dialog } = await openExpandedPreview(page);
+  const preview = dialog.getByTestId("map-import-preview");
   await preview.scrollIntoViewIfNeeded();
-  await expect
-    .poll(() =>
-      preview.evaluate(
-        (element) => element.scrollHeight - element.clientHeight,
-      ),
-    )
-    .toBeGreaterThan(0);
-  const outerScroll = await content.evaluate((element) => element.scrollTop);
-  await preview.evaluate((element) => element.scrollBy(0, 50));
-  await expect
-    .poll(() => preview.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(0);
-  expect(await content.evaluate((element) => element.scrollTop)).toBe(
-    outerScroll,
+  // 全体プレビューは枠の中に収まり、枠そのものはスクロールしない。
+  expect(
+    await preview.evaluate(
+      (element) =>
+        element.scrollHeight <= element.clientHeight &&
+        element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+  const box = await preview.boundingBox();
+  const canvas = await preview.locator("canvas").boundingBox();
+  expect(canvas!.width).toBeGreaterThan(0);
+  expect(canvas!.height).toBeGreaterThan(0);
+  expect(canvas!.x).toBeGreaterThanOrEqual(box!.x - 1);
+  expect(canvas!.x + canvas!.width).toBeLessThanOrEqual(
+    box!.x + box!.width + 1,
   );
+  await expect(
+    dialog.getByRole("img", { name: "1日目マップの全体プレビュー" }),
+  ).toBeVisible();
+  // 検出したブロックの一覧は折りたたんであり、開くと名前を選べる。
+  const blockList = dialog.getByTestId("map-import-block-list");
+  await expect(blockList.getByRole("button", { name: /^A/ })).toBeHidden();
+  await blockList.locator("summary").click();
+  await expect(blockList.getByRole("button", { name: /^A/ })).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "取り込む", exact: true }),
   ).toBeInViewport();
@@ -186,6 +197,7 @@ test("map import remains usable in a short landscape viewport", async ({
   await content.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
+  await angle.scrollIntoViewIfNeeded();
   await expect(angle).toBeInViewport({ ratio: 1 });
   await angle.fill("180");
   await expect(angle).toHaveValue("180");

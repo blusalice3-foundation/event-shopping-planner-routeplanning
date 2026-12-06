@@ -2,6 +2,7 @@ import { parseGroupId } from "../../utils/hallGrouping";
 import React, { useState, useCallback } from "react";
 import { HallDefinition, HallRouteSettings } from "../../types/map";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { BottomOverlayInsetMarker } from "../BottomOverlayInsetMarker";
 
 interface HallOrderPanelProps {
   isOpen: boolean;
@@ -177,14 +178,14 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
       aria-modal="true"
       aria-labelledby="hall-order-title"
       onKeyDown={onDialogKeyDown}
-      className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
     >
-      <div className="bg-white dark:bg-slate-800 rounded-lg shadow-xl w-full max-w-md max-h-[80vh] overflow-hidden flex flex-col">
+      <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-xl dark:bg-slate-800 sm:rounded-2xl sm:pb-0">
         {/* ヘッダー */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+        <div className="flex flex-none items-center justify-between border-b border-slate-200 py-1 pl-4 pr-1 dark:border-slate-700">
           <h2
             id="hall-order-title"
-            className="text-lg font-bold text-slate-900 dark:text-white"
+            className="min-w-0 truncate text-[17px] font-bold text-slate-900 dark:text-white"
           >
             ホール間移動順序
           </h2>
@@ -192,9 +193,19 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="ホール間移動順序を閉じる"
-            className="text-2xl text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            className="flex h-11 w-11 flex-none touch-manipulation items-center justify-center rounded-full text-slate-600 [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
           >
-            ✕
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              viewBox="0 0 24 24"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
         </div>
 
@@ -223,7 +234,7 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
                       return (
                         <div
                           key={groupId}
-                          className={`flex items-center gap-2 p-3 rounded-lg border ${
+                          className={`flex items-center gap-2 rounded-[10px] border py-1.5 pl-3 pr-1.5 ${
                             priority === "highest"
                               ? "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800"
                               : priority === "priority"
@@ -251,20 +262,24 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
                               {itemCount}件の訪問先
                             </div>
                           </div>
-                          <div className="flex flex-col gap-1">
+                          <div className="flex flex-none gap-1.5">
                             <button
+                              type="button"
                               onClick={() => handleMoveUp(actualIndex)}
                               disabled={actualIndex === 0}
-                              className="px-2 py-1 text-xs rounded bg-slate-100 dark:bg-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                              aria-label={`${displayName}を上へ移動`}
+                              className="flex h-11 w-11 touch-manipulation select-none items-center justify-center rounded-[10px] bg-slate-100 text-base text-slate-700 [-webkit-tap-highlight-color:transparent] hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500"
                             >
-                              ▲
+                              <span aria-hidden="true">▲</span>
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleMoveDown(actualIndex)}
                               disabled={actualIndex === localOrder.length - 1}
-                              className="px-2 py-1 text-xs rounded bg-slate-100 dark:bg-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                              aria-label={`${displayName}を下へ移動`}
+                              className="flex h-11 w-11 touch-manipulation select-none items-center justify-center rounded-[10px] bg-slate-100 text-base text-slate-700 [-webkit-tap-highlight-color:transparent] hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500"
                             >
-                              ▼
+                              <span aria-hidden="true">▼</span>
                             </button>
                           </div>
                         </div>
@@ -311,34 +326,36 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
         </div>
 
         {/* フッター */}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-700 flex justify-between">
-          <div>
-            {onReorderExecuteList && groupsWithItems.length > 0 && (
-              <button
-                onClick={() => {
-                  onReorderExecuteList(localOrder);
-                  onUpdateHallRouteSettings({
-                    ...hallRouteSettings,
-                    hallOrder: localOrder,
-                  });
-                }}
-                className="px-4 py-2 text-sm rounded bg-amber-700 text-white hover:bg-amber-800"
-                title="実行列のアイテムをグループ順序に従って並び替えます"
-              >
-                🔄 実行列を並び替え
-              </button>
-            )}
-          </div>
-          <div className="flex gap-3">
+        <div className="flex flex-none flex-col gap-2 border-t border-slate-200 px-4 py-2.5 dark:border-slate-700">
+          <BottomOverlayInsetMarker sheet />
+          {onReorderExecuteList && groupsWithItems.length > 0 && (
             <button
+              type="button"
+              onClick={() => {
+                onReorderExecuteList(localOrder);
+                onUpdateHallRouteSettings({
+                  ...hallRouteSettings,
+                  hallOrder: localOrder,
+                });
+              }}
+              className="min-h-11 w-full touch-manipulation select-none whitespace-nowrap rounded-[10px] bg-amber-700 px-4 text-[15px] font-bold text-white [-webkit-tap-highlight-color:transparent] hover:bg-amber-800"
+              title="実行列のアイテムをグループ順序に従って並び替えます"
+            >
+              🔄 実行列を並び替え
+            </button>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600"
+              className="min-h-11 flex-1 touch-manipulation select-none whitespace-nowrap rounded-[10px] border border-slate-300 px-4 text-[15px] font-bold text-slate-700 [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               キャンセル
             </button>
             <button
+              type="button"
               onClick={handleSave}
-              className="px-4 py-2 text-sm rounded bg-blue-600 text-white hover:bg-blue-700"
+              className="min-h-11 flex-[1.4] touch-manipulation select-none whitespace-nowrap rounded-[10px] bg-blue-600 px-4 text-[15px] font-bold text-white [-webkit-tap-highlight-color:transparent] hover:bg-blue-700"
             >
               保存
             </button>

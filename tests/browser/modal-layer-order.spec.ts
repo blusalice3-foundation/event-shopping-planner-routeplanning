@@ -137,19 +137,18 @@ test("OP05 late lower restore dialog keeps Tab and Enter in the visible save con
     () => (window as unknown as BackupGate).__lateBackupWaiting,
   );
   await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-  await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-  await page.mouse.down();
-  await expect(
-    page.getByRole("button", { name: "🔲 ブロック定義", exact: true }),
-  ).toBeVisible();
-  await page.mouse.up();
   await page
-    .getByRole("button", { name: "🔲 ブロック定義", exact: true })
+    .getByRole("button", { name: "メインメニュー", exact: true })
     .click();
+  await expect(
+    page.getByRole("button", { name: "ブロック定義", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "ブロック定義", exact: true }).click();
   await page.getByRole("button", { name: /A.*1セル/ }).click();
+  await page.getByRole("button", { name: "編集", exact: true }).click();
   await page.getByPlaceholder("例: ア, め, N").fill("B");
+  await page.getByRole("button", { name: "確定", exact: true }).click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await page.getByRole("button", { name: "適用", exact: true }).click();
   const front = page.getByRole("dialog", {
     name: "所属・配置の変更を確認",
     exact: true,

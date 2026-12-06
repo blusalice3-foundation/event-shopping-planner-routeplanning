@@ -81,6 +81,8 @@ interface MapCanvasProps {
     showRuler: boolean;
   };
   initialOffset?: { x: number; y: number };
+  /** 値が変わるたびに、取り込んだ内容の全体が収まる拡大率と位置へ移す。 */
+  fitContentRequest?: number;
   offsetRef?: React.MutableRefObject<{ x: number; y: number }>;
   viewportZoomRef?: React.MutableRefObject<number>;
   numberCellOutlineStyle?: NumberCellOutlineStyle;
@@ -266,6 +268,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
   onRotationAngleChange,
   selectionGuideOptions,
   initialOffset,
+  fitContentRequest = 0,
   offsetRef: externalOffsetRef,
   viewportZoomRef,
   numberCellOutlineStyle = "rounded",
@@ -321,6 +324,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     rafPendingRef,
     rotateAroundMapCenter,
     rotationRadians,
+    setCamera,
     setIsDragging,
     setOffset,
     setOffsetState,
@@ -380,6 +384,173 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     };
   }, []);
 
+  // 値の入ったセルの範囲（余白を含めない）。
+  const contentCellBounds = useMemo(() => {
+    let minRow = Number.POSITIVE_INFINITY;
+    let maxRow = Number.NEGATIVE_INFINITY;
+    let minCol = Number.POSITIVE_INFINITY;
+    let maxCol = Number.NEGATIVE_INFINITY;
+    let hasBounds = false;
+
+    mapData.cells.forEach((cell) => {
+      if (!hasCellInputValue(cell.value)) return;
+      hasBounds = true;
+      minRow = Math.min(minRow, cell.row);
+      maxRow = Math.max(maxRow, cell.row);
+      minCol = Math.min(minCol, cell.col);
+      maxCol = Math.max(maxCol, cell.col);
+    });
+
+    mapData.mergedCells.forEach((merge) => {
+      if (!hasCellInputValue(merge.value)) return;
+      hasBounds = true;
+      minRow = Math.min(minRow, merge.startRow);
+      maxRow = Math.max(maxRow, merge.endRow);
+      minCol = Math.min(minCol, merge.startCol);
+      maxCol = Math.max(maxCol, merge.endCol);
+    });
+
+    return hasBounds ? { minRow, maxRow, minCol, maxCol } : null;
+  }, [mapData.cells, mapData.mergedCells]);
+
+  // 内容の範囲を、いまの拡大率と回転での表示座標（オフセット0のとき）で返す。
+  const getContentViewRect = useCallback(() => {
+    if (!contentCellBounds) return null;
+    const left = (contentCellBounds.minCol - 1) * cellSize;
+    const right = contentCellBounds.maxCol * cellSize;
+    const top = (contentCellBounds.minRow - 1) * cellSize;
+    const bottom = contentCellBounds.maxRow * cellSize;
+    const corners = [
+      rotateAroundMapCenter(left, top),
+      rotateAroundMapCenter(right, top),
+      rotateAroundMapCenter(left, bottom),
+      rotateAroundMapCenter(right, bottom),
+    ];
+    return {
+      minX: Math.min(...corners.map((point) => point.x)),
+      maxX: Math.max(...corners.map((point) => point.x)),
+      minY: Math.min(...corners.map((point) => point.y)),
+      maxY: Math.max(...corners.map((point) => point.y)),
+    };
+  }, [contentCellBounds, cellSize, rotateAroundMapCenter]);
+
+  // 最初の位置を決める目印にするセル。ブロックの番号セルを使い、
+  // ブロックが無いマップでは値の入ったセルを使う。
+  const initialAnchorCells = useMemo(() => {
+    const anchors: { row: number; col: number }[] = [];
+    mapData.blocks.forEach((block) => {
+      block.numberCells.forEach((cell) =>
+        anchors.push({ row: cell.row, col: cell.col }),
+      );
+    });
+    if (anchors.length > 0) return anchors;
+    mapData.cells.forEach((cell) => {
+      if (hasCellInputValue(cell.value))
+        anchors.push({ row: cell.row, col: cell.col });
+    });
+    return anchors;
+  }, [mapData.blocks, mapData.cells]);
+
+  // 保存した表示位置が無いときの最初の位置。
+  // 左上の原点から表示して目印のセルが1つも画面に入らないときだけ、
+  // 原点に最も近い目印のセルへ寄せる。それ以外は従来どおり原点から表示する。
+  const getDefaultOffset = useCallback(() => {
+    const container = containerRef.current;
+    if (
+      !container ||
+      container.clientWidth === 0 ||
+      container.clientHeight === 0
+    )
+      return { x: 0, y: 0 };
+    let nearest: { x: number; y: number } | null = null;
+    for (const cell of initialAnchorCells) {
+      const point = rotateAroundMapCenter(
+        (cell.col - 0.5) * cellSize,
+        (cell.row - 0.5) * cellSize,
+      );
+      if (point.x < 0 || point.y < 0) continue;
+      if (point.x <= container.clientWidth && point.y <= container.clientHeight)
+        return { x: 0, y: 0 };
+      if (!nearest || point.x + point.y < nearest.x + nearest.y)
+        nearest = point;
+    }
+    if (!nearest) return { x: 0, y: 0 };
+    const pad = cellSize * 2;
+    return {
+      x: Math.min(0, pad - nearest.x),
+      y: Math.min(0, pad - nearest.y),
+    };
+  }, [cellSize, containerRef, initialAnchorCells, rotateAroundMapCenter]);
+
+  const initialFitOwnerRef = useRef<object | null>(null);
+  useEffect(() => {
+    if (initialFitOwnerRef.current === viewportOwnerKey) return;
+    const container = containerRef.current;
+    if (
+      !container ||
+      container.clientWidth === 0 ||
+      container.clientHeight === 0
+    )
+      return;
+    initialFitOwnerRef.current = viewportOwnerKey;
+    // 保存した表示位置、選択中のホール、すでに動かした位置を優先する。
+    if (initialOffset || selectedHall) return;
+    if (offsetRef.current.x !== 0 || offsetRef.current.y !== 0) return;
+    const next = getDefaultOffset();
+    if (next.x !== 0 || next.y !== 0) setOffset(next);
+  }, [
+    containerRef,
+    getDefaultOffset,
+    initialOffset,
+    offsetRef,
+    selectedHall,
+    setOffset,
+    viewportOwnerKey,
+  ]);
+
+  // 「全体」: 内容の全体が収まる拡大率にして、中央へ置く。
+  const handledFitContentRequestRef = useRef(fitContentRequest);
+  useEffect(() => {
+    if (handledFitContentRequestRef.current === fitContentRequest) return;
+    handledFitContentRequestRef.current = fitContentRequest;
+    const container = containerRef.current;
+    const rect = getContentViewRect();
+    if (
+      !container ||
+      !rect ||
+      container.clientWidth === 0 ||
+      container.clientHeight === 0
+    )
+      return;
+    const pad = 16;
+    const width = Math.max(1, rect.maxX - rect.minX);
+    const height = Math.max(1, rect.maxY - rect.minY);
+    const currentZoom = (cellSize / BASE_CELL_SIZE) * 100;
+    const fitRatio = Math.min(
+      Math.max(1, container.clientWidth - pad * 2) / width,
+      Math.max(1, container.clientHeight - pad * 2) / height,
+    );
+    const zoom = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, Math.floor(currentZoom * fitRatio)),
+    );
+    const ratio = zoom / currentZoom;
+    setCamera(
+      zoom,
+      {
+        x: (container.clientWidth - width * ratio) / 2 - rect.minX * ratio,
+        y: (container.clientHeight - height * ratio) / 2 - rect.minY * ratio,
+      },
+      "center",
+    );
+  }, [
+    cellSize,
+    containerRef,
+    fitContentRequest,
+    getContentViewRect,
+    setCamera,
+  ]);
+
   const prevSelectedHallRef = useRef<HallDefinition | undefined>(undefined);
   const prevViewportOwnerRef = useRef(externalOffsetRef);
 
@@ -432,9 +603,16 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
 
       setOffset({ x: newOffsetX, y: newOffsetY });
     } else if (!selectedHall) {
-      setOffset({ x: 0, y: 0 });
+      setOffset(getDefaultOffset());
     }
-  }, [selectedHall, cellSize, containerRef, setOffset, externalOffsetRef]);
+  }, [
+    selectedHall,
+    cellSize,
+    containerRef,
+    setOffset,
+    externalOffsetRef,
+    getDefaultOffset,
+  ]);
 
   const mergedCellsMap = useMemo(() => {
     const map = new Map<string, MergedCellInfo>();
@@ -2625,38 +2803,14 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
   }, [selectedHall]);
 
   const filledCellScrollBounds = useMemo(() => {
-    let minRow = Number.POSITIVE_INFINITY;
-    let maxRow = Number.NEGATIVE_INFINITY;
-    let minCol = Number.POSITIVE_INFINITY;
-    let maxCol = Number.NEGATIVE_INFINITY;
-    let hasBounds = false;
-
-    mapData.cells.forEach((cell) => {
-      if (!hasCellInputValue(cell.value)) return;
-      hasBounds = true;
-      minRow = Math.min(minRow, cell.row);
-      maxRow = Math.max(maxRow, cell.row);
-      minCol = Math.min(minCol, cell.col);
-      maxCol = Math.max(maxCol, cell.col);
-    });
-
-    mapData.mergedCells.forEach((merge) => {
-      if (!hasCellInputValue(merge.value)) return;
-      hasBounds = true;
-      minRow = Math.min(minRow, merge.startRow);
-      maxRow = Math.max(maxRow, merge.endRow);
-      minCol = Math.min(minCol, merge.startCol);
-      maxCol = Math.max(maxCol, merge.endCol);
-    });
-
-    if (!hasBounds) return null;
+    if (!contentCellBounds) return null;
     return {
-      minRow: minRow - FILLED_SCROLL_MARGIN,
-      maxRow: maxRow + FILLED_SCROLL_MARGIN,
-      minCol: minCol - FILLED_SCROLL_MARGIN,
-      maxCol: maxCol + FILLED_SCROLL_MARGIN,
+      minRow: contentCellBounds.minRow - FILLED_SCROLL_MARGIN,
+      maxRow: contentCellBounds.maxRow + FILLED_SCROLL_MARGIN,
+      minCol: contentCellBounds.minCol - FILLED_SCROLL_MARGIN,
+      maxCol: contentCellBounds.maxCol + FILLED_SCROLL_MARGIN,
     };
-  }, [mapData.cells, mapData.mergedCells]);
+  }, [contentCellBounds]);
 
   const activeScrollBounds = useMemo(
     () => filledCellScrollBounds || hallScrollBounds,

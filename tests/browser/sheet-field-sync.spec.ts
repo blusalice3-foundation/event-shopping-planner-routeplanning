@@ -201,7 +201,17 @@ test.describe("sheet price and memo updates respect purchase locks", () => {
         name: "イベント一覧",
         exact: true,
       });
-      if (await eventList.isVisible()) await eventList.click();
+      if (!(await eventList.isVisible())) {
+        await page
+          .getByRole("button", { name: "メインメニュー", exact: true })
+          .click();
+        const toEventList = page.getByRole("button", {
+          name: "イベント一覧画面へ",
+          exact: true,
+        });
+        if (await toEventList.isVisible()) await toEventList.click();
+        else await page.keyboard.press("Escape");
+      }
       await page.getByRole("button", { name: "メニュー", exact: true }).click();
       await page
         .getByRole("button", { name: "🔄 アイテム更新", exact: true })

@@ -282,20 +282,23 @@ function payload<T>(rows: StoredRows, store: string): T {
 
 async function openPanel(page: Page, simple: boolean) {
   await page.getByRole("button", { name: /^1日目/ }).click();
-  if (simple)
+  if (simple) {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     await page
       .getByTitle("ホール定義（ブロック割当）", { exact: true })
       .click();
-  else {
+  } else {
     await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
-    await page.getByTitle("リスト表示に切り替え", { exact: true }).hover();
-    await page.mouse.down();
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
     const action = page.getByRole("button", {
-      name: "🏛️ ホール定義",
+      name: "ホール定義",
       exact: true,
     });
     await expect(action).toBeVisible();
-    await page.mouse.up();
     await action.click();
   }
   return page.getByRole("dialog", {
@@ -406,8 +409,8 @@ async function installAbort(page: Page, simple: boolean) {
 }
 
 async function sync(page: Page, panel: Locator) {
-  page.once("dialog", (dialog) => dialog.accept());
   await panel.getByRole("button", { name: /選択した日に同期/ }).click();
+  await page.getByRole("button", { name: "上書きする", exact: true }).click();
   const confirmation = page.getByRole("button", {
     name: "確認して保存",
     exact: true,
@@ -439,9 +442,7 @@ for (const simple of [true, false]) {
       .first()
       .click();
     await panel.getByPlaceholder("例: 東1ホール").fill(draftName);
-    await panel
-      .getByRole("button", { name: simple ? "確定" : "保存", exact: true })
-      .click();
+    await panel.getByRole("button", { name: "確定", exact: true }).click();
     await panel
       .getByRole("button", { name: "他の日に同期", exact: true })
       .click();

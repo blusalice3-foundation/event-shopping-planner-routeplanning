@@ -259,14 +259,14 @@ function LegacyEntryEditor({
         )}
         <div className="mt-6 flex justify-end gap-3">
           <button
-            className="rounded border px-4 py-2"
+            className="min-h-11 rounded-lg px-4 py-2 bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 flex-1 sm:flex-none sm:min-w-28"
             disabled={busy}
             onClick={close}
           >
             閉じる
           </button>
           <button
-            className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50 flex-1 sm:flex-none sm:min-w-28"
             disabled={
               busy ||
               !day ||

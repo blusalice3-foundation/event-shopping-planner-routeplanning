@@ -7,6 +7,9 @@ const appHeaderHeightOwners = new Map<
   { height: string; revision: number }
 >();
 
+const bottomOverlayInsetOwners = new Map<string, number>();
+const bottomOverlaySheetOwners = new Set<string>();
+
 let footerHeightRevision = 0;
 let appHeaderHeightRevision = 0;
 
@@ -73,4 +76,47 @@ export const setAppHeaderHeightAttribute = (
 export const clearAppHeaderHeightAttribute = (ownerId: string): void => {
   appHeaderHeightOwners.delete(ownerId);
   syncAppHeaderHeightAttribute();
+};
+
+const syncBottomOverlayInsetAttribute = (): void => {
+  if (typeof document === "undefined") return;
+
+  const inset = Math.max(0, ...bottomOverlayInsetOwners.values());
+  if (inset > 0) {
+    document.documentElement.dataset.bottomOverlayInset = `${inset}px`;
+  } else {
+    delete document.documentElement.dataset.bottomOverlayInset;
+  }
+
+  // シートが右下を覆っている間の印。狭い画面で「保存済み」の表示を隠すために使う。
+  const sheetCovers = [...bottomOverlaySheetOwners].some(
+    (ownerId) => (bottomOverlayInsetOwners.get(ownerId) ?? 0) > 0,
+  );
+  if (sheetCovers) {
+    document.documentElement.dataset.bottomOverlaySheet = "";
+  } else {
+    delete document.documentElement.dataset.bottomOverlaySheet;
+  }
+};
+
+/**
+ * 画面の右下に重なるシートや下端バーの、操作ボタンの行の高さを知らせる。
+ * 保存状態の表示が、その行に重ならない位置へ上がるために使う。
+ */
+export const setBottomOverlayInsetAttribute = (
+  ownerId: string,
+  insetPx: number,
+  isSheet = false,
+): void => {
+  if (!Number.isFinite(insetPx)) return;
+  bottomOverlayInsetOwners.set(ownerId, Math.max(0, Math.ceil(insetPx)));
+  if (isSheet) bottomOverlaySheetOwners.add(ownerId);
+  else bottomOverlaySheetOwners.delete(ownerId);
+  syncBottomOverlayInsetAttribute();
+};
+
+export const clearBottomOverlayInsetAttribute = (ownerId: string): void => {
+  bottomOverlayInsetOwners.delete(ownerId);
+  bottomOverlaySheetOwners.delete(ownerId);
+  syncBottomOverlayInsetAttribute();
 };
