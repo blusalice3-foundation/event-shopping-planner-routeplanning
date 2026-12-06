@@ -211,6 +211,8 @@ export const useEventTransferCommands = ({
     // Results already shown for this snapshot, by option combination. Opening
     // the options again creates a new session, which starts with none.
     previews: Map<string, ExportPreviewResult>;
+    // Day maps of this snapshot that already passed validation.
+    validatedMaps: WeakSet<object>;
   } | null>(null);
 
   useEffect(
@@ -245,7 +247,12 @@ export const useEventTransferCommands = ({
           alert("出力できるアイテムがありません。");
           return;
         }
-        setExportSession({ eventName, snapshot, previews: new Map() });
+        setExportSession({
+          eventName,
+          snapshot,
+          previews: new Map(),
+          validatedMaps: new WeakSet(),
+        });
         openExport(eventName);
       } catch {
         alert("出力内容を確認できません。再試行してください。");
@@ -270,6 +277,7 @@ export const useEventTransferCommands = ({
               exportSession.snapshot,
               exportSession.eventName,
               options,
+              exportSession.validatedMaps,
             ),
           };
         } catch (error) {

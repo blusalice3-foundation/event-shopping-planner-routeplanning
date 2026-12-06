@@ -721,4 +721,227 @@ describe("export options preview without copying the selection", () => {
       previewWorkbookManifest(frozenSource(), "event", selection),
     ).toThrow("品目データは必須です。");
   });
+
+  describe("remembering the day maps that already passed", () => {
+    const day = " 1日目　";
+    const map = "１日目マップ";
+    const cases: {
+      name: string;
+      failsWith?: ExportOptions;
+      change: (snapshot: PersistenceSnapshot) => void;
+    }[] = [
+      { name: "valid data", change: () => {} },
+      {
+        name: "an item with a malformed price",
+        failsWith: options(false, false, false),
+        change: (snapshot) => {
+          (snapshot.eventLists.event[0] as { price: unknown }).price = "500";
+        },
+      },
+      {
+        name: "a map hall assignment that names a missing hall",
+        failsWith: options(true, true, true),
+        change: (snapshot) => {
+          snapshot.eventConsistency.event.days[day].maps[map].assignments.A = {
+            kind: "map",
+            mapKey: map,
+            hallId: "missing",
+          };
+        },
+      },
+      {
+        name: "a map with a malformed size",
+        failsWith: options(false, true, false),
+        change: (snapshot) => {
+          (snapshot.mapData.event[map] as { maxRow: unknown }).maxRow = "3";
+        },
+      },
+      {
+        name: "a map with a malformed cell",
+        failsWith: options(false, true, false),
+        change: (snapshot) => {
+          (snapshot.mapData.event[map] as { cells: unknown[] }).cells = [
+            { row: "1" },
+          ];
+        },
+      },
+      {
+        // Not an error today; it stays the same with remembered maps.
+        name: "a hall outside the map",
+        change: (snapshot) => {
+          (
+            snapshot.hallDefinitions.event[map] as {
+              vertices: { row: number; col: number }[];
+            }[]
+          )[0].vertices[1] = { row: 1, col: 99 };
+        },
+      },
+      {
+        // Not an error today; it stays the same with remembered maps.
+        name: "a saved route outside the map",
+        change: (snapshot) => {
+          snapshot.eventConsistency.event.days[day].maps[
+            map
+          ].route!.visitOrder[0].row = 99;
+        },
+      },
+    ];
+
+    describe.each(cases)("$name", ({ change, failsWith }) => {
+      if (failsWith)
+        it("fails without remembering, so the comparison below is not vacuous", () => {
+          const plain = outcome(() =>
+            previewWorkbookManifest(frozenSource(change), "event", failsWith),
+          );
+          expect(plain.errorName).toBe("Error");
+          expect(plain.errorMessage).not.toBe("");
+        });
+
+      it("gives the same result for every combination after every other one", () => {
+        const plainSource = frozenSource(change);
+        const plain = everyOption.map((selection) =>
+          outcome(() =>
+            previewWorkbookManifest(plainSource, "event", selection),
+          ),
+        );
+        for (const [firstIndex, first] of everyOption.entries()) {
+          // One set per pair: the second call sees what the first one left.
+          const remembering = frozenSource(change);
+          const validatedMaps = new WeakSet<object>();
+          expect(
+            outcome(() =>
+              previewWorkbookManifest(
+                remembering,
+                "event",
+                first,
+                validatedMaps,
+              ),
+            ),
+          ).toEqual(plain[firstIndex]);
+          for (const [secondIndex, second] of everyOption.entries())
+            expect(
+              outcome(() =>
+                previewWorkbookManifest(
+                  remembering,
+                  "event",
+                  second,
+                  validatedMaps,
+                ),
+              ),
+            ).toEqual(plain[secondIndex]);
+          expect(remembering).toEqual(plainSource);
+        }
+      });
+    });
+
+    const mapOf = (snapshot: PersistenceSnapshot): object =>
+      snapshot.mapData.event[map] as object;
+    const countingCellReads = (change: (s: PersistenceSnapshot) => void) => {
+      const snapshot = structuredClone(source());
+      change(snapshot);
+      const reads = { count: 0 };
+      (snapshot.mapData.event as Record<string, object>)[map] = new Proxy(
+        deepFreeze(mapOf(snapshot)),
+        {
+          get(target, key, receiver) {
+            if (key === "cells") reads.count++;
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        },
+      );
+      return { snapshot, reads };
+    };
+
+    it("checks the cells of a passed map once, and only for the same map object", () => {
+      const withMaps = options(true, true, true);
+      const otherWithMaps = options(false, true, false);
+
+      const plain = countingCellReads(() => {});
+      previewWorkbookManifest(plain.snapshot, "event", withMaps);
+      const plainFirst = plain.reads.count;
+      expect(plainFirst).toBeGreaterThan(0);
+      previewWorkbookManifest(plain.snapshot, "event", otherWithMaps);
+      expect(plain.reads.count).toBeGreaterThan(plainFirst);
+
+      const remembered = countingCellReads(() => {});
+      const validatedMaps = new WeakSet<object>();
+      previewWorkbookManifest(
+        remembered.snapshot,
+        "event",
+        withMaps,
+        validatedMaps,
+      );
+      const rememberedFirst = remembered.reads.count;
+      expect(rememberedFirst).toBeGreaterThan(0);
+      expect(rememberedFirst).toBeLessThan(plainFirst);
+      expect(validatedMaps.has(mapOf(remembered.snapshot))).toBe(true);
+      previewWorkbookManifest(
+        remembered.snapshot,
+        "event",
+        otherWithMaps,
+        validatedMaps,
+      );
+      expect(remembered.reads.count).toBe(rememberedFirst);
+
+      // An equal map that is another object is checked in full.
+      const replaced = countingCellReads(() => {});
+      previewWorkbookManifest(
+        replaced.snapshot,
+        "event",
+        withMaps,
+        validatedMaps,
+      );
+      expect(replaced.reads.count).toBe(rememberedFirst);
+    });
+
+    it.each([
+      {
+        name: "the map itself is malformed",
+        change: (snapshot: PersistenceSnapshot) => {
+          (snapshot.mapData.event[map] as { cells: unknown[] }).cells = [
+            { row: "1" },
+          ];
+        },
+      },
+      {
+        name: "another part of the selection is malformed",
+        change: (snapshot: PersistenceSnapshot) => {
+          (snapshot.eventLists.event[0] as { price: unknown }).price = "500";
+        },
+      },
+    ])("does not remember a map when $name", ({ change }) => {
+      const { snapshot, reads } = countingCellReads(change);
+      const validatedMaps = new WeakSet<object>();
+      const selection = options(true, true, true);
+      const first = outcome(() =>
+        previewWorkbookManifest(snapshot, "event", selection, validatedMaps),
+      );
+      expect(first.errorName).toBe("Error");
+      expect(validatedMaps.has(mapOf(snapshot))).toBe(false);
+      const firstReads = reads.count;
+      expect(
+        outcome(() =>
+          previewWorkbookManifest(snapshot, "event", selection, validatedMaps),
+        ),
+      ).toEqual(first);
+      expect(reads.count).toBe(firstReads * 2);
+    });
+
+    it("leaves the copying selection for the export unchanged", () => {
+      const { snapshot, reads } = countingCellReads(() => {});
+      const validatedMaps = new WeakSet<object>();
+      const selection = options(true, true, true);
+      const manifest = previewWorkbookManifest(
+        snapshot,
+        "event",
+        selection,
+        validatedMaps,
+      );
+      const before = reads.count;
+      const exported = selectWorkbookContent(source(), "event", selection);
+      expect(exported.manifest).toEqual(manifest);
+      expect(reads.count).toBe(before);
+      expect(validatedMaps.has(mapOf(exported.snapshot))).toBe(false);
+    });
+  });
 });

@@ -174,6 +174,7 @@ function selectContent(
   name: string,
   options: ExportOptions,
   copy: boolean,
+  validatedMaps?: WeakSet<object>,
 ): { snapshot: PersistenceSnapshot; manifest: ContentManifest } {
   if (!options.includeItems) throw new Error("品目データは必須です。");
   // An export owns its selection, so it copies every selected value. The
@@ -272,9 +273,15 @@ function selectContent(
       pendingIncluded(pending, L, M, R),
     ),
   );
+  const structureErrors = validateSnapshotStructure(next, true, validatedMaps);
+  // A selection without structural errors has only valid day maps. The caller
+  // keeps them unchanged, so later checks of the same maps skip their cells.
+  if (validatedMaps && !structureErrors.length)
+    for (const map of Object.values(recordEntry(next.mapData, name) ?? {}))
+      if (map && typeof map === "object") validatedMaps.add(map);
   const errors = [
-    ...validateSnapshotStructure(next),
-    ...validateSnapshotReferences(next),
+    ...structureErrors,
+    ...validateSnapshotReferences(next, validatedMaps),
   ];
   if (errors.length) throw new Error(errors.join("\n"));
   const before = count(source, name),
@@ -338,13 +345,18 @@ export function selectWorkbookContent(
  * The manifest of `selectWorkbookContent` without copying the selected data.
  * The same validation runs on the same selection; the selection itself still
  * points into `source` and is discarded here, so callers only get the counts.
+ *
+ * `validatedMaps` remembers the day maps of `source` that already passed, so
+ * another call for the same unchanged `source` does not check their cells
+ * again. Pass it only while no day map of `source` is written into.
  */
 export function previewWorkbookManifest(
   source: PersistenceSnapshot,
   name: string,
   options: ExportOptions,
+  validatedMaps?: WeakSet<object>,
 ): ContentManifest {
-  return selectContent(source, name, options, false).manifest;
+  return selectContent(source, name, options, false, validatedMaps).manifest;
 }
 export function splitJsonCells(json: string): string[] {
   const parts: string[] = [];
