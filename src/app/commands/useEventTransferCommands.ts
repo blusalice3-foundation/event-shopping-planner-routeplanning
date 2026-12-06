@@ -218,7 +218,9 @@ export const useEventTransferCommands = ({
     async (eventName: string) => {
       const request = ++exportRequestRef.current;
       try {
-        const snapshot = structuredClone(await readExportSnapshot());
+        // readExportSnapshot already returns a private copy of the accepted
+        // values, so the export session keeps it without copying it again.
+        const snapshot = await readExportSnapshot();
         if (request !== exportRequestRef.current) return;
         if (
           !hasExportableItems(
