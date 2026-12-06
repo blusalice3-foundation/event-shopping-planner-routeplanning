@@ -1,0 +1,64 @@
+===== pc
+T cold-start(empty) 198
+T restore-xlsx 6161
+CPU 1
+INFO {"cards":3,"nodes":607,"h":800}
+SECTION detail
+M {"name":"[詳細] 購入状態を押す(1)","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":34,"node":65,"page":65,"save":1277}
+TRANS status0 [[23,"保存中…"],[1277,"保存済み"]]
+M {"name":"[詳細] 購入状態を押す(2)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":62,"page":61,"save":1189}
+TRANS status1 [[18,"保存中…"],[1189,"保存済み"]]
+M {"name":"[詳細] 購入状態を押す(3)","evMax":16,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":50,"page":49,"save":1194}
+TRANS status2 [[18,"保存中…"],[1194,"保存済み"]]
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":536,"evName":"pointerout","evRun":0,"lafMax":502,"lafSum":502,"busy":536,"node":562,"page":562,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":504,"evName":"pointerout","evRun":0,"lafMax":479,"lafSum":479,"busy":511,"node":534,"page":534,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":504,"evName":"pointerout","evRun":0,"lafMax":478,"lafSum":478,"busy":504,"node":540,"page":540,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":43,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":38,"page":38,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":44,"node":36,"page":36,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":32,"evName":"keydown","evRun":3,"lafMax":0,"lafSum":0,"busy":32,"node":39,"page":38,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":528,"evName":"pointerout","evRun":0,"lafMax":496,"lafSum":496,"busy":528,"node":521,"page":520,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":496,"evName":"keydown","evRun":465,"lafMax":466,"lafSum":466,"busy":497,"node":517,"page":517,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":512,"evName":"pointerout","evRun":0,"lafMax":482,"lafSum":482,"busy":512,"node":504,"page":504,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":496,"evName":"keydown","evRun":467,"lafMax":468,"lafSum":468,"busy":496,"node":517,"page":517,"save":""}
+M {"name":"[詳細] 出力オプションを開く","evMax":616,"evName":"pointerout","evRun":0,"lafMax":609,"lafSum":609,"busy":616,"node":645,"page":645,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":29,"page":29,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":280,"evName":"pointerout","evRun":0,"lafMax":275,"lafSum":275,"busy":280,"node":305,"page":305,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":280,"evName":"pointerout","evRun":0,"lafMax":276,"lafSum":276,"busy":280,"node":301,"page":301,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":37,"page":36,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":264,"evName":"pointerout","evRun":0,"lafMax":257,"lafSum":257,"busy":264,"node":295,"page":295,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":33,"page":33,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":264,"evName":"pointerout","evRun":0,"lafMax":258,"lafSum":258,"busy":264,"node":291,"page":291,"save":""}
+===== phone
+T cold-start(empty) 195
+T restore-xlsx 6224
+CPU 4
+INFO {"cards":3,"nodes":578,"h":844}
+SECTION detail
+M {"name":"[詳細] 購入状態を押す(1)","evMax":168,"evName":"pointerout","evRun":1,"lafMax":154,"lafSum":154,"busy":171,"node":269,"page":269,"save":1375}
+TRANS status0 [[164,"保存中…"],[1375,"保存済み"]]
+M {"name":"[詳細] 購入状態を押す(2)","evMax":40,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":40,"node":140,"page":140,"save":1202}
+TRANS status1 [[61,"保存中…"],[1202,"保存済み"]]
+M {"name":"[詳細] 購入状態を押す(3)","evMax":48,"evName":"pointerdown","evRun":3,"lafMax":0,"lafSum":0,"busy":48,"node":131,"page":131,"save":1247}
+TRANS status2 [[55,"保存中…"],[1247,"保存済み"]]
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":2224,"evName":"pointerout","evRun":0,"lafMax":2206,"lafSum":2206,"busy":2224,"node":2279,"page":2279,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":2280,"evName":"pointerout","evRun":1,"lafMax":2262,"lafSum":2262,"busy":2280,"node":2324,"page":2324,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":2224,"evName":"pointerout","evRun":1,"lafMax":2211,"lafSum":2211,"busy":2225,"node":2276,"page":2276,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":41,"node":52,"page":52,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":32,"evName":"keydown","evRun":13,"lafMax":0,"lafSum":0,"busy":32,"node":42,"page":42,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":32,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":38,"node":34,"page":34,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":24,"evName":"keydown","evRun":11,"lafMax":0,"lafSum":0,"busy":27,"node":48,"page":48,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":2352,"evName":"pointerout","evRun":1,"lafMax":2336,"lafSum":2336,"busy":2352,"node":2352,"page":2351,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":2168,"evName":"keydown","evRun":2152,"lafMax":2154,"lafSum":2154,"busy":2169,"node":2193,"page":2192,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":2256,"evName":"beforeinput","evRun":0,"lafMax":2241,"lafSum":2241,"busy":2275,"node":2280,"page":2280,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":2216,"evName":"keydown","evRun":2201,"lafMax":2205,"lafSum":2205,"busy":2218,"node":2237,"page":2238,"save":""}
+M {"name":"[詳細] 出力オプションを開く","evMax":2736,"evName":"pointerout","evRun":0,"lafMax":2728,"lafSum":2728,"busy":2736,"node":2795,"page":2794,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":45,"page":44,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":38,"page":37,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":1192,"evName":"pointerout","evRun":1,"lafMax":1184,"lafSum":1184,"busy":1192,"node":1225,"page":1225,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":1192,"evName":"pointerout","evRun":1,"lafMax":1188,"lafSum":1188,"busy":1192,"node":1234,"page":1234,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":24,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":63,"page":63,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":1200,"evName":"pointerout","evRun":1,"lafMax":1192,"lafSum":1192,"busy":1200,"node":1237,"page":1237,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":24,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":55,"page":55,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":1208,"evName":"pointerout","evRun":1,"lafMax":1204,"lafSum":1204,"busy":1208,"node":1242,"page":1242,"save":""}
