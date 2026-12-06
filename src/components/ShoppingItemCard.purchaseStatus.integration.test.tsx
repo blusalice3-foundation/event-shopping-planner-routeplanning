@@ -95,7 +95,7 @@ describe("ShoppingItemCard purchase status control", () => {
       renderCard({ layoutMode, viewMode, readOnly: true });
 
       const card = document.querySelector(
-        "div.rounded-lg.transition-all.duration-300",
+        "div.rounded-lg.transition-shadow.duration-300",
       );
       expect(card).toBeInTheDocument();
       expect(card).not.toHaveAttribute("aria-readonly");
