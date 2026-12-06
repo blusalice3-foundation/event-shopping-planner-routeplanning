@@ -138,10 +138,7 @@ describe("ItemEditDialog accessibility", () => {
         "ホール設定",
       ],
       [dialogQueries.getByRole("combobox", { name: "優先度" }), "優先度"],
-      [
-        dialogQueries.getByRole("textbox", { name: "利用者メモ" }),
-        "メモ",
-      ],
+      [dialogQueries.getByRole("textbox", { name: "利用者メモ" }), "メモ"],
       [dialogQueries.getByRole("textbox", { name: "URL" }), "URL"],
     ];
 
