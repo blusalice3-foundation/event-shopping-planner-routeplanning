@@ -14,6 +14,7 @@ import {
   decodeConsistencyRows,
   encodeConsistencyRows,
   parseContentManifest,
+  previewWorkbookManifest,
   selectWorkbookContent,
   splitJsonCells,
   validateWorkbookManifest,
@@ -571,5 +572,153 @@ describe("closed full-workbook declarations", () => {
         records: [...manifest.records, manifest.records[0]],
       }),
     ).toThrow("重複");
+  });
+});
+describe("export options preview without copying the selection", () => {
+  const deepFreeze = <T>(value: T): T => {
+    if (
+      value !== null &&
+      typeof value === "object" &&
+      !Object.isFrozen(value)
+    ) {
+      Object.freeze(value);
+      Object.values(value).forEach(deepFreeze);
+    }
+    return value;
+  };
+  // The fixture shares the default block detection settings by reference, so
+  // copy it before freezing.
+  const frozenSource = (
+    change: (snapshot: PersistenceSnapshot) => void = () => {},
+  ): PersistenceSnapshot => {
+    const snapshot = structuredClone(source());
+    change(snapshot);
+    return deepFreeze(snapshot);
+  };
+  const everyOption: ExportOptions[] = (["full", "simple"] as const).flatMap(
+    (format) =>
+      [false, true].flatMap((L) =>
+        [false, true].flatMap((M) =>
+          [false, true].map((R) => ({ ...options(L, M, R), format })),
+        ),
+      ),
+  );
+  const outcome = (
+    run: () => unknown,
+  ): { manifest?: unknown; errorName?: string; errorMessage?: string } => {
+    try {
+      return { manifest: run() };
+    } catch (error) {
+      return {
+        errorName: (error as Error).name,
+        errorMessage: (error as Error).message,
+      };
+    }
+  };
+
+  it.each(everyOption)(
+    "returns the manifest of the copying selection for %j",
+    (selection) => {
+      const frozen = frozenSource();
+      const copied = selectWorkbookContent(source(), "event", selection);
+      expect(previewWorkbookManifest(frozen, "event", selection)).toEqual(
+        copied.manifest,
+      );
+      // Reading a frozen source proves the preview wrote nothing to it.
+      expect(frozen).toEqual(source());
+    },
+  );
+
+  it("still copies the selected data for the export itself", () => {
+    const frozen = frozenSource();
+    const selected = selectWorkbookContent(
+      frozen,
+      "event",
+      options(true, true, true),
+    );
+    const day = " 1日目　";
+    const map = "１日目マップ";
+    expect(selected.snapshot.mapData.event).toEqual(frozen.mapData.event);
+    expect(selected.snapshot.mapData.event).not.toBe(frozen.mapData.event);
+    expect(selected.snapshot.mapData.event[map]).not.toBe(
+      frozen.mapData.event[map],
+    );
+    expect(selected.snapshot.hallDefinitions.event[map]).not.toBe(
+      frozen.hallDefinitions.event[map],
+    );
+    expect(selected.snapshot.executeModeItems.event[day]).not.toBe(
+      frozen.executeModeItems.event[day],
+    );
+    expect(
+      selected.snapshot.eventConsistency.event.days[day].maps[map].assignments,
+    ).not.toBe(frozen.eventConsistency.event.days[day].maps[map].assignments);
+    expect(Object.isFrozen(selected.snapshot.mapData.event[map])).toBe(false);
+  });
+
+  describe.each([
+    {
+      name: "an item with a malformed price",
+      failsWith: options(false, false, false),
+      change: (snapshot: PersistenceSnapshot) => {
+        (snapshot.eventLists.event[0] as { price: unknown }).price = "500";
+      },
+    },
+    {
+      name: "an execute column that names a missing item",
+      failsWith: options(true, false, false),
+      change: (snapshot: PersistenceSnapshot) => {
+        snapshot.executeModeItems.event[" 1日目　"].push("missing");
+      },
+    },
+    {
+      name: "a map hall assignment that names a missing hall",
+      failsWith: options(true, true, true),
+      change: (snapshot: PersistenceSnapshot) => {
+        snapshot.eventConsistency.event.days[" 1日目　"].maps[
+          "１日目マップ"
+        ].assignments.A = {
+          kind: "map",
+          mapKey: "１日目マップ",
+          hallId: "missing",
+        };
+      },
+    },
+  ])("validation of $name", ({ change, failsWith }) => {
+    it("fails in the copying selection, so the comparison below is not vacuous", () => {
+      const copied = outcome(() =>
+        selectWorkbookContent(frozenSource(change), "event", failsWith),
+      );
+      expect(copied.errorName).toBe("Error");
+      expect(copied.errorMessage).not.toBe("");
+    });
+    it.each(everyOption)(
+      "throws the same error, or returns the same manifest, for %j",
+      (selection) => {
+        const copied = outcome(
+          () =>
+            selectWorkbookContent(frozenSource(change), "event", selection)
+              .manifest,
+        );
+        expect(
+          outcome(() =>
+            previewWorkbookManifest(frozenSource(change), "event", selection),
+          ),
+        ).toEqual(copied);
+      },
+    );
+  });
+
+  it("rejects attempts to omit mandatory items with the same message", () => {
+    const selection = { ...options(false, false, false), includeItems: false };
+    expect(
+      outcome(() =>
+        previewWorkbookManifest(frozenSource(), "event", selection),
+      ),
+    ).toEqual(
+      outcome(() => selectWorkbookContent(frozenSource(), "event", selection)),
+    );
+    expect(() =>
+      previewWorkbookManifest(frozenSource(), "event", selection),
+    ).toThrow("品目データは必須です。");
   });
 });

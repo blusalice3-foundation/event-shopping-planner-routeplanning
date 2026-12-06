@@ -1,4 +1,7 @@
-export { selectWorkbookContent as selectEventExportContent } from "../../xlsx/domain/consistencyWorkbook";
+export {
+  previewWorkbookManifest as previewEventExportManifest,
+  selectWorkbookContent as selectEventExportContent,
+} from "../../xlsx/domain/consistencyWorkbook";
 import type { EventConsistencyStore } from "../../types/consistency";
 import type {
   DayModeState,

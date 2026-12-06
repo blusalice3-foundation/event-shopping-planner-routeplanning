@@ -55,7 +55,7 @@ import {
 import {
   buildEventExportFile,
   hasExportableItems,
-  selectEventExportContent,
+  previewEventExportManifest,
 } from "../../features/events/exportFlow";
 import {
   buildXlsxEventRestoreSource,
@@ -136,7 +136,7 @@ export interface EventTransferCommands {
   handleExportEvent(eventName: string): Promise<void>;
   previewEventExport(
     options: ExportOptions,
-  ): ReturnType<typeof selectEventExportContent>["manifest"];
+  ): ReturnType<typeof previewEventExportManifest>;
   handleBackupExport(): void;
   handlePersistenceRecoveryExport(): PersistenceRecoveryExportResult;
   handleBackupRestoreRequest(): void;
@@ -243,11 +243,13 @@ export const useEventTransferCommands = ({
     (options: ExportOptions) => {
       if (!exportSession || exportSession.eventName !== exportEventName)
         throw new Error("出力内容を確認し直してください。");
-      return selectEventExportContent(
+      // The session snapshot is private to this hook and never changes while
+      // the options are open, so the preview counts it without copying it.
+      return previewEventExportManifest(
         exportSession.snapshot,
         exportSession.eventName,
         options,
-      ).manifest;
+      );
     },
     [exportSession, exportEventName],
   );
