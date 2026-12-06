@@ -1,0 +1,78 @@
+===== export-open-1
+-- inclusive (ms)
+   166  (anon)@release-role.js:1:62838  | ()=>{if(r)throw r;return C()}).catch(M=>{throw Di(M)&&o(M),r??M});return t=j.catch(()=>{}),j}function I(C){for(const j of C)c.set(j,(c.get(j)??0)+1)}function k(){const C=
+   166  (anon)@release-role.js:1:69571  | ()=>structuredClone((e.readExportCurrent??e.readCurrent)()))}}var ID=lc((e=>{var t=Symbol.for("react.element"),n=Symbol.for("react.portal"),r=Symbol.for("react.fragment")
+   105  (anon)@release-role.js:14:34829  | (){(cr&6)===0&&di()}),v=null;else{switch(Br(S)){case 1:v=Qn;break;case 4:v=er;break;case 16:v=Jn;break;case 536870912:v=xe;break;default:v=Jn}v=Hw(v,$w.bind(null,i))}i.ca
+   105  di@release-role.js:12:3177  | (){if(!Yf&&Bo!==null){Yf=!0;var i=0,d=Tn;try{var v=Bo;for(Tn=1;i<v.length;i++){var S=v[i];do S=S(!0);while(S!==null)}Bo=null,$u=!1}catch(R){throw Bo!==null&&(Bo=Bo.slice(
+   105  Fw@release-role.js:14:37193  | (i){if((cr&6)!==0)throw Error(r(327));af();var d=At(i,0);if((d&1)===0)return to(i,sn()),null;var v=g0(i,d);if(i.tag!==0&&v===2){var S=Nt(i);S!==0&&(d=S,v=av(i,S))}if(v===
+    97  g0@release-role.js:14:40201  | (i,d){var v=cr;cr|=2;var S=Bw();(Bs!==i||ta!==d)&&(Tl=null,Ld(i,d));do try{cN();break}catch(R){Kw(i,R)}while(!0);if(ep(),cr=v,c0.current=S,bs!==null)throw Error(r(261));r
+    97  cN@release-role.js:14:40404  | (){for(;bs!==null;)Vw(bs)}function dN(){for(;bs!==null&&!Vn();)Vw(bs)}function Vw(i){var d=hN(i.alternate,i,wo);i.memoizedProps=i.pendingProps,d===null?zw(i):bs=d,ev.curr
+    96  hN@release-role.js:14:44609  | (i,d,v){if(i!==null)if(i.memoizedProps!==d.pendingProps||fa.current)Za=!0;else{if((i.lanes&v)===0&&(d.flags&128)===0)return Za=!1,XR(i,d,v);Za=(i.flags&131072)!==0}else Z
+    96  Ol@release-role.js:12:17736  | (i,d,v,S,R,P){if(bo=P,zr=d,d.memoizedState=null,d.updateQueue=null,d.lanes=0,vi.current=i===null||i.memoizedState===null?HR:WR,i=v(S,R),Nd){P=0;do{if(Nd=!1,Dd=0,25<=P)thr
+    95  V4@release-role.js:37:59521  | ({isOpen:e,onClose:t,onExport:n,hasMapData:r,previewManifest:s})=>{const a=(0,p.useId)(),{dialogRef:o,onDialogKeyDown:c}=Ps({isOpen:e,containExternalFocus:!0,onEscape:t})
+    94  e.useMemo@release-role.js:1:75868  | (L,Q){return z.current.useMemo(L,Q)},e.useReducer=function(L,Q,me){return z.current.useReducer(L,Q,me)},e.useRef=function(L){return z.current.useRef(L)},e.useState=functi
+    94  useMemo@release-role.js:12:24195  | (i,d){var v=zo();return d=d===void 0?null:d,i=i(),v.memoizedState=[i,d],i},useReducer:function(i,d,v){var S=zo();return d=v!==void 0?v(d):d,S.memoizedState=S.baseState=d,
+    94  (anon)@release-role.js:37:60153  | ()=>{try{return{manifest:s?.({includeItems:g,includeLayoutInfo:x,includeMapData:y,includeRouteInfo:b,format:w})}}catch(D){return{previewError:D instanceof Error?D.message
+    94  (anon)@release-role.js:45:6443  | $=>{if(!O||O.eventName!==a)throw new Error("出力内容を確認し直してください。");const W=MF($);let V=O.previews.get(W);if(!V){try{V={manifest:PL(O.snapshot,O.eventName,$)}}catch(_){V={erro
+    94  PL@release-role.js:7:712  | (e,t,n){return OL(e,t,n,!1).manifest}function LL(e){const t=[];for(let n=0;n<e.length;){let r=Math.min(n+3e4,e.length);r<e.length&&/[\uD800-\uDBFF]/.test(e[r-1])&&r--,t.p
+    94  OL@release-role.js:6:5652  | (e,t,n,r){if(!n.includeItems)throw new Error("品目データは必須です。");const s=k=>r?structuredClone(k):k,a=n.format==="full",o=a&&n.includeLayoutInfo,c=a&&n.includeMapData,f=a&&n.in
+    94  lb@release-role.js:2:14588  | (e,t,n=t,r)=>{const s=h2(e,t),a=new Set,o=new Map,c=new Map,f=new Map,u=new Map,m=new Map;s.eventLists&&Object.entries(s.eventLists).forEach(([g,x])=>{a.add(g);const y=ne
+    92  (anon)@release-role.js:2:15918  | ([g,x])=>{_l("mapData",g,a,n);const y=`data.mapData.${g}`,b=ur(x,y,t);if(!b)return;const w=new Set(Object.keys(b));u.set(g,w);const I=new Map;m.set(g,I),Object.entries(b)
+    92  (anon)@release-role.js:2:16097  | ([k,E])=>{const D=pg(E)&&r?.has(E)?{maxRow:E.maxRow,maxCol:E.maxCol}:S2(E,`${y}.${k}`,t);D&&I.set(k,D)})}),s.mapRotationSettings&&Object.entries(s.mapRotationSettings).fo
+    92  S2@release-role.js:2:13374  | (e,t,n)=>{const r=ur(e,t,n);if(!r)return null;ou(r,"sheetName",t,n),Zd(r,"rows",t,n,0),Zd(r,"cols",t,n,0);const s=uo(r,"maxRow",t,n,0),a=uo(r,"maxCol",t,n,0),o=s!==void 0
+    84  (anon)@release-role.js:2:13625  | (c,f)=>{x2(c,`${t}.cells[${f}]`,n,o)}),Ri(r.mergedCells,`${t}.mergedCells`,n)?.forEach((c,f)=>{y2(c,`${t}.mergedCells[${f}]`,n,o)}),Ri(r.blocks,`${t}.blocks`,n)?.forEach(
+    60  x2@release-role.js:2:11891  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),rE(s,"value",t,n),kk(s,"backgroundColor",t,n,!0),kk(s,"fontColor",t,n,!1),Fr(s,"borders")?v2(s.borders,`${t}.borders`,n):y
+    47  Ni@release-role.js:2:19581  | (e,t=!0,n){const r=[];return pg(e)?(lb(e,r,[],n),t&&r.push(...Rm(e.eventConsistency)),r):["data: オブジェクトである必要があります"]}function nc(e,t){const n=[];return lb(e,[],n,t),n.push
+    47  nc@release-role.js:2:19708  | (e,t){const n=[];return lb(e,[],n,t),n.push(...P1(e)),n}function j2(e,t){const n=[],r=[];return lb(e,n,r,t),n.push(...Rm(e.eventConsistency)),r.push(...P1(e)),[...n,...r]
+    35  (garbage collector)@:-1:-1  | 
+     8  om@release-role.js:2:10574  | (e,t,n,r=1,s=null)=>{const a=ur(e,t,n);if(!a)return null;const o=uo(a,"row",t,n,r),c=uo(a,"col",t,n,r);return s&&o!==void 0&&o>s.maxRow&&yn(n,`${t}.row`,`マップの最大行${s.maxRo
+     8  Ad@release-role.js:14:40929  | (i,d,v){var S=Tn,R=Uo.transition;try{Uo.transition=null,Tn=1,uN(i,d,v,S)}finally{Uo.transition=R,Tn=S}return null}function uN(i,d,v,S){do af();while(Dc!==null);if((cr&6)!
+     8  uN@release-role.js:14:41054  | (i,d,v,S){do af();while(Dc!==null);if((cr&6)!==0)throw Error(r(327));v=i.finishedWork;var R=i.finishedLanes;if(v===null)return null;if(i.finishedWork=null,i.finishedLanes
+     7  oN@release-role.js:14:31496  | (i,d,v){un=i,Lw(i,d,v)}function Lw(i,d,v){for(var S=(i.mode&1)!==0;un!==null;){var R=un,P=R.child;if(R.tag===22&&S){var J=R.memoizedState!==null||i0;if(!J){var be=R.alter
+     7  Lw@release-role.js:14:31530  | (i,d,v){for(var S=(i.mode&1)!==0;un!==null;){var R=un,P=R.child;if(R.tag===22&&S){var J=R.memoizedState!==null||i0;if(!J){var be=R.alternate,_e=be!==null&&be.memoizedStat
+     7  Aw@release-role.js:14:32012  | (i){for(;un!==null;){var d=un;if((d.flags&8772)!==0){var v=d.alternate;try{if((d.flags&8772)!==0)switch(d.tag){case 0:case 11:case 15:ha||l0(5,d);break;case 1:var S=d.sta
+     7  l0@release-role.js:14:24493  | (i,d){if(d=d.updateQueue,d=d!==null?d.lastEffect:null,d!==null){var v=d=d.next;do{if((v.tag&i)===i){var S=v.create;v.destroy=S()}v=v.next}while(v!==d)}}function Jg(i){var
+     7  (anon)@release-role.js:15:27758  | ()=>{if(!e)return;const o=document.activeElement instanceof HTMLElement&&document.activeElement!==document.body?document.activeElement:null,c=a.current;if(!c)return;c.has
+     7  Aj@release-role.js:15:21981  | (e,t,n=!1){const r={element:e,restore:t,layers:TA(e)},s=()=>{const m=typeof r.restore=="function"?r.restore():r.restore;return m?.isConnected?m:null},a=ji.findIndex(m=>_A
+     7  TA@release-role.js:15:20537  | (e){const t=[];for(let n=e;n;n=n.parentElement){const r=getComputedStyle(n),s=r.zIndex!==""&&r.zIndex!=="auto",a=r.position!==""&&r.position!=="static",o=s&&!a&&n.parentE
+     3  (anon)@release-role.js:2:13795  | (c,f)=>{k2(c,`${t}.blocks[${f}]`,n,o)}),o},I2=(e,t,n)=>{const r=ur(e,t,n);r&&["initialAngle","mapTabAngle","focusModeAngle"].forEach(s=>{Tm(r,s,t,n)})},C2=(e,t,n)=>{const
+     3  nE@release-role.js:2:7383  | (e,t,n,r,s)=>{const a=Yl(e,t,n,r);if(a!==void 0){if(!s.has(a)){yn(r,`${n}.${t}`,"既知の値である必要があります");return}return a}},Fd=(e,t,n,r,s,a)=>{const o=uo(e,t,n,r,s);if(o!==void 0
+     2  k2@release-role.js:2:12823  | (e,t,n,r)=>{const s=ur(e,t,n);if(!s)return;Yl(s,"name",t,n);const a={startRow:uo(s,"startRow",t,n,1),startCol:uo(s,"startCol",t,n,1),endRow:uo(s,"endRow",t,n,1),endCol:uo
+     2  (anon)@release-role.js:2:13073  | (o,c)=>{b2(o,`${t}.numberCells[${c}]`,n,r)}),Fr(s,"nameCells")&&ib(s.nameCells,`${t}.nameCells`,n,1,r),ou(s,"color",t,n),ou(s,"id",t,n),am(s,"isAutoDetected",t,n),am(s,"i
+     1  structuredClone@:-1:-1  | 
+     1  zw@release-role.js:14:40594  | (i){var d=i;do{var v=d.alternate;if(i=d.return,(d.flags&32768)===0){if(v=nN(v,d,wo),v!==null){bs=v;return}}else{if(v=rN(v,d),v!==null){v.flags&=32767,bs=v;return}if(i!==n
+     1  nN@release-role.js:14:14879  | (i,d,v){var S=d.pendingProps;switch(Bu(d),d.tag){case 2:case 16:case 15:case 0:case 11:case 7:case 8:case 12:case 9:case 14:return ma(d),null;case 1:return pa(d.type)&&_u
+     1  b2@release-role.js:2:12418  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),Tm(s,"value",t,n))},ib=(e,t,n,r=1,s=null)=>{Ri(e,t,n)?.forEach((a,o)=>{om(a,`${t}[${o}]`,n,r,s)})},w2=(e,t,n,r)=>{const s=
+     1  (anon)@:0:1  | 
+     1  evaluate@:304:10  | 
+-- self (ms)
+   165  (anon)@release-role.js:1:69571  | ()=>structuredClone((e.readExportCurrent??e.readCurrent)()))}}var ID=lc((e=>{var t=Symbol.for("react.element"),n=Symbol.for("react.portal"),r=Symbol.for("react.fragment")
+    49  x2@release-role.js:2:11891  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),rE(s,"value",t,n),kk(s,"backgroundColor",t,n,!0),kk(s,"fontColor",t,n,!1),Fr(s,"borders")?v2(s.borders,`${t}.borders`,n):y
+    35  (garbage collector)@:-1:-1  | 
+    24  (anon)@release-role.js:2:13625  | (c,f)=>{x2(c,`${t}.cells[${f}]`,n,o)}),Ri(r.mergedCells,`${t}.mergedCells`,n)?.forEach((c,f)=>{y2(c,`${t}.mergedCells[${f}]`,n,o)}),Ri(r.blocks,`${t}.blocks`,n)?.forEach(
+     8  om@release-role.js:2:10574  | (e,t,n,r=1,s=null)=>{const a=ur(e,t,n);if(!a)return null;const o=uo(a,"row",t,n,r),c=uo(a,"col",t,n,r);return s&&o!==void 0&&o>s.maxRow&&yn(n,`${t}.row`,`マップの最大行${s.maxRo
+     7  TA@release-role.js:15:20537  | (e){const t=[];for(let n=e;n;n=n.parentElement){const r=getComputedStyle(n),s=r.zIndex!==""&&r.zIndex!=="auto",a=r.position!==""&&r.position!=="static",o=s&&!a&&n.parentE
+     4  S2@release-role.js:2:13374  | (e,t,n)=>{const r=ur(e,t,n);if(!r)return null;ou(r,"sheetName",t,n),Zd(r,"rows",t,n,0),Zd(r,"cols",t,n,0);const s=uo(r,"maxRow",t,n,0),a=uo(r,"maxCol",t,n,0),o=s!==void 0
+     3  nE@release-role.js:2:7383  | (e,t,n,r,s)=>{const a=Yl(e,t,n,r);if(a!==void 0){if(!s.has(a)){yn(r,`${n}.${t}`,"既知の値である必要があります");return}return a}},Fd=(e,t,n,r,s,a)=>{const o=uo(e,t,n,r,s);if(o!==void 0
+     1  structuredClone@:-1:-1  | 
+     1  Yl@release-role.js:2:5952  | (e,t,n,r,s=!1)=>{const a=`${n}.${t}`;if(!Fr(e,t)){yn(r,a,"必須項目がありません");return}if(typeof e[t]!="string"){yn(r,a,"文字列である必要があります");return}const o=e[t];if(s&&o.length===0){yn
+     1  N6@release-role.js:74:67925  | ({values:e,setters:t,persistenceCommands:n,saveDelayMs:r=500,externalMutations:s=!1,onHydratedSnapshot:a}){const[o,c]=(0,p.useState)({status:"loading"}),[f,u]=(0,p.useSta
+     1  k2@release-role.js:2:12823  | (e,t,n,r)=>{const s=ur(e,t,n);if(!s)return;Yl(s,"name",t,n);const a={startRow:uo(s,"startRow",t,n,1),startCol:uo(s,"startCol",t,n,1),endRow:uo(s,"endRow",t,n,1),endCol:uo
+     1  getComputedStyle@:-1:-1  | 
+     1  (anon)@release-role.js:2:13073  | (o,c)=>{b2(o,`${t}.numberCells[${c}]`,n,r)}),Fr(s,"nameCells")&&ib(s.nameCells,`${t}.nameCells`,n,1,r),ou(s,"color",t,n),ou(s,"id",t,n),am(s,"isAutoDetected",t,n),am(s,"i
+     1  focus@:-1:-1  | 
+     1  (anon)@:-1:-1  | 
+     1  createElement@:-1:-1  | 
+     1  lb@release-role.js:2:14588  | (e,t,n=t,r)=>{const s=h2(e,t),a=new Set,o=new Map,c=new Map,f=new Map,u=new Map,m=new Map;s.eventLists&&Object.entries(s.eventLists).forEach(([g,x])=>{a.add(g);const y=ne
+     1  Ol@release-role.js:12:17736  | (i,d,v,S,R,P){if(bo=P,zr=d,d.memoizedState=null,d.updateQueue=null,d.lanes=0,vi.current=i===null||i.memoizedState===null?HR:WR,i=v(S,R),Nd){P=0;do{if(Nd=!1,Dd=0,25<=P)thr
+     1  aS@release-role.js:6:4373  | (e,t){const n=A(e.eventConsistency,t)??hl(),r=Object.values(n.days),s=r.flatMap(f=>f.mapless?[f.mapless]:[]),a=r.flatMap(f=>Object.values(f.maps)),o=(f,u)=>f.reduce((m,h)
+     1  c@release-role.js:7:11991  | (f,u,m){var h,g={},x=null,y=null;m!==void 0&&(x=""+m),u.key!==void 0&&(x=""+u.key),u.ref!==void 0&&(y=u.ref);for(h in u)s.call(u,h)&&!o.hasOwnProperty(h)&&(g[h]=u[h]);if(
+     1  (anon)@release-role.js:2:14862  | (k,E)=>{const D=`${I}[${E}]`,C=m2(k,D,t);if(C&&(w.push(C),C.id!==void 0)){if(y.has(C.id)){yn(t,`${D}.id`,`イベント内で品目ID「${C.id}」が重複しています`);return}y.add(C.id),C.eventDate!==v
+     1  wv@release-role.js:2:10311  | (e,t,n,r,s)=>{const a=r.get(e);a&&!a.has(t)&&yn(s,n,`存在しない品目ID「${t}」を参照しています`)},h2=(e,t)=>{const n={};return e2.filter(r=>r!=="eventConsistency").forEach(r=>{const s=`dat
+     1  (anon)@release-role.js:2:13795  | (c,f)=>{k2(c,`${t}.blocks[${f}]`,n,o)}),o},I2=(e,t,n)=>{const r=ur(e,t,n);r&&["initialAngle","mapTabAngle","focusModeAngle"].forEach(s=>{Tm(r,s,t,n)})},C2=(e,t,n)=>{const
+     1  (anon)@release-role.js:2:11213  | ([s,a,o])=>{a!==void 0&&a>o&&yn(n,`${t}.${s}`,`マップの最大${s.endsWith("Row")?"行":"列"}${o}以内である必要があります`)})},rE=(e,t,n,r)=>{const s=`${n}.${t}`;if(!Fr(e,t)){yn(r,s,"必須項目がありません"
+     1  ob@release-role.js:2:10856  | (e,t,n,r)=>{e.startRow!==void 0&&e.endRow!==void 0&&e.startRow>e.endRow&&yn(n,`${t}.endRow`,"startRow以上である必要があります"),e.startCol!==void 0&&e.endCol!==void 0&&e.startCol>e.e
+     1  parseAttributeSelector@:1730:31  | 
+     1  nN@release-role.js:14:14879  | (i,d,v){var S=d.pendingProps;switch(Bu(d),d.tag){case 2:case 16:case 15:case 0:case 11:case 7:case 8:case 12:case 9:case 14:return ma(d),null;case 1:return pa(d.type)&&_u
+     0  wi@release-role.js:14:27432  | (i,d){var v=d.deletions;if(v!==null)for(var S=0;S<v.length;S++){var R=v[S];try{var P=i,J=d,be=J;e:for(;be!==null;){switch(be.tag){case 5:ea=be.stateNode,bi=!1;break e;cas
+     0  D@release-role.js:7:23535  | (i,d,v,S){var R=I.hasOwnProperty(d)?I[d]:null;(R!==null?R.type!==0:S||!(2<d.length)||d[0]!=="o"&&d[0]!=="O"||d[1]!=="n"&&d[1]!=="N")&&(b(d,v,R,S)&&(v=null),S||R===null?x(

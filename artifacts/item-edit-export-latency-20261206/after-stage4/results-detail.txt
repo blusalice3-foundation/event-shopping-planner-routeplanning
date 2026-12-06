@@ -1,0 +1,57 @@
+# Stages 2-4 (commit 0d70f44). Export options rows of the "detail" and "events" sections only. Two runs per width.
+== pc (CPU 1)
+M {"name":"[詳細] 出力オプションを開く","evMax":288,"evName":"pointerout","evRun":0,"lafMax":281,"lafSum":281,"busy":288,"node":331,"page":331,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":25,"page":25,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":96,"evName":"pointerout","evRun":0,"lafMax":93,"lafSum":93,"busy":96,"node":126,"page":125,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":40,"page":40,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":38,"page":37,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":30,"page":30,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":30,"page":30,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":32,"page":32,"save":""}
+M {"name":"出力オプションを開く","evMax":264,"evName":"pointerout","evRun":0,"lafMax":255,"lafSum":255,"busy":264,"node":295,"page":295,"save":""}
+M {"name":"出力オプションを閉じる","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":43,"page":43,"save":""}
+M {"name":"出力オプションを開く(2回目)","evMax":264,"evName":"pointerout","evRun":0,"lafMax":262,"lafSum":262,"busy":297,"node":309,"page":309,"save":""}
+M {"name":"出力オプションを閉じる(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":51,"page":51,"save":""}
+== pc2 (CPU 1)
+M {"name":"[詳細] 出力オプションを開く","evMax":296,"evName":"pointerout","evRun":0,"lafMax":293,"lafSum":293,"busy":296,"node":333,"page":332,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":25,"page":25,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":26,"page":26,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":96,"evName":"pointerout","evRun":0,"lafMax":96,"lafSum":96,"busy":96,"node":122,"page":122,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":38,"page":38,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":41,"page":41,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":26,"page":26,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":28,"page":28,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":26,"page":26,"save":""}
+M {"name":"出力オプションを開く","evMax":280,"evName":"pointerout","evRun":0,"lafMax":279,"lafSum":279,"busy":280,"node":308,"page":308,"save":""}
+M {"name":"出力オプションを閉じる","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":45,"page":45,"save":""}
+M {"name":"出力オプションを開く(2回目)","evMax":256,"evName":"pointerout","evRun":0,"lafMax":255,"lafSum":255,"busy":290,"node":310,"page":310,"save":""}
+M {"name":"出力オプションを閉じる(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":44,"page":44,"save":""}
+== phone (CPU 4)
+M {"name":"[詳細] 出力オプションを開く","evMax":1488,"evName":"pointerout","evRun":0,"lafMax":1487,"lafSum":1487,"busy":1488,"node":1534,"page":1534,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":46,"page":46,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":33,"page":33,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":488,"evName":"pointerout","evRun":1,"lafMax":483,"lafSum":483,"busy":488,"node":516,"page":515,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":56,"page":56,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":50,"page":50,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":24,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":59,"page":59,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":24,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":60,"page":60,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":47,"page":47,"save":""}
+M {"name":"出力オプションを開く","evMax":1360,"evName":"pointerdown","evRun":1,"lafMax":1358,"lafSum":1358,"busy":1360,"node":1406,"page":1405,"save":""}
+M {"name":"出力オプションを閉じる","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":66,"page":65,"save":""}
+M {"name":"出力オプションを開く(2回目)","evMax":1328,"evName":"pointerdown","evRun":1,"lafMax":1324,"lafSum":1324,"busy":1377,"node":1379,"page":1379,"save":""}
+M {"name":"出力オプションを閉じる(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":53,"page":53,"save":""}
+== phone2 (CPU 4)
+M {"name":"[詳細] 出力オプションを開く","evMax":1448,"evName":"pointerout","evRun":1,"lafMax":1445,"lafSum":1445,"busy":1448,"node":1500,"page":1500,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":46,"page":46,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":36,"page":36,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":496,"evName":"pointerout","evRun":1,"lafMax":490,"lafSum":490,"busy":496,"node":535,"page":534,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":38,"page":37,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":59,"page":58,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":54,"page":53,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":24,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":61,"page":61,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":55,"page":54,"save":""}
+M {"name":"出力オプションを開く","evMax":1352,"evName":"pointerdown","evRun":1,"lafMax":1349,"lafSum":1349,"busy":1352,"node":1410,"page":1410,"save":""}
+M {"name":"出力オプションを閉じる","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":68,"page":67,"save":""}
+M {"name":"出力オプションを開く(2回目)","evMax":1352,"evName":"pointerout","evRun":1,"lafMax":1351,"lafSum":1351,"busy":1403,"node":1416,"page":1416,"save":""}
+M {"name":"出力オプションを閉じる(2回目)","evMax":16,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":54,"page":54,"save":""}
