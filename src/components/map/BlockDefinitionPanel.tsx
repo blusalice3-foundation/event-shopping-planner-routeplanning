@@ -604,17 +604,28 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
                           aria-pressed={listSelection === b}
                           aria-label={`${b.name}${kind ? ` [${kind}]` : ""} ${b.numberCells.length}セル${b.isAutoDetected ? " 自動検出" : ""}`}
                           onClick={() => setListSelection(b)}
-                          style={{ backgroundColor: b.color || "#E3F2FD" }}
                           className={`relative flex min-h-12 touch-manipulation select-none flex-col items-center justify-center rounded-lg px-1 text-slate-900 [-webkit-tap-highlight-color:transparent] ${
                             listSelection === b
                               ? "outline outline-[3px] -outline-offset-1 outline-blue-600"
                               : "outline outline-1 -outline-offset-1 outline-slate-300/70"
                           }`}
                         >
-                          <span className="max-w-full truncate text-[15px] font-bold leading-tight">
+                          <svg
+                            className="pointer-events-none absolute inset-0 h-full w-full rounded-lg"
+                            viewBox="0 0 32 32"
+                            preserveAspectRatio="none"
+                            aria-hidden="true"
+                          >
+                            <rect
+                              width="32"
+                              height="32"
+                              fill={b.color || "#E3F2FD"}
+                            />
+                          </svg>
+                          <span className="relative max-w-full truncate text-[15px] font-bold leading-tight">
                             {b.name}
                           </span>
-                          <span className="text-[11px] leading-tight text-slate-700">
+                          <span className="relative text-[11px] leading-tight text-slate-700">
                             {b.numberCells.length}
                           </span>
                           {kind && (
@@ -640,10 +651,21 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
               >
                 <span
                   aria-hidden="true"
-                  style={{ backgroundColor: listSelection.color || "#E3F2FD" }}
-                  className="flex h-9 w-9 flex-none items-center justify-center overflow-hidden rounded-lg text-[15px] font-bold text-slate-900"
+                  className="relative flex h-9 w-9 flex-none items-center justify-center overflow-hidden rounded-lg text-[15px] font-bold text-slate-900"
                 >
-                  {listSelection.name}
+                  <svg
+                    className="pointer-events-none absolute inset-0 h-full w-full rounded-lg"
+                    viewBox="0 0 32 32"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <rect
+                      width="32"
+                      height="32"
+                      fill={listSelection.color || "#E3F2FD"}
+                    />
+                  </svg>
+                  <span className="relative">{listSelection.name}</span>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-bold">
@@ -759,13 +781,21 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
                       className="flex h-11 w-11 touch-manipulation select-none items-center justify-center [-webkit-tap-highlight-color:transparent]"
                     >
                       <span
-                        style={{ backgroundColor: c }}
-                        className={`h-9 w-9 rounded-lg ${
+                        className={`relative h-9 w-9 rounded-lg ${
                           editingBlock.color === c
                             ? "outline outline-[3px] outline-offset-1 outline-blue-600"
                             : "outline outline-1 outline-slate-300"
                         }`}
-                      />
+                      >
+                        <svg
+                          className="pointer-events-none absolute inset-0 h-full w-full rounded-lg"
+                          viewBox="0 0 32 32"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <rect width="32" height="32" fill={c} />
+                        </svg>
+                      </span>
                     </button>
                   ))}
                 </div>
