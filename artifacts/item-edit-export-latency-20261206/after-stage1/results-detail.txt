@@ -1,0 +1,49 @@
+# Stage 1 (commit c31b94e). Item edit rows of the "detail" section only. Two runs per width.
+== pc (CPU 1)
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":64,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":64,"node":86,"page":86,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":56,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":57,"node":90,"page":90,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":85,"page":85,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":34,"page":34,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":37,"page":37,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":44,"node":36,"page":35,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":43,"page":43,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":72,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":76,"node":69,"page":69,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":32,"evName":"keydown","evRun":9,"lafMax":0,"lafSum":0,"busy":33,"node":37,"page":36,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":54,"node":60,"page":59,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":32,"evName":"keydown","evRun":10,"lafMax":0,"lafSum":0,"busy":33,"node":51,"page":51,"save":""}
+== pc2 (CPU 1)
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":64,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":65,"node":87,"page":87,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":91,"page":91,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":69,"page":69,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":38,"page":38,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":32,"page":32,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":24,"evName":"keydown","evRun":3,"lafMax":0,"lafSum":0,"busy":25,"node":29,"page":29,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":72,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":75,"node":68,"page":68,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":40,"evName":"keydown","evRun":12,"lafMax":0,"lafSum":0,"busy":40,"node":50,"page":50,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":51,"node":61,"page":60,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":32,"evName":"keydown","evRun":10,"lafMax":0,"lafSum":0,"busy":33,"node":40,"page":40,"save":""}
+== phone (CPU 4)
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":176,"evName":"pointerout","evRun":1,"lafMax":154,"lafSum":154,"busy":177,"node":233,"page":233,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","fail":"TimeoutError: locator.click: Timeout 5000ms exceeded."}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":128,"evName":"pointerout","evRun":1,"lafMax":114,"lafSum":114,"busy":128,"node":182,"page":182,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":40,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":55,"node":56,"page":56,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":13,"lafMax":0,"lafSum":0,"busy":27,"node":49,"page":49,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":24,"evName":"pointerout","evRun":1,"lafMax":0,"lafSum":0,"busy":45,"node":44,"page":43,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":40,"evName":"keydown","evRun":20,"lafMax":0,"lafSum":0,"busy":41,"node":57,"page":57,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":256,"evName":"beforeinput","evRun":0,"lafMax":244,"lafSum":244,"busy":276,"node":279,"page":279,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":72,"evName":"keydown","evRun":57,"lafMax":60,"lafSum":60,"busy":75,"node":96,"page":96,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":136,"evName":"pointerout","evRun":1,"lafMax":120,"lafSum":120,"busy":137,"node":136,"page":136,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":72,"evName":"keydown","evRun":55,"lafMax":58,"lafSum":58,"busy":74,"node":92,"page":92,"save":""}
+== phone2 (CPU 4)
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":184,"evName":"pointerout","evRun":1,"lafMax":161,"lafSum":161,"busy":184,"node":238,"page":238,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":120,"evName":"pointerout","evRun":1,"lafMax":108,"lafSum":108,"busy":121,"node":184,"page":184,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":120,"evName":"pointerout","evRun":1,"lafMax":106,"lafSum":106,"busy":120,"node":161,"page":161,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":32,"evName":"beforeinput","evRun":0,"lafMax":0,"lafSum":0,"busy":50,"node":45,"page":45,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":12,"lafMax":0,"lafSum":0,"busy":29,"node":47,"page":46,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":32,"evName":"beforeinput","evRun":0,"lafMax":0,"lafSum":0,"busy":51,"node":44,"page":44,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":24,"evName":"keydown","evRun":14,"lafMax":0,"lafSum":0,"busy":28,"node":52,"page":52,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":280,"evName":"pointerout","evRun":1,"lafMax":264,"lafSum":264,"busy":280,"node":286,"page":286,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":72,"evName":"keydown","evRun":54,"lafMax":57,"lafSum":57,"busy":75,"node":86,"page":86,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":128,"evName":"beforeinput","evRun":0,"lafMax":115,"lafSum":115,"busy":147,"node":150,"page":150,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":72,"evName":"keydown","evRun":55,"lafMax":58,"lafSum":58,"busy":73,"node":87,"page":86,"save":""}
