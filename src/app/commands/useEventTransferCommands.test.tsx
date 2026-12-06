@@ -39,7 +39,10 @@ vi.mock("../../features/events/exportFlow", async (importOriginal) => {
     previewEventExportManifest: vi.fn(actual.previewEventExportManifest),
   };
 });
-import type { PersistenceCommandPort } from "../ports/PersistenceCommandPort";
+import type {
+  PersistenceCommandPort,
+  PersistenceSnapshot,
+} from "../ports/PersistenceCommandPort";
 import {
   DEFAULT_BLOCK_DETECTION_SETTINGS,
   type BlockDetectionSettings,
@@ -512,6 +515,143 @@ it.each([
     ).toBeUndefined();
   },
 );
+
+describe("the export options read that shares the day maps", () => {
+  const MAP = "1日目マップ";
+  const dayMap = (maxRow = 3) => ({
+    cells: [],
+    mergedCells: [],
+    maxRow,
+    maxCol: 3,
+    blocks: [],
+  });
+  const freezeDeep = (value: unknown): void => {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    Object.values(value).forEach(freezeDeep);
+  };
+  const everyOption: ExportOptions[] = [
+    ...Array.from(
+      { length: 8 },
+      (_, bits): ExportOptions => ({
+        includeItems: true,
+        includeLayoutInfo: !!(bits & 1),
+        includeMapData: !!(bits & 2),
+        includeRouteInfo: !!(bits & 4),
+        format: "full",
+      }),
+    ),
+    {
+      includeItems: true,
+      includeLayoutInfo: false,
+      includeMapData: false,
+      includeRouteInfo: false,
+      format: "simple",
+    },
+  ];
+  // Opens the options, changes the application data, then exports.
+  const run = async (sharing: boolean, options: ExportOptions) => {
+    const ports = createPorts({
+      exportEventName: "event",
+      eventLists: { event: [{ ...eventItem, remarks: "表示時のメモ" }] },
+      eventConsistency: { event: createEventConsistency() },
+      mapData: { event: { [MAP]: dayMap() } } as never,
+    });
+    if (sharing)
+      ports.readExportOptionsSnapshot = vi.fn(async () => {
+        const copy = structuredClone(
+          Object.fromEntries(
+            Object.keys(emptySnapshot()).map((key) => [
+              key,
+              key === "mapData"
+                ? {}
+                : ports[key as keyof EventTransferCommandPorts],
+            ]),
+          ),
+        ) as unknown as PersistenceSnapshot;
+        copy.mapData = Object.fromEntries(
+          Object.entries(ports.mapData).map(([eventName, maps]) => {
+            Object.values(maps).forEach(freezeDeep);
+            return [eventName, { ...maps }];
+          }),
+        );
+        return copy;
+      });
+    const exported: unknown[] = [];
+    let exportedBytes!: Uint8Array;
+    ports.appRuntime.xlsxCommands.exportWorkbook = vi.fn(async (value) => {
+      exported.push(structuredClone(value));
+      const blob = await exportToXlsx(
+        value.eventName,
+        value.items,
+        value.options,
+        value.additionalData,
+      );
+      return new Uint8Array(await blob.arrayBuffer());
+    });
+    vi.mocked(ports.appRuntime.downloadXlsx).mockImplementation((bytes) => {
+      exportedBytes = bytes;
+    });
+    const { result } = renderHook(() => useEventTransferCommands(ports));
+    await act(() => result.current.handleExportEvent("event"));
+    const openedMap = ports.mapData.event[MAP];
+    const previews = everyOption.map((entry) =>
+      result.current.previewEventExport(entry),
+    );
+    // Later accepted saves replace a day map and change other stores.
+    ports.mapData.event = {
+      [MAP]: dayMap(9),
+      added: dayMap(),
+    } as never;
+    ports.eventLists.event[0].remarks = "後から更新したメモ";
+    await act(() => result.current.handleConfirmExport(options));
+    const workbook = await importFromXlsx(
+      new File([new Uint8Array(exportedBytes)], "event.xlsx"),
+    );
+    return {
+      ports,
+      openedMap,
+      previews,
+      previewsAfter: everyOption.map((entry) =>
+        result.current.previewEventExport(entry),
+      ),
+      exported,
+      workbook,
+    };
+  };
+
+  it.each(everyOption)(
+    "previews and exports the same content as the copying read with options %j",
+    async (options) => {
+      const copying = await run(false, options);
+      const sharing = await run(true, options);
+      expect(sharing.ports.readExportOptionsSnapshot).toHaveBeenCalledOnce();
+      expect(sharing.ports.readExportSnapshot).not.toHaveBeenCalled();
+      expect(copying.ports.readExportSnapshot).toHaveBeenCalledOnce();
+      expect(Object.isFrozen(sharing.openedMap)).toBe(true);
+
+      expect(sharing.previews).toEqual(copying.previews);
+      expect(sharing.previewsAfter).toEqual(sharing.previews);
+      expect(sharing.exported).toEqual(copying.exported);
+      expect(sharing.exported).toHaveLength(1);
+      expect(sharing.workbook.success).toBe(true);
+      expect(sharing.workbook.items).toEqual(copying.workbook.items);
+      expect(sharing.workbook.items[0].remarks).toBe("表示時のメモ");
+      expect(sharing.workbook).toEqual(copying.workbook);
+    },
+  );
+
+  it("exports the day maps of the moment the options were opened", async () => {
+    const { exported } = await run(true, everyOption[7]);
+    const value = exported[0] as {
+      additionalData: {
+        mapData: Record<string, Record<string, { maxRow: number }>>;
+      };
+    };
+    expect(Object.keys(value.additionalData.mapData.event)).toEqual([MAP]);
+    expect(value.additionalData.mapData.event[MAP].maxRow).toBe(3);
+  });
+});
 it("waits for earlier saves before opening the preview, including its actual omission count", async () => {
   const ports = createPorts({
     exportEventName: "event",

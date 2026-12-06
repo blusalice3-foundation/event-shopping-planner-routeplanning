@@ -178,6 +178,7 @@ const isAbortError = (error: unknown): boolean =>
 export const useEventTransferCommands = ({
   requestMutation,
   readExportSnapshot,
+  readExportOptionsSnapshot,
   createBackupFile,
   appRuntime,
   startupState,
@@ -235,9 +236,12 @@ export const useEventTransferCommands = ({
     async (eventName: string) => {
       const request = ++exportRequestRef.current;
       try {
-        // readExportSnapshot already returns a private copy of the accepted
-        // values, so the export session keeps it without copying it again.
-        const snapshot = await readExportSnapshot();
+        // The read is already private to this session, so it is kept without
+        // copying it again. The options read shares the day maps, which are
+        // replaced and never written into, and copies everything else.
+        const snapshot = await (
+          readExportOptionsSnapshot ?? readExportSnapshot
+        )();
         if (request !== exportRequestRef.current) return;
         if (
           !hasExportableItems(
@@ -258,7 +262,7 @@ export const useEventTransferCommands = ({
         alert("出力内容を確認できません。再試行してください。");
       }
     },
-    [readExportSnapshot, openExport],
+    [readExportOptionsSnapshot, readExportSnapshot, openExport],
   );
 
   const previewEventExport = useCallback(

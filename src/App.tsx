@@ -1157,6 +1157,10 @@ const App: React.FC = () => {
       application.flushDraft();
       return application.coordinator.readExportSnapshot();
     },
+    readExportOptionsSnapshot: () => {
+      application.flushDraft();
+      return application.coordinator.readExportOptionsSnapshot();
+    },
     createBackupFile: () => {
       if (!application.getWriteStopReason()) application.flushDraft();
       return application.coordinator.createBackupFile();

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { planDayModeToggle } from "../../features/consistency/domain/dayMode";
 import { createEventConsistency } from "../../types/consistency";
+import type { ShoppingItem } from "../../types/item";
 import type {
   ApplicationSnapshotRead,
   PersistenceSnapshot,
@@ -373,6 +374,156 @@ describe("mutation queue durable boundaries", () => {
       );
     },
   );
+  describe("the read for the export options", () => {
+    const dayMap = () => ({
+      cells: [{ row: 1, col: 1, value: "A" }],
+      mergedCells: [],
+      maxRow: 3,
+      maxCol: 3,
+      blocks: [],
+    });
+    const withMaps = (): PersistenceSnapshot => {
+      const current = snapshot();
+      current.eventLists.event = [{ id: "A" } as ShoppingItem];
+      current.eventMetadata.event = { memo: "ユーザー登録" } as never;
+      current.mapData = {
+        event: { first: dayMap(), second: dayMap() },
+        other: { first: dayMap() },
+      } as unknown as PersistenceSnapshot["mapData"];
+      current.hallDefinitions = { event: { first: [] } };
+      return current;
+    };
+    const create = (read: () => PersistenceSnapshot) =>
+      createApplicationMutationCoordinator({
+        readCurrent: read,
+        drain: vi.fn(async () => {
+          throw new Error("unsaved write failed");
+        }),
+        readDurable: vi.fn(async () => {
+          throw new Error("database unavailable");
+        }),
+        commit: vi.fn(async () => {}),
+        apply: vi.fn(),
+      });
+
+    it("equals the copying read, shares each day map and copies everything else", async () => {
+      const current = withMaps();
+      const before = structuredClone(current);
+      const coordinator = create(() => current);
+      const copied = await coordinator.readExportSnapshot();
+      const shared = await coordinator.readExportOptionsSnapshot();
+      expect(shared).toEqual(copied);
+      expect(shared).toEqual(before);
+      for (const [eventName, maps] of Object.entries(current.mapData)) {
+        expect(shared.mapData[eventName]).not.toBe(maps);
+        for (const [mapName, map] of Object.entries(maps)) {
+          expect(shared.mapData[eventName][mapName]).toBe(map);
+          expect(copied.mapData[eventName][mapName]).not.toBe(map);
+          // Test runs freeze a shared map, so writing into one fails here.
+          expect(Object.isFrozen(map)).toBe(true);
+          expect(Object.isFrozen((map as { cells: object[] }).cells[0])).toBe(
+            true,
+          );
+        }
+      }
+      expect(shared.mapData).not.toBe(current.mapData);
+      for (const store of Object.keys(current) as (keyof PersistenceSnapshot)[])
+        expect(shared[store]).not.toBe(current[store]);
+      expect(shared.eventLists.event).not.toBe(current.eventLists.event);
+      expect(shared.eventLists.event[0]).not.toBe(current.eventLists.event[0]);
+      expect(shared.hallDefinitions.event.first).not.toBe(
+        current.hallDefinitions.event.first,
+      );
+    });
+
+    it("keeps the values of the read after later accepted changes", async () => {
+      const current = withMaps();
+      const before = structuredClone(current);
+      const coordinator = create(() => current);
+      const shared = await coordinator.readExportOptionsSnapshot();
+      // The application replaces a day map; it never writes into one.
+      current.mapData.event = {
+        ...current.mapData.event,
+        first: { ...dayMap(), maxRow: 9 } as never,
+        added: dayMap() as never,
+      };
+      delete current.mapData.other;
+      (current.eventLists.event[0] as ShoppingItem).id = "changed";
+      current.eventLists.event.push({ id: "B" } as ShoppingItem);
+      current.eventMetadata.event = { memo: "後の変更" } as never;
+      current.hallDefinitions.event.first.push({ id: "hall" } as never);
+      expect(shared).toEqual(before);
+    });
+
+    it.each([false, true])(
+      "waits for a preceding mutation with write failure=%s and reads only accepted state",
+      async (fails) => {
+        let current = withMaps();
+        let release!: () => void;
+        const barrier = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const coordinator = createApplicationMutationCoordinator({
+          readCurrent: () => current,
+          drain: async () => {},
+          readDurable: async () => ({
+            snapshot: structuredClone(current),
+            expectedRoots: {},
+            consistencyMissing: false,
+          }),
+          commit: async () => {
+            await barrier;
+            if (fails) throw new Error("write failed");
+          },
+          apply: (next) => {
+            current = next;
+          },
+        });
+        const outcome = coordinator
+          .request({
+            id: "edit",
+            events: ["event"],
+            plan: (next) => {
+              next.eventMetadata.event = { accepted: true } as never;
+              return { snapshot: next };
+            },
+          })
+          .catch((error: Error) => error);
+        let read = false;
+        const output = coordinator.readExportOptionsSnapshot().then((value) => {
+          read = true;
+          return value;
+        });
+        await Promise.resolve();
+        expect(read).toBe(false);
+        release();
+        await outcome;
+        expect((await output).eventMetadata.event).toEqual(
+          fails ? { memo: "ユーザー登録" } : { accepted: true },
+        );
+      },
+    );
+
+    it("prefers the accepted values over the saved ones, like the copying read", async () => {
+      const saved = withMaps();
+      const accepted = withMaps();
+      accepted.eventMetadata.event = { memo: "保存待ち" } as never;
+      const coordinator = createApplicationMutationCoordinator({
+        readCurrent: () => saved,
+        readExportCurrent: () => accepted,
+        drain: async () => {},
+        readDurable: vi.fn(),
+        commit: vi.fn(),
+        apply: vi.fn(),
+      });
+      expect(await coordinator.readExportOptionsSnapshot()).toEqual(
+        await coordinator.readExportSnapshot(),
+      );
+      expect(
+        (await coordinator.readExportOptionsSnapshot()).mapData.event.first,
+      ).toBe(accepted.mapData.event.first);
+    });
+  });
 });
 
 it.each(["choose", "confirm", "retry"] as const)(

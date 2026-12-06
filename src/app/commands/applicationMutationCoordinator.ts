@@ -817,5 +817,12 @@ export function createApplicationMutationCoordinator(
       enqueue(() =>
         structuredClone((ports.readExportCurrent ?? ports.readCurrent)()),
       ),
+    // The export options keep this read while they are open. A day map is
+    // replaced and never written into, so the read shares each day map and
+    // copies everything else: a later map replacement does not reach it.
+    readExportOptionsSnapshot: (): Promise<PersistenceSnapshot> =>
+      enqueue(() =>
+        clonePlanningInput((ports.readExportCurrent ?? ports.readCurrent)()),
+      ),
   };
 }
