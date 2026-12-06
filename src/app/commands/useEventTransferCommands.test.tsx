@@ -18,8 +18,27 @@ import {
 import type { ExportOptions } from "../../types/export";
 // @vitest-environment jsdom
 
-import { act, renderHook } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import ExportOptionsDialog from "../../components/ExportOptionsDialog";
+import { previewEventExportManifest } from "../../features/events/exportFlow";
+
+// Counts the preview computations without changing them: the real function
+// still runs behind the spy.
+vi.mock("../../features/events/exportFlow", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../features/events/exportFlow")>();
+  return {
+    ...actual,
+    previewEventExportManifest: vi.fn(actual.previewEventExportManifest),
+  };
+});
 import type { PersistenceCommandPort } from "../ports/PersistenceCommandPort";
 import {
   DEFAULT_BLOCK_DETECTION_SETTINGS,
@@ -562,6 +581,131 @@ it("uses a fresh snapshot when reopening the export settings", async () => {
       format: "full",
     }).sections.items.count,
   ).toBe(2);
+});
+
+describe("export preview results while the options stay open", () => {
+  const full: ExportOptions = {
+    includeItems: true,
+    includeLayoutInfo: true,
+    includeMapData: true,
+    includeRouteInfo: true,
+    format: "full",
+  };
+  const computed = () => vi.mocked(previewEventExportManifest);
+
+  it("computes a combination once and again only after reopening", async () => {
+    const ports = createPorts({
+      exportEventName: "event",
+      eventLists: { event: [eventItem] },
+      eventConsistency: { event: createEventConsistency() },
+    });
+    const { result } = renderHook(() => useEventTransferCommands(ports));
+    await act(() => result.current.handleExportEvent("event"));
+    computed().mockClear();
+
+    const first = result.current.previewEventExport(full);
+    expect(result.current.previewEventExport({ ...full })).toBe(first);
+    expect(computed()).toHaveBeenCalledTimes(1);
+
+    const simple = result.current.previewEventExport({
+      ...full,
+      format: "simple",
+    });
+    expect(simple).not.toEqual(first);
+    expect(computed()).toHaveBeenCalledTimes(2);
+    expect(result.current.previewEventExport(full)).toBe(first);
+    expect(
+      result.current.previewEventExport({ ...full, format: "simple" }),
+    ).toBe(simple);
+    expect(computed()).toHaveBeenCalledTimes(2);
+
+    ports.eventLists.event.push({ ...eventItem, id: "item-2" });
+    expect(result.current.previewEventExport(full).sections.items.count).toBe(
+      1,
+    );
+    await act(() => result.current.handleExportEvent("event"));
+    const reopened = result.current.previewEventExport(full);
+    expect(computed()).toHaveBeenCalledTimes(3);
+    expect(reopened).not.toBe(first);
+    expect(reopened.sections.items.count).toBe(2);
+    expect(first.sections.items.count).toBe(1);
+  });
+
+  it("keeps an invalid combination's error and blocks the export from the remembered result", async () => {
+    const ports = createPorts({
+      exportEventName: "event",
+      eventLists: { event: [eventItem] },
+      // Only combinations that include the layout reach this broken reference.
+      executeModeItems: { event: { "1日目": ["missing"] } },
+      eventConsistency: { event: createEventConsistency() },
+    });
+    const { result } = renderHook(() => useEventTransferCommands(ports));
+    await act(() => result.current.handleExportEvent("event"));
+    computed().mockClear();
+
+    const failure = (options: ExportOptions): unknown => {
+      try {
+        result.current.previewEventExport(options);
+      } catch (error) {
+        return error;
+      }
+      throw new Error("the preview did not fail");
+    };
+    const error = failure(full) as Error;
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).not.toBe("");
+    expect(failure({ ...full })).toBe(error);
+    expect(computed()).toHaveBeenCalledTimes(1);
+
+    const onExport = vi.fn();
+    const view = render(
+      <ExportOptionsDialog
+        isOpen
+        onClose={vi.fn()}
+        onExport={onExport}
+        hasMapData
+        previewManifest={result.current.previewEventExport}
+      />,
+    );
+    const exportButton = () =>
+      screen.getByRole("button", { name: "エクスポート" });
+    const layout = () =>
+      screen.getByLabelText("配置情報（実行列・候補リストの順序）");
+    const expectBlocked = () => {
+      expect(screen.getByRole("alert").textContent).toBe(error.message);
+      expect(exportButton()).toBeDisabled();
+    };
+    expectBlocked();
+    expect(computed()).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(layout());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(exportButton()).toBeEnabled();
+    expect(computed()).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(layout());
+    expectBlocked();
+    expect(computed()).toHaveBeenCalledTimes(2);
+    fireEvent.click(exportButton());
+    expect(onExport).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("does not remember the failure of a preview that has no matching session", async () => {
+    const ports = createPorts({
+      exportEventName: "event",
+      eventLists: { event: [eventItem] },
+      eventConsistency: { event: createEventConsistency() },
+    });
+    const { result } = renderHook(() => useEventTransferCommands(ports));
+    expect(() => result.current.previewEventExport(full)).toThrow(
+      "出力内容を確認し直してください。",
+    );
+    await act(() => result.current.handleExportEvent("event"));
+    expect(result.current.previewEventExport(full).sections.items.count).toBe(
+      1,
+    );
+  });
 });
 
 it.each(["JSON", "Excel"])(

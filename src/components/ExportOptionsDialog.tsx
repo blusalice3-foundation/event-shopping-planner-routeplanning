@@ -3,7 +3,7 @@ import type {
   ContentManifest,
   WorkbookContentSection,
 } from "../xlsx/domain/consistencyWorkbook";
-import React, { useId, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { ExportOptions } from "../types/export";
 
 interface ExportOptionsDialogProps {
@@ -60,14 +60,41 @@ const ExportOptionsDialog: React.FC<ExportOptionsDialogProps> = ({
     onClose();
   };
 
-  let manifest: ContentManifest | undefined;
-  let previewError: string | undefined;
-  try {
-    manifest = previewManifest?.(options);
-  } catch (error) {
-    previewError =
-      error instanceof Error ? error.message : "出力範囲を確認できません。";
-  }
+  const {
+    includeItems,
+    includeLayoutInfo,
+    includeMapData,
+    includeRouteInfo,
+    format,
+  } = options;
+  const { manifest, previewError } = useMemo((): {
+    manifest?: ContentManifest;
+    previewError?: string;
+  } => {
+    try {
+      return {
+        manifest: previewManifest?.({
+          includeItems,
+          includeLayoutInfo,
+          includeMapData,
+          includeRouteInfo,
+          format,
+        }),
+      };
+    } catch (error) {
+      return {
+        previewError:
+          error instanceof Error ? error.message : "出力範囲を確認できません。",
+      };
+    }
+  }, [
+    previewManifest,
+    includeItems,
+    includeLayoutInfo,
+    includeMapData,
+    includeRouteInfo,
+    format,
+  ]);
   const sectionLabels: Record<WorkbookContentSection, string> = {
     items: "品目",
     metadata: "イベント情報",
