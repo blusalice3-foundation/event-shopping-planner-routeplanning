@@ -65,6 +65,15 @@ export interface PersistenceWorkerDelegate {
     expectedRoots: object,
     target: ApplicationDayScope,
   ): Promise<void>;
+  /**
+   * Saves an item command planned on this worker's verified snapshot. The
+   * unchanged map store is checked by its revision head and checkpoint; every
+   * other store is compared in the write transaction as a complete save does.
+   */
+  commitItemCommandSnapshot?(
+    snapshot: PersistenceSnapshot,
+    expectedRoots: object,
+  ): Promise<void>;
   readApplicationSnapshot(options?: {
     shareVerified?: boolean;
     prepareScopedCommands?: boolean;
@@ -622,8 +631,9 @@ export function createPersistenceWorkerServer(
       for (let attempt = 0; attempt < 3; attempt++) {
         // The first attempt plans on this worker's verified snapshot, as read()
         // does, instead of reading and hashing every store again. The write
-        // transaction still compares every stored payload, map entry and day
-        // record with that snapshot before it writes anything.
+        // transaction still compares every stored payload and day record with
+        // that snapshot before it writes anything; the unchanged maps of that
+        // snapshot are compared by their revision head and checkpoint.
         let read = await (attempt === 0
           ? delegate.readApplicationSnapshot({
               shareVerified: true,
@@ -631,6 +641,7 @@ export function createPersistenceWorkerServer(
             })
           : delegate.readApplicationSnapshot());
         let plan: ReturnType<typeof planOn>;
+        let plannedOnVerified = attempt === 0;
         if (attempt === 0) {
           try {
             plan = planOn(read, dayMapsOf(read.snapshot));
@@ -643,15 +654,24 @@ export function createPersistenceWorkerServer(
             // rejection on its own: a complete read and check decides it.
             read = await delegate.readApplicationSnapshot();
             plan = planOn(read);
+            plannedOnVerified = false;
           }
         } else plan = planOn(read);
         if (!plan) return { status: "review-required" as const };
         let committed = false;
         try {
-          await delegate.commitApplicationSnapshotAtomically(plan.snapshot, {
-            expectedRoots: read.expectedRoots,
-            changedStoresOnly: true,
-          });
+          // A plan on a complete read is saved as before: the transaction
+          // reads and compares the stored maps as well.
+          if (plannedOnVerified && delegate.commitItemCommandSnapshot)
+            await delegate.commitItemCommandSnapshot(
+              plan.snapshot,
+              read.expectedRoots,
+            );
+          else
+            await delegate.commitApplicationSnapshotAtomically(plan.snapshot, {
+              expectedRoots: read.expectedRoots,
+              changedStoresOnly: true,
+            });
           committed = true;
           return {
             status: "committed" as const,

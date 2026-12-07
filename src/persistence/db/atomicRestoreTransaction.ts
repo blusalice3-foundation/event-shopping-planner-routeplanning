@@ -796,6 +796,29 @@ export async function commitDayCommandSnapshot(
     target,
   );
 }
+/**
+ * An item-content save planned on the worker's verified complete snapshot.
+ * It is the ordinary complete save: every other store is read and compared
+ * with the observation inside the write transaction, as before. Only the map
+ * store is checked as day commands check it, by its revision head and
+ * checkpoint, and only while the saved map is the private map object of that
+ * verified read (item commands never change a map). Otherwise the stored map
+ * entries are read and compared as before.
+ */
+export async function commitItemCommandSnapshot(
+  data: AppData,
+  expectedRoots: object,
+): Promise<void> {
+  await commitApplicationSnapshotAtomically(
+    data,
+    { expectedRoots, changedStoresOnly: true },
+    undefined,
+    false,
+    false,
+    undefined,
+    true,
+  );
+}
 /** Optimistic shopping plans use private complete state; the write transaction validates every head. */
 export async function readCachedShoppingCommandSnapshot(
   target: DayStorageTarget,
@@ -1111,6 +1134,7 @@ export async function commitApplicationSnapshotAtomically(
   shoppingMove = false,
   prepareEventListRoots = false,
   shoppingReceipt?: ShoppingCommitReceiptOutput,
+  verifiedMapHeadOnly = false,
 ): Promise<void> {
   const verifiedCommand =
     !!dayTarget &&
@@ -1510,6 +1534,21 @@ export async function commitApplicationSnapshotAtomically(
       observation.scopeReady.get(STORES.MAP_DATA) !== mapRevision)
       ? await prepareMapScopeRoots(stableMapData, mapRevision)
       : undefined;
+  // An item command saves the map it was planned on. While that map is the
+  // private object of a verified complete read of this worker and nothing of
+  // the map store is written, the transaction compares the map's revision
+  // head and checkpoint, as day commands do, instead of reading every entry.
+  const mapHeadOnly =
+    verifiedMapHeadOnly &&
+    !dayTarget &&
+    !!reuseUnchangedMap &&
+    !!options.expectedRoots &&
+    dayCommandObservations.has(options.expectedRoots) &&
+    !!ownedObservation &&
+    !ownedObservation.scopeTarget &&
+    mapDescriptor?.value === ownedObservation.snapshot.mapData &&
+    !changedStores.has(STORES.MAP_DATA) &&
+    !mapScopeRoots;
 
   const nextObservation = (
     nextDayRecords: Map<StoreName, DayRecordState>,
@@ -1611,7 +1650,8 @@ export async function commitApplicationSnapshotAtomically(
     let remainingReads =
       APPLICATION_SNAPSHOT_STORE_NAMES.length * (verifiedCommand ? 2 : 3) +
       3 +
-      (verifiedCommand ? 0 : observation.dayRecords.size);
+      (verifiedCommand ? 0 : observation.dayRecords.size) -
+      (mapHeadOnly ? 1 : 0);
     let currentEventGenerations: unknown;
     let currentJournal: unknown;
     let currentArchive: unknown;
@@ -1810,6 +1850,15 @@ export async function commitApplicationSnapshotAtomically(
                     .put(restorePayloads.get(storeName), DATA_KEY),
                 );
             }
+          } else if (storeName === STORES.MAP_DATA && mapHeadOnly) {
+            const metadata = currentMetadata.get(storeName);
+            if (
+              !isStoredPersistenceMetadata(metadata, storeName, DATA_KEY) ||
+              !immutableObservedRootFieldsMatch(metadata, observed)
+            )
+              throw new PersistenceConflictError(
+                "mapData changed after it was last observed.",
+              );
           } else if (storeName === STORES.MAP_DATA) {
             const currentEntries = currentMapEntries;
             if (currentEntries === null)
@@ -1962,6 +2011,7 @@ export async function commitApplicationSnapshotAtomically(
           };
         }
         if (storeName === STORES.MAP_DATA) {
+          if (mapHeadOnly) return;
           const mapEntries: Record<string, unknown> = {};
           const mapCursor = transaction.objectStore(storeName).openCursor();
           mapCursor.onerror = () => {

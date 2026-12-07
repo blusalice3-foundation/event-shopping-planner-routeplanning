@@ -18,6 +18,7 @@ import {
   readCachedShoppingCommandSnapshot,
   commitShoppingCommandSnapshot,
   commitDayCommandSnapshot,
+  commitItemCommandSnapshot,
   commitApplicationSnapshotAtomically,
   restoreAppDataAtomically,
   takeStartupVerifiedMapStatus,
@@ -79,6 +80,7 @@ export const db = {
   readCachedShoppingCommandSnapshot,
   commitShoppingCommandSnapshot,
   commitDayCommandSnapshot,
+  commitItemCommandSnapshot,
   saveEventConsistency(data: AppData["eventConsistency"]): Promise<void> {
     assertEventConsistency(data);
     return applicationRecordOperations.save(

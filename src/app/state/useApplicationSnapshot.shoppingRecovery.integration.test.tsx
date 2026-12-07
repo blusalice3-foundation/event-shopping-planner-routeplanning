@@ -80,13 +80,27 @@ async function recoveryHarness(invalidFull = false) {
     expectedRoots: initial.expectedRoots,
   });
   const shoppingCommit = vi.fn(db.commitShoppingCommandSnapshot);
-  const itemCommit = vi.fn(db.commitApplicationSnapshotAtomically);
+  // 2026-12-08: an item save planned on the worker's verified snapshot goes
+  // through commitItemCommandSnapshot. itemCommit counts both entries, so it
+  // still counts every item save and every other complete save.
+  const itemCommit = vi.fn();
   const fullRead = vi.fn(db.readApplicationSnapshot);
   const server = createPersistenceWorkerServer({
     ...db,
     readApplicationSnapshot: fullRead,
     commitShoppingCommandSnapshot: shoppingCommit,
-    commitApplicationSnapshotAtomically: itemCommit,
+    commitItemCommandSnapshot: (
+      ...args: Parameters<typeof db.commitItemCommandSnapshot>
+    ) => {
+      itemCommit(...args);
+      return db.commitItemCommandSnapshot(...args);
+    },
+    commitApplicationSnapshotAtomically: (
+      ...args: Parameters<typeof db.commitApplicationSnapshotAtomically>
+    ) => {
+      itemCommit(...args);
+      return db.commitApplicationSnapshotAtomically(...args);
+    },
   });
   const methods: string[] = [];
   const writeOrder: string[] = [];

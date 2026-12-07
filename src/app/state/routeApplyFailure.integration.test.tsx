@@ -178,6 +178,7 @@ it.each(["day fast path", "day snapshot", "items batch"] as const)(
     const batch = vi.spyOn(h.server, "items");
     const scopedCommit = vi.spyOn(db, "commitDayCommandSnapshot");
     const atomic = vi.spyOn(db, "commitApplicationSnapshotAtomically");
+    const itemCommit = vi.spyOn(db, "commitItemCommandSnapshot");
     const singleItems = vi.spyOn(db, "saveEventLists");
     const singleOrder = vi.spyOn(db, "saveExecuteModeItems");
     const writes = trackWrites();
@@ -340,7 +341,10 @@ it.each(["day fast path", "day snapshot", "items batch"] as const)(
     expect(snapshot).toHaveBeenCalledTimes(route === "day snapshot" ? 1 : 0);
     expect(batch).toHaveBeenCalledTimes(route === "items batch" ? 1 : 0);
     expect(plan).toHaveBeenCalledTimes(route === "day snapshot" ? 1 : 0);
-    expect(atomic).toHaveBeenCalledTimes(route === "items batch" ? 1 : 0);
+    // 2026-12-08: an item batch planned on the worker's verified snapshot is
+    // saved once through the item-command entry, not the complete-save entry.
+    expect(itemCommit).toHaveBeenCalledTimes(route === "items batch" ? 1 : 0);
+    expect(atomic).not.toHaveBeenCalled();
     expect(scopedCommit).toHaveBeenCalledTimes(route === "items batch" ? 0 : 1);
     expect(
       h.requests.filter((method) => !["read", "readDay"].includes(method)),
