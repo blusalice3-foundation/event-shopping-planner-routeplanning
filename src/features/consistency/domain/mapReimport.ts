@@ -25,16 +25,37 @@ import { planProjectedMutation } from "./mutations";
 import { mapContextEntries } from "./migration";
 import { createEventConsistency } from "../../../types/consistency";
 import { normalizeRotationAngle } from "../../map/canvas/useCanvasViewport";
+/**
+ * A reimport replaces day maps and never writes into one. Everything else is
+ * copied; every day map stays the source's own object, so the maps that are
+ * not replaced are neither copied nor compared cell by cell afterwards.
+ */
+function cloneSharingDayMaps(source: PersistenceSnapshot): PersistenceSnapshot {
+  const next = structuredClone({ ...source, mapData: {} });
+  for (const [name, maps] of Object.entries(source.mapData))
+    setOwnValue(
+      next.mapData,
+      name,
+      maps !== null && typeof maps === "object"
+        ? { ...maps }
+        : structuredClone(maps),
+    );
+  return next;
+}
 export function planMapReimport(
   source: PersistenceSnapshot,
   eventName: string,
   targets: readonly MapReimportTarget[],
   options: MapReimportOptions,
   settings: BlockDetectionSettings,
+  // Only tests pass false, to compare against the former copy of every map.
+  shareUnchangedMaps = true,
 ): MutationPlan {
   if (!recordEntry(source.eventLists, eventName))
     throw new Error("取り込み先のイベントが見つかりません。");
-  const next = structuredClone(source);
+  const next = shareUnchangedMaps
+    ? cloneSharingDayMaps(source)
+    : structuredClone(source);
   const event =
     recordEntry(next.eventConsistency, eventName) ??
     setOwnValue(next.eventConsistency, eventName, createEventConsistency());
