@@ -48,7 +48,8 @@ export function planMapReimport(
   targets: readonly MapReimportTarget[],
   options: MapReimportOptions,
   settings: BlockDetectionSettings,
-  // Only tests pass false, to compare against the former copy of every map.
+  // Only tests pass false, to compare against the former copies of every map
+  // (the whole snapshot first, then the patched map store once more).
   shareUnchangedMaps = true,
 ): MutationPlan {
   if (!recordEntry(source.eventLists, eventName))
@@ -158,6 +159,13 @@ export function planMapReimport(
       confirm: true,
       mergeDuplicateDays: false,
     },
+    {},
+    undefined,
+    false,
+    // next.mapData is this plan's own: fresh records, the imported maps just
+    // copied above, and the other day maps shared with the source. It is not
+    // copied a second time.
+    shareUnchangedMaps,
   );
   // Reimport discards positions defined on the previous drawing, preserving visibility.
   for (const { mapKey, context } of mapContextEntries(

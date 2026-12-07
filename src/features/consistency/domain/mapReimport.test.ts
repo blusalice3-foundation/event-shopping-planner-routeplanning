@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PersistenceSnapshot } from "../../../app/ports/PersistenceCommandPort";
 import type { ShoppingItem } from "../../../types/item";
 import {
@@ -231,5 +231,92 @@ describe("planMapReimport and the maps it does not replace", () => {
     expect(plan.snapshot.hallDefinitions.event["2日目マップ"]).toEqual(
       source.hallDefinitions.event["2日目マップ"],
     );
+  });
+});
+
+describe("planMapReimport comparing each day map once", () => {
+  // Without hall definitions the plan also asks whether the event's maps
+  // changed at all, so the same pair of day maps is looked at in every place.
+  const withoutDefinitions = (): PersistenceSnapshot => {
+    const source = snapshot();
+    source.hallDefinitions = {};
+    return source;
+  };
+  it.each([
+    { name: "the same map again", map: () => dayMap("A") },
+    { name: "the same map with one more cell", map: () => dayMap("A", 3) },
+    { name: "a different map", map: () => dayMap("X") },
+  ])("plans $name as it did before", ({ map }) => {
+    for (const skipImpactConfirmation of [false, true]) {
+      const options = { preserveMaplessHalls: true, skipImpactConfirmation };
+      const source = withoutDefinitions();
+      const before = structuredClone(source);
+      const plan = planMapReimport(
+        source,
+        "event",
+        [target("1", map())],
+        options,
+        DEFAULT_BLOCK_DETECTION_SETTINGS,
+      );
+      const former = planMapReimport(
+        withoutDefinitions(),
+        "event",
+        [target("1", map())],
+        options,
+        DEFAULT_BLOCK_DETECTION_SETTINGS,
+        false,
+      );
+      expect(plan).toEqual(former);
+      expect(JSON.stringify(plan)).toBe(JSON.stringify(former));
+      expect(!!plan.confirmation).toBe(!skipImpactConfirmation);
+      expect(source).toEqual(before);
+      expect(plan.snapshot.mapData.event["1日目マップ"]).toEqual(map());
+      expect(plan.snapshot.mapData.event["2日目マップ"]).toBe(
+        source.mapData.event["2日目マップ"],
+      );
+    }
+  });
+
+  it("keeps the imported map it copied, without copying it a second time", () => {
+    const isCellList = (value: unknown) =>
+      Array.isArray(value) &&
+      value.length > 0 &&
+      !!value[0] &&
+      typeof value[0] === "object" &&
+      "row" in value[0] &&
+      "borders" in value[0];
+    const run = (shareUnchangedMaps: boolean) => {
+      const parsed = dayMap("X", 3);
+      const parse = vi.spyOn(JSON, "parse");
+      const clone = vi.spyOn(globalThis, "structuredClone");
+      try {
+        const plan = planMapReimport(
+          snapshot(),
+          "event",
+          [target("1", parsed)],
+          { preserveMaplessHalls: true, skipImpactConfirmation: true },
+          DEFAULT_BLOCK_DETECTION_SETTINGS,
+          shareUnchangedMaps,
+        );
+        const stored = plan.snapshot.mapData.event["1日目マップ"];
+        expect(stored).not.toBe(parsed);
+        expect(stored).toEqual(parsed);
+        return {
+          // The stored map is the very copy the plan made from the parsed map.
+          keptItsCopy: parse.mock.results.some(
+            (result) => result.value === stored,
+          ),
+          copiedCellsAgain: clone.mock.calls.some(([value]) =>
+            isCellList(value),
+          ),
+        };
+      } finally {
+        parse.mockRestore();
+        clone.mockRestore();
+      }
+    };
+    expect(run(true)).toEqual({ keptItsCopy: true, copiedCellsAgain: false });
+    // The former way copied the cells of the map it had just copied.
+    expect(run(false)).toEqual({ keptItsCopy: false, copiedCellsAgain: true });
   });
 });

@@ -1,6 +1,11 @@
 import { ownValue } from "../../../utils/ownRecord";
 import { recordEntry, setOwnValue } from "../../../utils/ownRecord";
-import { semanticEqual } from "../../../utils/semanticEquality";
+import {
+  semanticEqual,
+  semanticEqualOnce,
+  semanticEqualRecordsOnce,
+  type SemanticEqualPairs,
+} from "../../../utils/semanticEquality";
 import type { ApplicationSnapshotCommitContext } from "../../../app/commands/ApplicationSnapshotCommitPort";
 import { interpretLegacyGroup } from "./context";
 import { preserveDayBucketKeys } from "./dayBuckets";
@@ -497,6 +502,8 @@ export function planProjectedMutation(
   choices: MutationChoices = {},
   currentProjection?: PersistenceSnapshot,
   reuseUnchangedMapData = false,
+  // The patched map store is the caller's own fresh copy: use it as it is.
+  ownsPatchedMapData = false,
 ): MutationPlan {
   return planProjectedMutationWithOwnership(
     source,
@@ -505,6 +512,9 @@ export function planProjectedMutation(
     choices,
     currentProjection,
     reuseUnchangedMapData,
+    false,
+    false,
+    ownsPatchedMapData,
   );
 }
 
@@ -544,6 +554,7 @@ function planProjectedMutationWithOwnership(
   reuseUnchangedMapData = false,
   ownShoppingRepairInput = false,
   reuseReadonlyItems = false,
+  ownsPatchedMapData = false,
 ): MutationPlan {
   // All stages read the same unmodified source until a day merge replaces it.
   const projection =
@@ -591,6 +602,7 @@ function planProjectedMutationWithOwnership(
           reuseUnchangedMapData,
           ownShoppingRepairInput,
           reuseReadonlyItems,
+          ownsPatchedMapData,
         );
       const before = remapProjectedHalls(projection, merged, remapHall);
       const after = projectConsistencySnapshot(
@@ -665,8 +677,11 @@ function planProjectedMutationAfterMerge(
   reuseUnchangedMapData = false,
   ownShoppingRepairInput = false,
   reuseReadonlyItems = false,
+  ownsPatchedMapData = false,
 ): MutationPlan {
   const proposed = { ...beforeProjection, ...patch };
+  // Day maps do not change while this plan runs; each pair is compared once.
+  const comparedMaps: SemanticEqualPairs = new Map();
   // The state layer owns immutable geometry. Map edits and public callers
   // retain the original copy isolation; other UI edits do not copy all cells.
   const keepMapData = reuseUnchangedMapData && patch.mapData === undefined;
@@ -702,7 +717,9 @@ function planProjectedMutationAfterMerge(
       Object.assign(next, {
         [key]:
           key === "mapData"
-            ? clonePatchedMapData(patch.mapData, source.mapData)
+            ? ownsPatchedMapData
+              ? patch.mapData
+              : clonePatchedMapData(patch.mapData, source.mapData)
             : structuredClone(patch[key]),
       });
   for (const key of ["executeModeItems", "dayModes"] as const)
@@ -989,9 +1006,10 @@ function planProjectedMutationAfterMerge(
         recordEntry(source.hallDefinitions, eventName),
         recordEntry(next.hallDefinitions, eventName),
       ) ||
-      !equal(
+      !semanticEqualRecordsOnce(
         recordEntry(source.mapData, eventName),
         recordEntry(next.mapData, eventName),
+        comparedMaps,
       );
     const changedDefinitionKeys = new Set(
       [
@@ -1011,7 +1029,11 @@ function planProjectedMutationAfterMerge(
         ...Object.keys(maps),
       ].filter(
         (key) =>
-          !equal(recordEntry(source.mapData, eventName)?.[key], maps[key]),
+          !semanticEqualOnce(
+            recordEntry(source.mapData, eventName)?.[key],
+            maps[key],
+            comparedMaps,
+          ),
       ),
     );
     const affectedDays = new Set<string>();
@@ -1576,9 +1598,10 @@ function planProjectedMutationAfterMerge(
         Object.keys(patch.mapData ?? {})
           .filter(
             (name) =>
-              !equal(
+              !semanticEqualRecordsOnce(
                 recordEntry(source.mapData, name),
                 recordEntry(next.mapData, name),
+                comparedMaps,
               ),
           )
           .map((name) => [name, recordEntry(source.mapData, name)]),
@@ -1598,9 +1621,10 @@ function planProjectedMutationAfterMerge(
         Object.keys(patch.mapData ?? {})
           .filter(
             (name) =>
-              !equal(
+              !semanticEqualRecordsOnce(
                 recordEntry(source.mapData, name),
                 recordEntry(next.mapData, name),
+                comparedMaps,
               ),
           )
           .map((name) => [name, recordEntry(next.mapData, name)]),
