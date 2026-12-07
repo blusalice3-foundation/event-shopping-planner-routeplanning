@@ -572,8 +572,8 @@ export function createPersistenceWorkerServer(
       expectedGenerations: Readonly<Record<string, number>>,
     ) {
       if (!operationIds.length) throw new Error("Missing operation sequence.");
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const read = await delegate.readApplicationSnapshot();
+      /** The validated plan for this read, or undefined when a review is required. */
+      const planOn = (read: ApplicationSnapshotRead) => {
         const generations = read.eventGenerations ?? {};
         if (
           [
@@ -587,19 +587,47 @@ export function createPersistenceWorkerServer(
               (recordEntry(expectedGenerations, event) ?? 0),
           )
         )
-          return { status: "review-required" as const };
+          return undefined;
         let plan;
         try {
           registerItemGuardGenerations(read.snapshot, generations);
           plan = planItemContentMutation(read.snapshot, edits);
         } catch (error) {
-          if (error instanceof MutationTargetMissingError)
-            return { status: "review-required" as const };
+          if (error instanceof MutationTargetMissingError) return undefined;
           throw error;
         }
         // A review is a hard boundary: no part of this group is written before it.
-        if (plan.confirmation) return { status: "review-required" as const };
+        if (plan.confirmation) return undefined;
         validate(plan.snapshot);
+        return plan;
+      };
+      for (let attempt = 0; attempt < 3; attempt++) {
+        // The first attempt plans on this worker's verified snapshot, as read()
+        // does, instead of reading and hashing every store again. The write
+        // transaction still compares every stored payload, map entry and day
+        // record with that snapshot before it writes anything.
+        let read = await (attempt === 0
+          ? delegate.readApplicationSnapshot({
+              shareVerified: true,
+              prepareScopedCommands: true,
+            })
+          : delegate.readApplicationSnapshot());
+        let plan: ReturnType<typeof planOn>;
+        if (attempt === 0) {
+          try {
+            plan = planOn(read);
+          } catch (error) {
+            if (isPersistenceWriteStopReason(error)) throw error;
+            plan = undefined;
+          }
+          if (!plan) {
+            // The verified snapshot can propose a write, never decide a
+            // rejection on its own: a complete read and check decides it.
+            read = await delegate.readApplicationSnapshot();
+            plan = planOn(read);
+          }
+        } else plan = planOn(read);
+        if (!plan) return { status: "review-required" as const };
         let committed = false;
         try {
           await delegate.commitApplicationSnapshotAtomically(plan.snapshot, {
@@ -628,6 +656,8 @@ export function createPersistenceWorkerServer(
             )
           )
             throw error;
+          // The retry reads and checks everything again, so durable damage is
+          // reported by that complete read, as it was before.
         }
       }
       const error = new Error(

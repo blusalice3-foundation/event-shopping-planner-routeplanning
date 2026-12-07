@@ -28,6 +28,8 @@ import { resetDatabaseConnection, openDatabase } from "../db/openDatabase";
 import { createPersistenceWorkerServer } from "./persistenceWorkerServer";
 import { createApplicationMutationCoordinator } from "../../app/commands/applicationMutationCoordinator";
 import { createEventConsistency } from "../../types/consistency";
+import { planItemContentMutation } from "../../app/state/itemFieldMutation";
+import { registerItemGuardGenerations } from "../../utils/itemContentGuard";
 import type {
   ItemContentEdit,
   PersistenceSnapshot,
@@ -95,13 +97,43 @@ async function setup() {
     expectedRoots: initial.expectedRoots,
   });
   const commit = vi.fn(db.commitApplicationSnapshotAtomically);
+  const read = vi.fn(db.readApplicationSnapshot);
   const server = createPersistenceWorkerServer({
-    readApplicationSnapshot: db.readApplicationSnapshot,
+    readApplicationSnapshot: read,
     commitApplicationSnapshotAtomically: commit,
   });
   await server.read();
-  return { server, commit };
+  read.mockClear();
+  return { server, commit, read };
 }
+/** Every stored record of every object store, as written. */
+async function storedRecords() {
+  const database = await openDatabase();
+  const names = [...database.objectStoreNames];
+  const transaction = database.transaction(names, "readonly");
+  const records: Record<string, unknown> = {};
+  await Promise.all(
+    names.map(
+      (name) =>
+        new Promise<void>((resolve, reject) => {
+          const store = transaction.objectStore(name);
+          const keys = store.getAllKeys();
+          const values = store.getAll();
+          values.onsuccess = () => {
+            records[name] = keys.result.map((key, index) => [
+              key,
+              values.result[index],
+            ]);
+            resolve();
+          };
+          values.onerror = () => reject(values.error);
+        }),
+    ),
+  );
+  return records;
+}
+const verifiedRead = [{ shareVerified: true, prepareScopedCommands: true }];
+const completeRead: unknown[] = [];
 describe("storage worker transactions", () => {
   it("commits ordered field edits once and returns only the resulting fields", async () => {
     const { server, commit } = await setup();
@@ -146,7 +178,7 @@ describe("storage worker transactions", () => {
     ).toEqual({ status: "review-required" });
   });
   it("retains all-store tamper checks even for a one-item edit", async () => {
-    const { server, commit } = await setup();
+    const { server, commit, read } = await setup();
     const database = await openDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = database.transaction("eventMetadata", "readwrite");
@@ -157,10 +189,104 @@ describe("storage worker transactions", () => {
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
     });
-    await expect(
-      server.items([edit("price", 900)], ["1"], {}),
-    ).rejects.toThrow();
+    const before = await storedRecords();
+    const failure = await server.items([edit("price", 900)], ["1"], {}).then(
+      () => undefined,
+      (error: unknown) => error as Error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    // 2026-12-08: the first attempt plans on the worker's verified snapshot.
+    // Its write transaction finds the tampered payload and writes nothing;
+    // the retry's complete read then reports the damage as it did before.
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls).toEqual([verifiedRead, completeRead]);
+    expect(await storedRecords()).toEqual(before);
+    const complete = await db.readApplicationSnapshot().then(
+      () => undefined,
+      (error: unknown) => error as Error,
+    );
+    expect(complete).toBeInstanceOf(Error);
+    expect([failure?.name, failure?.message]).toEqual([
+      complete?.name,
+      complete?.message,
+    ]);
+  });
+  it("plans a one-item edit on the verified snapshot and decides a rejection on a complete read", async () => {
+    const { server, commit, read } = await setup();
+    expect((await server.items([edit("quantity", 3)], ["1"], {})).status).toBe(
+      "committed",
+    );
+    expect(read.mock.calls).toEqual([verifiedRead]);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(
+      (await db.readApplicationSnapshot()).snapshot.eventLists.event[0],
+    ).toMatchObject({ quantity: 3 });
+    read.mockClear();
+    commit.mockClear();
+    // A missing target, a stale baseline and a stale generation are rejections.
+    expect(
+      await server.items(
+        [{ ...edit("price", 900), itemId: "missing" }],
+        ["2"],
+        {},
+      ),
+    ).toEqual({ status: "review-required" });
+    expect(read.mock.calls).toEqual([verifiedRead, completeRead]);
+    read.mockClear();
+    expect(
+      await server.items([edit("price", 900)], ["3"], { event: 1 }),
+    ).toEqual({ status: "review-required" });
+    expect(read.mock.calls).toEqual([verifiedRead, completeRead]);
     expect(commit).not.toHaveBeenCalled();
+    // The next edit is planned on the verified snapshot again.
+    read.mockClear();
+    expect(
+      (
+        await server.items(
+          [edit("quantity", 4, { ...item, quantity: 3 })],
+          ["4"],
+          {},
+        )
+      ).status,
+    ).toBe("committed");
+    expect(read.mock.calls).toEqual([verifiedRead]);
+    expect(
+      (await db.readApplicationSnapshot()).snapshot.eventLists.event[0],
+    ).toMatchObject({ quantity: 4 });
+  });
+  it("saves the same data for item edits as the complete read did", async () => {
+    const edits = [
+      edit("quantity", 2),
+      edit("purchaseStatus", "Purchased", { ...item, quantity: 2 }),
+      edit("remarks", "メモ", {
+        ...item,
+        quantity: 2,
+        purchaseStatus: "Purchased",
+      }),
+    ];
+    // Reference: the procedure before 2026-12-08, on a complete read.
+    await setup();
+    const complete = await db.readApplicationSnapshot();
+    registerItemGuardGenerations(
+      complete.snapshot,
+      complete.eventGenerations ?? {},
+    );
+    await db.commitApplicationSnapshotAtomically(
+      planItemContentMutation(complete.snapshot, edits).snapshot,
+      { expectedRoots: complete.expectedRoots, changedStoresOnly: true },
+    );
+    const reference = await db.readApplicationSnapshot();
+    resetDatabaseConnection();
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const { server, read } = await setup();
+    expect((await server.items(edits, ["1", "2", "3"], {})).status).toBe(
+      "committed",
+    );
+    expect(read.mock.calls).toEqual([verifiedRead]);
+    const saved = await db.readApplicationSnapshot();
+    expect(saved.snapshot).toEqual(reference.snapshot);
+    expect(saved.eventGenerations).toEqual(reference.eventGenerations);
+    expect(saved.consistencyMissing).toBe(reference.consistencyMissing);
   });
   it("rolls back a failed write and accepts the same pending fields on retry", async () => {
     const { server } = await setup();
