@@ -609,3 +609,94 @@ describe("map reimport", () => {
     ).toThrow("1日につき1件");
   });
 });
+
+describe("buildMapReimportPlan keeping the parsed maps", () => {
+  const freezeDeep = (value: object) => {
+    for (const child of Object.values(value))
+      if (child && typeof child === "object") freezeDeep(child);
+    Object.freeze(value);
+  };
+  const parsedTargets = () => {
+    const targets = [
+      {
+        eventDate: " 1日目 ",
+        mapTabName: "1日目マップ",
+        mapData: dayMap("取り込み1日目", "新A"),
+        initialAngle: 450,
+      },
+      {
+        eventDate: "2日目",
+        mapTabName: "2日目マップ",
+        mapData: dayMap("取り込み2日目", "新B"),
+        initialAngle: -90,
+      },
+    ];
+    // The dialog's parsed maps are never written into; a write would throw.
+    freezeDeep(targets);
+    return targets;
+  };
+  const stateWithBothDays = (): MapReimportState => ({
+    eventLists: {
+      対象イベント: [item("a", "1日目", "hall-1"), item("b", "2日目")],
+    },
+    executeModeItems: {},
+    mapData: { 対象イベント: { "1日目マップ": dayMap("旧1日目", "旧A") } },
+    mapRotationSettings: {},
+    routeSettings: {},
+    hallDefinitions: { 対象イベント: { "1日目マップ": [hall("hall-1")] } },
+    hallRouteSettings: {},
+    mapViewportSettings: {},
+  });
+
+  it("builds the same plan with the caller's maps instead of copies", () => {
+    const targets = parsedTargets();
+    const copied = buildMapReimportPlan({
+      state: stateWithBothDays(),
+      eventName: "対象イベント",
+      targets,
+    });
+    const shared = buildMapReimportPlan({
+      state: stateWithBothDays(),
+      eventName: "対象イベント",
+      targets,
+      shareTargetMaps: true,
+    });
+
+    expect(shared).toEqual(copied);
+    expect(shared.targets).toHaveLength(2);
+    shared.targets.forEach((planned, index) => {
+      expect(planned.mapData).toBe(targets[index].mapData);
+      expect(copied.targets[index].mapData).not.toBe(targets[index].mapData);
+      expect(copied.targets[index].mapData).toEqual(targets[index].mapData);
+    });
+  });
+
+  it("still stores a copy of each map when the plan is applied", () => {
+    const targets = parsedTargets();
+    const state = stateWithBothDays();
+    const options = { preserveMaplessHalls: true };
+    const copied = applyMapReimportPlan(
+      state,
+      buildMapReimportPlan({ state, eventName: "対象イベント", targets }),
+      options,
+    );
+    const shared = applyMapReimportPlan(
+      state,
+      buildMapReimportPlan({
+        state,
+        eventName: "対象イベント",
+        targets,
+        shareTargetMaps: true,
+      }),
+      options,
+    );
+
+    expect(shared).toEqual(copied);
+    targets.forEach((target) => {
+      const stored = shared.mapData["対象イベント"][target.mapTabName];
+      expect(stored).toEqual(target.mapData);
+      expect(stored).not.toBe(target.mapData);
+      expect(stored.blocks).not.toBe(target.mapData.blocks);
+    });
+  });
+});
