@@ -15,7 +15,7 @@ import type { EventConsistencyStore } from "../types/consistency";
 import {
   createAppBackup,
   validateSnapshotStructure,
-  validateSnapshotReferences,
+  validateSnapshotStructureThenReferences,
 } from "../utils/appBackup";
 import {
   isBlockDetectionSettings,
@@ -1091,10 +1091,8 @@ export function useIndexedDbPersistence({
           { blockDetectionSettings: settings },
         );
         snapshot = migrated.data;
-        const migrationErrors = [
-          ...validateSnapshotStructure(snapshot),
-          ...validateSnapshotReferences(snapshot),
-        ];
+        const migrationErrors =
+          validateSnapshotStructureThenReferences(snapshot);
         if (migrationErrors.length) throw new Error(migrationErrors.join("\n"));
         migration = {
           migration: { source: legacy, blockDetectionSettingsRaw: raw },
@@ -1106,10 +1104,9 @@ export function useIndexedDbPersistence({
             ) ?? [],
           );
       }
-      const validationErrors = [
-        ...validateSnapshotStructure(snapshot),
-        ...validateSnapshotReferences(snapshot),
-      ];
+      // Structure errors first, then reference errors, from one traversal.
+      const validationErrors =
+        validateSnapshotStructureThenReferences(snapshot);
       if (validationErrors.length) throw new Error(validationErrors.join("\n"));
       if (snapshot !== sourceSnapshot) {
         await persistenceCommands.commitApplicationSnapshotAtomically(
@@ -1121,10 +1118,7 @@ export function useIndexedDbPersistence({
         );
         observation = await persistenceCommands.readApplicationSnapshot();
         snapshot = observation.snapshot;
-        const savedErrors = [
-          ...validateSnapshotStructure(snapshot),
-          ...validateSnapshotReferences(snapshot),
-        ];
+        const savedErrors = validateSnapshotStructureThenReferences(snapshot);
         if (
           observation.consistencyMissing ||
           normalizeSnapshotItemOptionalFields(snapshot) !== snapshot ||

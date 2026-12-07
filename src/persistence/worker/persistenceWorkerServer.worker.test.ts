@@ -30,6 +30,10 @@ import { createApplicationMutationCoordinator } from "../../app/commands/applica
 import { createEventConsistency } from "../../types/consistency";
 import { planItemContentMutation } from "../../app/state/itemFieldMutation";
 import { registerItemGuardGenerations } from "../../utils/itemContentGuard";
+import {
+  validateSnapshotReferences,
+  validateSnapshotStructure,
+} from "../../utils/appBackup";
 import type {
   ItemContentEdit,
   PersistenceSnapshot,
@@ -3726,3 +3730,34 @@ it("validates a transferred map in full and keeps an untransferred map usable", 
   expect(durable.dayModes).toEqual({ event: { "1日目": "edit" } });
   expect(durable.mapData).toEqual(observed.mapData);
 });
+
+// 2026-12-08: the worker's save check walks the data once instead of twice.
+it.each(["structure", "reference", "both"])(
+  "refuses a save with the same ordered %s errors as the two separate checks",
+  async (kind) => {
+    const { server, commit } = await setup();
+    const read = await server.read();
+    commit.mockClear();
+    const broken = seed();
+    // The reference error is in an earlier store than the structure error.
+    if (kind !== "structure")
+      broken.executeModeItems = { event: { "1日目": ["missing"] } };
+    if (kind !== "reference")
+      (broken.dayModes.event as Record<string, string>)["1日目"] = "unknown";
+    const structure = validateSnapshotStructure(broken, true);
+    const references = validateSnapshotReferences(broken);
+    expect(structure.length > 0).toBe(kind !== "reference");
+    expect(references.length > 0).toBe(kind !== "structure");
+    const failure = await server
+      .commit(broken, { observationId: read.observationId })
+      .then(
+        () => undefined,
+        (error: unknown) => error as Error,
+      );
+    expect(failure?.message).toBe([...structure, ...references].join("\n"));
+    expect(commit).not.toHaveBeenCalled();
+    // Valid data still passes the same check.
+    await server.commit(seed(), { observationId: read.observationId });
+    expect(commit).toHaveBeenCalledOnce();
+  },
+);

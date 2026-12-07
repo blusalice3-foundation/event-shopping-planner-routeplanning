@@ -28,6 +28,7 @@ import {
   validateSnapshotReferences,
   validateSnapshot,
   validateSnapshotStructure,
+  validateSnapshotStructureThenReferences,
 } from "../../utils/appBackup";
 import {
   snapshotDelta,
@@ -122,10 +123,11 @@ export function createPersistenceWorkerServer(
     snapshot: PersistenceSnapshot,
     validatedMaps?: WeakSet<object>,
   ) => {
-    const errors = [
-      ...validateSnapshotStructure(snapshot, true, validatedMaps),
-      ...validateSnapshotReferences(snapshot, validatedMaps),
-    ];
+    // Structure errors first, then reference errors, from one traversal.
+    const errors = validateSnapshotStructureThenReferences(
+      snapshot,
+      validatedMaps,
+    );
     if (errors.length) throw new Error(errors.join("\n"));
   };
   return {
