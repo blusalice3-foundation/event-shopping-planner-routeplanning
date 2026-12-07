@@ -58,6 +58,7 @@ import type {
 } from "../../hooks/useIndexedDbPersistence";
 import {
   createApplicationMutationCoordinator,
+  clonePlanningInput,
   semanticSignature,
   MutationConflictError,
   MutationTargetMissingError,
@@ -1092,9 +1093,13 @@ export function useApplicationSnapshot(
           ...intent,
           id,
           plan: (snapshot, choices) => {
+            // The retained overlay keeps its own copy of everything the
+            // planner may modify in place. Day maps are immutable geometry
+            // (planners replace one, never write into one), so both copies
+            // share them with the read instead of copying every cell.
             const base = intent.retainOnConflict
               ? projectConsistencySnapshot(
-                  structuredClone(snapshot),
+                  clonePlanningInput(snapshot),
                   acceptedContext.eventName,
                   acceptedContext.day,
                 )
@@ -1116,7 +1121,7 @@ export function useApplicationSnapshot(
                 context: acceptedContext,
                 base,
                 draft: projectConsistencySnapshot(
-                  structuredClone(plan.snapshot),
+                  clonePlanningInput(plan.snapshot),
                   acceptedContext.eventName,
                   acceptedContext.day,
                 ),

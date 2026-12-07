@@ -1183,6 +1183,61 @@ it("hands a map updater the previewed maps themselves and saves a blocks-only ed
   h.unmount();
 });
 
+it("retains a failed command edit without copying the day maps it was planned from", async () => {
+  const h = mapEditHarness();
+  h.commit.mockRejectedValueOnce(new Error("write aborted"));
+  const durableMaps = structuredClone(h.durable().mapData);
+  const plannedMaps = new Set<unknown>();
+  const holdsPlannedMap = (value: unknown, depth = 0): boolean =>
+    value !== null &&
+    typeof value === "object" &&
+    (plannedMaps.has(value) ||
+      (depth < 3 &&
+        Object.values(value).some((child) =>
+          holdsPlannedMap(child, depth + 1),
+        )));
+  const clone = vi.spyOn(globalThis, "structuredClone");
+  let pending!: Promise<PersistenceSnapshot>;
+  act(() => {
+    pending = h.result.current.request({
+      events: ["event"],
+      retainOnConflict: true,
+      plan: (snapshot) => {
+        for (const map of Object.values(snapshot.mapData.event))
+          plannedMaps.add(map);
+        (snapshot.eventLists.event as Array<{ remarks: string }>)[0].remarks =
+          "エラーが発生しました";
+        return { snapshot };
+      },
+    });
+  });
+  await waitFor(() => expect(h.commit).toHaveBeenCalledTimes(1));
+  const copies = clone.mock.calls.filter(([value]) => holdsPlannedMap(value));
+  clone.mockRestore();
+  expect(plannedMaps.size).toBe(2);
+  expect(copies).toEqual([]);
+  // The retained overlay still shows the edit and leaves the maps as they were.
+  expect(h.result.current.retryableFailures).toHaveLength(1);
+  expect(h.result.current.values.eventLists.event[0].remarks).toBe(
+    "エラーが発生しました",
+  );
+  expect(h.result.current.values.eventLists.other[0].remarks).toBe(
+    "別イベント",
+  );
+  expect(h.result.current.previewRef.current.mapData).toEqual(durableMaps);
+  expect(h.result.current.raw.eventLists.event[0].remarks).toBe("ユーザー登録");
+  await act(async () => {
+    h.result.current.retryPending();
+    await pending;
+  });
+  expect(h.result.current.pendingCount).toBe(0);
+  expect(
+    (h.durable().eventLists.event as Array<{ remarks: string }>)[0].remarks,
+  ).toBe("エラーが発生しました");
+  expect(h.durable().mapData).toEqual(durableMaps);
+  h.unmount();
+});
+
 describe("expired map edits adopt durable removals (R28/R37)", () => {
   for (const timing of [
     "before request",

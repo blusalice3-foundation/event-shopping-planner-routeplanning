@@ -61,7 +61,9 @@ const freezeSharedMapInTests = (value: unknown): void => {
  * geometry). The copy handed to them therefore shares each day map with the
  * read and copies everything else, the map records included.
  */
-function clonePlanningInput(source: PersistenceSnapshot): PersistenceSnapshot {
+export function clonePlanningInput(
+  source: PersistenceSnapshot,
+): PersistenceSnapshot {
   const maps: unknown = source.mapData;
   if (!maps || typeof maps !== "object") return structuredClone(source);
   const current = structuredClone({ ...source, mapData: {} });
