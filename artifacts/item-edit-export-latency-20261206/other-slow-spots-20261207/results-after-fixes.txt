@@ -1,0 +1,144 @@
+===== after the fixes (stages 6-9), PC width, one event: item edit, block definitions, rename [after-pc1.log]
+CPU 1 KIND pc
+SECTION itemsave
+M {"name":"アイテム編集 保存（タイトルだけ変更）(1)","evMax":48,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":99,"node":116,"save":654}
+M {"name":"アイテム編集 保存（タイトルだけ変更）(2)","evMax":40,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":91,"node":108,"save":172}
+M {"name":"アイテム編集 保存（何も変えない）","evMax":48,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":48,"node":72,"save":148}
+M {"name":"アイテム編集 保存（ナンバー変更）","evMax":72,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":164,"node":137,"save":"unfinished"}
+M {"name":"number-save → 確認して保存","evMax":48,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":48,"node":96,"save":""}
+M {"name":"アイテム編集 優先度を選ぶ","evMax":0,"evName":"","lafMax":0,"lafSum":0,"ltMax":0,"busy":0,"node":53,"save":""}
+M {"name":"アイテム編集 保存（優先度変更）","evMax":48,"evName":"pointerout","lafMax":60,"lafSum":60,"ltMax":0,"busy":200,"node":113,"save":203}
+SECTION block
+M {"name":"ブロック定義を開く","evMax":88,"evName":"pointerout","lafMax":76,"lafSum":76,"ltMax":74,"busy":538,"node":552,"save":""}
+M {"name":"ブロック定義 絞り込み ア–ン","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":43,"save":""}
+M {"name":"ブロック定義 絞り込み すべて","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":40,"save":""}
+M {"name":"ブロック定義 検索に1文字","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":21,"node":28,"save":""}
+M {"name":"ブロック定義 検索を消す","evMax":16,"evName":"keydown","lafMax":0,"lafSum":0,"ltMax":0,"busy":17,"node":33,"save":""}
+M {"name":"ブロック定義 ブロックを選ぶ","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":50,"save":""}
+M {"name":"ブロック定義 編集を押す","evMax":24,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":24,"node":48,"save":""}
+M {"name":"ブロック定義 名前に1文字","evMax":0,"evName":"","lafMax":0,"lafSum":0,"ltMax":0,"busy":0,"node":35,"save":""}
+M {"name":"ブロック定義 編集を確定","evMax":24,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":24,"node":74,"save":""}
+M {"name":"ブロック定義 保存","evMax":16,"evName":"pointerdown","lafMax":244,"lafSum":244,"ltMax":243,"busy":259,"node":284,"save":"unfinished"}
+M {"name":"block-save → 確認して保存","evMax":16,"evName":"pointerout","lafMax":282,"lafSum":493,"ltMax":281,"busy":2616,"node":333,"save":""}
+SECTION events
+M {"name":"Excel 出力を実行（完全版）(1)","evMax":64,"evName":"pointerout","lafMax":62,"lafSum":62,"ltMax":60,"busy":64,"node":2480,"save":""}
+M {"name":"Excel 出力を実行（完全版）(2)","evMax":64,"evName":"pointerout","lafMax":62,"lafSum":62,"ltMax":61,"busy":64,"node":2501,"save":""}
+M {"name":"Excel 出力を実行（簡易版）","evMax":64,"evName":"pointerout","lafMax":65,"lafSum":65,"ltMax":61,"busy":110,"node":700,"save":""}
+M {"name":"イベントの名称変更を開く","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":46,"save":""}
+M {"name":"名称変更 1文字入力","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":18,"node":27,"save":""}
+M {"name":"名称変更を確定","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":49,"save":"unfinished"}
+M {"name":"rename → 確認して保存","evMax":16,"evName":"pointerout","lafMax":216,"lafSum":276,"ltMax":216,"busy":2740,"node":101,"save":""}
+M {"name":"JSONバックアップ保存を押す","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":58,"save":""}
+M {"name":"アイテム更新を開く","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":43,"save":""}
+===== after the fixes (stages 6-9), PC width: map import, restore, two and three events, delete [after-pc2.log]
+CPU 1 KIND pc
+SECTION mapimport
+M {"name":"マップ取り込み（影響を確認） ファイルを選ぶ","evMax":56,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":56,"node":73,"save":""}
+M {"name":"マップ取り込み（影響を確認） 「取り込む」を押す","evMax":16,"evName":"pointerout","lafMax":409,"lafSum":409,"ltMax":409,"busy":2414,"node":2473,"save":""}
+M {"name":"マップ取り込み（影響を確認） 「影響範囲を確認する」を押す","evMax":16,"evName":"pointerout","lafMax":1081,"lafSum":1140,"ltMax":1080,"busy":1154,"node":1108,"save":"unfinished"}
+M {"name":"マップ取り込み（影響を確認） → 確認して保存","evMax":48,"evName":"pointerover","lafMax":1261,"lafSum":1502,"ltMax":1260,"busy":2021,"node":1304,"save":""}
+M {"name":"マップ取り込み（確認せず） ファイルを選ぶ","evMax":24,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":24,"node":43,"save":""}
+M {"name":"マップ取り込み（確認せず） 「取り込む」を押す","evMax":16,"evName":"pointerout","lafMax":419,"lafSum":419,"ltMax":418,"busy":2484,"node":2545,"save":""}
+M {"name":"マップ取り込み（確認せず） 「影響を確認せずに取り込む」を押す","evMax":16,"evName":"pointerout","lafMax":980,"lafSum":1141,"ltMax":979,"busy":1283,"node":1003,"save":1266}
+SECTION second
+M {"name":"Excel 復元（別名）を実行（既存1件）","evMax":24,"evName":"pointerout","lafMax":379,"lafSum":673,"ltMax":378,"busy":4911,"node":5466,"save":4949}
+SECTION two
+M {"name":"[2件] アイテム編集 タイトル変更を保存(1)","evMax":48,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":90,"node":144,"save":1259}
+M {"name":"[2件] アイテム編集 タイトル変更を保存(2)","evMax":56,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":100,"node":107,"save":306}
+M {"name":"[2件] アイテム編集 タイトル変更を保存(3)","evMax":40,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":81,"node":103,"save":291}
+M {"name":"[2件] ブロック定義 保存","evMax":16,"evName":"pointerdown","lafMax":210,"lafSum":210,"ltMax":209,"busy":226,"node":244,"save":"unfinished"}
+M {"name":"[2件] ブロック定義 保存 → 確認して保存","evMax":16,"evName":"pointerout","lafMax":365,"lafSum":770,"ltMax":365,"busy":4875,"node":400,"save":""}
+M {"name":"[2件] マップ取り込み（確認せず） ファイルを選ぶ","evMax":32,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":32,"node":42,"save":""}
+M {"name":"[2件] マップ取り込み（確認せず） 「取り込む」を押す","evMax":16,"evName":"pointerout","lafMax":386,"lafSum":386,"ltMax":386,"busy":2405,"node":2462,"save":""}
+M {"name":"[2件] マップ取り込み（確認せず） 「影響を確認せずに取り込む」を押す","evMax":56,"evName":"pointerover","lafMax":967,"lafSum":1811,"ltMax":966,"busy":7029,"node":991,"save":6895}
+M {"name":"[2件] 名称変更 → 確認して保存","evMax":16,"evName":"pointerout","lafMax":156,"lafSum":156,"ltMax":155,"busy":170,"node":209,"save":""}
+SECTION overwrite
+M {"name":"Excel 復元（置換・同名なし＝新規作成）［既存2件］を実行","evMax":16,"evName":"pointerout","lafMax":632,"lafSum":990,"ltMax":631,"busy":7864,"node":389,"save":7898}
+M {"name":"Excel 復元（置換・同名あり＝上書き）［既存3件］を実行","evMax":16,"evName":"pointerout","lafMax":484,"lafSum":484,"ltMax":483,"busy":499,"node":514,"save":"unfinished"}
+M {"name":"Excel 復元（置換・同名あり＝上書き）［既存3件］ → 確認して保存","evMax":16,"evName":"pointerout","lafMax":663,"lafSum":715,"ltMax":662,"busy":2542,"node":713,"save":""}
+SECTION three
+M {"name":"[3件] アイテム編集 タイトル変更を保存(4)","evMax":40,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":80,"node":141,"save":351}
+M {"name":"[3件] アイテム編集 タイトル変更を保存(5)","evMax":40,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":82,"node":109,"save":341}
+SECTION jsonrestore
+M {"name":"JSONバックアップ保存を押す","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":3156,"save":""}
+M {"name":"JSONバックアップ復元 ファイルを選ぶ","evMax":0,"evName":"","lafMax":629,"lafSum":629,"ltMax":628,"busy":0,"node":871,"save":""}
+M {"name":"JSONバックアップ復元を実行","evMax":16,"evName":"pointerout","lafMax":420,"lafSum":420,"ltMax":419,"busy":434,"node":457,"save":"unfinished"}
+M {"name":"JSONバックアップ復元 → 確認して保存","evMax":16,"evName":"pointerout","lafMax":764,"lafSum":1436,"ltMax":764,"busy":5781,"node":720,"save":""}
+SECTION delete
+M {"name":"イベントの削除（3件→2件）","evMax":0,"evName":"","lafMax":452,"lafSum":595,"ltMax":452,"busy":0,"node":167,"save":4795}
+===== after the fixes (stages 6-9), phone width (emulated, CPU x4), one event: block definitions, rename (the item-edit section failed to open the dialog by touch; see after-phone4.log) [after-phone1.log]
+CPU 4 KIND phone
+SECTION itemsave
+FAILSECTION itemsave TimeoutError: locator.click: Timeout 45000ms exceeded.
+SECTION block
+M {"name":"ブロック定義を開く","evMax":456,"evName":"pointerout","lafMax":437,"lafSum":516,"ltMax":433,"busy":991,"node":1043,"save":""}
+M {"name":"ブロック定義 絞り込み ア–ン","evMax":48,"evName":"pointerdown","lafMax":0,"lafSum":0,"ltMax":0,"busy":48,"node":119,"save":""}
+M {"name":"ブロック定義 絞り込み すべて","evMax":72,"evName":"pointerout","lafMax":53,"lafSum":53,"ltMax":51,"busy":72,"node":121,"save":""}
+M {"name":"ブロック定義 検索に1文字","evMax":32,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":55,"node":39,"save":""}
+M {"name":"ブロック定義 検索を消す","evMax":80,"evName":"keydown","lafMax":56,"lafSum":56,"ltMax":0,"busy":81,"node":100,"save":""}
+M {"name":"ブロック定義 ブロックを選ぶ","evMax":40,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":40,"node":98,"save":""}
+M {"name":"ブロック定義 編集を押す","evMax":80,"evName":"pointerout","lafMax":69,"lafSum":69,"ltMax":67,"busy":80,"node":137,"save":""}
+M {"name":"ブロック定義 名前に1文字","evMax":24,"evName":"pointerdown","lafMax":0,"lafSum":0,"ltMax":0,"busy":28,"node":37,"save":""}
+M {"name":"ブロック定義 編集を確定","evMax":104,"evName":"pointerout","lafMax":84,"lafSum":84,"ltMax":81,"busy":107,"node":171,"save":""}
+M {"name":"ブロック定義 保存","evMax":64,"evName":"pointerdown","lafMax":859,"lafSum":1196,"ltMax":859,"busy":1212,"node":1290,"save":"unfinished"}
+M {"name":"block-save → 確認して保存","evMax":24,"evName":"pointerout","lafMax":1178,"lafSum":2221,"ltMax":1177,"busy":4924,"node":1253,"save":""}
+SECTION events
+M {"name":"Excel 出力を実行（完全版）(1)","evMax":296,"evName":"pointerout","lafMax":295,"lafSum":295,"ltMax":293,"busy":296,"node":2409,"save":""}
+M {"name":"Excel 出力を実行（完全版）(2)","evMax":288,"evName":"pointerout","lafMax":284,"lafSum":284,"ltMax":280,"busy":288,"node":2235,"save":""}
+M {"name":"Excel 出力を実行（簡易版）","evMax":288,"evName":"pointerout","lafMax":289,"lafSum":289,"ltMax":284,"busy":367,"node":920,"save":""}
+M {"name":"イベントの名称変更を開く","evMax":48,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":48,"node":92,"save":""}
+M {"name":"名称変更 1文字入力","evMax":16,"evName":"pointerup","lafMax":0,"lafSum":0,"ltMax":0,"busy":21,"node":21,"save":""}
+M {"name":"名称変更を確定","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":94,"save":"unfinished"}
+M {"name":"rename → 確認して保存","evMax":16,"evName":"pointerdown","lafMax":919,"lafSum":1197,"ltMax":919,"busy":3791,"node":318,"save":""}
+M {"name":"JSONバックアップ保存を押す","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":58,"save":""}
+M {"name":"アイテム更新を開く","evMax":24,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":24,"node":123,"save":""}
+===== after the fixes (stages 6-9), phone width (emulated, CPU x4), one event: item edit (MOUSE_PRESS=1) [after-phone4.log]
+CPU 4 KIND phone
+SECTION itemsave
+M {"name":"アイテム編集 保存（タイトルだけ変更）(1)","evMax":88,"evName":"pointerout","lafMax":74,"lafSum":141,"ltMax":71,"busy":250,"node":226,"save":889}
+M {"name":"アイテム編集 保存（タイトルだけ変更）(2)","evMax":80,"evName":"pointerout","lafMax":67,"lafSum":128,"ltMax":64,"busy":200,"node":185,"save":337}
+M {"name":"アイテム編集 保存（何も変えない）","evMax":80,"evName":"pointerout","lafMax":69,"lafSum":136,"ltMax":67,"busy":154,"node":204,"save":300}
+M {"name":"アイテム編集 保存（ナンバー変更）","evMax":296,"evName":"beforeinput","lafMax":276,"lafSum":539,"ltMax":122,"busy":638,"node":355,"save":"unfinished"}
+M {"name":"number-save → 確認して保存","evMax":96,"evName":"pointerdown","lafMax":84,"lafSum":139,"ltMax":81,"busy":146,"node":225,"save":""}
+M {"name":"アイテム編集 優先度を選ぶ","evMax":0,"evName":"","lafMax":64,"lafSum":64,"ltMax":54,"busy":0,"node":119,"save":""}
+M {"name":"アイテム編集 保存（優先度変更）","evMax":88,"evName":"pointerout","lafMax":268,"lafSum":340,"ltMax":252,"busy":498,"node":171,"save":500}
+===== after the fixes (stages 6-9), phone width (emulated, CPU x4): map import, second event, two events (MOUSE_PRESS=1) [after-phone2.log]
+CPU 4 KIND phone
+SECTION mapimport
+M {"name":"マップ取り込み（影響を確認） ファイルを選ぶ","evMax":16,"evName":"pointerout","lafMax":158,"lafSum":158,"ltMax":153,"busy":203,"node":207,"save":""}
+M {"name":"マップ取り込み（影響を確認） 「取り込む」を押す","evMax":16,"evName":"pointerout","lafMax":2182,"lafSum":2287,"ltMax":2181,"busy":4651,"node":5067,"save":""}
+M {"name":"マップ取り込み（影響を確認） 「影響範囲を確認する」を押す","evMax":32,"evName":"pointerout","lafMax":5686,"lafSum":5981,"ltMax":5686,"busy":6036,"node":6081,"save":"unfinished"}
+M {"name":"マップ取り込み（影響を確認） → 確認して保存","evMax":232,"evName":"pointerover","lafMax":6323,"lafSum":7952,"ltMax":6323,"busy":8666,"node":6461,"save":""}
+M {"name":"マップ取り込み（確認せず） ファイルを選ぶ","evMax":24,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":86,"node":76,"save":""}
+M {"name":"マップ取り込み（確認せず） 「取り込む」を押す","evMax":24,"evName":"pointerout","lafMax":1939,"lafSum":1939,"ltMax":1939,"busy":4389,"node":4940,"save":""}
+M {"name":"マップ取り込み（確認せず） 「影響を確認せずに取り込む」を押す","evMax":32,"evName":"pointerout","lafMax":4673,"lafSum":5449,"ltMax":4672,"busy":5623,"node":4817,"save":5594}
+SECTION second
+M {"name":"Excel 復元（別名）を実行（既存1件）","evMax":24,"evName":"pointerout","lafMax":1929,"lafSum":3570,"ltMax":1929,"busy":8164,"node":8436,"save":8141}
+SECTION two
+M {"name":"[2件] アイテム編集 タイトル変更を保存(1)","evMax":112,"evName":"pointerout","lafMax":117,"lafSum":214,"ltMax":112,"busy":318,"node":294,"save":1514}
+M {"name":"[2件] アイテム編集 タイトル変更を保存(2)","evMax":104,"evName":"pointerdown","lafMax":109,"lafSum":193,"ltMax":106,"busy":268,"node":258,"save":495}
+M {"name":"[2件] アイテム編集 タイトル変更を保存(3)","evMax":96,"evName":"pointerout","lafMax":114,"lafSum":199,"ltMax":111,"busy":271,"node":260,"save":538}
+M {"name":"[2件] ブロック定義 保存","evMax":56,"evName":"pointerdown","lafMax":1040,"lafSum":1273,"ltMax":1040,"busy":1288,"node":1371,"save":"unfinished"}
+M {"name":"[2件] ブロック定義 保存 → 確認して保存","evMax":24,"evName":"pointerout","lafMax":1847,"lafSum":1847,"ltMax":1847,"busy":1874,"node":1935,"save":""}
+M {"name":"[2件] マップ取り込み（確認せず） ファイルを選ぶ","evMax":16,"evName":"pointerout","lafMax":62,"lafSum":62,"ltMax":58,"busy":103,"node":111,"save":""}
+M {"name":"[2件] マップ取り込み（確認せず） 「取り込む」を押す","evMax":24,"evName":"pointerout","lafMax":1997,"lafSum":1997,"ltMax":1997,"busy":4341,"node":4898,"save":""}
+M {"name":"[2件] マップ取り込み（確認せず） 「影響を確認せずに取り込む」を押す","evMax":240,"evName":"pointerover","lafMax":4946,"lafSum":9151,"ltMax":4946,"busy":14785,"node":5080,"save":14415}
+M {"name":"[2件] 名称変更 → 確認して保存","evMax":16,"evName":"pointerdown","lafMax":794,"lafSum":794,"ltMax":793,"busy":911,"node":72,"save":""}
+===== after the fixes (stages 6-9), phone width (emulated, CPU x4): overwrite, three events, JSON restore, delete (MOUSE_PRESS=1) [after-phone3.log]
+CPU 4 KIND phone
+SECTION second
+M {"name":"Excel 復元（別名）を実行（既存1件）","evMax":24,"evName":"pointerout","lafMax":2004,"lafSum":3814,"ltMax":2003,"busy":8718,"node":8984,"save":8685}
+SECTION overwrite
+M {"name":"Excel 復元（置換・同名なし＝新規作成）［既存2件］を実行","evMax":24,"evName":"pointerout","lafMax":1937,"lafSum":1937,"ltMax":1937,"busy":1959,"node":2047,"save":"unfinished"}
+M {"name":"Excel 復元（置換・同名あり＝上書き）［既存3件］を実行","evMax":24,"evName":"pointerout","lafMax":2575,"lafSum":2575,"ltMax":2575,"busy":2601,"node":2708,"save":"unfinished"}
+M {"name":"Excel 復元（置換・同名あり＝上書き）［既存3件］ → 確認して保存","evMax":16,"evName":"pointerout","lafMax":3029,"lafSum":3511,"ltMax":3029,"busy":5384,"node":3078,"save":""}
+SECTION three
+M {"name":"[3件] アイテム編集 タイトル変更を保存(4)","evMax":136,"evName":"pointerout","lafMax":160,"lafSum":278,"ltMax":156,"busy":380,"node":362,"save":798}
+M {"name":"[3件] アイテム編集 タイトル変更を保存(5)","evMax":128,"evName":"pointerout","lafMax":163,"lafSum":275,"ltMax":160,"busy":346,"node":331,"save":739}
+SECTION jsonrestore
+M {"name":"JSONバックアップ保存を押す","evMax":16,"evName":"pointerout","lafMax":0,"lafSum":0,"ltMax":0,"busy":16,"node":3707,"save":""}
+M {"name":"JSONバックアップ復元 ファイルを選ぶ","evMax":0,"evName":"","lafMax":3019,"lafSum":3111,"ltMax":3018,"busy":0,"node":3253,"save":""}
+M {"name":"JSONバックアップ復元を実行","evMax":24,"evName":"pointerout","lafMax":2036,"lafSum":2105,"ltMax":2036,"busy":2131,"node":2203,"save":"unfinished"}
+M {"name":"JSONバックアップ復元 → 確認して保存","evMax":16,"evName":"pointerdown","lafMax":3817,"lafSum":7165,"ltMax":3816,"busy":11197,"node":3140,"save":""}
+SECTION delete
+M {"name":"イベントの削除（3件→2件）","evMax":0,"evName":"","lafMax":718,"lafSum":718,"ltMax":717,"busy":0,"node":769,"save":"unfinished"}
