@@ -512,9 +512,16 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
     return () => {
       resizeObserver?.disconnect();
       window.removeEventListener("resize", updateAppHeaderHeight);
-      clearAppHeaderHeightAttribute(appHeaderHeightOwnerId);
     };
   }, [appHeaderHeightOwnerId, showHeaderBar, showTabBar, hasNotice]);
+
+  // The height is removed only when this header goes away. While it stays, the
+  // measurement above replaces the value. Removing it first on every change of
+  // the header's rows restyled the whole document for a value never painted.
+  React.useEffect(
+    () => () => clearAppHeaderHeightAttribute(appHeaderHeightOwnerId),
+    [appHeaderHeightOwnerId],
+  );
 
   React.useEffect(() => {
     if (!uiSettingsPanelOpen) return;
