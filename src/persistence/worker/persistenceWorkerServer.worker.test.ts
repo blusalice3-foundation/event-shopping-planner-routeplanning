@@ -3761,3 +3761,124 @@ it.each(["structure", "reference", "both"])(
     expect(commit).toHaveBeenCalledOnce();
   },
 );
+
+// 2026-12-08: an item save planned on the worker's verified snapshot does not
+// walk the cells of the maps of that snapshot again.
+const dayMap = () => ({
+  sheetName: "ユーザー登録",
+  maxRow: 1,
+  maxCol: 1,
+  cells: [],
+  mergedCells: [],
+  blocks: [],
+});
+it("checks a map of the worker's verified read by its bounds on an item save, and a map of a complete read in full", async () => {
+  const data = seed();
+  // Stored maps are verified when they are read. This one would not pass the
+  // cell-by-cell check, so the test can tell whether that check ran.
+  data.mapData.event = {
+    "1日目マップ": { ...dayMap(), cells: "not walked again" },
+  } as unknown as PersistenceSnapshot["mapData"][string];
+  expect(validateSnapshotStructure(data, true).join("\n")).toContain(
+    "data.mapData.event.1日目マップ",
+  );
+  const reads: unknown[] = [];
+  const commit = vi.fn(async (snapshot: PersistenceSnapshot) => {
+    void snapshot;
+  });
+  const server = createPersistenceWorkerServer({
+    readApplicationSnapshot: async (options) => {
+      reads.push(options);
+      return {
+        // As the storage layer does: the verified read shares its snapshot,
+        // a complete read returns a copy.
+        snapshot: options?.shareVerified ? data : structuredClone(data),
+        expectedRoots: {},
+        consistencyMissing: false,
+        eventGenerations: {},
+      };
+    },
+    commitApplicationSnapshotAtomically: commit,
+  });
+  expect((await server.items([edit("quantity", 2)], ["1"], {})).status).toBe(
+    "committed",
+  );
+  expect(reads).toEqual(verifiedRead);
+  // The saved map is the very object the worker read.
+  expect(commit.mock.calls[0][0].mapData.event["1日目マップ"]).toBe(
+    data.mapData.event["1日目マップ"],
+  );
+  expect(commit.mock.calls[0][0].eventLists.event[0]).toMatchObject({
+    quantity: 2,
+  });
+  // After a conflict the complete read is checked as before: every cell.
+  reads.length = 0;
+  commit.mockClear();
+  commit.mockRejectedValueOnce(
+    Object.assign(new Error("conflict"), { name: "PersistenceConflict" }),
+  );
+  await expect(server.items([edit("quantity", 3)], ["2"], {})).rejects.toThrow(
+    "data.mapData.event.1日目マップ",
+  );
+  expect(reads).toEqual([...verifiedRead, undefined]);
+  expect(commit).toHaveBeenCalledTimes(1);
+});
+
+it("still refuses an item save whose planned data is invalid outside the verified maps", async () => {
+  const data = seed();
+  data.mapData.event = {
+    "1日目マップ": dayMap(),
+  } as unknown as PersistenceSnapshot["mapData"][string];
+  // A reference that does not exist: found with the maps marked as verified.
+  data.executeModeItems = { event: { "1日目": ["missing"] } };
+  const expected = [
+    ...validateSnapshotStructure(data, true),
+    ...validateSnapshotReferences(data),
+  ];
+  expect(expected.length).toBeGreaterThan(0);
+  const commit = vi.fn(async () => undefined);
+  const server = createPersistenceWorkerServer({
+    readApplicationSnapshot: async (options) => ({
+      snapshot: options?.shareVerified ? data : structuredClone(data),
+      expectedRoots: {},
+      consistencyMissing: false,
+      eventGenerations: {},
+    }),
+    commitApplicationSnapshotAtomically: commit,
+  });
+  const failure = await server.items([edit("quantity", 2)], ["1"], {}).then(
+    () => undefined,
+    (error: unknown) => error as Error,
+  );
+  // The verified snapshot proposes; the complete read and check decide.
+  expect(failure?.message).toBe(expected.join("\n"));
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("hands the stored map objects of the worker's read to an item save unchanged", async () => {
+  const data = seed();
+  data.mapData.event = {
+    "1日目マップ": dayMap(),
+  } as unknown as PersistenceSnapshot["mapData"][string];
+  const initial = await db.readApplicationSnapshot();
+  await db.commitApplicationSnapshotAtomically(data, {
+    expectedRoots: initial.expectedRoots,
+  });
+  const commit = vi.fn(db.commitApplicationSnapshotAtomically);
+  const server = createPersistenceWorkerServer({
+    readApplicationSnapshot: db.readApplicationSnapshot,
+    commitApplicationSnapshotAtomically: commit,
+  });
+  await server.read();
+  const verified = await db.readApplicationSnapshot(verifiedRead[0]);
+  expect((await server.items([edit("quantity", 2)], ["1"], {})).status).toBe(
+    "committed",
+  );
+  expect(commit.mock.calls[0][0].mapData).toBe(verified.snapshot.mapData);
+  expect(commit.mock.calls[0][0].mapData.event["1日目マップ"]).toBe(
+    verified.snapshot.mapData.event["1日目マップ"],
+  );
+  const durable = (await db.readApplicationSnapshot()).snapshot;
+  expect(durable.mapData).toEqual(data.mapData);
+  expect(durable.eventLists.event[0]).toMatchObject({ quantity: 2 });
+});

@@ -130,6 +130,14 @@ export function createPersistenceWorkerServer(
     );
     if (errors.length) throw new Error(errors.join("\n"));
   };
+  /** The day map objects of a snapshot this worker read and validated itself. */
+  const dayMapsOf = (snapshot: PersistenceSnapshot) => {
+    const dayMaps = new WeakSet<object>();
+    for (const maps of Object.values(snapshot.mapData ?? {}))
+      for (const map of Object.values(maps ?? {}))
+        if (map && typeof map === "object") dayMaps.add(map);
+    return dayMaps;
+  };
   return {
     async read() {
       return publish(
@@ -458,11 +466,10 @@ export function createPersistenceWorkerServer(
       // Day maps restored from this worker's own read are not validated cell
       // by cell again; their bounds still take part in the reference checks.
       // A map the client transferred is validated in full.
-      const observedMaps = new WeakSet<object>();
-      if (observed && unchangedStores.includes("mapData"))
-        for (const maps of Object.values(observed.mapData ?? {}))
-          for (const map of Object.values(maps ?? {}))
-            if (map && typeof map === "object") observedMaps.add(map);
+      const observedMaps =
+        observed && unchangedStores.includes("mapData")
+          ? dayMapsOf(observed)
+          : new WeakSet<object>();
       validate(snapshot, observedMaps);
       await delegate.commitApplicationSnapshotAtomically(snapshot, {
         ...commitOptions,
@@ -574,8 +581,17 @@ export function createPersistenceWorkerServer(
       expectedGenerations: Readonly<Record<string, number>>,
     ) {
       if (!operationIds.length) throw new Error("Missing operation sequence.");
-      /** The validated plan for this read, or undefined when a review is required. */
-      const planOn = (read: ApplicationSnapshotRead) => {
+      /**
+       * The validated plan for this read, or undefined when a review is required.
+       * `verifiedMaps` are the day maps of this worker's own verified read: a
+       * planned snapshot that still holds one of those objects does not have it
+       * validated cell by cell again; its bounds still take part in the
+       * reference checks. Any other map object is validated in full.
+       */
+      const planOn = (
+        read: ApplicationSnapshotRead,
+        verifiedMaps?: WeakSet<object>,
+      ) => {
         const generations = read.eventGenerations ?? {};
         if (
           [
@@ -600,7 +616,7 @@ export function createPersistenceWorkerServer(
         }
         // A review is a hard boundary: no part of this group is written before it.
         if (plan.confirmation) return undefined;
-        validate(plan.snapshot);
+        validate(plan.snapshot, verifiedMaps);
         return plan;
       };
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -617,7 +633,7 @@ export function createPersistenceWorkerServer(
         let plan: ReturnType<typeof planOn>;
         if (attempt === 0) {
           try {
-            plan = planOn(read);
+            plan = planOn(read, dayMapsOf(read.snapshot));
           } catch (error) {
             if (isPersistenceWriteStopReason(error)) throw error;
             plan = undefined;
