@@ -81,6 +81,31 @@ const browserPreferences: PreferencePersistencePort = {
     if (typeof window !== "undefined") window.localStorage.setItem(key, value);
   },
 };
+/**
+ * Copies what a commit saved for the adapter to keep. The adapter reads event
+ * names and settings from it and never a day map, and a day map is replaced,
+ * never written into, so each day map stays the caller's object. Everything
+ * else is copied, the records that hold the day maps included.
+ */
+function copySharingDayMaps<T extends Partial<PersistenceSnapshot>>(
+  saved: T,
+): T {
+  const maps: unknown = saved.mapData;
+  if (!maps || typeof maps !== "object" || Array.isArray(maps))
+    return structuredClone(saved);
+  const copy = structuredClone({ ...saved, mapData: {} });
+  for (const [eventName, eventMaps] of Object.entries(
+    maps as Record<string, unknown>,
+  ))
+    setOwnValue(
+      copy.mapData as Record<string, unknown>,
+      eventName,
+      eventMaps && typeof eventMaps === "object" && !Array.isArray(eventMaps)
+        ? { ...eventMaps }
+        : structuredClone(eventMaps),
+    );
+  return copy;
+}
 export function createIndexedDbPersistenceCommandAdapter(
   delegate: IndexedDbPersistenceCommandDelegate = db,
   auxiliary: AuxiliaryPersistenceCommandDelegate = browserPreferences,
@@ -109,7 +134,7 @@ export function createIndexedDbPersistenceCommandAdapter(
         );
         observed = unchanged.size
           ? ({
-              ...structuredClone(
+              ...copySharingDayMaps(
                 Object.fromEntries(
                   Object.entries(snapshot).filter(
                     ([store]) => !unchanged.has(store),
@@ -120,7 +145,7 @@ export function createIndexedDbPersistenceCommandAdapter(
                 Object.entries(base!).filter(([store]) => unchanged.has(store)),
               ),
             } as PersistenceSnapshot)
-          : structuredClone(snapshot);
+          : copySharingDayMaps(snapshot);
       } catch (error) {
         throw new PersistenceOutcomeUnknownError(error);
       }

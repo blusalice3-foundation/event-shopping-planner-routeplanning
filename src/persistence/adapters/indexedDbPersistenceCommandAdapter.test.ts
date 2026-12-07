@@ -1065,3 +1065,95 @@ it("copies only the changed stores of a committed snapshot", async () => {
     clone.mockRestore();
   }
 });
+
+describe("what the adapter keeps of a committed snapshot", () => {
+  const withMaps = (): PersistenceSnapshot => {
+    const value = snapshot();
+    value.eventLists = { event: [{ id: "item-1" }], other: [] };
+    value.mapData = {
+      event: { "1日目": { cells: ["大きなマップ"] } },
+      other: { "1日目": { cells: ["ほかのマップ"] } },
+    } as never;
+    value.eventConsistency = {
+      event: {
+        ...createEventConsistency(),
+        blockDetectionSettings: { ...DEFAULT_BLOCK_DETECTION_SETTINGS },
+      },
+    };
+    return value;
+  };
+
+  it("copies everything but the day maps after a commit", async () => {
+    const restoreAppDataAtomically = vi.fn(async () => undefined);
+    const commitApplicationSnapshotAtomically = vi.fn<
+      IndexedDbPersistenceCommandDelegate["commitApplicationSnapshotAtomically"]
+    >(async () => undefined);
+    const port = createIndexedDbPersistenceCommandAdapter(
+      createDelegate({
+        restoreAppDataAtomically,
+        commitApplicationSnapshotAtomically,
+      }),
+      createAuxiliaryDelegate(),
+    );
+    const saved = withMaps();
+    const before = structuredClone(saved);
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      await port.commitApplicationSnapshotAtomically(saved);
+
+      // The save itself received the caller's snapshot, maps included.
+      expect(commitApplicationSnapshotAtomically).toHaveBeenCalledOnce();
+      expect(commitApplicationSnapshotAtomically.mock.calls[0][0]).toBe(saved);
+      // One copy was taken afterwards, of every store, without the day maps.
+      expect(clone).toHaveBeenCalledOnce();
+      const copied = clone.mock.calls[0][0] as PersistenceSnapshot;
+      expect(Object.keys(copied)).toEqual(Object.keys(saved));
+      expect(copied.mapData).toEqual({});
+      expect(copied.eventLists).toBe(saved.eventLists);
+      expect(saved).toEqual(before);
+    } finally {
+      clone.mockRestore();
+    }
+
+    // What the adapter reads back does not follow the caller's later changes.
+    saved.eventConsistency.event.blockDetectionSettings = null;
+    delete (saved.eventLists as Record<string, unknown>).other;
+    expect(port.readBlockDetectionSettings("event")).toEqual(
+      DEFAULT_BLOCK_DETECTION_SETTINGS,
+    );
+    expect(
+      port.readBlockDetectionSettingsForBackup(["event", "other"]),
+    ).toEqual({ event: DEFAULT_BLOCK_DETECTION_SETTINGS });
+    const restored = snapshot();
+    restored.eventLists = { incoming: [] };
+    await port.restoreAppDataAtomically(restored);
+    expect(
+      commitApplicationSnapshotAtomically.mock.calls[1][1]?.invalidatedEvents,
+    ).toEqual(["event", "other", "incoming"]);
+  });
+
+  it.each([
+    [
+      "no map store",
+      (value: PersistenceSnapshot) =>
+        delete (value as Partial<PersistenceSnapshot>).mapData,
+    ],
+    [
+      "an event without a map record",
+      (value: PersistenceSnapshot) => {
+        (value.mapData as Record<string, unknown>).event = null;
+      },
+    ],
+  ])("still observes a snapshot with %s", async (_name, change) => {
+    const port = createIndexedDbPersistenceCommandAdapter(
+      createDelegate(),
+      createAuxiliaryDelegate(),
+    );
+    const saved = withMaps();
+    change(saved);
+    await port.commitApplicationSnapshotAtomically(saved);
+    expect(port.readBlockDetectionSettings("event")).toEqual(
+      DEFAULT_BLOCK_DETECTION_SETTINGS,
+    );
+  });
+});
