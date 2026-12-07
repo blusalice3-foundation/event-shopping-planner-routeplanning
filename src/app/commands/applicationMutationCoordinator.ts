@@ -16,17 +16,50 @@ import type {
   ApplicationItemEditsResult,
 } from "../ports/PersistenceCommandPort";
 
+/** Arrays at least this long are copied once per call and reused by identity. */
+const SHARED_ARRAY_LENGTH = 64;
+/**
+ * A string that is equal for semantically equal values (object key order is
+ * ignored): JSON of a copy whose object keys are sorted. Confirmations compare
+ * it between the review and the approval, so a whole day map can pass through
+ * here twice per save.
+ */
 export function semanticSignature(value: unknown): string {
-  const canonical = (entry: unknown): unknown =>
-    Array.isArray(entry)
-      ? entry.map(canonical)
-      : entry !== null && typeof entry === "object"
-        ? Object.fromEntries(
-            Object.entries(entry)
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([key, nested]) => [key, canonical(nested)]),
-          )
-        : entry;
+  // The same array (a day map's cells, before and after an edit that keeps
+  // them) is common inside one comparison. Nothing is remembered across calls.
+  const shared = new Map<unknown[], unknown[]>();
+  const canonical = (entry: unknown): unknown => {
+    if (entry === null || typeof entry !== "object") return entry;
+    if (Array.isArray(entry)) {
+      const reusable = entry.length >= SHARED_ARRAY_LENGTH;
+      const known = reusable ? shared.get(entry) : undefined;
+      if (known) return known;
+      const copy = entry.map((nested) => canonical(nested));
+      if (reusable) shared.set(entry, copy);
+      return copy;
+    }
+    const source = entry as Record<string, unknown>;
+    const keys = Object.keys(source);
+    for (let index = 1; index < keys.length; index++)
+      if (keys[index - 1] > keys[index]) {
+        keys.sort();
+        break;
+      }
+    const copy: Record<string, unknown> = {};
+    for (const key of keys) {
+      const nested = canonical(source[key]);
+      // Plain assignment would call the prototype setter for this one key.
+      if (key === "__proto__")
+        Object.defineProperty(copy, key, {
+          value: nested,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      else copy[key] = nested;
+    }
+    return copy;
+  };
   return JSON.stringify(canonical(value));
 }
 export type MutationChoices = Readonly<Record<string, string>>;
