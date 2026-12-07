@@ -1096,3 +1096,25 @@ PC 幅の CPU プロファイル（各1回）で確かめた。行番号は、�
 - 3つの場面（1日分を、影響を確認して取り込む／同じ内容のマップを、影響を確認して取り込む／2日分を、影響を確認せずに取り込む。いずれも、ほかのイベントがある状態）で、既定の結果と、全体を複製した結果（`false`）が、同じ内容であること。
 - 取り込まないマップは、元と同じものを指していること。マップ以外は、元と別の複製であること。元のデータは変わっていないこと。結果が、データの構造と参照の検査を通ること。
 - 取り込みの結果そのもの（マップが差し替わる、回転が初期値に戻る、そのマップのホール定義がなくなる、ほかの日のホール定義は残る）。
+
+### 23.4 段階9: 復元で、全データの複製を減らす
+
+**9a. 上書きかどうかを調べる読み取り**
+
+- `src/app/commands/useEventTransferCommands.ts`（`handleBackupRestore`）: 復元の最初の読み取りを、`readExportSnapshot`（全データを、マップごと複製する）から、`readExportOptionsSnapshot`（マップを複製しない。出力オプション用に、すでにある）に替えた。`readExportOptionsSnapshot` が渡されていない場合は、今までどおり `readExportSnapshot` を使う。
+- この読み取りの結果は、復元先の名前のイベントがあるかどうか（完了のメッセージが「作成しました」か「更新しました」か）にしか使っていない。
+- 足したテスト（`src/app/commands/useEventTransferCommands.test.tsx`、2件）: 新規の復元と上書きの復元のそれぞれで、`readExportOptionsSnapshot` がある場合とない場合に、完了のメッセージと、保存される内容が同じであること。ある場合は、`readExportSnapshot` を呼ばないこと。
+
+**9b. 復元の計画**
+
+- `src/features/events/backupRestore.ts`（`buildEventRestoreData`）: 5番目の引数 `shareUnchangedMaps`（既定は `false`）を足した。`true` のときは、今のデータの複製を作るときに、日ごとのマップを元のものを指したままにする。復元するイベントのデータは、今までどおり、バックアップから複製する。
+- `src/features/consistency/domain/eventMutations.ts`（`planEventRestore`）: `true` を渡すようにした。
+- 既定を `false` にした理由: `buildEventRestoreData` には、「結果は、今のデータと何も共有しない」ことを確かめるテストが、すでにある。この関数を直接使うほかの呼び出し元の動作を変えないために、マップを共有するのは、計画（マップへ書き込まない決まりがある）から呼ぶときだけにした。「22章」の 9b には、この区別を書いていなかった。
+- 足したテスト（`src/features/events/backupRestore.test.ts`、2件）: 新規の復元と上書きの復元のそれぞれで、`true` の結果と、既定（全体を複製）の結果が、同じ内容で、キーの順番も同じであること。復元しないイベントのマップは、元と同じものを指していること。マップ以外と、復元したイベントは、複製であること。今のデータとバックアップは、変わっていないこと。
+
+**9c. JSON バックアップの読み込み**
+
+- `src/features/consistency/domain/migration.ts`（`migrateLegacyConsistency`）: 3番目の引数 `ownsSource`（既定は `false`）を足した。`true` のときは、渡されたデータを複製せず、そのまま使う。
+- `src/utils/appBackup.ts`（`parseAppBackup`）: 文字列から読み込んだ場合（JSON バックアップのファイル）に限り、`ownsSource` を `true` にした。読み込んだばかりのデータは、この呼び出しの中にしかないからである。続く `reconcileConsistencyReferences` も、複製なしで呼ぶ（バックアップを作る側の `createAppBackup` は、すでにそうしている）。
+- 呼び出し元がデータを渡した場合（Excel 復元など）は、今までどおり、最初に複製する。検査は、どちらの場合も省いていない。
+- 足したテスト（`src/utils/appBackup.test.ts`、4件）: 旧形式のバックアップと、今の形式のバックアップ、それぞれの「直せる参照のずれ」があるものについて、文字列から読んだ結果と、同じデータを渡して読んだ結果が、同じであること。渡したデータは、書き込めないように固めておき、書き込まれないこと（書き込むと、テストが失敗する）。同じ文字列をもう一度読んでも、同じ結果になること。参照のずれが直っていること。

@@ -292,6 +292,54 @@ describe("useEventTransferCommands", () => {
     expect(ports.clearSelection).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { existing: false, message: "targetを作成しました。" },
+    { existing: true, message: "targetを更新しました。" },
+  ])(
+    "tells a new restore from an overwrite (existing: $existing) without the read that copies every day map",
+    async ({ existing, message }) => {
+      const alertSpy = vi
+        .spyOn(globalThis, "alert")
+        .mockImplementation(() => {});
+      try {
+        const run = async (shared: boolean) => {
+          const ports = createPorts({
+            pendingBackup: createBackup(),
+            pendingXlsxRestoreCompletion: { errors: [], itemCount: 1 },
+            ...(existing
+              ? {
+                  eventLists: { target: [eventItem] },
+                  eventConsistency: { target: createEventConsistency() },
+                }
+              : {}),
+          });
+          if (shared)
+            ports.readExportOptionsSnapshot = vi.fn(
+              vi.mocked(ports.readExportSnapshot).getMockImplementation()!,
+            );
+          const { result } = renderHook(() => useEventTransferCommands(ports));
+          await act(async () => {
+            await result.current.handleBackupRestore("source", "target");
+          });
+          const saved = (await vi.mocked(ports.requestMutation).mock.results[0]
+            .value) as ReturnType<typeof emptySnapshot>;
+          return { ports, saved, alerts: alertSpy.mock.calls.splice(0) };
+        };
+        const sharing = await run(true);
+        const copying = await run(false);
+        expect(sharing.ports.readExportOptionsSnapshot).toHaveBeenCalledOnce();
+        expect(sharing.ports.readExportSnapshot).not.toHaveBeenCalled();
+        expect(copying.ports.readExportSnapshot).toHaveBeenCalledOnce();
+        expect(sharing.alerts).toEqual(copying.alerts);
+        expect(sharing.alerts).toHaveLength(1);
+        expect(String(sharing.alerts[0][0])).toContain(message);
+        expect(sharing.saved).toEqual(copying.saved);
+      } finally {
+        alertSpy.mockRestore();
+      }
+    },
+  );
+
   it("keeps a large XLSX restore on the event list after the atomic commit", async () => {
     const restoredItems = Array.from(
       { length: LARGE_XLSX_RESTORE_DEFER_ITEM_THRESHOLD },

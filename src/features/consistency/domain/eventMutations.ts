@@ -28,7 +28,14 @@ export function planEventRestore(
   notices: string[] = [],
   choices: MutationChoices = {},
 ): MutationPlan {
-  const restored = buildEventRestoreData(snapshot, backup, source, target);
+  // The maps of the other events stay the planner input's own objects.
+  const restored = buildEventRestoreData(
+    snapshot,
+    backup,
+    source,
+    target,
+    true,
+  );
   const before = eventSnapshot(snapshot, target);
   const exists = Object.values(before).some((value) => value !== null);
   const result = planWithDayMerges(

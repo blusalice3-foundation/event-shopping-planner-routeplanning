@@ -431,7 +431,10 @@ export const useEventTransferCommands = ({
       owner.phase = "restoring";
       let committed = false;
       try {
-        const currentData = await readExportSnapshot();
+        // Only the event names are read here; do not copy every day map for it.
+        const currentData = await (
+          readExportOptionsSnapshot ?? readExportSnapshot
+        )();
         const isUpdate = Object.prototype.hasOwnProperty.call(
           currentData.eventLists,
           targetEventName,
@@ -507,6 +510,7 @@ export const useEventTransferCommands = ({
       pendingBackup,
       requestMutation,
       readExportSnapshot,
+      readExportOptionsSnapshot,
       clearSelection,
       confirmBackupRestore,
       pendingXlsxRestoreCompletion,

@@ -1822,8 +1822,12 @@ export function parseAppBackup(source: unknown): AppBackupParseResult {
         ? ((root.eventSettings as AppBackupEventSettings | undefined)
             ?.blockDetectionSettings ?? {})
         : {},
+      // Data parsed from text just above belongs to this call alone. Data a
+      // caller passed in is still copied before anything is changed.
+      typeof source === "string",
     );
-    const repaired = reconcileConsistencyReferences(migration.data);
+    // Either way the migration result is private to this call.
+    const repaired = reconcileConsistencyReferences(migration.data, false);
     const normalized = normalizeAppDataForBackup(repaired.data);
     errors.push(
       ...validateSnapshotStructure(normalized),

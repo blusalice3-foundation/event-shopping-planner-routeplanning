@@ -1011,6 +1011,80 @@ it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
   },
 );
 
+describe("parsing a backup from text without copying it again", () => {
+  const deepFreeze = (value: unknown): void => {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  };
+  const staleReference = <T extends { data: AppData }>(backup: T): T => {
+    backup.data.executeModeItems[EVENT_NAME][EVENT_DATE] = [
+      "missing-execute-item",
+    ];
+    return backup;
+  };
+  it.each([
+    {
+      name: "a legacy backup",
+      backup: () => clone(createLegacyBackup(makeAppData())),
+      repairs: false,
+    },
+    {
+      name: "a legacy backup that needs a reference repaired",
+      backup: () => staleReference(clone(createLegacyBackup(makeAppData()))),
+      repairs: true,
+    },
+    {
+      name: "a current backup",
+      backup: () => clone(createAppBackup(makeAppData())),
+      repairs: false,
+    },
+    {
+      name: "a current backup that needs a reference repaired",
+      backup: () =>
+        staleReference(
+          clone(createAppBackup(makeAppData())) as unknown as {
+            data: AppData;
+          },
+        ),
+      repairs: true,
+    },
+  ])(
+    "reads $name from text exactly as from the same data passed in, which stays untouched",
+    ({ backup, repairs }) => {
+      const text = JSON.stringify(backup());
+      const passedIn: unknown = JSON.parse(text);
+      // A write into the caller's own data would throw and fail the parse.
+      deepFreeze(passedIn);
+
+      const fromText = parseAppBackup(text);
+      const fromData = parseAppBackup(passedIn);
+
+      expect(fromText.errors).toEqual([]);
+      if (!fromText.ok || !fromData.ok)
+        throw new Error(fromData.errors.join("\n"));
+      expect(fromText).toEqual(fromData);
+      expect(JSON.stringify(fromText.backup)).toBe(
+        JSON.stringify(fromData.backup),
+      );
+      expect(JSON.stringify(passedIn)).toBe(text);
+      // Parsing the same text again starts from the text, not from the first result.
+      expect(parseAppBackup(text)).toEqual(fromText);
+      const repaired = (fromText.backup.notices ?? []).some((notice) =>
+        notice.path.includes("executeModeItems"),
+      );
+      expect(repaired).toBe(repairs);
+      expect(
+        fromText.data.executeModeItems[EVENT_NAME][EVENT_DATE],
+      ).not.toContain("missing-execute-item");
+      expect([
+        ...validateSnapshotStructure(fromText.data),
+        ...validateSnapshotReferences(fromText.data),
+      ]).toEqual([]);
+    },
+  );
+});
+
 describe("one-pass stable snapshot validation", () => {
   type Snapshot = ReturnType<typeof createAppBackup>["data"];
   const snapshot = (): Snapshot => createAppBackup(makeAppData()).data;
