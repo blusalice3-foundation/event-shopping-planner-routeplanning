@@ -38,10 +38,12 @@ import {
 } from "./context";
 import {
   applyMembershipIntent,
+  createMembershipIndex,
   createMembershipResolver,
   resolveLocation,
   resolveMembership,
   removeResolvedManualHallPending,
+  type MembershipIndex,
 } from "./membership";
 import {
   decodeHallGroup,
@@ -1090,6 +1092,10 @@ function planProjectedMutationAfterMerge(
         )
           ensureVisitContext(day, null);
       }
+    // Locations and shared-space groups depend only on this event's items, the
+    // day and the map, none of which change in this loop. Build them once per
+    // day and map instead of once per item.
+    const membershipIndexes = new Map<string, MembershipIndex>();
     // Item identity/explicit choice changes use the destination's latest members.
     for (const item of items) {
       const old = previous.get(item.id);
@@ -1174,24 +1180,41 @@ function planProjectedMutationAfterMerge(
           }
         }
         const before = structuredClone(context.assignments);
-        context = applyMembershipIntent(item, old, intent, {
-          items,
-          day: item.eventDate,
-          map,
-          halls,
-          context,
-        });
+        const indexKey = JSON.stringify([item.eventDate, mapKey]);
+        let membershipIndex = membershipIndexes.get(indexKey);
+        if (!membershipIndex) {
+          membershipIndex = createMembershipIndex({
+            items,
+            day: item.eventDate,
+            map,
+          });
+          membershipIndexes.set(indexKey, membershipIndex);
+        }
+        context = applyMembershipIntent(
+          item,
+          old,
+          intent,
+          {
+            items,
+            day: item.eventDate,
+            map,
+            halls,
+            context,
+          },
+          membershipIndex,
+        );
         // A definition edit can invalidate a choice even if the item did not move.
-        const resolveUpdated = createMembershipResolver({
-          items,
-          day: item.eventDate,
-          map,
-          halls,
-          context,
-        });
-        for (const member of items.filter((member) =>
-          sameDay(member.eventDate, item.eventDate),
-        )) {
+        const resolveUpdated = createMembershipResolver(
+          {
+            items,
+            day: item.eventDate,
+            map,
+            halls,
+            context,
+          },
+          membershipIndex,
+        );
+        for (const member of membershipIndex.dayMembers) {
           const hall = context.assignments[member.id];
           if (
             hall &&
@@ -1203,13 +1226,17 @@ function planProjectedMutationAfterMerge(
         }
         if (mapKey === null) day.mapless = context;
         else day.maps[mapKey] = context;
-        const resolution = resolveMembership(item, {
-          items,
-          day: item.eventDate,
-          map,
-          halls,
-          context,
-        });
+        const resolution = resolveMembership(
+          item,
+          {
+            items,
+            day: item.eventDate,
+            map,
+            halls,
+            context,
+          },
+          membershipIndex,
+        );
         const beforePending = event.legacyPending;
         if (intent.kind !== "unchanged")
           event.legacyPending = removeResolvedManualHallPending(
