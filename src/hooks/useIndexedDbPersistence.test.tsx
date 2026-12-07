@@ -612,6 +612,27 @@ describe("useIndexedDbPersistence", () => {
     expect(result.current.persistenceStatus).toBe("saved");
   });
 
+  it("asks the map load to reuse the start-up verification and uses only its status", async () => {
+    // The reused verdict carries no maps; the screen takes them from the snapshot read.
+    dbMock.loadMapData.mockResolvedValue({ status: "ok", data: null });
+    const setters = createSetters();
+    const { result } = renderHook(() =>
+      useIndexedDbPersistence({
+        values: createValues(),
+        setters,
+        saveDelayMs: 1,
+      }),
+    );
+
+    await act(flushMicrotasks);
+
+    expect(dbMock.loadMapData.mock.calls).toEqual([
+      [{ reuseStartupVerification: true }],
+    ]);
+    expect(result.current.startupState.status).toBe("ready");
+    expect(setters.setMapData).toHaveBeenCalledWith({});
+  });
+
   it("revalidates and adopts an explicitly selectable payload before restarting initialization", async () => {
     const candidate = {
       id: "esp-recovery-candidate:FNV-1A-64:0123456789abcdef:42",

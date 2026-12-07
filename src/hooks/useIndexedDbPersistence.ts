@@ -991,7 +991,9 @@ export function useIndexedDbPersistence({
         db.loadEventMetadata(),
         db.loadExecuteModeItems(),
         db.loadDayModes(),
-        db.loadMapData(),
+        // Only the status is used here. The migration step above has just
+        // validated every stored map; that verdict is reused when it still holds.
+        db.loadMapData({ reuseStartupVerification: true }),
         db.loadMapRotationSettings(),
         db.loadRouteSettings(),
         db.loadHallDefinitions(),

@@ -20,6 +20,7 @@ import {
   commitDayCommandSnapshot,
   commitApplicationSnapshotAtomically,
   restoreAppDataAtomically,
+  takeStartupVerifiedMapStatus,
 } from "../db/atomicRestoreTransaction";
 import {
   removeEventFromApplicationSnapshot,
@@ -35,7 +36,10 @@ import {
 } from "../repositories/applicationDataRepository";
 import { createEventRepository } from "../repositories/eventRepository";
 import { loadMapData, saveMapData } from "../repositories/mapRepository";
-import { applicationRecordOperations } from "../repositories/recordRepository";
+import {
+  applicationRecordOperations,
+  recordPersistenceLoadOutcome,
+} from "../repositories/recordRepository";
 import { createSettingsRepository } from "../repositories/settingsRepository";
 import { createSyncQueueRepository } from "../repositories/syncQueueRepository";
 import type { RecoveryCandidateAdoptionResult } from "../recovery/recoveryAdoption";
@@ -143,7 +147,23 @@ export const db = {
   ): Promise<void> {
     await saveMapData(nextData);
   },
-  async loadMapData(): Promise<LoadResult<MapDataStore>> {
+  /**
+   * `reuseStartupVerification`: startup needs only the load status. When
+   * migrateFromLocalStorage() has just validated every store and nothing
+   * durable changed since, that verdict is returned without reading and
+   * hashing all maps again; `data` is then null. Otherwise the maps are loaded.
+   */
+  async loadMapData(
+    options: { reuseStartupVerification?: boolean } = {},
+  ): Promise<LoadResult<MapDataStore>> {
+    if (options.reuseStartupVerification) {
+      const status = await takeStartupVerifiedMapStatus();
+      if (status)
+        return recordPersistenceLoadOutcome<MapDataStore>({
+          status,
+          data: null,
+        });
+    }
     return loadMapData();
   },
 

@@ -627,10 +627,7 @@ function prepareObservationRead(
   };
 }
 
-function rememberObservation(
-  observation: AppDataRestoreObservation,
-  share = false,
-): ApplicationSnapshotRead {
+function rememberObservedRoots(observation: AppDataRestoreObservation): void {
   observation.roots.forEach((root, store) =>
     expectedRevisionRoots.set(getObservedRootKey(store, DATA_KEY), root),
   );
@@ -640,6 +637,13 @@ function rememberObservation(
       checkpoint,
     ),
   );
+}
+
+function rememberObservation(
+  observation: AppDataRestoreObservation,
+  share = false,
+): ApplicationSnapshotRead {
+  rememberObservedRoots(observation);
   return prepareObservationRead(observation, share);
 }
 
@@ -942,6 +946,58 @@ export async function readApplicationSnapshot(
     fallbackKey: runtimeFallbackKey(),
   };
   return rememberObservation(observation, options.shareVerified === true);
+}
+/** What verifyApplicationSnapshot() has just validated, until it is used once. */
+let startupVerifiedObservation: AppDataRestoreObservation | undefined;
+
+/**
+ * Startup: read and validate every store exactly as readApplicationSnapshot()
+ * does, for a caller that needs only the verdict. The snapshot is not copied.
+ */
+export async function verifyApplicationSnapshot(): Promise<void> {
+  startupVerifiedObservation = undefined;
+  const observation = await observeAppDataRestoreState();
+  verifiedCommandCache = {
+    database: await openDB(),
+    observation,
+    fallbackKey: runtimeFallbackKey(),
+  };
+  rememberObservedRoots(observation);
+  startupVerifiedObservation = observation;
+}
+
+/**
+ * Startup, once: the load status of the stored maps as
+ * verifyApplicationSnapshot() has just validated them, while every durable
+ * revision/checkpoint head and the migration/generation records still match
+ * that observation. Undefined: the caller must read and validate the maps.
+ */
+export async function takeStartupVerifiedMapStatus(): Promise<
+  "ok" | "missing" | undefined
+> {
+  const verified = startupVerifiedObservation;
+  startupVerifiedObservation = undefined;
+  if (!verified || verifiedCommandCache?.observation !== verified)
+    return undefined;
+  let current: Awaited<ReturnType<typeof currentVerifiedCommandCache>>;
+  try {
+    current = await currentVerifiedCommandCache(
+      await openDB(),
+      undefined,
+      runtimeFallbackKey(),
+    );
+  } catch {
+    return undefined;
+  }
+  const root = verified.roots.get(STORES.MAP_DATA);
+  if (current?.observation !== verified || !root) return undefined;
+  const observedKey = getObservedRootKey(STORES.MAP_DATA, DATA_KEY);
+  expectedRevisionRoots.set(observedKey, root);
+  expectedPersistenceCheckpoints.set(
+    observedKey,
+    verified.checkpoints.get(STORES.MAP_DATA) ?? null,
+  );
+  return root.missing ? "missing" : "ok";
 }
 /** Event-keyed sidecars a day command may change for its own event and dates. */
 const daySidecarStores: readonly StoreName[] = [STORES.MAP_ROTATION_SETTINGS];

@@ -53,7 +53,7 @@ import {
   STORES,
   type StoreName,
 } from "../db/constants";
-import { readApplicationSnapshot } from "../db/atomicRestoreTransaction";
+import { verifyApplicationSnapshot } from "../db/atomicRestoreTransaction";
 import { PersistenceConflictError } from "../db/errors";
 import { ensureStoreExists, openDatabase as openDB } from "../db/openDatabase";
 import {
@@ -3490,7 +3490,8 @@ export async function migrateFromLocalStorage(
       readInternalControlRecord(CONSISTENCY_ARCHIVE_KEY),
     ]);
     if (journal !== undefined || archive !== undefined) {
-      await readApplicationSnapshot();
+      // Only the verdict is needed here; the validated snapshot is not copied.
+      await verifyApplicationSnapshot();
       // The old sources remain preserved; bypassing migration never implies cleanup.
       return {
         status: "cleanup-pending",
