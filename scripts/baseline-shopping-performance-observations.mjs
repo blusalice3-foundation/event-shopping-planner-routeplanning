@@ -1,7 +1,7 @@
 import {
   performanceSamplingProfile,
   validatePerformanceSamplingMetadata,
-} from "./shopping-performance-evidence-contract.mjs";
+} from "./shopping-performance-sampling-profiles.mjs";
 import { isDeepStrictEqual } from "node:util";
 
 const assert = (condition, message) => {

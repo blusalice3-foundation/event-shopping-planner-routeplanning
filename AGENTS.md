@@ -171,3 +171,14 @@ chcp 65001 > $null
 - 手元（GitHub Actions 以外）の4並列は変更しない。`npm run test:browser:functional`／`test:browser:pr` の `--workers=4` と、runner の既定の4も変更しない。
 - 理由：PR（`blusalice3-foundation/event-shopping-planner-routeplanning#42`）の最初の4並列の実行で、時間切れにより1件が失敗し、2件が再試行で通過した（計画書 `docs/save-latency-remediation-plan-20261203.md` の 25章）。利用者の指示（2026-12-04）は、マージ前チェックを通せなかった場合は動作内容を変更せずに通るようにする、である。
 - テストの内容・待ち時間・再試行の回数・対象と除外条件、製品のコードは変更しない。
+
+## 5回の短縮測定の区分を追加（2026-12-08 ユーザー指定）
+
+- 性能4群 `shopping`／`range`／`drag`／`transfer` の手動測定に、各操作・指標5回の profile `short` を追加する。`ESP_PERFORMANCE_PROFILE=short`、runner の `--profile short`、または `npm run test:browser:short` で指定する。指定なしは `completion`（各10回）のままとする。本節は、以前の各節のうち、選べる profile が `pr`（各2回）と `completion`（各10回）の2つであるという部分だけを上書きする。
+- `short` の合格は「短縮測定の合格」として記録し、実装完了判定の証拠にしない（`completionEligible: false`）。完了判定・変更前後比較には、引き続き `completion` 各10回の記録を使う。5回の記録を、10回・2回の記録と混ぜない。比較スクリプト（`scripts/compare-shopping-browser-evidence.mjs`）は `short` を受け付けない。
+- 対象条件（shopping150／500品目16・range20・drag8・transfer100 の全144ケース）、全操作、時間基準（`shopping` は中央値65.0ms以下・95%点100ms以下、対象3群は160／160ms）、fixture、ウォームアップ、ジェスチャー、終了点、1並列、retry 0、保存の原子性・整合性の検証は変更しない。
+- 95%点は、5回では5回のうちの最大値になる（10回では10回のうちの最大値）。回数が少ない分、まれに起きる遅れを拾いにくい。これを承知のうえで採用する。
+- 区分の定義は `scripts/shopping-performance-sampling-profiles.mjs` に置く。`scripts/shopping-performance-evidence-contract.mjs` は、過去の基準変更（110ms→150ms・160ms）の再判定の検証が、このファイルの内容の一致（SHA-256）を前提にしているため変更しない。`pr`／`completion` の定義、基準識別子、`performance-samples-2026-10-26` は変更しない。`short` の `policyDate` は 2026-12-08 とする。
+- 買い物操作の `short` では、記録の回答（2種類を交互に選ぶ）が、2回・10回と同じく2番目の選択肢で終わるよう、1回目を2番目の選択肢から始める。2回・10回の並びは変更しない。
+- 計測器の hash が変わる（runner・検証スクリプト・spec の読み込み先、買い物操作の割り当て）。過去のraw・当初合否・元artifactは保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の `completion` の性能は、`completion` の手動測定を行うまで性能未確認とする。
+- GitHub Actions の手動測定の workflow は `completion` 固定のまま変更しない。

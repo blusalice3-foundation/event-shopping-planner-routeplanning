@@ -1411,6 +1411,15 @@ test("comparison requires the same explicit sampling profile and cannot reuse PR
     }),
     /conflicts/,
   );
+  // The five-sample `short` profile is never used for a before/after comparison.
+  for (const refused of [
+    { profile: "short", env: {} },
+    { env: { ESP_PERFORMANCE_PROFILE: "short" } },
+  ])
+    await assert.rejects(
+      compareBrowserEvidence({ beforeRoot, afterRoot, ...refused }),
+      /Unknown performance sampling profile: short/,
+    );
 });
 
 test("v3 comparison cannot hide forged sample thresholds by deleting time criteria fields", () => {

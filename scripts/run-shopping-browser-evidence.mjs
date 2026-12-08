@@ -26,7 +26,7 @@ import {
   resolvePerformanceProfile,
   performanceProfileEnvironment,
   shoppingLargeListDiagnosticTag,
-} from "./shopping-performance-evidence-contract.mjs";
+} from "./shopping-performance-sampling-profiles.mjs";
 
 import {
   performanceBrowserLaunchMetadata,
@@ -332,6 +332,7 @@ export async function collectBrowserProvenance(cwd, env) {
       "scripts/lib/performance-browser-launch.d.mts",
       "scripts/lib/performance-worker-policy.mjs",
       "scripts/shopping-performance-evidence-contract.mjs",
+      "scripts/shopping-performance-sampling-profiles.mjs",
       "scripts/performance-quick-check-metadata.mjs",
       ...transferSources,
     ]),
@@ -505,7 +506,9 @@ if (
     const args = process.argv.slice(2),
       options = {};
     if (![2, 4].includes(args.length))
-      throw new Error("Usage: --phase before|after [--profile pr|completion]");
+      throw new Error(
+        "Usage: --phase before|after [--profile pr|short|completion]",
+      );
     for (let i = 0; i < args.length; i += 2) {
       if (
         !["--phase", "--profile"].includes(args[i]) ||

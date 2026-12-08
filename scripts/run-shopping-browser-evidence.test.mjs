@@ -621,6 +621,7 @@ test("1500 diagnostics are opt-in and never join the default or CI acceptance gr
 
 for (const [profile, count] of [
   ["pr", 2],
+  ["short", 5],
   ["completion", 10],
 ])
   test(`normal runner stamps ${profile} sampling into every child and verification`, async (t) => {
@@ -749,6 +750,10 @@ test("ordinary PR and main CI retain the functional selection without performanc
   assert.equal(
     pkg.scripts["test:browser:completion"],
     "npm run build:release-a && node scripts/run-shopping-browser-evidence.mjs --phase after --profile completion",
+  );
+  assert.equal(
+    pkg.scripts["test:browser:short"],
+    "npm run build:release-a && node scripts/run-shopping-browser-evidence.mjs --phase after --profile short",
   );
   assert.equal(
     pkg.scripts["test:browser"],

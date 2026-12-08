@@ -27,7 +27,7 @@ import {
   resolvePerformanceProfile,
   validateAcceptanceCriteriaMetadata,
   validatePerformanceSamplingMetadata,
-} from "./shopping-performance-evidence-contract.mjs";
+} from "./shopping-performance-sampling-profiles.mjs";
 export const SCHEMA_VERSION = 1;
 export const INSTRUMENT_VERSION = "shopping-rendering-v4";
 const ownPath = fileURLToPath(import.meta.url);
