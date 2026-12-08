@@ -87,7 +87,7 @@ for (const count of [2, 5, 10])
         count === 2
           ? "pr-feedback-only"
           : count === 5
-            ? "short-manual-measurement-only"
+            ? "short-completion"
             : "completion",
       );
       assert.ok(

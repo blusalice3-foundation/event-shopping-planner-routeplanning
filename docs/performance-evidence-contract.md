@@ -36,7 +36,7 @@ v3とv4は終了条件の意味が異なるため、旧v3のrawをv4の正式受
 
 `run-shopping-browser-evidence.mjs` が実行する4群は、過去・明示実行用の `pr` が各操作・指標2回、正式な手動測定用の `completion` が各操作・指標10回である。`ESP_PERFORMANCE_PROFILE` またはrunnerの `--profile` で選び、指定なしは `completion` とする。PR2回の `passed` は実装完了へ流用せず、完了の前後比較は同じ `completion` profileで採取する。
 
-2026-12-08のユーザー指定により、各操作・指標5回の `short` profile（短縮測定）を追加した。`npm run test:browser:short`、`--profile short`、または `ESP_PERFORMANCE_PROFILE=short` で選ぶ。`completionEligible` は `false`、`policyDate` は2026-12-08で、合格は「短縮測定の合格」として記録し、実装完了の証拠にも前後比較にも使わない（比較スクリプトは `short` を受け付けない）。時間基準・全144条件・fixture・終了点・1並列・retry 0は `completion` と同じである。定義は `scripts/shopping-performance-sampling-profiles.mjs` に置き、内容の一致で検証している `scripts/shopping-performance-evidence-contract.mjs` は変更しない。
+2026-12-08のユーザー指定により、各操作・指標5回の `short` profile（短縮測定）を追加した。`npm run test:browser:short`、`--profile short`、または `ESP_PERFORMANCE_PROFILE=short` で選ぶ。`policyDate` は2026-12-08である。同日の2つ目のユーザー指定により、実装完了判定の標準を `short` とし、`completionEligible` を `true` にした（追加時点では `false`。その時点で採取した記録は「短縮測定の合格」のまま保持し、完了の証拠へ読み替えない）。前後比較には使わない（比較スクリプトは `short` を受け付けず、比較は `completion` 各10回の記録どうしで行う）。時間基準・全144条件・fixture・終了点・1並列・retry 0は `completion` と同じである。定義は `scripts/shopping-performance-sampling-profiles.mjs` に置き、内容の一致で検証している `scripts/shopping-performance-evidence-contract.mjs` は変更しない。
 
 必須条件shopping16（150／500品目・各6操作）・range20・drag8・transfer100、時間基準shopping65／100ms・対象3群160／160ms（2026-10-28改訂、旧150msは履歴）、全操作、fixture、ウォームアップ、入力・DOM・実フレーム・次操作の終了点、保存・再読込・整合性検証、retry 0は維持する。必要時の手動一括測定は `npm run test:browser:completion` または専用のdispatch-only workflowを使用する。各2回を明示実行する場合は、ビルド後に `node scripts/run-shopping-browser-evidence.mjs --phase after --profile pr` を使用する。通常CIはPR・mainとも `npm run test:browser:functional` で機能テストだけを実行する。
 

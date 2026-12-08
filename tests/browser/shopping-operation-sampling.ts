@@ -3,7 +3,7 @@ export function shoppingOperationSamplingPlan(
   sampleCount: number,
   concentrated: boolean,
 ) {
-  // 5 is the shortened manual measurement added on 2026-12-08.
+  // 5 is the `short` profile added on 2026-12-08: the standard completion run.
   if (![2, 5, 10].includes(sampleCount))
     throw new Error("Unsupported shopping sample count");
   if (typeof concentrated !== "boolean")
@@ -15,7 +15,7 @@ export function shoppingOperationSamplingPlan(
       sampleCount === 2
         ? "pr-feedback-only"
         : sampleCount === 5
-          ? "short-manual-measurement-only"
+          ? "short-completion"
           : "completion",
     execute: Array.from({ length: 20 }, (_, index) => ({
       targetId: `perf-${index}`,

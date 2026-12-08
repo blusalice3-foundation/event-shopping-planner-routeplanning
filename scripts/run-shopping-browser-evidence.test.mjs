@@ -643,10 +643,7 @@ for (const [profile, count] of [
     assert.equal(exitCode, 0);
     assert.equal(result.samplingProfile.id, profile);
     assert.equal(result.samplingProfile.sampleCount, count);
-    assert.equal(
-      result.samplingProfile.completionEligible,
-      profile === "completion",
-    );
+    assert.equal(result.samplingProfile.completionEligible, profile !== "pr");
     assert.equal(result.samplingPolicyId, "performance-samples-2026-10-26");
     assert.deepEqual(
       calls.map((c) => c.env.ESP_PERFORMANCE_PROFILE),

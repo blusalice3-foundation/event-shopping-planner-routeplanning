@@ -57,13 +57,13 @@ test("pr and completion are answered by the pinned contract unchanged", () => {
   );
 });
 
-test("short takes five samples and is never completion evidence", () => {
+test("short takes five samples and is the standard completion measurement", () => {
   const sampling = profiles.performanceSamplingProfile("short");
   assert.deepEqual(sampling, {
     id: "short",
     sampleCount: 5,
     policyDate: "2026-12-08",
-    completionEligible: false,
+    completionEligible: true,
   });
   assert.ok(Object.isFrozen(sampling));
   assert.deepEqual(profiles.performanceSamplingMetadata("short"), {
@@ -181,7 +181,7 @@ test("short metadata is validated exactly and never accepted as another profile"
       {
         samplingProfile: {
           ...criteria.samplingProfile,
-          completionEligible: true,
+          completionEligible: false,
         },
       },
       { samplingProfile: { ...criteria.samplingProfile, extra: true } },
@@ -231,6 +231,31 @@ test("short metadata is validated exactly and never accepted as another profile"
   assert.throws(
     () => profiles.validatePerformanceSamplingMetadata(sampling),
     /sampling metadata/,
+  );
+  // A record taken before short became completion evidence is not promoted.
+  const earlier = {
+    ...sampling,
+    samplingProfile: { ...sampling.samplingProfile, completionEligible: false },
+  };
+  assert.throws(
+    () => profiles.validatePerformanceSamplingMetadata(earlier, "short"),
+    /Invalid or mixed short performance sampling metadata/,
+  );
+  assert.throws(
+    () =>
+      profiles.validateRunAcceptanceCriteriaMetadata(
+        {
+          ...earlier,
+          acceptanceCriteriaByGroup: Object.fromEntries(
+            Object.entries(table).map(([group, criteria]) => [
+              group,
+              { ...criteria, ...earlier },
+            ]),
+          ),
+        },
+        { profile: "short", required: true },
+      ),
+    /Invalid or mixed short performance sampling metadata/,
   );
 });
 

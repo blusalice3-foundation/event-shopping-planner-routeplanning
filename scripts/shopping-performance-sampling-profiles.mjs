@@ -3,10 +3,12 @@
 // byte for byte by the policy-transition proofs, so the profile added on
 // 2026-12-08 lives here. `pr` and `completion` are answered by the contract
 // itself; only `short` is defined in this file.
-// `short` takes five samples per operation and metric. It is a shortened
-// manual measurement: never completion evidence, never mixed with or compared
-// against ten-sample records. Budgets, cases, fixtures and endpoints are the
-// contract's own.
+// `short` takes five samples per operation and metric. Since the user's second
+// decision of 2026-12-08 it is the standard completion measurement, so a short
+// pass is completion evidence. A record taken while `completionEligible` was
+// still false (commit 194d994) does not validate here and is not promoted.
+// Short records are never mixed with or compared against ten-sample records.
+// Budgets, cases, fixtures and endpoints are the contract's own.
 import * as contract from "./shopping-performance-evidence-contract.mjs";
 export * from "./shopping-performance-evidence-contract.mjs";
 
@@ -15,7 +17,7 @@ const shortSamplingProfile = Object.freeze({
   id: shortPerformanceProfileId,
   sampleCount: 5,
   policyDate: "2026-12-08",
-  completionEligible: false,
+  completionEligible: true,
 });
 const isShort = (profile) => profile === shortPerformanceProfileId;
 
