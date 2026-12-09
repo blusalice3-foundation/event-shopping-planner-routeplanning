@@ -74,12 +74,12 @@ chcp 65001 > $null
 - `npm run quality:local`：手元用の一括検査。`quality` は Node の版が一致しないと止まり、カバレッジ検査も含む。
 - コマンドの一覧と実装場所の表は `README.md` の「開発者向けセットアップ」にある。
 
-## 現行の性能・テスト実行ルール（要約・2026-12-04 時点）
+## 現行の性能・テスト実行ルール（要約・2026-12-08 時点）
 
 以下の日付付きの各節を順に適用した結果の要約。食い違う場合は日付付きの節を優先し、本節を直す。
 
 - 通常CI（PR・main への push）と日常の確認：性能4群は実行しない。`npm run test:browser:functional`（`test:browser:pr` も同じ）で一般機能だけを実行する。手元は4並列、GitHub Actions は1並列。
-- 性能測定：必要時だけ手動。`npm run test:browser:completion` または Actions の `Shopping and D&D performance (manual)`。`completion` 各10回・全144ケース（shopping16・range20・drag8・transfer100）・全群1並列・retry 0。
+- 性能測定：必要時だけ手動。実装完了判定の標準は `npm run test:browser:short`（`short` 各5回）。`npm run test:browser:completion` または Actions の `Shopping and D&D performance (manual)`（どちらも `completion` 各10回）の合格も完了判定に使える。変更前後比較は `completion` 各10回の記録どうしで行う。どれも全144ケース（shopping16・range20・drag8・transfer100）・全群1並列・retry 0。
 - 時間基準：`shopping` は中央値65.0ms以下・95%点100ms以下。`range`／`drag`／`transfer` は中央値・95%点とも160.0ms以下（`dnd-selection-rendering-160-160-2026-10-28`）。
 - 1,500品目：任意診断（`npm run test:shopping-large-list-diagnostic:run`）。合格の証拠に使わない。
 - 測定していない変更は「性能未確認」と書く。通常CI・`test:performance:quick`・部分実行・`pr` profile の通過を性能合格へ読み替えない。
