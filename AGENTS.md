@@ -69,6 +69,8 @@ chcp 65001 > $null
 - `npm run typecheck`／`npm run lint`（warning も0件）／`npm run format:check`／`npm run test:encoding`
 - `npm run test:unit`／`test:integration`／`test:worker`。1ファイルだけなら `npx vitest run --project unit <パス>`。
 - ファイル名で project が決まる：`*.integration.test.ts(x)` は integration（jsdom）、`*.worker.test.ts(x)` は worker、それ以外の `*.test.ts(x)` は unit（node）。
+- テストの置き場所：Vitest は `src/**` だけを拾う（対象の隣に置く）。Playwright は `tests/browser/*.spec.ts`。`scripts/`・`api/` の `*.test.mjs` は `node --test` で、`package.json` の `test:foundation`／`test:api` などへパスを書き足さないと実行されない。
+- ブラウザテストは4173番で専用の preview を起動し、起動済みのサーバーを再利用しない。4173番を他の用途で塞がない。
 - `npm run quality:local`：手元用の一括検査。`quality` は Node の版が一致しないと止まり、カバレッジ検査も含む。
 - コマンドの一覧と実装場所の表は `README.md` の「開発者向けセットアップ」にある。
 
@@ -174,7 +176,7 @@ chcp 65001 > $null
 - GitHub Actions の手動測定も同じ runner を使うため、`transfer` は2並列になる。GitHub のマシンでの2並列は未確認である。
 - 計測器（`transfer` の3つの spec）の hash が変わる。過去の1並列のraw・当初合否・元artifactと診断の記録は保持し、変更前の記録を変更後の合格証拠へ読み替えない。変更後の `transfer` の性能は、2並列の手動測定を行うまで性能未確認とする。
 
-## 一般機能のブラウザテストを4並列にする（2026-12-04 ユーザー指定）
+## 一般機能のブラウザテストを4並列にする（2026-12-04 ユーザー指定。transfer の並列数と GitHub 上の並列数は下の2節で上書き）
 
 - 一般機能のブラウザテスト（性能4群と1,500品目の任意診断を除いたもの）は、Playwright の4並列（`--workers=4`）で実行する。対象は `npm run test:browser:functional`、`npm run test:browser:pr`、および runner（`npm run test:browser`／`npm run test:browser:completion`）の一般機能の部分である。GitHub の PR・main の通常CIと手動測定にも適用される。
 - runner の一般機能の部分に限り、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で、その実行の並列数を変えられる。`test:browser:functional`／`test:browser:pr` は4で固定する。

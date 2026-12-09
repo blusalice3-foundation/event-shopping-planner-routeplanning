@@ -11,4 +11,5 @@
 - 本ファイルと `AGENTS.md` が食い違って見える場合は `AGENTS.md` を優先し、ユーザーに報告する。
 - 「すべてのファイル操作は PowerShell」は、シェルで行う操作に適用する。Read／Edit／Write／Grep／Glob の専用ツールは使ってよい（Edit は元の文字コードと改行を保つ）。Bash ツールは使わない。
 - リポジトリ全体への Glob／Grep は `artifacts/` と `.tmp-*` で時間切れになる。`src/`・`scripts/`・`tests/`・`docs/` などへ絞る。ファイルの一覧は `git ls-files` で取る。
-- 画面確認は `.claude/launch.json` の `preview`（4180番。先に `npm run build:release-a`）または `dev`（5173番）を使う。
+- 画面確認は `.claude/launch.json` の `preview`（4180番。先に `npm run build:release-a`）または `dev`（5173番）を使う。5173番は launch.json の `--port` 指定で、`npm run dev` を直接起動したときの3000番（`AGENTS.md`）と矛盾しない。
+- `.claude/` は `.git/info/exclude` で除外した未追跡の設定で、新しい clone や worktree には無い。`launch.json` の `preview`・`dev` 以外の設定は別ディレクトリの `dist` を配信するので、この作業ツリーの確認には使わない。
