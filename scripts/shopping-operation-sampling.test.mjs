@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { shoppingOperationSamplingPlan } from "../tests/browser/shopping-operation-sampling.ts";
-for (const count of [2, 10])
+for (const count of [2, 5, 10])
   for (const concentrated of [false, true]) {
     test(`${count} samples retain every original shopping subcondition: concentrated=${concentrated}`, () => {
       const plan = shoppingOperationSamplingPlan(count, concentrated);
@@ -46,7 +46,20 @@ for (const count of [2, 10])
         2,
         "Final recorded answer matches the original even-count run",
       );
-      assert.deepEqual([...new Set(plan.recordAnswers)], [1, 2]);
+      assert.ok(
+        plan.recordAnswers.every(
+          (answer, index) =>
+            index === 0 || answer !== plan.recordAnswers[index - 1],
+        ),
+        "Recorded answers alternate",
+      );
+      assert.deepEqual([...new Set(plan.recordAnswers)].sort(), [1, 2]);
+      if (count % 2 === 0)
+        assert.equal(
+          plan.recordAnswers[0],
+          1,
+          "Even-count runs keep their original first answer",
+        );
       assert.ok(plan.returnCycles.every((entry) => entry.backMeasured));
       assert.equal(plan.returnCycles.at(-1).nextMeasured, false);
       assert.ok(plan.execute.slice(count).every((entry) => !entry.measured));
@@ -71,7 +84,11 @@ for (const count of [2, 10])
         assert.ok(Object.values(contexts).every((value) => value >= 1));
       assert.equal(
         plan.purpose,
-        count === 2 ? "pr-feedback-only" : "completion",
+        count === 2
+          ? "pr-feedback-only"
+          : count === 5
+            ? "short-completion"
+            : "completion",
       );
       assert.ok(
         plan.focus.every(
@@ -99,7 +116,21 @@ for (const count of [2, 10])
       }
     });
   }
-for (const count of [0, 1, 3, 9, 11, 20, NaN, Infinity, "2", undefined])
+for (const count of [
+  0,
+  1,
+  3,
+  4,
+  6,
+  9,
+  11,
+  20,
+  NaN,
+  Infinity,
+  "2",
+  "5",
+  undefined,
+])
   test(`unsupported shopping sample count is rejected before input: ${String(count)}`, () =>
     assert.throws(
       () => shoppingOperationSamplingPlan(count, false),

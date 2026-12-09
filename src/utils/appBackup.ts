@@ -1732,6 +1732,23 @@ export function validateSnapshot(
   referenceErrors.push(...validateConsistencyReferences(data));
   return [...structuralErrors, ...referenceErrors];
 }
+/**
+ * The errors of validateSnapshotStructure followed by those of
+ * validateSnapshotReferences, exactly as the two calls return them, from one
+ * traversal of the data. A root that is not a record keeps the two calls:
+ * for it they do not return what validateSnapshot returns.
+ */
+export function validateSnapshotStructureThenReferences(
+  data: AppData,
+  validatedMaps?: WeakSet<object>,
+): string[] {
+  if (!isRecord(data))
+    return [
+      ...validateSnapshotStructure(data, true, validatedMaps),
+      ...validateSnapshotReferences(data, validatedMaps),
+    ];
+  return validateSnapshot(data, validatedMaps);
+}
 export function createAppBackup(
   data: AppData | LegacySnapshot,
   exportedAt: Date = new Date(),
@@ -1822,8 +1839,12 @@ export function parseAppBackup(source: unknown): AppBackupParseResult {
         ? ((root.eventSettings as AppBackupEventSettings | undefined)
             ?.blockDetectionSettings ?? {})
         : {},
+      // Data parsed from text just above belongs to this call alone. Data a
+      // caller passed in is still copied before anything is changed.
+      typeof source === "string",
     );
-    const repaired = reconcileConsistencyReferences(migration.data);
+    // Either way the migration result is private to this call.
+    const repaired = reconcileConsistencyReferences(migration.data, false);
     const normalized = normalizeAppDataForBackup(repaired.data);
     errors.push(
       ...validateSnapshotStructure(normalized),

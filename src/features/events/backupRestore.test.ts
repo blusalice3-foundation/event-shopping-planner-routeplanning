@@ -262,4 +262,70 @@ describe("buildEventRestoreData", () => {
       "復元先のイベント名",
     );
   });
+
+  it.each([
+    { name: "a new event", target: "新規イベント" },
+    { name: "an overwritten event", target: "上書きイベント" },
+  ])(
+    "builds $name with shared day maps exactly as it does when it copies every map",
+    ({ target }) => {
+      const current = mergeAppData(
+        makeEventData("上書きイベント", "old"),
+        makeEventData("保持イベント", "keep"),
+        makeEventData("別の保持イベント", "keep-2"),
+      );
+      const currentBefore = structuredClone(current);
+      const backup = makeEventData("バックアップイベント", "restored");
+      const backupBefore = structuredClone(backup);
+
+      const copied = buildEventRestoreData(
+        current,
+        backup,
+        "バックアップイベント",
+        target,
+      );
+      const shared = buildEventRestoreData(
+        current,
+        backup,
+        "バックアップイベント",
+        target,
+        true,
+      );
+
+      expect(shared).toEqual(copied);
+      for (const sectionName of APP_DATA_SECTIONS)
+        expect(Object.keys(shared[sectionName])).toEqual(
+          Object.keys(copied[sectionName]),
+        );
+      expect(current).toEqual(currentBefore);
+      expect(backup).toEqual(backupBefore);
+
+      for (const kept of ["保持イベント", "別の保持イベント"]) {
+        // The day map itself is the current data's own object ...
+        expect(shared.mapData[kept]["1日目マップ"]).toBe(
+          current.mapData[kept]["1日目マップ"],
+        );
+        expect(copied.mapData[kept]["1日目マップ"]).not.toBe(
+          current.mapData[kept]["1日目マップ"],
+        );
+        // ... while the record that lists the event's maps, and every other
+        // section, is still a private copy.
+        expect(shared.mapData[kept]).not.toBe(current.mapData[kept]);
+        for (const sectionName of APP_DATA_SECTIONS.filter(
+          (section) => section !== "mapData",
+        ))
+          expect(shared[sectionName][kept]).not.toBe(
+            current[sectionName][kept],
+          );
+      }
+      expect(shared.mapData).not.toBe(current.mapData);
+      // The restored event comes from the backup as a copy, maps included.
+      expect(shared.mapData[target]["1日目マップ"]).toEqual(
+        backup.mapData["バックアップイベント"]["1日目マップ"],
+      );
+      expect(shared.mapData[target]["1日目マップ"]).not.toBe(
+        backup.mapData["バックアップイベント"]["1日目マップ"],
+      );
+    },
+  );
 });

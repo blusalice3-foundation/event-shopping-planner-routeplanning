@@ -1,0 +1,78 @@
+===== export-toggle
+-- inclusive (ms)
+    91  Be@release-role.js:11:17339  | (i,d,v,S){if(Ae){var R=yt(i,d,v,S);if(R===null)jt(i,d,S,et,v),za(i,S);else if(As(R,i,d,v,S))S.stopPropagation();else if(za(i,S),d&4&&-1<Fi.indexOf(i)){for(;R!==null;){var
+    91  jt@release-role.js:11:32633  | (i,d,v,S,R){var P=S;if((d&1)===0&&(d&2)===0&&S!==null)e:for(;;){if(S===null)return;var J=S.tag;if(J===3||J===4){var be=S.stateNode.containerInfo;if(be===R||be.nodeType===
+    90  Ee@release-role.js:11:17107  | (i,d,v,S){var R=Tn,P=oe.transition;oe.transition=null;try{Tn=1,Be(i,d,v,S)}finally{Tn=R,oe.transition=P}}function $e(i,d,v,S){var R=Tn,P=oe.transition;oe.transition=null;
+    90  De@release-role.js:11:8919  | (i,d,v){if(pe)return i(d,v);pe=!0;try{return Z(i,d,v)}finally{pe=!1,(Ce!==null||rt!==null)&&(Me(),nt())}}function Xe(i,d){var v=i.stateNode;if(v===null)return null;var S=
+    90  Pd@release-role.js:14:37626  | (i){Dc!==null&&Dc.tag===0&&(cr&6)===0&&af();var d=cr;cr|=1;var v=Uo.transition,S=Tn;try{if(Uo.transition=null,Tn=1,i)return i()}finally{Tn=S,Uo.transition=v,cr=d,(cr&6)==
+    90  di@release-role.js:12:3177  | (){if(!Yf&&Bo!==null){Yf=!0;var i=0,d=Tn;try{var v=Bo;for(Tn=1;i<v.length;i++){var S=v[i];do S=S(!0);while(S!==null)}Bo=null,$u=!1}catch(R){throw Bo!==null&&(Bo=Bo.slice(
+    90  Fw@release-role.js:14:37193  | (i){if((cr&6)!==0)throw Error(r(327));af();var d=At(i,0);if((d&1)===0)return to(i,sn()),null;var v=g0(i,d);if(i.tag!==0&&v===2){var S=Nt(i);S!==0&&(d=S,v=av(i,S))}if(v===
+    90  g0@release-role.js:14:40201  | (i,d){var v=cr;cr|=2;var S=Bw();(Bs!==i||ta!==d)&&(Tl=null,Ld(i,d));do try{cN();break}catch(R){Kw(i,R)}while(!0);if(ep(),cr=v,c0.current=S,bs!==null)throw Error(r(261));r
+    90  cN@release-role.js:14:40404  | (){for(;bs!==null;)Vw(bs)}function dN(){for(;bs!==null&&!Vn();)Vw(bs)}function Vw(i){var d=hN(i.alternate,i,wo);i.memoizedProps=i.pendingProps,d===null?zw(i):bs=d,ev.curr
+    90  hN@release-role.js:14:44609  | (i,d,v){if(i!==null)if(i.memoizedProps!==d.pendingProps||fa.current)Za=!0;else{if((i.lanes&v)===0&&(d.flags&128)===0)return Za=!1,XR(i,d,v);Za=(i.flags&131072)!==0}else Z
+    90  Ug@release-role.js:14:3092  | (i,d,v,S,R){var P=pa(v)?Il:Fs.current;return P=vc(d,P),Sc(d,R),v=Ol(i,d,v,S,P,R),S=ap(),i!==null&&!Za?(d.updateQueue=i.updateQueue,d.flags&=-2053,i.lanes&=~R,Al(i,d,R)):(
+    90  Ol@release-role.js:12:17736  | (i,d,v,S,R,P){if(bo=P,zr=d,d.memoizedState=null,d.updateQueue=null,d.lanes=0,vi.current=i===null||i.memoizedState===null?HR:WR,i=v(S,R),Nd){P=0;do{if(Nd=!1,Dd=0,25<=P)thr
+    90  V4@release-role.js:37:59521  | ({isOpen:e,onClose:t,onExport:n,hasMapData:r,previewManifest:s})=>{const a=(0,p.useId)(),{dialogRef:o,onDialogKeyDown:c}=Ps({isOpen:e,containExternalFocus:!0,onEscape:t})
+    90  e.useMemo@release-role.js:1:75868  | (L,Q){return z.current.useMemo(L,Q)},e.useReducer=function(L,Q,me){return z.current.useReducer(L,Q,me)},e.useRef=function(L){return z.current.useRef(L)},e.useState=functi
+    90  nw@release-role.js:12:22181  | (i,d){var v=fs();d=d===void 0?null:d;var S=v.memoizedState;return S!==null&&d!==null&&sp(d,S[1])?S[0]:(i=i(),v.memoizedState=[i,d],i)}function rw(i,d,v){return(bo&21)===0
+    90  (anon)@release-role.js:37:60153  | ()=>{try{return{manifest:s?.({includeItems:g,includeLayoutInfo:x,includeMapData:y,includeRouteInfo:b,format:w})}}catch(D){return{previewError:D instanceof Error?D.message
+    90  (anon)@release-role.js:45:6443  | $=>{if(!O||O.eventName!==a)throw new Error("出力内容を確認し直してください。");const W=MF($);let V=O.previews.get(W);if(!V){try{V={manifest:PL(O.snapshot,O.eventName,$)}}catch(_){V={erro
+    90  PL@release-role.js:7:712  | (e,t,n){return OL(e,t,n,!1).manifest}function LL(e){const t=[];for(let n=0;n<e.length;){let r=Math.min(n+3e4,e.length);r<e.length&&/[\uD800-\uDBFF]/.test(e[r-1])&&r--,t.p
+    90  OL@release-role.js:6:5652  | (e,t,n,r){if(!n.includeItems)throw new Error("品目データは必須です。");const s=k=>r?structuredClone(k):k,a=n.format==="full",o=a&&n.includeLayoutInfo,c=a&&n.includeMapData,f=a&&n.in
+    89  lb@release-role.js:2:14588  | (e,t,n=t,r)=>{const s=h2(e,t),a=new Set,o=new Map,c=new Map,f=new Map,u=new Map,m=new Map;s.eventLists&&Object.entries(s.eventLists).forEach(([g,x])=>{a.add(g);const y=ne
+    89  (anon)@release-role.js:2:15918  | ([g,x])=>{_l("mapData",g,a,n);const y=`data.mapData.${g}`,b=ur(x,y,t);if(!b)return;const w=new Set(Object.keys(b));u.set(g,w);const I=new Map;m.set(g,I),Object.entries(b)
+    89  (anon)@release-role.js:2:16097  | ([k,E])=>{const D=pg(E)&&r?.has(E)?{maxRow:E.maxRow,maxCol:E.maxCol}:S2(E,`${y}.${k}`,t);D&&I.set(k,D)})}),s.mapRotationSettings&&Object.entries(s.mapRotationSettings).fo
+    89  S2@release-role.js:2:13374  | (e,t,n)=>{const r=ur(e,t,n);if(!r)return null;ou(r,"sheetName",t,n),Zd(r,"rows",t,n,0),Zd(r,"cols",t,n,0);const s=uo(r,"maxRow",t,n,0),a=uo(r,"maxCol",t,n,0),o=s!==void 0
+    80  (anon)@release-role.js:2:13625  | (c,f)=>{x2(c,`${t}.cells[${f}]`,n,o)}),Ri(r.mergedCells,`${t}.mergedCells`,n)?.forEach((c,f)=>{y2(c,`${t}.mergedCells[${f}]`,n,o)}),Ri(r.blocks,`${t}.blocks`,n)?.forEach(
+    56  x2@release-role.js:2:11891  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),rE(s,"value",t,n),kk(s,"backgroundColor",t,n,!0),kk(s,"fontColor",t,n,!1),Fr(s,"borders")?v2(s.borders,`${t}.borders`,n):y
+    45  nc@release-role.js:2:19708  | (e,t){const n=[];return lb(e,[],n,t),n.push(...P1(e)),n}function j2(e,t){const n=[],r=[];return lb(e,n,r,t),n.push(...Rm(e.eventConsistency)),r.push(...P1(e)),[...n,...r]
+    44  Ni@release-role.js:2:19581  | (e,t=!0,n){const r=[];return pg(e)?(lb(e,r,[],n),t&&r.push(...Rm(e.eventConsistency)),r):["data: オブジェクトである必要があります"]}function nc(e,t){const n=[];return lb(e,[],n,t),n.push
+    10  om@release-role.js:2:10574  | (e,t,n,r=1,s=null)=>{const a=ur(e,t,n);if(!a)return null;const o=uo(a,"row",t,n,r),c=uo(a,"col",t,n,r);return s&&o!==void 0&&o>s.maxRow&&yn(n,`${t}.row`,`マップの最大行${s.maxRo
+     2  (garbage collector)@:-1:-1  | 
+     2  (anon)@release-role.js:2:13795  | (c,f)=>{k2(c,`${t}.blocks[${f}]`,n,o)}),o},I2=(e,t,n)=>{const r=ur(e,t,n);r&&["initialAngle","mapTabAngle","focusModeAngle"].forEach(s=>{Tm(r,s,t,n)})},C2=(e,t,n)=>{const
+     2  k2@release-role.js:2:12823  | (e,t,n,r)=>{const s=ur(e,t,n);if(!s)return;Yl(s,"name",t,n);const a={startRow:uo(s,"startRow",t,n,1),startCol:uo(s,"startCol",t,n,1),endRow:uo(s,"endRow",t,n,1),endCol:uo
+     2  ur@release-role.js:2:5837  | (e,t,n)=>pg(e)?e:(yn(n,t,"オブジェクトである必要があります"),null),Ri=(e,t,n)=>Array.isArray(e)?e:(yn(n,t,"配列である必要があります"),null),Yl=(e,t,n,r,s=!1)=>{const a=`${n}.${t}`;if(!Fr(e,t)){yn(r,
+     2  Yl@release-role.js:2:5952  | (e,t,n,r,s=!1)=>{const a=`${n}.${t}`;if(!Fr(e,t)){yn(r,a,"必須項目がありません");return}if(typeof e[t]!="string"){yn(r,a,"文字列である必要があります");return}const o=e[t];if(s&&o.length===0){yn
+     2  nE@release-role.js:2:7383  | (e,t,n,r,s)=>{const a=Yl(e,t,n,r);if(a!==void 0){if(!s.has(a)){yn(r,`${n}.${t}`,"既知の値である必要があります");return}return a}},Fd=(e,t,n,r,s,a)=>{const o=uo(e,t,n,r,s);if(o!==void 0
+     2  (anon)@release-role.js:2:13073  | (o,c)=>{b2(o,`${t}.numberCells[${c}]`,n,r)}),Fr(s,"nameCells")&&ib(s.nameCells,`${t}.nameCells`,n,1,r),ou(s,"color",t,n),ou(s,"id",t,n),am(s,"isAutoDetected",t,n),am(s,"i
+     2  b2@release-role.js:2:12418  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),Tm(s,"value",t,n))},ib=(e,t,n,r=1,s=null)=>{Ri(e,t,n)?.forEach((a,o)=>{om(a,`${t}[${o}]`,n,r,s)})},w2=(e,t,n,r)=>{const s=
+     1  Ad@release-role.js:14:40929  | (i,d,v){var S=Tn,R=Uo.transition;try{Uo.transition=null,Tn=1,uN(i,d,v,S)}finally{Uo.transition=R,Tn=S}return null}function uN(i,d,v,S){do af();while(Dc!==null);if((cr&6)!
+     1  uN@release-role.js:14:41054  | (i,d,v,S){do af();while(Dc!==null);if((cr&6)!==0)throw Error(r(327));v=i.finishedWork;var R=i.finishedLanes;if(v===null)return null;if(i.finishedWork=null,i.finishedLanes
+     1  Pw@release-role.js:14:27933  | (i,d){var v=i.alternate,S=i.flags;switch(i.tag){case 0:case 11:case 14:case 15:if(wi(d,i),nl(i),S&4){try{pp(3,i,i.return),l0(3,i)}catch(gn){rs(i,i.return,gn)}try{pp(5,i,i
+     1  wi@release-role.js:14:27432  | (i,d){var v=d.deletions;if(v!==null)for(var S=0;S<v.length;S++){var R=v[S];try{var P=i,J=d,be=J;e:for(;be!==null;){switch(be.tag){case 5:ea=be.stateNode,bi=!1;break e;cas
+     1  Ct@release-role.js:11:6432  | (i,d){if(d){var v=i.firstChild;if(v&&v===i.lastChild&&v.nodeType===3){v.nodeValue=d;return}}i.textContent=d}var ht={animationIterationCount:!0,aspectRatio:!0,borderImageO
+     1  (anon)@release-role.js:2:13712  | (c,f)=>{y2(c,`${t}.mergedCells[${f}]`,n,o)}),Ri(r.blocks,`${t}.blocks`,n)?.forEach((c,f)=>{k2(c,`${t}.blocks[${f}]`,n,o)}),o},I2=(e,t,n)=>{const r=ur(e,t,n);r&&["initialA
+     1  y2@release-role.js:2:12211  | (e,t,n,r)=>{const s=ur(e,t,n);if(!s)return;const a={startRow:uo(s,"startRow",t,n,1),startCol:uo(s,"startCol",t,n,1),endRow:uo(s,"endRow",t,n,1),endCol:uo(s,"endCol",t,n,1
+     1  ob@release-role.js:2:10856  | (e,t,n,r)=>{e.startRow!==void 0&&e.endRow!==void 0&&e.startRow>e.endRow&&yn(n,`${t}.endRow`,"startRow以上である必要があります"),e.startCol!==void 0&&e.endCol!==void 0&&e.startCol>e.e
+     1  (anon)@release-role.js:2:11213  | ([s,a,o])=>{a!==void 0&&a>o&&yn(n,`${t}.${s}`,`マップの最大${s.endsWith("Row")?"行":"列"}${o}以内である必要があります`)})},rE=(e,t,n,r)=>{const s=`${n}.${t}`;if(!Fr(e,t)){yn(r,s,"必須項目がありません"
+-- self (ms)
+    42  x2@release-role.js:2:11891  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),rE(s,"value",t,n),kk(s,"backgroundColor",t,n,!0),kk(s,"fontColor",t,n,!1),Fr(s,"borders")?v2(s.borders,`${t}.borders`,n):y
+    23  (anon)@release-role.js:2:13625  | (c,f)=>{x2(c,`${t}.cells[${f}]`,n,o)}),Ri(r.mergedCells,`${t}.mergedCells`,n)?.forEach((c,f)=>{y2(c,`${t}.mergedCells[${f}]`,n,o)}),Ri(r.blocks,`${t}.blocks`,n)?.forEach(
+    10  om@release-role.js:2:10574  | (e,t,n,r=1,s=null)=>{const a=ur(e,t,n);if(!a)return null;const o=uo(a,"row",t,n,r),c=uo(a,"col",t,n,r);return s&&o!==void 0&&o>s.maxRow&&yn(n,`${t}.row`,`マップの最大行${s.maxRo
+     6  S2@release-role.js:2:13374  | (e,t,n)=>{const r=ur(e,t,n);if(!r)return null;ou(r,"sheetName",t,n),Zd(r,"rows",t,n,0),Zd(r,"cols",t,n,0);const s=uo(r,"maxRow",t,n,0),a=uo(r,"maxCol",t,n,0),o=s!==void 0
+     2  (garbage collector)@:-1:-1  | 
+     2  ur@release-role.js:2:5837  | (e,t,n)=>pg(e)?e:(yn(n,t,"オブジェクトである必要があります"),null),Ri=(e,t,n)=>Array.isArray(e)?e:(yn(n,t,"配列である必要があります"),null),Yl=(e,t,n,r,s=!1)=>{const a=`${n}.${t}`;if(!Fr(e,t)){yn(r,
+     2  Yl@release-role.js:2:5952  | (e,t,n,r,s=!1)=>{const a=`${n}.${t}`;if(!Fr(e,t)){yn(r,a,"必須項目がありません");return}if(typeof e[t]!="string"){yn(r,a,"文字列である必要があります");return}const o=e[t];if(s&&o.length===0){yn
+     2  nE@release-role.js:2:7383  | (e,t,n,r,s)=>{const a=Yl(e,t,n,r);if(a!==void 0){if(!s.has(a)){yn(r,`${n}.${t}`,"既知の値である必要があります");return}return a}},Fd=(e,t,n,r,s,a)=>{const o=uo(e,t,n,r,s);if(o!==void 0
+     1  b2@release-role.js:2:12418  | (e,t,n,r)=>{const s=ur(e,t,n);s&&(om(s,t,n,1,r),Tm(s,"value",t,n))},ib=(e,t,n,r=1,s=null)=>{Ri(e,t,n)?.forEach((a,o)=>{om(a,`${t}[${o}]`,n,r,s)})},w2=(e,t,n,r)=>{const s=
+     1  Ct@release-role.js:11:6432  | (i,d){if(d){var v=i.firstChild;if(v&&v===i.lastChild&&v.nodeType===3){v.nodeValue=d;return}}i.textContent=d}var ht={animationIterationCount:!0,aspectRatio:!0,borderImageO
+     1  OL@release-role.js:6:5652  | (e,t,n,r){if(!n.includeItems)throw new Error("品目データは必須です。");const s=k=>r?structuredClone(k):k,a=n.format==="full",o=a&&n.includeLayoutInfo,c=a&&n.includeMapData,f=a&&n.in
+     1  (anon)@release-role.js:2:11213  | ([s,a,o])=>{a!==void 0&&a>o&&yn(n,`${t}.${s}`,`マップの最大${s.endsWith("Row")?"行":"列"}${o}以内である必要があります`)})},rE=(e,t,n,r)=>{const s=`${n}.${t}`;if(!Fr(e,t)){yn(r,s,"必須項目がありません"
+     1  Ri@release-role.js:2:5891  | (e,t,n)=>Array.isArray(e)?e:(yn(n,t,"配列である必要があります"),null),Yl=(e,t,n,r,s=!1)=>{const a=`${n}.${t}`;if(!Fr(e,t)){yn(r,a,"必須項目がありません");return}if(typeof e[t]!="string"){yn(r,
+     1  getAttribute@:-1:-1  | 
+     1  (anon)@release-role.js:2:8708  | u=>{const m=Yl(r,u,t,n,u==="id");m!==void 0&&s.set(u,m)}),Fr(r,"price")?r.price!==null&&!Am(r.price)&&yn(n,`${t}.price`,"有限の数値またはnullである必要があります"):yn(n,`${t}.price`,"必須項目が
+     1  ar@release-role.js:12:1445  | (i){var d=i[da];if(d)return d;for(var v=i.parentNode;v;){if(d=v[Zt]||v[da]){if(v=d.alternate,d.child!==null||v!==null&&v.child!==null)for(i=jd(i);i!==null;){if(v=i[da])re
+     0  Dw@release-role.js:14:26155  | (i,d,v){if(ut&&typeof ut.onCommitFiberUnmount=="function")try{ut.onCommitFiberUnmount(Ge,v)}catch{}switch(v.tag){case 5:ha||nf(v,d);case 6:var S=ea,R=bi;ea=null,Rc(i,d,v)
+     0  (anon)@:0:1  | 
+     0  evaluate@:304:10  | 
+     0  callMatchedElements@:0:29  | 
+     0  querySelectorAll@:6919:18  | 
+     0  _queryEngineAll@:6967:17  | 
+     0  queryAll@:5316:14  | 
+     0  queryRole@:5258:18  | 
+     0  query@:5300:16  | 
+     0  match@:5260:16  | 
+     0  getAriaRole@:3342:20  | 
+     0  computeAriaRole@:3350:24  | 
+     0  $e@release-role.js:11:17223  | (i,d,v,S){var R=Tn,P=oe.transition;oe.transition=null;try{Tn=4,Be(i,d,v,S)}finally{Tn=R,oe.transition=P}}function Be(i,d,v,S){if(Ae){var R=yt(i,d,v,S);if(R===null)jt(i,d,
+     0  Be@release-role.js:11:17339  | (i,d,v,S){if(Ae){var R=yt(i,d,v,S);if(R===null)jt(i,d,S,et,v),za(i,S);else if(As(R,i,d,v,S))S.stopPropagation();else if(za(i,S),d&4&&-1<Fi.indexOf(i)){for(;R!==null;){var

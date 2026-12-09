@@ -39,6 +39,9 @@ export function planItemEdit(
   edited: ShoppingItem,
   selection: HallSelectionIntent,
   choices: MutationChoices = {},
+  // An item edit never changes a map, so its plan keeps pointing at the
+  // source's maps. Only the equivalence tests pass false for the full copy.
+  reuseUnchangedMapData = true,
 ) {
   const original = (
     recordEntry(snapshot.eventLists, eventName) as ShoppingItem[] | undefined
@@ -59,6 +62,7 @@ export function planItemEdit(
       selection.kind === "select"
         ? { ...selection, hall: remapHall(eventName, selection.hall) }
         : selection,
+      reuseUnchangedMapData,
     ),
   );
 }
@@ -68,6 +72,7 @@ function planItemEditAfterMerge(
   baseline: ShoppingItem,
   edited: ShoppingItem,
   selection: HallSelectionIntent,
+  reuseUnchangedMapData: boolean,
 ) {
   const original = (
     recordEntry(snapshot.eventLists, eventName) as ShoppingItem[]
@@ -131,6 +136,9 @@ function planItemEditAfterMerge(
         day: changed.eventDate,
         selection: { itemId: edited.id, intent: selection },
       },
+      {},
+      undefined,
+      reuseUnchangedMapData,
     ),
     changedFieldConflicts(clean(baseline), clean(edited), clean(original), [
       edited.id,

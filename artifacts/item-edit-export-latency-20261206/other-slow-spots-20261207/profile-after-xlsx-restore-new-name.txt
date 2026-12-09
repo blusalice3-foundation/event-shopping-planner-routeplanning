@@ -1,0 +1,73 @@
+===== Excel 復元（別名）を実行（既存1件）
+-- inclusive (ms)
+   525  c@release-role.js:4:162423  | async(u,m)=>{await e.commitApplicationSnapshotAtomically(u,m);try{const h=m?.changedStoresOnly&&m.expectedRoots?a.get(m.expectedRoots):void 0,g=new Set(h?m?.unchangedStores??[]:[]);s=g.size?{...struct
+   267  I@release-role.js:1:63433  | (E,j){if(x.has(E))return{status:"committed",snapshot:e.readCurrent()};const R=m.get(E);if(!R||R.generation!==b(R.intent.events))return h(E),{status:"expired"};if(j&&R.token!==j)return{status:"expired"
+   149  commit@release-role.js:14:95355  | async(Z,Me,pe,De)=>{const Ze=e.commitItemContentEdits?[]:[...Ni(Z),...nc(Z)];if(Ze.length)throw new Error(Ze.join(`
+   149  Object.assign@release-role.js:4:166607  | async(...h)=>{const g=r.getWriteStopReason();if(g)throw g;try{return await m(...h)}catch(x){throw Di(x)&&r.stopWrites(x),x}}})}for(const u of["savePreference","removeBlockDetectionSettingsForEvent","r
+   149  commitApplicationSnapshotAtomically@release-role.js:4:170258  | (g,x)=>{const y=x?.expectedRoots?.workerObservation,b=y!==void 0&&x?.changedStoresOnly?(x.unchangedStores??[]).filter(k=>Object.prototype.hasOwnProperty.call(g,k)):[],w=b.length?Object.fromEntries(Obj
+   149  f@release-role.js:4:168357  | (g,x)=>{const y=["commit","commitDay","day","items","shopping"].includes(g)||g.startsWith("save"),b=h.getWriteStopReason?.();if(y&&b)return Promise.reject(b);try{if(!e){e=new Worker(new URL("/assets/p
+   149  (anon)@release-role.js:4:169943  | (C,I)=>{const D={resolve:C,reject:I,storage:w,method:g,write:y,sent:!1};a.set(k,D);try{e.postMessage({id:k,method:g,args:x,storage:[...w]}),D.sent=!0}catch(E){a.delete(k),I(E)}})}catch(w){return Promi
+   117  plan@release-role.js:15:5924  | (He,Rt)=>{const Gt=Z.retainOnConflict?vl(qp(He),pe.eventName,pe.day):null,st=Z.plan(He,Rt);return B.current.set(Me,{base:o.current,draft:st.snapshot}),Gt&&!st.confirmation?.choices?.some(Et=>Et.id.sta
+   117  plan@release-role.js:47:821  | (L,Y)=>yF(L,c.data,Q,K,c.notices?.map(ue=>`${ue.path}: ${ue.message}`),Y)});F=!0;const G=A(z.eventLists,K),$=tM(G),H=PT({isXlsxRestore:f!==null,itemCount:G.length});if(H?u.showEventList():$?u.openEven
+   117  yF@release-role.js:45:139  | (e,t,n,r,s=[],a={}){const o=gF(e,t,n,r,!0),c=EC(e,r),f=Object.values(c).some(m=>m!==null),u=Wy(o,hd(o,r).map(m=>({eventName:r,day:m})),a,m=>{const h=EC(m,r);return{snapshot:m,invalidatedEvents:[r],...
+   117  gF@release-role.js:37:148805  | (e,t,n,r,s=!1){if(r.trim().length===0)throw new Error("復元先のイベント名を入力してください。");if(!wC(t.eventLists,n))throw new Error(`バックアップにイベント「${n}」が見つかりません。`);const a=s?hF(e):$f(e);for(const o of bC){const c=a[o];
+   117  $f@release-role.js:37:148414  | (e){return Array.isArray(e)?e.map(t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of O
+   117  (anon)@release-role.js:37:148528  | ([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.defineProperty(t.mapData,n,{configurable:!0,enumerable:!0,value:r!==null&&typeof r
+   115  (anon)@release-role.js:37:148448  | t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.de
+    56  Q@release-role.js:7:16706  | (){if(R!==null){var z=e.unstable_now();_=z;var G=!0;try{G=R(!0,z)}finally{G?K():(j=!1,R=null)}}else j=!1}var K;if(typeof C=="function")K=function(){C(Q)};else if(typeof MessageChannel<"u"){var T=new M
+    56  E@release-role.js:7:16211  | (z,G){y=!1,b&&(b=!1,k(M),M=-1),x=!0;var $=g;try{for(I(G),h=n(f);h!==null&&(!(h.expirationTime>G)||z&&!V());){var H=h.callback;if(typeof H=="function"){h.callback=null,g=h.priorityLevel;var L=H(h.expir
+    51  (garbage collector)@:-1:-1  | 
+    49  Fw@release-role.js:14:35045  | (i,d){if(g0=-1,v0=0,(cr&6)!==0)throw Error(r(327));var v=i.callbackNode;if(af()&&i.callbackNode!==v)return null;var S=At(i,i===Bs?ta:0);if(S===0)return null;if((S&30)!==0||(S&i.expiredLanes)!==0||d)d=
+    35  x0@release-role.js:14:40201  | (i,d){var v=cr;cr|=2;var S=Vw();(Bs!==i||ta!==d)&&(Tl=null,Ld(i,d));do try{cN();break}catch(N){Bw(i,N)}while(!0);if(tp(),cr=v,u0.current=S,bs!==null)throw Error(r(261));return Bs=null,ta=0,Es}function
+    35  cN@release-role.js:14:40404  | (){for(;bs!==null;)zw(bs)}function dN(){for(;bs!==null&&!Vn();)zw(bs)}function zw(i){var d=hN(i.alternate,i,wo);i.memoizedProps=i.pendingProps,d===null?Uw(i):bs=d,tv.current=null}function Uw(i){var d=
+    29  hN@release-role.js:14:44609  | (i,d,v){if(i!==null)if(i.memoizedProps!==d.pendingProps||fa.current)Za=!0;else{if((i.lanes&v)===0&&(d.flags&128)===0)return Za=!1,XR(i,d,v);Za=(i.flags&131072)!==0}else Za=!1,$r&&(d.flags&1048576)!==0
+    29  Ol@release-role.js:12:17736  | (i,d,v,S,N,P){if(bo=P,zr=d,d.memoizedState=null,d.updateQueue=null,d.lanes=0,vi.current=i===null||i.memoizedState===null?HR:WR,i=v(S,N),Nd){P=0;do{if(Nd=!1,Dd=0,25<=P)throw Error(r(301));P+=1,us=ds=nu
+    28  qg@release-role.js:14:3092  | (i,d,v,S,N){var P=pa(v)?Il:Fs.current;return P=vc(d,P),Sc(d,N),v=Ol(i,d,v,S,P,N),S=op(),i!==null&&!Za?(d.updateQueue=i.updateQueue,d.flags&=-2053,i.lanes&=~N,Al(i,d,N)):($r&&S&&Jf(d),d.flags|=1,Oa(i,d
+    22  e.useMemo@release-role.js:1:76237  | (L,Y){return z.current.useMemo(L,Y)},e.useReducer=function(L,Y,ue){return z.current.useReducer(L,Y,ue)},e.useRef=function(L){return z.current.useRef(L)},e.useState=function(L){return z.current.useStat
+    22  d0@release-role.js:14:24493  | (i,d){if(d=d.updateQueue,d=d!==null?d.lastEffect:null,d!==null){var v=d=d.next;do{if((v.tag&i)===i){var S=v.create;v.destroy=S()}v=v.next}while(v!==d)}}function Xg(i){var d=i.ref;if(d!==null){var v=i.
+    20  useMemo@release-role.js:12:24195  | (i,d){var v=zo();return d=d===void 0?null:d,i=i(),v.memoizedState=[i,d],i},useReducer:function(i,d,v){var S=zo();return d=v!==void 0?v(d):d,S.memoizedState=S.baseState=d,i={pending:null,interleaved:nu
+    18  yw@release-role.js:14:2171  | (i,d,v,S,N){if(i!==null){var P=i.memoizedProps;if(Ao(P,S)&&i.ref===d.ref)if(Za=!1,d.pendingProps=S=P,(i.lanes&N)!==0)(i.flags&131072)!==0&&(Za=!0);else return d.lanes=i.lanes,Al(i,d,N)}return qg(i,d,v
+    18  nu@FocusModeContainer-DaEQfqqh.js:1:92150  | ({items:e,executeModeItemIds:r,onUpdateItem:i,onModeChange:c,layoutMode:l,onLayoutModeChange:d,mapData:o,hallDefinitions:m,hallOrder:u=[],onMapVisibilityChange:b,onAddItem:y,onEditRequest:g,onDeleteRe
+    16  xw@release-role.js:14:1735  | (i,d,v,S,N){if(i===null){var P=v.type;return typeof P=="function"&&!uv(P)&&P.defaultProps===void 0&&v.compare===null&&v.defaultProps===void 0?(d.tag=15,d.type=P,yw(i,d,P,S,N)):(i=y0(v.type,null,S,d,d.
+    16  Ad@release-role.js:14:40929  | (i,d,v){var S=Tn,N=Uo.transition;try{Uo.transition=null,Tn=1,uN(i,d,v,S)}finally{Uo.transition=N,Tn=S}return null}function uN(i,d,v,S){do af();while(Dc!==null);if((cr&6)!==0)throw Error(r(327));v=i.fi
+    16  uN@release-role.js:14:41054  | (i,d,v,S){do af();while(Dc!==null);if((cr&6)!==0)throw Error(r(327));v=i.finishedWork;var N=i.finishedLanes;if(v===null)return null;if(i.finishedWork=null,i.finishedLanes=0,v===i.current)throw Error(r
+    14  (anon)@FocusModeContainer-DaEQfqqh.js:1:104328  | ()=>JSON.stringify([Tt||"",Ui(it)]),[Tt,it]),Nr=(0,t.useRef)(null),xl=(0,t.useMemo)(()=>!Tt||!it?null:Nr.current?.signature===Pr?Nr.current.mapData:(Nr.current={signature:Pr,mapData:it},it),[it,Tt,Pr]
+    14  (anon)@:0:1  | 
+    14  evaluate@:304:10  | 
+    13  getBoundingClientRect@:-1:-1  | 
+    12  callMatchedElements@:0:29  | 
+    12  af@release-role.js:14:42054  | (){if(Dc!==null){var i=Br(h0),d=Uo.transition,v=Tn;try{if(Uo.transition=null,Tn=16>i?16:i,Dc===null)var S=!1;else{if(i=Dc,Dc=null,h0=0,(cr&6)!==0)throw Error(r(331));var N=cr;for(cr|=4,un=i.current;un
+    12  querySelectorAll@:6919:18  | 
+    12  _queryEngineAll@:6967:17  | 
+    12  queryAll@:5316:14  | 
+    11  queryRole@:5258:18  | 
+    11  query@:5300:16  | 
+    10  Ui@FocusModeContainer-DaEQfqqh.js:0:6717  | e=>e?ir(e).pathfindingSignature():JSON.stringify(null),Zi=4194304,Co=e=>({fillStyle:e.fillStyle,strokeStyle:e.strokeStyle,lineWidth:e.lineWidth,lineCap:e.lineCap,lineJoin:e.lineJoin,miterLimit:e.miter
+    10  pathfindingSignature@FocusModeContainer-DaEQfqqh.js:0:6196  | ()=>i??=ui(e),cellViewportIndex:()=>{if(c){const l=bn.indexOf(c);l>=0&&bn.splice(l,1)}else c={index:qi(e),cellCount:e.cells.length,release:()=>{c=void 0}},ia+=c.cellCount;for(bn.push(c);ia>Gi&&bn.leng
+    10  tD@release-role.js:1:15142  | (e){return JSON.stringify(e?[e.maxRow,e.maxCol,[...e.cells].sort((t,n)=>t.row-n.row||t.col-n.col).map(t=>[t.row,t.col,QN(t.value),t.backgroundColor??null])]:null)}var al=1e-9;function nD(e,t,n,r){cons
+-- self (ms)
+   374  c@release-role.js:4:162423  | async(u,m)=>{await e.commitApplicationSnapshotAtomically(u,m);try{const h=m?.changedStoresOnly&&m.expectedRoots?a.get(m.expectedRoots):void 0,g=new Set(h?m?.unchangedStores??[]:[]);s=g.size?{...struct
+   146  (anon)@release-role.js:4:169943  | (C,I)=>{const D={resolve:C,reject:I,storage:w,method:g,write:y,sent:!1};a.set(k,D);try{e.postMessage({id:k,method:g,args:x,storage:[...w]}),D.sent=!0}catch(E){a.delete(k),I(E)}})}catch(w){return Promi
+   108  $f@release-role.js:37:148414  | (e){return Array.isArray(e)?e.map(t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of O
+    51  (garbage collector)@:-1:-1  | 
+    13  getBoundingClientRect@:-1:-1  | 
+    10  rt@FocusModeContainer-DaEQfqqh.js:1:49663  | ()=>{si(w,X.offsetHeight),le(X.offsetWidth)},T=new ResizeObserver(rt);return T.observe(X),rt(),()=>{T.disconnect(),mi(w)}},[w]),xs.createPortal((0,s.jsx)("footer",{ref:j,id:"focus-mode-footer","aria-l
+     9  (anon)@release-role.js:37:148528  | ([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.defineProperty(t.mapData,n,{configurable:!0,enumerable:!0,value:r!==null&&typeof r
+     8  tD@release-role.js:1:15142  | (e){return JSON.stringify(e?[e.maxRow,e.maxCol,[...e.cells].sort((t,n)=>t.row-n.row||t.col-n.col).map(t=>[t.row,t.col,QN(t.value),t.backgroundColor??null])]:null)}var al=1e-9;function nD(e,t,n,r){cons
+     4  (anon)@FocusModeContainer-DaEQfqqh.js:1:104328  | ()=>JSON.stringify([Tt||"",Ui(it)]),[Tt,it]),Nr=(0,t.useRef)(null),xl=(0,t.useMemo)(()=>!Tt||!it?null:Nr.current?.signature===Pr?Nr.current.mapData:(Nr.current={signature:Pr,mapData:it},it),[it,Tt,Pr]
+     3  (anon)@FocusModeContainer-DaEQfqqh.js:1:49227  | ()=>{const X=F.current;if(X){if(V.current!==xe&&(V.current=xe,ue!==0)){_(0);return}X.scrollWidth>X.clientWidth&&ue<No.length-1&&_(ue+1)}},[Ie,xe,ue]),(0,t.useEffect)(()=>{const X=F.current;if(!X||type
+     3  postMessage@:-1:-1  | 
+     2  querySelector@:-1:-1  | 
+     2  createElement@:-1:-1  | 
+     2  structuredClone@:-1:-1  | 
+     2  alert@:-1:-1  | 
+     2  appendChild@:-1:-1  | 
+     2  query@:5300:16  | 
+     2  getComputedStyle@:-1:-1  | 
+     2  getTextAlternativeInternal@:3622:35  | 
+     2  computeAriaRole@:3350:24  | 
+     1  qp@release-role.js:1:60845  | (e){const t=e.mapData;if(!t||typeof t!="object")return structuredClone(e);const n=structuredClone({...e,mapData:{}});return n.mapData=Object.fromEntries(Object.entries(t).map(([r,s])=>!s||typeof s!="o
+     1  setAttribute@:-1:-1  | 
+     1  (anon)@release-role.js:1:14945  | n=>[n.name,[...new Map(n.numberCells.map(r=>[JSON.stringify([r.value,r.row,r.col]),r])).values()].sort((r,s)=>r.value-s.value||r.row-s.row||r.col-s.col).map(r=>[r.value,r.row,r.col])]))}function tD(e)
+     1  ap@release-role.js:12:17623  | (i,d){if(d===null)return!1;for(var v=0;v<d.length&&v<i.length;v++)if(!$s(i[v],d[v]))return!1;return!0}function Ol(i,d,v,S,N,P){if(bo=P,zr=d,d.memoizedState=null,d.updateQueue=null,d.lanes=0,vi.current
+     1  fA@release-role.js:14:59174  | (e){let t=0,n=0;const r=JSON.stringify(e,(s,a)=>{if(n+=s.length*6+(typeof a=="string"?a.length*6:24),++t>dA||n>iS||Array.isArray(a)&&a.length>uA)throw new Error("Unsaved changes checkpoint exceeds its

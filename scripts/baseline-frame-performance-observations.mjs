@@ -8,7 +8,7 @@ import {
   validateAcceptanceCriteriaMetadata,
   validatePerformanceSamplingMetadata,
   performanceSamplingProfile,
-} from "./shopping-performance-evidence-contract.mjs";
+} from "./shopping-performance-sampling-profiles.mjs";
 import { validateBaselineProductObservation } from "./baseline-shopping-performance-observations.mjs";
 
 const assert = (value, message) => {

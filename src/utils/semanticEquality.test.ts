@@ -9,6 +9,9 @@ import {
   jsonEqual,
   reuseEqualReferences,
   semanticEqual,
+  semanticEqualOnce,
+  semanticEqualRecordsOnce,
+  type SemanticEqualPairs,
 } from "./semanticEquality";
 
 describe("canonical mutation equality", () => {
@@ -195,4 +198,112 @@ it("preserves sparse array keys and own properties when existing object referenc
   expect(1 in result).toBe(false);
   expect(3 in result).toBe(false);
   expect(Object.keys(previous)).toEqual(["0", "3", "note"]);
+});
+
+describe("semanticEqual with each pair compared once", () => {
+  const cells = (text: string) => [
+    { row: 1, col: 1, value: text, backgroundColor: null },
+    { row: 1, col: 2, value: undefined, backgroundColor: "#fff" },
+  ];
+  const values = (): unknown[] => [
+    undefined,
+    null,
+    false,
+    0,
+    1,
+    "日本語",
+    NaN,
+    Infinity,
+    [],
+    [null],
+    [undefined],
+    new Array(1),
+    {},
+    { a: undefined },
+    { a: 1, b: [null, { x: "金額" }] },
+    { b: [undefined, { x: "金額" }], a: 1 },
+    { a: [1, 2] },
+    { a: [2, 1] },
+    { maxRow: 1, maxCol: 2, cells: cells("ユーザー登録"), blocks: [] },
+    { blocks: [], cells: cells("ユーザー登録"), maxCol: 2, maxRow: 1 },
+    { maxRow: 1, maxCol: 2, cells: cells("エラーが発生しました"), blocks: [] },
+    { maxRow: 1, maxCol: 2, cells: cells("ユーザー登録") },
+  ];
+
+  it("answers as semanticEqual does, the first time and every time after", () => {
+    const left = values();
+    const right = values();
+    const known: SemanticEqualPairs = new Map();
+    for (let round = 0; round < 3; round++)
+      for (const a of left)
+        for (const b of [...left, ...right])
+          expect(semanticEqualOnce(a, b, known)).toBe(semanticEqual(a, b));
+  });
+
+  it("answers as semanticEqual does for records of such values", () => {
+    const left = values();
+    const right = values();
+    const records = (source: unknown[]): unknown[] => [
+      undefined,
+      null,
+      "1日目",
+      [],
+      [source[18]],
+      {},
+      { "1日目": undefined },
+      { "1日目": source[18] },
+      { "1日目": source[19] },
+      { "1日目": source[20] },
+      { "2日目": source[18] },
+      { "1日目": source[18], "2日目": source[20] },
+      { "2日目": source[20], "1日目": source[19] },
+      { "1日目": source[18], "2日目": undefined },
+      { "1日目": source[18], "2日目": null },
+      { "1日目": source[18], "2日目": source[21] },
+      { "1日目": 1, "2日目": "x" },
+    ];
+    const known: SemanticEqualPairs = new Map();
+    for (let round = 0; round < 3; round++)
+      for (const a of records(left))
+        for (const b of [...records(left), ...records(right)])
+          expect(semanticEqualRecordsOnce(a, b, known)).toBe(
+            semanticEqual(a, b),
+          );
+  });
+
+  it("reads a pair of values once, and again for another plan", () => {
+    let reads = 0;
+    const counted = (text: string) => ({
+      maxRow: 1,
+      get cells() {
+        reads++;
+        return cells(text);
+      },
+    });
+    const before = counted("ユーザー登録");
+    const same = counted("ユーザー登録");
+    const changed = counted("エラーが発生しました");
+    const known: SemanticEqualPairs = new Map();
+
+    expect(semanticEqualOnce(before, same, known)).toBe(true);
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    expect(semanticEqualOnce(before, same, known)).toBe(true);
+    expect(
+      semanticEqualRecordsOnce({ day: before }, { day: same }, known),
+    ).toBe(true);
+    expect(reads).toBe(first);
+
+    expect(semanticEqualOnce(before, changed, known)).toBe(false);
+    const second = reads;
+    expect(second).toBeGreaterThan(first);
+    expect(
+      semanticEqualRecordsOnce({ day: before }, { day: changed }, known),
+    ).toBe(false);
+    expect(reads).toBe(second);
+
+    // A different plan has its own results.
+    expect(semanticEqualOnce(before, same, new Map())).toBe(true);
+    expect(reads).toBeGreaterThan(second);
+  });
 });

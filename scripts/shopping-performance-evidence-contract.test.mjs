@@ -317,7 +317,7 @@ test("sampling profiles change only the requested repetition count and purpose",
       /sampling metadata/,
     );
   }
-  for (const unknown of ["", "PR", "fast", null, 2, "__proto__"])
+  for (const unknown of ["", "PR", "fast", "short", null, 2, "__proto__"])
     assert.throws(() => performanceSamplingProfile(unknown), /Unknown/);
   assert.equal(
     resolvePerformanceProfile(undefined, { ESP_PERFORMANCE_PROFILE: "pr" }),

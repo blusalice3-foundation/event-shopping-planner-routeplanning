@@ -196,13 +196,39 @@ export function membershipCandidates(
   }
   return simple.map((hall) => hall.ref);
 }
-/** Index the complete day once so candidates and execution items use the same peers. */
-export function createMembershipResolver(
-  input: MembershipInput,
-): (item: ShoppingItem) => Membership {
-  const { map, halls, context } = input;
-  // A resolver owns one immutable day. Index each block once and share location
-  // results between grouping, candidate detection, and the displayed membership.
+/**
+ * The part of a resolver that depends only on the items, the day and the map:
+ * item locations, the day's members and their shared-space groups. Halls and
+ * stored choices are not part of it, so one index can serve every resolver a
+ * plan creates for the same items, day and map.
+ */
+export type MembershipIndex = {
+  readonly items: readonly ShoppingItem[];
+  readonly day: string;
+  readonly map: MapResolution;
+  /** The items of the day, in list order. */
+  readonly dayMembers: readonly ShoppingItem[];
+  readonly groups: ReadonlyMap<string, readonly ShoppingItem[]>;
+  readonly locationFor: (item: ShoppingItem) => LocationResolution | null;
+};
+const indexMatches = (
+  index: MembershipIndex,
+  input: Pick<MembershipInput, "items" | "day" | "map">,
+): boolean =>
+  index.items === input.items &&
+  index.day === input.day &&
+  index.map.status === input.map.status &&
+  (input.map.status !== "resolved" ||
+    (index.map.status === "resolved" &&
+      index.map.key === input.map.key &&
+      index.map.data === input.map.data));
+/** The items and the map must not change while the index is in use. */
+export function createMembershipIndex(
+  input: Pick<MembershipInput, "items" | "day" | "map">,
+): MembershipIndex {
+  const { map } = input;
+  // Index each block once and share location results between grouping,
+  // candidate detection, and the displayed membership.
   const numberCells = new Map<
     BlockDefinition,
     Map<number, NonNullable<ReturnType<typeof findRouteLookupNumberCell>>>
@@ -224,15 +250,37 @@ export function createMembershipResolver(
     }
     return location;
   };
+  const dayMembers = input.items.filter((member) =>
+    sameDay(member.eventDate, input.day),
+  );
   const groups = new Map<string, ShoppingItem[]>();
-  for (const member of input.items) {
-    if (!sameDay(member.eventDate, input.day)) continue;
+  for (const member of dayMembers) {
     const key = membershipShareKey(member, map, locationFor(member));
     if (key === null) continue;
     const group = groups.get(key) ?? [];
     group.push(member);
     groups.set(key, group);
   }
+  return {
+    items: input.items,
+    day: input.day,
+    map,
+    dayMembers,
+    groups,
+    locationFor,
+  };
+}
+/**
+ * `excludedItemId` gives the same result as an index built without the items
+ * of that ID: a group keeps its order when members are removed from it.
+ */
+function resolverFromIndex(
+  index: MembershipIndex,
+  halls: SourcedHall[],
+  context: VisitContextV1 | null | undefined,
+  excludedItemId?: string,
+): (item: ShoppingItem) => Membership {
+  const { map, groups, locationFor } = index;
   const resolved = new Map<string, Omit<Membership, "location">>();
   return (item) => {
     const location = locationFor(item);
@@ -249,7 +297,11 @@ export function createMembershipResolver(
       };
     const cached = resolved.get(sharedKey);
     if (cached) return { ...cached, location };
-    const members = groups.get(sharedKey) ?? [];
+    const group = groups.get(sharedKey) ?? [];
+    const members =
+      excludedItemId === undefined
+        ? group
+        : group.filter((member) => member.id !== excludedItemId);
     const memberIds = [...new Set(members.map((member) => member.id))].sort();
     // Normal members already contain this object; external edited objects still
     // contribute their own candidate halls even when they carry an existing ID.
@@ -309,11 +361,26 @@ export function createMembershipResolver(
     return { ...value, location };
   };
 }
+/**
+ * Index the complete day once so candidates and execution items use the same peers.
+ * An `index` made for other items, another day or another map is not used.
+ */
+export function createMembershipResolver(
+  input: MembershipInput,
+  index?: MembershipIndex,
+): (item: ShoppingItem) => Membership {
+  return resolverFromIndex(
+    index && indexMatches(index, input) ? index : createMembershipIndex(input),
+    input.halls,
+    input.context,
+  );
+}
 export function resolveMembership(
   item: ShoppingItem,
   input: MembershipInput,
+  index?: MembershipIndex,
 ): Membership {
-  return createMembershipResolver(input)(item);
+  return createMembershipResolver(input, index)(item);
 }
 /** Only explicit intent changes peers. Ordinary arrivals inherit the destination. */
 export function applyMembershipIntent(
@@ -321,10 +388,13 @@ export function applyMembershipIntent(
   previous: ShoppingItem | undefined,
   intent: HallSelectionIntent,
   input: MembershipInput,
+  index?: MembershipIndex,
 ): VisitContextV1 {
   if (!input.context) throw new Error("所属の保存先がありません。");
   const context = structuredClone(input.context);
-  const membership = resolveMembership(item, { ...input, context });
+  const shared =
+    index && indexMatches(index, input) ? index : createMembershipIndex(input);
+  const membership = resolverFromIndex(shared, input.halls, context)(item);
   if (membership.status === "map-selection-required") {
     if (intent.kind !== "unchanged")
       throw new Error("マップの選択が必要です。");
@@ -345,11 +415,13 @@ export function applyMembershipIntent(
     !previous ||
     membershipShareKey(previous, input.map) !== membership.sharedKey
   ) {
-    const destination = resolveMembership(item, {
-      ...input,
+    // The destination without this item: the same index, minus its ID.
+    const destination = resolverFromIndex(
+      shared,
+      input.halls,
       context,
-      items: input.items.filter((other) => other.id !== item.id),
-    });
+      item.id,
+    )(item);
     const original = context.assignments[item.id];
     if (destination.reason === "manual" && destination.hall)
       context.assignments[item.id] = destination.hall;

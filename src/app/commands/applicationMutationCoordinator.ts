@@ -16,17 +16,50 @@ import type {
   ApplicationItemEditsResult,
 } from "../ports/PersistenceCommandPort";
 
+/** Arrays at least this long are copied once per call and reused by identity. */
+const SHARED_ARRAY_LENGTH = 64;
+/**
+ * A string that is equal for semantically equal values (object key order is
+ * ignored): JSON of a copy whose object keys are sorted. Confirmations compare
+ * it between the review and the approval, so a whole day map can pass through
+ * here twice per save.
+ */
 export function semanticSignature(value: unknown): string {
-  const canonical = (entry: unknown): unknown =>
-    Array.isArray(entry)
-      ? entry.map(canonical)
-      : entry !== null && typeof entry === "object"
-        ? Object.fromEntries(
-            Object.entries(entry)
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([key, nested]) => [key, canonical(nested)]),
-          )
-        : entry;
+  // The same array (a day map's cells, before and after an edit that keeps
+  // them) is common inside one comparison. Nothing is remembered across calls.
+  const shared = new Map<unknown[], unknown[]>();
+  const canonical = (entry: unknown): unknown => {
+    if (entry === null || typeof entry !== "object") return entry;
+    if (Array.isArray(entry)) {
+      const reusable = entry.length >= SHARED_ARRAY_LENGTH;
+      const known = reusable ? shared.get(entry) : undefined;
+      if (known) return known;
+      const copy = entry.map((nested) => canonical(nested));
+      if (reusable) shared.set(entry, copy);
+      return copy;
+    }
+    const source = entry as Record<string, unknown>;
+    const keys = Object.keys(source);
+    for (let index = 1; index < keys.length; index++)
+      if (keys[index - 1] > keys[index]) {
+        keys.sort();
+        break;
+      }
+    const copy: Record<string, unknown> = {};
+    for (const key of keys) {
+      const nested = canonical(source[key]);
+      // Plain assignment would call the prototype setter for this one key.
+      if (key === "__proto__")
+        Object.defineProperty(copy, key, {
+          value: nested,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      else copy[key] = nested;
+    }
+    return copy;
+  };
   return JSON.stringify(canonical(value));
 }
 export type MutationChoices = Readonly<Record<string, string>>;
@@ -61,7 +94,9 @@ const freezeSharedMapInTests = (value: unknown): void => {
  * geometry). The copy handed to them therefore shares each day map with the
  * read and copies everything else, the map records included.
  */
-function clonePlanningInput(source: PersistenceSnapshot): PersistenceSnapshot {
+export function clonePlanningInput(
+  source: PersistenceSnapshot,
+): PersistenceSnapshot {
   const maps: unknown = source.mapData;
   if (!maps || typeof maps !== "object") return structuredClone(source);
   const current = structuredClone({ ...source, mapData: {} });
@@ -816,6 +851,13 @@ export function createApplicationMutationCoordinator(
     readExportSnapshot: (): Promise<PersistenceSnapshot> =>
       enqueue(() =>
         structuredClone((ports.readExportCurrent ?? ports.readCurrent)()),
+      ),
+    // The export options keep this read while they are open. A day map is
+    // replaced and never written into, so the read shares each day map and
+    // copies everything else: a later map replacement does not reach it.
+    readExportOptionsSnapshot: (): Promise<PersistenceSnapshot> =>
+      enqueue(() =>
+        clonePlanningInput((ports.readExportCurrent ?? ports.readCurrent)()),
       ),
   };
 }

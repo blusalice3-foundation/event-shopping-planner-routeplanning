@@ -16,6 +16,7 @@ import {
   validateSnapshot,
   validateSnapshotStructure,
   validateSnapshotReferences,
+  validateSnapshotStructureThenReferences,
 } from "./appBackup";
 
 const createLegacyBackup = (
@@ -1011,6 +1012,80 @@ it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
   },
 );
 
+describe("parsing a backup from text without copying it again", () => {
+  const deepFreeze = (value: unknown): void => {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  };
+  const staleReference = <T extends { data: AppData }>(backup: T): T => {
+    backup.data.executeModeItems[EVENT_NAME][EVENT_DATE] = [
+      "missing-execute-item",
+    ];
+    return backup;
+  };
+  it.each([
+    {
+      name: "a legacy backup",
+      backup: () => clone(createLegacyBackup(makeAppData())),
+      repairs: false,
+    },
+    {
+      name: "a legacy backup that needs a reference repaired",
+      backup: () => staleReference(clone(createLegacyBackup(makeAppData()))),
+      repairs: true,
+    },
+    {
+      name: "a current backup",
+      backup: () => clone(createAppBackup(makeAppData())),
+      repairs: false,
+    },
+    {
+      name: "a current backup that needs a reference repaired",
+      backup: () =>
+        staleReference(
+          clone(createAppBackup(makeAppData())) as unknown as {
+            data: AppData;
+          },
+        ),
+      repairs: true,
+    },
+  ])(
+    "reads $name from text exactly as from the same data passed in, which stays untouched",
+    ({ backup, repairs }) => {
+      const text = JSON.stringify(backup());
+      const passedIn: unknown = JSON.parse(text);
+      // A write into the caller's own data would throw and fail the parse.
+      deepFreeze(passedIn);
+
+      const fromText = parseAppBackup(text);
+      const fromData = parseAppBackup(passedIn);
+
+      expect(fromText.errors).toEqual([]);
+      if (!fromText.ok || !fromData.ok)
+        throw new Error(fromData.errors.join("\n"));
+      expect(fromText).toEqual(fromData);
+      expect(JSON.stringify(fromText.backup)).toBe(
+        JSON.stringify(fromData.backup),
+      );
+      expect(JSON.stringify(passedIn)).toBe(text);
+      // Parsing the same text again starts from the text, not from the first result.
+      expect(parseAppBackup(text)).toEqual(fromText);
+      const repaired = (fromText.backup.notices ?? []).some((notice) =>
+        notice.path.includes("executeModeItems"),
+      );
+      expect(repaired).toBe(repairs);
+      expect(
+        fromText.data.executeModeItems[EVENT_NAME][EVENT_DATE],
+      ).not.toContain("missing-execute-item");
+      expect([
+        ...validateSnapshotStructure(fromText.data),
+        ...validateSnapshotReferences(fromText.data),
+      ]).toEqual([]);
+    },
+  );
+});
+
 describe("one-pass stable snapshot validation", () => {
   type Snapshot = ReturnType<typeof createAppBackup>["data"];
   const snapshot = (): Snapshot => createAppBackup(makeAppData()).data;
@@ -1189,5 +1264,131 @@ describe("one-pass stable snapshot validation", () => {
     expect(twoPass(data)).toEqual(actual);
     expect(onePassReads).toBeGreaterThan(0);
     expect(reads).toBe(onePassReads * 2);
+  });
+
+  // 2026-12-08: the worker's save checks and the start-up check call this
+  // instead of the two functions one after the other.
+  describe("the two existing calls in one traversal", () => {
+    /** What a caller gets: the ordered errors, or the error thrown. */
+    const outcome = (run: () => string[]) => {
+      try {
+        return { errors: run() };
+      } catch (error) {
+        return {
+          thrown: [(error as Error).name, (error as Error).message],
+        };
+      }
+    };
+    const expectSameAsTwoCalls = (data: unknown, maps?: WeakSet<object>) => {
+      const expected = outcome(() => twoPass(data as Snapshot, maps));
+      expect(
+        outcome(() =>
+          validateSnapshotStructureThenReferences(data as Snapshot, maps),
+        ),
+      ).toEqual(expected);
+      return expected;
+    };
+
+    it("returns no error for valid data and leaves it unchanged", () => {
+      const data = snapshot();
+      const before = structuredClone(data);
+      expect(expectSameAsTwoCalls(data)).toEqual({ errors: [] });
+      expect(data).toEqual(before);
+    });
+
+    it.each(cases)(
+      "returns the same ordered errors for %s",
+      (_name, mutate) => {
+        const data = snapshot();
+        mutate(data);
+        const before = structuredClone(data);
+        const expected = expectSameAsTwoCalls(data);
+        expect(expected.errors?.length).toBeGreaterThan(0);
+        expect(data).toEqual(before);
+      },
+    );
+
+    it("keeps structure errors before reference errors when both exist", () => {
+      const data = snapshot();
+      // A reference error in an early store, a structure error in a late one.
+      data.executeModeItems[EVENT_NAME][EVENT_DATE].push("missing");
+      asRecord(data.mapViewportSettings[EVENT_NAME][MAP_NAME]).zoomLevel =
+        "bad";
+      const structure = validateSnapshotStructure(data);
+      const references = validateSnapshotReferences(data);
+      expect(structure.length).toBeGreaterThan(0);
+      expect(references.length).toBeGreaterThan(0);
+      expect(validateSnapshotStructureThenReferences(data)).toEqual([
+        ...structure,
+        ...references,
+      ]);
+    });
+
+    it.each(APP_BACKUP_SECTION_KEYS.map((key) => [key] as const))(
+      "returns the same errors when section %s is missing or not a record",
+      (key) => {
+        const missing = snapshot();
+        delete asRecord(missing)[key];
+        expectSameAsTwoCalls(missing);
+        const array = snapshot();
+        asRecord(array)[key] = [];
+        expectSameAsTwoCalls(array);
+        const empty = snapshot();
+        asRecord(empty)[key] = null;
+        expectSameAsTwoCalls(empty);
+      },
+    );
+
+    it("returns the same errors when maps are marked as already validated", () => {
+      const data = snapshot();
+      const map = data.mapData[EVENT_NAME][MAP_NAME] as DayMapData;
+      asRecord(map).rows = "already validated immutable geometry";
+      (data.eventLists[EVENT_NAME][0] as ShoppingItem).quantity = 0;
+      data.executeModeItems[EVENT_NAME][EVENT_DATE].push("missing");
+      const expected = expectSameAsTwoCalls(data, new WeakSet<object>([map]));
+      expect(expected.errors?.join("\n")).not.toContain(`${MAP_NAME}.rows`);
+      // An unmarked map of the same content is still validated cell by cell.
+      const unmarked = expectSameAsTwoCalls(data, new WeakSet<object>());
+      expect(unmarked.errors?.join("\n")).toContain(`${MAP_NAME}.rows`);
+    });
+
+    it.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["an array", []],
+      ["a string", "data"],
+      ["a number", 1],
+    ])("keeps the two calls for a root that is %s", (_name, root) => {
+      expectSameAsTwoCalls(root);
+    });
+
+    it("needs the two calls for an array that carries every section: one traversal reports it differently", () => {
+      const root = Object.assign([], snapshot()) as unknown as Snapshot;
+      const expected = expectSameAsTwoCalls(root);
+      expect(expected.errors?.[0]).toBe(
+        "data: オブジェクトである必要があります",
+      );
+      expect(outcome(() => validateSnapshot(root))).not.toEqual(expected);
+    });
+
+    it("reads each item once, not twice", () => {
+      const data = snapshot();
+      const item = data.eventLists[EVENT_NAME][0] as ShoppingItem;
+      const title = item.title;
+      let reads = 0;
+      Object.defineProperty(item, "title", {
+        enumerable: true,
+        get: () => {
+          reads++;
+          return title;
+        },
+      });
+      const actual = validateSnapshotStructureThenReferences(data);
+      const onePassReads = reads;
+      reads = 0;
+      expect(twoPass(data)).toEqual(actual);
+      expect(onePassReads).toBeGreaterThan(0);
+      expect(reads).toBe(onePassReads * 2);
+    });
   });
 });

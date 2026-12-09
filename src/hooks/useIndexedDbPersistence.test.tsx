@@ -8,6 +8,10 @@ import {
   useIndexedDbPersistence as useIndexedDbPersistenceImplementation,
 } from "./useIndexedDbPersistence";
 import {
+  validateSnapshotReferences,
+  validateSnapshotStructure,
+} from "../utils/appBackup";
+import {
   getPersistenceReleaseAMetricsSnapshot,
   resetPersistenceReleaseAMetrics,
 } from "../utils/persistenceReleaseAMetrics";
@@ -612,6 +616,71 @@ describe("useIndexedDbPersistence", () => {
     expect(result.current.persistenceStatus).toBe("saved");
   });
 
+  it("asks the map load to reuse the start-up verification and uses only its status", async () => {
+    // The reused verdict carries no maps; the screen takes them from the snapshot read.
+    dbMock.loadMapData.mockResolvedValue({ status: "ok", data: null });
+    const setters = createSetters();
+    const { result } = renderHook(() =>
+      useIndexedDbPersistence({
+        values: createValues(),
+        setters,
+        saveDelayMs: 1,
+      }),
+    );
+
+    await act(flushMicrotasks);
+
+    expect(dbMock.loadMapData.mock.calls).toEqual([
+      [{ reuseStartupVerification: true }],
+    ]);
+    expect(result.current.startupState.status).toBe("ready");
+    expect(setters.setMapData).toHaveBeenCalledWith({});
+  });
+
+  // 2026-12-08: the start-up check walks the stored data once instead of twice.
+  it.each([
+    ["a structure error", { mapData: [] }],
+    ["a reference error", { executeModeItems: { missing: {} } }],
+  ])(
+    "stops start-up on stored data with %s, as the two separate checks did",
+    async (_name, broken) => {
+      const snapshot = { ...createValues(), ...broken } as PersistedValues;
+      const structure = validateSnapshotStructure(snapshot);
+      const references = validateSnapshotReferences(snapshot);
+      expect(structure.length > 0).toBe("mapData" in broken);
+      expect(references.length > 0).toBe("executeModeItems" in broken);
+      persistenceCommandMock.readApplicationSnapshot.mockResolvedValue({
+        snapshot,
+        expectedRoots: {},
+        consistencyMissing: false,
+      });
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const setters = createSetters();
+      const { result } = renderHook(() =>
+        useIndexedDbPersistence({
+          values: createValues(),
+          setters,
+          saveDelayMs: 1,
+        }),
+      );
+
+      await act(flushMicrotasks);
+
+      expect(result.current.startupState).toMatchObject({
+        status: "recovery-required",
+        message: "保存データを安全に読み込めませんでした。",
+        details: [
+          "保存データの初期化中にエラーが発生しました。通常画面には反映していません。",
+        ],
+      });
+      Object.values(setters).forEach((setter) => {
+        expect(setter).not.toHaveBeenCalled();
+      });
+      expect(
+        persistenceCommandMock.commitApplicationSnapshotAtomically,
+      ).not.toHaveBeenCalled();
+    },
+  );
   it("revalidates and adopts an explicitly selectable payload before restarting initialization", async () => {
     const candidate = {
       id: "esp-recovery-candidate:FNV-1A-64:0123456789abcdef:42",

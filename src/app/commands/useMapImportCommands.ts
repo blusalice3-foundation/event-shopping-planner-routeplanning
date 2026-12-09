@@ -503,6 +503,9 @@ export const useMapImportCommands = ({
             },
             eventName: pendingEventName,
             targets,
+            // The dialog's parsed maps are replaced, never written into, and
+            // both ways of saving the plan copy each map before storing it.
+            shareTargetMaps: true,
           }),
           settings: blockDetectionSettings,
           skippedDays: Array.from(skippedDays),

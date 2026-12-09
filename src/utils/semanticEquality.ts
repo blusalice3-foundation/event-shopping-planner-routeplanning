@@ -9,6 +9,72 @@ export function semanticEqual(left: unknown, right: unknown): boolean {
 export function jsonEqual(left: unknown, right: unknown): boolean {
   return compareJsonValues(left, right, true);
 }
+/** semanticEqual results for pairs of objects. Keep one for a single plan only. */
+export type SemanticEqualPairs = Map<object, Map<object, boolean>>;
+/**
+ * semanticEqual for large values that one plan compares more than once and
+ * that do not change while it runs (day maps). Each pair is compared once.
+ */
+export function semanticEqualOnce(
+  left: unknown,
+  right: unknown,
+  known: SemanticEqualPairs,
+): boolean {
+  if (left === right) return true;
+  if (
+    left === null ||
+    right === null ||
+    typeof left !== "object" ||
+    typeof right !== "object"
+  )
+    return compareJsonValues(left, right, false);
+  let row = known.get(left);
+  const seen = row?.get(right);
+  if (seen !== undefined) return seen;
+  const result = compareJsonValues(left, right, false);
+  if (!row) known.set(left, (row = new Map()));
+  row.set(right, result);
+  return result;
+}
+/**
+ * semanticEqual for two records of such values (the day maps of an event):
+ * the same comparison, with each pair of values compared once.
+ */
+export function semanticEqualRecordsOnce(
+  left: unknown,
+  right: unknown,
+  known: SemanticEqualPairs,
+): boolean {
+  if (left === right) return true;
+  if (
+    left === null ||
+    right === null ||
+    typeof left !== "object" ||
+    typeof right !== "object" ||
+    Array.isArray(left) ||
+    Array.isArray(right)
+  )
+    return compareJsonValues(left, right, false);
+  // The record branch of compareJsonValues, unordered.
+  const keys = Object.keys(left).filter((key) =>
+    isJsonProperty((left as Record<string, unknown>)[key]),
+  );
+  const other = Object.keys(right).filter((key) =>
+    isJsonProperty((right as Record<string, unknown>)[key]),
+  );
+  return (
+    keys.length === other.length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(right, key) &&
+        semanticEqualOnce(
+          (left as Record<string, unknown>)[key],
+          (right as Record<string, unknown>)[key],
+          known,
+        ),
+    )
+  );
+}
 function compareJsonValues(
   left: unknown,
   right: unknown,

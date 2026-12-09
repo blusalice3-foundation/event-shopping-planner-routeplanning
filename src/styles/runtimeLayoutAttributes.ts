@@ -13,17 +13,30 @@ const bottomOverlaySheetOwners = new Set<string>();
 let footerHeightRevision = 0;
 let appHeaderHeightRevision = 0;
 
+/**
+ * The stylesheet turns these attributes into custom properties on the root
+ * element, so every write restyles the whole document. Write only when the
+ * value changes; the resulting attribute is the same.
+ */
+const writeRootHeightAttribute = (
+  name: "footerHeight" | "appHeaderHeight",
+  height: string | undefined,
+): void => {
+  const dataset = document.documentElement.dataset;
+  if (height === undefined) {
+    if (name in dataset) delete dataset[name];
+  } else if (dataset[name] !== height) {
+    dataset[name] = height;
+  }
+};
+
 const syncFooterHeightAttribute = (): void => {
   if (typeof document === "undefined") return;
 
   const activeOwner = Array.from(footerHeightOwners.values()).sort(
     (left, right) => right.revision - left.revision,
   )[0];
-  if (activeOwner) {
-    document.documentElement.dataset.footerHeight = activeOwner.height;
-  } else {
-    delete document.documentElement.dataset.footerHeight;
-  }
+  writeRootHeightAttribute("footerHeight", activeOwner?.height);
 };
 
 const syncAppHeaderHeightAttribute = (): void => {
@@ -32,11 +45,7 @@ const syncAppHeaderHeightAttribute = (): void => {
   const activeOwner = Array.from(appHeaderHeightOwners.values()).sort(
     (left, right) => right.revision - left.revision,
   )[0];
-  if (activeOwner) {
-    document.documentElement.dataset.appHeaderHeight = activeOwner.height;
-  } else {
-    delete document.documentElement.dataset.appHeaderHeight;
-  }
+  writeRootHeightAttribute("appHeaderHeight", activeOwner?.height);
 };
 
 /**

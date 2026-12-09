@@ -153,10 +153,17 @@ export const buildMapReimportPlan = ({
   state,
   eventName,
   targets,
+  shareTargetMaps = false,
 }: {
   state: MapReimportState;
   eventName: string;
   targets: readonly MapReimportTarget[];
+  /**
+   * Keep each target's parsed map as the plan's map instead of copying it.
+   * Only for a caller whose parsed maps are never written into afterwards;
+   * whoever saves the plan copies the map again.
+   */
+  shareTargetMaps?: boolean;
 }): MapReimportPlan => {
   validateTargets(eventName, targets);
   if (!Object.prototype.hasOwnProperty.call(state.eventLists, eventName)) {
@@ -188,7 +195,9 @@ export const buildMapReimportPlan = ({
       mapTabName,
       targetCandidates: target.targetCandidates,
       targetChoiceRequired: target.targetChoiceRequired,
-      mapData: clonePlainValue(target.mapData),
+      mapData: shareTargetMaps
+        ? target.mapData
+        : clonePlainValue(target.mapData),
       initialAngle: normalizeRotationAngle(target.initialAngle),
       maplessKey,
       oldMapHallIds,

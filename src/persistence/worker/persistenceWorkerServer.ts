@@ -28,6 +28,7 @@ import {
   validateSnapshotReferences,
   validateSnapshot,
   validateSnapshotStructure,
+  validateSnapshotStructureThenReferences,
 } from "../../utils/appBackup";
 import {
   snapshotDelta,
@@ -63,6 +64,15 @@ export interface PersistenceWorkerDelegate {
     snapshot: PersistenceSnapshot,
     expectedRoots: object,
     target: ApplicationDayScope,
+  ): Promise<void>;
+  /**
+   * Saves an item command planned on this worker's verified snapshot. The
+   * unchanged map store is checked by its revision head and checkpoint; every
+   * other store is compared in the write transaction as a complete save does.
+   */
+  commitItemCommandSnapshot?(
+    snapshot: PersistenceSnapshot,
+    expectedRoots: object,
   ): Promise<void>;
   readApplicationSnapshot(options?: {
     shareVerified?: boolean;
@@ -122,11 +132,20 @@ export function createPersistenceWorkerServer(
     snapshot: PersistenceSnapshot,
     validatedMaps?: WeakSet<object>,
   ) => {
-    const errors = [
-      ...validateSnapshotStructure(snapshot, true, validatedMaps),
-      ...validateSnapshotReferences(snapshot, validatedMaps),
-    ];
+    // Structure errors first, then reference errors, from one traversal.
+    const errors = validateSnapshotStructureThenReferences(
+      snapshot,
+      validatedMaps,
+    );
     if (errors.length) throw new Error(errors.join("\n"));
+  };
+  /** The day map objects of a snapshot this worker read and validated itself. */
+  const dayMapsOf = (snapshot: PersistenceSnapshot) => {
+    const dayMaps = new WeakSet<object>();
+    for (const maps of Object.values(snapshot.mapData ?? {}))
+      for (const map of Object.values(maps ?? {}))
+        if (map && typeof map === "object") dayMaps.add(map);
+    return dayMaps;
   };
   return {
     async read() {
@@ -456,11 +475,10 @@ export function createPersistenceWorkerServer(
       // Day maps restored from this worker's own read are not validated cell
       // by cell again; their bounds still take part in the reference checks.
       // A map the client transferred is validated in full.
-      const observedMaps = new WeakSet<object>();
-      if (observed && unchangedStores.includes("mapData"))
-        for (const maps of Object.values(observed.mapData ?? {}))
-          for (const map of Object.values(maps ?? {}))
-            if (map && typeof map === "object") observedMaps.add(map);
+      const observedMaps =
+        observed && unchangedStores.includes("mapData")
+          ? dayMapsOf(observed)
+          : new WeakSet<object>();
       validate(snapshot, observedMaps);
       await delegate.commitApplicationSnapshotAtomically(snapshot, {
         ...commitOptions,
@@ -572,8 +590,17 @@ export function createPersistenceWorkerServer(
       expectedGenerations: Readonly<Record<string, number>>,
     ) {
       if (!operationIds.length) throw new Error("Missing operation sequence.");
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const read = await delegate.readApplicationSnapshot();
+      /**
+       * The validated plan for this read, or undefined when a review is required.
+       * `verifiedMaps` are the day maps of this worker's own verified read: a
+       * planned snapshot that still holds one of those objects does not have it
+       * validated cell by cell again; its bounds still take part in the
+       * reference checks. Any other map object is validated in full.
+       */
+      const planOn = (
+        read: ApplicationSnapshotRead,
+        verifiedMaps?: WeakSet<object>,
+      ) => {
         const generations = read.eventGenerations ?? {};
         if (
           [
@@ -587,25 +614,64 @@ export function createPersistenceWorkerServer(
               (recordEntry(expectedGenerations, event) ?? 0),
           )
         )
-          return { status: "review-required" as const };
+          return undefined;
         let plan;
         try {
           registerItemGuardGenerations(read.snapshot, generations);
           plan = planItemContentMutation(read.snapshot, edits);
         } catch (error) {
-          if (error instanceof MutationTargetMissingError)
-            return { status: "review-required" as const };
+          if (error instanceof MutationTargetMissingError) return undefined;
           throw error;
         }
         // A review is a hard boundary: no part of this group is written before it.
-        if (plan.confirmation) return { status: "review-required" as const };
-        validate(plan.snapshot);
+        if (plan.confirmation) return undefined;
+        validate(plan.snapshot, verifiedMaps);
+        return plan;
+      };
+      for (let attempt = 0; attempt < 3; attempt++) {
+        // The first attempt plans on this worker's verified snapshot, as read()
+        // does, instead of reading and hashing every store again. The write
+        // transaction still compares every stored payload and day record with
+        // that snapshot before it writes anything; the unchanged maps of that
+        // snapshot are compared by their revision head and checkpoint.
+        let read = await (attempt === 0
+          ? delegate.readApplicationSnapshot({
+              shareVerified: true,
+              prepareScopedCommands: true,
+            })
+          : delegate.readApplicationSnapshot());
+        let plan: ReturnType<typeof planOn>;
+        let plannedOnVerified = attempt === 0;
+        if (attempt === 0) {
+          try {
+            plan = planOn(read, dayMapsOf(read.snapshot));
+          } catch (error) {
+            if (isPersistenceWriteStopReason(error)) throw error;
+            plan = undefined;
+          }
+          if (!plan) {
+            // The verified snapshot can propose a write, never decide a
+            // rejection on its own: a complete read and check decides it.
+            read = await delegate.readApplicationSnapshot();
+            plan = planOn(read);
+            plannedOnVerified = false;
+          }
+        } else plan = planOn(read);
+        if (!plan) return { status: "review-required" as const };
         let committed = false;
         try {
-          await delegate.commitApplicationSnapshotAtomically(plan.snapshot, {
-            expectedRoots: read.expectedRoots,
-            changedStoresOnly: true,
-          });
+          // A plan on a complete read is saved as before: the transaction
+          // reads and compares the stored maps as well.
+          if (plannedOnVerified && delegate.commitItemCommandSnapshot)
+            await delegate.commitItemCommandSnapshot(
+              plan.snapshot,
+              read.expectedRoots,
+            );
+          else
+            await delegate.commitApplicationSnapshotAtomically(plan.snapshot, {
+              expectedRoots: read.expectedRoots,
+              changedStoresOnly: true,
+            });
           committed = true;
           return {
             status: "committed" as const,
@@ -628,6 +694,8 @@ export function createPersistenceWorkerServer(
             )
           )
             throw error;
+          // The retry reads and checks everything again, so durable damage is
+          // reported by that complete read, as it was before.
         }
       }
       const error = new Error(

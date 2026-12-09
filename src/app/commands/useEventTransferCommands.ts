@@ -55,7 +55,7 @@ import {
 import {
   buildEventExportFile,
   hasExportableItems,
-  selectEventExportContent,
+  previewEventExportManifest,
 } from "../../features/events/exportFlow";
 import {
   buildXlsxEventRestoreSource,
@@ -134,9 +134,7 @@ export interface EventTransferCommands {
   isBackupRestoreStopped: boolean;
   cancelXlsxOperation(): void;
   handleExportEvent(eventName: string): Promise<void>;
-  previewEventExport(
-    options: ExportOptions,
-  ): ReturnType<typeof selectEventExportContent>["manifest"];
+  previewEventExport(options: ExportOptions): ExportPreviewManifest;
   handleBackupExport(): void;
   handlePersistenceRecoveryExport(): PersistenceRecoveryExportResult;
   handleBackupRestoreRequest(): void;
@@ -158,6 +156,20 @@ interface ActiveXlsxOperation {
   activity: XlsxOperationActivity;
 }
 
+type ExportPreviewManifest = ReturnType<typeof previewEventExportManifest>;
+type ExportPreviewResult =
+  | { readonly manifest: ExportPreviewManifest }
+  | { readonly error: unknown };
+
+const exportPreviewKey = (options: ExportOptions): string =>
+  JSON.stringify([
+    options.format,
+    options.includeItems,
+    options.includeLayoutInfo,
+    options.includeMapData,
+    options.includeRouteInfo,
+  ]);
+
 const isAbortError = (error: unknown): boolean =>
   error instanceof DOMException
     ? error.name === "AbortError"
@@ -166,6 +178,7 @@ const isAbortError = (error: unknown): boolean =>
 export const useEventTransferCommands = ({
   requestMutation,
   readExportSnapshot,
+  readExportOptionsSnapshot,
   createBackupFile,
   appRuntime,
   startupState,
@@ -196,6 +209,11 @@ export const useEventTransferCommands = ({
   const [exportSession, setExportSession] = useState<{
     eventName: string;
     snapshot: PersistenceSnapshot;
+    // Results already shown for this snapshot, by option combination. Opening
+    // the options again creates a new session, which starts with none.
+    previews: Map<string, ExportPreviewResult>;
+    // Day maps of this snapshot that already passed validation.
+    validatedMaps: WeakSet<object>;
   } | null>(null);
 
   useEffect(
@@ -218,7 +236,12 @@ export const useEventTransferCommands = ({
     async (eventName: string) => {
       const request = ++exportRequestRef.current;
       try {
-        const snapshot = structuredClone(await readExportSnapshot());
+        // The read is already private to this session, so it is kept without
+        // copying it again. The options read shares the day maps, which are
+        // replaced and never written into, and copies everything else.
+        const snapshot = await (
+          readExportOptionsSnapshot ?? readExportSnapshot
+        )();
         if (request !== exportRequestRef.current) return;
         if (
           !hasExportableItems(
@@ -228,24 +251,46 @@ export const useEventTransferCommands = ({
           alert("出力できるアイテムがありません。");
           return;
         }
-        setExportSession({ eventName, snapshot });
+        setExportSession({
+          eventName,
+          snapshot,
+          previews: new Map(),
+          validatedMaps: new WeakSet(),
+        });
         openExport(eventName);
       } catch {
         alert("出力内容を確認できません。再試行してください。");
       }
     },
-    [readExportSnapshot, openExport],
+    [readExportOptionsSnapshot, readExportSnapshot, openExport],
   );
 
   const previewEventExport = useCallback(
     (options: ExportOptions) => {
       if (!exportSession || exportSession.eventName !== exportEventName)
         throw new Error("出力内容を確認し直してください。");
-      return selectEventExportContent(
-        exportSession.snapshot,
-        exportSession.eventName,
-        options,
-      ).manifest;
+      // The session snapshot is private to this hook and never changes while
+      // the options are open, so the preview counts it without copying it and
+      // a combination that was already shown gives the same manifest or error.
+      const key = exportPreviewKey(options);
+      let result = exportSession.previews.get(key);
+      if (!result) {
+        try {
+          result = {
+            manifest: previewEventExportManifest(
+              exportSession.snapshot,
+              exportSession.eventName,
+              options,
+              exportSession.validatedMaps,
+            ),
+          };
+        } catch (error) {
+          result = { error };
+        }
+        exportSession.previews.set(key, result);
+      }
+      if ("error" in result) throw result.error;
+      return result.manifest;
     },
     [exportSession, exportEventName],
   );
@@ -386,7 +431,10 @@ export const useEventTransferCommands = ({
       owner.phase = "restoring";
       let committed = false;
       try {
-        const currentData = await readExportSnapshot();
+        // Only the event names are read here; do not copy every day map for it.
+        const currentData = await (
+          readExportOptionsSnapshot ?? readExportSnapshot
+        )();
         const isUpdate = Object.prototype.hasOwnProperty.call(
           currentData.eventLists,
           targetEventName,
@@ -462,6 +510,7 @@ export const useEventTransferCommands = ({
       pendingBackup,
       requestMutation,
       readExportSnapshot,
+      readExportOptionsSnapshot,
       clearSelection,
       confirmBackupRestore,
       pendingXlsxRestoreCompletion,

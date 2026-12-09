@@ -1,0 +1,273 @@
+# Stages 2-4 (build of commit 0d70f44). All sections, two runs (CPU 1). Only M rows whose name already appears in the committed result files.
+== run 1
+M {"name":"イベントを開く","evMax":16,"evName":"pointerover","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":93,"page":93,"save":""}
+M {"name":"日付 2日目へ","evMax":72,"evName":"pointerout","evRun":0,"lafMax":64,"lafSum":64,"busy":72,"node":140,"page":140,"save":""}
+M {"name":"日付 1日目へ","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":84,"page":84,"save":""}
+M {"name":"日付 2日目へ(2回目)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":111,"page":110,"save":""}
+M {"name":"モード 実行へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":47,"page":47,"save":"unfinished"}
+M {"name":"モード 編集へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":85,"page":85,"save":62}
+M {"name":"モード 実行へ(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":63,"node":70,"page":70,"save":""}
+M {"name":"モード 編集へ(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":71,"page":71,"save":53}
+M {"name":"スクロール 編集モード 下へ40回","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":1600,"node":2274,"page":2274,"save":""}
+M {"name":"スクロール 編集モード 先頭へ","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"スクロール 実行モード 下へ40回","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":2323,"node":2513,"page":2513,"save":""}
+M {"name":"スクロール 実行モード 先頭へ","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":37,"page":36,"save":""}
+M {"name":"購入状態を押す(1) 購入済.","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":64,"page":63,"save":1195}
+M {"name":"購入状態を押す(2) 売切. ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":55,"page":54,"save":1140}
+M {"name":"購入状態を押す(3) 欠席. ","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":46,"page":46,"save":1118}
+M {"name":"購入状態を押す(4) 後回し.","evMax":16,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":45,"page":45,"save":1303}
+M {"name":"購入状態を長押し(メニュー)","evMax":16,"evName":"pointerup","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":954,"page":954,"save":"unfinished"}
+M {"name":"数量を2に変更","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":39,"page":39,"save":"unfinished"}
+M {"name":"数量を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":32,"page":32,"save":"unfinished"}
+M {"name":"金額欄にフォーカス","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":57,"page":57,"save":""}
+M {"name":"金額を3文字入力","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":294,"page":294,"save":""}
+M {"name":"金額を3文字削除","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":205,"page":205,"save":""}
+M {"name":"金額欄からフォーカスを外す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":"unfinished"}
+M {"name":"メモ欄にフォーカス","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":43,"page":43,"save":""}
+M {"name":"メモを5文字入力","evMax":16,"evName":"keydown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":476,"page":475,"save":1524}
+M {"name":"メモを5文字削除","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":363,"page":363,"save":"unfinished"}
+M {"name":"メモ欄からフォーカスを外す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":23,"page":23,"save":""}
+M {"name":"スペースの一括 全購入","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":47,"page":47,"save":1123}
+M {"name":"スペースの一括 全購入(戻す)","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":44,"page":44,"save":1292}
+M {"name":"次のスペースを展開","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":50,"page":50,"save":""}
+M {"name":"スペースにアイテムを追加(開く)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":51,"node":90,"page":90,"save":""}
+M {"name":"スペースにアイテムを追加(閉じる)","evMax":16,"evName":"keydown","evRun":3,"lafMax":0,"lafSum":0,"busy":20,"node":650,"page":650,"save":""}
+M {"name":"全て折りたたむ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":78,"page":78,"save":""}
+M {"name":"全て展開","evMax":96,"evName":"pointerdown","evRun":1,"lafMax":81,"lafSum":81,"busy":96,"node":125,"page":125,"save":""}
+M {"name":"巡回順へ切替","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":54,"page":54,"save":""}
+M {"name":"スペース別へ切替","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":53,"page":53,"save":""}
+M {"name":"選択 1件目","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":35,"page":35,"save":""}
+M {"name":"選択 2件目","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":32,"page":31,"save":""}
+M {"name":"範囲選択 Shift+8件目","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":36,"node":52,"page":52,"save":""}
+M {"name":"番号で並べ替え","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":57,"page":57,"save":26}
+M {"name":"選択を解除","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":54,"page":54,"save":""}
+M {"name":"カードを長押し(メニュー)","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":936,"page":936,"save":""}
+M {"name":"アイテム編集を開く","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":84,"page":84,"save":""}
+M {"name":"編集ダイアログで5文字入力","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":393,"node":463,"page":463,"save":""}
+M {"name":"アイテム編集を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":673,"page":673,"save":""}
+M {"name":"アイテム編集を開く(2回目)","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":43,"node":72,"page":72,"save":""}
+M {"name":"アイテム編集を閉じる(2回目)","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":651,"page":651,"save":""}
+M {"name":"アイテム編集を開く(3回目)","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":42,"node":64,"page":64,"save":""}
+M {"name":"アイテム編集を閉じる(3回目)","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":627,"page":626,"save":""}
+M {"name":"アイテム追加の画面を開く","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":50,"page":50,"save":""}
+M {"name":"アイテム追加から2日目へ戻る","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":82,"page":82,"save":""}
+M {"name":"検索を開く","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":53,"page":53,"save":""}
+M {"name":"検索に1文字目","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":20,"node":31,"page":31,"save":""}
+M {"name":"検索に2〜4文字目","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":337,"page":337,"save":""}
+M {"name":"検索を全部消す","evMax":16,"evName":"keydown","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":391,"page":391,"save":""}
+M {"name":"検索に日本語を貼り付け","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":24,"page":23,"save":""}
+M {"name":"次を検索(1)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":52,"page":52,"save":""}
+M {"name":"次を検索(2)","evMax":16,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":48,"page":48,"save":""}
+M {"name":"次を検索(3)","evMax":16,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":44,"page":44,"save":""}
+M {"name":"検索を閉じる","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":84,"node":86,"page":86,"save":""}
+M {"name":"メインメニューを開く","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":71,"page":71,"save":""}
+M {"name":"メインメニューを閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":64,"page":63,"save":""}
+M {"name":"設定を開く","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":75,"node":77,"page":77,"save":""}
+M {"name":"テーマ ダークへ","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":78,"page":77,"save":""}
+M {"name":"テーマ ライトへ","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":66,"page":66,"save":""}
+M {"name":"設定を閉じる","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":72,"page":72,"save":""}
+M {"name":"マップ表示へ","evMax":80,"evName":"pointerout","evRun":0,"lafMax":73,"lafSum":73,"busy":80,"node":116,"page":115,"save":""}
+M {"name":"マップ全体を表示","evMax":16,"evName":"pointerout","evRun":0,"lafMax":114,"lafSum":114,"busy":131,"node":41,"page":41,"save":""}
+M {"name":"マップ 拡大10回","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":620,"page":620,"save":""}
+M {"name":"マップ ドラッグで移動","evMax":40,"evName":"pointerup","evRun":1,"lafMax":0,"lafSum":0,"busy":1067,"node":1067,"page":1067,"save":""}
+M {"name":"マップ 縮小10回","evMax":0,"evName":"","evRun":0,"lafMax":72,"lafSum":72,"busy":0,"node":651,"page":651,"save":""}
+M {"name":"マップのセルを押す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":33,"page":33,"save":""}
+M {"name":"訪問リストを開く","evMax":72,"evName":"pointerout","evRun":0,"lafMax":59,"lafSum":59,"busy":72,"node":120,"page":120,"save":""}
+M {"name":"訪問リストを閉じる","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":327,"page":327,"save":""}
+M {"name":"ブロック定義を開く","evMax":96,"evName":"pointerout","evRun":0,"lafMax":86,"lafSum":86,"busy":96,"node":118,"page":118,"save":""}
+M {"name":"ブロック定義を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":62,"page":62,"save":""}
+M {"name":"ホール定義を開く","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":86,"page":86,"save":""}
+M {"name":"ホール定義を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":63,"page":63,"save":""}
+M {"name":"マップ取り込みを開く","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":41,"page":41,"save":""}
+M {"name":"マップ取り込みを閉じる","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":325,"page":325,"save":""}
+M {"name":"マップで 1日目へ","evMax":96,"evName":"pointerout","evRun":0,"lafMax":88,"lafSum":88,"busy":96,"node":144,"page":143,"save":109}
+M {"name":"マップで 2日目へ","evMax":112,"evName":"pointerout","evRun":0,"lafMax":104,"lafSum":181,"busy":185,"node":197,"page":197,"save":""}
+M {"name":"リスト表示へ戻る","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":89,"page":89,"save":""}
+M {"name":"マップ表示へ(2回目)","evMax":88,"evName":"pointerdown","evRun":1,"lafMax":82,"lafSum":220,"busy":797,"node":133,"page":133,"save":""}
+M {"name":"リスト表示へ戻る(2回目)","evMax":40,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":94,"page":94,"save":""}
+M {"name":"モード 集中へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":54,"page":54,"save":58}
+M {"name":"集中 購入状態を押す","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":59,"page":59,"save":1156}
+M {"name":"集中 購入状態を押す(2)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":61,"page":61,"save":1309}
+M {"name":"集中 全購入","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":61,"page":61,"save":1112}
+M {"name":"集中 全購入(戻す)","evMax":16,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":64,"page":64,"save":1152}
+M {"name":"集中 次の訪問先へ(1)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":56,"page":56,"save":""}
+M {"name":"集中 次の訪問先へ(2)","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":62,"page":62,"save":""}
+M {"name":"集中 次の訪問先へ(3)","evMax":24,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":69,"page":69,"save":""}
+M {"name":"集中 前の訪問先へ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":43,"page":43,"save":""}
+M {"name":"集中 スペース一覧を開く","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":77,"page":77,"save":""}
+M {"name":"集中 スペース一覧を閉じる","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":72,"page":71,"save":""}
+M {"name":"集中 マップを表示","evMax":88,"evName":"pointerout","evRun":0,"lafMax":81,"lafSum":81,"busy":88,"node":153,"page":152,"save":""}
+M {"name":"集中(マップ) 次の訪問先へ(1)","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":64,"page":64,"save":""}
+M {"name":"集中(マップ) 次の訪問先へ(2)","evMax":32,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":32,"node":49,"page":48,"save":""}
+M {"name":"集中 マップを非表示","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":80,"page":80,"save":""}
+M {"name":"集中 新規アイテム追加を開く","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":62,"page":61,"save":""}
+M {"name":"集中 新規アイテム追加を閉じる","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":658,"page":657,"save":""}
+M {"name":"モード 集中→編集","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":85,"page":85,"save":54}
+M {"name":"[詳細] 購入状態を押す(1)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":46,"page":46,"save":1294}
+M {"name":"[詳細] 購入状態を押す(2)","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":30,"node":60,"page":60,"save":1078}
+M {"name":"[詳細] 購入状態を押す(3)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":51,"page":51,"save":1313}
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":88,"page":88,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":42,"node":68,"page":68,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":43,"node":66,"page":66,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":35,"page":34,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":34,"page":34,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":43,"node":36,"page":36,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":64,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":64,"node":58,"page":58,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":32,"evName":"keydown","evRun":10,"lafMax":0,"lafSum":0,"busy":33,"node":40,"page":40,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":45,"page":45,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":32,"evName":"keydown","evRun":10,"lafMax":0,"lafSum":0,"busy":33,"node":48,"page":47,"save":""}
+M {"name":"[詳細] 出力オプションを開く","evMax":216,"evName":"pointerout","evRun":0,"lafMax":214,"lafSum":214,"busy":216,"node":265,"page":265,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":29,"page":28,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":32,"page":32,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":64,"evName":"pointerout","evRun":0,"lafMax":61,"lafSum":61,"busy":64,"node":94,"page":94,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":27,"page":27,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":41,"page":41,"save":""}
+M {"name":"イベント一覧画面へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":60,"page":60,"save":""}
+M {"name":"イベントの操作メニューを開く","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":38,"page":38,"save":""}
+M {"name":"出力オプションを開く","evMax":208,"evName":"pointerout","evRun":0,"lafMax":203,"lafSum":203,"busy":208,"node":249,"page":249,"save":""}
+M {"name":"出力オプションを閉じる","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":48,"page":48,"save":""}
+M {"name":"出力オプションを開く(2回目)","evMax":192,"evName":"pointerout","evRun":0,"lafMax":191,"lafSum":191,"busy":226,"node":242,"page":242,"save":""}
+M {"name":"出力オプションを閉じる(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":48,"page":48,"save":""}
+M {"name":"新規リスト作成へ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":58,"page":58,"save":""}
+M {"name":"イベント一覧へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":42,"page":42,"save":""}
+M {"name":"イベントを開く(2回目)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":58,"page":58,"save":""}
+== run 2
+M {"name":"イベントを開く","evMax":16,"evName":"pointerover","evRun":0,"lafMax":0,"lafSum":0,"busy":64,"node":131,"page":131,"save":""}
+M {"name":"日付 2日目へ","evMax":72,"evName":"pointerout","evRun":0,"lafMax":61,"lafSum":61,"busy":72,"node":152,"page":151,"save":""}
+M {"name":"日付 1日目へ","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":79,"page":79,"save":""}
+M {"name":"日付 2日目へ(2回目)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":121,"page":121,"save":""}
+M {"name":"モード 実行へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":54,"page":54,"save":"unfinished"}
+M {"name":"モード 編集へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":74,"page":74,"save":60}
+M {"name":"モード 実行へ(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":62,"node":61,"page":61,"save":57}
+M {"name":"モード 編集へ(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":61,"page":61,"save":53}
+M {"name":"スクロール 編集モード 下へ40回","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":1700,"node":2215,"page":2215,"save":""}
+M {"name":"スクロール 編集モード 先頭へ","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":31,"page":31,"save":""}
+M {"name":"スクロール 実行モード 下へ40回","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":2342,"node":2507,"page":2507,"save":""}
+M {"name":"スクロール 実行モード 先頭へ","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":30,"page":29,"save":""}
+M {"name":"購入状態を押す(1) 購入済.","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":65,"page":65,"save":1200}
+M {"name":"購入状態を押す(2) 売切. ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":49,"page":49,"save":1147}
+M {"name":"購入状態を押す(3) 欠席. ","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":53,"page":52,"save":1140}
+M {"name":"購入状態を押す(4) 後回し.","evMax":24,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":52,"page":52,"save":1309}
+M {"name":"購入状態を長押し(メニュー)","evMax":16,"evName":"pointerup","evRun":1,"lafMax":0,"lafSum":0,"busy":16,"node":939,"page":939,"save":"unfinished"}
+M {"name":"数量を2に変更","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":46,"page":46,"save":"unfinished"}
+M {"name":"数量を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":37,"page":37,"save":"unfinished"}
+M {"name":"金額欄にフォーカス","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":68,"page":68,"save":""}
+M {"name":"金額を3文字入力","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":288,"page":288,"save":""}
+M {"name":"金額を3文字削除","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":218,"page":218,"save":""}
+M {"name":"金額欄からフォーカスを外す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":36,"page":36,"save":"unfinished"}
+M {"name":"メモ欄にフォーカス","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":41,"page":41,"save":""}
+M {"name":"メモを5文字入力","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":477,"page":477,"save":"unfinished"}
+M {"name":"メモを5文字削除","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":377,"page":377,"save":"unfinished"}
+M {"name":"メモ欄からフォーカスを外す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":30,"page":30,"save":""}
+M {"name":"スペースの一括 全購入","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":53,"page":53,"save":1127}
+M {"name":"スペースの一括 全購入(戻す)","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":52,"page":51,"save":1377}
+M {"name":"次のスペースを展開","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":51,"page":51,"save":""}
+M {"name":"スペースにアイテムを追加(開く)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":51,"node":82,"page":81,"save":""}
+M {"name":"スペースにアイテムを追加(閉じる)","evMax":16,"evName":"keydown","evRun":3,"lafMax":0,"lafSum":0,"busy":20,"node":658,"page":658,"save":""}
+M {"name":"全て折りたたむ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":79,"page":79,"save":""}
+M {"name":"全て展開","evMax":88,"evName":"pointerdown","evRun":0,"lafMax":76,"lafSum":76,"busy":88,"node":129,"page":129,"save":""}
+M {"name":"巡回順へ切替","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":57,"page":57,"save":""}
+M {"name":"スペース別へ切替","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":40,"page":40,"save":""}
+M {"name":"選択 1件目","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":45,"page":45,"save":""}
+M {"name":"選択 2件目","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":37,"page":37,"save":""}
+M {"name":"範囲選択 Shift+8件目","evMax":16,"evName":"keydown","evRun":0,"lafMax":0,"lafSum":0,"busy":28,"node":61,"page":61,"save":""}
+M {"name":"番号で並べ替え","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":49,"page":49,"save":28}
+M {"name":"選択を解除","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":39,"page":39,"save":""}
+M {"name":"カードを長押し(メニュー)","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":934,"page":933,"save":""}
+M {"name":"アイテム編集を開く","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":80,"page":79,"save":""}
+M {"name":"編集ダイアログで5文字入力","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":403,"node":478,"page":478,"save":""}
+M {"name":"アイテム編集を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":677,"page":677,"save":""}
+M {"name":"アイテム編集を開く(2回目)","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":43,"node":63,"page":63,"save":""}
+M {"name":"アイテム編集を閉じる(2回目)","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":629,"page":629,"save":""}
+M {"name":"アイテム編集を開く(3回目)","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":42,"node":57,"page":57,"save":""}
+M {"name":"アイテム編集を閉じる(3回目)","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":649,"page":649,"save":""}
+M {"name":"アイテム追加の画面を開く","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":45,"page":45,"save":""}
+M {"name":"アイテム追加から2日目へ戻る","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":75,"page":75,"save":""}
+M {"name":"検索を開く","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":55,"page":55,"save":""}
+M {"name":"検索に1文字目","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":20,"node":30,"page":30,"save":""}
+M {"name":"検索に2〜4文字目","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":330,"page":330,"save":""}
+M {"name":"検索を全部消す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":396,"page":396,"save":""}
+M {"name":"検索に日本語を貼り付け","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":32,"page":32,"save":""}
+M {"name":"次を検索(1)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":57,"page":57,"save":""}
+M {"name":"次を検索(2)","evMax":16,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":55,"page":55,"save":""}
+M {"name":"次を検索(3)","evMax":16,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":47,"page":47,"save":""}
+M {"name":"検索を閉じる","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":87,"node":89,"page":89,"save":""}
+M {"name":"メインメニューを開く","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":77,"page":77,"save":""}
+M {"name":"メインメニューを閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":70,"page":70,"save":""}
+M {"name":"設定を開く","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":98,"node":92,"page":92,"save":""}
+M {"name":"テーマ ダークへ","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":90,"page":90,"save":""}
+M {"name":"テーマ ライトへ","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":67,"page":67,"save":""}
+M {"name":"設定を閉じる","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":77,"page":76,"save":""}
+M {"name":"マップ表示へ","evMax":80,"evName":"pointerout","evRun":0,"lafMax":73,"lafSum":73,"busy":80,"node":136,"page":136,"save":""}
+M {"name":"マップ全体を表示","evMax":16,"evName":"pointerout","evRun":0,"lafMax":116,"lafSum":116,"busy":131,"node":41,"page":41,"save":""}
+M {"name":"マップ 拡大10回","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":628,"page":628,"save":""}
+M {"name":"マップ ドラッグで移動","evMax":32,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":1034,"node":1057,"page":1056,"save":""}
+M {"name":"マップ 縮小10回","evMax":0,"evName":"","evRun":0,"lafMax":70,"lafSum":70,"busy":0,"node":613,"page":613,"save":""}
+M {"name":"マップのセルを押す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":26,"page":26,"save":""}
+M {"name":"訪問リストを開く","evMax":72,"evName":"pointerout","evRun":0,"lafMax":60,"lafSum":60,"busy":72,"node":112,"page":111,"save":""}
+M {"name":"訪問リストを閉じる","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":328,"page":328,"save":""}
+M {"name":"ブロック定義を開く","evMax":96,"evName":"pointerout","evRun":0,"lafMax":84,"lafSum":84,"busy":96,"node":119,"page":119,"save":""}
+M {"name":"ブロック定義を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":66,"page":66,"save":""}
+M {"name":"ホール定義を開く","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":75,"page":75,"save":""}
+M {"name":"ホール定義を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":64,"page":64,"save":""}
+M {"name":"マップ取り込みを開く","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":41,"page":41,"save":""}
+M {"name":"マップ取り込みを閉じる","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":312,"page":312,"save":""}
+M {"name":"マップで 1日目へ","evMax":96,"evName":"pointerout","evRun":0,"lafMax":93,"lafSum":149,"busy":170,"node":156,"page":155,"save":112}
+M {"name":"マップで 2日目へ","evMax":112,"evName":"pointerout","evRun":0,"lafMax":110,"lafSum":179,"busy":184,"node":212,"page":212,"save":""}
+M {"name":"リスト表示へ戻る","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":99,"page":99,"save":""}
+M {"name":"マップ表示へ(2回目)","evMax":88,"evName":"pointerdown","evRun":1,"lafMax":92,"lafSum":238,"busy":792,"node":129,"page":129,"save":""}
+M {"name":"リスト表示へ戻る(2回目)","evMax":40,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":104,"page":104,"save":""}
+M {"name":"モード 集中へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":66,"page":66,"save":57}
+M {"name":"集中 購入状態を押す","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":56,"page":56,"save":1144}
+M {"name":"集中 購入状態を押す(2)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":63,"page":63,"save":1314}
+M {"name":"集中 全購入","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":71,"page":70,"save":1115}
+M {"name":"集中 全購入(戻す)","evMax":24,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":67,"page":67,"save":1267}
+M {"name":"集中 次の訪問先へ(1)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":47,"page":47,"save":""}
+M {"name":"集中 次の訪問先へ(2)","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":64,"page":64,"save":""}
+M {"name":"集中 次の訪問先へ(3)","evMax":24,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":63,"page":63,"save":""}
+M {"name":"集中 前の訪問先へ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":54,"page":54,"save":""}
+M {"name":"集中 スペース一覧を開く","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":76,"page":76,"save":""}
+M {"name":"集中 スペース一覧を閉じる","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":67,"page":67,"save":""}
+M {"name":"集中 マップを表示","evMax":88,"evName":"pointerout","evRun":0,"lafMax":81,"lafSum":81,"busy":92,"node":144,"page":143,"save":""}
+M {"name":"集中(マップ) 次の訪問先へ(1)","evMax":32,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":54,"page":54,"save":""}
+M {"name":"集中(マップ) 次の訪問先へ(2)","evMax":32,"evName":"pointerdown","evRun":0,"lafMax":0,"lafSum":0,"busy":32,"node":46,"page":45,"save":""}
+M {"name":"集中 マップを非表示","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":79,"page":78,"save":""}
+M {"name":"集中 新規アイテム追加を開く","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":62,"page":62,"save":""}
+M {"name":"集中 新規アイテム追加を閉じる","evMax":16,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":16,"node":643,"page":643,"save":""}
+M {"name":"モード 集中→編集","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":82,"page":81,"save":""}
+M {"name":"[詳細] 購入状態を押す(1)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":50,"page":50,"save":1146}
+M {"name":"[詳細] 購入状態を押す(2)","evMax":24,"evName":"pointerdown","evRun":1,"lafMax":0,"lafSum":0,"busy":24,"node":55,"page":55,"save":1311}
+M {"name":"[詳細] 購入状態を押す(3)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":46,"page":46,"save":1110}
+M {"name":"[詳細] アイテム編集を開く(1)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":63,"page":62,"save":""}
+M {"name":"[詳細] アイテム編集を開く(2)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":63,"page":63,"save":""}
+M {"name":"[詳細] アイテム編集を開く(3)","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":83,"page":83,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名に1文字","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":41,"page":40,"save":""}
+M {"name":"[詳細] 編集ダイアログ サークル名を1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":37,"page":37,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルに1文字","evMax":40,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":40,"node":34,"page":34,"save":""}
+M {"name":"[詳細] 編集ダイアログ タイトルを1文字削除","evMax":24,"evName":"keydown","evRun":2,"lafMax":0,"lafSum":0,"busy":25,"node":30,"page":30,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーに1文字","evMax":56,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":61,"node":54,"page":53,"save":""}
+M {"name":"[詳細] 編集ダイアログ ナンバーを1文字削除","evMax":32,"evName":"keydown","evRun":11,"lafMax":0,"lafSum":0,"busy":33,"node":46,"page":46,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックに1文字","evMax":48,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":48,"node":44,"page":44,"save":""}
+M {"name":"[詳細] 編集ダイアログ ブロックを1文字削除","evMax":32,"evName":"keydown","evRun":9,"lafMax":0,"lafSum":0,"busy":33,"node":44,"page":44,"save":""}
+M {"name":"[詳細] 出力オプションを開く","evMax":216,"evName":"pointerout","evRun":0,"lafMax":215,"lafSum":215,"busy":216,"node":259,"page":258,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":38,"page":37,"save":""}
+M {"name":"[詳細] 出力オプション チェック1を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":35,"page":35,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を切替","evMax":64,"evName":"pointerout","evRun":0,"lafMax":59,"lafSum":59,"busy":64,"node":85,"page":85,"save":""}
+M {"name":"[詳細] 出力オプション チェック2を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":38,"page":38,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":41,"page":41,"save":""}
+M {"name":"[詳細] 出力オプション チェック3を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":40,"page":40,"save":""}
+M {"name":"[詳細] 出力形式を切替","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":34,"page":34,"save":""}
+M {"name":"[詳細] 出力形式を戻す","evMax":0,"evName":"","evRun":0,"lafMax":0,"lafSum":0,"busy":0,"node":30,"page":30,"save":""}
+M {"name":"イベント一覧画面へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":69,"page":69,"save":""}
+M {"name":"イベントの操作メニューを開く","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":46,"page":46,"save":""}
+M {"name":"出力オプションを開く","evMax":208,"evName":"pointerout","evRun":0,"lafMax":207,"lafSum":207,"busy":208,"node":239,"page":239,"save":""}
+M {"name":"出力オプションを閉じる","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":43,"page":43,"save":""}
+M {"name":"出力オプションを開く(2回目)","evMax":192,"evName":"pointerout","evRun":0,"lafMax":190,"lafSum":190,"busy":227,"node":245,"page":245,"save":""}
+M {"name":"出力オプションを閉じる(2回目)","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":51,"page":51,"save":""}
+M {"name":"新規リスト作成へ","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":62,"page":62,"save":""}
+M {"name":"イベント一覧へ","evMax":16,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":16,"node":54,"page":54,"save":""}
+M {"name":"イベントを開く(2回目)","evMax":24,"evName":"pointerout","evRun":0,"lafMax":0,"lafSum":0,"busy":24,"node":63,"page":62,"save":""}

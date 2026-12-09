@@ -639,3 +639,36 @@ describe("AppHeaderShell bulk selection controls", () => {
     },
   );
 });
+
+// 段階14: ヘッダーの高さの属性は、書くたびに文書全体のスタイルが計算し直される。
+// 通知の帯が出入りしても、ヘッダーが画面に残っている間は、属性を消さない。
+describe("AppHeaderShell のヘッダーの高さの属性", () => {
+  it("通知の帯が出入りしても属性を消さず、ヘッダーが無くなるときに消す", () => {
+    const attribute = "data-app-header-height";
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(root, { attributes: true, attributeFilter: [attribute] });
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    const view = render(<AppHeaderShell {...props} />);
+    // テストの環境では、測った高さは常に 0 である。
+    expect(root).toHaveAttribute(attribute, "0px");
+    expect(observer.takeRecords()).toHaveLength(1);
+
+    for (const notice of [
+      <p key="a">通知</p>,
+      undefined,
+      <p key="b">通知</p>,
+    ]) {
+      view.rerender(<AppHeaderShell {...props} notice={notice} />);
+      // 変更前は、ここで属性を消してから、同じ値を書き直していた（2回の書き込み）。
+      expect(observer.takeRecords()).toHaveLength(0);
+      expect(root).toHaveAttribute(attribute, "0px");
+    }
+
+    view.unmount();
+    expect(root).not.toHaveAttribute(attribute);
+    expect(observer.takeRecords()).toHaveLength(1);
+    observer.disconnect();
+  });
+});

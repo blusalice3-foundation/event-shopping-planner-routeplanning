@@ -169,12 +169,17 @@ function count(
     legacyPending: event.legacyPending.length,
   };
 }
-export function selectWorkbookContent(
+function selectContent(
   source: PersistenceSnapshot,
   name: string,
   options: ExportOptions,
+  copy: boolean,
+  validatedMaps?: WeakSet<object>,
 ): { snapshot: PersistenceSnapshot; manifest: ContentManifest } {
   if (!options.includeItems) throw new Error("品目データは必須です。");
+  // An export owns its selection, so it copies every selected value. The
+  // options preview only validates and counts, so it reads the source in place.
+  const own = <T>(value: T): T => (copy ? structuredClone(value) : value);
   const full = options.format === "full",
     L = full && options.includeLayoutInfo,
     M = full && options.includeMapData,
@@ -195,42 +200,42 @@ export function selectWorkbookContent(
     setOwnValue(
       next.eventMetadata,
       name,
-      structuredClone(recordEntry(source.eventMetadata, name)),
+      own(recordEntry(source.eventMetadata, name)),
     );
   if (L) {
     setOwnValue(
       next.executeModeItems,
       name,
-      structuredClone(recordEntry(source.executeModeItems, name) ?? {}),
+      own(recordEntry(source.executeModeItems, name) ?? {}),
     );
     setOwnValue(
       next.dayModes,
       name,
-      structuredClone(recordEntry(source.dayModes, name) ?? {}),
+      own(recordEntry(source.dayModes, name) ?? {}),
     );
   }
   if (M) {
     setOwnValue(
       next.mapData,
       name,
-      structuredClone(recordEntry(source.mapData, name) ?? {}),
+      own(recordEntry(source.mapData, name) ?? {}),
     );
     setOwnValue(
       next.mapRotationSettings,
       name,
-      structuredClone(recordEntry(source.mapRotationSettings, name) ?? {}),
+      own(recordEntry(source.mapRotationSettings, name) ?? {}),
     );
     setOwnValue(
       next.mapViewportSettings,
       name,
-      structuredClone(recordEntry(source.mapViewportSettings, name) ?? {}),
+      own(recordEntry(source.mapViewportSettings, name) ?? {}),
     );
   }
   if (R)
     setOwnValue(
       next.hallDefinitions,
       name,
-      structuredClone(
+      own(
         Object.fromEntries(
           entries(recordEntry(source.hallDefinitions, name) ?? {}).filter(
             ([key]) => M || key.startsWith(`${MAPLESS_HALL_KEY}:`),
@@ -242,15 +247,12 @@ export function selectWorkbookContent(
       recordEntry(source.eventConsistency, name) ?? createEventConsistency(),
     event = createEventConsistency();
   setOwnValue(next.eventConsistency, name, event);
-  if (M)
-    event.blockDetectionSettings = structuredClone(
-      original.blockDetectionSettings,
-    );
+  if (M) event.blockDetectionSettings = own(original.blockDetectionSettings);
   const context = (value: VisitContextV1, mapped: boolean): VisitContextV1 => ({
-    assignments: structuredClone(value.assignments),
-    hallOrder: structuredClone(value.hallOrder),
-    hallVisitLists: L ? structuredClone(value.hallVisitLists) : [],
-    route: L && M && R && mapped ? structuredClone(value.route) : null,
+    assignments: own(value.assignments),
+    hallOrder: own(value.hallOrder),
+    hallVisitLists: L ? own(value.hallVisitLists) : [],
+    route: L && M && R && mapped ? own(value.route) : null,
   });
   if (M || R)
     for (const [key, old] of entries(original.days)) {
@@ -266,14 +268,20 @@ export function selectWorkbookContent(
         );
       event.days[key] = day;
     }
-  event.legacyPending = structuredClone(
+  event.legacyPending = own(
     original.legacyPending.filter((pending) =>
       pendingIncluded(pending, L, M, R),
     ),
   );
+  const structureErrors = validateSnapshotStructure(next, true, validatedMaps);
+  // A selection without structural errors has only valid day maps. The caller
+  // keeps them unchanged, so later checks of the same maps skip their cells.
+  if (validatedMaps && !structureErrors.length)
+    for (const map of Object.values(recordEntry(next.mapData, name) ?? {}))
+      if (map && typeof map === "object") validatedMaps.add(map);
   const errors = [
-    ...validateSnapshotStructure(next),
-    ...validateSnapshotReferences(next),
+    ...structureErrors,
+    ...validateSnapshotReferences(next, validatedMaps),
   ];
   if (errors.length) throw new Error(errors.join("\n"));
   const before = count(source, name),
@@ -325,6 +333,30 @@ export function selectWorkbookContent(
   };
   if (full) manifest.records = encodeConsistencyRows(event).records;
   return { snapshot: next, manifest };
+}
+export function selectWorkbookContent(
+  source: PersistenceSnapshot,
+  name: string,
+  options: ExportOptions,
+): { snapshot: PersistenceSnapshot; manifest: ContentManifest } {
+  return selectContent(source, name, options, true);
+}
+/**
+ * The manifest of `selectWorkbookContent` without copying the selected data.
+ * The same validation runs on the same selection; the selection itself still
+ * points into `source` and is discarded here, so callers only get the counts.
+ *
+ * `validatedMaps` remembers the day maps of `source` that already passed, so
+ * another call for the same unchanged `source` does not check their cells
+ * again. Pass it only while no day map of `source` is written into.
+ */
+export function previewWorkbookManifest(
+  source: PersistenceSnapshot,
+  name: string,
+  options: ExportOptions,
+  validatedMaps?: WeakSet<object>,
+): ContentManifest {
+  return selectContent(source, name, options, false, validatedMaps).manifest;
 }
 export function splitJsonCells(json: string): string[] {
   const parts: string[] = [];

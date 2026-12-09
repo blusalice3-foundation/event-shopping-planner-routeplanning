@@ -1,6 +1,6 @@
 # 描画・レスポンス高速化の実装と検証
 
-2026-10-26の通常性能受入では、PR確認は各2回（`pr`）、実装完了判定は各10回（`completion`、既定）とする。`npm run test:browser:pr`／`npm run test:browser:completion`、または `ESP_PERFORMANCE_PROFILE` と通常runnerの `--profile` で選ぶ。shopping16・range20・drag8・transfer100の条件、全操作、時間基準、fixture、ウォームアップ、終了点、保存・整合性検証、retry 0は維持する。PR2回の成功を実装完了へ流用せず、変更前後比較も同じprofileで揃える。[現行の性能基準](dnd-selection-rendering-performance-criteria-20261024.md)を適用する。
+2026-10-26の通常性能受入では、PR確認は各2回（`pr`）、実装完了判定は各10回（`completion`、既定）とする。`npm run test:browser:pr`／`npm run test:browser:completion`、または `ESP_PERFORMANCE_PROFILE` と通常runnerの `--profile` で選ぶ。shopping16・range20・drag8・transfer100の条件、全操作、時間基準、fixture、ウォームアップ、終了点、保存・整合性検証、retry 0は維持する。PR2回の成功を実装完了へ流用せず、変更前後比較も同じprofileで揃える。2026-12-08のユーザー指定により、各5回の `short`（`npm run test:browser:short`）を追加し、同日、実装完了判定の標準を `short` とした。前後比較は `completion` 各10回の記録どうしで行う。[現行の性能基準](dnd-selection-rendering-performance-criteria-20261024.md)を適用する。
 
 以下は2026-10-08時点の実装・検証履歴である。過去の測定回数・raw・当初合否は保持し、新しい回数の受入結果とは分ける。
 

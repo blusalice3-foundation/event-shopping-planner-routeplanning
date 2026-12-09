@@ -639,3 +639,68 @@ it.each(["cancel", "complete", "unmount"] as const)(
     expect(release).toHaveBeenCalledOnce();
   },
 );
+
+describe("useMapImportCommands and the parsed maps", () => {
+  const freezeDeep = (value: object) => {
+    for (const child of Object.values(value))
+      if (child && typeof child === "object") freezeDeep(child);
+    Object.freeze(value);
+  };
+
+  it("keeps the parsed map in the pending plan and stores a copy of it", async () => {
+    const parsed = dayMap("replacement");
+    // Nothing may write into the dialog's parsed map; a write would throw.
+    freezeDeep(parsed);
+    const currentState = baseState();
+    currentState.mapData = { [EVENT]: { [MAP_TAB]: dayMap("existing") } };
+    const preparing = createHarness(currentState);
+    const prepared = renderHook(() => useMapImportCommands(preparing.ports));
+
+    await act(() =>
+      prepared.result.current.prepareImport({ [DAY]: parsed }, settings, {
+        [DAY]: 30,
+      }),
+    );
+
+    const pending = preparing.stores.pendingReimport;
+    expect(pending?.plan.requiresConfirmation).toBe(true);
+    expect(pending?.plan.targets).toHaveLength(1);
+    expect(pending?.plan.targets[0].mapData).toBe(parsed);
+    expect(
+      preparing.spies.commitApplicationSnapshotPatch,
+    ).not.toHaveBeenCalled();
+
+    const confirming = createHarness({
+      ...currentState,
+      pendingReimport: pending,
+    });
+    const confirmed = renderHook(() => useMapImportCommands(confirming.ports));
+    await act(() =>
+      confirmed.result.current.confirmReimport({ preserveMaplessHalls: true }),
+    );
+
+    const stored = confirming.stores.mapData[EVENT][MAP_TAB];
+    expect(stored).toEqual(parsed);
+    expect(stored).not.toBe(parsed);
+    expect(stored.blocks).not.toBe(parsed.blocks);
+    expect(
+      confirming.spies.commitApplicationSnapshotPatch,
+    ).toHaveBeenCalledOnce();
+  });
+
+  it("stores a copy of the parsed map on a first import as well", async () => {
+    const parsed = dayMap("one");
+    freezeDeep(parsed);
+    const harness = createHarness();
+    const { result } = renderHook(() => useMapImportCommands(harness.ports));
+
+    await act(() =>
+      result.current.prepareImport({ [DAY]: parsed }, settings, {}),
+    );
+
+    const stored = harness.stores.mapData[EVENT][MAP_TAB];
+    expect(stored).toEqual(parsed);
+    expect(stored).not.toBe(parsed);
+    expect(harness.spies.commitApplicationSnapshotPatch).toHaveBeenCalledOnce();
+  });
+});

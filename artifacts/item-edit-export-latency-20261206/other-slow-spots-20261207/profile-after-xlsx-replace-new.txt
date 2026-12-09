@@ -1,0 +1,73 @@
+===== Excel 復元（置換・同名なし＝新規作成）［既存2件］を実行
+-- inclusive (ms)
+   369  I@release-role.js:1:63433  | (E,j){if(x.has(E))return{status:"committed",snapshot:e.readCurrent()};const R=m.get(E);if(!R||R.generation!==b(R.intent.events))return h(E),{status:"expired"};if(j&&R.token!==j)return{status:"expired"
+   250  commit@release-role.js:14:95355  | async(Z,Me,pe,De)=>{const Ze=e.commitItemContentEdits?[]:[...Ni(Z),...nc(Z)];if(Ze.length)throw new Error(Ze.join(`
+   250  f@release-role.js:4:168357  | (g,x)=>{const y=["commit","commitDay","day","items","shopping"].includes(g)||g.startsWith("save"),b=h.getWriteStopReason?.();if(y&&b)return Promise.reject(b);try{if(!e){e=new Worker(new URL("/assets/p
+   250  Object.assign@release-role.js:4:166607  | async(...h)=>{const g=r.getWriteStopReason();if(g)throw g;try{return await m(...h)}catch(x){throw Di(x)&&r.stopWrites(x),x}}})}for(const u of["savePreference","removeBlockDetectionSettingsForEvent","r
+   250  c@release-role.js:4:162423  | async(u,m)=>{await e.commitApplicationSnapshotAtomically(u,m);try{const h=m?.changedStoresOnly&&m.expectedRoots?a.get(m.expectedRoots):void 0,g=new Set(h?m?.unchangedStores??[]:[]);s=g.size?{...struct
+   250  commitApplicationSnapshotAtomically@release-role.js:4:170258  | (g,x)=>{const y=x?.expectedRoots?.workerObservation,b=y!==void 0&&x?.changedStoresOnly?(x.unchangedStores??[]).filter(k=>Object.prototype.hasOwnProperty.call(g,k)):[],w=b.length?Object.fromEntries(Obj
+   249  (anon)@release-role.js:4:169943  | (C,I)=>{const D={resolve:C,reject:I,storage:w,method:g,write:y,sent:!1};a.set(k,D);try{e.postMessage({id:k,method:g,args:x,storage:[...w]}),D.sent=!0}catch(E){a.delete(k),I(E)}})}catch(w){return Promi
+   117  plan@release-role.js:15:5924  | (He,Rt)=>{const Gt=Z.retainOnConflict?vl(qp(He),pe.eventName,pe.day):null,st=Z.plan(He,Rt);return B.current.set(Me,{base:o.current,draft:st.snapshot}),Gt&&!st.confirmation?.choices?.some(Et=>Et.id.sta
+   117  plan@release-role.js:47:821  | (L,Y)=>yF(L,c.data,Q,K,c.notices?.map(ue=>`${ue.path}: ${ue.message}`),Y)});F=!0;const G=A(z.eventLists,K),$=tM(G),H=PT({isXlsxRestore:f!==null,itemCount:G.length});if(H?u.showEventList():$?u.openEven
+   117  yF@release-role.js:45:139  | (e,t,n,r,s=[],a={}){const o=gF(e,t,n,r,!0),c=EC(e,r),f=Object.values(c).some(m=>m!==null),u=Wy(o,hd(o,r).map(m=>({eventName:r,day:m})),a,m=>{const h=EC(m,r);return{snapshot:m,invalidatedEvents:[r],...
+   117  gF@release-role.js:37:148805  | (e,t,n,r,s=!1){if(r.trim().length===0)throw new Error("復元先のイベント名を入力してください。");if(!wC(t.eventLists,n))throw new Error(`バックアップにイベント「${n}」が見つかりません。`);const a=s?hF(e):$f(e);for(const o of bC){const c=a[o];
+   117  $f@release-role.js:37:148414  | (e){return Array.isArray(e)?e.map(t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of O
+   117  (anon)@release-role.js:37:148528  | ([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.defineProperty(t.mapData,n,{configurable:!0,enumerable:!0,value:r!==null&&typeof r
+   114  (anon)@release-role.js:37:148448  | t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.de
+    13  (garbage collector)@:-1:-1  | 
+     4  Q@release-role.js:7:16706  | (){if(R!==null){var z=e.unstable_now();_=z;var G=!0;try{G=R(!0,z)}finally{G?K():(j=!1,R=null)}}else j=!1}var K;if(typeof C=="function")K=function(){C(Q)};else if(typeof MessageChannel<"u"){var T=new M
+     4  E@release-role.js:7:16211  | (z,G){y=!1,b&&(b=!1,k(M),M=-1),x=!0;var $=g;try{for(I(G),h=n(f);h!==null&&(!(h.expirationTime>G)||z&&!V());){var H=h.callback;if(typeof H=="function"){h.callback=null,g=h.priorityLevel;var L=H(h.expir
+     3  (anon)@release-role.js:14:41438  | (){return af(),null})),P=(v.flags&15990)!==0,(v.subtreeFlags&15990)!==0||P){P=Uo.transition,Uo.transition=null;var J=Tn;Tn=1;var we=cr;cr|=4,tv.current=null,aN(i,v),Lw(v,i),kd(xo),Ae=!!li,xo=li=null,i
+     3  af@release-role.js:14:42054  | (){if(Dc!==null){var i=Br(h0),d=Uo.transition,v=Tn;try{if(Uo.transition=null,Tn=16>i?16:i,Dc===null)var S=!1;else{if(i=Dc,Dc=null,h0=0,(cr&6)!==0)throw Error(r(331));var N=cr;for(cr|=4,un=i.current;un
+     2  x0@release-role.js:14:40201  | (i,d){var v=cr;cr|=2;var S=Vw();(Bs!==i||ta!==d)&&(Tl=null,Ld(i,d));do try{cN();break}catch(N){Bw(i,N)}while(!0);if(tp(),cr=v,u0.current=S,bs!==null)throw Error(r(261));return Bs=null,ta=0,Es}function
+     2  cN@release-role.js:14:40404  | (){for(;bs!==null;)zw(bs)}function dN(){for(;bs!==null&&!Vn();)zw(bs)}function zw(i){var d=hN(i.alternate,i,wo);i.memoizedProps=i.pendingProps,d===null?Uw(i):bs=d,tv.current=null}function Uw(i){var d=
+     2  d0@release-role.js:14:24493  | (i,d){if(d=d.updateQueue,d=d!==null?d.lastEffect:null,d!==null){var v=d=d.next;do{if((v.tag&i)===i){var S=v.create;v.destroy=S()}v=v.next}while(v!==d)}}function Xg(i){var d=i.ref;if(d!==null){var v=i.
+     2  (anon)@release-role.js:22:44024  | ()=>{const Nt=Bn.current,kn=()=>{const Bt=Nt?.getBoundingClientRect().height??0;h_(vn,Bt)};let tn=null;return Nt&&typeof ResizeObserver<"u"&&(tn=new ResizeObserver(kn),tn.observe(Nt)),kn(),window.addE
+     2  kn@release-role.js:22:44052  | ()=>{const Bt=Nt?.getBoundingClientRect().height??0;h_(vn,Bt)};let tn=null;return Nt&&typeof ResizeObserver<"u"&&(tn=new ResizeObserver(kn),tn.observe(Nt)),kn(),window.addEventListener("resize",kn),()
+     2  getBoundingClientRect@:-1:-1  | 
+     2  postMessage@:-1:-1  | 
+     2  (anon)@release-role.js:14:34829  | (){(cr&6)===0&&di()}),v=null;else{switch(Br(S)){case 1:v=Qn;break;case 4:v=er;break;case 16:v=Jn;break;case 536870912:v=ye;break;default:v=Jn}v=Ww(v,Fw.bind(null,i))}i.callbackPriority=d,i.callbackNod
+     2  di@release-role.js:12:3177  | (){if(!Qf&&Bo!==null){Qf=!0;var i=0,d=Tn;try{var v=Bo;for(Tn=1;i<v.length;i++){var S=v[i];do S=S(!0);while(S!==null)}Bo=null,$u=!1}catch(N){throw Bo!==null&&(Bo=Bo.slice(i+1)),Bn(Qn,di),N}finally{Tn=d
+     2  Kw@release-role.js:14:37193  | (i){if((cr&6)!==0)throw Error(r(327));af();var d=At(i,0);if((d&1)===0)return to(i,sn()),null;var v=x0(i,d);if(i.tag!==0&&v===2){var S=Nt(i);S!==0&&(d=S,v=ov(i,S))}if(v===1)throw v=hp,Ld(i,0),Pc(i,d),t
+     2  qp@release-role.js:1:60845  | (e){const t=e.mapData;if(!t||typeof t!="object")return structuredClone(e);const n=structuredClone({...e,mapData:{}});return n.mapData=Object.fromEntries(Object.entries(t).map(([r,s])=>!s||typeof s!="o
+     2  hN@release-role.js:14:44609  | (i,d,v){if(i!==null)if(i.memoizedProps!==d.pendingProps||fa.current)Za=!0;else{if((i.lanes&v)===0&&(d.flags&128)===0)return Za=!1,XR(i,d,v);Za=(i.flags&131072)!==0}else Za=!1,$r&&(d.flags&1048576)!==0
+     2  qg@release-role.js:14:3092  | (i,d,v,S,N){var P=pa(v)?Il:Fs.current;return P=vc(d,P),Sc(d,N),v=Ol(i,d,v,S,P,N),S=op(),i!==null&&!Za?(d.updateQueue=i.updateQueue,d.flags&=-2053,i.lanes&=~N,Al(i,d,N)):($r&&S&&Jf(d),d.flags|=1,Oa(i,d
+     2  Ol@release-role.js:12:17736  | (i,d,v,S,N,P){if(bo=P,zr=d,d.memoizedState=null,d.updateQueue=null,d.lanes=0,vi.current=i===null||i.memoizedState===null?HR:WR,i=v(S,N),Nd){P=0;do{if(Nd=!1,Dd=0,25<=P)throw Error(r(301));P+=1,us=ds=nu
+     1  Fw@release-role.js:14:35045  | (i,d){if(g0=-1,v0=0,(cr&6)!==0)throw Error(r(327));var v=i.callbackNode;if(af()&&i.callbackNode!==v)return null;var S=At(i,i===Bs?ta:0);if(S===0)return null;if((S&30)!==0||(S&i.expiredLanes)!==0||d)d=
+     1  A6@release-role.js:78:3882  | ()=>{const[e,t]=(0,p.useState)(bj),[n,r]=(0,p.useState)(null),s=(0,p.useCallback)(ze=>r(ze||null),[]),a=WK(),{activeEventName:o,activeTab:c,mapViewActive:f}=qK(a.state),u=TA(Rs.persistenceCommands,o,c
+     1  (anon)@release-role.js:15:16737  | ()=>{if(H.current.length+(G.current?1:0)>100||ne.pendingOperationCount()>100){U(!0);return}const Z=[...H.current,...G.current?[G.current]:[]],Me=ne.readPendingRecovery(),pe=new Set([...Z.map(st=>st.id
+     1  (anon)@:-1:-1  | 
+     1  Ad@release-role.js:14:40929  | (i,d,v){var S=Tn,N=Uo.transition;try{Uo.transition=null,Tn=1,uN(i,d,v,S)}finally{Uo.transition=N,Tn=S}return null}function uN(i,d,v,S){do af();while(Dc!==null);if((cr&6)!==0)throw Error(r(327));v=i.fi
+     1  uN@release-role.js:14:41054  | (i,d,v,S){do af();while(Dc!==null);if((cr&6)!==0)throw Error(r(327));v=i.finishedWork;var N=i.finishedLanes;if(v===null)return null;if(i.finishedWork=null,i.finishedLanes=0,v===i.current)throw Error(r
+     1  Lw@release-role.js:14:27933  | (i,d){var v=i.alternate,S=i.flags;switch(i.tag){case 0:case 11:case 14:case 15:if(wi(d,i),nl(i),S&4){try{mp(3,i,i.return),d0(3,i)}catch(gn){rs(i,i.return,gn)}try{mp(5,i,i.return)}catch(gn){rs(i,i.retu
+     1  wi@release-role.js:14:27432  | (i,d){var v=d.deletions;if(v!==null)for(var S=0;S<v.length;S++){var N=v[S];try{var P=i,J=d,we=J;e:for(;we!==null;){switch(we.tag){case 5:ea=we.stateNode,bi=!1;break e;case 3:ea=we.stateNode.containerI
+     1  D@release-role.js:7:23539  | (i,d,v,S){var N=k.hasOwnProperty(d)?k[d]:null;(N!==null?N.type!==0:S||!(2<d.length)||d[0]!=="o"&&d[0]!=="O"||d[1]!=="n"&&d[1]!=="N")&&(b(d,v,N,S)&&(v=null),S||N===null?x(d)&&(v===null?i.removeAttribut
+     1  setAttribute@:-1:-1  | 
+     1  (anon)@release-role.js:1:63127  | ()=>{if(r)throw r;return E()}).catch(R=>{throw Di(R)&&o(R),r??R});return t=j.catch(()=>{}),j}function k(E){for(const j of E)c.set(j,(c.get(j)??0)+1)}function C(){const E=[...m].filter(([,j])=>j.genera
+     1  (anon)@release-role.js:1:69953  | ()=>qp((e.readExportCurrent??e.readCurrent)()))}}var CD=lc((e=>{var t=Symbol.for("react.element"),n=Symbol.for("react.portal"),r=Symbol.for("react.fragment"),s=Symbol.for("react.strict_mode"),a=Symbol
+-- self (ms)
+   247  (anon)@release-role.js:4:169943  | (C,I)=>{const D={resolve:C,reject:I,storage:w,method:g,write:y,sent:!1};a.set(k,D);try{e.postMessage({id:k,method:g,args:x,storage:[...w]}),D.sent=!0}catch(E){a.delete(k),I(E)}})}catch(w){return Promi
+   110  $f@release-role.js:37:148414  | (e){return Array.isArray(e)?e.map(t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of O
+    13  (garbage collector)@:-1:-1  | 
+     7  (anon)@release-role.js:37:148528  | ([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.defineProperty(t.mapData,n,{configurable:!0,enumerable:!0,value:r!==null&&typeof r
+     2  getBoundingClientRect@:-1:-1  | 
+     2  postMessage@:-1:-1  | 
+     2  qp@release-role.js:1:60845  | (e){const t=e.mapData;if(!t||typeof t!="object")return structuredClone(e);const n=structuredClone({...e,mapData:{}});return n.mapData=Object.fromEntries(Object.entries(t).map(([r,s])=>!s||typeof s!="o
+     1  (anon)@:-1:-1  | 
+     1  commit@release-role.js:14:95355  | async(Z,Me,pe,De)=>{const Ze=e.commitItemContentEdits?[]:[...Ni(Z),...nc(Z)];if(Ze.length)throw new Error(Ze.join(`
+     1  setAttribute@:-1:-1  | 
+     1  A6@release-role.js:78:3882  | ()=>{const[e,t]=(0,p.useState)(bj),[n,r]=(0,p.useState)(null),s=(0,p.useCallback)(ze=>r(ze||null),[]),a=WK(),{activeEventName:o,activeTab:c,mapViewActive:f}=qK(a.state),u=TA(Rs.persistenceCommands,o,c
+     1  fA@release-role.js:14:59174  | (e){let t=0,n=0;const r=JSON.stringify(e,(s,a)=>{if(n+=s.length*6+(typeof a=="string"?a.length*6:24),++t>dA||n>iS||Array.isArray(a)&&a.length>uA)throw new Error("Unsaved changes checkpoint exceeds its
+     1  wu@release-role.js:15:20315  | (){return typeof navigator>"u"?!1:/AppleWebKit/i.test(navigator.userAgent)&&(/iPad|iPhone|iPod/i.test(navigator.userAgent)||navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}function _A(e){
+     1  nN@release-role.js:14:14879  | (i,d,v){var S=d.pendingProps;switch(Bu(d),d.tag){case 2:case 16:case 15:case 0:case 11:case 7:case 8:case 12:case 9:case 14:return ma(d),null;case 1:return pa(d.type)&&_u(),ma(d),null;case 3:return S=
+     1  f@release-role.js:4:168357  | (g,x)=>{const y=["commit","commitDay","day","items","shopping"].includes(g)||g.startsWith("save"),b=h.getWriteStopReason?.();if(y&&b)return Promise.reject(b);try{if(!e){e=new Worker(new URL("/assets/p
+     1  g_@release-role.js:22:38495  | e=>{Qb.delete(e),fM()},pM=()=>{if(typeof document>"u")return;const e=Math.max(0,...qh.values());e>0?document.documentElement.dataset.bottomOverlayInset=`${e}px`:delete document.documentElement.dataset
+     1  innerSerialize@:185:23  | 
+     1  jt@release-role.js:11:32633  | (i,d,v,S,N){var P=S;if((d&1)===0&&(d&2)===0&&S!==null)e:for(;;){if(S===null)return;var J=S.tag;if(J===3||J===4){var we=S.stateNode.containerInfo;if(we===N||we.nodeType===8&&we.parentNode===N)break;if(
+     1  P6@release-role.js:74:67925  | ({values:e,setters:t,persistenceCommands:n,saveDelayMs:r=500,externalMutations:s=!1,onHydratedSnapshot:a}){const[o,c]=(0,p.useState)({status:"loading"}),[f,u]=(0,p.useState)("saved"),[m,h]=(0,p.useSta
+     1  commitApplicationSnapshotAtomically@release-role.js:4:170258  | (g,x)=>{const y=x?.expectedRoots?.workerObservation,b=y!==void 0&&x?.changedStoresOnly?(x.unchangedStores??[]).filter(k=>Object.prototype.hasOwnProperty.call(g,k)):[],w=b.length?Object.fromEntries(Obj
+     1  t@release-role.js:14:58755  | (n,r)=>{if(--e<0)return!1;if(n===r)return!0;if(Array.isArray(n)||Array.isArray(r)){if(!Array.isArray(n)||!Array.isArray(r)||n.length!==r.length)return!1;for(let s=0;s<n.length;s++)if(!t(n[s],r[s]))ret
+     1  (anon)@release-role.js:37:148448  | t=>$f(t)):e!==null&&typeof e=="object"?Object.fromEntries(Object.entries(e).map(([t,n])=>[t,$f(n)])):e}function hF(e){const t=$f({...e,mapData:{}});for(const[n,r]of Object.entries(e.mapData))Object.de
+     0  Ee@release-role.js:11:17107  | (i,d,v,S){var N=Tn,P=oe.transition;oe.transition=null;try{Tn=1,Be(i,d,v,S)}finally{Tn=N,oe.transition=P}}function $e(i,d,v,S){var N=Tn,P=oe.transition;oe.transition=null;try{Tn=4,Be(i,d,v,S)}finally{T
+     0  Be@release-role.js:11:17339  | (i,d,v,S){if(Ae){var N=yt(i,d,v,S);if(N===null)jt(i,d,S,tt,v),za(i,S);else if(As(N,i,d,v,S))S.stopPropagation();else if(za(i,S),d&4&&-1<Fi.indexOf(i)){for(;N!==null;){var P=ns(N);if(P!==null&&Rr(P),P=
+     0  (anon)@release-role.js:14:34829  | (){(cr&6)===0&&di()}),v=null;else{switch(Br(S)){case 1:v=Qn;break;case 4:v=er;break;case 16:v=Jn;break;case 536870912:v=ye;break;default:v=Jn}v=Ww(v,Fw.bind(null,i))}i.callbackPriority=d,i.callbackNod

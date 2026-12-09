@@ -85,3 +85,23 @@ tarは、Vercel CLIのJavaScript版の代替実装である@vercel/cli-support�
 更新後の全依存はHigh0・Critical0、本番依存は全重大度0で、waiversは空のままである。重複版inventoryは78件のままで、yallistの版から5.0.0が消えた。同じ計算で旧lockfileから既存のベースライン値を再現したうえで、sha256を更新した。
 
 製品コード、本番依存、Vercel CLIの版（68.0.0）、release toolsの引数、監査ロジック、High/Criticalの拒否条件は変更していない。
+
+## 推移的依存unzipperの勧告への対処（2026-12-09）
+
+ブランチui-refreshのPR前の確認で、Reachability-aware audit（`npm run verify:audit`）が停止した。package-lock.jsonはmain（cb2e293）と同じで、package.jsonのmainとの差分はscriptsの2行（`test:foundation`へのテストファイルの追加と、`test:browser:short`の追加）だけである。原因はnpmの勧告データベースの更新で、unzipper 0.12.3以下に新たなHigh勧告（[GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464)。Zip Slip。展開先のパスの検査のすり抜けによる、任意のファイルの書き込み）が付いたことである。exceljs 4.4.0が`unzipper ^0.10.11`に依存するため、unzipper 0.10.14とexceljsがHighと判定された。どちらも本番依存なので、監査は「例外のないHigh」と「本番依存のHigh」の計4件で停止した。
+
+検討した方法は3つである。例外（waiver）は、監査の規則がdevの依存だけを対象にしており、本番依存のHighは例外があっても常に拒否するので、使えない。規則は緩めていない。exceljsの更新は、4.4.0が最新版で、npm auditが示す修正はexceljs 1.7.0へのダウングレードなので、採れない。残る方法として、overridesへ`"unzipper": "0.12.5"`を足した（修正版は0.12.4以降で、0.12.5が最新）。
+
+unzipperを読み込むのは、exceljsのストリーム読み取り（`lib/stream/xlsx/workbook-reader.js`）だけである。src・scripts・tests・apiに、ストリーム読み取り（`WorkbookReader`、`stream.xlsx`）を使う箇所はない。配信するアプリの中身が変わらないことは、次のとおり確かめた。同じコミット（9dc5649）で、変更の前後に`npm run build:app`でビルドしたdistの32ファイルは、SHA-256がすべて一致した。distのJavaScriptと、exceljsのブラウザ用バンドル（`dist/exceljs.min.js`）に、unzipperのコードの目印（`unzipper`、`PullStream`、`forceStream`など）はない。lockfileのexceljsの項目は変わっていない。
+
+Node.jsでexceljsを読み込む側（Vitestのテスト、`scripts/performance/canonicalPublicFixtures.mjs`）では、exceljsの入口がworkbook-readerを読み込むので、unzipper 0.12.5が読み込まれる。ストリーム読み取りは呼んでいない。exceljsのストリーム読み取りがunzipper 0.12.5で動くかは、確かめていない（0.12.5は、exceljsが指定する範囲`^0.10.11`の外である）。
+
+lockfileの差分は、unzipperの版（0.10.14から0.12.5）と、その依存の入れ替えだけである。本番依存の項目は102件から92件になった。unzipper 0.10だけが使っていたbig-integer、binary、buffer-indexof-polyfill、buffers、chainsaw、fstream、listenercount、minimist、mkdirp、rimrafとその配下のglob 7.2.3、traverse、unzipper配下のisarray 1.0.0とreadable-stream 2.3.8が消えた。bluebirdは3.4.7から3.7.2になった。node-int64 0.4.0と、unzipper配下のfs-extra 11.3.1が加わった。jsonfile 6.2.1とuniversalify 2.0.1は、devだけの依存から、本番依存にもなった。
+
+更新後の全依存はHigh0・Critical0、本番依存もHigh0・Critical0で、waiversは空のままである。本番依存には、Moderateが5件残る（glob 14.0.5以下の[GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)と、それを経由するarchiver-utils、zip-stream、archiver、exceljs）。変更前のModerateも5件で（rimrafが消え、exceljsがHighからModerateになった）、監査の拒否条件（High・Critical）の対象ではないので、対処していない。
+
+重複版inventoryは78件のままで、fs-extraの版に11.3.1が加わった（11.1.0、11.1.1、9.1.0に追加）。同じ計算で旧lockfileから既存のベースライン値を再現したうえで、config/toolchain-versions.jsonのsha256を更新した。
+
+変更後に、型チェック、Lint、`test:foundation`（1,567件）、Vitestの全プロジェクト（323ファイル・4,745件通過・88件スキップ）、worker、API、coverage、`verify:artifact`、`test:provider`が通過した。
+
+製品コード、exceljsの版（4.4.0）、監査ロジック、High/Criticalの拒否条件は変更していない。

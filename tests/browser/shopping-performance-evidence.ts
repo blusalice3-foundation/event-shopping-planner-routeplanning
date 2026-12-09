@@ -3,7 +3,7 @@ import {
   performanceAcceptanceCriteriaForGroup as criteriaForGroup,
   performanceSamplingProfile,
   resolvePerformanceProfile,
-} from "../../scripts/shopping-performance-evidence-contract.mjs";
+} from "../../scripts/shopping-performance-sampling-profiles.mjs";
 import { performanceCollectionMetadata } from "../../scripts/performance-quick-check-metadata.mjs";
 import { performanceBrowserLaunchMetadata } from "../../scripts/lib/performance-browser-launch.mjs";
 

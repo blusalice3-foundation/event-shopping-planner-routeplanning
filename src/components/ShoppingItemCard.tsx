@@ -1205,10 +1205,8 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       ? "dark:bg-slate-900/35 dark:rounded-md dark:px-2"
       : "";
 
-  const cardTransitionClassName =
-    preferNativeOptions && viewMode === "edit"
-      ? "transition-shadow"
-      : "transition-all";
+  // 背景色は即座に切り替える。縞模様の入れ替えを300msかけて描き直さないため。
+  const cardTransitionClassName = "transition-shadow";
 
   const cardClasses = `
     rounded-lg shadow-md ${cardTransitionClassName} duration-300 relative overflow-hidden

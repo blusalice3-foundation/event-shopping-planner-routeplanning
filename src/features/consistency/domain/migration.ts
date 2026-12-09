@@ -44,20 +44,28 @@ export interface MigrationResult {
   data: PersistenceSnapshot;
   changes: ConsistencyChange[];
 }
-/** Receives structurally validated input. It never mutates or persists its source. */
+/**
+ * Receives structurally validated input. It never mutates or persists its
+ * source, except one the caller hands over because nobody else holds it
+ * (`ownsSource`: data it has just parsed from text). That one is used in
+ * place instead of being copied first.
+ */
 export function migrateLegacyConsistency(
   source: LegacySnapshot | PersistenceSnapshot,
   settings: BlockDetectionSettingsStore = {},
+  ownsSource = false,
 ): MigrationResult {
   if (Object.prototype.hasOwnProperty.call(source, "eventConsistency")) {
     assertEventConsistency((source as PersistenceSnapshot).eventConsistency);
     return {
-      data: structuredClone(source as PersistenceSnapshot),
+      data: ownsSource
+        ? (source as PersistenceSnapshot)
+        : structuredClone(source as PersistenceSnapshot),
       changes: [],
     };
   }
   const data: PersistenceSnapshot = {
-    ...structuredClone(source),
+    ...(ownsSource ? source : structuredClone(source)),
     eventConsistency: {},
   };
   const changes: ConsistencyChange[] = [];

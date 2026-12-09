@@ -719,3 +719,224 @@ it("keeps legacy map normalization even when a caller leaves the map unchanged",
     旧形式準備イベント: { "1日目": "execute" },
   });
 });
+
+// 2026-12-08: an item command planned on the worker's verified snapshot does
+// not read the stored map entries inside its write transaction. It compares
+// the map's revision head and checkpoint, as day commands do.
+describe("db.commitItemCommandSnapshot", () => {
+  const verifiedRead = { shareVerified: true, prepareScopedCommands: true };
+  /** The object stores a transaction of `run` reads from (get and cursor). */
+  const storesRead = async (run: () => Promise<unknown>) => {
+    const get = vi.spyOn(IDBObjectStore.prototype, "get");
+    const cursor = vi.spyOn(IDBObjectStore.prototype, "openCursor");
+    try {
+      await run();
+      return [
+        ...new Set(
+          [...get.mock.instances, ...cursor.mock.instances].map(
+            (store) => (store as IDBObjectStore).name,
+          ),
+        ),
+      ].sort();
+    } finally {
+      get.mockRestore();
+      cursor.mockRestore();
+    }
+  };
+  const editedItems = (marker: string) => ({
+    [`${marker}イベント`]: [{ id: `${marker}-item`, title: "編集した頒布物" }],
+  });
+  const putRawMapEntry = async (key: string, entry: unknown) => {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction(db.STORES.MAP_DATA, "readwrite");
+      tx.objectStore(db.STORES.MAP_DATA).put(entry, key);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+  const roots = (read: { expectedRoots: object }) =>
+    (read.expectedRoots as { roots: Map<string, unknown> }).roots;
+
+  it("saves what the complete save saves without reading the stored map entries", async () => {
+    // Reference: the same edit through the complete save.
+    await db.restoreAppDataAtomically(makeAppData("品目基準"));
+    const reference = await db.readApplicationSnapshot(verifiedRead);
+    const referencePut = vi.spyOn(IDBObjectStore.prototype, "put");
+    let referenceStores: string[];
+    let referenceRead: string[];
+    try {
+      referenceRead = await storesRead(() =>
+        db.commitApplicationSnapshotAtomically(
+          { ...reference.snapshot, eventLists: editedItems("品目基準") },
+          { expectedRoots: reference.expectedRoots, changedStoresOnly: true },
+        ),
+      );
+      referenceStores = referencePut.mock.instances.map(
+        (store) => (store as IDBObjectStore).name,
+      );
+    } finally {
+      referencePut.mockRestore();
+    }
+    expect(referenceRead).toContain(db.STORES.MAP_DATA);
+    const referenceSaved = await db.getAllAppData();
+
+    await db.restoreAppDataAtomically(makeAppData("品目基準"));
+    const before = await db.readApplicationSnapshot(verifiedRead);
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
+    let stores: string[];
+    let read: string[];
+    try {
+      read = await storesRead(() =>
+        db.commitItemCommandSnapshot(
+          { ...before.snapshot, eventLists: editedItems("品目基準") },
+          before.expectedRoots,
+        ),
+      );
+      stores = put.mock.instances.map(
+        (store) => (store as IDBObjectStore).name,
+      );
+    } finally {
+      put.mockRestore();
+    }
+    // Every other store is still read and compared in the transaction.
+    expect(read).toEqual(
+      referenceRead.filter((store) => store !== db.STORES.MAP_DATA),
+    );
+    expect(stores).toEqual(referenceStores);
+    // The next verified read is served from the cache and keeps the map object.
+    expect(
+      await storesRead(async () => {
+        const next = await db.readApplicationSnapshot(verifiedRead);
+        expect(next.snapshot.mapData).toBe(before.snapshot.mapData);
+        expect(next.snapshot.eventLists).toEqual(editedItems("品目基準"));
+      }),
+    ).toEqual([db.STORES.SYNC_QUEUE]);
+    expect(await db.getAllAppData()).toEqual(referenceSaved);
+    const after = await db.readApplicationSnapshot();
+    expect(after.snapshot).toEqual(referenceSaved);
+    for (const store of RESTORE_STORE_NAMES) {
+      if (store === db.STORES.EVENT_LISTS)
+        expect(roots(after).get(store)).not.toEqual(roots(before).get(store));
+      else expect(roots(after).get(store)).toEqual(roots(before).get(store));
+    }
+  });
+
+  it("rejects the save when the map's revision head or checkpoint moved", async () => {
+    await db.restoreAppDataAtomically(makeAppData("品目地図競合"));
+    const before = await db.readApplicationSnapshot(verifiedRead);
+    // Another writer saves a changed map: its head and checkpoint move.
+    const remote = await db.readApplicationSnapshot();
+    remote.snapshot.mapData.品目地図競合イベント["1日目マップ"] =
+      makeDayMap("他の書き込み");
+    await db.commitApplicationSnapshotAtomically(remote.snapshot, {
+      expectedRoots: remote.expectedRoots,
+      changedStoresOnly: true,
+    });
+    const stored = await readRawRestoreStores();
+    await expect(
+      db.commitItemCommandSnapshot(
+        { ...before.snapshot, eventLists: editedItems("品目地図競合") },
+        before.expectedRoots,
+      ),
+    ).rejects.toMatchObject({ name: "PersistenceConflict" });
+    expect(await readRawRestoreStores()).toEqual(stored);
+  });
+
+  it("rejects the save when another store changed under an unchanged head", async () => {
+    await db.restoreAppDataAtomically(makeAppData("品目他領域"));
+    const before = await db.readApplicationSnapshot(verifiedRead);
+    const database = await openDatabase();
+    const putMetadata = (payload: unknown) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = database.transaction(db.STORES.EVENT_METADATA, "readwrite");
+        tx.objectStore(db.STORES.EVENT_METADATA).put(payload, "data");
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+      });
+    await putMetadata({ 品目他領域イベント: { source: "他の書き込み" } });
+    try {
+      const stored = await readRawRestoreStores();
+      await expect(
+        db.commitItemCommandSnapshot(
+          { ...before.snapshot, eventLists: editedItems("品目他領域") },
+          before.expectedRoots,
+        ),
+      ).rejects.toMatchObject({ name: "PersistenceConflict" });
+      expect(await readRawRestoreStores()).toEqual(stored);
+    } finally {
+      await putMetadata(before.snapshot.eventMetadata);
+    }
+  });
+
+  it("reads and compares the stored map entries when the saved map is not the verified object", async () => {
+    await db.restoreAppDataAtomically(makeAppData("品目別地図"));
+    const before = await db.readApplicationSnapshot(verifiedRead);
+    const entries = await db.getAllData(db.STORES.MAP_DATA);
+    const key = Object.keys(entries)[0];
+    const tampered = structuredClone(entries[key]) as DayMapData;
+    tampered.cells[0].value = "他の書き込み";
+    await putRawMapEntry(key, tampered);
+    try {
+      // An equal copy of the verified map is not that object.
+      const copy = structuredClone(before.snapshot);
+      copy.eventLists = editedItems("品目別地図");
+      expect(
+        await storesRead(() =>
+          expect(
+            db.commitItemCommandSnapshot(copy, before.expectedRoots),
+          ).rejects.toMatchObject({ name: "PersistenceConflict" }),
+        ),
+      ).toContain(db.STORES.MAP_DATA);
+      // A complete read that is not shared returns a copy as well.
+      await putRawMapEntry(key, entries[key]);
+      const complete = await db.readApplicationSnapshot();
+      await putRawMapEntry(key, tampered);
+      await expect(
+        db.commitItemCommandSnapshot(
+          { ...complete.snapshot, eventLists: editedItems("品目別地図") },
+          complete.expectedRoots,
+        ),
+      ).rejects.toMatchObject({ name: "PersistenceConflict" });
+      expect((await db.getAllData(db.STORES.EVENT_LISTS)).data).not.toEqual(
+        editedItems("品目別地図"),
+      );
+    } finally {
+      await putRawMapEntry(key, entries[key]);
+    }
+  });
+
+  it("does not notice changed map entries under an unchanged head; the next complete read does", async () => {
+    await db.restoreAppDataAtomically(makeAppData("品目地図改変"));
+    const before = await db.readApplicationSnapshot(verifiedRead);
+    const entries = await db.getAllData(db.STORES.MAP_DATA);
+    const key = Object.keys(entries)[0];
+    const tampered = structuredClone(entries[key]) as DayMapData;
+    tampered.cells[0].value = "他の書き込み";
+    await putRawMapEntry(key, tampered);
+    try {
+      // The complete save notices it, as before ...
+      await expect(
+        db.commitApplicationSnapshotAtomically(
+          { ...before.snapshot, eventLists: editedItems("品目地図改変") },
+          { expectedRoots: before.expectedRoots, changedStoresOnly: true },
+        ),
+      ).rejects.toMatchObject({ name: "PersistenceConflict" });
+      // ... the item command does not: it saves the items and leaves the map
+      // store as it found it.
+      const again = await db.readApplicationSnapshot(verifiedRead);
+      await db.commitItemCommandSnapshot(
+        { ...again.snapshot, eventLists: editedItems("品目地図改変") },
+        again.expectedRoots,
+      );
+      expect((await db.getAllData(db.STORES.MAP_DATA))[key]).toEqual(tampered);
+      // The next complete read (start-up) finds the damage.
+      await expect(db.readApplicationSnapshot()).rejects.toBeInstanceOf(Error);
+    } finally {
+      await putRawMapEntry(key, entries[key]);
+    }
+    const repaired = await db.readApplicationSnapshot();
+    expect(repaired.snapshot.eventLists).toEqual(editedItems("品目地図改変"));
+    expect(repaired.snapshot.mapData).toEqual(before.snapshot.mapData);
+  });
+});
