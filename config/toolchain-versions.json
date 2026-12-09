@@ -77,7 +77,7 @@
   ],
   "duplicatePackageBaseline": {
     "packageCount": 78,
-    "sha256": "252a6f5367471deb3b40543756d4439a0bdbb0bd232a33c300552a20a982f629",
+    "sha256": "c92f84d0bbe880f6434e7b19cd515178c7b8a0021007d6fda187f7e4b66e0532",
     "owner": "Build/Quality",
     "reviewTrigger": "Any lockfile or dependency-cluster change"
   },
