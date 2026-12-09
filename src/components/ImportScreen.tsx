@@ -914,7 +914,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                 />
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                シート名「品目表」のM列からR列とW列をインポートします
+                シート名「品目表」のM列からR列、W列、Y列、AA列をインポートします
               </p>
               <button
                 type="button"
