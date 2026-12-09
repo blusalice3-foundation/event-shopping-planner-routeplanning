@@ -34,6 +34,11 @@ chcp 65001 > $null
 ### 検証（保存後の必須チェック）
 
 - 保存後は再読込し、日本語の代表行が壊れていないことを確認すること
+- 保存後に `npm run test:encoding` を実行すること（BOM・改行・文字化け・代表文字列を検査する）
+- Markdown・JSON・YAML・ソースを変えたら `npx prettier --check <ファイル>` も実行すること
+- 改行の既定は LF。CRLF は `AGENTS.md` など `config/encoding-policy.json` の `eolExceptions` にある3ファイルだけ
+- `Get-Content` で読んで `Set-Content` で書き戻すと LF が CRLF に変わる。元の改行を保つこと
+- PowerShell 5.1 の `-Encoding utf8` は BOM を付ける。5.1 では `[IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))` を使うこと
 - 以下のいずれかが検出されたら **異常として停止し報告すること**:
   - U+FFFD（` `）の出現または増加
   - `?` の不自然な増加
@@ -47,7 +52,7 @@ chcp 65001 > $null
 
 ## 作業前後のルール
 
-- ファイル修正の前に必ず `git status` を確認し、変更が無いクリーンな状態にすること
+- ファイル修正の前に必ず `git status` を確認し、追跡ファイルに未コミットの変更が無い状態にすること（未追跡の `artifacts/` は対象外）
 - 修正前に「これから何を変えるか」を1〜3行で宣言してから着手すること
 - 修正後は差分を要約し、文字コード関連の変化があれば明示すること
 
@@ -56,6 +61,27 @@ chcp 65001 > $null
 - OS: Windows 11
 - Shell: PowerShell 7（無ければ 5.1）
 - すべてのファイル操作は **PowerShell で実行**すること（bash 系コマンドは使わない）
+
+## 開発コマンドと構成
+
+- 必要環境：Node.js 24.19.0・npm 11.19.0（`engines` で固定）。`npm ci` の postinstall が zip.js の補正を適用する。
+- `npm run dev`：開発サーバー（`http://localhost:3000`）。Service Worker は無効。PWA の確認は `npm run build:release-a` の後に `npm run preview`。
+- `npm run typecheck`／`npm run lint`（warning も0件）／`npm run format:check`／`npm run test:encoding`
+- `npm run test:unit`／`test:integration`／`test:worker`。1ファイルだけなら `npx vitest run --project unit <パス>`。
+- ファイル名で project が決まる：`*.integration.test.ts(x)` は integration（jsdom）、`*.worker.test.ts(x)` は worker、それ以外の `*.test.ts(x)` は unit（node）。
+- `npm run quality:local`：手元用の一括検査。`quality` は Node の版が一致しないと止まり、カバレッジ検査も含む。
+- コマンドの一覧と実装場所の表は `README.md` の「開発者向けセットアップ」にある。
+
+## 現行の性能・テスト実行ルール（要約・2026-12-04 時点）
+
+以下の日付付きの各節を順に適用した結果の要約。食い違う場合は日付付きの節を優先し、本節を直す。
+
+- 通常CI（PR・main への push）と日常の確認：性能4群は実行しない。`npm run test:browser:functional`（`test:browser:pr` も同じ）で一般機能だけを実行する。手元は4並列、GitHub Actions は1並列。
+- 性能測定：必要時だけ手動。`npm run test:browser:completion` または Actions の `Shopping and D&D performance (manual)`。`completion` 各10回・全144ケース（shopping16・range20・drag8・transfer100）・全群1並列・retry 0。
+- 時間基準：`shopping` は中央値65.0ms以下・95%点100ms以下。`range`／`drag`／`transfer` は中央値・95%点とも160.0ms以下（`dnd-selection-rendering-160-160-2026-10-28`）。
+- 1,500品目：任意診断（`npm run test:shopping-large-list-diagnostic:run`）。合格の証拠に使わない。
+- 測定していない変更は「性能未確認」と書く。通常CI・`test:performance:quick`・部分実行・`pr` profile の通過を性能合格へ読み替えない。
+- 過去のraw・当初合否・元artifactは書き換えない。基準や計測器が変わったら別記録にする。
 
 ## レビュー対象の利用前提（2026-10-16 ユーザー指定）
 
@@ -93,7 +119,7 @@ chcp 65001 > $null
 - GitHubのPR eventは `pr`、非PRの通常受入は `completion` を選ぶ。個別の性能群を直接実行する場合も同じprofileを指定し、部分実行の成功で全条件完了と判定しない。
 - 過去20回のraw・当初の合否・元artifactと中断した採取は保持する。新しい回数のrunは独立した記録にし、旧runの切り詰め、成功分だけの補充、PR／完了profileの混在で合格を作らない。後続作業者も本節を適用し、README・現行性能基準・通常runner／CIの指定を揃える。
 
-## D&D計画の対象3群を150msへ変更（2026-10-26 ユーザー指定・最新版）
+## D&D計画の対象3群を150msへ変更（2026-10-26 ユーザー指定・履歴。下の「160msへ変更」で上書き）
 
 - 対象プランに直接関連する性能試験群 `range`／`drag`／`transfer` は、中央値150.0ms以下・95%点150.0ms以下を現行の通過基準とする。本節は上記の当時の110ms／110msだけを上書きする。通常の買い物6操作（`shopping`）と対象外動作は中央値65.0ms以下・95%点100ms以下を維持し、150msを適用しない。
 - 回数はPR確認の各2回・実装完了判定の各10回、既定は `completion` のままとする。shopping150／500品目16条件・range20・drag8・transfer100の全144ケース、全操作・終了点・fixture・ウォームアップ・ジェスチャー・保存の原子性と整合性・retry 0は変更しない。1,500品目は引き続き通常の修正・必須受入対象外とする。
