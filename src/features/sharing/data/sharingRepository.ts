@@ -1,0 +1,234 @@
+import { SharingError } from "../domain/errors";
+import {
+  applyEventIdentityChange,
+  parseRoomLinkRecord,
+} from "../domain/roomLink";
+import {
+  SHARING_RECORD_SCHEMA_VERSION,
+  type LocalEventIdentityChange,
+  type NewRoomLink,
+  type ReplicaRecord,
+  type RoomLinkRecord,
+} from "../types";
+import {
+  SHARING_ROOM_INDEX,
+  SHARING_STORES,
+  runSharingTransaction,
+  sharingRequest,
+} from "./sharingDb";
+
+/**
+ * The only data access boundary of sharing. Every write is one transaction,
+ * so a room link is never left half changed, and tabs that write at the
+ * same time are ordered by the database.
+ */
+export interface SharingRepository {
+  listRoomLinks(): Promise<RoomLinkRecord[]>;
+  /** Links a room to an event. An event holds one live room link at most. */
+  saveRoomLink(link: NewRoomLink): Promise<RoomLinkRecord>;
+  /** Follows a committed rename or delete. Returns the changed links. */
+  applyEventIdentityChange(
+    change: LocalEventIdentityChange,
+  ): Promise<RoomLinkRecord[]>;
+  /** Points a room at another event after the user confirmed it. */
+  relinkRoom(roomId: string, eventName: string): Promise<RoomLinkRecord>;
+  /** Removes a room link and everything stored for that room. */
+  removeRoom(roomId: string): Promise<void>;
+  putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  listReplicaItemIds(roomId: string): Promise<string[]>;
+}
+
+const unknownRecord = (): SharingError =>
+  new SharingError(
+    "sharing-database-unavailable",
+    "共有用の保存領域に、この版で読めない記録があります。",
+  );
+
+const conflict = (eventName: string): SharingError =>
+  new SharingError(
+    "room-link-conflict",
+    `「${eventName}」は既に別の共有ルームに結び付いています。`,
+  );
+
+async function readRoomLinks(
+  transaction: IDBTransaction,
+): Promise<RoomLinkRecord[]> {
+  const stored: unknown[] = await sharingRequest(
+    transaction.objectStore(SHARING_STORES.roomLinks).getAll(),
+  );
+  return stored.map((value) => {
+    const link = parseRoomLinkRecord(value);
+    // An unknown record is neither dropped nor guessed at.
+    if (!link) throw unknownRecord();
+    return link;
+  });
+}
+
+const assertEventFree = (
+  links: readonly RoomLinkRecord[],
+  roomId: string,
+  eventName: string,
+): void => {
+  if (
+    links.some(
+      (link) =>
+        link.roomId !== roomId &&
+        link.state === "linked" &&
+        link.eventName === eventName,
+    )
+  )
+    throw conflict(eventName);
+};
+
+export function createSharingRepository(
+  db: IDBDatabase,
+  now: () => number = Date.now,
+): SharingRepository {
+  const roomStores = [
+    SHARING_STORES.replicas,
+    SHARING_STORES.outbox,
+    SHARING_STORES.mapState,
+    SHARING_STORES.routeState,
+  ] as const;
+  return {
+    listRoomLinks: () =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks],
+        "readonly",
+        readRoomLinks,
+      ),
+
+    saveRoomLink: (input) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks],
+        "readwrite",
+        async (transaction) => {
+          const links = await readRoomLinks(transaction);
+          if (links.some((link) => link.roomId === input.roomId))
+            throw new SharingError(
+              "room-link-conflict",
+              "この共有ルームは既にイベントへ結び付いています。",
+            );
+          assertEventFree(links, input.roomId, input.eventName);
+          const time = now();
+          const record: RoomLinkRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: input.roomId,
+            eventName: input.eventName,
+            state: "linked",
+            uid: input.uid ?? null,
+            role: input.role ?? null,
+            linkedAt: time,
+            updatedAt: time,
+          };
+          await sharingRequest(
+            transaction.objectStore(SHARING_STORES.roomLinks).add(record),
+          );
+          return record;
+        },
+      ),
+
+    applyEventIdentityChange: (change) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks],
+        "readwrite",
+        async (transaction) => {
+          const links = await readRoomLinks(transaction);
+          const time = now();
+          const changed: RoomLinkRecord[] = [];
+          for (const link of links) {
+            const next = applyEventIdentityChange(link, change, time);
+            if (!next) continue;
+            await sharingRequest(
+              transaction.objectStore(SHARING_STORES.roomLinks).put(next),
+            );
+            changed.push(next);
+          }
+          return changed;
+        },
+      ),
+
+    relinkRoom: (roomId, eventName) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks],
+        "readwrite",
+        async (transaction) => {
+          const links = await readRoomLinks(transaction);
+          const current = links.find((link) => link.roomId === roomId);
+          if (!current)
+            throw new SharingError(
+              "room-link-conflict",
+              "結び直す共有ルームが見つかりません。",
+            );
+          assertEventFree(links, roomId, eventName);
+          const next: RoomLinkRecord = {
+            ...current,
+            eventName,
+            state: "linked",
+            updatedAt: now(),
+          };
+          await sharingRequest(
+            transaction.objectStore(SHARING_STORES.roomLinks).put(next),
+          );
+          return next;
+        },
+      ),
+
+    removeRoom: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks, SHARING_STORES.roomState, ...roomStores],
+        "readwrite",
+        async (transaction) => {
+          for (const name of roomStores) {
+            const store = transaction.objectStore(name);
+            const keys = await sharingRequest(
+              store.index(SHARING_ROOM_INDEX).getAllKeys(roomId),
+            );
+            for (const key of keys) await sharingRequest(store.delete(key));
+          }
+          await sharingRequest(
+            transaction.objectStore(SHARING_STORES.roomState).delete(roomId),
+          );
+          await sharingRequest(
+            transaction.objectStore(SHARING_STORES.roomLinks).delete(roomId),
+          );
+        },
+      ),
+
+    putReplicas: (records) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.replicas],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.replicas);
+          for (const record of records) await sharingRequest(store.put(record));
+        },
+      ),
+
+    listReplicaItemIds: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.replicas],
+        "readonly",
+        async (transaction) => {
+          const keys = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.replicas)
+              .index(SHARING_ROOM_INDEX)
+              .getAllKeys(roomId),
+          );
+          return keys.map((key) => {
+            const itemId = Array.isArray(key) ? key[1] : undefined;
+            if (typeof itemId !== "string") throw unknownRecord();
+            return itemId;
+          });
+        },
+      ),
+  };
+}

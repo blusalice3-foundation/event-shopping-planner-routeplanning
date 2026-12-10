@@ -1,0 +1,287 @@
+// @vitest-environment jsdom
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveRoomLink } from "../domain/roomLink";
+import type { ReplicaRecord } from "../types";
+import {
+  SHARING_STORES,
+  openSharingDatabase,
+  runSharingTransaction,
+  sharingRequest,
+} from "./sharingDb";
+import {
+  createSharingRepository,
+  type SharingRepository,
+} from "./sharingRepository";
+
+let db: IDBDatabase;
+let repository: SharingRepository;
+let clock: number;
+
+beforeEach(async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  clock = 100;
+  db = await openSharingDatabase();
+  repository = createSharingRepository(db, () => clock);
+});
+afterEach(() => {
+  db.close();
+  vi.unstubAllGlobals();
+});
+
+const replica = (roomId: string, itemId: string): ReplicaRecord => ({
+  schemaVersion: 1,
+  roomId,
+  itemId,
+  rowVersion: 1,
+  item: null,
+});
+
+const countAll = (
+  store: (typeof SHARING_STORES)[keyof typeof SHARING_STORES],
+) =>
+  runSharingTransaction(db, [store], "readonly", (transaction) =>
+    sharingRequest(transaction.objectStore(store).count()),
+  );
+
+describe("room links", () => {
+  it("stores a link by room ID", async () => {
+    const saved = await repository.saveRoomLink({
+      roomId: "room",
+      eventName: "即売会",
+      uid: "uid-1",
+      role: "host",
+    });
+    expect(saved).toEqual({
+      schemaVersion: 1,
+      roomId: "room",
+      eventName: "即売会",
+      state: "linked",
+      uid: "uid-1",
+      role: "host",
+      linkedAt: 100,
+      updatedAt: 100,
+    });
+    expect(await repository.listRoomLinks()).toEqual([saved]);
+  });
+
+  // 1つのlocal eventに結び付けられるroomは、同時に1つまで。
+  it("refuses a second room for the same event and a second link for a room", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await expect(
+      repository.saveRoomLink({ roomId: "other", eventName: "即売会" }),
+    ).rejects.toMatchObject({ code: "room-link-conflict" });
+    await expect(
+      repository.saveRoomLink({ roomId: "room", eventName: "別のイベント" }),
+    ).rejects.toMatchObject({ code: "room-link-conflict" });
+    expect(await repository.listRoomLinks()).toHaveLength(1);
+  });
+
+  // 完了条件：room linkが、event renameの後も同じeventを指す。
+  it("follows a rename of the linked event", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveRoomLink({ roomId: "other", eventName: "別" });
+    clock = 200;
+    const changed = await repository.applyEventIdentityChange({
+      kind: "rename",
+      previousName: "即売会",
+      nextName: "冬の即売会",
+    });
+    expect(changed).toMatchObject([
+      { roomId: "room", eventName: "冬の即売会", state: "linked" },
+    ]);
+    const links = await repository.listRoomLinks();
+    expect(links.find((link) => link.roomId === "room")).toMatchObject({
+      eventName: "冬の即売会",
+      state: "linked",
+      linkedAt: 100,
+      updatedAt: 200,
+    });
+    expect(links.find((link) => link.roomId === "other")).toMatchObject({
+      eventName: "別",
+      updatedAt: 100,
+    });
+  });
+
+  it("stops the link when the linked event is deleted, and keeps the record", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    const changed = await repository.applyEventIdentityChange({
+      kind: "delete",
+      name: "即売会",
+    });
+    expect(changed).toMatchObject([{ roomId: "room", state: "event-deleted" }]);
+    expect(await repository.listRoomLinks()).toMatchObject([
+      { roomId: "room", eventName: "即売会", state: "event-deleted" },
+    ]);
+    // 削除済みのeventの名前は、別のroomが使える。
+    await repository.saveRoomLink({ roomId: "new", eventName: "即売会" });
+  });
+
+  it("ignores a rename or delete of an event that is not linked", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    expect(
+      await repository.applyEventIdentityChange({
+        kind: "rename",
+        previousName: "別",
+        nextName: "別2",
+      }),
+    ).toEqual([]);
+    expect(
+      await repository.applyEventIdentityChange({ kind: "delete", name: "別" }),
+    ).toEqual([]);
+    expect(await repository.listRoomLinks()).toMatchObject([
+      { eventName: "即売会", state: "linked", updatedAt: 100 },
+    ]);
+  });
+
+  // 完了条件：共有moduleが動いていない間のrenameの後は、item IDの一致で結び直せる。
+  it("relinks by item ID after a rename it did not see", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.putReplicas([replica("room", "a"), replica("room", "b")]);
+    // ここで、共有moduleが動いていない版がeventを改名した（room linkは古い名前のまま）。
+    const events = { 冬の即売会: ["a", "b", "c"], 無関係: ["z"] };
+    const links = await repository.listRoomLinks();
+    const resolution = resolveRoomLink(
+      links[0]!,
+      await repository.listReplicaItemIds("room"),
+      events,
+      links,
+    );
+    expect(resolution).toMatchObject({
+      status: "stopped",
+      cause: "event-not-found",
+      candidates: [{ eventName: "冬の即売会", matchedItemCount: 2 }],
+    });
+
+    clock = 300;
+    await repository.relinkRoom("room", "冬の即売会");
+
+    const relinked = await repository.listRoomLinks();
+    expect(relinked).toMatchObject([
+      {
+        roomId: "room",
+        eventName: "冬の即売会",
+        state: "linked",
+        updatedAt: 300,
+      },
+    ]);
+    expect(
+      resolveRoomLink(relinked[0]!, ["a", "b"], events, relinked).status,
+    ).toBe("linked");
+  });
+
+  it("relinks a stopped link and refuses an event another room holds", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveRoomLink({ roomId: "other", eventName: "別" });
+    await repository.applyEventIdentityChange({
+      kind: "delete",
+      name: "即売会",
+    });
+    await expect(repository.relinkRoom("room", "別")).rejects.toMatchObject({
+      code: "room-link-conflict",
+    });
+    await expect(repository.relinkRoom("missing", "新")).rejects.toMatchObject({
+      code: "room-link-conflict",
+    });
+    await repository.relinkRoom("room", "復元した即売会");
+    expect(
+      (await repository.listRoomLinks()).find((link) => link.roomId === "room"),
+    ).toMatchObject({ eventName: "復元した即売会", state: "linked" });
+  });
+
+  it("marks a dangling link when another event is renamed onto its name", async () => {
+    await repository.saveRoomLink({ roomId: "stale", eventName: "後" });
+    await repository.saveRoomLink({ roomId: "room", eventName: "前" });
+    await repository.applyEventIdentityChange({
+      kind: "rename",
+      previousName: "前",
+      nextName: "後",
+    });
+    const links = await repository.listRoomLinks();
+    expect(links.find((link) => link.roomId === "room")).toMatchObject({
+      eventName: "後",
+      state: "linked",
+    });
+    expect(links.find((link) => link.roomId === "stale")).toMatchObject({
+      eventName: "後",
+      state: "event-missing",
+    });
+  });
+
+  it("removes a room with everything stored for it, and nothing of another room", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveRoomLink({ roomId: "other", eventName: "別" });
+    await repository.putReplicas([
+      replica("room", "a"),
+      replica("room", "b"),
+      replica("other", "a"),
+    ]);
+    await repository.removeRoom("room");
+    expect(await repository.listRoomLinks()).toMatchObject([
+      { roomId: "other" },
+    ]);
+    expect(await repository.listReplicaItemIds("room")).toEqual([]);
+    expect(await repository.listReplicaItemIds("other")).toEqual(["a"]);
+    expect(await countAll(SHARING_STORES.replicas)).toBe(1);
+  });
+
+  it("keeps item IDs that contain a separator apart", async () => {
+    await repository.putReplicas([
+      replica("room", "a:b"),
+      replica("room:a", "b"),
+    ]);
+    expect(await repository.listReplicaItemIds("room")).toEqual(["a:b"]);
+    expect(await repository.listReplicaItemIds("room:a")).toEqual(["b"]);
+  });
+});
+
+describe("records this version cannot read", () => {
+  const putRaw = (value: unknown) =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomLinks],
+      "readwrite",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomLinks).put(value),
+        ),
+    );
+
+  // 認識できない記録は、推測で直さない。共有だけを使えない状態にする。
+  it("makes sharing unavailable instead of guessing, and keeps the record", async () => {
+    const unknown = { roomId: "room", schemaVersion: 2, event: "即売会" };
+    await putRaw(unknown);
+    await expect(repository.listRoomLinks()).rejects.toMatchObject({
+      code: "sharing-database-unavailable",
+    });
+    await expect(
+      repository.saveRoomLink({ roomId: "new", eventName: "新" }),
+    ).rejects.toMatchObject({ code: "sharing-database-unavailable" });
+    await expect(
+      repository.applyEventIdentityChange({ kind: "delete", name: "即売会" }),
+    ).rejects.toMatchObject({ code: "sharing-database-unavailable" });
+    expect(
+      await runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks],
+        "readonly",
+        (transaction) =>
+          sharingRequest(
+            transaction.objectStore(SHARING_STORES.roomLinks).getAll(),
+          ),
+      ),
+    ).toEqual([unknown]);
+  });
+});
+
+describe("a database that was closed", () => {
+  it("reports sharing as unavailable", async () => {
+    db.close();
+    await expect(repository.listRoomLinks()).rejects.toMatchObject({
+      code: "sharing-database-unavailable",
+    });
+    await expect(
+      repository.saveRoomLink({ roomId: "room", eventName: "即売会" }),
+    ).rejects.toMatchObject({ code: "sharing-database-unavailable" });
+  });
+});

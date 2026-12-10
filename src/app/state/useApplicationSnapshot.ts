@@ -18,6 +18,15 @@ import type {
   ShoppingMoveCompletion,
 } from "../commands/ApplicationSnapshotCommitPort";
 import type { ApplicationShoppingMove } from "../ports/PersistenceCommandPort";
+import type {
+  EventEditGuardPort,
+  EventIdentityChange,
+} from "../ports/EventEditGuardPort";
+import {
+  findBlockedEvent,
+  findBlockedStoreChange,
+  type BlockedEdit,
+} from "./eventEditGuard";
 import {
   isPersistenceWriteStopReason,
   type PersistenceWriteStopReason,
@@ -440,14 +449,48 @@ export class MutationCancelledError extends Error {
     this.name = "MutationCancelled";
   }
 }
+/**
+ * The event is read-only in this tab. Nothing was queued or saved, so callers
+ * treat it as a cancelled operation; the reason is shown by the edit guard.
+ */
+export class EventEditBlockedError extends MutationCancelledError {
+  constructor(
+    readonly eventName: string,
+    readonly reason: string,
+  ) {
+    super();
+    this.message = reason;
+  }
+}
+export interface ApplicationSnapshotOptions {
+  /** Makes some events read-only in this tab. Read on every edit. */
+  editGuard?: EventEditGuardPort;
+  /** An event was renamed or deleted and the change is saved. */
+  onEventIdentityCommitted?(change: EventIdentityChange): void;
+}
 
 /** Committed state stays separate from accepted edits retained after a save failure. */
 export function useApplicationSnapshot(
   persistence: PersistenceCommandPort,
   eventName: string | null,
   day: string,
+  options?: ApplicationSnapshotOptions,
 ) {
   const [raw, setRaw] = useState(emptyApplicationSnapshot);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  /** Reports a refused edit and returns the error callers may throw. */
+  const refuseEdit = useCallback((edit: BlockedEdit): EventEditBlockedError => {
+    try {
+      optionsRef.current?.editGuard?.onEditBlocked?.(
+        edit.eventName,
+        edit.reason,
+      );
+    } catch {
+      // The edit stays refused even if the notice cannot be shown.
+    }
+    return new EventEditBlockedError(edit.eventName, edit.reason);
+  }, []);
   const projectForDisplay = useMemo(createConsistencySnapshotProjector, []);
   const rawRef = useRef(raw);
   const readGuardGenerations = useRef<() => Readonly<Record<string, number>>>(
@@ -746,6 +789,8 @@ export function useApplicationSnapshot(
           setFailure(error.message);
           terminalCleanupRef.current(error);
         },
+        onEventIdentityCommitted: (change) =>
+          optionsRef.current?.onEventIdentityCommitted?.(change),
         onExpired: (ids) => {
           const expired = new Set(ids);
           submitted.current
@@ -1073,7 +1118,7 @@ export function useApplicationSnapshot(
     },
     [coordinator, rebuildPreview, releasePending, stopWrites],
   );
-  const request = useCallback(
+  const requestAccepted = useCallback(
     (
       intent: Omit<MutationIntent, "id"> & { id?: string },
     ): Promise<PersistenceSnapshot> => {
@@ -1151,6 +1196,25 @@ export function useApplicationSnapshot(
     },
     [coordinator, handleResult, fail, rebuildPreview],
   );
+  /**
+   * Commands enter here. A command that names a read-only event is refused
+   * before anything is queued. Setter batches are checked where the edit is
+   * made (per store) and go to `requestAccepted` directly.
+   */
+  const request = useCallback(
+    (
+      intent: Omit<MutationIntent, "id"> & { id?: string },
+    ): Promise<PersistenceSnapshot> => {
+      const blocked = findBlockedEvent(
+        optionsRef.current?.editGuard,
+        intent.events,
+      );
+      return blocked
+        ? Promise.reject(refuseEdit(blocked))
+        : requestAccepted(intent);
+    },
+    [refuseEdit, requestAccepted],
+  );
   const submitBatch = useCallback(
     (batch: Batch) => {
       if (batch.itemContentEdits) batch.retainOnConflict = true;
@@ -1176,7 +1240,7 @@ export function useApplicationSnapshot(
                     ),
                 ),
               );
-      return request({
+      return requestAccepted({
         id: batch.id,
         events,
         itemContentEdits: batch.itemContentEdits,
@@ -1238,7 +1302,7 @@ export function useApplicationSnapshot(
         },
       });
     },
-    [request, rebuildPreview],
+    [requestAccepted, rebuildPreview],
   );
   const flushDraft = useCallback(() => {
     if (writeStopReason.current) return;
@@ -1276,6 +1340,17 @@ export function useApplicationSnapshot(
               typeof action === "function"
                 ? (action as (value: typeof current) => typeof current)(current)
                 : action;
+            const blocked = findBlockedStoreChange(
+              optionsRef.current?.editGuard,
+              key,
+              previous,
+              next,
+              semanticEqual,
+            );
+            if (blocked) {
+              refuseEdit(blocked);
+              return previous;
+            }
             // Submit accepted memo input before combining it with a structural proposal.
             if (
               draft.current &&
@@ -1327,12 +1402,19 @@ export function useApplicationSnapshot(
           },
         ]),
       ) as unknown as PersistedStateSetters,
-    [flushDraft, rebuildPreview],
+    [flushDraft, rebuildPreview, refuseEdit],
   );
   const queueShoppingMovePatch = useCallback<QueueShoppingMovePatch>(
     (input) => {
       const stopped = writeStopReason.current;
       if (stopped) return { status: "blocked", reason: stopped.message };
+      const readOnly = findBlockedEvent(optionsRef.current?.editGuard, [
+        input.eventName,
+      ]);
+      if (readOnly) {
+        refuseEdit(readOnly);
+        return { status: "blocked", reason: readOnly.reason };
+      }
       const context = contextRef.current;
       if (
         input.eventName !== context.eventName ||
@@ -1565,7 +1647,7 @@ export function useApplicationSnapshot(
         };
       }
     },
-    [coordinator, flushDraft],
+    [coordinator, flushDraft, refuseEdit],
   );
   const updateItemFields = useCallback(
     (
@@ -1578,6 +1660,14 @@ export function useApplicationSnapshot(
       )
         ? inputOrInputs
         : [inputOrInputs as UpdateItemFieldsInput];
+      const readOnly = findBlockedEvent(
+        optionsRef.current?.editGuard,
+        inputs.map((input) => input.eventName),
+      );
+      if (readOnly) {
+        refuseEdit(readOnly);
+        return;
+      }
       if (draft.current && !draft.current.itemContentEdits) flushDraft();
       const source = previewRef.current;
       registerItemGuardGenerations(source, readGuardGenerations.current());
@@ -1692,7 +1782,7 @@ export function useApplicationSnapshot(
       }
       finishInput();
     },
-    [flushDraft],
+    [flushDraft, refuseEdit],
   );
   const hydrationSetters = useMemo(
     () =>
@@ -1762,6 +1852,21 @@ export function useApplicationSnapshot(
       // The submitted patch was computed from this render, not the pending preview.
       // Capture only its changes; queued plans apply them to the latest snapshot.
       const base = values;
+      const guard = optionsRef.current?.editGuard;
+      const readOnly =
+        findBlockedEvent(guard, [settings?.eventName]) ??
+        Object.entries(patch)
+          .map(([store, value]) =>
+            findBlockedStoreChange(
+              guard,
+              store,
+              base[store as keyof typeof base],
+              value,
+              semanticEqual,
+            ),
+          )
+          .find((entry) => entry !== null);
+      if (readOnly) throw refuseEdit(readOnly);
       const next = { ...base, ...patch };
       if (settings) {
         next.eventConsistency = structuredClone(next.eventConsistency);
@@ -1784,7 +1889,7 @@ export function useApplicationSnapshot(
         assertCurrent,
       });
     },
-    [day, eventName, flushDraft, submitBatch, values],
+    [day, eventName, flushDraft, refuseEdit, submitBatch, values],
   );
   useEffect(
     () =>

@@ -15,6 +15,7 @@ import {
   buildReleaseContext,
   createArtifactManifestFromOutput,
   calculateBuildInputClosure,
+  collectPublicBuildEnvironment,
   createBootstrapInput,
   createBootstrapStaging,
   assertIndependentBuildReproducibility,
@@ -71,6 +72,7 @@ import {
 } from "./lib/csp-delivery.mjs";
 import { verifyReleasePackage } from "./verify-release-artifact.mjs";
 import { runPinnedVercelBuild } from "./build-release-artifact.mjs";
+import { buildClosedVercelCommandEnvironment } from "./provider/vercel-command-environment.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -245,6 +247,92 @@ test("Vercel build launcher passes only closed build authority", () => {
     "non-promotable-artifact-drill",
   );
   assert.equal(invocation.options.env.VERCEL_TOKEN, "provider-token-secret");
+});
+
+test("sharing build constants pass every build allowlist and reach the client", async () => {
+  const sharingNames = [
+    "VITE_FIREBASE_API_KEY",
+    "VITE_FIREBASE_APP_ID",
+    "VITE_FIREBASE_AUTH_DOMAIN",
+    "VITE_FIREBASE_PROJECT_ID",
+    "VITE_SHARING_ENABLED",
+    "VITE_SHARING_GOOGLE_CLIENT_ID",
+  ];
+  const sharingValues = Object.fromEntries(
+    sharingNames.map((name) => [name, `fixture-${name.toLowerCase()}`]),
+  );
+
+  const collected = collectPublicBuildEnvironment({
+    PATH: "C:\\tools",
+    VITE_PERSISTENCE_RELEASE_CHANNEL: "release-a",
+    VITE_PERSISTENCE_LEGACY_CLEANUP: "false",
+    VITE_IGNORED_UNDEFINED: undefined,
+    ...sharingValues,
+  });
+  assert.deepEqual(Object.keys(collected.document.values), [
+    ...sharingNames.slice(0, 4),
+    "VITE_PERSISTENCE_LEGACY_CLEANUP",
+    "VITE_PERSISTENCE_RELEASE_CHANNEL",
+    ...sharingNames.slice(4),
+  ]);
+  assert.equal(
+    collected.document.values.VITE_SHARING_ENABLED,
+    sharingValues.VITE_SHARING_ENABLED,
+  );
+  assert.match(collected.hash, /^[0-9a-f]{64}$/);
+  assert.notEqual(
+    collected.hash,
+    collectPublicBuildEnvironment({}).hash,
+    "sharing settings are part of the recorded build input",
+  );
+  assert.throws(
+    () => collectPublicBuildEnvironment({ VITE_FIREBASE_UNLISTED: "x" }),
+    /not allowlisted: VITE_FIREBASE_UNLISTED/,
+  );
+  assert.throws(
+    () =>
+      collectPublicBuildEnvironment({
+        VITE_PERSISTENCE_RELEASE_CHANNEL: "release-b",
+      }),
+    /require Release A/,
+  );
+  assert.throws(
+    () =>
+      collectPublicBuildEnvironment({
+        VITE_PERSISTENCE_LEGACY_CLEANUP: "true",
+      }),
+    /legacy cleanup hard-off/,
+  );
+
+  const vercelEnvironment = buildClosedVercelCommandEnvironment(
+    {
+      PATH: "C:\\tools",
+      VERCEL_ORG_ID: "team_foundation",
+      VERCEL_PROJECT_ID: "project_foundation",
+      VERCEL_TOKEN: "provider-token-secret",
+    },
+    { additionalEnvironment: sharingValues },
+  );
+  for (const name of sharingNames) {
+    assert.equal(vercelEnvironment[name], sharingValues[name]);
+  }
+
+  // The client receives a constant only through `define`, and reads it
+  // through the declaration in src/vite-env.d.ts.
+  const [viteConfig, viteEnvironmentTypes] = await Promise.all([
+    readFile(path.join(root, "vite.config.ts"), "utf8"),
+    readFile(path.join(root, "src", "vite-env.d.ts"), "utf8"),
+  ]);
+  for (const name of sharingNames) {
+    assert.ok(
+      viteConfig.includes(`"import.meta.env.${name}"`),
+      `vite.config.ts must define ${name}`,
+    );
+    assert.ok(
+      viteEnvironmentTypes.includes(`readonly ${name}?: string;`),
+      `src/vite-env.d.ts must declare ${name}`,
+    );
+  }
 });
 
 const createFixtureOuterAgent = (sourceSha) => {

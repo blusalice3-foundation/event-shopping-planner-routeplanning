@@ -1,0 +1,19 @@
+/**
+ * Lets a feature make some events read-only in this tab (sharing: another
+ * tab is the one that sends and receives). The application state layer asks
+ * this port before it accepts an edit; it does not know why an event is
+ * blocked.
+ */
+export interface EventEditGuardPort {
+  /** The events this tab must not edit. Empty in the ordinary case. */
+  blockedEventNames(): ReadonlySet<string>;
+  /** Why the event cannot be edited, for display. */
+  blockedReason(eventName: string): string;
+  /** Called each time an edit was refused. */
+  onEditBlocked?(eventName: string, reason: string): void;
+}
+
+/** A committed change of an event's name or existence. */
+export type EventIdentityChange =
+  | { kind: "rename"; previousName: string; nextName: string }
+  | { kind: "delete"; name: string };

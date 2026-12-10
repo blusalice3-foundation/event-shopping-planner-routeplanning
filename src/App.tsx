@@ -62,6 +62,14 @@ import { useListInteractionState } from "./features/lists/hooks/useListInteracti
 import AppHeaderShell from "./features/app-shell/components/AppHeaderShell";
 import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
+import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
+import SharingPanel from "./features/sharing/components/SharingPanel";
+import SharingStatus from "./features/sharing/components/SharingStatus";
+import {
+  useSharingBridgeState,
+  useSharingEditBlockedNotice,
+} from "./features/sharing/hooks/useSharingSession";
+import { sharingAvailability } from "./features/sharing/sharingBuildConfig";
 import BackupRestoreDialog from "./components/BackupRestoreDialog";
 import PersistenceStatusIndicator from "./components/PersistenceStatusIndicator";
 import PersistenceRecoveryScreen from "./components/PersistenceRecoveryScreen";
@@ -142,6 +150,12 @@ const sortLabels: Record<SortState, string> = {
   LimitedPurchase: "\u9650\u6570",
 };
 
+// 共有との接続。機能フラグがOFFの版では、どちらも何もしない。
+const sharingApplicationOptions = {
+  editGuard: sharingBridge.editGuard,
+  onEventIdentityCommitted: sharingBridge.notifyEventIdentityChange,
+};
+
 const App: React.FC = () => {
   const [unsavedRecoveryRecords, setUnsavedRecoveryRecords] =
     useState(readUnsavedChanges);
@@ -159,7 +173,14 @@ const App: React.FC = () => {
     appRuntime.persistenceCommands,
     activeEventName,
     activeTab,
+    sharingApplicationOptions,
   );
+  // 共有（機能フラグがONの版だけ動く）。別のタブが共有を担当している間、共有中のイベントは
+  // このタブでは編集できない。
+  const sharingState = useSharingBridgeState();
+  const [sharingPanelOpen, setSharingPanelOpen] = useState(false);
+  const sharedEventReadOnly =
+    activeEventName !== null && sharingState.blockedEvents.has(activeEventName);
   const conflictRetryButtonRef = useRef<HTMLButtonElement>(null);
   const latestRetryableFailures = useRef(application.retryableFailures);
   latestRetryableFailures.current = application.retryableFailures;
@@ -356,6 +377,19 @@ const App: React.FC = () => {
   } = overlayController;
   const xlsxOperationActivity =
     concurrentStatus.xlsxOperation?.activity ?? null;
+  useSharingEditBlockedNotice((reason) =>
+    overlayCommands.status.showSmartInsertToast(reason, "error"),
+  );
+  const sharingEntry = useMemo(
+    () =>
+      sharingAvailability.enabled
+        ? {
+            availability: sharingAvailability,
+            onOpen: () => setSharingPanelOpen(true),
+          }
+        : null,
+    [],
+  );
   const {
     setMapTabMenuOpen,
     highlightedMapCell,
@@ -2297,6 +2331,12 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-200 font-sans">
       <MutationConfirmationDialog application={application} />
+      {sharingPanelOpen && (
+        <SharingPanel
+          eventLists={eventLists}
+          onClose={() => setSharingPanelOpen(false)}
+        />
+      )}
       {placementRejection && (
         <div
           role="alert"
@@ -2474,11 +2514,16 @@ const App: React.FC = () => {
           </label>
         )}
       <AppHeaderShell
+        sharingEntry={sharingEntry}
         notice={
+          sharedEventReadOnly ||
           unsavedRecoveryRecords.length > 0 ||
           application.unsavedJournalFailed ||
           autosaveJournalFailed ? (
             <>
+              {sharedEventReadOnly && activeEventName !== null && (
+                <SharingStatus eventName={activeEventName} />
+              )}
               <UnsavedChangesRecoveryNotice
                 ready={isInitialized}
                 onResume={application.resumeUnsavedChanges}

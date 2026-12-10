@@ -126,6 +126,21 @@
       "id": "outer-agent-no-package-import",
       "sourceRegex": "^src/pwa/(?:recovery/|releaseIdentityProtocol\\.ts$)",
       "packageRegex": ".+"
+    },
+    {
+      "id": "firebase-sdk-only-in-sharing-adapter",
+      "sourceRegex": "^src/(?!features/sharing/data/firebase(?:Runtime|AuthApi|SharingApi)\\.ts$)",
+      "packageRegex": "^(?:firebase|@firebase)(?:/|$)"
+    },
+    {
+      "id": "sharing-no-existing-persistence",
+      "sourceRegex": "^src/features/sharing/",
+      "targetRegex": "^src/(?:persistence/|utils/indexedDB\\.ts$|hooks/useIndexedDbPersistence\\.ts$)"
+    },
+    {
+      "id": "sharing-ui-no-data-adapter",
+      "sourceRegex": "^src/features/sharing/components/",
+      "targetRegex": "^src/features/sharing/data/"
     }
   ],
   "requiredDirectImportRules": [
@@ -188,6 +203,28 @@
       "id": "outer-agent-closed-graph",
       "entry": "src/pwa/recovery/outerAgentEntry.ts",
       "forbiddenTargetRegex": "^(?!src/pwa/(?:recovery/|releaseIdentityProtocol\\.ts$)).+"
+    },
+    {
+      "id": "application-startup-no-firebase-sdk",
+      "entry": "src/index.tsx",
+      "importKinds": "static",
+      "forbiddenTargetRegex": "^src/features/sharing/data/firebase(?:Runtime|AuthApi|SharingApi)\\.ts$"
+    },
+    {
+      "id": "application-startup-no-sharing-runtime",
+      "entry": "src/index.tsx",
+      "importKinds": "static",
+      "forbiddenTargetRegex": "^src/features/sharing/data/sharingRuntime\\.ts$"
+    },
+    {
+      "id": "service-worker-no-sharing",
+      "entry": "src/sw.ts",
+      "forbiddenTargetRegex": "^src/features/sharing/"
+    },
+    {
+      "id": "containment-entry-no-sharing",
+      "entry": "src/pwa/containment/index.ts",
+      "forbiddenTargetRegex": "^src/features/sharing/"
     }
   ],
   "forbiddenTextRules": [
@@ -220,6 +257,11 @@
       "id": "ui-no-direct-browser-storage-mutation",
       "sourceRegex": "^src/(?:components/|features/(?!shopping-list/preference/localStorageListRendererPreferenceAdapter\\.ts$))",
       "pattern": "\\b(?:window\\s*\\.\\s*)?localStorage\\s*\\.\\s*(?:getItem|setItem|removeItem|clear)\\s*\\("
+    },
+    {
+      "id": "sharing-no-local-storage",
+      "sourceRegex": "^src/features/sharing/",
+      "pattern": "\\blocalStorage\\b"
     },
     {
       "id": "outer-agent-no-dynamic-nonliteral-import",

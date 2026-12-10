@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApplicationMutationCoordinator } from "../../../app/commands/applicationMutationCoordinator";
 import type { PersistenceSnapshot } from "../../../app/ports/PersistenceCommandPort";
 import { createEventConsistency } from "../../../types/consistency";
-import { planEventDelete } from "./eventMutations";
+import { planEventDelete, planEventRename } from "./eventMutations";
 
 function snapshot(): PersistenceSnapshot {
   const map = {
@@ -190,5 +190,51 @@ describe("event deletion after the event-list confirmation", () => {
     expect(commit).toHaveBeenCalledTimes(2);
     expect(current.eventLists).not.toHaveProperty("removed");
     expect(current.mapData).not.toHaveProperty("removed");
+  });
+});
+
+// 共有のroom linkは、eventのrenameとdeleteの確定に追従する。両方とも、この1か所の計画を通る。
+describe("the identity change carried by rename and delete plans", () => {
+  it("names the old and the new event of a rename", () => {
+    expect(
+      planEventRename(snapshot(), "removed", "renamed").eventIdentityChange,
+    ).toEqual({ kind: "rename", previousName: "removed", nextName: "renamed" });
+  });
+
+  it("names the deleted event", () => {
+    expect(planEventDelete(snapshot(), "removed").eventIdentityChange).toEqual({
+      kind: "delete",
+      name: "removed",
+    });
+  });
+
+  it("is reported by the coordinator after the commit and before the apply", async () => {
+    const order: string[] = [];
+    const source = snapshot();
+    const coordinator = createApplicationMutationCoordinator({
+      readCurrent: () => source,
+      drain: async () => {},
+      readDurable: async () => ({
+        snapshot: structuredClone(source),
+        expectedRoots: {},
+        consistencyMissing: false,
+      }),
+      commit: async () => {
+        order.push("commit");
+      },
+      apply: () => {
+        order.push("apply");
+      },
+      onEventIdentityCommitted: (change) => {
+        order.push(`identity:${change.kind}`);
+      },
+    });
+    const result = await coordinator.request({
+      id: "delete",
+      events: ["removed"],
+      plan: (latest: PersistenceSnapshot) => planEventDelete(latest, "removed"),
+    });
+    expect(result.status).toBe("committed");
+    expect(order).toEqual(["commit", "identity:delete", "apply"]);
   });
 });

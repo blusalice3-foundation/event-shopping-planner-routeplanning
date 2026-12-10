@@ -28,6 +28,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "exceljs": "4.4.0",
     "fake-indexeddb": "6.2.5",
+    "firebase": "13.5.0",
     "globals": "17.9.0",
     "jsdom": "30.0.1",
     "pg": "8.22.0",
@@ -76,8 +77,8 @@
     "@tailwindcss/postcss"
   ],
   "duplicatePackageBaseline": {
-    "packageCount": 78,
-    "sha256": "c92f84d0bbe880f6434e7b19cd515178c7b8a0021007d6fda187f7e4b66e0532",
+    "packageCount": 84,
+    "sha256": "d3faa0b1d308cd1796c37544bd80b8de98bb555137ba0ef6221ad80dd9bc382c",
     "owner": "Build/Quality",
     "reviewTrigger": "Any lockfile or dependency-cluster change"
   },

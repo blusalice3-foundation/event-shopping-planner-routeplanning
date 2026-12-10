@@ -95,22 +95,33 @@ const getLineNumber = (source, index) =>
 
 const parseImports = (source) => {
   const imports = [];
+  // A static import is part of the importing module's own load. `import()`
+  // (and `typeof import()`) loads its target later, or never.
   const patterns = [
-    /(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g,
-    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
+    [
+      /(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g,
+      true,
+    ],
+    [/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g, false],
+    [/\brequire\s*\(\s*["']([^"']+)["']\s*\)/g, true],
   ];
-  for (const pattern of patterns) {
+  for (const [pattern, isStatic] of patterns) {
     for (const match of source.matchAll(pattern)) {
       imports.push({
         specifier: match[1],
         line: getLineNumber(source, match.index ?? 0),
+        isStatic,
       });
     }
   }
   const unique = new Map();
   for (const entry of imports) {
-    unique.set(`${entry.specifier}\0${entry.line}`, entry);
+    const key = `${entry.specifier}\0${entry.line}`;
+    // The same specifier on one line counts as static if either form is.
+    unique.set(key, {
+      ...entry,
+      isStatic: entry.isStatic || unique.get(key)?.isStatic === true,
+    });
   }
   return [...unique.values()].sort(
     (left, right) =>
@@ -144,15 +155,20 @@ const resolveRelativeImport = async (source, specifier) => {
 
 const sourceText = new Map();
 const graph = new Map();
+// The same graph without `import()` edges: what loads together with an entry.
+const staticGraph = new Map();
 const importEdges = [];
 for (const source of sourceFiles) {
   const text = await readFile(path.resolve(projectRoot, source), "utf8");
   sourceText.set(source, text);
   const resolvedTargets = [];
+  const staticTargets = [];
   for (const imported of parseImports(text)) {
     const target = await resolveRelativeImport(source, imported.specifier);
-    if (target !== null && sourceFileSet.has(target))
+    if (target !== null && sourceFileSet.has(target)) {
       resolvedTargets.push(target);
+      if (imported.isStatic) staticTargets.push(target);
+    }
     importEdges.push({
       source,
       specifier: imported.specifier,
@@ -161,6 +177,7 @@ for (const source of sourceFiles) {
     });
   }
   graph.set(source, [...new Set(resolvedTargets)].sort(utf8Compare));
+  staticGraph.set(source, [...new Set(staticTargets)].sort(utf8Compare));
 }
 
 const violations = [];
@@ -259,6 +276,18 @@ for (const rule of policy.forbiddenContractTestTextRules ?? []) {
 }
 
 for (const rule of policy.entryGraphRules) {
+  // "static" follows only what loads with the entry; the default follows
+  // `import()` as well.
+  const importKinds = rule.importKinds ?? "all";
+  if (importKinds !== "all" && importKinds !== "static") {
+    errors.push(`${rule.id}: importKinds must be "all" or "static"`);
+    continue;
+  }
+  if (!sourceFileSet.has(rule.entry)) {
+    errors.push(`${rule.id}: entry is missing: ${rule.entry}`);
+    continue;
+  }
+  const ruleGraph = importKinds === "static" ? staticGraph : graph;
   const forbiddenTarget = new RegExp(rule.forbiddenTargetRegex);
   const queue = [rule.entry];
   const visited = new Set();
@@ -271,7 +300,7 @@ for (const rule of policy.entryGraphRules) {
       matchedTarget = current;
       break;
     }
-    for (const target of graph.get(current) ?? []) queue.push(target);
+    for (const target of ruleGraph.get(current) ?? []) queue.push(target);
   }
   if (matchedTarget !== null) {
     addViolation({

@@ -1,0 +1,235 @@
+/**
+ * Detects what cannot be shared as it is (SHR-DEC-022): values over the
+ * limits of the shared fields, and item IDs that cannot be Firestore document
+ * IDs. Nothing here shortens, rounds or rewrites a value; an event with a
+ * finding is shown to the user before a room is created.
+ *
+ * The limits are the provisional values of the protocol (chapter 2). Text is
+ * counted in UTF-16 code units, which is never less than the number of
+ * characters, so a value accepted here fits a limit counted in characters.
+ */
+export const SHARING_LIMITS = {
+  circle: 200,
+  title: 400,
+  remarks: 2000,
+  block: 40,
+  number: 40,
+  eventDate: 40,
+  quantityMin: 1,
+  quantityMax: 999,
+  priceMin: 0,
+  priceMax: 9_999_999,
+  eventLabelMin: 1,
+  eventLabelMax: 100,
+  roomItemCount: 300,
+  /** Firestore: a document ID is at most 1,500 bytes of UTF-8. */
+  itemIdMaxBytes: 1500,
+} as const;
+
+export const SHARED_TEXT_FIELDS = [
+  "circle",
+  "title",
+  "remarks",
+  "block",
+  "number",
+  "eventDate",
+] as const;
+export type SharedTextField = (typeof SHARED_TEXT_FIELDS)[number];
+
+/** The fields of a local item that sharing reads. */
+export interface ShareableItem {
+  id: string;
+  circle: string;
+  title: string;
+  remarks: string;
+  block: string;
+  number: string;
+  eventDate: string;
+  quantity: number;
+  price: number | null;
+}
+
+export type ItemIdProblem =
+  | "not-a-string"
+  | "empty"
+  | "contains-slash"
+  | "dots-only"
+  | "reserved-pattern"
+  | "malformed-text"
+  | "too-long";
+
+export type ItemShareabilityIssue =
+  | { kind: "item-id"; index: number; itemId: string; problem: ItemIdProblem }
+  | { kind: "duplicate-item-id"; index: number; itemId: string }
+  | {
+      kind: "text-too-long";
+      index: number;
+      itemId: string;
+      field: SharedTextField;
+      length: number;
+      limit: number;
+    }
+  | {
+      kind: "text-not-a-string";
+      index: number;
+      itemId: string;
+      field: SharedTextField;
+    }
+  | { kind: "quantity"; index: number; itemId: string; value: unknown }
+  | { kind: "price"; index: number; itemId: string; value: unknown };
+
+export interface EventShareability {
+  /** True when the event can be shared as it is. */
+  shareable: boolean;
+  itemCount: number;
+  itemCountLimit: number;
+  itemCountExceeded: boolean;
+  issues: ItemShareabilityIssue[];
+}
+
+/** A surrogate that is not half of a pair cannot be encoded as UTF-8. */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
+
+/** The length of the text as UTF-8, without encoding it. */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/**
+ * Why the ID cannot be a Firestore document ID, or null. The rules are
+ * Firestore's: no `/`, not `.` or `..`, not `__...__`, valid UTF-8 of at
+ * most 1,500 bytes, and not empty.
+ */
+export function findItemIdProblem(id: unknown): ItemIdProblem | null {
+  if (typeof id !== "string") return "not-a-string";
+  if (id === "") return "empty";
+  if (id.includes("/")) return "contains-slash";
+  if (id === "." || id === "..") return "dots-only";
+  if (/^__.*__$/su.test(id)) return "reserved-pattern";
+  if (LONE_SURROGATE.test(id)) return "malformed-text";
+  if (utf8ByteLength(id) > SHARING_LIMITS.itemIdMaxBytes) return "too-long";
+  return null;
+}
+
+/** Everything in one item that is over a limit. The item is not changed. */
+export function findItemShareabilityIssues(
+  item: ShareableItem,
+  index: number,
+): ItemShareabilityIssue[] {
+  const issues: ItemShareabilityIssue[] = [];
+  const itemId = typeof item.id === "string" ? item.id : String(item.id);
+  const problem = findItemIdProblem(item.id);
+  if (problem) issues.push({ kind: "item-id", index, itemId, problem });
+  for (const field of SHARED_TEXT_FIELDS) {
+    const value: unknown = item[field];
+    const limit = SHARING_LIMITS[field];
+    if (typeof value !== "string")
+      issues.push({ kind: "text-not-a-string", index, itemId, field });
+    else if (value.length > limit)
+      issues.push({
+        kind: "text-too-long",
+        index,
+        itemId,
+        field,
+        length: value.length,
+        limit,
+      });
+  }
+  const quantity: unknown = item.quantity;
+  if (
+    typeof quantity !== "number" ||
+    !Number.isInteger(quantity) ||
+    quantity < SHARING_LIMITS.quantityMin ||
+    quantity > SHARING_LIMITS.quantityMax
+  )
+    issues.push({ kind: "quantity", index, itemId, value: quantity });
+  const price: unknown = item.price;
+  if (
+    price !== null &&
+    (typeof price !== "number" ||
+      !Number.isFinite(price) ||
+      price < SHARING_LIMITS.priceMin ||
+      price > SHARING_LIMITS.priceMax)
+  )
+    issues.push({ kind: "price", index, itemId, value: price });
+  return issues;
+}
+
+/** Whether one event can be shared as it is, and every reason it cannot. */
+export function assessEventShareability(
+  items: readonly ShareableItem[],
+): EventShareability {
+  const issues: ItemShareabilityIssue[] = [];
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    issues.push(...findItemShareabilityIssues(item, index));
+    if (typeof item.id !== "string") return;
+    // An item ID is the document ID, so it must be unique in the room.
+    if (seen.has(item.id))
+      issues.push({ kind: "duplicate-item-id", index, itemId: item.id });
+    seen.add(item.id);
+  });
+  const itemCountExceeded = items.length > SHARING_LIMITS.roomItemCount;
+  return {
+    shareable: issues.length === 0 && !itemCountExceeded,
+    itemCount: items.length,
+    itemCountLimit: SHARING_LIMITS.roomItemCount,
+    itemCountExceeded,
+    issues,
+  };
+}
+
+/** Whether the text can be the label of a room's event (1 to 100). */
+export function isShareableEventLabel(label: unknown): boolean {
+  return (
+    typeof label === "string" &&
+    label.length >= SHARING_LIMITS.eventLabelMin &&
+    label.length <= SHARING_LIMITS.eventLabelMax &&
+    !LONE_SURROGATE.test(label)
+  );
+}
+
+const FIELD_LABELS: Readonly<Record<SharedTextField, string>> = {
+  circle: "サークル名",
+  title: "タイトル",
+  remarks: "備考",
+  block: "ブロック",
+  number: "ナンバー",
+  eventDate: "参加日",
+};
+
+const ID_PROBLEM_LABELS: Readonly<Record<ItemIdProblem, string>> = {
+  "not-a-string": "文字列ではありません",
+  empty: "空です",
+  "contains-slash": "「/」を含んでいます",
+  "dots-only": "「.」または「..」です",
+  "reserved-pattern": "「__」で始まり「__」で終わっています",
+  "malformed-text": "文字として正しくない部分を含んでいます",
+  "too-long": `${SHARING_LIMITS.itemIdMaxBytes.toLocaleString("ja-JP")}byteを超えています`,
+};
+
+/** One finding as a sentence for the user. */
+export function describeShareabilityIssue(
+  issue: ItemShareabilityIssue,
+): string {
+  const row = `${issue.index + 1}件目`;
+  switch (issue.kind) {
+    case "item-id":
+      return `${row}: 品目のIDを共有に使えません（${ID_PROBLEM_LABELS[issue.problem]}）。`;
+    case "duplicate-item-id":
+      return `${row}: 品目のIDが他の品目と重複しています。`;
+    case "text-too-long":
+      return `${row}: ${FIELD_LABELS[issue.field]}が${issue.length.toLocaleString("ja-JP")}文字あります（上限${issue.limit.toLocaleString("ja-JP")}文字）。`;
+    case "text-not-a-string":
+      return `${row}: ${FIELD_LABELS[issue.field]}が文字列ではありません。`;
+    case "quantity":
+      return `${row}: 数量が共有できる範囲（${SHARING_LIMITS.quantityMin}〜${SHARING_LIMITS.quantityMax}の整数）の外です。`;
+    case "price":
+      return `${row}: 価格が共有できる範囲（未入力または${SHARING_LIMITS.priceMin}〜${SHARING_LIMITS.priceMax.toLocaleString("ja-JP")}）の外です。`;
+  }
+}

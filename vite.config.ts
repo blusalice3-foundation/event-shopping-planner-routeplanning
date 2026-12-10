@@ -612,6 +612,13 @@ export default defineConfig(({ command, mode }) => {
       ? path.resolve(projectRoot, "src", "index.tsx")
       : path.resolve(projectRoot, "src", "pwa", "containment", "index.ts");
 
+  // Sharing is off unless the flag is exactly "true". The connection settings
+  // are public values; an absent one reaches the client as an empty string and
+  // keeps sharing off there (src/features/sharing/domain/featureGate.ts).
+  const sharingEnabled = process.env.VITE_SHARING_ENABLED === "true";
+  const sharingSetting = (name: string): string =>
+    JSON.stringify(sharingEnabled ? (process.env[name] ?? "") : "");
+
   return {
     envPrefix: "__FOUNDATION_NO_PUBLIC_ENV__",
     define: {
@@ -621,6 +628,24 @@ export default defineConfig(({ command, mode }) => {
         legacyCleanupEnabled ? "true" : "false",
       ),
       "import.meta.env.VITE_APP_BUILD_ID": JSON.stringify(identity.sourceSha),
+      "import.meta.env.VITE_SHARING_ENABLED": JSON.stringify(
+        sharingEnabled ? "true" : "false",
+      ),
+      "import.meta.env.VITE_FIREBASE_API_KEY": sharingSetting(
+        "VITE_FIREBASE_API_KEY",
+      ),
+      "import.meta.env.VITE_FIREBASE_AUTH_DOMAIN": sharingSetting(
+        "VITE_FIREBASE_AUTH_DOMAIN",
+      ),
+      "import.meta.env.VITE_FIREBASE_PROJECT_ID": sharingSetting(
+        "VITE_FIREBASE_PROJECT_ID",
+      ),
+      "import.meta.env.VITE_FIREBASE_APP_ID": sharingSetting(
+        "VITE_FIREBASE_APP_ID",
+      ),
+      "import.meta.env.VITE_SHARING_GOOGLE_CLIENT_ID": sharingSetting(
+        "VITE_SHARING_GOOGLE_CLIENT_ID",
+      ),
     },
     plugins: [
       ...(command === "build"

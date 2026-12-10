@@ -332,6 +332,17 @@
         }
       ]
     },
+    "firebase": {
+      "scope": "dependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "production",
+          "file": "src/features/sharing/data/firebaseRuntime.ts",
+          "specifier": "firebase/app"
+        }
+      ]
+    },
     "globals": {
       "scope": "devDependencies",
       "evidence": [

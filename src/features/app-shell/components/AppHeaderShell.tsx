@@ -6,7 +6,10 @@ import SearchBar from "../../../components/SearchBar";
 import MapRotationControls from "../../../components/map/MapRotationControls";
 import { SpaceNavigatorSettingsPanel } from "../../space-navigation/components/SpaceNavigatorSettingsPanel";
 import { useOptionalSpaceNavigator } from "../../space-navigation/SpaceNavigatorContext";
-import AppSideMenu, { type AppSideMenuEventSummary } from "./AppSideMenu";
+import AppSideMenu, {
+  type AppSideMenuEventSummary,
+  type AppSideMenuSharingEntry,
+} from "./AppSideMenu";
 import {
   formatMovePlanCount,
   type MovePlan,
@@ -361,6 +364,8 @@ export type AppHeaderShellActions = {
 
 export type AppHeaderShellProps = {
   readonly notice?: React.ReactNode;
+  /** 共有の入口。共有が使えない版では渡さない。 */
+  readonly sharingEntry?: AppSideMenuSharingEntry | null;
   readonly model: AppHeaderShellModel;
   readonly actions: AppHeaderShellActions;
 };
@@ -369,6 +374,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
   model,
   actions,
   notice,
+  sharingEntry = null,
 }) => {
   const hasNotice = Boolean(notice);
   const {
@@ -712,6 +718,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       showSimpleHallDefinition={showSimpleHallDefinition}
                       showHallOrder={showHallOrder}
                       mapTools={mapTools}
+                      sharingEntry={sharingEntry}
                       onClose={closeSideMenu}
                       onShowEventList={showEventListFromMenu}
                       onSelectEvent={onSelectEvent}

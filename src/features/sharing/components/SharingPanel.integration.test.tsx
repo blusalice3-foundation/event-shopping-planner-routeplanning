@@ -1,0 +1,366 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  SharingBridge,
+  SharingBridgeState,
+} from "../bridge/sharingBridge";
+import type { SharingSdkLoader } from "../data/sharingSdkLoader";
+import { editBlockedEventNames } from "../domain/roomLink";
+import type {
+  RoomLinkRecord,
+  RoomLinkState,
+  SharingRuntimeState,
+  SharingTabRole,
+} from "../types";
+import SharingPanel from "./SharingPanel";
+import SharingStatus from "./SharingStatus";
+
+const link = (
+  roomId: string,
+  eventName: string,
+  state: RoomLinkState = "linked",
+): RoomLinkRecord => ({
+  schemaVersion: 1,
+  roomId,
+  eventName,
+  state,
+  uid: null,
+  role: null,
+  linkedAt: 1,
+  updatedAt: 1,
+});
+
+const runtimeState = (
+  patch: Partial<SharingRuntimeState> = {},
+  role: SharingTabRole = "owner",
+): SharingRuntimeState => ({
+  database: "ready",
+  databaseMessage: null,
+  lock: { role, takenOver: false },
+  links: [],
+  replicaItemIds: {},
+  ...patch,
+});
+
+/** A bridge whose state the test sets. */
+function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
+  let state: SharingBridgeState = {
+    status: "running",
+    runtime: runtimeState(),
+    blockedEvents: new Set(),
+    ...initial,
+  };
+  const listeners = new Set<() => void>();
+  const bridge: SharingBridge = {
+    start: vi.fn(),
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    editGuard: {
+      blockedEventNames: () => state.blockedEvents,
+      blockedReason: () => "理由",
+    },
+    onEditBlocked: () => () => {},
+    notifyEventIdentityChange: vi.fn(),
+    relinkRoom: vi.fn(() => Promise.resolve()),
+    removeRoom: vi.fn(() => Promise.resolve()),
+    refresh: vi.fn(() => Promise.resolve()),
+  };
+  return {
+    bridge,
+    set(runtime: SharingRuntimeState) {
+      state = {
+        status: "running",
+        runtime,
+        blockedEvents: editBlockedEventNames(runtime.links, runtime.lock),
+      };
+      act(() => {
+        for (const listener of listeners) listener();
+      });
+    },
+  };
+}
+
+const fakeLoader = (
+  load: SharingSdkLoader["load"] = () =>
+    Promise.resolve({ projectId: "esp-sharing-test", stop: async () => {} }),
+) => {
+  const loader: SharingSdkLoader = {
+    load: vi.fn(load),
+    isRequested: () => false,
+  };
+  return loader;
+};
+
+const settle = () => act(async () => {});
+
+function renderPanel(
+  bridge: SharingBridge,
+  loader: SharingSdkLoader = fakeLoader(),
+  eventLists: Record<string, { id: string }[]> = {},
+) {
+  const onClose = vi.fn();
+  render(
+    <SharingPanel
+      eventLists={eventLists}
+      onClose={onClose}
+      dependencies={{ bridge, loader }}
+    />,
+  );
+  return { onClose, loader };
+}
+
+describe("SharingPanel", () => {
+  it("starts local sharing, and loads the connection only in the tab in charge", async () => {
+    const fake = fakeBridge();
+    const { loader } = renderPanel(fake.bridge);
+    await settle();
+    const dialog = screen.getByRole("dialog", { name: "共有" });
+    expect(fake.bridge.start).toHaveBeenCalled();
+    expect(loader.load).toHaveBeenCalledOnce();
+    expect(
+      within(dialog).getByText("このタブが共有の送受信を担当します。"),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(/共有中のイベントはありません。/),
+    ).toBeVisible();
+  });
+
+  // lockを取れないtabでは理由を表示する。接続の部品も読み込まない。
+  it("explains a tab that does not hold the lock and loads nothing there", async () => {
+    const fake = fakeBridge({ runtime: runtimeState({}, "follower") });
+    const { loader } = renderPanel(fake.bridge);
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "別のタブが共有の送受信を担当しています。このタブでは、共有中のイベントを編集できません",
+    );
+    expect(loader.load).not.toHaveBeenCalled();
+  });
+
+  it("loads the connection once the tab takes the lock over", async () => {
+    const fake = fakeBridge({ runtime: runtimeState({}, "follower") });
+    const { loader } = renderPanel(fake.bridge);
+    await settle();
+    fake.set({
+      ...runtimeState(),
+      lock: { role: "owner", takenOver: true },
+    });
+    await settle();
+    expect(loader.load).toHaveBeenCalledOnce();
+    expect(screen.getByText(/担当が別のタブから移りました。/)).toBeVisible();
+  });
+
+  // 安全なlockを提供できないbrowserでは共有sessionを開始しない。
+  it("does not start sharing in a browser without a lock", async () => {
+    const fake = fakeBridge({ runtime: runtimeState({}, "unsupported") });
+    const { loader } = renderPanel(fake.bridge);
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "このブラウザでは複数のタブの調整ができないため、共有を開始できません。",
+    );
+    expect(loader.load).not.toHaveBeenCalled();
+  });
+
+  // 共有databaseが利用できない場合は、共有だけを使えない状態にする。
+  it("shows that only sharing is unavailable when its storage cannot be used", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        database: "unavailable",
+        databaseMessage: "共有用の保存領域を開けませんでした。",
+      }),
+    });
+    const { loader } = renderPanel(fake.bridge);
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "共有用の保存領域を利用できないため、共有を使えません。買い物リストなどの他の機能は、そのまま使えます。（共有用の保存領域を開けませんでした。）",
+    );
+    expect(loader.load).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度試す" }));
+    expect(fake.bridge.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("offers to load again when the runtime or the connection failed to load", async () => {
+    const failed = fakeBridge({ status: "failed", runtime: null });
+    const first = render(
+      <SharingPanel
+        eventLists={{}}
+        onClose={vi.fn()}
+        dependencies={{ bridge: failed.bridge, loader: fakeLoader() }}
+      />,
+    );
+    vi.mocked(failed.bridge.start).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    expect(failed.bridge.start).toHaveBeenCalledOnce();
+    first.unmount();
+
+    const fake = fakeBridge();
+    const loader = fakeLoader(() => Promise.reject(new Error("offline")));
+    renderPanel(fake.bridge, loader);
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "接続に必要な部品を読み込めませんでした。",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    await settle();
+    expect(loader.load).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a preparing state until the runtime has read its storage", async () => {
+    const fake = fakeBridge({ status: "starting", runtime: null });
+    renderPanel(fake.bridge);
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "共有の準備をしています…",
+    );
+  });
+
+  it("lists a linked event", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [link("room", "冬の即売会")],
+        replicaItemIds: { room: ["a"] },
+      }),
+    });
+    renderPanel(fake.bridge, fakeLoader(), { 冬の即売会: [{ id: "a" }] });
+    await settle();
+    const row = screen.getByText("冬の即売会").closest("li");
+    expect(row).toHaveTextContent("共有中");
+    expect(screen.queryByTestId("sharing-room-link-stopped")).toBeNull();
+  });
+
+  // 共有moduleが動いていない間に改名されたeventは、利用者の確認のうえで結び直す。
+  it("relinks to the single matching event only after the user confirms", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [link("room", "旧い名前")],
+        replicaItemIds: { room: ["a", "b"] },
+      }),
+    });
+    renderPanel(fake.bridge, fakeLoader(), {
+      新しい名前: [{ id: "a" }, { id: "b" }, { id: "c" }],
+      無関係: [{ id: "z" }],
+    });
+    await settle();
+    const row = screen.getByTestId("sharing-room-link-stopped");
+    expect(row).toHaveTextContent("結び付けていたイベントが見つからないため");
+    expect(row).toHaveTextContent("「新しい名前」 （一致する品目 2件）");
+
+    fireEvent.click(
+      within(row).getByRole("button", { name: "このイベントへ結び直す" }),
+    );
+    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+    expect(row).toHaveTextContent(
+      "この共有を「新しい名前」へ結び直します。よろしいですか？",
+    );
+    fireEvent.click(within(row).getByRole("button", { name: "やめる" }));
+    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(row).getByRole("button", { name: "このイベントへ結び直す" }),
+    );
+    fireEvent.click(within(row).getByRole("button", { name: "結び直す" }));
+    await settle();
+    expect(fake.bridge.relinkRoom).toHaveBeenCalledExactlyOnceWith(
+      "room",
+      "新しい名前",
+    );
+  });
+
+  // 候補が複数ある場合は、自動で結び付けない。送受信を止めて利用者へ示す。
+  it("offers no relink when several events match", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [link("room", "旧い名前")],
+        replicaItemIds: { room: ["a"] },
+      }),
+    });
+    renderPanel(fake.bridge, fakeLoader(), {
+      元: [{ id: "a" }],
+      複製: [{ id: "a" }],
+    });
+    await settle();
+    const row = screen.getByTestId("sharing-room-link-stopped");
+    expect(row).toHaveTextContent(
+      "共有していた品目を含むイベントが複数あるため、自動では結び付けません。",
+    );
+    expect(row).toHaveTextContent("元（一致する品目 1件）");
+    expect(row).toHaveTextContent("複製（一致する品目 1件）");
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+  });
+
+  it("offers no relink when no event matches, and shows a deleted event", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [
+          link("room", "旧い名前"),
+          link("gone", "削除したイベント", "event-deleted"),
+        ],
+        replicaItemIds: { room: ["a"], gone: ["g"] },
+      }),
+    });
+    renderPanel(fake.bridge, fakeLoader(), { 別: [{ id: "z" }] });
+    await settle();
+    const rows = screen.getAllByTestId("sharing-room-link-stopped");
+    expect(rows[0]).toHaveTextContent(
+      "共有していた品目を含むイベントが、この端末に見つかりません。",
+    );
+    expect(rows[1]).toHaveTextContent(
+      "結び付けていたイベントが削除されたため、送受信を止めています。",
+    );
+    expect(screen.queryByRole("button", { name: /結び直す/ })).toBeNull();
+  });
+
+  it("shows why a relink failed", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [link("room", "旧い名前")],
+        replicaItemIds: { room: ["a"] },
+      }),
+    });
+    vi.mocked(fake.bridge.relinkRoom).mockRejectedValue(
+      new Error("「新」は既に別の共有ルームに結び付いています。"),
+    );
+    renderPanel(fake.bridge, fakeLoader(), { 新: [{ id: "a" }] });
+    await settle();
+    fireEvent.click(
+      screen.getByRole("button", { name: "このイベントへ結び直す" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "結び直す" }));
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "「新」は既に別の共有ルームに結び付いています。",
+    );
+  });
+
+  it("closes from the button and from Escape", async () => {
+    const fake = fakeBridge();
+    const { onClose } = renderPanel(fake.bridge);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "共有" }), {
+      key: "Escape",
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so in a build without sharing", async () => {
+    const fake = fakeBridge({ status: "off", runtime: null });
+    const { loader } = renderPanel(fake.bridge);
+    await settle();
+    expect(screen.getByText("この版では共有を利用できません。")).toBeVisible();
+    expect(loader.load).not.toHaveBeenCalled();
+  });
+});
+
+describe("SharingStatus", () => {
+  // lockを持たないtabでは「別のtabで共有中」と表示し、内容が古い可能性があることを示す。
+  it("says the event is shared in another tab and may be out of date", () => {
+    render(<SharingStatus eventName="冬の即売会" />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "別のタブで共有中：このタブでは「冬の即売会」を編集できません。表示が古い可能性があります。",
+    );
+  });
+});

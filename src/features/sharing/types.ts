@@ -1,0 +1,103 @@
+/**
+ * Records of the sharing database. Every record carries `schemaVersion`; a
+ * record this code does not recognise is never repaired or guessed at.
+ */
+export const SHARING_RECORD_SCHEMA_VERSION = 1;
+
+export type SharingRole = "host" | "member";
+
+/**
+ * `linked`: the room follows the local event named `eventName`.
+ * `event-deleted`: that event was deleted on this device; sending and
+ * receiving stay stopped until the user decides what to do with the room.
+ * `event-missing`: the linked name was known to name no event (another event
+ * was renamed to it), so the link must not be read as pointing at that one.
+ */
+export type RoomLinkState = "linked" | "event-deleted" | "event-missing";
+
+/** One room and the local event it is linked to (store `sharingRoomLinks`). */
+export interface RoomLinkRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  eventName: string;
+  state: RoomLinkState;
+  /** Set once the user has signed in (M3). Never a token or a secret. */
+  uid: string | null;
+  role: SharingRole | null;
+  linkedAt: number;
+  updatedAt: number;
+}
+
+export interface NewRoomLink {
+  roomId: string;
+  eventName: string;
+  uid?: string | null;
+  role?: SharingRole | null;
+}
+
+/**
+ * The last server-confirmed state of one item (store `sharingReplicas`).
+ * The item payload is defined with the protocol (M4); M1 uses only the
+ * identity and the version.
+ */
+export interface ReplicaRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  itemId: string;
+  rowVersion: number;
+  item: unknown;
+}
+
+/** Which tab may send and receive. */
+export type SharingTabRole =
+  /** The lock request has not been answered yet. */
+  | "pending"
+  /** This tab holds the lock. */
+  | "owner"
+  /** Another tab holds the lock; shared events are read-only here. */
+  | "follower"
+  /** The browser has no safe lock; no sharing session starts. */
+  | "unsupported";
+
+export interface SharingTabLockState {
+  role: SharingTabRole;
+  /** True when this tab was a follower and took the lock over later. */
+  takenOver: boolean;
+}
+
+export type SharingDatabaseStatus = "opening" | "ready" | "unavailable";
+
+/** What this tab knows about sharing on this device. */
+export interface SharingRuntimeState {
+  database: SharingDatabaseStatus;
+  /** Why the database is unavailable, for display. */
+  databaseMessage: string | null;
+  lock: SharingTabLockState;
+  links: readonly RoomLinkRecord[];
+  /** The item IDs of each room's server replica, by room ID. */
+  replicaItemIds: Readonly<Record<string, readonly string[]>>;
+}
+
+/** A committed change of a local event's identity. */
+export type LocalEventIdentityChange =
+  | { kind: "rename"; previousName: string; nextName: string }
+  | { kind: "delete"; name: string };
+
+/**
+ * The local half of sharing in one tab: the sharing database, the room links
+ * and the tab lock. It performs no network communication and does not load
+ * the Firebase SDK. It runs only while the feature gate is open.
+ */
+export interface SharingRuntime {
+  getState(): SharingRuntimeState;
+  subscribe(listener: (state: SharingRuntimeState) => void): () => void;
+  /** Settles when the first read of the database has finished or failed. */
+  whenStarted(): Promise<void>;
+  saveRoomLink(link: NewRoomLink): Promise<RoomLinkRecord>;
+  applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
+  relinkRoom(roomId: string, eventName: string): Promise<void>;
+  removeRoom(roomId: string): Promise<void>;
+  /** Reads the room links again, reopening the database if it was lost. */
+  refresh(): Promise<void>;
+  stop(): void;
+}

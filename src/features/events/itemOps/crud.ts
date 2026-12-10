@@ -146,7 +146,8 @@ export function computeAddItemFromFocusMode(
 
   const item: ShoppingItem = normalizeItemOptionalFields({
     ...newItem,
-    id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    // 他の端末と共有しても重ならないIDにする。既存の品目のIDは変えない。
+    id: crypto.randomUUID(),
     purchaseStatus,
     source: "app" as const,
     protectionLevel: "full" as const,

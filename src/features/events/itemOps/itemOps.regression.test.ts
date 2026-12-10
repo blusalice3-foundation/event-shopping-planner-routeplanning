@@ -305,6 +305,38 @@ describe("itemOps regressions", () => {
     });
   });
 
+  // 仕様：手動で1件追加した品目のIDはUUIDにする（共有したときに、他の端末で作った品目と
+  // 重ならないようにするため）。既にある品目のIDは、旧形式のものも含めて変えない。
+  it("gives a manually added item a UUID and leaves existing IDs as they are", () => {
+    const legacy = makeItem("item-1700000000000-abc123xyz", "A", "01a");
+    const sheet = makeItem("sheet-row-7", "B", "02");
+
+    const first = computeAddItemFromFocusMode(
+      [legacy, sheet],
+      makeItem("ignored", "C", "03"),
+      {},
+    );
+    const second = computeAddItemFromFocusMode(
+      first.items,
+      makeItem("ignored", "C", "04"),
+      {},
+    );
+
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(first.newItemId).toMatch(uuid);
+    expect(second.newItemId).toMatch(uuid);
+    expect(second.newItemId).not.toBe(first.newItemId);
+    expect(second.items.map((item) => item.id)).toEqual([
+      "item-1700000000000-abc123xyz",
+      "sheet-row-7",
+      first.newItemId,
+      second.newItemId,
+    ]);
+    expect(second.items[0]).toBe(legacy);
+    expect(second.items[1]).toBe(sheet);
+  });
+
   it("reuses a normalized day bucket when Focus adds a padded date", () => {
     const a1 = makeItem("a1", "A", "01a");
 
