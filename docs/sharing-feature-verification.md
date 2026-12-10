@@ -111,9 +111,10 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 | security          | `SHR-SEC-*`                | rules negative、bundle scan、CSP      | devtools／network確認           |
 | non-functional    | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測 | mobile回線、停止手順のrehearsal |
 
-この表は計画段階のroutingであり、prefix単位の`PASS`を許可しない。M0で全要件IDを1行ずつ、
-自動／手動test case ID、owner、状態へ対応させるtrace matrixを追加する。release候補では要件IDごとに
-少なくとも1つの期待結果と実行結果へ辿れるようにする。
+この表は計画段階のroutingであり、prefix単位の`PASS`を許可しない。全要件IDを1行ずつ、自動／手動の
+試験case ID、担当、状態へ対応させた表は、[要件trace matrix](./sharing-feature-trace-matrix.md)にある
+（2026-12-10に追加）。release候補では要件IDごとに少なくとも1つの期待結果と実行結果へ辿れるようにする。
+要件や、本書の節の番号を変えるときは、同じ変更でtrace matrixを直す。
 
 ## 6. unit test
 

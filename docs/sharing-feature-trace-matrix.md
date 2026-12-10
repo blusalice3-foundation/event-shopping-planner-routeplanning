@@ -1,0 +1,229 @@
+# 共有・連携機能 要件trace matrix
+
+> 状態: 初版（2026-12-10。M1の完了時点）
+>
+> [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
+> 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
+> release記録に置く）。
+
+## 1. 読み方
+
+- 対象は、要件の4章から6章の122件である。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
+- 「期待結果」は、検証計画の節の番号である。その節の箇条が、期待結果の正本である。
+- 試験case IDは、要件IDから機械的に作る。`SHR-FLG-001`の自動試験は`A-FLG-001`、手動試験は`M-FLG-001`と
+  する。1つのcaseが複数の試験fileや手順にまたがってよい。試験を書くときは、試験名かcommentに要件IDを
+  入れて、この表から辿れるようにする。
+- 「自動」は、repositoryのcommandで実行できる試験である。種別の意味:
+  - unit、integration、worker: Vitest
+  - rules: emulator上のrules試験（M2で追加する。まだない）
+  - E2E: 複数のbrowser contextを使うbrowser試験（M3以降で追加する。まだない）
+  - 既にある試験は、file名を書く。
+- 「手動」は、人が画面や端末で確かめる確認である。「（利用者）」と書いたものは、実際のGoogle account、
+  実機、test用projectのどれかが要り、利用者が行う。それ以外は、実装者がpreviewで行う。
+- 「段階」は、その試験が揃うmilestoneである（[実行計画](./sharing-feature-plan.md) 5章）。自動試験の担当は、
+  その段階の実装者とする。
+- 「状態」は、検証計画1章の判定語で書く。
+  - `NOT RUN`: 試験があり、実行できる。release候補のcommitでは、まだ判定していない。
+  - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
+  - `NOT AVAILABLE`: 実装または試験の基盤が、まだない。
+- M1で追加した試験は、commit `b4088bb`で通っている。これは開発中の確認であり、release gateの`PASS`には
+  数えない。
+
+この表を変えるとき:
+
+- 要件IDを足す、消す、分けるときは、同じ変更でこの表を直す。
+- 試験を足したときは、file名を書き、状態を`NOT RUN`へ変える。
+- 検証計画の節の番号を変えたときは、「期待結果」を直す。
+
+## 2. 起動と既存機能の保護
+
+| 要件ID        | 期待結果 | 自動                                                                                                                                                      | 手動                                                                 | 段階                                   | 状態              |
+| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------- | ----------------- |
+| `SHR-FLG-001` | 6.3      | `A-FLG-001`: unit、integration（`featureGate.test.ts`、`sharingBridge.test.ts`、`sharingSdkLoader.test.ts`、`AppSideMenu.integration.test.tsx`）          | `M-FLG-001`: gate OFFのbuildで、入口が出ず、通信がないことを確かめる | M1（Auth、listener、送信の分はM3〜M5） | `NOT RUN`（一部） |
+| `SHR-FLG-002` | 6.3      | `A-FLG-002`: unit（`featureGate.test.ts`、`sharingBridge.test.ts`）                                                                                       | ―                                                                    | M1                                     | `NOT RUN`         |
+| `SHR-FLG-003` | 8.1、8.6 | `A-FLG-003`: rules                                                                                                                                        | `M-FLG-003`: test用projectでgateを切り替える（利用者。16章）         | M2（手動はM6）                         | `NOT AVAILABLE`   |
+| `SHR-FLG-004` | 6.3、12  | `A-FLG-004`: integration（共有を開かない操作で、loginの画面が出ない）                                                                                     | `M-FLG-004`: gate ONのbuildを、共有を開かずに使う                    | M3                                     | `NOT AVAILABLE`   |
+| `SHR-LOC-001` | 6.3、7   | `A-LOC-001`: 既存のunit／integration／worker／browser試験、`useApplicationSnapshot.sharedEventTabs.integration.test.tsx`、`sharingDb.integration.test.ts` | `M-LOC-001`: gate OFFとONのbuildで、既存の操作とXLSXの出し入れを行う | M1（共有中の分はM4）                   | `NOT RUN`（一部） |
+
+## 3. 識別子とroom link
+
+| 要件ID       | 期待結果 | 自動                                                                                                                                                     | 手動                                                 | 段階                     | 状態              |
+| ------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------ | ----------------- |
+| `SHR-ID-001` | 6.1、7   | `A-ID-001`: integration（`sharingRepository.integration.test.ts`、`sharingDb.integration.test.ts`）                                                      | ―                                                    | M1                       | `NOT RUN`         |
+| `SHR-ID-002` | 6.1      | `A-ID-002`: unit、integration（`roomLink.test.ts`、`eventMutations.test.ts`、`sharingRuntime.integration.test.ts`、`SharingPanel.integration.test.tsx`） | `M-ID-002`: rename、delete、復元の後の表示を確かめる | M1                       | `NOT RUN`         |
+| `SHR-ID-003` | 6.1、9   | `A-ID-003`: unit（`itemOps.regression.test.ts`、`shareability.test.ts`）、rules、E2E                                                                     | ―                                                    | M1（serverの分はM2、M3） | `NOT RUN`（一部） |
+| `SHR-ID-004` | 6.1      | `A-ID-004`: unit（`itemOps.regression.test.ts`）                                                                                                         | ―                                                    | M1                       | `NOT RUN`         |
+| `SHR-ID-005` | 6.1、9   | `A-ID-005`: unit（`roomLink.test.ts`）、E2E                                                                                                              | ―                                                    | M1（参加の分はM3）       | `NOT RUN`（一部） |
+| `SHR-ID-006` | 6.1      | `A-ID-006`: unit（`shareability.test.ts`）、integration（作成前の案内）                                                                                  | `M-ID-006`: 作成の画面で案内を確かめる               | M1（案内の画面はM3）     | `NOT RUN`（一部） |
+| `SHR-ID-007` | 6.1      | `A-ID-007`: unit、integration（`roomLink.test.ts`、`SharingPanel.integration.test.tsx`）                                                                 | ―                                                    | M1                       | `NOT RUN`         |
+
+## 4. room作成
+
+| 要件ID         | 期待結果 | 自動                                    | 手動                                         | 段階   | 状態            |
+| -------------- | -------- | --------------------------------------- | -------------------------------------------- | ------ | --------------- |
+| `SHR-ROOM-001` | 9        | `A-ROOM-001`: E2E                       | `M-ROOM-001`: 実機で作成する（利用者。12章） | M3     | `NOT AVAILABLE` |
+| `SHR-ROOM-002` | 9、13    | `A-ROOM-002`: integration（作成の画面） | `M-ROOM-002`: 作成の画面の表示を確かめる     | M3     | `NOT AVAILABLE` |
+| `SHR-ROOM-003` | 8.2、8.3 | `A-ROOM-003`: rules、E2E                | ―                                            | M2、M3 | `NOT AVAILABLE` |
+| `SHR-ROOM-004` | 8.1、8.5 | `A-ROOM-004`: rules                     | ―                                            | M2     | `NOT AVAILABLE` |
+| `SHR-ROOM-005` | 8.3、9   | `A-ROOM-005`: rules、integration        | ―                                            | M2、M3 | `NOT AVAILABLE` |
+
+## 5. 招待と参加
+
+| 要件ID         | 期待結果 | 自動                                                | 手動                                                         | 段階   | 状態            |
+| -------------- | -------- | --------------------------------------------------- | ------------------------------------------------------------ | ------ | --------------- |
+| `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules、E2E                            | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3 | `NOT AVAILABLE` |
+| `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（fragmentの読み取りと除去）、E2E | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3     | `NOT AVAILABLE` |
+| `SHR-JOIN-003` | 8.2      | `A-JOIN-003`: rules                                 | ―                                                            | M2     | `NOT AVAILABLE` |
+| `SHR-JOIN-004` | 9        | `A-JOIN-004`: E2E                                   | `M-JOIN-004`: 参加previewの表示を確かめる                    | M3     | `NOT AVAILABLE` |
+| `SHR-JOIN-005` | 8.1、9   | `A-JOIN-005`: rules、E2E                            | `M-JOIN-005`: 実際のGoogle accountで参加する（利用者。12章） | M2、M3 | `NOT AVAILABLE` |
+| `SHR-JOIN-006` | 6.2、8.2 | `A-JOIN-006`: unit（原因の判定）、rules             | ―                                                            | M2、M3 | `NOT AVAILABLE` |
+| `SHR-JOIN-007` | 9        | `A-JOIN-007`: E2E                                   | ―                                                            | M3     | `NOT AVAILABLE` |
+| `SHR-JOIN-008` | 9、14    | `A-JOIN-008`: E2E（保存場所の走査）                 | `M-JOIN-008`: devtoolsで保存場所を確かめる                   | M3     | `NOT AVAILABLE` |
+| `SHR-JOIN-009` | 8.2、10  | `A-JOIN-009`: rules、integration                    | ―                                                            | M2、M3 | `NOT AVAILABLE` |
+| `SHR-JOIN-010` | 9        | `A-JOIN-010`: unit、E2E                             | ―                                                            | M3     | `NOT AVAILABLE` |
+
+## 6. 共有商品
+
+| 要件ID         | 期待結果 | 自動                                                                      | 手動                                                   | 段階           | 状態              |
+| -------------- | -------- | ------------------------------------------------------------------------- | ------------------------------------------------------ | -------------- | ----------------- |
+| `SHR-DATA-001` | 9、13    | `A-DATA-001`: integration（作成の画面）                                   | `M-DATA-001`: 共有前の表示を確かめる                   | M3             | `NOT AVAILABLE`   |
+| `SHR-DATA-002` | 6.4、8.1 | `A-DATA-002`: rules、integration                                          | ―                                                      | M2、M4         | `NOT AVAILABLE`   |
+| `SHR-DATA-003` | 6.4、9   | `A-DATA-003`: integration、E2E                                            | `M-DATA-003`: 各導線から購入の記録を変える             | M4             | `NOT AVAILABLE`   |
+| `SHR-DATA-004` | 6.1      | `A-DATA-004`: unit（payload）                                             | ―                                                      | M3             | `NOT AVAILABLE`   |
+| `SHR-DATA-005` | 8.1、8.5 | `A-DATA-005`: rules                                                       | ―                                                      | M2             | `NOT AVAILABLE`   |
+| `SHR-DATA-006` | 8.4、9   | `A-DATA-006`: rules、E2E                                                  | ―                                                      | M2、M4         | `NOT AVAILABLE`   |
+| `SHR-DATA-007` | 6.4      | `A-DATA-007`: integration                                                 | ―                                                      | M4             | `NOT AVAILABLE`   |
+| `SHR-DATA-008` | 6.4      | `A-DATA-008`: integration                                                 | `M-DATA-008`: memberの端末で入口が止まることを確かめる | M4             | `NOT AVAILABLE`   |
+| `SHR-DATA-009` | 6.1      | `A-DATA-009`: unit（`shareability.test.ts`）、integration（作成前の表示） | `M-DATA-009`: 作成の画面で該当itemの表示を確かめる     | M1（表示はM3） | `NOT RUN`（一部） |
+| `SHR-DATA-010` | 6.1      | `A-DATA-010`: integration（入力の時点で止まる）                           | `M-DATA-010`: 入力欄で確かめる                         | M4             | `NOT AVAILABLE`   |
+
+## 7. 同期、冪等性、競合
+
+| 要件ID         | 期待結果 | 自動                             | 手動                                           | 段階   | 状態            |
+| -------------- | -------- | -------------------------------- | ---------------------------------------------- | ------ | --------------- |
+| `SHR-SYNC-001` | 6.2、9   | `A-SYNC-001`: integration、E2E   | ―                                              | M4     | `NOT AVAILABLE` |
+| `SHR-SYNC-002` | 6.2、8.3 | `A-SYNC-002`: unit、rules        | ―                                              | M2、M4 | `NOT AVAILABLE` |
+| `SHR-SYNC-003` | 8.3      | `A-SYNC-003`: rules、integration | ―                                              | M2、M4 | `NOT AVAILABLE` |
+| `SHR-SYNC-004` | 8.3、10  | `A-SYNC-004`: unit、integration  | ―                                              | M5     | `NOT AVAILABLE` |
+| `SHR-SYNC-005` | 6.2、9   | `A-SYNC-005`: unit、E2E          | ―                                              | M4     | `NOT AVAILABLE` |
+| `SHR-SYNC-006` | 8.4      | `A-SYNC-006`: rules              | ―                                              | M2     | `NOT AVAILABLE` |
+| `SHR-SYNC-007` | 9        | `A-SYNC-007`: E2E                | `M-SYNC-007`: 競合の画面を操作する             | M4     | `NOT AVAILABLE` |
+| `SHR-SYNC-008` | 6.2、10  | `A-SYNC-008`: unit、integration  | `M-SYNC-008`: 未送信と結果不明の表示を確かめる | M4、M5 | `NOT AVAILABLE` |
+| `SHR-SYNC-009` | 6.2、8.1 | `A-SYNC-009`: unit、rules        | ―                                              | M2     | `NOT AVAILABLE` |
+| `SHR-SYNC-010` | 8.1、9   | `A-SYNC-010`: rules、E2E         | ―                                              | M2、M4 | `NOT AVAILABLE` |
+| `SHR-SYNC-011` | 8.4      | `A-SYNC-011`: rules、integration | ―                                              | M2、M4 | `NOT AVAILABLE` |
+| `SHR-SYNC-012` | 6.2      | `A-SYNC-012`: unit               | ―                                              | M4     | `NOT AVAILABLE` |
+
+## 8. offlineと複数tab
+
+| 要件ID        | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                    | 手動                                          | 段階                     | 状態              |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------ | ----------------- |
+| `SHR-OFF-001` | 10       | `A-OFF-001`: integration                                                                                                                                                                                                                                                                                                | ―                                             | M5                       | `NOT AVAILABLE`   |
+| `SHR-OFF-002` | 7        | `A-OFF-002`: integration（`sharingDb.integration.test.ts`。outboxの分はM5）                                                                                                                                                                                                                                             | ―                                             | M1、M5                   | `NOT RUN`（一部） |
+| `SHR-OFF-003` | 8.3、10  | `A-OFF-003`: integration                                                                                                                                                                                                                                                                                                | ―                                             | M5                       | `NOT AVAILABLE`   |
+| `SHR-OFF-004` | 10       | `A-OFF-004`: integration                                                                                                                                                                                                                                                                                                | `M-OFF-004`: sleepとPWAの復帰（利用者。12章） | M5                       | `NOT AVAILABLE`   |
+| `SHR-OFF-005` | 11       | `A-OFF-005`: unit、integration（`sharingTabLock.test.ts`、`sharingRuntime.integration.test.ts`、`eventEditGuard.test.ts`、`useApplicationSnapshot.eventEditGuard.test.tsx`、`useApplicationSnapshot.sharedEventTabs.integration.test.tsx`、`sharingBridge.test.ts`、`ShoppingItemCard.rendering.integration.test.tsx`） | `M-OFF-005`: 2つのtabで確かめる               | M1（送受信の分はM4、M5） | `NOT RUN`（一部） |
+| `SHR-OFF-006` | 10       | `A-OFF-006`: integration                                                                                                                                                                                                                                                                                                | ―                                             | M5                       | `NOT AVAILABLE`   |
+| `SHR-OFF-007` | 10       | `A-OFF-007`: unit                                                                                                                                                                                                                                                                                                       | ―                                             | M5                       | `NOT AVAILABLE`   |
+
+## 9. memberとroom lifecycle
+
+| 要件ID         | 期待結果 | 自動                                      | 手動                                                   | 段階   | 状態            |
+| -------------- | -------- | ----------------------------------------- | ------------------------------------------------------ | ------ | --------------- |
+| `SHR-LIFE-001` | 9、13    | `A-LIFE-001`: E2E                         | `M-LIFE-001`: member一覧をscreen readerで確かめる      | M3、M4 | `NOT AVAILABLE` |
+| `SHR-LIFE-002` | 8.1、9   | `A-LIFE-002`: rules、E2E                  | `M-LIFE-002`: 退出する                                 | M2、M5 | `NOT AVAILABLE` |
+| `SHR-LIFE-003` | 9        | `A-LIFE-003`: rules、E2E                  | ―                                                      | M2、M5 | `NOT AVAILABLE` |
+| `SHR-LIFE-004` | 8.1、8.4 | `A-LIFE-004`: rules                       | ―                                                      | M2     | `NOT AVAILABLE` |
+| `SHR-LIFE-005` | 8.1      | `A-LIFE-005`: rules                       | ―                                                      | M2     | `NOT AVAILABLE` |
+| `SHR-LIFE-006` | 10、16   | `A-LIFE-006`: integration                 | `M-LIFE-006`: fallbackの手順を行う                     | M5     | `NOT AVAILABLE` |
+| `SHR-LIFE-007` | 9、12    | `A-LIFE-007`: E2E                         | `M-LIFE-007`: cacheを消した後に再loginする（利用者）   | M3     | `NOT AVAILABLE` |
+| `SHR-LIFE-008` | 10、16   | `A-LIFE-008`: integration、既存の回帰試験 | `M-LIFE-008`: 終了の後にXLSXへ出力する                 | M5     | `NOT AVAILABLE` |
+| `SHR-LIFE-009` | 8.4      | `A-LIFE-009`: rules、E2E                  | ―                                                      | M2、M5 | `NOT AVAILABLE` |
+| `SHR-LIFE-010` | 9、16    | `A-LIFE-010`: integration（emulator）     | `M-LIFE-010`: 期限切れroomの削除を行う（利用者。16章） | M5、M6 | `NOT AVAILABLE` |
+| `SHR-LIFE-011` | 8.1、9   | `A-LIFE-011`: rules、E2E                  | ―                                                      | M2、M3 | `NOT AVAILABLE` |
+
+## 10. 状態表示とaccessibility
+
+M1で作った共有の入口と状態表示の画面は、手動の確認をまだ行っていない（`M-UX-003`、`M-UX-004`、
+`M-UX-006`のうち、M1の画面の分は`NOT RUN`）。
+
+| 要件ID       | 期待結果 | 自動                                  | 手動                                                        | 段階   | 状態            |
+| ------------ | -------- | ------------------------------------- | ----------------------------------------------------------- | ------ | --------------- |
+| `SHR-UX-001` | 13       | `A-UX-001`: integration（状態の表示） | `M-UX-001`: 色以外で区別できることを確かめる                | M4、M5 | `NOT AVAILABLE` |
+| `SHR-UX-002` | 10、13   | `A-UX-002`: integration               | `M-UX-002`: screen readerで件数と理由を確かめる             | M5     | `NOT AVAILABLE` |
+| `SHR-UX-003` | 13       | `A-UX-003`: integration、`test:a11y`  | `M-UX-003`: keyboardでdialogを操作する                      | M3     | `NOT AVAILABLE` |
+| `SHR-UX-004` | 13       | `A-UX-004`: integration、`test:a11y`  | `M-UX-004`: screen readerで通知とerrorを確かめる            | M3〜M5 | `NOT AVAILABLE` |
+| `SHR-UX-005` | 9、13    | `A-UX-005`: E2E                       | `M-UX-005`: URLをcopyして参加する                           | M3     | `NOT AVAILABLE` |
+| `SHR-UX-006` | 12、13   | `A-UX-006`: `test:a11y`               | `M-UX-006`: keyboard、200% zoom、狭幅、縦横、reduced motion | M6     | `NOT AVAILABLE` |
+| `SHR-UX-007` | 9、13    | `A-UX-007`: integration、E2E          | `M-UX-007`: 色以外で分かることを確かめる                    | M4     | `NOT AVAILABLE` |
+| `SHR-UX-008` | 9、13    | `A-UX-008`: integration、E2E          | `M-UX-008`: 通知がfocusを奪わないことを確かめる             | M4     | `NOT AVAILABLE` |
+| `SHR-UX-009` | 12       | `A-UX-009`: integration               | `M-UX-009`: login、logout、再loginを行う（利用者）          | M3     | `NOT AVAILABLE` |
+
+## 11. 地図とhallの共有
+
+| 要件ID        | 期待結果  | 自動                                   | 手動                                                | 段階    | 状態            |
+| ------------- | --------- | -------------------------------------- | --------------------------------------------------- | ------- | --------------- |
+| `SHR-MAP-001` | 6.2b、9   | `A-MAP-001`: unit、worker、E2E         | `M-MAP-001`: 実際の地図で配布と反映を確かめる       | M4b     | `NOT AVAILABLE` |
+| `SHR-MAP-002` | 8.1、9    | `A-MAP-002`: rules、integration        | ―                                                   | M2、M4b | `NOT AVAILABLE` |
+| `SHR-MAP-003` | 9         | `A-MAP-003`: E2E                       | `M-MAP-003`: 置き換えの確認を操作する               | M4b     | `NOT AVAILABLE` |
+| `SHR-MAP-004` | 6.2b      | `A-MAP-004`: unit、worker              | ―                                                   | M4b     | `NOT AVAILABLE` |
+| `SHR-MAP-005` | 6.2b、8.5 | `A-MAP-005`: unit、worker、rules       | ―                                                   | M2、M4b | `NOT AVAILABLE` |
+| `SHR-MAP-006` | 6.2b、9   | `A-MAP-006`: unit、E2E                 | `M-MAP-006`: 表示位置と回転が保たれることを確かめる | M4b     | `NOT AVAILABLE` |
+| `SHR-MAP-007` | 9         | `A-MAP-007`: E2E                       | ―                                                   | M4b     | `NOT AVAILABLE` |
+| `SHR-MAP-008` | 9         | `A-MAP-008`: E2E                       | ―                                                   | M4b、M5 | `NOT AVAILABLE` |
+| `SHR-MAP-009` | 9、13     | `A-MAP-009`: integration（作成の画面） | `M-MAP-009`: 作成の画面の表示を確かめる             | M3、M4b | `NOT AVAILABLE` |
+| `SHR-MAP-010` | 10、15    | `A-MAP-010`: worker、integration       | `M-MAP-010`: 進み具合の表示と、その間の画面の反応   | M4b     | `NOT AVAILABLE` |
+
+## 12. memberごとのroute
+
+| 要件ID          | 期待結果  | 自動                           | 手動                                                       | 段階    | 状態            |
+| --------------- | --------- | ------------------------------ | ---------------------------------------------------------- | ------- | --------------- |
+| `SHR-ROUTE-001` | 6.2b、8.1 | `A-ROUTE-001`: unit、rules     | ―                                                          | M2、M4b | `NOT AVAILABLE` |
+| `SHR-ROUTE-002` | 6.2b、9   | `A-ROUTE-002`: unit、E2E       | `M-ROUTE-002`: 他のmemberのrouteを地図と一覧で見る         | M4b     | `NOT AVAILABLE` |
+| `SHR-ROUTE-003` | 6.1、6.2b | `A-ROUTE-003`: unit（payload） | ―                                                          | M4b     | `NOT AVAILABLE` |
+| `SHR-ROUTE-004` | 6.2b、15  | `A-ROUTE-004`: unit            | `M-ROUTE-004`: 性能の手動測定（`A-NFR-011`と同じ記録）     | M4b     | `NOT AVAILABLE` |
+| `SHR-ROUTE-005` | 10        | `A-ROUTE-005`: integration     | ―                                                          | M5      | `NOT AVAILABLE` |
+| `SHR-ROUTE-006` | 9、13     | `A-ROUTE-006`: integration     | `M-ROUTE-006`: 最終更新時刻の表示を確かめる                | M4b     | `NOT AVAILABLE` |
+| `SHR-ROUTE-007` | 6.2b      | `A-ROUTE-007`: unit            | ―                                                          | M4b     | `NOT AVAILABLE` |
+| `SHR-ROUTE-008` | 9         | `A-ROUTE-008`: E2E             | ―                                                          | M4b、M5 | `NOT AVAILABLE` |
+| `SHR-ROUTE-009` | 13        | `A-ROUTE-009`: integration     | `M-ROUTE-009`: 色以外とscreen readerで分かることを確かめる | M4b     | `NOT AVAILABLE` |
+
+## 13. Securityとprivacy
+
+| 要件ID        | 期待結果 | 自動                                                       | 手動                                                    | 段階   | 状態            |
+| ------------- | -------- | ---------------------------------------------------------- | ------------------------------------------------------- | ------ | --------------- |
+| `SHR-SEC-001` | 14       | `A-SEC-001`: buildの成果物の走査                           | `M-SEC-001`: buildの成果物と注入した定数を確かめる      | M3、M6 | `NOT AVAILABLE` |
+| `SHR-SEC-002` | 14       | `A-SEC-002`: buildの成果物とrepositoryの走査               | ―                                                       | M6     | `NOT AVAILABLE` |
+| `SHR-SEC-003` | 8.1      | `A-SEC-003`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-004` | 8.1      | `A-SEC-004`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-005` | 8.1      | `A-SEC-005`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-006` | 8.1      | `A-SEC-006`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-007` | 8.1、8.5 | `A-SEC-007`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-008` | 14       | `A-SEC-008`: unit、E2E（consoleの監視）                    | `M-SEC-008`: devtoolsでconsoleとnetworkを確かめる       | M3、M6 | `NOT AVAILABLE` |
+| `SHR-SEC-009` | 14       | `A-SEC-009`: `verify:csp-policy`、`verify:provider-policy` | `M-SEC-009`: 実際の通信先を確かめる（利用者。実機）     | M3     | `NOT AVAILABLE` |
+| `SHR-SEC-010` | 12、14   | `A-SEC-010`: Service Workerのcacheの設定の検査             | `M-SEC-010`: Cache Storageを確かめる                    | M3、M6 | `NOT AVAILABLE` |
+| `SHR-SEC-011` | 6.3、14  | `A-SEC-011`: unit、E2E                                     | `M-SEC-011`: logoutの後の保存場所を確かめる             | M3     | `NOT AVAILABLE` |
+| `SHR-SEC-012` | 8.1、14  | `A-SEC-012`: unit（payload）、rules                        | `M-SEC-012`: Firebase consoleで文書を確かめる（利用者） | M2、M3 | `NOT AVAILABLE` |
+| `SHR-SEC-013` | 8.2      | `A-SEC-013`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-014` | 8.1      | `A-SEC-014`: rules                                         | ―                                                       | M2     | `NOT AVAILABLE` |
+| `SHR-SEC-015` | 6.2b     | `A-SEC-015`: unit、worker                                  | ―                                                       | M4b    | `NOT AVAILABLE` |
+
+## 14. 非機能
+
+`SHR-NFR-001`の自動試験は、検証計画3章のcommandの全部である。M1の時点で通ったものは、実行計画5.2に
+ある。性能は測定していない。
+
+| 要件ID        | 期待結果   | 自動                                                                                         | 手動                                                                    | 段階       | 状態              |
+| ------------- | ---------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------- | ----------------- |
+| `SHR-NFR-001` | 3、6.3、15 | `A-NFR-001`: 検証計画3章のcommand（gate OFFのbuild）、性能4群の測定（手動で起動）            | `M-NFR-001`: gate OFFのbuildで既存の操作を行う                          | 各段階     | `NOT RUN`         |
+| `SHR-NFR-002` | 15         | `A-NFR-002`: 件数と時間の計測（emulator）                                                    | `M-NFR-002`: 低速なmobile回線で実測する（利用者）                       | M2、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-003` | 7、10      | `A-NFR-003`: integration（`sharingRepository.integration.test.ts`。replicaとoutboxの分はM5） | `M-NFR-003`: PWAをbackgroundから戻す（利用者）                          | M1、M5     | `NOT RUN`（一部） |
+| `SHR-NFR-004` | 10、16     | `A-NFR-004`: rules、integration                                                              | `M-NFR-004`: 旧clientの停止をrehearsalする（利用者）                    | M2、M5、M6 | `NOT AVAILABLE`   |
+| `SHR-NFR-005` | 14         | `A-NFR-005`: unit（診断へ出す値）                                                            | `M-NFR-005`: 診断の出力を確かめる                                       | M5、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-006` | 16         | ―                                                                                            | `M-NFR-006`: Firebase consoleと診断で、失敗率と消費を確かめる（利用者） | M6         | `NOT AVAILABLE`   |
+| `SHR-NFR-007` | 16         | `A-NFR-007`: integration（emulator。削除の再実行）                                           | `M-NFR-007`: 削除の実行、中断、再実行（利用者）                         | M5、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-008` | 12         | ―                                                                                            | `M-NFR-008`: 対象のbrowserと端末のそれぞれで確かめる（利用者）          | M6         | `NOT AVAILABLE`   |
+| `SHR-NFR-009` | 15         | `A-NFR-009`: read／write回数の計測（emulator）                                               | `M-NFR-009`: test用projectで実測する（利用者）                          | M2、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-010` | 15         | `A-NFR-010`: 性能4群の測定（共有中。手動で起動）                                             | ―                                                                       | M4、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-011` | 15         | `A-NFR-011`: `range`、`drag`、`transfer`の測定（共有中。手動で起動）                         | ―                                                                       | M4b、M6    | `NOT AVAILABLE`   |
+| `SHR-NFR-012` | 6.2b、15   | `A-NFR-012`: worker                                                                          | `M-NFR-012`: 地図の送受信の間の画面の反応を確かめる                     | M4b        | `NOT AVAILABLE`   |

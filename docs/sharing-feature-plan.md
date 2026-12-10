@@ -18,7 +18,8 @@
 2. [要件](./sharing-feature-requirements.md)でMVPの範囲と受入条件を確認する。
 3. [設計](./sharing-feature-design.md)で現行コードとの統合方法を確認する。
 4. [protocol](./sharing-feature-protocol.md)でFirestoreの文書構成、rules、同期契約を確認する。
-5. [検証計画](./sharing-feature-verification.md)で必要な試験を確認する。
+5. [検証計画](./sharing-feature-verification.md)で必要な試験を確認する。要件IDごとの受入方法は、付表の
+   [要件trace matrix](./sharing-feature-trace-matrix.md)にある。
 6. [運用計画](./sharing-feature-operations.md)で有効化、停止、rollbackを確認する。
 
 この6文書に日々の作業ログ、試験出力、SHA、工数実績は追記しない。実装後の証跡はCI、issue、
@@ -166,14 +167,16 @@ M1（2026-12-10）で、上の表のうち次が変わった。
 - 現行ソースの前提（item IDの発番、入力の上限、複数tabの動作、buildの定数、CSPの固定箇所）の確認。
 - 共有対象fieldの最大長と値の上限の確定（M1で実際のdataと照合した。`SHR-DEC-022`）。
 - QRの描画方法の決定（`SHR-DEC-019`）と、rulesとindex定義の置き場所の決定（`firebase/`）。
+- 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件）。
+- privacy表示の文面の確定（[設計](./sharing-feature-design.md) 16.1）。mail addressと名前の記述だけは、
+  下のloginの実機確認の結果で改める。
 
 残っている項目:
 
 - test用とproduction用のFirebase projectを用意する（利用者の作業。手順は運用計画3章）。
-- login方式を、PC ChromeとAndroidのinstall済みPWAで実機確認する。実際の通信先を確かめる。
-- 実際のFirestoreで、rulesの参照回数の数え方がemulatorと同じであることを確かめる。
-- privacy表示の文面を決める。
-- 全要件IDを試験へ対応させる表（trace matrix）を作る。
+- login方式を、PC ChromeとAndroidのinstall済みPWAで実機確認する。実際の通信先を確かめる
+  （test用projectと、確認用のpageが要る）。
+- 実際のFirestoreで、rulesの参照回数の数え方がemulatorと同じであることを確かめる（test用projectが要る）。
 
 完了条件:
 
