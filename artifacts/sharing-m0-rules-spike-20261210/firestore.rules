@@ -1,0 +1,307 @@
+rules_version = '2';
+
+// M0 draft for protocol `sharing-fs-v1`. Not deployed anywhere.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function uid() {
+      return request.auth.uid;
+    }
+    function runtime() {
+      return get(/databases/$(database)/documents/sharingConfig/runtime).data;
+    }
+    function room(roomId) {
+      return get(/databases/$(database)/documents/sharingRooms/$(roomId)).data;
+    }
+    function roomAfter(roomId) {
+      return getAfter(/databases/$(database)/documents/sharingRooms/$(roomId)).data;
+    }
+    function notExpired(r) {
+      return request.time < r.expiresAt;
+    }
+    function isHost(r) {
+      return r.hostUid == uid();
+    }
+    function activeOpen(r) {
+      return r.status == 'open' && notExpired(r) && uid() in r.memberUids;
+    }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function unchanged(keys) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
+    }
+    function shortText(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // ---- server gate -------------------------------------------------
+    match /sharingConfig/runtime {
+      allow get: if signedIn();
+      allow list, write: if false;
+    }
+
+    // ---- rooms -------------------------------------------------------
+    match /sharingRooms/{roomId} {
+      function validRoomShape(d) {
+        return d.keys().hasOnly(['protocolVersion', 'eventLabel', 'hostUid', 'status',
+                 'memberUids', 'maxMembers', 'acceptingMembers', 'itemCount',
+                 'createdAt', 'expiresAt', 'closedAt', 'updatedAt'])
+          && d.keys().hasAll(['protocolVersion', 'eventLabel', 'hostUid', 'status',
+                 'memberUids', 'maxMembers', 'acceptingMembers', 'itemCount',
+                 'createdAt', 'expiresAt', 'closedAt', 'updatedAt'])
+          && d.protocolVersion is string
+          && d.eventLabel is string && d.eventLabel.size() >= 1 && d.eventLabel.size() <= 100
+          && d.status in ['initializing', 'open', 'closed']
+          && d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= d.maxMembers
+          && d.maxMembers is int && d.maxMembers >= 2 && d.maxMembers <= 5
+          && d.acceptingMembers is bool
+          && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 300
+          && d.createdAt is timestamp && d.expiresAt is timestamp
+          && d.expiresAt > d.createdAt
+          && d.expiresAt <= d.createdAt + duration.value(7, 'd')
+          && (d.closedAt == null || d.closedAt is timestamp)
+          && d.updatedAt == request.time;
+      }
+      function userListsAfter() {
+        return getAfter(/databases/$(database)/documents/sharingUsers/$(uid())).data;
+      }
+      function hostUpdate() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return isHost(before)
+          && unchanged(['protocolVersion', 'hostUid', 'createdAt', 'maxMembers'])
+          && (after.status == before.status
+              || (before.status == 'initializing' && after.status in ['open', 'closed'])
+              || (before.status == 'open' && after.status == 'closed'))
+          && (after.status != 'closed' || before.status == 'closed' || after.closedAt == request.time)
+          && (after.memberUids == before.memberUids
+              || (before.memberUids.removeAll(after.memberUids).size() == 1
+                  && after.memberUids.removeAll(before.memberUids).size() == 0
+                  && uid() in after.memberUids));
+      }
+      function joinUpdate() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let proof = getAfter(/databases/$(database)/documents/sharingRooms/$(roomId)/joinProofs/$(uid())).data;
+        let invite = get(/databases/$(database)/documents/sharingInvites/$(proof.inviteId)).data;
+        return changedOnly(['memberUids', 'updatedAt'])
+          && !(uid() in before.memberUids)
+          && after.memberUids == before.memberUids.concat([uid()])
+          && before.status == 'open' && notExpired(before) && before.acceptingMembers
+          && runtime().joinEnabled == true
+          && invite.roomId == roomId && request.time < invite.expiresAt
+          && existsAfter(/databases/$(database)/documents/sharingRooms/$(roomId)/members/$(uid()))
+          && roomId in userListsAfter().joinedRoomIds;
+      }
+      function leaveUpdate() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return changedOnly(['memberUids', 'updatedAt'])
+          && uid() in before.memberUids && !isHost(before)
+          && after.memberUids == before.memberUids.removeAll([uid()])
+          && !existsAfter(/databases/$(database)/documents/sharingRooms/$(roomId)/members/$(uid()));
+      }
+
+      allow get: if signedIn() && uid() in resource.data.memberUids;
+      allow list: if false;
+      allow create: if signedIn()
+        && validRoomShape(request.resource.data)
+        && request.resource.data.hostUid == uid()
+        && request.resource.data.memberUids == [uid()]
+        && request.resource.data.status == 'initializing'
+        && request.resource.data.itemCount == 0
+        && request.resource.data.closedAt == null
+        && request.resource.data.createdAt == request.time
+        && runtime().createEnabled == true
+        && request.resource.data.protocolVersion in runtime().protocolVersions
+        && roomId in userListsAfter().hostedRoomIds
+        && roomId in userListsAfter().joinedRoomIds;
+      allow update: if signedIn()
+        && validRoomShape(request.resource.data)
+        && (hostUpdate() || joinUpdate() || leaveUpdate());
+      allow delete: if false;
+
+      // ---- members ---------------------------------------------------
+      match /members/{memberUid} {
+        function validMember(d) {
+          return d.keys().hasOnly(['nickname', 'color', 'role', 'joinedAt', 'lastSeenAt'])
+            && d.keys().hasAll(['nickname', 'color', 'role', 'joinedAt', 'lastSeenAt'])
+            && d.nickname is string && d.nickname.size() >= 1 && d.nickname.size() <= 20
+            && d.color in ['c1', 'c2', 'c3', 'c4', 'c5']
+            && d.role in ['host', 'member']
+            && d.joinedAt is timestamp
+            && d.lastSeenAt == request.time;
+        }
+        allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
+        allow create: if signedIn() && memberUid == uid()
+          && validMember(request.resource.data)
+          && request.resource.data.joinedAt == request.time
+          && uid() in roomAfter(roomId).memberUids
+          && roomAfter(roomId).status in ['initializing', 'open']
+          && request.resource.data.role == (isHost(roomAfter(roomId)) ? 'host' : 'member');
+        allow update: if signedIn() && memberUid == uid()
+          && validMember(request.resource.data)
+          && unchanged(['role', 'joinedAt'])
+          && activeOpen(room(roomId));
+        allow delete: if signedIn()
+          && ((memberUid == uid() && !(uid() in roomAfter(roomId).memberUids))
+              || (isHost(room(roomId)) && memberUid != uid() && !(memberUid in roomAfter(roomId).memberUids))
+              || (isHost(room(roomId)) && room(roomId).status == 'closed'));
+      }
+
+      // ---- join proofs -----------------------------------------------
+      match /joinProofs/{proofUid} {
+        allow get: if signedIn() && proofUid == uid();
+        allow list, update: if false;
+        allow create: if signedIn() && proofUid == uid()
+          && request.resource.data.keys().hasOnly(['inviteId', 'createdAt'])
+          && request.resource.data.inviteId is string
+          && request.resource.data.inviteId.size() >= 22
+          && request.resource.data.inviteId.size() <= 64
+          && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn() && (proofUid == uid() || isHost(room(roomId)));
+      }
+
+      // ---- items -----------------------------------------------------
+      match /items/{itemId} {
+        function validItem(d) {
+          return d.keys().hasOnly(['circle', 'eventDate', 'block', 'number', 'title', 'quantity',
+                   'priorityLevel', 'purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
+                   'rowVersion', 'deleted', 'updatedByUid', 'updatedAt',
+                   'purchaseUpdatedByUid', 'purchaseUpdatedAt',
+                   'lastOperationId', 'lastOperationKind'])
+            && d.keys().hasAll(['circle', 'eventDate', 'block', 'number', 'title', 'quantity',
+                   'priorityLevel', 'purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
+                   'rowVersion', 'deleted', 'updatedByUid', 'updatedAt',
+                   'purchaseUpdatedByUid', 'purchaseUpdatedAt',
+                   'lastOperationId', 'lastOperationKind'])
+            && shortText(d.circle, 200) && shortText(d.eventDate, 40)
+            && shortText(d.block, 40) && shortText(d.number, 40)
+            && shortText(d.title, 400) && shortText(d.remarks, 2000)
+            && d.quantity is int && d.quantity >= 1 && d.quantity <= 999
+            && d.priorityLevel in ['none', 'priority', 'highest']
+            && d.purchaseStatus in ['None', 'Purchased', 'SoldOut', 'Absent', 'Postpone', 'Late', 'LimitedPurchase']
+            && ((d.purchaseStatus != 'LimitedPurchase' && d.limitedPurchasedQuantity == null)
+                || (d.purchaseStatus == 'LimitedPurchase'
+                    && d.limitedPurchasedQuantity is int
+                    && d.limitedPurchasedQuantity >= 1
+                    && d.limitedPurchasedQuantity < d.quantity))
+            && (d.price == null || (d.price is number && d.price >= 0 && d.price <= 9999999))
+            && d.rowVersion is int
+            && d.deleted is bool
+            && d.updatedByUid == uid()
+            && d.updatedAt == request.time
+            && d.lastOperationId is string && d.lastOperationId.size() >= 8 && d.lastOperationId.size() <= 64
+            && d.lastOperationKind in ['create', 'content', 'purchase', 'delete'];
+        }
+        function purchaseUpdate() {
+          return request.resource.data.lastOperationKind == 'purchase'
+            && changedOnly(['purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
+                 'rowVersion', 'updatedByUid', 'updatedAt',
+                 'purchaseUpdatedByUid', 'purchaseUpdatedAt',
+                 'lastOperationId', 'lastOperationKind'])
+            && request.resource.data.purchaseUpdatedByUid == uid()
+            && request.resource.data.purchaseUpdatedAt == request.time;
+        }
+        function hostContentUpdate(r) {
+          return isHost(r)
+            && request.resource.data.lastOperationKind in ['content', 'delete']
+            && unchanged(['purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
+                 'purchaseUpdatedByUid', 'purchaseUpdatedAt'])
+            && request.resource.data.deleted == (request.resource.data.lastOperationKind == 'delete');
+        }
+
+        allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
+        allow create: if signedIn()
+          && isHost(room(roomId))
+          && room(roomId).status in ['initializing', 'open'] && notExpired(room(roomId))
+          && runtime().writesEnabled == true
+          && validItem(request.resource.data)
+          && request.resource.data.rowVersion == 1
+          && request.resource.data.deleted == false
+          && request.resource.data.lastOperationKind == 'create'
+          && (request.resource.data.purchaseUpdatedByUid == null
+              || request.resource.data.purchaseUpdatedByUid == uid())
+          && (request.resource.data.purchaseUpdatedAt == null
+              || request.resource.data.purchaseUpdatedAt == request.time);
+        allow update: if signedIn()
+          && activeOpen(room(roomId))
+          && runtime().writesEnabled == true
+          && validItem(request.resource.data)
+          && resource.data.deleted == false
+          && request.resource.data.rowVersion == resource.data.rowVersion + 1
+          && (purchaseUpdate() || hostContentUpdate(room(roomId)));
+        allow delete: if signedIn() && isHost(room(roomId)) && room(roomId).status == 'closed';
+      }
+    }
+
+    // ---- invites (document id is the invite secret) --------------------
+    match /sharingInvites/{inviteId} {
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.hostUid == uid();
+      allow create: if signedIn()
+        && inviteId.size() >= 22 && inviteId.size() <= 64
+        && request.resource.data.keys().hasOnly(['roomId', 'hostUid', 'eventLabel', 'hostNickname',
+             'itemCount', 'maxMembers', 'createdAt', 'expiresAt'])
+        && request.resource.data.keys().hasAll(['roomId', 'hostUid', 'eventLabel', 'hostNickname',
+             'itemCount', 'maxMembers', 'createdAt', 'expiresAt'])
+        && request.resource.data.hostUid == uid()
+        && isHost(room(request.resource.data.roomId))
+        && room(request.resource.data.roomId).status == 'open'
+        && shortText(request.resource.data.eventLabel, 100)
+        && shortText(request.resource.data.hostNickname, 20)
+        && request.resource.data.itemCount is int
+        && request.resource.data.maxMembers is int
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= room(request.resource.data.roomId).expiresAt;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.hostUid == uid();
+    }
+
+    // ---- per-account room lists ----------------------------------------
+    match /sharingUsers/{userUid} {
+      function roomGone(roomId) {
+        return !exists(/databases/$(database)/documents/sharingRooms/$(roomId))
+          || room(roomId).status == 'closed'
+          || !notExpired(room(roomId));
+      }
+      function validLists(d) {
+        return d.keys().hasOnly(['hostedRoomIds', 'joinedRoomIds', 'updatedAt'])
+          && d.keys().hasAll(['hostedRoomIds', 'joinedRoomIds', 'updatedAt'])
+          && d.hostedRoomIds is list && d.hostedRoomIds.size() <= 2
+          && d.joinedRoomIds is list && d.joinedRoomIds.size() <= 5
+          && d.joinedRoomIds.hasAll(d.hostedRoomIds)
+          && d.updatedAt == request.time;
+      }
+      function listsChangeOk(oldHosted, oldJoined) {
+        let newHosted = request.resource.data.hostedRoomIds;
+        let newJoined = request.resource.data.joinedRoomIds;
+        let addedHosted = newHosted.removeAll(oldHosted);
+        let addedJoined = newJoined.removeAll(oldJoined);
+        let removedHosted = oldHosted.removeAll(newHosted);
+        let removedJoined = oldJoined.removeAll(newJoined);
+        return addedHosted.size() <= 1 && addedJoined.size() <= 1
+          && removedHosted.size() <= 1 && removedJoined.size() <= 1
+          && (addedHosted.size() == 0 || isHost(roomAfter(addedHosted[0])))
+          && (addedJoined.size() == 0 || uid() in roomAfter(addedJoined[0]).memberUids)
+          && (removedHosted.size() == 0 || roomGone(removedHosted[0]))
+          && (removedJoined.size() == 0
+              || roomGone(removedJoined[0])
+              || !(uid() in roomAfter(removedJoined[0]).memberUids));
+      }
+      allow get: if signedIn() && userUid == uid();
+      allow list, delete: if false;
+      allow create: if signedIn() && userUid == uid()
+        && validLists(request.resource.data)
+        && listsChangeOk([], []);
+      allow update: if signedIn() && userUid == uid()
+        && validLists(request.resource.data)
+        && listsChangeOk(resource.data.hostedRoomIds, resource.data.joinedRoomIds);
+    }
+  }
+}

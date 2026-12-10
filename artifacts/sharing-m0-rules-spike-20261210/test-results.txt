@@ -1,0 +1,137 @@
+PASS  unauthenticated cannot read runtime
+PASS  client cannot write runtime
+PASS  create room with another hostUid
+PASS  create room with two members
+PASS  create room expiring in 8 days
+PASS  create room already open
+PASS  create room with unknown field
+PASS  create room without listing it in sharingUsers
+PASS  create room with unsupported protocol
+PASS  host creates room (room + member + user list in one batch)
+PASS  member cannot join while initializing
+PASS  initial upload batch of 10 item creates
+PASS  initial upload batch of 20 item creates
+PASS  initial upload batch of 50 item creates
+PASS  initial upload batch of 100 item creates
+PASS  initial upload batch of 120 item creates
+uploaded items: 300
+PASS  item create by non-host
+PASS  item create with rowVersion 5
+PASS  item create with quantity 0
+PASS  item create with unknown status
+PASS  item create with extra field (url)
+PASS  host opens room
+PASS  host cannot reopen/initialize again
+PASS  host cannot change hostUid
+PASS  non-host cannot create invite for the room
+PASS  invite with short id
+PASS  invite outliving the room
+PASS  host creates invite
+PASS  signed-in user previews invite by id
+PASS  unauthenticated cannot read invite
+PASS  list all invites
+PASS  list another host's invites
+PASS  host lists own invites
+PASS  non-member cannot read room
+PASS  non-member cannot list items
+PASS  join without a proof document
+PASS  join with an unknown invite id
+PASS  join while adding another uid too
+PASS  join claiming the host role
+PASS  join while the join gate is off
+PASS  alice joins with the invite
+PASS  bob joins with the invite
+PASS  member reads room
+PASS  member lists members
+PASS  member cannot read another member's join proof
+PASS  member cannot read another account's room list
+PASS  member lists items
+PASS  member listens from a timestamp (updatedAt >= t)
+PASS  member updates own lastSeenAt
+PASS  member promotes self to host role
+PASS  member edits another member's document
+PASS  member adds a real-name field to the member document
+PASS  member drops the room from own list while still a member
+PASS  host creates a 2-person room
+PASS  host opens the 2-person room
+PASS  host creates invite for the 2-person room
+PASS  alice joins the 2-person room
+PASS  bob cannot join a full room
+PASS  alice cannot use room-full's invite for room-A style cross use
+PASS  host cannot hold a third room
+PASS  member marks purchased (rowVersion 1 -> 2)
+PASS  update without advancing rowVersion
+PASS  update skipping a version
+PASS  update from a stale version (bob thinks it is still 1)
+PASS  member spoofs updatedByUid
+PASS  member spoofs purchaseUpdatedByUid
+PASS  member changes title under a purchase operation
+PASS  member changes planned quantity
+PASS  member claims a content operation
+PASS  member tombstones an item
+PASS  unknown purchase status
+PASS  limited quantity above planned quantity
+PASS  limited quantity equal to planned quantity
+PASS  limited quantity 0
+PASS  limited quantity on a status other than LimitedPurchase
+PASS  LimitedPurchase without a limited quantity
+PASS  negative price
+PASS  unknown field on purchase update
+PASS  client timestamp instead of server time
+PASS  member updates price and remarks (2 -> 3)
+PASS  limited purchase within planned quantity (3 -> 4)
+PASS  member physically deletes an item
+PASS  non-member updates an item
+PASS  race: exactly one write lands (rowVersion 2), other sees it  (applied / error:permission-denied)
+PASS  retry of the winning operation does not apply twice  (winner retry -> already-applied)
+PASS  bulk purchase transaction of 5 items
+PASS  bulk purchase transaction of 9 items
+PASS  bulk purchase transaction of 10 items
+PASS  bulk purchase transaction of 11 items
+PASS  bulk purchase transaction of 20 items
+PASS  bulk purchase transaction of 50 items
+PASS  bulk purchase transaction of 100 items
+PASS  batch with one invalid write is rejected
+PASS  ...and the valid write in it was not applied
+PASS  host edits title
+PASS  host content edit that also changes purchase status
+PASS  host purchase update as a member
+PASS  host content edit keeps purchaseUpdatedByUid
+PASS  purchaseUpdatedByUid survives a later content edit
+PASS  host adds an item while open
+PASS  host tombstones an item
+PASS  update of a tombstoned item
+PASS  host physically deletes an item while open
+PASS  purchase update while the write gate is off
+PASS  reads still work while the write gate is off
+PASS  room creation while the create gate is off
+PASS  host cannot leave an open room
+PASS  member cannot remove another member
+PASS  bob leaves (room + member + proof + own list in one batch)
+PASS  bob cannot read items after leaving
+PASS  bob cannot update items after leaving
+PASS  bob rejoins with the invite
+PASS  host removes bob (room + member + proof)
+PASS  removed member cannot read items
+PASS  removed member tidies own list afterwards
+PASS  host revokes invite (delete)
+PASS  join with a revoked invite
+PASS  member cannot read items of an expired room
+PASS  member cannot update items of an expired room
+PASS  member can still read the expired room document itself
+PASS  member cannot close the room
+PASS  host closes the room
+PASS  member cannot read items after close
+PASS  member cannot update items after close
+PASS  member can read the closed room document
+PASS  host cannot reopen a closed room
+PASS  host lists items after close for cleanup  (301 items)
+PASS  cleanup batch of 20 item deletes
+PASS  cleanup batch of 100 item deletes
+PASS  cleanup batch of 181 item deletes
+PASS  host deletes a member document after close
+PASS  host drops the closed room from own list
+PASS  alice drops the closed room from own list
+PASS  anyone deletes a room document
+PASS  unlisted path is denied
+TOTAL 135  PASS 135  FAIL 0

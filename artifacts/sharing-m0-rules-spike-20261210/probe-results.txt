@@ -1,0 +1,11 @@
+ALLOWED  single write, 10 distinct documents read by rules
+REJECTED single write, 11 distinct documents read by rules  (permission-denied) ]. for 'create' @ L5
+ALLOWED  batch of 10 writes, each reading a different document
+ALLOWED  batch of 20 writes, each reading a different document
+REJECTED batch of 21 writes, each reading a different document  (permission-denied) ]. for 'create' @ L7
+REJECTED batch of 30 writes, each reading a different document  (permission-denied) ]. for 'create' @ L7
+ALLOWED  batch of 10 writes, each reading the same two documents
+ALLOWED  batch of 11 writes, each reading the same two documents
+ALLOWED  batch of 21 writes, each reading the same two documents
+ALLOWED  batch of 100 writes, each reading the same two documents
+ALLOWED  batch of 400 writes, each reading the same two documents
