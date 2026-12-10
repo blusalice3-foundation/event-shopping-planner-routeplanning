@@ -68,6 +68,7 @@ export default tseslint.config(
   {
     files: [
       "api/**/*.mjs",
+      "firebase/**/*.mjs",
       "scripts/**/*.{mjs,cjs}",
       "*.config.{js,cjs,mjs,ts}",
       "vite.config.ts",

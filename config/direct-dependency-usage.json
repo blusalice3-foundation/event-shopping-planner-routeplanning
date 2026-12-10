@@ -70,6 +70,17 @@
         }
       ]
     },
+    "@firebase/rules-unit-testing": {
+      "scope": "devDependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "release-tool",
+          "file": "firebase/tests/support/harness.mjs",
+          "specifier": "@firebase/rules-unit-testing"
+        }
+      ]
+    },
     "@playwright/test": {
       "scope": "devDependencies",
       "evidence": [
@@ -340,6 +351,26 @@
           "graph": "production",
           "file": "src/features/sharing/data/firebaseRuntime.ts",
           "specifier": "firebase/app"
+        }
+      ]
+    },
+    "firebase-tools": {
+      "scope": "devDependencies",
+      "evidence": [
+        {
+          "kind": "package-bin-path",
+          "graph": "release-tool",
+          "consumerFile": "scripts/sharing/run-firestore-emulator.mjs",
+          "script": "test:sharing-rules",
+          "binary": "firebase",
+          "variable": "firebaseEntry",
+          "pathSegments": [
+            "node_modules",
+            "firebase-tools",
+            "lib",
+            "bin",
+            "firebase.js"
+          ]
         }
       ]
     },

@@ -7,6 +7,7 @@
   },
   "packages": {
     "@eslint/js": "9.39.5",
+    "@firebase/rules-unit-testing": "6.0.0",
     "@playwright/test": "1.62.1",
     "@tanstack/react-virtual": "3.14.9",
     "@testing-library/jest-dom": "6.9.1",
@@ -29,6 +30,7 @@
     "exceljs": "4.4.0",
     "fake-indexeddb": "6.2.5",
     "firebase": "13.5.0",
+    "firebase-tools": "15.39.0",
     "globals": "17.9.0",
     "jsdom": "30.0.1",
     "pg": "8.22.0",
@@ -77,8 +79,8 @@
     "@tailwindcss/postcss"
   ],
   "duplicatePackageBaseline": {
-    "packageCount": 84,
-    "sha256": "d3faa0b1d308cd1796c37544bd80b8de98bb555137ba0ef6221ad80dd9bc382c",
+    "packageCount": 159,
+    "sha256": "35b0a38585246ab4553a47fef4ed3bc41ec18dcc5bc786d11c8a17f68504da41",
     "owner": "Build/Quality",
     "reviewTrigger": "Any lockfile or dependency-cluster change"
   },

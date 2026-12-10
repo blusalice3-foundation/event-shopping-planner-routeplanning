@@ -144,7 +144,7 @@ M1（2026-12-10）で、上の表のうち次が変わった。
 | --- | ------ | ------------------ | -------------------------------------------------------------------------------- |
 | M0  | 完了   | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
 | M1  | 完了   | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
-| M2  | 未着手 | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
+| M2  | 実施中 | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
 | M3  | 未着手 | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
 | M4  | 未着手 | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
 | M4b | 未着手 | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
@@ -264,6 +264,50 @@ M3へ送った確認:
 - server gate OFF時は、clientの状態に関係なく、作成、参加、業務writeが拒否される。
 - 人数、room数、field、値の範囲の上限を超える書込が拒否される。
 - memberによる地図・hall・日ごとの設定の書込、他のmemberのrouteの書込、上限を超えるpartが拒否される。
+
+実施結果（emulatorの範囲）:
+
+- 実施項目の1〜4を実装した。`firebase/`にrules、index定義、`sharingConfig/runtime`の初期値、emulatorの
+  設定、試験がある。試験は`npm run test:sharing-rules`で実行する（200件。emulatorですべて通る）。
+- 完了条件の6つを、emulatorの試験で確かめた。
+- 実施項目の5（件数）と6（read／write回数）は、emulatorで測った（`npm run measure:sharing-emulator`。
+  結果は[protocol](./sharing-feature-protocol.md) 6.3と[運用計画](./sharing-feature-operations.md) 8.6）。
+  1つのbatchは500件まで、1つのtransactionは300件まで通った。1 batchの件数は100件のままとする。
+- clientの製品code（`src/`）は変えていない。性能は測定していない（性能未確認）。
+- rulesの試験は、`quality`と通常CIには含めていない（CIにJDK 21がない。検証計画3章）。
+
+実施結果（実際のFirestore。2026-12-11。test用projectへrulesとindex定義をdeployし、作り物のdataで
+確かめた。内容は[protocol](./sharing-feature-protocol.md) 6.3）:
+
+- 主要な経路の83件が、emulatorと同じ結果になった。2人目のaccountでの参加、memberの操作、退出を含む。
+- 100件のbatch、300件のbatch、100件のtransaction、地図のbatch（約3.6 MB）が通った。文字数の数え方は
+  emulatorと同じだった。index定義はdeployできた。
+- 1 batchと1 transactionの件数は、100件で確定した（8.2）。
+- 確認の後、書いた文書を削除し、test用projectのrulesを全拒否へ戻した。index定義の、索引から外す
+  指定は、test用projectに残っている。
+
+残っている項目:
+
+- read／write回数と時間の、実際のFirestoreでの実測（M6）。
+- 上の83件に含まれない経路は、emulatorの試験だけで確かめている。
+
+実施項目から変えた点、足した点（rulesで足した検査。protocol 3章へ反映した）:
+
+- roomのprotocol versionが`sharingConfig/runtime`で受け付けられていることを、参加と業務writeでも
+  検査する（`SHR-NFR-004`。旧いprotocolのroomをserver側で止められる）。
+- join proofは、参加の書込の中でだけ作れる。hostによるremoveと本人の退出は、member文書とjoin proofを
+  同じ書込で削除する場合だけ通る。
+- roomの`mapIds`と地図の目録は、同じ書込で1枚ずつ追加・削除する。目録だけ、`mapIds`だけの変更は
+  通らない。
+- 地図の`contentVersion`を進めない更新では、本体を表すfieldを変えられない。
+- hostの後始末の削除は、roomが`closed`のときに加えて、期限切れのときも通る。
+- member文書の`color`の候補は`c1`〜`c5`。routeの`hallOrder`と`hallVisitLists`の上限は各200件
+  （仮置き。M4bで確定）。
+- 文字数は、rulesでもUTF-16の単位で数える（emulatorで確認）。routeの文書IDは、小文字の16進とする。
+- 依存に`firebase-tools`と`@firebase/rules-unit-testing`（どちらも開発用）を足した。依存の登録
+  （`config/direct-dependency-usage.json`）、版を固定する一覧（`config/toolchain-versions.json`。重複する
+  packageの数の基準が84から159へ増えた）、文字コードの検査の対象（`config/encoding-policy.json`へ
+  `firebase/`と`.rules`）、lintの設定（`eslint.config.js`）を変更した。
 
 ### 5.4 M3 — login・作成・参加
 
@@ -434,7 +478,7 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 - `npm run verify:csp-policy`／`npm run verify:dependency-usage`／`npm run verify:architecture`／
   `npm run verify:provider-policy`
 - `npm run test:browser:functional`
-- emulatorでのrules試験（M2で追加するcommand）
+- `npm run test:sharing-rules`（emulatorでのrules試験。rulesまたは`firebase/`を変えたとき）
 - 複数client、offline、reload、PWA更新の統合試験
 - keyboard、focus、live region、200% zoom、色以外の状態表現の確認
 
@@ -483,16 +527,16 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 
 括弧内は設計を進めるための仮置きである。
 
-| 項目                 | 仮置き                                 | 確定に必要な確認                                                                           |
-| -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 商品上限             | 300件                                  | 初期登録、取得、低速回線、無料枠の実測                                                     |
-| 1回の書込の件数      | 100件                                  | M2での実測（rulesの上限ではない。emulatorと実際のFirestoreの両方で、400件のbatchが通った） |
-| Firestoreのregion    | 東京                                   | project作成時に決定（変更できない）                                                        |
-| 地図の上限           | 1 roomに6枚、1枚は圧縮後で約3.6 MBまで | 実際の地図と、大きい地図のfixtureでの実測                                                  |
-| hallへの手動割り当て | hostが管理する共有data                 | routeの共有の設計を固めるときに確定                                                        |
-| routeの送信の間隔    | 最後の変更から数秒                     | 無料枠と操作感の実測                                                                       |
-| 正式browser          | PC Chrome／Edge、Android Chrome        | PWAと実機試験                                                                              |
-| iOS                  | MVP対象外                              | 保存、PWA、loginの実測                                                                     |
+| 項目                 | 仮置き                                 | 確定に必要な確認                                                                       |
+| -------------------- | -------------------------------------- | -------------------------------------------------------------------------------------- |
+| 商品上限             | 300件                                  | 初期登録、取得、低速回線、無料枠の実測                                                 |
+| 1回の書込の件数      | 100件（M2で確定）                      | 確認済み（rulesの上限ではない。emulatorでは500件、実際のFirestoreでは300件まで通った） |
+| Firestoreのregion    | 東京                                   | project作成時に決定（変更できない）                                                    |
+| 地図の上限           | 1 roomに6枚、1枚は圧縮後で約3.6 MBまで | 実際の地図と、大きい地図のfixtureでの実測                                              |
+| hallへの手動割り当て | hostが管理する共有data                 | routeの共有の設計を固めるときに確定                                                    |
+| routeの送信の間隔    | 最後の変更から数秒                     | 無料枠と操作感の実測                                                                   |
+| 正式browser          | PC Chrome／Edge、Android Chrome        | PWAと実機試験                                                                          |
+| iOS                  | MVP対象外                              | 保存、PWA、loginの実測                                                                 |
 
 これらの変更がMVPのscope、data model、運用費用を大きく変える場合は、M1以降へ進む前に本書、
 要件、protocol、検証計画を更新する。

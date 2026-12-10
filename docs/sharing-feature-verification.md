@@ -43,6 +43,16 @@ M1（2026-12-10。commit `b4088bb`）の後の状態:
 - M1の時点で通った検査は、[実行計画](./sharing-feature-plan.md) 5.2の実施結果にある。性能は
   測定していない。release gateのG1は、release候補のcommitで改めて判定する（1章）。
 
+M2の後の状態:
+
+- rules、index定義、`sharingConfig/runtime`の初期値、emulatorの構成が`firebase/`にある。rulesの試験が
+  `firebase/tests/`にあり、`npm run test:sharing-rules`で、emulatorに対して実行する（8章）。
+- emulatorでの測定のscriptが`firebase/measure/`にある（`npm run measure:sharing-emulator`。15章）。
+- 実際のFirestore（test用project）で行う確認は、主要な経路の83件を行った（8.5、8.6）。確認の後、
+  test用projectのrulesは全拒否へ戻した。
+- Auth、Firestore接続、同期runtime、sharing用のE2E、複数clientの試験は、まだない。clientの製品codeは
+  M2では変えていない。
+
 ## 3. 現行command
 
 | Gate                      | command                                                                | 初期状態  |
@@ -59,25 +69,40 @@ M1（2026-12-10。commit `b4088bb`）の後の状態:
 | 外部serviceの設定         | `npm run verify:provider-policy`                                       | `NOT RUN` |
 | 一般機能のbrowser試験     | `npm run test:browser:functional`                                      | `NOT RUN` |
 | accessibility             | `npm run test:a11y`                                                    | `NOT RUN` |
+| rules（emulator）         | `npm run test:sharing-rules`                                           | `NOT RUN` |
 
 現在存在しないもの:
 
-- Firebase CLI、emulatorの構成、rules試験のcommand
 - 共有機能のbrowser試験（複数のbrowser context）
 
 導入前はこれらを自動`PASS`と記録しない。追加時は`package.json`、tool設定、本書を同じ変更で更新する。
 
-emulatorとrules試験に必要なもの（2026-12-10に確認）:
+rulesの試験（`npm run test:sharing-rules`）の動き方:
+
+- `scripts/sharing/run-firestore-emulator.mjs`が、Firebase CLI（`firebase-tools`。版は`package.json`で
+  固定）の`emulators:exec`でFirestoreのemulatorを起動し、`firebase/tests/`の試験を`node --test`で
+  順に実行して、emulatorを止める。
+- project IDは`demo-esp-sharing`で固定する。`demo-`で始まるIDは、実際のprojectへつながらない。
+  loginも、接続設定のfileも使わない。
+- emulatorは`127.0.0.1`の8085番を使う。
+- 試験fileを足したときは、`package.json`の`test:sharing-rules`へpathを書き足す（書き足さないと
+  実行されない）。
+- `quality`、`quality:local`、通常CIには、まだ含めていない（CIにJDKがないため）。rulesまたは
+  `firebase/`を変えたときは、手元で実行する。CIへ組み込むかは、公開準備（M6）までに決める。
+
+emulatorとrules試験に必要なもの:
 
 - Java: 現在のFirebase CLI（15系）はJDK 21以上を求める。次の版（16）はJDK 25以上を求めると予告
-  されている。開発機には、既定のJava（8）とは別にJDK 21がある。CIには未導入である。
+  されており、起動のたびに警告が出る。開発機には、既定のJava（8）とは別にJDK 21がある。CIには
+  未導入である。
+- JDKは、環境変数`ESP_SHARING_JAVA_HOME`、`JAVA_HOME`、`PATH`の`java`の順に探し、21以上の最初の
+  ものを使う。見つからないときは、見つけた版を示して止まる。
 - rules試験の部品（`@firebase/rules-unit-testing` 6系）は、Node 24.12以上と`firebase` 13系を求める。
   このrepositoryのNodeの版は条件を満たす。
 - Firebase CLIの版を固定する。版を上げるときは、求められるJavaの版を先に確かめる。
 
-M0で、protocolどおりのrulesの下書きをemulatorで確かめた（[protocol](./sharing-feature-protocol.md) 6.3）。
-これはrepositoryの試験ではなく、release gateの`PASS`には数えない。M2で、同じ内容をrepositoryの試験と
-して追加する。
+M0でemulatorを使って確かめたrulesの下書きは、M2で、repositoryのrulesと試験へ置き換えた
+（[protocol](./sharing-feature-protocol.md) 6.3）。
 
 ## 4. release gate
 
@@ -208,8 +233,27 @@ route:
 
 ## 8. server contractとsecurity
 
-emulatorの構成を追加後、少なくとも次を自動化する。期待結果の一覧は
-[protocol](./sharing-feature-protocol.md) 6.2を正本とする。
+少なくとも次を自動化する。期待結果の一覧は[protocol](./sharing-feature-protocol.md) 6.2を正本とする。
+
+rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装した（`npm run test:sharing-rules`）。
+
+| file                         | 内容                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定             |
+| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers` |
+| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                |
+| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込   |
+| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write    |
+
+次の項目は、clientの処理が要るため、rulesの試験には含めていない。clientを作るmilestoneで試験する。
+
+- 8.3のうち、書込直後の応答喪失の模擬、作成の途中で止まったroomの再開（M3、M5）。rulesの試験では、
+  同じoperation IDのやり直しと、他のmemberが進めた後のやり直しを、protocol 5.4のtransactionで
+  確かめている。
+- 8.4のうち、room終了とitem mutationの競合、招待の再発行とjoinの競合、member退出とoutboxの送信の
+  競合（M4、M5）。rulesの試験では、終了後・再発行後・退出後の書込が拒否されることを確かめている。
+- 8.5のうち、test用projectで行う項目と、8.6（deploy）。これらは、確認用のpage
+  （`artifacts/sharing-m2-real-check-20261211/`）を使って、手で1回行った（8.5、8.6の末尾）。
 
 ### 8.1 Auth／rules
 
@@ -266,11 +310,26 @@ emulatorの構成を追加後、少なくとも次を自動化する。期待結
 - 地図の入れ替えのbatch（目録と最大数のpart）が、emulatorとtest用projectで通る。目録とpartの一部
   だけが書かれた状態にならない。
 
+M2でemulatorを使って確かめた結果は、protocol 6.3にある（件数、byte列、hash、文字数の数え方）。
+rulesによる文書参照の回数は、emulatorでは数えられない。emulatorは参照回数の上限を適用するので、
+試験が通ることで、各操作が上限に収まることを確かめている。
+
+test用projectでの確認（2026-12-11。結果はprotocol 6.3）は、同じ83件をemulatorと実際のFirestoreの
+両方で実行し、1件ずつ結果を比べる方法で行った。83件すべてが同じ結果だった。含まれるのは、
+protocolどおりのrulesを置いた主要な経路（hostと2人目のaccount）、100件と300件のbatch、100件の
+transaction、文字数の数え方、地図のbatch、上限を超えるpartと7枚目の地図の拒否である。`firebase/tests/`の
+200件の試験は、emulatorだけで実行している。
+
 ### 8.6 deploy
 
 - 空のprojectへrulesとindexをdeployできる。
 - rulesの構文errorや、indexの不足をdeploy前に検出する。
 - `sharingConfig/runtime`の初期値が全gate OFFである。
+
+M2で、test用projectへrulesとindex定義をdeployできることを確かめた（2026-12-11。deployの前は、全拒否の
+rulesだけがあり、indexの指定はなかった）。deployの前の構文の検査は、CLIが行う。`sharingConfig/runtime`を
+初期値（全gate OFF）で置いた状態では、roomの作成が拒否され、gateを開くと通った。productionへの
+deployは、まだ行っていない。
 
 ## 9. client integration
 
@@ -428,6 +487,17 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 結果に基づき商品上限、accountごとのroom数、1回の書込の件数、最終確認時刻の間隔、地図の上限、
 routeの送信の間隔を固定する。
 測定していない項目は「性能未確認」と書く。
+
+M2で、emulatorを使って次を測った（`npm run measure:sharing-emulator`。結果は
+[運用計画](./sharing-feature-operations.md) 8.6）。
+
+- 300商品の初期登録のwrite回数（312回）。
+- 5人、300商品、1日の想定利用での、read／write／delete回数と、無料枠に対する割合。
+- room終了時のdelete回数（320回）。
+
+emulatorで測った時間は、実際の回線と端末の時間を表さない。時間、memory、IDB書込、端末での反応、
+通信量は、まだ測っていない（性能未確認）。買い物操作の反応（性能4群）も、M2では測っていない。
+M2はclientの製品codeを変えていない。
 
 ## 16. rollback／incident rehearsal
 

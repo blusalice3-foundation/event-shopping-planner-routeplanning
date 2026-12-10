@@ -1,0 +1,11 @@
+{
+  "document": "sharingConfig/runtime",
+  "fields": {
+    "protocolVersions": ["sharing-fs-v1"],
+    "createEnabled": false,
+    "joinEnabled": false,
+    "writesEnabled": false,
+    "reason": "initial: all gates closed"
+  },
+  "serverTimestampFields": ["updatedAt"]
+}

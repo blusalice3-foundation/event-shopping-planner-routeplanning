@@ -70,6 +70,11 @@ M1で必須の設定に加えた。どれも秘密の値ではない（clientへ
 この文書は、運用者がFirebase consoleまたは管理toolで書き換える（clientからのwriteはrulesで拒否）。
 反映は、clientが次に書込を試みたときからである（rulesが書込のたびにこの文書を参照する）。
 
+最初に置く値は`firebase/sharing-runtime.initial.json`にある（3つのgateがすべてOFF。受け付ける
+protocol versionは`sharing-fs-v1`）。rulesをdeployしたら、gateを開く前に、この値で文書を作る。
+この文書がない間は、作成、参加、業務writeがすべて拒否される。`protocolVersions`から版を外すと、
+その版のroomへの参加と業務writeが拒否される（旧いclientの停止に使う）。
+
 client gateを閉じても旧clientが動く可能性があるため、incident時はserver gateを先に閉じる。
 
 ### 2.3 緊急停止
@@ -110,8 +115,31 @@ projectの準備（利用者の作業。M0）:
 戻り先の制限、API keyの利用元の制限で行う。管理用のkey（service account）は別物であり、clientと
 repositoryへ入れない。
 
-現行repoにはFirebase CLIの構成がないため、導入されるまではrulesのdeploy手順を「未整備」とする。
-CLIのversionとcommandは実装時に固定し、存在しないcommandを本書へ実行済みとして記録しない。
+Firebase CLI（`firebase-tools`）は、版を`package.json`で固定してある。CLIの設定は
+`firebase/firebase.json`、rulesは`firebase/firestore.rules`、index定義は`firebase/firestore.indexes.json`に
+ある。project IDを書くfile（`.firebaserc`）はrepositoryへ置かない。
+
+repositoryにあるnpm scriptは、emulatorを使う試験と測定だけで、実際のprojectへは接続しない。CLIの
+loginは運用者が行う。存在しないcommandを本書へ実行済みとして記録しない。
+
+test用projectへのdeployは、M2の確認で1回行った（2026-12-11）。project IDは、repositoryの外の接続設定の
+fileから読み、本書とrepositoryへは書かない。
+
+```text
+firebase deploy --only firestore:rules,firestore:indexes --project <project ID> --config firebase/firebase.json --non-interactive
+firebase deploy --only firestore:rules --project <project ID> --config <全拒否のrulesだけを指す設定> --non-interactive
+firebase firestore:delete <path> --project <project ID> --recursive --force
+```
+
+- 1行目がdeployである。rulesの構文の検査とindex定義の反映まで成功した。
+- 2行目が戻し方である。確認の後、この方法で全拒否へ戻した。
+- 3行目が文書の削除である。CLIは、削除した件数を表示しない。削除の後の状態は、consoleで見る。
+- この3つを、project IDを表示せずに実行するscriptが、`artifacts/sharing-m2-real-check-20261211/`に
+  ある（確認用。npm scriptにはしていない）。
+- index定義の、索引から外す指定は、rulesを全拒否へ戻した後も、test用projectに残っている。
+
+productionへのdeploy手順は「未整備」とする。production用のprojectを作るときに、対象、command、
+戻し方を決めて、本書へ記録する。
 
 ## 4. secretとprivacy
 
@@ -179,10 +207,12 @@ rulesとclientを同時に非互換変更しない。rulesは少なくとも直�
   `npm run verify:provider-policy`
 - `npm run test:browser:functional`
 - `npm run test:a11y`
+- `npm run test:sharing-rules`（emulatorでのrules試験。JDK 21以上が要る。
+  [検証計画](./sharing-feature-verification.md) 3章）
+- `npm run measure:sharing-emulator`（emulatorでの件数とread／writeの測定）
 
 将来追加するもの:
 
-- emulatorの起動とrules試験
 - rulesとindexのdeploy
 - 共有機能の複数browser context E2E
 - 期限切れroomの削除（運用者用のscript）
@@ -268,9 +298,39 @@ rulesの不具合はgate OFFとclient停止を先に行い、修正したrules�
 課金は発生しない。上限は、太平洋時間の午前0時ごろ（日本時間の夕方）に戻る。イベント当日の日中に
 上限へ達すると、その日の夕方まで戻らない。
 
-見積もり（実測ではない）: 5人、300商品、1日の利用で、1 roomあたりread約11,000、write約2,100、
-delete約310。listenerのつなぎ直しは、新しい取得として数えられる。rulesが参照する文書もreadに
-数えられる。
+M2でemulatorを使って測った値（`npm run measure:sharing-emulator`。5人、300商品、日が2つ、地図2枚で、
+1 roomを作ってから終了するまで）:
+
+| 内容                                  | read  | write | delete |
+| ------------------------------------- | ----- | ----- | ------ |
+| hostの初期登録（1 batchは100件）      | 3     | 312   | 0      |
+| 4人の参加                             | 4     | 16    | 0      |
+| 5人の最初の取得                       | 2,053 | 0     | 0      |
+| 購入の記録の更新 330回                | 1,955 | 330   | 0      |
+| hostの商品内容の変更10回と削除3回     | 78    | 13    | 0      |
+| 最終確認時刻の更新（1人180回）        | 4,519 | 900   | 0      |
+| routeの送信（1人40回）                | 182   | 200   | 0      |
+| 地図の入れ替え2回                     | 42    | 4     | 0      |
+| appの開き直し（1人あたり、さらに4回） | 220   | 0     | 0      |
+| 終了と削除                            | 0     | 6     | 320    |
+| 合計                                  | 9,056 | 1,781 | 320    |
+| 無料枠に対する割合                    | 18.1% | 8.9%  | 1.6%   |
+
+- readは、serverがclientへ送った文書の数を数えた（取得と、listenerが受け取った追加・変更）。
+- rulesが参照する文書のread（2,736）は、測った値ではない。要求の回数に、その要求でrulesが参照する
+  文書の数を掛けて求めた。これを足すと、readは11,792（無料枠の23.6%）になる。
+- 回数（購入330回、最終確認時刻は1人180回、routeは1人40回、appを開くのは1人5回）は、想定である。
+- 最も多いのは、最終確認時刻の更新である（readの約半分、writeの約半分）。1人の更新が、roomを
+  開いている全員へ届く。間隔（`SHR-DEC-018`）を延ばすと、その分だけ減る。
+- 「5人の最初の取得」には、全件の取得（1人300件）のほかに、同じ時刻に登録された100件を
+  listenerが受け取り直す分（1人100件）が入っている（protocol 6.3）。
+- emulatorの値である。実際のFirestoreでは、数え方が違うことがある（30分以内につなぎ直した
+  listenerは、変わった文書だけを数える、など）。実際の値はM6で測る。
+- この想定では、1日に同じ規模のroomが4つまでなら、readが無料枠に収まる（rulesの参照を足した値で、
+  4 roomは約47,000）。5つでは超える。
+
+M0の見積もり（実測ではない）は、read約11,000、write約2,100、delete約310だった。listenerのつなぎ直しは、
+新しい取得として数えられる。rulesが参照する文書もreadに数えられる。
 
 地図とrouteを加えた分の見積もり（実測ではない。地図2枚、各1 partの場合）:
 

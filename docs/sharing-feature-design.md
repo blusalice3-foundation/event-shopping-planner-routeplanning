@@ -201,7 +201,7 @@ firebase/
 
 M1で作ったのは、次の部分である（2026-12-10）。loginより後の部分（`SignInPanel`、`CreateRoomDialog`、
 `JoinRoomDialog`、`SyncConflictDialog`、`commands`、`projection`、`roomState`、`syncState`、
-`firebaseSharingApi`、`firebaseAuthApi`、`useSharingSync`）と`firebase/`は、まだない。
+`firebaseSharingApi`、`firebaseAuthApi`、`useSharingSync`）は、まだない。`firebase/`はM2で作った（下）。
 
 ```text
 src/features/sharing/
@@ -216,7 +216,21 @@ src/app/ports/EventEditGuardPort.ts
 src/app/state/eventEditGuard.ts
 ```
 
-`firebase/`の構成は、M1で次のとおり決めた（2026-12-10。作るのはM2）。
+M2で作ったのは、次の部分である。
+
+```text
+firebase/
+  firebase.json                 CLIとemulatorの設定（emulatorは127.0.0.1の8085番）
+  firestore.rules               rulesの正本
+  firestore.indexes.json        index定義（複合indexはない。byte列などを索引から外す指定だけ）
+  sharing-runtime.initial.json  sharingConfig/runtimeの最初の値（全gate OFF）
+  tests/                        rulesの試験（node --test）と、共通の準備（support/harness.mjs）
+  measure/                      emulatorでの測定のscript
+scripts/sharing/
+  run-firestore-emulator.mjs    emulatorを起動し、渡されたcommandを実行して止める
+```
+
+`firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
 
 - Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
   する。Firebase CLIとemulatorの設定は`firebase/firebase.json`に置く。rulesの試験は`firebase/tests/`に

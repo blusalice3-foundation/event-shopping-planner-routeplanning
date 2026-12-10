@@ -47,7 +47,9 @@ itemを含むeventは、room作成前に検出して示す。
   収まった。最大は、`circle` 16文字、`title` 43文字、`remarks` 27文字、`block` 1文字、`number` 4文字、
   `eventDate` 3文字、`price` 4,000、`quantity` 1である。item IDは36文字で、`/`を含まない。
 - event label、nickname、invite ID、operation IDには、照合できる既存のdataがない。
-- 文字数は、clientではUTF-16の単位で数える。rulesでの数え方と揃える作業はM2で行う。
+- 文字数は、clientでもrulesでもUTF-16の単位で数える。絵文字など、UTF-16で2単位になる文字は
+  2文字と数える。emulatorのrulesと実際のFirestoreのrulesが、どちらも同じ数え方をすることを、M2で
+  確かめた（6.3）。
 
 1 roomのitem数（`SHR-DEC-002`）から下の行は、この確定の対象外で、仮置きのままである。
 
@@ -103,6 +105,15 @@ read: login済みの利用者。
 - `expiresAt`は`createdAt`より後で、`createdAt`から7日以内。
 - 作成後に`protocolVersion`、`hostUid`、`createdAt`、`expiresAt`の延長上限を超える変更をしない。
 - `memberUids`の変更は、本人の追加（参加）、本人の削除（退出）、hostによる他memberの削除だけ。
+  hostが1回の書込で削除できるのは1人で、対象のmember文書とjoin proofが、同じ書込の後に
+  残っていないこと。退出も、本人のmember文書とjoin proofが同じ書込の後に残っていないこと。
+- 作成は、同じ書込でhostのmember文書を作る場合だけ通る。作成時の`mapIds`は空。
+- `mapIds`は重複を持たず、各要素は1〜64文字。1回の書込で追加・削除できるのは1つずつ。追加は、
+  同じ書込の後にその目録（3.8）が存在する場合だけ、削除は、同じ書込の後に目録が存在しない場合
+  だけ通る。
+- 参加は、roomの`protocolVersion`が`sharingConfig/runtime`の`protocolVersions`に含まれる場合だけ通る。
+  item、地図、日ごとの設定、routeのwriteも同じ（旧いprotocolのroomを、server側で止められる）。
+- room文書は削除できない（終了後も`closed`のまま残す。5.7）。一覧取得（`list`）は拒否する。
 
 read: `memberUids`に含まれる利用者（終了・期限切れ後も、状態を表示するために読める）。参加previewの
 ために、有効な招待を持つ利用者が読める情報は3.6で別に持つ。
@@ -110,7 +121,7 @@ read: `memberUids`に含まれる利用者（終了・期限切れ後も、状�
 ### 3.3 `sharingRooms/{roomId}/members/{uid}`
 
 - `nickname: string`
-- `color: string`（固定の候補から選ぶ）
+- `color: string`（固定の候補`c1`〜`c5`から選ぶ。実際の色は、clientが候補の名前から決める）
 - `role: "host" | "member"`
 - `joinedAt`、`lastSeenAt`: timestamp
 
@@ -118,8 +129,11 @@ read: `memberUids`に含まれる利用者（終了・期限切れ後も、状�
 
 - 作成・更新は本人だけ。`role`は、`hostUid`と一致する場合だけ`host`。
 - 削除は、本人（同じ書込で`memberUids`から外れる場合）、またはhost（対象が`memberUids`から外れる
-  場合と、roomが`closed`の場合）。
-- 作成は、同じ書込でroomの`memberUids`に本人が含まれる場合だけ。
+  場合と、roomが`closed`または期限切れの場合）。
+- 作成は、同じ書込でroomの`memberUids`に本人が含まれ、roomが`initializing`または`open`で期限内の
+  場合だけ。
+- 更新は、roomが`open`で期限内のとき（hostは`initializing`のときも）。`role`と`joinedAt`は変えられない。
+  `lastSeenAt`はserver時刻であること。
 - Google accountの氏名やmail addressなど、上記以外のfieldを書けない。
 
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
@@ -132,7 +146,8 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 - `inviteId: string`
 - `createdAt: timestamp`
 
-制約: 作成は本人だけ。更新不可。削除は本人またはhost。read: 本人だけ。
+制約: 作成は本人だけで、同じ書込の後にroomの`memberUids`に本人が含まれる場合（参加の書込の中）
+だけ通る。更新不可。削除は本人またはhost。read: 本人だけ（`get`。一覧取得は拒否する）。
 
 ### 3.5 `sharingRooms/{roomId}/items/{itemId}`
 
@@ -165,7 +180,8 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 - `lastOperationKind`が`content`または`delete`の更新: hostだけ。購入の記録と`purchaseUpdatedByUid`、
   `purchaseUpdatedAt`を変えない。
 - `deleted == true`のitemへの通常更新を拒否する。
-- 物理削除: hostだけ。roomが`closed`のとき（後始末）。
+- 作成と更新は、`writesEnabled`で、roomの`protocolVersion`が受け付けられている場合だけ通る。
+- 物理削除: hostだけ。roomが`closed`または期限切れのとき（後始末）。
 
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（登録の照合と後始末のため、
 roomの状態によらない）。
@@ -221,7 +237,13 @@ rulesは集合内の文書数を数えられない。人数とroom数の上限�
 - create、update、deleteはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき。
 - createは、同じ書込の後でroomの`mapIds`にこの`mapId`が含まれる場合だけ（枚数の上限を`mapIds`の
   長さで守る）。
-- `rowVersion`は1ずつ増える。`contentVersion`は、同じか1増えるかのどちらか。
+- `rowVersion`は1ずつ増える。`contentVersion`は、同じか1増えるかのどちらか。`contentVersion`が
+  同じ更新では、本体を表すfield（`contentHash`、`encoding`、`partCount`、`compressedBytes`、
+  `expandedBytes`）を変えられない。作成時は、`rowVersion`と`contentVersion`がどちらも1。
+- roomが`open`または`initializing`の間のdeleteは、同じ書込の後でroomの`mapIds`にこの`mapId`が
+  含まれない場合だけ通る。roomが`closed`または期限切れのときは、hostが後始末として削除できる。
+- `compressedBytes`は1以上で、`partCount`×900,000以下。`expandedBytes`は1以上で64 MiB以下。
+  `halls`は50件以下。
 - 型、範囲、未知fieldの拒否。`halls`の中身の細かい形は、rulesでは検査しきれないため、受け取った
   clientが検査する（`SHR-SEC-015`）。
 
@@ -240,9 +262,13 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 
 制約（rulesで検査）:
 
-- create、update、deleteはhostだけ。
-- `contentVersion`が、同じ書込の後の目録の`contentVersion`と一致する。
-- `data`の大きさが上限以下。`partIndex`が`0`〜`3`。
+- create、update、deleteはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき
+  （deleteは、roomが`closed`または期限切れのときの後始末でも通る）。
+- `contentVersion`が、同じ書込の後の目録の`contentVersion`と一致する。目録がないpartは書けない。
+- `data`の大きさが1 byte以上、上限以下。`partIndex`が`0`〜`3`で、同じ書込の後の目録の`partCount`より
+  小さい。
+- 目録の`partCount`と同じ数のpartが実際にあることは、rulesでは検査しない。hostのclientが1つのbatchで
+  書くことと、受け取る側の照合（下記）で守る。
 
 本体の入れ替えは、目録と全partを1つのbatchで書く（全部通るか全部通らないかのどちらか）。partの数が
 減る場合は、余ったpartを同じbatchで削除する。1回の要求の上限（10 MiB）に収まる。
@@ -263,15 +289,21 @@ read: 3.8と同じ。listenerは付けず、目録の`contentVersion`が変わ�
 
 制約（rulesで検査）:
 
-- create、updateはhostだけ。`rowVersion`は1ずつ増える。
-- `days`の件数の上限、型、未知fieldの拒否。`days`の値の中身は、受け取ったclientが検査する。
+- create、updateはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき。
+  `rowVersion`は1ずつ増える。
+- `days`の件数の上限、日のkeyの長さ（1〜40文字）、型、未知fieldの拒否。`days`の値の中身は、
+  受け取ったclientが検査する。
+- deleteは、hostの後始末（roomが`closed`または期限切れのとき）だけ。文書IDが`current`以外の文書は
+  読み書きできない。
 
 read: 3.8と同じ。listenerで監視する。
 
 ### 3.11 `sharingRooms/{roomId}/members/{uid}/routes/{dayId}`
 
-memberごと、日ごとのroute（回る順番）。`dayId`は、日のkeyのSHA-256（16進）とする（日のkeyを
-そのまま文書IDにしないため。rulesで一致を検査する。rulesでこの計算が使えることはM2で確かめる）。
+memberごと、日ごとのroute（回る順番）。`dayId`は、日のkey（UTF-8）のSHA-256を、小文字の16進64文字で
+表したものとする（日のkeyをそのまま文書IDにしないため。rulesで一致を検査する。rulesでこの計算が
+使えることを、M2でemulatorと実際のFirestoreを使って確かめた。emulatorでは、rulesの16進への変換が
+大文字を返すため、rulesの中で小文字へ直して比べる）。
 
 - `dayKey: string`
 - `itemIds: string[]`（実行列の並び。長さは`itemCount`の上限以下）
@@ -287,13 +319,15 @@ memberごと、日ごとのroute（回る順番）。`dayId`は、日のkeyのSH
   `memberUids`に含まれ、`writesEnabled`のとき。
 - `dayKey`が、3.10の`days`にある。これで、1人が作れるrouteの文書数を日の数までに限る。
 - `rowVersion`は1ずつ増える。`updatedAt`はserver時刻。配列の長さの上限、型、未知fieldの拒否。
-- deleteは本人、またはhost。
+  `itemIds`は300件以下。`hallOrder`と`hallVisitLists`は各200件以下（仮置き。値の一覧と一緒にM4bで
+  確定する）。配列の中身は、受け取ったclientが検査する。
+- deleteは本人、またはhost（roomの状態によらない。退出、remove、後始末のため）。
 
 operation IDと履歴は持たない。書けるのが本人だけで、送るのは最後の状態だけだからである
 （`SHR-ROUTE-004`、`SHR-ROUTE-005`）。
 
-read: 同じroomのactive member（roomが`open`で期限内のとき）。他のmemberのrouteは、利用者がその
-memberを選んで見ている間だけ監視する。
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
+よらない）。他のmemberのrouteは、利用者がそのmemberを選んで見ている間だけ監視する。
 
 ## 4. 状態遷移
 
@@ -362,7 +396,7 @@ Cloud Functionsを使わないため、各操作はclientが行うFirestoreの�
 ### 5.1 room作成
 
 1. batch: room文書（`initializing`）、hostのmember文書、`sharingUsers/{uid}`の更新。
-2. itemを上限付きのbatchで登録する（1 batchの件数は6.3による。仮置き100件）。
+2. itemを上限付きのbatchで登録する（1 batchは100件まで。6.3）。
 3. serverからitem件数を取得し、local eventの件数と一致することを確認する。
 4. 日ごとの設定（3.10）を書く。地図を1枚ずつ、目録と全partのbatchで書く（3.8、3.9。room文書の
    `mapIds`への追加を同じbatchに含める）。
@@ -550,17 +584,59 @@ M0でprotocolどおりのrulesを下書きし、emulatorで確認した内容（
 - 同じ2文書を参照する書込は、10件、11件、21件、100件、400件のbatchが、すべて通る。同じ文書への
   参照は、実際のFirestoreでも1回と数えられる。
 - 使ったのは、参照回数だけを確かめる小さなrulesである。protocolどおりのrulesを実際のFirestoreへ
-  置いた確認は、M2で行う。
+  置いた確認は、M2で行った（下の「実際のFirestoreで確認した内容（M2）」）。
 
-残っている確認:
+M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`firebase/tests/`。
+`npm run test:sharing-rules`）を作り、emulatorで確認した内容:
 
-- 1 batch／1 transactionの件数の確定値。仮置きは100件とする（rulesの上限ではなく、失敗時のやり直しの
-  大きさと通信時間から決める）。
-- 地図、日ごとの設定、route（3.8〜3.11）のrulesは、M0の下書きに含まれていない。byte列の大きさの検査、
-  文書IDと`dayKey`のhashの照合、`mapIds`による枚数の制限が、rulesで書けて期待どおりに働くことを、
-  M2でemulatorを使って確かめる。
-- 地図の入れ替えのbatch（目録と最大4 part。合計で約3.6 MB）が、1回の要求の上限と、実際の回線で
-  通ること。
+- 6.2のnegative testと、本書の各操作の許可側が、期待どおりに拒否される／通る。地図、日ごとの設定、
+  route（3.8〜3.11）を含む。
+- byte列の大きさ（900,000 byteは通り、900,001 byteは拒否）、`dayKey`のhashと文書IDの照合、`mapIds`に
+  よる枚数の制限（6枚は通り、7枚目は拒否）が、rulesで書けて期待どおりに働く。
+- rulesの文字数はUTF-16の単位で数えられる（2章）。rulesの16進への変換は大文字を返す（3.11）。
+- 1つのbatchでのitemの作成は、10、50、100、200、300、400、500件がすべて通る。1つのtransactionでの
+  購入の記録の更新は、10、50、100、200、300件がすべて通る。件数を決めるのは、rulesではない。
+- 地図の追加のbatch（目録、900,000 byteのpartが4つ、room文書。合計で約3.6 MB）が通る。
+- 最も多くの種類の文書に触れる書込（退出: room文書、member文書、join proof、routeが10件、
+  `sharingUsers`）が、参照回数の上限の中で通る。
+- 1 batchの件数は、100件とする。300商品の登録は、1 batchが50件、100件、300件の
+  どれでもemulatorでは1秒未満で、差が出なかった（emulatorの時間は、実際の回線の時間を表さない）。
+  100件は、失敗したときにやり直す大きさを抑えるための値である。1 transactionの一括の変更も、
+  100件までとする。どちらも、実際のFirestoreで通ることを確かめた（下）。
+- 同じbatchで登録したitemは、同じ`updatedAt`になる。5.3の「`updatedAt`が、確定済みの最大値以上」の
+  監視は、最大値と同じ`updatedAt`のitemをすべて受け取り直す。100件ずつ登録した直後は、listenerを
+  付けるたびに100件が届く（300件の全件取得とは別に）。`rowVersion`で重複を捨てるので結果は正しいが、
+  readの回数に入る（運用計画8.6）。
+
+実際のFirestoreで確認した内容（M2。2026-12-11。test用projectへ`firebase/firestore.rules`と
+`firebase/firestore.indexes.json`をdeployし、作り物のdataで確かめた。確認の内容と結果は
+`artifacts/sharing-m2-real-check-20261211/`）:
+
+- 主要な経路の83件を、emulatorと実際のFirestoreの両方で実行し、83件すべてが同じ結果になった
+  （許可46件、拒否37件）。内訳は、受付を閉じた状態（3件）、hostの操作（44件）、2人目のaccountでの
+  参加・memberの操作・退出（25件）、終了と後始末（11件）である。`firebase/tests/`の200件の試験を
+  そのまま実行したものではない。
+- 100件のbatchでのitemの登録（3回）と、300件を1つのbatchに入れた登録が通った。100件の購入の記録を
+  1つのtransactionで更新する書込も通った。地図の追加のbatch（合計で約3.6 MB）も通った。最も大きい
+  書込が、1回の要求で評価できる式の数の上限に掛からなかった。400件・500件のbatchと、200件・300件の
+  transactionは、実際のFirestoreでは試していない。
+- 文字数の数え方は、emulatorと同じだった（ひらがな200文字は通り、201文字は拒否。絵文字100個は通り、
+  101個は拒否）。
+- routeの文書IDは、小文字の16進で通り、大文字では拒否された。rulesの中で小文字へ直して比べている
+  ので、実際のFirestoreの16進への変換が大文字と小文字のどちらを返すかは、この確認では分からない。
+  どちらを返しても、結果は変わらない。
+- index定義（byte列などを索引から外す指定）は、deployできた。
+- 時間（PCのChrome、1回だけの値）: 100件のbatchは0.7〜0.9秒、300件のbatchは2.0秒、地図のbatchは
+  2.4秒、900,000 byteのpartの取得は0.1秒だった。100件のtransactionは5.4秒かかった。この確認では、
+  transactionの中で100件を1件ずつ順に読んでいる。一括の変更をclientで作るとき（M4）に、読み方と
+  かかる時間を確かめる。
+- 確認の後、書いた文書と`sharingConfig/runtime`を削除し、test用projectのrulesを全拒否へ戻した。
+
+実際のFirestoreで確かめていないもの:
+
+- 上の83件に含まれない経路（期限切れ、同時の参加、hostによるremove、招待の再発行など）。emulatorの
+  試験では確かめている。
+- read／write回数の実測と、低速の回線、端末での時間（M6）。
 
 ## 7. 冪等性と結果不明
 
@@ -642,14 +718,15 @@ type SharingError = {
 - [ ] 共有fieldと最大長が現行`ShoppingItem`に照合されている
 - [ ] 仮上限値が実測と無料枠に照合されている
 - [ ] 全文書pathの`get`／`list`／`create`／`update`／`delete`の許可条件が一覧化されている
-- [ ] 6.2のnegative testがemulatorで通る
-- [ ] 1 batch／1 transactionの件数上限が実測で決まっている
+- [x] 6.2のnegative testがemulatorで通る
+- [x] 1 batch／1 transactionの件数上限が実測で決まっている（100件。emulatorと実際のFirestoreで
+      通ることを確かめた。6.3）
 - [ ] room／member／outbox状態遷移に未定義の分岐がない
 - [ ] 全error codeがclient表示と試験へ接続されている
 - [ ] retention、後始末、kill switch、rollbackが定義されている
 - [ ] Google loginの方式とCSPへ追加するoriginが確定している
 - [ ] 地図の詰めた形と圧縮の形式、上限が、実際の地図と大きい地図のfixtureに照合されている
 - [ ] routeを別の端末で再現するのに必要な値の一覧が、routeの計算の入力に照合されている
-- [ ] 3.8〜3.11のrulesがemulatorで通る
+- [x] 3.8〜3.11のrulesがemulatorで通る
 
-すべて未着手であり、checklistの完了は実装成果物と試験結果によってのみ更新する。
+印のない項目は完了していない。checklistの完了は実装成果物と試験結果によってのみ更新する。
