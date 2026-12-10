@@ -1,0 +1,117 @@
+{
+  "reportId": "mmXOIXhxxbrgB6Cy",
+  "attempts": [
+    {
+      "at": "2026-12-10T13:44:02.191Z",
+      "scope": "openid",
+      "displayModeAtStart": "browser",
+      "displayModeAtReturn": "standalone",
+      "sessionStorageSurvived": false,
+      "localStorageSurvived": true,
+      "returnTargetRecovered": false,
+      "roundTripSeconds": 8,
+      "stateMatches": true,
+      "tokenClaimNames": [
+        "aud",
+        "azp",
+        "exp",
+        "iat",
+        "iss",
+        "jti",
+        "nbf",
+        "nonce",
+        "sub"
+      ],
+      "nonceMatches": true,
+      "audienceMatches": true,
+      "issuerIsGoogle": true,
+      "tokenHasEmail": false,
+      "tokenHasName": false,
+      "tokenHasPicture": false,
+      "firebase": {
+        "ok": true,
+        "user": {
+          "uidLength": 28,
+          "emailIsNull": true,
+          "displayNameIsNull": true,
+          "photoUrlIsNull": true,
+          "providerData": [
+            {
+              "providerId": "google.com",
+              "emailIsNull": true,
+              "displayNameIsNull": true,
+              "photoUrlIsNull": true
+            }
+          ]
+        },
+        "tokenRefreshOk": true
+      }
+    },
+    {
+      "at": "2026-12-10T13:45:23.994Z",
+      "scope": "openid",
+      "displayModeAtStart": "standalone",
+      "displayModeAtReturn": "standalone",
+      "sessionStorageSurvived": true,
+      "localStorageSurvived": true,
+      "returnTargetRecovered": true,
+      "roundTripSeconds": 4,
+      "stateMatches": true,
+      "tokenClaimNames": [
+        "aud",
+        "azp",
+        "exp",
+        "iat",
+        "iss",
+        "jti",
+        "nbf",
+        "nonce",
+        "sub"
+      ],
+      "nonceMatches": true,
+      "audienceMatches": true,
+      "issuerIsGoogle": true,
+      "tokenHasEmail": false,
+      "tokenHasName": false,
+      "tokenHasPicture": false,
+      "firebase": {
+        "ok": true,
+        "user": {
+          "uidLength": 28,
+          "emailIsNull": true,
+          "displayNameIsNull": true,
+          "photoUrlIsNull": true,
+          "providerData": [
+            {
+              "providerId": "google.com",
+              "emailIsNull": true,
+              "displayNameIsNull": true,
+              "photoUrlIsNull": true
+            }
+          ]
+        },
+        "tokenRefreshOk": true
+      }
+    }
+  ],
+  "probeRuns": [],
+  "page": {
+    "builtAt": "2026-12-10T13:36:03.957Z",
+    "origin": "http://localhost:4195",
+    "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+  },
+  "origins": {
+    "expected": [
+      "https://identitytoolkit.googleapis.com",
+      "https://securetoken.googleapis.com"
+    ],
+    "unexpected": []
+  },
+  "cspReportOnlyViolations": [],
+  "settings": {
+    "featureGate": "enabled"
+  },
+  "updatedAt": "2026-12-10T13:48:38.940Z",
+  "sessionRestoredOnLoad": true,
+  "signedOutAt": "2026-12-10T13:45:08.694Z"
+}

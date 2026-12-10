@@ -276,7 +276,8 @@ privacy表示には少なくとも次を含める。
 - nicknameにも個人を特定できる文字列を入力しない案内
 - 共有される商品名、価格、数量、remarksの確認
 - 招待URL／QRを受け取った人が参加できること
-- loginに使ったGoogle accountの情報がFirebaseの認証に保存されること
+- loginに使ったGoogle accountの情報がFirebaseの認証に保存されること（保存されるのは、accountを識別する
+  番号だけである。mail addressと氏名は保存されない。2026-12-10に実機で確認した）
 - 通信断やserver停止時に共有が完全でない可能性
 - serverに保存する情報、保持期間、削除の契機
 
@@ -368,18 +369,24 @@ M1の確認で決まった事項（2026-12-10）:
 rulesとindex定義の置き場所（`firebase/`）も、同じ日に決めた（[protocol](./sharing-feature-protocol.md) 1章、
 [設計](./sharing-feature-design.md) 4章）。
 
+M0の実機確認で決まった事項（2026-12-10。結果は[設計](./sharing-feature-design.md) 7.1）:
+
+| ID            | 事項                      | 決定                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SHR-DEC-024` | login方式の実機確認       | browserだけで受け取る方式で確定。PCのChromeと、AndroidのChrome（browserのままと、installした画面）で、loginして戻れた。Googleへ求める情報は本人の識別だけ（`openid`）とし、Firebaseの認証にmail addressと氏名を保存しない。productionの配信先（HTTPS）での確認はM3で行う |
+| `SHR-DEC-016` | CSPへ追加するorigin       | `connect-src`へ3つ（Firestore、Authの2つ）で確定。`script-src`と`frame-src`は変えない。実際の通信がこの3つだけであることを確かめた。listenerの通信はM4で確かめる                                                                                                         |
+| `SHR-DEC-033` | loginの間の控えの置き場所 | 照合用の値（state、nonce）は、端末で共通の置き場（`localStorage`）へ短時間だけ置き、戻った直後に消す。招待秘密は、tabごとの置き場（`sessionStorage`）だけに置く。install済みの端末のChromeで招待を開いてloginした場合は、招待のURLをもう一度開くよう案内する             |
+
 ### 8.2 未決
 
-| ID            | 未決事項                         | 現在の仮置き                                                                    | 確定の方法                                                      |
-| ------------- | -------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `SHR-DEC-002` | 商品上限                         | 300件                                                                           | test用projectでの実測                                           |
-| `SHR-DEC-007` | 正式browser                      | PC Chrome／Edge、Android Chrome                                                 | 実機試験                                                        |
-| `SHR-DEC-024` | login方式の実機確認              | browserだけで受け取る方式                                                       | PC ChromeとAndroidのinstall済みPWAで確認（test用projectが要る） |
-| `SHR-DEC-016` | CSPへ追加するorigin              | `connect-src`へ3つ（Firestore、Authの2つ）。`script-src`と`frame-src`は変えない | 実機確認のときに、実際の通信を見て確定                          |
-| `SHR-DEC-023` | Firestoreのregion                | 東京                                                                            | project作成時に決定（作成後は変更できない）                     |
-| `SHR-DEC-029` | 地図の上限                       | 1 roomに6枚まで。1枚は圧縮後で約3.6 MBまで（4分割まで）                         | 実際の地図と、大きい地図のfixtureでの実測                       |
-| `SHR-DEC-030` | itemのhallへの手動割り当ての扱い | hostが管理する共有data（itemの場所の情報として扱う）                            | routeの共有の設計を固めるときに確定                             |
-| `SHR-DEC-031` | routeの送信をまとめる間隔        | 最後の変更から数秒                                                              | 無料枠と操作感の実測                                            |
+| ID            | 未決事項                         | 現在の仮置き                                            | 確定の方法                                  |
+| ------------- | -------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
+| `SHR-DEC-002` | 商品上限                         | 300件                                                   | test用projectでの実測                       |
+| `SHR-DEC-007` | 正式browser                      | PC Chrome／Edge、Android Chrome                         | 実機試験                                    |
+| `SHR-DEC-023` | Firestoreのregion                | 東京                                                    | project作成時に決定（作成後は変更できない） |
+| `SHR-DEC-029` | 地図の上限                       | 1 roomに6枚まで。1枚は圧縮後で約3.6 MBまで（4分割まで） | 実際の地図と、大きい地図のfixtureでの実測   |
+| `SHR-DEC-030` | itemのhallへの手動割り当ての扱い | hostが管理する共有data（itemの場所の情報として扱う）    | routeの共有の設計を固めるときに確定         |
+| `SHR-DEC-031` | routeの送信をまとめる間隔        | 最後の変更から数秒                                      | 無料枠と操作感の実測                        |
 
 これらの決定でMVPのrisk、費用、data modelが変わる場合、実装前に本書、
 [protocol](./sharing-feature-protocol.md)、[検証計画](./sharing-feature-verification.md)を同時に更新する。

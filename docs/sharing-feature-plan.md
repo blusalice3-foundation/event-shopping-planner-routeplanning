@@ -140,16 +140,16 @@ M1（2026-12-10）で、上の表のうち次が変わった。
 すべて未着手から開始する。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
 含めない。
 
-| ID  | 状態     | 内容               | 主な完了条件                                                                     |
-| --- | -------- | ------------------ | -------------------------------------------------------------------------------- |
-| M0  | 一部完了 | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
-| M1  | 完了     | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
-| M2  | 未着手   | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
-| M3  | 未着手   | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
-| M4  | 未着手   | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
-| M4b | 未着手   | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
-| M5  | 未着手   | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
-| M6  | 未着手   | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
+| ID  | 状態   | 内容               | 主な完了条件                                                                     |
+| --- | ------ | ------------------ | -------------------------------------------------------------------------------- |
+| M0  | 完了   | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
+| M1  | 完了   | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
+| M2  | 未着手 | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
+| M3  | 未着手 | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
+| M4  | 未着手 | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
+| M4b | 未着手 | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
+| M5  | 未着手 | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
+| M6  | 未着手 | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
 
 最初のend-to-end sliceは、feature gate OFF回帰、login、URL／QR参加、初期取得、onlineでの購入状態の
 同期までとする。価格とremarksの同期、hostの商品内容編集は、この基本経路とrulesの試験が通った後に
@@ -168,15 +168,23 @@ M1（2026-12-10）で、上の表のうち次が変わった。
 - 共有対象fieldの最大長と値の上限の確定（M1で実際のdataと照合した。`SHR-DEC-022`）。
 - QRの描画方法の決定（`SHR-DEC-019`）と、rulesとindex定義の置き場所の決定（`firebase/`）。
 - 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件）。
-- privacy表示の文面の確定（[設計](./sharing-feature-design.md) 16.1）。mail addressと名前の記述だけは、
-  下のloginの実機確認の結果で改める。
+- privacy表示の文面の確定（[設計](./sharing-feature-design.md) 16.1）。loginの実機確認の結果を受けて、
+  mail addressと名前の記述を改めた。
+- test用のFirebase projectの用意（利用者が作成した。Firestore、Googleのlogin、web appの登録まで）。
+- login方式の実機確認（PCのChromeと、AndroidのChromeのbrowser・installした画面）と、実際の通信先の確認
+  （`SHR-DEC-024`、`SHR-DEC-016`。結果は設計7.1）。確認の中で、loginの間の控えの置き場所を決めた
+  （`SHR-DEC-033`）。確認用のpageと結果は`artifacts/sharing-m0-login-spike-20261210/`にある。
+- 実際のFirestoreで、rulesの参照回数の数え方がemulatorと同じであることの確認（protocol 6.3）。
 
-残っている項目:
+残っている項目（どれも利用者の作業。M1以降の実装は、これらを待たずに進められる）:
 
-- test用とproduction用のFirebase projectを用意する（利用者の作業。手順は運用計画3章）。
-- login方式を、PC ChromeとAndroidのinstall済みPWAで実機確認する。実際の通信先を確かめる
-  （test用projectと、確認用のpageが要る）。
-- 実際のFirestoreで、rulesの参照回数の数え方がemulatorと同じであることを確かめる（test用projectが要る）。
+- production用のFirebase projectを用意する（手順は運用計画3章）。公開の前までに要る。
+- test用projectのFirestoreのrulesを、確認用のものから全拒否へ戻す。
+- Firebase consoleのuserの一覧に、mail addressが出ないことを見る（clientから見た値では確かめた）。
+
+M3へ送った確認:
+
+- productionの配信先（HTTPS）での、loginとinstallした画面への戻り方の確認。
 
 完了条件:
 
@@ -467,23 +475,24 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 | 共有fieldの上限            | protocol 2章の値で確定（M1で実際のdataと照合した。件数と地図の上限は対象外）                      |
 | QRの描画                   | 符号化は依存を持たない小さなlibraryを追加して行い、描画は自前でSVGに描く。版の固定はM3（設計7.2） |
 | rulesとindex定義の置き場所 | `firebase/`（`firestore.rules`、`firestore.indexes.json`、`firebase.json`、`tests/`。作るのはM2） |
+| login方式の実機確認        | browserだけで受け取る方式で確定。Googleへ求める情報は本人の識別だけ。HTTPSの配信先での確認はM3    |
+| CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信はM4で確かめる）                    |
+| loginの間の控えの置き場所  | 照合用の値は端末で共通の置き場へ短時間だけ。招待秘密はtabごとの置き場だけ（設計7.1、7.2）         |
 
 ### 8.2 実装前に確定する事項
 
 括弧内は設計を進めるための仮置きである。
 
-| 項目                 | 仮置き                                 | 確定に必要な確認                                          |
-| -------------------- | -------------------------------------- | --------------------------------------------------------- |
-| login方式の実機確認  | browserだけで受け取る方式              | PC ChromeとAndroid PWAでの実機確認（test用projectが要る） |
-| CSPへ追加するorigin  | `connect-src`へ3つ                     | 実機確認のときの実際の通信                                |
-| 商品上限             | 300件                                  | 初期登録、取得、低速回線、無料枠の実測                    |
-| 1回の書込の件数      | 100件                                  | 実際のFirestoreでの確認（emulatorでは400件まで通った）    |
-| Firestoreのregion    | 東京                                   | project作成時に決定（変更できない）                       |
-| 地図の上限           | 1 roomに6枚、1枚は圧縮後で約3.6 MBまで | 実際の地図と、大きい地図のfixtureでの実測                 |
-| hallへの手動割り当て | hostが管理する共有data                 | routeの共有の設計を固めるときに確定                       |
-| routeの送信の間隔    | 最後の変更から数秒                     | 無料枠と操作感の実測                                      |
-| 正式browser          | PC Chrome／Edge、Android Chrome        | PWAと実機試験                                             |
-| iOS                  | MVP対象外                              | 保存、PWA、loginの実測                                    |
+| 項目                 | 仮置き                                 | 確定に必要な確認                                                                           |
+| -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 商品上限             | 300件                                  | 初期登録、取得、低速回線、無料枠の実測                                                     |
+| 1回の書込の件数      | 100件                                  | M2での実測（rulesの上限ではない。emulatorと実際のFirestoreの両方で、400件のbatchが通った） |
+| Firestoreのregion    | 東京                                   | project作成時に決定（変更できない）                                                        |
+| 地図の上限           | 1 roomに6枚、1枚は圧縮後で約3.6 MBまで | 実際の地図と、大きい地図のfixtureでの実測                                                  |
+| hallへの手動割り当て | hostが管理する共有data                 | routeの共有の設計を固めるときに確定                                                        |
+| routeの送信の間隔    | 最後の変更から数秒                     | 無料枠と操作感の実測                                                                       |
+| 正式browser          | PC Chrome／Edge、Android Chrome        | PWAと実機試験                                                                              |
+| iOS                  | MVP対象外                              | 保存、PWA、loginの実測                                                                     |
 
 これらの変更がMVPのscope、data model、運用費用を大きく変える場合は、M1以降へ進む前に本書、
 要件、protocol、検証計画を更新する。
