@@ -65,12 +65,16 @@ function LockNote({ session }: { session: SharingSession }) {
 
 function RoomLinkRow({
   resolution,
+  reloadNeeded,
   onRelink,
 }: {
   resolution: RoomLinkResolution;
+  /** This tab shows events as they were before another tab changed them. */
+  reloadNeeded: boolean;
   onRelink: (roomId: string, eventName: string) => Promise<void>;
 }) {
-  const [confirming, setConfirming] = React.useState(false);
+  // The name of the event the user is being asked to confirm.
+  const [chosen, setChosen] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   if (resolution.status === "linked")
@@ -80,14 +84,31 @@ function RoomLinkRow({
         <span className="ml-2 text-slate-600 dark:text-slate-300">共有中</span>
       </li>
     );
+  if (reloadNeeded)
+    // The candidates would be picked from what this tab shows, which is out
+    // of date. Nothing is offered until the tab has been reloaded.
+    return (
+      <li
+        className="my-2 rounded border border-amber-300 px-3 py-2 text-sm"
+        data-testid="sharing-room-link-stopped"
+      >
+        <p className="font-bold">{resolution.eventName}</p>
+        <p className="my-1">
+          このタブの表示が古いため、結び付けの状態を確かめられません。このタブを再読み込みしてください。
+        </p>
+      </li>
+    );
   const candidate = singleRelinkCandidate(resolution);
+  // A candidate that is no longer offered is no longer being confirmed.
+  const confirming =
+    resolution.candidates.find((entry) => entry.eventName === chosen) ?? null;
   const relink = (eventName: string) => {
     setBusy(true);
     setError(null);
     onRelink(resolution.roomId, eventName).then(
       () => {
         setBusy(false);
-        setConfirming(false);
+        setChosen(null);
       },
       (reason: unknown) => {
         setBusy(false);
@@ -109,15 +130,25 @@ function RoomLinkRow({
           共有していた品目を含むイベントが、この端末に見つかりません。
         </p>
       )}
-      {resolution.candidates.length > 1 && (
+      {resolution.candidates.length > 1 && !confirming && (
         <>
           <p className="my-1">
             共有していた品目を含むイベントが複数あるため、自動では結び付けません。
+            結び付けるイベントを選んでください。
           </p>
-          <ul className="my-1 list-disc pl-5">
+          <ul className="my-1">
             {resolution.candidates.map((entry) => (
-              <li key={entry.eventName}>
-                {entry.eventName}（一致する品目 {entry.matchedItemCount}件）
+              <li key={entry.eventName} className="my-2">
+                <p className="my-1">
+                  {entry.eventName}（一致する品目 {entry.matchedItemCount}件）
+                </p>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  onClick={() => setChosen(entry.eventName)}
+                >
+                  「{entry.eventName}」へ結び直す
+                </button>
               </li>
             ))}
           </ul>
@@ -132,23 +163,23 @@ function RoomLinkRow({
           <button
             type="button"
             className={buttonClass}
-            onClick={() => setConfirming(true)}
+            onClick={() => setChosen(candidate.eventName)}
           >
             このイベントへ結び直す
           </button>
         </>
       )}
-      {candidate && confirming && (
+      {confirming && (
         <div role="group" aria-label="結び直しの確認">
           <p className="my-1 font-bold">
-            この共有を「{candidate.eventName}」へ結び直します。よろしいですか？
+            この共有を「{confirming.eventName}」へ結び直します。よろしいですか？
           </p>
           <div className="flex gap-2">
             <button
               type="button"
               className={primaryButtonClass}
               disabled={busy}
-              onClick={() => relink(candidate.eventName)}
+              onClick={() => relink(confirming.eventName)}
             >
               結び直す
             </button>
@@ -156,7 +187,7 @@ function RoomLinkRow({
               type="button"
               className={buttonClass}
               disabled={busy}
-              onClick={() => setConfirming(false)}
+              onClick={() => setChosen(null)}
             >
               やめる
             </button>
@@ -188,6 +219,7 @@ function SharingPanelBody({ session }: { session: SharingSession }) {
       </>
     );
   const runtime = bridge.runtime;
+  const reloadNeeded = bridge.staleEvents.size > 0;
   if (!runtime || runtime.database === "opening")
     return (
       <p role="status" className={noteClass}>
@@ -213,6 +245,16 @@ function SharingPanelBody({ session }: { session: SharingSession }) {
   return (
     <>
       <LockNote session={session} />
+      {reloadNeeded && (
+        <p
+          role="alert"
+          className={warningClass}
+          data-testid="sharing-reload-needed"
+        >
+          別のタブで、共有中のイベントの結び付けが変わりました（名前の変更、削除など）。
+          このタブの表示は古くなっています。このタブを再読み込みしてください。
+        </p>
+      )}
       {connection === "loading" && (
         <p role="status" className={noteClass}>
           接続の準備をしています…
@@ -243,6 +285,7 @@ function SharingPanelBody({ session }: { session: SharingSession }) {
             <RoomLinkRow
               key={resolution.roomId}
               resolution={resolution}
+              reloadNeeded={reloadNeeded}
               onRelink={session.relinkRoom}
             />
           ))}
@@ -254,8 +297,9 @@ function SharingPanelBody({ session }: { session: SharingSession }) {
 
 /**
  * The sharing panel. In this version it shows the local state of sharing
- * (storage, which tab is in charge, the room links) and lets the user confirm
- * a relink. Sign-in, creating and joining a room come with later versions.
+ * (storage, which tab is in charge, the room links) and lets the user choose
+ * and confirm a relink. Sign-in, creating and joining a room, and removing a
+ * room link come with later versions.
  */
 const SharingPanel: React.FC<SharingPanelProps> = ({
   eventLists,

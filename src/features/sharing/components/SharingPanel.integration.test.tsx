@@ -48,6 +48,7 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
     status: "running",
     runtime: runtimeState(),
     blockedEvents: new Set(),
+    staleEvents: new Set(),
     ...initial,
   };
   const listeners = new Set<() => void>();
@@ -75,6 +76,7 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
         status: "running",
         runtime,
         blockedEvents: editBlockedEventNames(runtime.links, runtime.lock),
+        staleEvents: new Set(),
       };
       act(() => {
         for (const listener of listeners) listener();
@@ -268,12 +270,62 @@ describe("SharingPanel", () => {
     );
   });
 
-  // 候補が複数ある場合は、自動で結び付けない。送受信を止めて利用者へ示す。
-  it("offers no relink when several events match", async () => {
+  // 候補が複数ある場合は、自動で結び付けない。利用者が選び、確認したものだけを結び付ける。
+  it("links none of several matching events until the user chooses one and confirms", async () => {
     const fake = fakeBridge({
       runtime: runtimeState({
         links: [link("room", "旧い名前")],
-        replicaItemIds: { room: ["a"] },
+        replicaItemIds: { room: ["a", "b"] },
+      }),
+    });
+    renderPanel(fake.bridge, fakeLoader(), {
+      元: [{ id: "a" }, { id: "b" }],
+      複製: [{ id: "a" }],
+    });
+    await settle();
+    const row = screen.getByTestId("sharing-room-link-stopped");
+    expect(row).toHaveTextContent(
+      "共有していた品目を含むイベントが複数あるため、自動では結び付けません。 結び付けるイベントを選んでください。",
+    );
+    expect(row).toHaveTextContent("元（一致する品目 2件）");
+    expect(row).toHaveTextContent("複製（一致する品目 1件）");
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["「元」へ結び直す", "「複製」へ結び直す"]);
+    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+
+    // 選んだだけでは結び付けない。やめると、選ぶ前へ戻る。
+    fireEvent.click(
+      within(row).getByRole("button", { name: "「複製」へ結び直す" }),
+    );
+    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+    expect(row).toHaveTextContent(
+      "この共有を「複製」へ結び直します。よろしいですか？",
+    );
+    expect(
+      within(row).queryByRole("button", { name: "「元」へ結び直す" }),
+    ).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "やめる" }));
+    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(row).getByRole("button", { name: "「元」へ結び直す" }),
+    );
+    fireEvent.click(within(row).getByRole("button", { name: "結び直す" }));
+    await settle();
+    expect(fake.bridge.relinkRoom).toHaveBeenCalledExactlyOnceWith(
+      "room",
+      "元",
+    );
+  });
+
+  it("stops asking for confirmation when the chosen event is no longer a candidate", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [link("room", "旧い名前"), link("other", "別の共有")],
+        replicaItemIds: { room: ["a"], other: [] },
       }),
     });
     renderPanel(fake.bridge, fakeLoader(), {
@@ -281,14 +333,52 @@ describe("SharingPanel", () => {
       複製: [{ id: "a" }],
     });
     await settle();
-    const row = screen.getByTestId("sharing-room-link-stopped");
-    expect(row).toHaveTextContent(
-      "共有していた品目を含むイベントが複数あるため、自動では結び付けません。",
+    fireEvent.click(screen.getByRole("button", { name: "「複製」へ結び直す" }));
+    expect(screen.getByRole("group", { name: "結び直しの確認" })).toBeVisible();
+
+    // 別の共有が「複製」へ結び付いた（別のタブでの操作）。
+    fake.set(
+      runtimeState({
+        links: [link("room", "旧い名前"), link("other", "複製")],
+        replicaItemIds: { room: ["a"], other: [] },
+      }),
     );
-    expect(row).toHaveTextContent("元（一致する品目 1件）");
-    expect(row).toHaveTextContent("複製（一致する品目 1件）");
-    expect(within(row).queryByRole("button")).toBeNull();
-    expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "結び直しの確認" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "このイベントへ結び直す" }),
+    ).toBeVisible();
+  });
+
+  // 担当のtabが改名・削除した後の、古い表示のtabでは、候補を示さず再読み込みを求める。
+  it("asks for a reload instead of offering a relink when this tab is out of date", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState(
+        {
+          links: [link("room", "新しい名前"), link("fine", "別の共有")],
+          replicaItemIds: { room: ["a"], fine: ["z"] },
+        },
+        "follower",
+      ),
+      blockedEvents: new Set(["旧い名前", "新しい名前", "別の共有"]),
+      staleEvents: new Set(["旧い名前"]),
+    });
+    renderPanel(fake.bridge, fakeLoader(), {
+      旧い名前: [{ id: "a" }],
+      別の共有: [{ id: "z" }],
+    });
+    await settle();
+    expect(screen.getByTestId("sharing-reload-needed")).toHaveTextContent(
+      "別のタブで、共有中のイベントの結び付けが変わりました（名前の変更、削除など）。 このタブの表示は古くなっています。このタブを再読み込みしてください。",
+    );
+    const row = screen.getByTestId("sharing-room-link-stopped");
+    expect(row).toHaveTextContent("新しい名前");
+    expect(row).toHaveTextContent(
+      "このタブの表示が古いため、結び付けの状態を確かめられません。このタブを再読み込みしてください。",
+    );
+    expect(screen.queryByRole("button", { name: /結び直す/ })).toBeNull();
+    expect(screen.getByText("別の共有").closest("li")).toHaveTextContent(
+      "共有中",
+    );
   });
 
   it("offers no relink when no event matches, and shows a deleted event", async () => {
@@ -362,5 +452,19 @@ describe("SharingStatus", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "別のタブで共有中：このタブでは「冬の即売会」を編集できません。表示が古い可能性があります。",
     );
+  });
+
+  // 担当のtabが改名・削除したeventを、古い名前のまま表示しているtabでは、再読み込みを求める。
+  it("asks for a reload when another tab changed the event's room link", () => {
+    render(<SharingStatus eventName="冬の即売会" reloadNeeded />);
+    const notice = screen.getByTestId("sharing-reload-notice");
+    expect(notice).toHaveTextContent("再読み込みが必要");
+    expect(notice).toHaveTextContent(
+      "別のタブで「冬の即売会」の共有の結び付けが変わりました（名前の変更、削除など）。",
+    );
+    expect(notice).toHaveTextContent(
+      "このタブの表示は古いため、編集できません。このタブを再読み込みしてください。",
+    );
+    expect(screen.queryByTestId("sharing-read-only-notice")).toBeNull();
   });
 });

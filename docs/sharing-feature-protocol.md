@@ -36,11 +36,20 @@ nickname、event label、商品文字列は、型と最大長をrulesで検査�
 rulesでは行えないため、clientで行う（serverでは保証しない）。
 
 現行のappには、商品の文字列、価格、event名の上限がない（数量だけ、画面と取り込みの一部が1〜20に
-限っている。XLSXとbackupは上限なしの正の整数を受け付ける）。共有では次の上限を設ける。値は仮置きで
-あり、実際のdataと照合してM1で確定する（`SHR-DEC-022`）。上限を超えるitemを含むeventは、room作成前に
-検出して示す。
+限っている。XLSXとbackupは上限なしの正の整数を受け付ける）。共有では次の上限を設ける。上限を超える
+itemを含むeventは、room作成前に検出して示す。
 
-| 対象                           | 仮置きの上限                                   |
+表のうち、`circle`からitem IDまでの行は、表の値で確定した（`SHR-DEC-022`。2026-12-10）。
+
+- 商品のfieldとitem IDは、実際のdata（XLSXの書き出し1 file、150 item）と照合し、すべて上限に
+  収まった。最大は、`circle` 16文字、`title` 43文字、`remarks` 27文字、`block` 1文字、`number` 4文字、
+  `eventDate` 3文字、`price` 4,000、`quantity` 1である。item IDは36文字で、`/`を含まない。
+- event label、nickname、invite ID、operation IDには、照合できる既存のdataがない。
+- 文字数は、clientではUTF-16の単位で数える。rulesでの数え方と揃える作業はM2で行う。
+
+1 roomのitem数（`SHR-DEC-002`）から下の行は、この確定の対象外で、仮置きのままである。
+
+| 対象                           | 上限                                           |
 | ------------------------------ | ---------------------------------------------- |
 | `circle`                       | 200文字                                        |
 | `title`                        | 400文字                                        |

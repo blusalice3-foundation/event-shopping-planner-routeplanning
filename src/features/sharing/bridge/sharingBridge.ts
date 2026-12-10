@@ -4,13 +4,17 @@ import type {
 } from "../../../app/ports/EventEditGuardPort";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
-import { editBlockedEventNames } from "../domain/roomLink";
+import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
 import { sharingAvailability } from "../sharingBuildConfig";
 import type { SharingRuntime, SharingRuntimeState } from "../types";
 
 /** Shown wherever an edit of a shared event is refused in a follower tab. */
 export const SHARED_EVENT_READ_ONLY_REASON =
   "このイベントは別のタブで共有中のため、このタブでは編集できません。";
+
+/** Shown for an event whose room link another tab changed under this tab. */
+export const SHARED_EVENT_RELOAD_REASON =
+  "このイベントは別のタブで共有の結び付けが変わったため（名前の変更、削除など）、このタブでは編集できません。このタブを再読み込みしてください。";
 
 export type SharingBridgeStatus =
   /** The feature gate is closed; nothing of sharing runs. */
@@ -27,6 +31,12 @@ export interface SharingBridgeState {
   runtime: SharingRuntimeState | null;
   /** The events that are read-only in this tab. */
   blockedEvents: ReadonlySet<string>;
+  /**
+   * The read-only events whose room link another tab changed (a rename, a
+   * delete) while this tab showed them. This tab still shows them under the
+   * old name, so they stay read-only until the tab is reloaded.
+   */
+  staleEvents: ReadonlySet<string>;
 }
 
 export interface SharingRuntimeModule {
@@ -71,22 +81,44 @@ export function createSharingBridge(
     status: open ? "idle" : "off",
     runtime: null,
     blockedEvents: NO_EVENTS,
+    staleEvents: NO_EVENTS,
   };
   let runtime: Promise<SharingRuntime> | null = null;
+  // Every name this tab has made read-only as a follower, and those of them
+  // that have since left the room links. Both live as long as the tab: this
+  // tab does not reload its events when another tab renames or deletes one.
+  const followed = new Set<string>();
+  const stale = new Set<string>();
 
   const set = (next: SharingBridgeState): void => {
     state = next;
     for (const listener of [...listeners]) listener();
   };
-  const adopt = (runtimeState: SharingRuntimeState): void =>
+  const adopt = (runtimeState: SharingRuntimeState): void => {
+    const blockedNow = editBlockedEventNames(
+      runtimeState.links,
+      runtimeState.lock,
+    );
+    for (const name of blockedNow) followed.add(name);
+    const linksKnown = runtimeState.database === "ready";
+    if (linksKnown) {
+      const linked = linkedEventNames(runtimeState.links);
+      for (const name of followed) if (!linked.has(name)) stale.add(name);
+    }
+    let blockedEvents: ReadonlySet<string>;
+    // The tab in charge edits the shared events; only what it still shows
+    // under a name that is no longer linked stays read-only.
+    if (runtimeState.lock.role === "owner") blockedEvents = new Set(stale);
+    else if (linksKnown) blockedEvents = new Set([...blockedNow, ...stale]);
+    // The links cannot be read: nothing that was read-only is released.
+    else blockedEvents = new Set(followed);
     set({
       status: "running",
       runtime: runtimeState,
-      blockedEvents: editBlockedEventNames(
-        runtimeState.links,
-        runtimeState.lock,
-      ),
+      blockedEvents,
+      staleEvents: new Set(stale),
     });
+  };
   const apply = (target: SharingRuntime, change: EventIdentityChange): void => {
     // A failure leaves the link naming the old event. The next resolution
     // finds no such event and offers to relink by item ID (SHR-ID-007).
@@ -112,7 +144,12 @@ export function createSharingBridge(
       loading.catch(() => {
         if (runtime !== loading) return;
         runtime = null;
-        set({ status: "failed", runtime: null, blockedEvents: NO_EVENTS });
+        set({
+          status: "failed",
+          runtime: null,
+          blockedEvents: NO_EVENTS,
+          staleEvents: NO_EVENTS,
+        });
       });
     },
     getState: () => state,
@@ -122,7 +159,10 @@ export function createSharingBridge(
     },
     editGuard: {
       blockedEventNames: () => state.blockedEvents,
-      blockedReason: () => SHARED_EVENT_READ_ONLY_REASON,
+      blockedReason: (eventName) =>
+        state.staleEvents.has(eventName)
+          ? SHARED_EVENT_RELOAD_REASON
+          : SHARED_EVENT_READ_ONLY_REASON,
       onEditBlocked(eventName, reason) {
         for (const listener of [...blockListeners]) listener(eventName, reason);
       },
@@ -132,6 +172,12 @@ export function createSharingBridge(
       return () => blockListeners.delete(listener);
     },
     notifyEventIdentityChange(change) {
+      // This tab made the change itself, so it no longer shows the event
+      // under the old name. (It can only have done so as the tab in charge:
+      // a read-only event is neither renamed nor deleted.)
+      followed.delete(
+        change.kind === "rename" ? change.previousName : change.name,
+      );
       // Changes saved while the runtime is still loading wait for it, in
       // order. With no runtime the link is repaired by item ID later.
       if (!runtime) return;

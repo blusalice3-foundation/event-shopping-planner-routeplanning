@@ -4,9 +4,11 @@
  * IDs. Nothing here shortens, rounds or rewrites a value; an event with a
  * finding is shown to the user before a room is created.
  *
- * The limits are the provisional values of the protocol (chapter 2). Text is
- * counted in UTF-16 code units, which is never less than the number of
- * characters, so a value accepted here fits a limit counted in characters.
+ * The limits are those of the protocol (chapter 2). The limits of the fields
+ * were decided after a comparison with real data; the number of items in a
+ * room is still provisional (SHR-DEC-002). Text is counted in UTF-16 code
+ * units, which is never less than the number of characters, so a value
+ * accepted here fits a limit counted in characters.
  */
 export const SHARING_LIMITS = {
   circle: 200,

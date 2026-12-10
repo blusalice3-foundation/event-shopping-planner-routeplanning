@@ -26,7 +26,7 @@ export type RoomLinkResolution =
       roomId: string;
       eventName: string;
       cause: RoomLinkStopCause;
-      /** Sorted by name. One candidate may be offered; several never are. */
+      /** Sorted by name. None is linked without the user choosing it. */
       candidates: RoomLinkCandidate[];
     };
 

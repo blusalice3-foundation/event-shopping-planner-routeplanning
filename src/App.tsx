@@ -2525,7 +2525,10 @@ const App: React.FC = () => {
           autosaveJournalFailed ? (
             <>
               {sharedEventReadOnly && activeEventName !== null && (
-                <SharingStatus eventName={activeEventName} />
+                <SharingStatus
+                  eventName={activeEventName}
+                  reloadNeeded={sharingState.staleEvents.has(activeEventName)}
+                />
               )}
               <UnsavedChangesRecoveryNotice
                 ready={isInitialized}

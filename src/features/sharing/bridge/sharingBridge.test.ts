@@ -13,6 +13,7 @@ import type {
 } from "../types";
 import {
   SHARED_EVENT_READ_ONLY_REASON,
+  SHARED_EVENT_RELOAD_REASON,
   createSharingBridge,
   sharingBridge,
   type SharingRuntimeModule,
@@ -87,6 +88,7 @@ describe("with the feature gate closed", () => {
       status: "off",
       runtime: null,
       blockedEvents: new Set(),
+      staleEvents: new Set(),
     });
     expect(bridge.editGuard.blockedEventNames().size).toBe(0);
     await expect(bridge.relinkRoom("room", "即売会")).rejects.toMatchObject({
@@ -150,6 +152,96 @@ describe("with the feature gate open", () => {
 
     fake.set({ lock: { role: "owner", takenOver: true } });
     expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+  });
+
+  // 担当のtabが共有中のeventを改名・削除しても、古い名前を表示したままのtabでは、
+  // 再読み込みまでその名前を編集不可のままにする。
+  describe("when another tab renames or deletes a shared event", () => {
+    const followerWith = async (links: RoomLinkRecord[]) => {
+      const fake = fakeRuntime("follower", links);
+      const bridge = createSharingBridge(enabled, () =>
+        Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      );
+      bridge.start();
+      await settle();
+      return { fake, bridge };
+    };
+
+    it("keeps the old name read-only and asks for a reload", async () => {
+      const { fake, bridge } = await followerWith([link("即売会"), link("夏")]);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+
+      // The tab in charge renamed 即売会. The link follows the new name.
+      fake.set({
+        links: [{ ...link("即売会"), eventName: "冬の即売会" }, link("夏")],
+      });
+      expect([...bridge.editGuard.blockedEventNames()].sort()).toEqual(
+        ["即売会", "冬の即売会", "夏"].sort(),
+      );
+      expect([...bridge.getState().staleEvents]).toEqual(["即売会"]);
+      expect(bridge.editGuard.blockedReason("即売会")).toBe(
+        SHARED_EVENT_RELOAD_REASON,
+      );
+      expect(bridge.editGuard.blockedReason("夏")).toBe(
+        SHARED_EVENT_READ_ONLY_REASON,
+      );
+    });
+
+    it("keeps a deleted event read-only", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ links: [{ ...link("即売会"), state: "event-deleted" }] });
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect([...bridge.getState().staleEvents]).toEqual(["即売会"]);
+    });
+
+    it("keeps the old name read-only after this tab takes the lock over", async () => {
+      const { fake, bridge } = await followerWith([link("即売会"), link("夏")]);
+      fake.set({
+        links: [{ ...link("即売会"), eventName: "冬の即売会" }, link("夏")],
+      });
+      fake.set({ lock: { role: "owner", takenOver: true } });
+      // 夏 is still linked, so the tab in charge edits it. 即売会 is not.
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect([...bridge.getState().staleEvents]).toEqual(["即売会"]);
+    });
+
+    it("keeps the old name read-only when the event is renamed back", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ links: [{ ...link("即売会"), eventName: "冬の即売会" }] });
+      fake.set({ links: [link("即売会")] });
+      fake.set({ lock: { role: "owner", takenOver: true } });
+      // Both names left the links at some point while this tab followed them.
+      expect([...bridge.editGuard.blockedEventNames()].sort()).toEqual(
+        ["即売会", "冬の即売会"].sort(),
+      );
+    });
+
+    it("releases nothing, and reports nothing as changed, while the links cannot be read", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ database: "unavailable", links: [] });
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+      expect(bridge.editGuard.blockedReason("即売会")).toBe(
+        SHARED_EVENT_READ_ONLY_REASON,
+      );
+
+      fake.set({ database: "ready", links: [link("即売会")] });
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+    });
+
+    it("does not hold a name this tab renamed itself after taking the lock over", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ lock: { role: "owner", takenOver: true } });
+      bridge.notifyEventIdentityChange({
+        kind: "rename",
+        previousName: "即売会",
+        nextName: "冬の即売会",
+      });
+      fake.set({ links: [{ ...link("即売会"), eventName: "冬の即売会" }] });
+      expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+    });
   });
 
   it("blocks nothing in the tab that holds the lock", async () => {
@@ -236,6 +328,7 @@ describe("with the feature gate open", () => {
       status: "failed",
       runtime: null,
       blockedEvents: new Set(),
+      staleEvents: new Set(),
     });
     // 読み込めなかった間の改名は捨てる（次回、item IDの一致で結び直す）。
     bridge.notifyEventIdentityChange({ kind: "delete", name: "即売会" });

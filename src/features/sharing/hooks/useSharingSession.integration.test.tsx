@@ -64,6 +64,7 @@ describe("useSharingBridgeState", () => {
       status: "off",
       runtime: null,
       blockedEvents: new Set(),
+      staleEvents: new Set(),
     });
   });
 
