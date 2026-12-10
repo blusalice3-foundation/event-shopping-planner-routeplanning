@@ -22,8 +22,11 @@
 
 ### 2.1 client gate
 
-client向けの設定は、build時の定数として注入する（`VITE_*`の環境変数はclientへ渡らない構成のため）。
-定数名はM1で固定し、`config/provider-policy.json`へ登録する。
+client向けの設定は、build時の定数として注入する（環境変数が自動ではclientへ渡らない構成のため）。
+定数名はM1で固定し、`vite.config.ts`の`define`と、buildへ渡せる環境変数の名前の一覧
+（`scripts/lib/artifact-builder-core.mjs`、`scripts/provider/vercel-command-environment.mjs`）へ
+登録する。`config/provider-policy.json`はserver側の環境変数の名前を固定するものであり、client向けの
+定数は対象ではない。
 
 - 共有の有効／無効
 - Firebaseのweb app用の接続設定（project ID、API key、app IDなど）
@@ -37,7 +40,8 @@ client向けの設定は、build時の定数として注入する（`VITE_*`の�
 - service accountのkey、管理用credentialをclient向けの設定とrepositoryへ入れない。
 - 設定の実値をcommitしない（配信先の環境設定で与える）。
 - Auth sessionはFirebase SDK管理storageだけを使い、独自copyを作らない。
-- logout時にSDK sessionを削除し、共有端末でsessionが残るriskを利用者へ案内する。
+- logout時にSDK sessionを削除し、共有端末でsessionが残るriskを利用者へ案内する。未送信の変更と
+  room linkは端末に残る（`SHR-DEC-020`）ことも案内する。
 
 ### 2.2 server gate
 
@@ -75,12 +79,20 @@ server gateで足りない場合（rulesの欠陥など）は、共有の全文�
 
 projectの準備（利用者の作業。M0）:
 
-- Firebase projectを2つ作成する（無料plan）。
+- Firebase projectを2つ作成する（無料plan。課金を有効にしない）。
+- Firestoreを作成する。regionは東京（`asia-northeast1`）を仮置きとする。regionは作成後に変更できない
+  （`SHR-DEC-023`）。無料枠の対象になるdatabaseは、1 projectにつき1つだけである。
 - Authenticationで、loginの提供元としてGoogleを有効にする。
-- loginを許可するdomainへ、productionとtest用の配信先を登録する。
-- Firestoreを作成する（regionは作成後に変更できない。M0で決める）。
 - web appを登録し、接続設定を取得する。
-- 決めたlogin方式に必要な設定（Google側のclientの設定、戻り先のURLなど）を行う。
+- Google側のclient（Googleを有効にしたときに、そのprojectに作られるweb用のclient）へ、appの配信先を
+  登録する。戻り先のURLは完全一致で登録する（productionの配信先、test用の配信先、開発用の
+  `http://localhost`の各port）。別のprojectで作ったclientを使う場合は、Firebase側の許可一覧へ
+  そのclient IDを登録する。
+- Firestoreのrulesは、最初は全拒否にしておく（M2でrulesをdeployするまで）。
+
+接続設定（API keyを含む）は、clientへ配る前提の公開値である。守りは、rules、Google側のclientの
+戻り先の制限、API keyの利用元の制限で行う。管理用のkey（service account）は別物であり、clientと
+repositoryへ入れない。
 
 現行repoにはFirebase CLIの構成がないため、導入されるまではrulesのdeploy手順を「未整備」とする。
 CLIのversionとcommandは実装時に固定し、存在しないcommandを本書へ実行済みとして記録しない。
@@ -229,7 +241,14 @@ rulesの不具合はgate OFFとclient停止を先に行い、修正したrules�
 
 ### 8.6 無料枠の超過
 
-無料planでは、1日の上限を超えると、その日の残りは読み書きが失敗する（翌日に回復）。課金は発生しない。
+無料planの1日の上限は、read 50,000、write 20,000、delete 20,000である（ほかに保存量1 GiB、月の
+送信量10 GiB。2026-12-10に公式文書で確認）。上限を超えると、その日の残りは対象の操作が失敗する。
+課金は発生しない。上限は、太平洋時間の午前0時ごろ（日本時間の夕方）に戻る。イベント当日の日中に
+上限へ達すると、その日の夕方まで戻らない。
+
+見積もり（実測ではない）: 5人、300商品、1日の利用で、1 roomあたりread約11,000、write約2,100、
+delete約310。listenerのつなぎ直しは、新しい取得として数えられる。rulesが参照する文書もreadに
+数えられる。
 
 - room作成を先に停止する。
 - 増加源（特定のaccount、listenerの取り直し、最終確認時刻の更新）を確認する。
@@ -267,15 +286,17 @@ serverでの回数制限はない。
 無料planで見られるものを使う。
 
 - Firebase consoleの使用量（Firestoreのread／write／delete、保存量、Authenticationのuser数）
-- Firebase consoleのrulesの評価（許可、拒否、errorの件数。無料planで見られるかはM0で確認する）
+- Firebase consoleのrulesの評価（許可、拒否、errorの件数。無料planで見られるかは公式文書からは
+  確かめられなかった。test用projectで確認する）
 - open／closed／期限切れのroom件数（運用者用のscriptまたはconsole）
 - clientの診断表示: outbox件数、最古entry時刻、`outcome_unknown`件数、競合の件数、
   app／protocol versionの不一致
 
 個人や商品内容を記録のlabelへ使わない。room IDを扱う場合もaccessを制限する。
 
-確認の頻度と、上限に対する警戒の目安は、M6の実測後に決める。自動の通知（予算alertなど）が無料planで
-使えるかは未確認である。
+確認の頻度と、上限に対する警戒の目安は、M6の実測後に決める。予算alertは無料planでは使えない
+（課金の有効化が要る）。上限を超えたときは、Firebaseからmailが届く。上限に近づいた時点での自動の
+通知はないため、利用のある日は運用者がconsoleの使用量を見る。consoleの使用量は概算である。
 
 ## 11. retentionと削除
 
@@ -285,10 +306,12 @@ serverでの回数制限はない。
 
 - hostがroomを終了すると、hostのclientがitem、member、join proof、招待を削除する。
 - 途中で止まった削除と、hostが終了しないまま期限切れになったroomは、server上に残る。
-- 運用者は、期限切れから一定期間を過ぎたroomを、定期的に削除する。方法は次のどちらかをM0で決める。
-  - 運用者のPCで、管理者の権限を使う削除scriptを実行する（credentialはrepositoryへ置かない）。
-  - Firebase consoleから手で削除する。
-- 自動削除の機能が無料planで使えると確認できた場合は、それを使う。
+- 運用者は月1回、期限切れのroomと、それに属するitem、member、join proof、招待を、Firebase consoleから
+  手で削除する（`SHR-DEC-008`。2026-12-10決定）。consoleでの具体的な手順は、M6でtest用projectを
+  使って確かめて記録する。
+- 期限による自動削除の機能は、無料planでは使えない（課金の有効化が要る）。
+- 件数が増えて手作業で追いつかなくなった場合は、運用者のPCで管理者の権限を使う削除scriptへ切り替える
+  （credentialはrepositoryへ置かない）。切り替えるときは本書を改める。
 
 削除の要件:
 

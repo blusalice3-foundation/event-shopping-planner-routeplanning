@@ -56,15 +56,24 @@
 
 導入前はこれらを自動`PASS`と記録しない。追加時は`package.json`、tool設定、本書を同じ変更で更新する。
 
-emulatorはJavaを必要とする。開発機とCIのJavaの版がemulatorの要求を満たすかは未確認であり、M2で
-確認する。
+emulatorとrules試験に必要なもの（2026-12-10に確認）:
+
+- Java: 現在のFirebase CLI（15系）はJDK 21以上を求める。次の版（16）はJDK 25以上を求めると予告
+  されている。開発機には、既定のJava（8）とは別にJDK 21がある。CIには未導入である。
+- rules試験の部品（`@firebase/rules-unit-testing` 6系）は、Node 24.12以上と`firebase` 13系を求める。
+  このrepositoryのNodeの版は条件を満たす。
+- Firebase CLIの版を固定する。版を上げるときは、求められるJavaの版を先に確かめる。
+
+M0で、protocolどおりのrulesの下書きをemulatorで確かめた（[protocol](./sharing-feature-protocol.md) 6.3）。
+これはrepositoryの試験ではなく、release gateの`PASS`には数えない。M2で、同じ内容をrepositoryの試験と
+して追加する。
 
 ## 4. release gate
 
 | Gate | 内容                                                      | 初期状態        |
 | ---- | --------------------------------------------------------- | --------------- |
 | G0   | 要件、未決事項、脅威、上限、対応browser、login方式の確定  | `NOT RUN`       |
-| G1   | local ID、共有database、feature OFF回帰                   | `NOT AVAILABLE` |
+| G1   | room link、共有database、feature OFF回帰                  | `NOT AVAILABLE` |
 | G2   | rules、状態遷移、先着、やり直し、上限のserver contract    | `NOT AVAILABLE` |
 | G3   | login、room作成、参加、初期取得、online同期               | `NOT AVAILABLE` |
 | G4   | offline、複数tab、lifecycle、fallback                     | `NOT AVAILABLE` |
@@ -75,19 +84,19 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 
 ## 5. 要件trace
 
-| 要件領域       | 主な要件ID                 | 自動試験                              | 手動試験                        |
-| -------------- | -------------------------- | ------------------------------------- | ------------------------------- |
-| feature gate   | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build      | gate OFF smoke                  |
-| stable ID      | `SHR-ID-*`                 | unit、export／import                  | rename／duplicate確認           |
-| room作成       | `SHR-ROOM-*`               | rules、payload、integration           | 作成dialog                      |
-| 招待／参加     | `SHR-JOIN-*`               | rules、expiry、E2E                    | URL／QR、実機のlogin            |
-| 共有data       | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
-| 同期／競合     | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
-| offline        | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
-| lifecycle      | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
-| UX／a11y       | `SHR-UX-*`                 | component、`test:a11y`                | keyboard、reader、zoom          |
-| security       | `SHR-SEC-*`                | rules negative、bundle scan、CSP      | devtools／network確認           |
-| non-functional | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測 | mobile回線、停止手順のrehearsal |
+| 要件領域          | 主な要件ID                 | 自動試験                              | 手動試験                        |
+| ----------------- | -------------------------- | ------------------------------------- | ------------------------------- |
+| feature gate      | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build      | gate OFF smoke                  |
+| 識別子とroom link | `SHR-ID-*`                 | unit、integration                     | rename／delete／復元の確認      |
+| room作成          | `SHR-ROOM-*`               | rules、payload、integration           | 作成dialog                      |
+| 招待／参加        | `SHR-JOIN-*`               | rules、expiry、E2E                    | URL／QR、実機のlogin            |
+| 共有data          | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
+| 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
+| offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
+| lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
+| UX／a11y          | `SHR-UX-*`                 | component、`test:a11y`                | keyboard、reader、zoom          |
+| security          | `SHR-SEC-*`                | rules negative、bundle scan、CSP      | devtools／network確認           |
+| non-functional    | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測 | mobile回線、停止手順のrehearsal |
 
 この表は計画段階のroutingであり、prefix単位の`PASS`を許可しない。M0で全要件IDを1行ずつ、
 自動／手動test case ID、owner、状態へ対応させるtrace matrixを追加する。release候補では要件IDごとに
@@ -97,14 +106,17 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 
 ### 6.1 identityとprojection
 
-- 既存eventへ`localEventId`を一度だけ付与する。
-- reload後もIDが変わらない。
-- renameでIDを維持する。
-- duplicateで新IDを発行する。
-- version付きXLSXの同一event restore、別copy、legacy importの規則が異なる。
+- room linkが、reload後も同じeventを指す。
+- eventのrenameで、room linkのevent名が付け替わる。
+- eventのdeleteで、送受信が止まり、利用者へ示される。
+- 共有moduleが動いていない間にrenameされたeventを、item IDの一致で見つける。
+- 一致するeventがない場合と、候補が複数ある場合は、自動で結び付けない。
+- backupやXLSXの復元でeventが置き換わった後、item IDが一致しない場合は送受信を再開しない。
+- 既存の`EventMetadata`、XLSXの出力、backupの形式が変わらない。
 - 新規item IDがUUIDになる（手動の1件追加を含む）。
 - 既存の非UUID item IDを破壊しない。
 - Firestoreの文書IDに使えないitem IDを検出する。
+- 共有fieldの上限を超えるitemを、room作成前に検出して示す。切り詰めない。
 - 共有allowlist以外のfieldをpayloadへ含めない。
 - `url`、`protectionLevel`、`orderIndex`、`postponed`、`executeModeItems`の順序をpayloadへ含めない。
 - unknown field、enum、数量、価格、文字列上限をclientでも拒否する。
@@ -140,7 +152,7 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 
 既存databaseの実データfixtureを使う。
 
-- `localEventId`の付与後も、既存の全storeの内容を保持する。
+- 共有databaseの追加と共有の利用の前後で、既存の全storeの内容を保持する（共有の対象fieldの変更を除く）。
 - 大容量のmap dataを破損しない。
 - `syncQueue`（永続化の制御情報）を変更しない。
 - 既存databaseのversionが変わらない。

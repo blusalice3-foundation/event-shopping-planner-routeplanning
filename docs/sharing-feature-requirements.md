@@ -21,21 +21,22 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 
 ## 2. 用語
 
-| 用語               | 意味                                                                             |
-| ------------------ | -------------------------------------------------------------------------------- |
-| local event        | 現在のbrowserに保存されているevent。変更可能な表示名とは別に`localEventId`を持つ |
-| room               | 1つのeventを小規模グループで共有するserver上の単位                               |
-| host               | roomを作成し、商品構造とroom終了を管理するmember                                 |
-| member             | Google loginでroomへ参加する利用者                                               |
-| shared projection  | `ShoppingItem`から明示的に選んだ共有対象field                                    |
-| 購入の記録         | `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks`の4 field        |
-| 商品内容           | shared projectionのうち、購入の記録以外のfield                                   |
-| server replica     | 最後にserverで確定したroom／item状態のlocal copy                                 |
-| optimistic overlay | server確定前にUIへ一時表示する端末上の変更                                       |
-| outbox             | 未送信または結果確認待ちの共有command                                            |
-| operation ID       | 同じ副作用を安全に再送するための一意なID                                         |
-| rules              | Firestore Security Rules。serverで読み書きを許可・拒否する定義                   |
-| fallback           | 選択した端末の共有senderを停止し、その端末だけlocal運用へ移す明示操作            |
+| 用語               | 意味                                                                           |
+| ------------------ | ------------------------------------------------------------------------------ |
+| local event        | 現在のbrowserに保存されているevent。変更可能な表示名（event名）をkeyにしている |
+| room link          | local eventとroomの結び付け。共有専用のdatabaseに保存する                      |
+| room               | 1つのeventを小規模グループで共有するserver上の単位                             |
+| host               | roomを作成し、商品構造とroom終了を管理するmember                               |
+| member             | Google loginでroomへ参加する利用者                                             |
+| shared projection  | `ShoppingItem`から明示的に選んだ共有対象field                                  |
+| 購入の記録         | `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks`の4 field      |
+| 商品内容           | shared projectionのうち、購入の記録以外のfield                                 |
+| server replica     | 最後にserverで確定したroom／item状態のlocal copy                               |
+| optimistic overlay | server確定前にUIへ一時表示する端末上の変更                                     |
+| outbox             | 未送信または結果確認待ちの共有command                                          |
+| operation ID       | 同じ副作用を安全に再送するための一意なID                                       |
+| rules              | Firestore Security Rules。serverで読み書きを許可・拒否する定義                 |
+| fallback           | 選択した端末の共有senderを停止し、その端末だけlocal運用へ移す明示操作          |
 
 ## 3. MVPの利用条件
 
@@ -43,7 +44,8 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 - 最大300商品（仮置き。M2・M6で実測して固定する）
 - room期限は既定72時間、最大7日（2026-12-10決定）
 - 1つのlocal eventにつき同時に有効な共有roomは1つ。これは端末内のUX制約であり、
-  `localEventId`をserverへ送って全端末へ強制する不変条件ではない
+  serverが全端末へ強制する不変条件ではない
+- 1つのaccountが同時に持てるroomは、作成2、参加を含めて5（2026-12-10決定）
 - 面識のある小規模グループによる限定利用
 - PC Chrome／Edge、Android Chrome／PWA
 - serverはFirebaseの無料plan（Authentication、Firestore）を使い、Cloud Functionsを使わない
@@ -61,16 +63,19 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | `SHR-FLG-004` | 共有機能を使わない利用者に、loginを求めない                                                               |
 | `SHR-LOC-001` | 共有機能の有効／無効にかかわらず、既存eventの閲覧、編集、保存、XLSX export／importを維持する              |
 
-### 4.2 安定識別子
+### 4.2 識別子とroom link
 
-| ID           | 要件                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
-| `SHR-ID-001` | 各local eventは表示名とは別のUUID `localEventId`を持つ                          |
-| `SHR-ID-002` | event renameでは`localEventId`を維持し、明示的なduplicateでは新しいIDを発行する |
-| `SHR-ID-003` | 既存item IDは破壊的に変更しない。serverではroom内のitem文書のIDとして使う       |
-| `SHR-ID-004` | 新規itemの発番は`crypto.randomUUID()`へ統一する                                 |
-| `SHR-ID-005` | event名、商品名、circle名、配置の一致だけでlocalとserverのentityをmergeしない   |
-| `SHR-ID-006` | Firestoreの文書IDに使えないitem IDを含むeventは、room作成前に検出して案内する   |
+2026-12-10の決定により、eventへ固定IDを追加しない。既存のevent data、XLSX、backupの形式を変えない。
+
+| ID           | 要件                                                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-ID-001` | room linkは共有専用databaseで持ち、既存のevent dataの形式（`EventMetadata`、XLSX、backup）を変えない                                               |
+| `SHR-ID-002` | eventのrenameとdeleteにroom linkが追従する。共有機能が動いていない間にrenameされた場合は、item IDの一致でeventを探し、利用者の確認のうえで結び直す |
+| `SHR-ID-003` | 既存item IDは破壊的に変更しない。serverではroom内のitem文書のIDとして使う                                                                          |
+| `SHR-ID-004` | 新規itemの発番は`crypto.randomUUID()`へ統一する（現行は、手動の1件追加だけが時刻と乱数による発番である）                                           |
+| `SHR-ID-005` | event名、商品名、circle名、配置の一致だけでlocalとserverのentityをmergeしない                                                                      |
+| `SHR-ID-006` | Firestoreの文書IDに使えないitem IDを含むeventは、room作成前に検出して案内する（XLSXのID列には任意の文字列が入りうる）                              |
+| `SHR-ID-007` | room linkの先のeventが見つからず、結び直しもできない場合は、共有の送受信を止めて利用者へ示す。別のeventへ黙って結び付けない                        |
 
 ### 4.3 room作成
 
@@ -131,6 +136,8 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | `SHR-DATA-006` | item削除はserver上で識別可能なtombstoneとして同期する                                                                               |
 | `SHR-DATA-007` | 他のmemberの変更を端末へ反映するとき、`protectionLevel`の自動変更や事後通販の確認dialogなど、利用者の操作に付随する処理を起こさない |
 | `SHR-DATA-008` | hostではないmemberによる商品内容の編集、追加、削除は、共有中のeventでは操作の入口で止め、理由を表示する                             |
+| `SHR-DATA-009` | 共有fieldの最大長や値の上限を超えるitemを含むeventは、room作成前に検出し、該当するitemを示す。黙って切り詰めない                    |
+| `SHR-DATA-010` | 共有中のeventでは、共有fieldの上限を超える入力を、入力の時点で止めて理由を表示する                                                  |
 
 ### 4.6 同期、冪等性、競合
 
@@ -144,7 +151,7 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | `SHR-SYNC-006` | stale versionを黙ってlast-write-winsで上書きしない                                                                                           |
 | `SHR-SYNC-007` | 競合時はserver値、端末変更、再適用／破棄の選択を利用者へ示す                                                                                 |
 | `SHR-SYNC-008` | outbox残存、結果不明、再取得失敗時は「同期済み」と表示しない                                                                                 |
-| `SHR-SYNC-009` | purchase statusと`limitedPurchasedQuantity`の組合せをrulesで検証する                                                                         |
+| `SHR-SYNC-009` | purchase statusと`limitedPurchasedQuantity`の組合せをrulesで検証する（限定購入のときだけ、1以上で予定数量未満。現行のappの規則と同じ）       |
 | `SHR-SYNC-010` | 各itemはserver時刻の`updatedAt`と`rowVersion`を持つ。clientは、最後に確定した`updatedAt`以降の変更とtombstoneだけを取得して収束できる        |
 | `SHR-SYNC-011` | 一括の購入状態変更は、protocolで定める件数ごとにまとめて確定する。一部が拒否された場合は、対象別の結果を示し、検査なしの上書きへ切り替えない |
 | `SHR-SYNC-012` | 競合した変更の結果がserver確定値と同じ状態になる場合は、競合として扱わず成功にする                                                           |
@@ -280,18 +287,28 @@ privacy表示には少なくとも次を含める。
 | `SHR-DEC-013` | 複数tab            | 送受信は1 tab。他のtabは共有中のeventだけ編集不可                |
 | `SHR-DEC-014` | 実装順             | 共通listの購入状態の共有を先に作る                               |
 
-### 8.2 未決（M0で決める）
+M0の確認で決まった事項（2026-12-10）:
 
-| ID            | 未決事項                      | 現在の仮置き                                             |
-| ------------- | ----------------------------- | -------------------------------------------------------- |
-| `SHR-DEC-002` | 商品上限                      | 300件                                                    |
-| `SHR-DEC-007` | 正式browser                   | PC Chrome／Edge、Android Chrome                          |
-| `SHR-DEC-008` | retentionと後始末の方法・頻度 | host終了時にclientから削除。残りは運用者が定期的に削除   |
-| `SHR-DEC-015` | Google loginの方式            | 外部scriptを読み込まない方式を第一候補に、実機確認で決定 |
-| `SHR-DEC-016` | CSPへ追加するorigin           | login方式の決定後に確定                                  |
-| `SHR-DEC-017` | accountごとの同時room数       | 作成2、参加を含めて5                                     |
-| `SHR-DEC-018` | 最終確認時刻を書く間隔        | 無料枠の実測後に決定                                     |
-| `SHR-DEC-019` | QRの描画方法                  | 依存を追加するか自前で描くかをM1で決定                   |
+| ID            | 事項                          | 決定                                                                                                                                                                                  |
+| ------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-008` | retentionと後始末の方法・頻度 | host終了時にclientから削除。残りは運用者が月1回、Firebase consoleから手で削除（自動削除は無料planでは使えない）                                                                       |
+| `SHR-DEC-015` | Google loginの方式            | appが自分でGoogleのlogin画面へ移り、戻ってきたID tokenをFirebaseへ渡す。ID tokenはbrowserだけで受け取る方式を先に試す。実機で動かない場合は、server側の関数で受け取る方式へ切り替える |
+| `SHR-DEC-017` | accountごとの同時room数       | 作成2、参加を含めて5                                                                                                                                                                  |
+| `SHR-DEC-018` | 最終確認時刻を書く間隔        | 画面を開いている間だけ2分ごと（購入の記録の同期とは別。同期は変更のたびに届く）                                                                                                       |
+| `SHR-DEC-020` | logout時の扱い                | 未送信の変更とroom linkを端末に残し、送信を止める。同じaccountでloginし直したら再開する。別のaccountでは送らない                                                                      |
+| `SHR-DEC-021` | room linkの持ち方             | 共有専用databaseで持つ。eventへ固定IDを追加しない                                                                                                                                     |
+
+### 8.2 未決
+
+| ID            | 未決事項                    | 現在の仮置き                                                                    | 確定の方法                                                      |
+| ------------- | --------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `SHR-DEC-002` | 商品上限                    | 300件                                                                           | test用projectでの実測                                           |
+| `SHR-DEC-007` | 正式browser                 | PC Chrome／Edge、Android Chrome                                                 | 実機試験                                                        |
+| `SHR-DEC-024` | login方式の実機確認         | browserだけで受け取る方式                                                       | PC ChromeとAndroidのinstall済みPWAで確認（test用projectが要る） |
+| `SHR-DEC-016` | CSPへ追加するorigin         | `connect-src`へ3つ（Firestore、Authの2つ）。`script-src`と`frame-src`は変えない | 実機確認のときに、実際の通信を見て確定                          |
+| `SHR-DEC-019` | QRの描画方法                | 未定                                                                            | 依存を追加するか自前で描くかをM1で決定                          |
+| `SHR-DEC-022` | 共有fieldの最大長と値の上限 | [protocol](./sharing-feature-protocol.md) 2章の値                               | 現行のappには上限がない。実際のdataと照合してM1で確定           |
+| `SHR-DEC-023` | Firestoreのregion           | 東京                                                                            | project作成時に決定（作成後は変更できない）                     |
 
 これらの決定でMVPのrisk、費用、data modelが変わる場合、実装前に本書、
 [protocol](./sharing-feature-protocol.md)、[検証計画](./sharing-feature-verification.md)を同時に更新する。

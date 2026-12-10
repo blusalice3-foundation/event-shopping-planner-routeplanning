@@ -32,9 +32,28 @@
 | timestamp        | timestamp | server時刻                                                    |
 | protocol version | string    | room作成時に固定                                              |
 
-nickname、event label、商品文字列は、型、最大長、空でないことをrulesで検査する。Unicode正規化と
-制御文字の除去はrulesでは行えないため、clientで行う（serverでは保証しない）。最大長はM0でUIと既存
-import dataを調査して固定する。
+nickname、event label、商品文字列は、型と最大長をrulesで検査する。Unicode正規化と制御文字の除去は
+rulesでは行えないため、clientで行う（serverでは保証しない）。
+
+現行のappには、商品の文字列、価格、event名の上限がない（数量だけ、画面と取り込みの一部が1〜20に
+限っている。XLSXとbackupは上限なしの正の整数を受け付ける）。共有では次の上限を設ける。値は仮置きで
+あり、実際のdataと照合してM1で確定する（`SHR-DEC-022`）。上限を超えるitemを含むeventは、room作成前に
+検出して示す。
+
+| 対象                           | 仮置きの上限                                   |
+| ------------------------------ | ---------------------------------------------- |
+| `circle`                       | 200文字                                        |
+| `title`                        | 400文字                                        |
+| `remarks`                      | 2,000文字                                      |
+| `block`、`number`、`eventDate` | 各40文字                                       |
+| `quantity`                     | 1〜999の整数                                   |
+| `price`                        | nullまたは0〜9,999,999                         |
+| event label                    | 1〜100文字                                     |
+| nickname                       | 1〜20文字                                      |
+| invite ID                      | 22〜64文字                                     |
+| operation ID                   | 8〜64文字                                      |
+| item ID                        | Firestoreの文書IDの制約（`/`を含まない、など） |
+| 1 roomのitem数                 | 300件（`SHR-DEC-002`）                         |
 
 ## 3. 文書構成
 
@@ -80,10 +99,13 @@ read: `memberUids`に含まれる利用者（終了・期限切れ後も、状�
 制約:
 
 - 作成・更新は本人だけ。`role`は、`hostUid`と一致する場合だけ`host`。
-- 削除は本人またはhost。
+- 削除は、本人（同じ書込で`memberUids`から外れる場合）、またはhost（対象が`memberUids`から外れる
+  場合と、roomが`closed`の場合）。
 - 作成は、同じ書込でroomの`memberUids`に本人が含まれる場合だけ。
+- Google accountの氏名やmail addressなど、上記以外のfieldを書けない。
 
-read: 同じroomのactive member。
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
+よらない）。
 
 ### 3.4 `sharingRooms/{roomId}/joinProofs/{uid}`
 
@@ -111,8 +133,9 @@ read: 同じroomのactive member。
 制約:
 
 - fieldは上記だけ（未知fieldを拒否）。
-- `quantity`は1以上の設定上限以下。
-- `limitedPurchasedQuantity`はnullまたは0以上`quantity`以下。
+- `quantity`は1以上の設定上限以下の整数。
+- `limitedPurchasedQuantity`は、`purchaseStatus`が`LimitedPurchase`のときだけ、1以上`quantity`未満の
+  整数。それ以外の状態ではnull（現行のappの規則と同じ）。
 - `purchaseStatus`は現行`PurchaseStatuses`の7値だけ。
 - `price`はnullまたは0以上の設定上限以下の数値。
 - 作成: hostだけ。roomが`initializing`または`open`のとき。`rowVersion == 1`。
@@ -126,7 +149,8 @@ read: 同じroomのactive member。
 - `deleted == true`のitemへの通常更新を拒否する。
 - 物理削除: hostだけ。roomが`closed`のとき（後始末）。
 
-read: 同じroomのactive member。roomが`open`で期限内のとき。
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（登録の照合と後始末のため、
+roomの状態によらない）。
 
 ### 3.6 `sharingInvites/{inviteId}`
 
@@ -147,8 +171,8 @@ read: login済みの利用者が、文書IDを指定して1件ずつ取得する
 
 ### 3.7 `sharingUsers/{uid}`
 
-- `hostedRoomIds: string[]`（長さは設定上限以下。仮置き2）
-- `joinedRoomIds: string[]`（hostedを含む。長さは設定上限以下。仮置き5）
+- `hostedRoomIds: string[]`（長さは2以下。`SHR-DEC-017`）
+- `joinedRoomIds: string[]`（hostedを含む。長さは5以下。`SHR-DEC-017`）
 - `updatedAt: timestamp`
 
 制約:
@@ -228,7 +252,7 @@ Cloud Functionsを使わないため、各操作はclientが行うFirestoreの�
 ### 5.1 room作成
 
 1. batch: room文書（`initializing`）、hostのmember文書、`sharingUsers/{uid}`の更新。
-2. itemを上限付きのbatchで登録する（1 batchの件数は6.3の制約で決める。仮置き20件）。
+2. itemを上限付きのbatchで登録する（1 batchの件数は6.3による。仮置き100件）。
 3. serverからitem件数を取得し、local eventの件数と一致することを確認する。
 4. room文書を`open`へ更新する（`itemCount`を確定）。
 5. 招待文書を作成する。
@@ -241,7 +265,8 @@ Cloud Functionsを使わないため、各操作はclientが行うFirestoreの�
 - preview: clientは招待URLから取り出したinvite IDで`sharingInvites/{inviteId}`を`get`する。存在しない、
   期限切れ、を区別する。
 - join（batch）: `joinProofs/{uid}`の作成、room文書の`memberUids`への追加、member文書の作成、
-  `sharingUsers/{uid}`の更新。
+  `sharingUsers/{uid}`の更新。参加前の利用者はroom文書を読めないため、`memberUids`への追加は、
+  配列へ要素を足す操作（現在値を読まずに書ける）で行う。
 - rulesは、join proofの`inviteId`が同じroomの有効な招待であること、roomが`open`で期限内であること、
   `acceptingMembers`、`memberUids`の長さが`maxMembers`以下であること、`joinEnabled`を検査する。
 - 失効: hostが招待文書を削除する。再発行: 削除と新規作成。
@@ -270,6 +295,9 @@ transactionで次を行う。
 4. 同じなら、購入の記録、`rowVersion + 1`、`updatedByUid`、`updatedAt`（server時刻）、
    `lastOperationId`、`lastOperationKind: "purchase"`を書く。
 
+- 同時の更新に負けた側は、SDKによる自動の再試行ではなく、rulesによる拒否として結果を受け取ることが
+  ある（emulatorで確認。負けた書込は、進んだ後の`rowVersion`に対して「ちょうど1増える」を満たさない
+  ため）。clientは、拒否を受けたらitem文書を読み直し、手順2・3で結果を決める。
 - 一括の変更は、1 transactionに含める件数に上限を設ける（6.3）。上限を超える一括は、複数のtransactionに
   分け、対象別の結果を表示する。1 transactionの中では、全件が通るか全件が通らないかのどちらかになる。
 - 履歴（誰がいつ何を変えたかの追記記録）は、`sharing-fs-v1`では持たない。item文書には最後の変更だけが
@@ -282,7 +310,8 @@ queueしない。
 
 ### 5.6 memberの最終確認時刻
 
-- 各memberは、自分のmember文書の`lastSeenAt`を一定間隔で更新する（間隔は`SHR-DEC-018`）。
+- 各memberは、画面を開いている間だけ、自分のmember文書の`lastSeenAt`を2分ごとに更新する
+  （`SHR-DEC-018`）。購入の記録の同期はこの間隔とは関係なく、変更のたびにlistenerで届く。
 - 接続の目安は、`lastSeenAt`からclientが導く。接続断をserverが検出する仕組みはない。
 
 ### 5.7 lifecycle
@@ -327,14 +356,35 @@ emulator上で、少なくとも次が拒否されることを試験する。
 - `sharingConfig`へのclientからのwrite
 - server gateがOFFのときのroom作成、参加、item write
 
-### 6.3 rulesの制約（公式文書で確認。M2で実測する）
+### 6.3 rulesの制約
+
+公式文書で確認した内容:
 
 - rulesは集合内の文書数を数えられない。上限は配列の長さで検査する（3.2、3.7）。
 - rulesの中から他の文書を参照できる回数に上限がある。単一の読み書きで10回、batchとtransactionでは
-  合計20回。同じ文書の参照がcacheされて数えられない場合がある。
-- この上限から、1 batch／1 transactionに含める件数の上限を決める。cacheを当てにしない場合の仮置きは
-  20件以下とする。M2で、実際に通る件数をemulatorと実projectの両方で測って固定する。
-- rulesの参照は、文書のreadとして課金対象になる。write 1件あたりの参照回数を記録する。
+  合計20回。超えると拒否になる。「一部の参照はcacheされ、上限に数えない」とあるが、どの参照かは
+  書かれていない。
+- rulesの参照は、文書のreadとして課金対象になる（拒否された場合も）。同じ文書を何度参照しても、
+  1回の要求につき1 readである。
+- batchとtransactionの件数そのものの上限は、現在の公式文書にない。要求の大きさ（10 MiB）などが
+  上限になる。
+- 1関数の中の変数は10個まで、1回の要求で評価できる式は1,000個まで、などの上限がある。
+
+M0でprotocolどおりのrulesを下書きし、emulatorで確認した内容（正式な試験はM2で追加する）:
+
+- 本書の作成、参加、購入の記録、商品内容、退出、remove、終了、期限切れ、server gateと、6.2の
+  negative testに当たる内容が、下書きのrulesで期待どおりに通る／拒否される。
+- emulatorは上の上限を適用する（別々の文書を、単一の書込で11個、batchで21個参照すると拒否）。
+- 同じ文書への参照は、何度行っても1回と数える。itemの書込は、どれも同じ2文書（room文書と
+  `sharingConfig/runtime`）だけを参照するため、件数を増やしても上限に達しない。120件の一括登録、
+  100件の一括更新のtransaction、400件のbatchが通った。
+- 1つの書込が参照する別々の文書は、最も多い参加の操作でも10個未満に収まる。
+
+残っている確認:
+
+- 実際のFirestoreでも、同じ文書への参照が1回と数えられること（test用projectで確認する）。
+- 1 batch／1 transactionの件数の確定値。仮置きは100件とする（rulesの上限ではなく、失敗時のやり直しの
+  大きさと通信時間から決める）。
 
 ## 7. 冪等性と結果不明
 
@@ -403,8 +453,8 @@ type SharingError = {
 | `sharingUsers`              | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                 |
 | Authenticationのuser        | login                | 運用者が管理画面から削除できる（手順は運用計画）     |
 
-- 自動の削除機能（期限による自動削除）を無料planで使えるかは未確認である。使えない前提で、運用者の
-  定期削除を手順にする。
+- 期限による自動削除の機能は、無料planでは使えない（公式文書で確認。課金の有効化が要る）。運用者が
+  月1回、Firebase consoleから手で削除する（`SHR-DEC-008`）。
 - 運用者の削除は冪等で、途中失敗後に再実行できるようにする。`open`で期限内のroomを削除しない。
 - client exportへ招待、uid、join proofを含めない。
 - 削除前に必要なlocal／XLSX退避を利用者へ案内する。

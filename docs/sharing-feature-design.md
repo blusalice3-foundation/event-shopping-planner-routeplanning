@@ -50,12 +50,18 @@
 
 ### 2.3 buildと配信の制約
 
-- client向けの環境変数は、`vite.config.ts`の`envPrefix`の設定により、`VITE_*`の名前では渡らない。
-  build時の定数として注入する仕組み（build IDと同じ方法）を使う。
-- CSPの正本は`config/csp-policy.json`で、`connect-src 'self'`、`script-src 'self'`である。検査script、
-  単体試験、browser試験、`vercel.json`がこの内容に固定されている。
+- client向けの環境変数は、`vite.config.ts`の`envPrefix`の設定により、自動ではclientへ渡らない。
+  `vite.config.ts`の`define`へ1つずつ書いた定数だけが渡る（build IDと同じ方法）。
+- buildの入力にする`VITE_*`の環境変数は、許可された名前だけである
+  （`scripts/lib/artifact-builder-core.mjs`の一覧。Vercelのbuildへ渡す名前は
+  `scripts/provider/vercel-command-environment.mjs`の一覧）。feature flagとFirebaseの接続設定を
+  足すときは、これらの一覧も同じ変更で更新する。
+- `config/provider-policy.json`は、server側とVercelの実行時の環境変数の名前を固定するものである。
+  client向けの定数は対象ではない。
+- CSPの正本は`config/csp-policy.json`で、`connect-src 'self'`、`script-src 'self'`である。`connect-src`を
+  変えるときに同じ変更で直す必要があるのは、`config/csp-policy.json`、`vercel.json`（描画済みの
+  CSP文字列）、`src/pwa/cspPolicy.test.ts`の3つである。ほかの検査と試験は、正本を読んで追従する。
 - 依存の追加は`config/direct-dependency-usage.json`への登録が要る（`npm run verify:dependency-usage`）。
-- 外部serviceの設定名は`config/provider-policy.json`に固定されている。
 - `config/architecture-policy.json`に、起動経路から特定のSDKへ到達しないことを検査する規則がある。
   Firebase SDKにも同種の規則を追加する。
 - Service Worker（`src/sw.ts`）は、別originへの通信とGET以外を素通しする。
@@ -79,18 +85,32 @@ Hosting、Analyticsは使わない。
 
 ### 2.5 識別子
 
-- eventは変更可能な`eventName`をkeyにしている。安定IDはない。`EventMetadata`（`src/types/item.ts`）へ
-  `localEventId`を追加する。
-- item IDは、一括追加、更新、XLSX取り込みでは`crypto.randomUUID()`またはfileのID列の値である。
-  手動の1件追加の経路は未確認であり、M1で確認する。
+- eventは変更可能な`eventName`をkeyにしている。安定IDはない。
+- `EventMetadata`（`src/types/item.ts`）の記録は、spreadsheetのURLを持つeventにしかない。全eventに
+  あるとは限らない。
+- item IDは、一括追加（貼り付け、CSV、Google Sheet）、sheet更新では`crypto.randomUUID()`、XLSX取り込み
+  ではfileのID列の値（空ならUUID）である。手動の1件追加（`src/features/events/itemOps/crud.ts`）だけが、
+  時刻と乱数を組み合わせた文字列で発番している。
+- XLSXのID列には、形式、長さ、文字の検査がない（空でないこと、event内で重複しないことだけ）。
 - 同じXLSXを取り込んだ端末どうしは、item IDが一致する。同じGoogle Sheetを別々に取り込んだ端末は、
   item IDが一致しない。
 
-方針:
+方針（2026-12-10決定）:
 
+- eventへ固定IDを追加しない。roomとlocal eventの結び付け（room link）は、共有専用databaseで持つ（5.1）。
 - 既存item IDはそのまま維持し、room内のitem文書のIDに使う。
-- Firestoreの文書IDに使えない値（空、`/`を含む、長すぎるなど）は、room作成前に検出して案内する。
+- 手動の1件追加の発番を`crypto.randomUUID()`へ変える（既存のitemのIDは変えない）。
+- Firestoreの文書IDに使えない値（`/`を含む、長すぎるなど）は、room作成前に検出して案内する。
 - 参加した端末では、hostのitem IDを正とする。item IDが一致するlocal eventだけを紐付け候補にする。
+
+### 2.6 複数tabの現在の動作
+
+- tabの間で調整する仕組み（lock、tab間の通知）は、現在はない。
+- 保存は、storeごとの版の比較で守られている。別のtabが先に保存していた場合、後から保存するtabは
+  競合を検出し、最新の内容を読み直して、自分の変更だけをeventごと・fieldごとに重ね直す。そのため、
+  別のtabで別のeventを編集しても、共有中のeventの保存内容を上書きしない。
+- 後から保存したtabの画面は、次に読み直すまで、先のtabの変更を表示しない。
+- eventのitem listは、eventごとに1 recordで保存される（変更のあったeventだけを書く）。
 
 ## 3. 論理architecture
 
@@ -163,36 +183,39 @@ Firebase SDKを含む部分は、共有の入口を開いたときに初めて�
 
 ## 5. local data model
 
-### 5.1 event identity
+### 5.1 room link
 
-`EventMetadata`へ次を追加する。
-
-```ts
-localEventId: string;
-```
+roomとlocal eventの結び付けは、共有専用databaseの`sharingRoomLinks`で持つ。keyはroom IDとし、
+結び付け先のevent名を値に持つ。既存の`EventMetadata`、XLSX、backupの形式は変えない
+（`SHR-DEC-021`）。
 
 規則:
 
-- 既存eventは、起動後に一度だけUUIDを付与する。
-- metadataがないeventにも既定metadataを作成する。
-- renameではmetadataとIDを維持する。
-- duplicateは新IDを発行する。
-- version付きXLSXの「同一eventへrestore」はIDを維持し、「別copyとしてimport」は新IDを発行する。
-- legacy XLSXはevent名だけで暗黙にrestoreせず、更新対象を利用者が明示しない場合は新IDを発行する。
-- 通常のspreadsheet更新やCSV追加ではevent IDを変更しない。
+- 1つのlocal eventに結び付けられるroomは、同時に1つまで。
+- eventのrenameとdeleteは、1か所の計画（`src/features/consistency/domain/eventMutations.ts`）を通る。
+  共有moduleが動いているときは、sharing bridgeがその確定を受けて、room linkのevent名を付け替える
+  （deleteのときは、送受信を止めて利用者へ示す）。
+- 共有moduleが動いていない間（feature flagがOFFの版、logout中など）にrenameされた場合、room linkの
+  event名が指すeventは見つからない。次に共有moduleが動いたとき、server replicaのitem IDと一致する
+  local eventを探し、利用者の確認のうえで結び直す。
+- 一致するeventがない、または候補が複数ある場合は、自動で結び付けない。送受信を止めて利用者へ示す
+  （`SHR-ID-007`）。
+- eventを別のeventへ置き換える操作（backupの復元、XLSXの復元）の後は、item IDが一致しているかを
+  確かめてから送受信を再開する。
 
-`localEventId`はserverへ送らない。端末内で、local eventとroomを結ぶためだけに使う。
+event名はserverへ送るevent label（表示用）とは別に扱う。hostのevent名を、参加者のlocal eventの名前に
+強制しない。
 
 ### 5.2 共有専用IndexedDB database
 
 既存とは別のdatabase（名称は実装時に確定）へ、最低限次を分離する。
 
-| store              | key             | 内容                                                  |
-| ------------------ | --------------- | ----------------------------------------------------- |
-| `sharingRoomLinks` | `localEventId`  | room ID、自分のuid、role、非秘密のsession metadata    |
-| `sharingReplicas`  | `roomId:itemId` | 最後にserverで確定したitemと`rowVersion`              |
-| `sharingRoomState` | `roomId`        | room、member、確定済みの最大`updatedAt`、最終同期情報 |
-| `sharingOutbox`    | `operationId`   | command、expected version、状態、attempt metadata     |
+| store              | key             | 内容                                                           |
+| ------------------ | --------------- | -------------------------------------------------------------- |
+| `sharingRoomLinks` | `roomId`        | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata |
+| `sharingReplicas`  | `roomId:itemId` | 最後にserverで確定したitemと`rowVersion`                       |
+| `sharingRoomState` | `roomId`        | room、member、確定済みの最大`updatedAt`、最終同期情報          |
+| `sharingOutbox`    | `operationId`   | command、expected version、状態、attempt metadata              |
 
 禁止事項:
 
@@ -261,26 +284,44 @@ Firestoreの文書構成は次のとおりである。field、制約、rulesの�
 - loginできない場合、共有だけを利用不可にしてlocal機能を維持する。
 - sessionはFirebase SDKが管理するstorageだけに保存し、application独自のtoken copyを作らない。
 - Google accountの氏名、mail address、画像を、共有の文書へ書かず、画面にも他のmember向けには出さない。
-- logout時は、SDK sessionを削除する。room linkとoutboxの扱い（保持して再login後に再開するか）は
-  M1で決める。
+- logout時は、SDK sessionを削除し、送受信を止める。room linkとoutboxは端末に残す。同じaccountで
+  loginし直したら再開する。別のaccountでloginした場合は、残っているoutboxを送らない（`SHR-DEC-020`）。
 
-login方式は未確定である（`SHR-DEC-015`）。候補:
+login方式（`SHR-DEC-015`。2026-12-10決定。実機確認は未実施）:
 
-1. 画面全体をGoogleのlogin画面へ移し、戻ってきた結果をFirebaseへ渡す方式。外部scriptを読み込まず、
-   `script-src`を変えずに済む見込みがある。
-2. Firebaseのlogin補助pageを、自domainの下で中継する方式（Vercelの設定で中継する）。
+- appが自分で、画面全体をGoogleのlogin画面へ移す。戻ってきたID tokenを、Firebaseの
+  `signInWithCredential`へ渡す。Firebaseの公式文書が、Firebase Hosting以外で配信するappの対処方法の
+  1つとして挙げている方式である。
+- Firebaseのpopup／redirectの仕組みを使わない。そのため、外部scriptの読み込み（`script-src`の変更）も、
+  Firebaseのlogin補助pageのiframe（`frame-src`の追加）も要らない。CSPの変更は、`connect-src`への
+  通信先の追加だけで済む見込みである（7.5）。
+- Authの初期化は、popup／redirectの部品を含めない方法（`initializeAuth`）で行う。既定の初期化
+  （`getAuth`）は、mobileのbrowserで補助pageのiframeを先に開くことがある。
+- ID tokenの受け取り方は、browserだけで受け取る方式（URLのfragmentで受け取る）を先に試す。Googleの
+  文書は、この方式を推奨しない古い方式としているが、廃止の予告はなく、現在も提供されている。
+  実機で動かない場合や、提供が終わる場合は、既存の`api/`にserver側の関数を足して受け取る方式へ
+  切り替える（Googleの秘密の値をVercelの環境設定で管理することになる）。
+- login画面へ移る前に乱数（nonce）を作って端末に置き、戻ってきたID tokenの中の値と照合する
+  （Firebase側では照合されない）。
+- Googleへ求める情報は、本人の識別だけ（`openid`）を先に試す。通れば、Firebase Authenticationに
+  mail addressと氏名が保存されない。Firebaseがこの形のID tokenを受け付けるかは未確認であり、
+  実機確認で確かめる。受け付けない場合は、mail addressを含める。
 
-Firebaseの標準のredirect loginは、Firebase Hosting以外で配信するappでは、そのままでは動かない場合がある
-（公式文書に対処方法の一覧がある）。popup方式は、PWAとmobileで安定しないおそれがある。どの方式も、
-この appのCSPとAndroidのinstall済みPWAで動くかは未確認であり、M0で実機確認して決める。
+実機確認で確かめること（test用projectが要る）:
+
+- PC Chromeと、Androidのinstall済みPWAで、login画面へ移って戻ってこられること。PWAの外のbrowserで
+  戻ってきてしまわないこと。
+- 戻ってきたときに、開いていた画面（招待の参加previewを含む）へ復帰できること。
+- 実際の通信先が7.5の一覧だけであること。
 
 ### 7.2 招待URL／QR
 
 - clientがCSPRNGで128 bit以上の招待秘密を生成し、それを文書IDとする招待文書を作る。
 - URLのfragmentへ招待秘密を入れ、queryやRefererへ流さない。
 - clientはfragment読取直後に`history.replaceState`を行い、参加に必要な間だけmemoryで保持する。
-- loginのために画面を移る方式を採る場合、戻ってくるまでの間だけ、招待秘密を`sessionStorage`へ
-  一時的に置く必要が生じる。置く場合は、戻った直後に消す。方式の決定と合わせてM0で扱いを決める。
+- loginのために画面を移るので、未loginの利用者が招待URLを開いた場合は、戻ってくるまでの間だけ、
+  招待秘密を`sessionStorage`へ一時的に置く。戻った直後に消す。installしたPWAとbrowserで
+  `sessionStorage`が引き継がれるかを、実機確認で確かめる。
 - QRは同じ招待URLを表す。アプリ内camera scannerはMVP対象外とする。
 - 再発行時は旧招待文書を削除する。
 - 招待秘密は、serverではhash化されない（文書IDそのもの）。一覧取得はrulesで拒否する。
@@ -298,6 +339,20 @@ MVP対象外とする。短いcodeは総当たりに弱く、serverでの回数�
 - 招待の作成結果が不明な場合、招待秘密がmemoryに残っていれば、同じIDの文書を取得して確認する。
   reloadで招待秘密を失った場合は、新しい招待を作り直す。hostは自分が作った招待を一覧でき、
   不要なものを削除できる。
+
+### 7.5 CSPへ追加する通信先
+
+7.1のlogin方式では、`connect-src`へ次の3つを追加する。`script-src`と`frame-src`は変えない。
+
+| 通信先                                   | 用途                           |
+| ---------------------------------------- | ------------------------------ |
+| `https://firestore.googleapis.com`       | Firestoreの読み書きとlistener  |
+| `https://identitytoolkit.googleapis.com` | Firebase Authenticationのlogin |
+| `https://securetoken.googleapis.com`     | Auth tokenの更新               |
+
+Firebaseには、web app向けのCSPの公式の一覧がない。上の一覧はSDKのsourceから読み取ったものであり、
+実機確認のときに実際の通信を見て確定する（`SHR-DEC-016`）。Googleのlogin画面へ移ること自体は、
+画面全体の移動なので、CSPの対象ではない。
 
 ## 8. 認可
 
@@ -394,8 +449,10 @@ listenerが切れている間は「同期済み」と表示しない。再接続
   書込の結果が分からないため）。
 - 共有の送受信は、Web Locksで1 tabに限定する。
 - lockを取れないtabでは、共有中のeventだけを編集不可にし、理由を表示する。他のeventと共有以外の
-  機能は使える。現行の永続化はeventごとに1 recordで保存するため、他のeventの編集が共有中のeventを
-  上書きしない、という前提に基づく。この前提をM1で試験して確認する。
+  機能は使える。現行の保存は、別のtabの変更を上書きせず、自分の変更だけを重ね直す（2.6）。
+  この動作を、共有中のeventについてM1で試験する。
+- lockを持たないtabの画面は、共有中のeventの最新の内容を自動では表示しない（2.6）。そのtabでは、
+  共有中のeventに「別のtabで共有中」と表示し、内容が古い可能性があることを示す。
 - 安全なlockを提供できないbrowserでは共有sessionを開始しない。
 - 共有databaseが利用できない場合、offlineでの変更を受け付けない。
 
@@ -487,16 +544,17 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱�
 
 ## 18. 主要な採用判断
 
-| 判断                                  | 採用理由                                           | 再検討条件                                    |
-| ------------------------------------- | -------------------------------------------------- | --------------------------------------------- |
-| local stateとserver replicaを分離     | 既存local機能とoffline dataを守るため              | 共有専用appへ全面移行する場合                 |
-| Firebase、rulesだけ（2026-12-10決定） | 無料planで運用し、server側programを持たないため    | 回数制限や短い合言葉が必要になった場合        |
-| 全員Google login（2026-12-10決定）    | 端末を替えてもroomへ戻れ、作成者を制限できるため   | loginなしの参加が必要になった場合             |
-| listenerの確定snapshotだけを反映      | cacheや未確定の値を正本にしないため                | ―                                             |
-| 自前のoutbox                          | SDKのoffline queueでは結果不明と拒否を扱えないため | SDKが同等の保証を提供する場合                 |
-| receiptと履歴を持たない               | rulesの参照回数の上限と無料枠の中に収めるため      | 実測で余裕があり、履歴が必要になった場合      |
-| 共有dataを別databaseへ分離            | 既存databaseのversionと保存処理に影響させないため  | ―                                             |
-| eventへ安定UUIDを追加                 | rename可能な表示名をidentityにしないため           | event store全体をID keyへ移行する場合         |
-| 既存item IDをそのまま使う             | 破壊的なID一括変換を避けるため                     | 全import形式と参照を安全にmigrationできる場合 |
-| offline operationを限定               | 誤再送と構造競合を抑えるため                       | 利用実績と追加競合設計が揃った場合            |
-| assignment等を対象外                  | 現行の`assignedTo`が安定member IDではないため      | member identityと権限設計を別途追加した場合   |
+| 判断                                                           | 採用理由                                                  | 再検討条件                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- |
+| local stateとserver replicaを分離                              | 既存local機能とoffline dataを守るため                     | 共有専用appへ全面移行する場合                 |
+| Firebase、rulesだけ（2026-12-10決定）                          | 無料planで運用し、server側programを持たないため           | 回数制限や短い合言葉が必要になった場合        |
+| 全員Google login（2026-12-10決定）                             | 端末を替えてもroomへ戻れ、作成者を制限できるため          | loginなしの参加が必要になった場合             |
+| listenerの確定snapshotだけを反映                               | cacheや未確定の値を正本にしないため                       | ―                                             |
+| 自前のoutbox                                                   | SDKのoffline queueでは結果不明と拒否を扱えないため        | SDKが同等の保証を提供する場合                 |
+| receiptと履歴を持たない                                        | rulesの参照回数の上限と無料枠の中に収めるため             | 実測で余裕があり、履歴が必要になった場合      |
+| 共有dataを別databaseへ分離                                     | 既存databaseのversionと保存処理に影響させないため         | ―                                             |
+| room linkを共有databaseで持つ（2026-12-10決定）                | 既存のevent data、XLSX、backupの形式を変えないため        | event store全体をID keyへ移行する場合         |
+| loginはappが自分で行い、結果をFirebaseへ渡す（2026-12-10決定） | CSPの`script-src`を緩めず、補助pageのiframeも使わないため | 実機で動かない場合                            |
+| 既存item IDをそのまま使う                                      | 破壊的なID一括変換を避けるため                            | 全import形式と参照を安全にmigrationできる場合 |
+| offline operationを限定                                        | 誤再送と構造競合を抑えるため                              | 利用実績と追加競合設計が揃った場合            |
+| assignment等を対象外                                           | 現行の`assignedTo`が安定member IDではないため             | member identityと権限設計を別途追加した場合   |
