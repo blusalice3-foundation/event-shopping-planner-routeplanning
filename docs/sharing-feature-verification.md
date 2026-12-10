@@ -32,6 +32,17 @@
 
 実装とrelease試験はGit管理下のclean working treeで行う。
 
+M1（2026-12-10。commit `b4088bb`）の後の状態:
+
+- 共有database（`EventShoppingPlannerSharingDB` version 1）、room link、feature gate、tabのlock、
+  編集不可の仕組み、共有の入口と状態を示す画面がある。既存databaseはversion 11のままである。
+- 上の各項目の試験が、unitとintegrationにある（6.1のうちroom link、item ID、上限の検出。7章のうち
+  共有databaseの項目。11章のうち、lockと編集不可の項目）。
+- Auth、Firestore接続、同期runtime、Firebaseの設定、rules、emulatorの構成、rules試験、sharing用のE2E、
+  複数clientの試験は、まだない。
+- M1の時点で通った検査は、[実行計画](./sharing-feature-plan.md) 5.2の実施結果にある。性能は
+  測定していない。release gateのG1は、release候補のcommitで改めて判定する（1章）。
+
 ## 3. 現行command
 
 | Gate                      | command                                                                | 初期状態  |
@@ -113,6 +124,9 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 - eventのdeleteで、送受信が止まり、利用者へ示される。
 - 共有moduleが動いていない間にrenameされたeventを、item IDの一致で見つける。
 - 一致するeventがない場合と、候補が複数ある場合は、自動で結び付けない。
+- 候補が複数ある場合は、利用者が選び、確認したものだけを結び付ける。他のroomに結び付いているeventを
+  候補にしない。
+- room linkが指している名前へ別のeventをrenameしても、そのroom linkは、そのeventを拾わない。
 - backupやXLSXの復元でeventが置き換わった後、item IDが一致しない場合は送受信を再開しない。
 - 既存の`EventMetadata`、XLSXの出力、backupの形式が変わらない。
 - 新規item IDがUUIDになる（手動の1件追加を含む）。
@@ -322,6 +336,14 @@ Google loginは手動試験（12章）で確認する。
 - 同じentryの並行送信がない。
 - lockを持たないtabでは、共有中のeventが編集不可で、理由が表示される。
 - lockを持たないtabで他のeventを編集しても、共有中のeventの保存内容が変わらない。
+- lockを持たないtabで拒否された入力が、行の表示に残らない（保存済みの値へ戻る）。
+- lockを持たないtabでも、表示の状態（日ごとのmode、地図の回転と表示位置）は変えられる。そのとき、
+  共有中のeventの内容は変わらない。
+- lockを持つtabが共有中のeventをrenameまたはdeleteした後、古い名前を表示しているtabでは、その名前が
+  再読み込みまで編集不可で、再読み込みを求める表示が出る。
+- そのtabがlockを引き継いでも、room linkから外れた名前は編集不可のままである。
+- 共有databaseを読めない間、編集不可にした名前を解放しない。
+- 再読み込みが必要なtabでは、共有の画面で結び直しを示さない。
 - 安全なexclusive lockを利用できない場合は共有sessionを開始しない。
 
 ## 12. browser／PWA

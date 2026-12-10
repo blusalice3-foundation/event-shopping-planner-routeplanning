@@ -90,7 +90,8 @@ Hosting、Analyticsは使わない。
   あるとは限らない。
 - item IDは、一括追加（貼り付け、CSV、Google Sheet）、sheet更新では`crypto.randomUUID()`、XLSX取り込み
   ではfileのID列の値（空ならUUID）である。手動の1件追加（`src/features/events/itemOps/crud.ts`）だけが、
-  時刻と乱数を組み合わせた文字列で発番している。
+  時刻と乱数を組み合わせた文字列で発番していた。M1で`crypto.randomUUID()`へ変えた。それより前に
+  手動で追加したitemには、元の形式のIDが残る。
 - XLSXのID列には、形式、長さ、文字の検査がない（空でないこと、event内で重複しないことだけ）。
 - 同じXLSXを取り込んだ端末どうしは、item IDが一致する。同じGoogle Sheetを別々に取り込んだ端末は、
   item IDが一致しない。
@@ -105,7 +106,8 @@ Hosting、Analyticsは使わない。
 
 ### 2.6 複数tabの現在の動作
 
-- tabの間で調整する仕組み（lock、tab間の通知）は、現在はない。
+- 共有以外のdataについて、tabの間で調整する仕組み（lock、tab間の通知）はない。共有については、
+  M1で、送受信を1 tabに限るlockと、room linkの変更を他のtabへ知らせる通知を追加した（11章）。
 - 保存は、storeごとの版の比較で守られている。別のtabが先に保存していた場合、後から保存するtabは
   競合を検出し、最新の内容を読み直して、自分の変更だけをeventごと・fieldごとに重ね直す。そのため、
   別のtabで別のeventを編集しても、共有中のeventの保存内容を上書きしない。
@@ -191,20 +193,64 @@ src/features/sharing/
     useSharingSync.ts
   types.ts
 firebase/
+  firebase.json
   firestore.rules
   firestore.indexes.json
+  tests/
 ```
+
+M1で作ったのは、次の部分である（2026-12-10）。loginより後の部分（`SignInPanel`、`CreateRoomDialog`、
+`JoinRoomDialog`、`SyncConflictDialog`、`commands`、`projection`、`roomState`、`syncState`、
+`firebaseSharingApi`、`firebaseAuthApi`、`useSharingSync`）と`firebase/`は、まだない。
+
+```text
+src/features/sharing/
+  components/  SharingEntry.tsx、SharingPanel.tsx、SharingStatus.tsx
+  domain/      featureGate.ts、errors.ts、roomLink.ts、shareability.ts
+  data/        sharingDb.ts、sharingRepository.ts、sharingTabLock.ts、sharingRuntime.ts、
+               sharingSdkLoader.ts、firebaseRuntime.ts
+  bridge/      sharingBridge.ts
+  hooks/       useSharingSession.ts
+  sharingBuildConfig.ts、types.ts
+src/app/ports/EventEditGuardPort.ts
+src/app/state/eventEditGuard.ts
+```
+
+`firebase/`の構成は、M1で次のとおり決めた（2026-12-10。作るのはM2）。
+
+- Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
+  する。Firebase CLIとemulatorの設定は`firebase/firebase.json`に置く。rulesの試験は`firebase/tests/`に
+  置き、実行するcommandを`package.json`へ追加する（`scripts/`・`api/`の試験と同じく、書き足さないと
+  実行されない）。
+- projectとの対応付け（`.firebaserc`）はcommitしない。projectは、実行のたびに指定する。接続設定の
+  実値をrepositoryへ入れない方針（[運用計画](./sharing-feature-operations.md) 2.1）と同じ扱いである。
+- `firebase/`は、clientのbuildの出力（`dist`）へ入らない。
+- M0の下書き（`artifacts/sharing-m0-rules-spike-20261210/`）は記録として残す。正本にはしない。
 
 責務:
 
 - `components`: 表示と利用者操作。Firebaseを直接呼ばない。
 - `domain`: 純粋な型、validation、状態遷移、conflict判断。
-- `data`: IndexedDBとFirebaseのI/O。Firebase SDKをimportしてよいのはここだけとする。
+- `data`: IndexedDBとFirebaseのI/O。Firebase SDKをimportしてよいのはここだけとする。M1で、importして
+  よいfileを`data/firebaseRuntime.ts`、`data/firebaseAuthApi.ts`、`data/firebaseSharingApi.ts`の3つに
+  限る規則を`config/architecture-policy.json`へ追加した。
 - `bridge`: 既存のcoordinatorとの接続。送信する変更の抽出と、受信した変更の反映。
 - `hooks`: lifecycle、listener、outbox sender。
 - `sharingRepository`: UIから見た唯一のdata access境界。
 
 Firebase SDKを含む部分は、共有の入口を開いたときに初めて読み込む（起動時のbundleへ入れない）。
+
+M1の実装では、読み込みを2段に分けた。
+
+- 共有database、room link、tabのlockを扱う部分（SDKを含まない）は、feature gateが開いているbuildで、
+  appの起動時に読み込む。lockを持たないtabで共有中のeventを編集不可にする判定が、共有の入口を
+  開く前から要るためである。
+- SDKを含む部分は、lockを持つtabで共有の画面を開いたときにだけ読み込む。M1では通信しない。
+- どちらも動的importの別chunkで、feature gateが閉じているbuildの出力には入らない。gateが開いている
+  buildでは、2つのchunkがPWAのprecacheに入る。
+- 起動経路から到達しないことの検査（`npm run verify:architecture`）は、静的importだけを辿る
+  （`entryGraphRules`の`importKinds: "static"`）。動的importを起動経路に数えると、この規則を
+  書けないためである。
 
 ## 5. local data model
 
@@ -224,25 +270,45 @@ roomとlocal eventの結び付けは、共有専用databaseの`sharingRoomLinks`
   event名が指すeventは見つからない。次に共有moduleが動いたとき、server replicaのitem IDと一致する
   local eventを探し、利用者の確認のうえで結び直す。
 - 一致するeventがない、または候補が複数ある場合は、自動で結び付けない。送受信を止めて利用者へ示す
-  （`SHR-ID-007`）。
+  （`SHR-ID-007`）。候補が複数ある場合は、利用者が共有の画面で候補から1つを選び、確認したものへ
+  結び直す（2026-12-10決定）。他のroomに結び付いているeventは、候補にしない。
 - eventを別のeventへ置き換える操作（backupの復元、XLSXの復元）の後は、item IDが一致しているかを
   確かめてから送受信を再開する。
+
+M1の実装で決まった点（2026-12-10）:
+
+- room linkは、保存する状態を3つ持つ。`linked`（結び付いている）、`event-deleted`（結び付け先のeventが
+  削除された）、`event-missing`（結び付け先の名前のeventが無いと分かっている）である。`event-missing`は、
+  宙に浮いたroom linkが、後から同じ名前になった別のeventを拾わないために置いた。あるeventを、
+  room linkが指している名前へrenameしたときに、そのroom linkをこの状態にする。
+- 送受信を止める場合は3つある。結び付け先のeventが削除された、結び付け先の名前のeventが無い、
+  同じ名前のeventはあるがserver replicaのitemを1件も含まない、である。
+- renameとdeleteの保存と、room linkの付け替えは、別のdatabaseへの書込であり、1つのtransactionでは
+  ない。既存databaseへの保存が確定した後に、room linkを付け替える。その間でappが止まった場合、
+  room linkは古い名前を指したまま残り、次の起動で上の「item IDの一致で探して結び直す」手順に入る。
+- room linkを端末から取り除く操作（結び付けの解除）の画面は、M3で、roomからの退出と一緒に作る。
 
 event名はserverへ送るevent label（表示用）とは別に扱う。hostのevent名を、参加者のlocal eventの名前に
 強制しない。
 
 ### 5.2 共有専用IndexedDB database
 
-既存とは別のdatabase（名称は実装時に確定）へ、最低限次を分離する。
+既存とは別のdatabase `EventShoppingPlannerSharingDB`（version 1。M1で確定）へ、最低限次を分離する。
 
-| store               | key             | 内容                                                                 |
-| ------------------- | --------------- | -------------------------------------------------------------------- |
-| `sharingRoomLinks`  | `roomId`        | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata       |
-| `sharingReplicas`   | `roomId:itemId` | 最後にserverで確定したitemと`rowVersion`                             |
-| `sharingRoomState`  | `roomId`        | room、member、確定済みの最大`updatedAt`、最終同期情報                |
-| `sharingOutbox`     | `operationId`   | command、expected version、状態、attempt metadata                    |
-| `sharingMapState`   | `roomId:mapId`  | 最後に反映（hostは最後に送信）した`contentVersion`とhash、反映の状態 |
-| `sharingRouteState` | `roomId:dayKey` | 自分のrouteの、最後に送った`rowVersion`と、未送信の有無              |
+| store               | key                | 内容                                                                 |
+| ------------------- | ------------------ | -------------------------------------------------------------------- |
+| `sharingRoomLinks`  | `roomId`           | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata       |
+| `sharingReplicas`   | `[roomId, itemId]` | 最後にserverで確定したitemと`rowVersion`                             |
+| `sharingRoomState`  | `roomId`           | room、member、確定済みの最大`updatedAt`、最終同期情報                |
+| `sharingOutbox`     | `operationId`      | command、expected version、状態、attempt metadata                    |
+| `sharingMapState`   | `[roomId, mapId]`  | 最後に反映（hostは最後に送信）した`contentVersion`とhash、反映の状態 |
+| `sharingRouteState` | `[roomId, dayKey]` | 自分のrouteの、最後に送った`rowVersion`と、未送信の有無              |
+
+2つの値を組にしたkeyは、文字列をつないだものではなく配列とする（M1で確定）。区切りの文字を含むIDが
+あっても、別のkeyと衝突しないためである。`roomId`を持つstoreのうち、room単位で読むもの
+（`sharingReplicas`、`sharingOutbox`、`sharingMapState`、`sharingRouteState`）には、`roomId`のindexを置く。
+M1で中身を使っているのは`sharingRoomLinks`と、`sharingReplicas`のitem IDだけである。ほかのstoreは、
+器だけを作ってある（中身の形はM3以降で決める）。
 
 地図の本体は共有databaseへ二重に持たない。反映した地図は、既存databaseの地図として保存される。
 他のmemberのrouteは保存せず、見ている間だけmemoryに持つ。
@@ -357,6 +423,20 @@ login方式（`SHR-DEC-015`。2026-12-10決定。実機確認は未実施）:
   招待秘密を`sessionStorage`へ一時的に置く。戻った直後に消す。installしたPWAとbrowserで
   `sessionStorage`が引き継がれるかを、実機確認で確かめる。
 - QRは同じ招待URLを表す。アプリ内camera scannerはMVP対象外とする。
+- QRの描画方法（`SHR-DEC-019`。2026-12-10決定）:
+  - QRの符号化（誤り訂正、maskの選択）は、依存を持たない小さなlibraryを1つ追加して行う。自前では
+    書かない。読めないQRを作る不具合は、試験で見つけにくく、会場で参加できない結果になるためである。
+  - 第1候補は`uqr`とする（2026-12-10に確認した時点で、依存なし、MIT、0.1.3）。導入するM3で、
+    その時点の版、license、`npm run verify:audit`の結果を確かめて版を固定する。条件を満たさない場合は
+    `qrcode-generator`（依存なし、MIT）を使う。依存を持つ`qrcode`は使わない。
+  - 描画は自前で行う。libraryからマス目（黒か白かの2次元の配列）を受け取り、SVGの図形として描く。
+    canvas、`data:`のURL、外部のQR生成serviceは使わない。CSPを変えずに済み、招待秘密が端末の外へ
+    出ない。
+  - libraryは、roomの画面を開いたときに動的importで読み込む。起動経路から到達しない規則を、
+    Firebase SDKと同じ形で`config/architecture-policy.json`へ追加する。依存の登録
+    （`config/direct-dependency-usage.json`、`config/toolchain-versions.json`）も同じ変更で行う。
+  - QRの内容がcopyできる招待URLと一致することの試験方法（試験だけで使う復号の部品を足すか、など）は、
+    M3で決める。
 - 再発行時は旧招待文書を削除する。
 - 招待秘密は、serverではhash化されない（文書IDそのもの）。一覧取得はrulesで拒否する。
 
@@ -539,9 +619,34 @@ routeの計算のcacheは、memoryに4件だけである。他のmemberのroute�
 - 共有の送受信は、Web Locksで1 tabに限定する。
 - lockを取れないtabでは、共有中のeventだけを編集不可にし、理由を表示する。他のeventと共有以外の
   機能は使える。現行の保存は、別のtabの変更を上書きせず、自分の変更だけを重ね直す（2.6）。
-  この動作を、共有中のeventについてM1で試験する。
+  この動作を、共有中のeventについてM1で試験した（実際の保存経路を使う統合試験）。
 - lockを持たないtabの画面は、共有中のeventの最新の内容を自動では表示しない（2.6）。そのtabでは、
   共有中のeventに「別のtabで共有中」と表示し、内容が古い可能性があることを示す。
+
+M1の実装で決まった点（2026-12-10）:
+
+- lockはWeb Locksの排他lock（名前は`esp-sharing-sync-v1`）で、最初に取れたtabが持つ。そのtabを
+  閉じると、待っていたtabのどれかが引き継ぐ。引き継いだtabには、表示が古い場合は再読み込みするよう
+  示す。room linkの変更は、BroadcastChannel（`esp-sharing-local-v1`）で他のtabへ知らせる。
+- 編集不可は、application stateの保存の入口（`src/app/state/useApplicationSnapshot.ts`）で判定する。
+  共有moduleは「このtabで編集してはいけないeventの名前」を渡すだけで、application stateは理由を
+  知らない（`src/app/ports/EventEditGuardPort.ts`）。
+- 編集不可の対象は、eventごとに保存する内容（item、実行列など）の保存、eventのrenameとdeleteである。
+  その端末だけの表示の状態（日ごとのmode、地図の回転、地図の表示位置）は対象外とし、lockを持たない
+  tabでも変えられる。
+- 拒否した入力は保存せず、理由を通知する。行に表示していた入力は、保存済みの値へ戻す。入力欄
+  そのものは無効にしない。
+- lockを持たないtabは、一度編集不可にしたevent名を、再読み込みまで編集不可のままにする
+  （2026-12-10決定）。lockを持つtabがそのeventをrenameまたはdeleteすると、room linkは新しい名前へ
+  移るが、lockを持たないtabは古い名前のまま表示しており、そのままでは古い名前への入力が通るため
+  である。
+  - room linkから外れた名前には「再読み込みが必要」と表示し、拒否の通知も再読み込みを求める。
+  - そのtabが後からlockを引き継いでも、room linkから外れた名前は編集不可のままとする。
+  - 共有databaseを読めない間は、編集不可にした名前を解放しない。
+  - 再読み込みが必要なtabでは、共有の画面で結び直しを示さない（古い表示から候補を選ぶと、rename前の
+    名前へ結び直せてしまうため）。
+- 残る制限: 古い表示のtabで、共有していない別のeventを、lockを持つtabが付けた新しい名前へrenameすると、
+  room linkが`event-missing`になり、送受信が止まる。別のtabでの同時編集にあたるため、対処していない。
 - 安全なlockを提供できないbrowserでは共有sessionを開始しない。
 - 共有databaseが利用できない場合、offlineでの変更を受け付けない。
 

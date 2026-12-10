@@ -70,15 +70,15 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 
 2026-12-10の決定により、eventへ固定IDを追加しない。既存のevent data、XLSX、backupの形式を変えない。
 
-| ID           | 要件                                                                                                                                               |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SHR-ID-001` | room linkは共有専用databaseで持ち、既存のevent dataの形式（`EventMetadata`、XLSX、backup）を変えない                                               |
-| `SHR-ID-002` | eventのrenameとdeleteにroom linkが追従する。共有機能が動いていない間にrenameされた場合は、item IDの一致でeventを探し、利用者の確認のうえで結び直す |
-| `SHR-ID-003` | 既存item IDは破壊的に変更しない。serverではroom内のitem文書のIDとして使う                                                                          |
-| `SHR-ID-004` | 新規itemの発番は`crypto.randomUUID()`へ統一する（現行は、手動の1件追加だけが時刻と乱数による発番である）                                           |
-| `SHR-ID-005` | event名、商品名、circle名、配置の一致だけでlocalとserverのentityをmergeしない                                                                      |
-| `SHR-ID-006` | Firestoreの文書IDに使えないitem IDを含むeventは、room作成前に検出して案内する（XLSXのID列には任意の文字列が入りうる）                              |
-| `SHR-ID-007` | room linkの先のeventが見つからず、結び直しもできない場合は、共有の送受信を止めて利用者へ示す。別のeventへ黙って結び付けない                        |
+| ID           | 要件                                                                                                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SHR-ID-001` | room linkは共有専用databaseで持ち、既存のevent dataの形式（`EventMetadata`、XLSX、backup）を変えない                                                                                                   |
+| `SHR-ID-002` | eventのrenameとdeleteにroom linkが追従する。共有機能が動いていない間にrenameされた場合は、item IDの一致でeventを探し、利用者の確認のうえで結び直す。候補が複数ある場合は、利用者が選んだものへ結び直す |
+| `SHR-ID-003` | 既存item IDは破壊的に変更しない。serverではroom内のitem文書のIDとして使う                                                                                                                              |
+| `SHR-ID-004` | 新規itemの発番は`crypto.randomUUID()`へ統一する（現行は、手動の1件追加だけが時刻と乱数による発番である）                                                                                               |
+| `SHR-ID-005` | event名、商品名、circle名、配置の一致だけでlocalとserverのentityをmergeしない                                                                                                                          |
+| `SHR-ID-006` | Firestoreの文書IDに使えないitem IDを含むeventは、room作成前に検出して案内する（XLSXのID列には任意の文字列が入りうる）                                                                                  |
+| `SHR-ID-007` | room linkの先のeventが見つからず、結び直しもできない場合は、共有の送受信を止めて利用者へ示す。別のeventへ黙って結び付けない                                                                            |
 
 ### 4.3 room作成
 
@@ -169,15 +169,15 @@ item以外の共有対象（2026-12-10決定。要件は4.10、4.11）:
 
 ### 4.7 offlineと複数tab
 
-| ID            | 要件                                                                                                                                |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `SHR-OFF-001` | MVPでoffline queueを許す操作は購入の記録の更新だけとする。自分のrouteは、queueへ入れず、最後の状態だけを送り直す（`SHR-ROUTE-005`） |
-| `SHR-OFF-002` | outboxを共有専用IndexedDBへ保存し、localStorageへfallbackしない。FirestoreのSDKが持つofflineの書込queueに依存しない                 |
-| `SHR-OFF-003` | timeoutや応答喪失は`outcome_unknown`として区別し、serverの現在値を読んで結果を確定する。同じoperationを確認なしに作り直さない       |
-| `SHR-OFF-004` | reload、sleep、一時的なAuth更新後もoperation IDとpayloadを維持する                                                                  |
-| `SHR-OFF-005` | 共有の送受信は1 tabに限定する。それ以外のtabでは、共有中のeventだけを編集不可にする（2026-12-10決定）                               |
-| `SHR-OFF-006` | 資格失効、room終了、protocol不一致、server緊急停止では自動再送を停止する                                                            |
-| `SHR-OFF-007` | `navigator.onLine`だけで同期可否や完了を判定しない                                                                                  |
+| ID            | 要件                                                                                                                                                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-OFF-001` | MVPでoffline queueを許す操作は購入の記録の更新だけとする。自分のrouteは、queueへ入れず、最後の状態だけを送り直す（`SHR-ROUTE-005`）                                                                                              |
+| `SHR-OFF-002` | outboxを共有専用IndexedDBへ保存し、localStorageへfallbackしない。FirestoreのSDKが持つofflineの書込queueに依存しない                                                                                                              |
+| `SHR-OFF-003` | timeoutや応答喪失は`outcome_unknown`として区別し、serverの現在値を読んで結果を確定する。同じoperationを確認なしに作り直さない                                                                                                    |
+| `SHR-OFF-004` | reload、sleep、一時的なAuth更新後もoperation IDとpayloadを維持する                                                                                                                                                               |
+| `SHR-OFF-005` | 共有の送受信は1 tabに限定する。それ以外のtabでは、共有中のeventだけを編集不可にする（2026-12-10決定）。送受信を行うtabがそのeventをrenameまたはdeleteした後も、古い名前を表示しているtabでは、再読み込みまで編集不可のままにする |
+| `SHR-OFF-006` | 資格失効、room終了、protocol不一致、server緊急停止では自動再送を停止する                                                                                                                                                         |
+| `SHR-OFF-007` | `navigator.onLine`だけで同期可否や完了を判定しない                                                                                                                                                                               |
 
 ### 4.8 memberとroom lifecycle
 
@@ -358,9 +358,13 @@ M0の確認で決まった事項（2026-12-10）:
 
 M1の確認で決まった事項（2026-12-10）:
 
-| ID            | 事項                        | 決定                                                                                                                                                                            |
-| ------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SHR-DEC-022` | 共有fieldの最大長と値の上限 | [protocol](./sharing-feature-protocol.md) 2章の値で確定。商品のfieldとitem IDは、実際のdata（1 file、150 item）と照合し、すべて上限に収まった。件数と地図の上限は対象外（未決） |
+| ID            | 事項                        | 決定                                                                                                                                                                                                  |
+| ------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-022` | 共有fieldの最大長と値の上限 | [protocol](./sharing-feature-protocol.md) 2章の値で確定。商品のfieldとitem IDは、実際のdata（1 file、150 item）と照合し、すべて上限に収まった。件数と地図の上限は対象外（未決）                       |
+| `SHR-DEC-019` | QRの描画方法                | 符号化は、依存を持たない小さなlibraryを追加して行う。描画は自前でSVGに描く。canvas、`data:`のURL、外部のQR生成serviceは使わない。libraryの版はM3で固定する（[設計](./sharing-feature-design.md) 7.2） |
+
+rulesとindex定義の置き場所（`firebase/`）も、同じ日に決めた（[protocol](./sharing-feature-protocol.md) 1章、
+[設計](./sharing-feature-design.md) 4章）。
 
 ### 8.2 未決
 
@@ -370,7 +374,6 @@ M1の確認で決まった事項（2026-12-10）:
 | `SHR-DEC-007` | 正式browser                      | PC Chrome／Edge、Android Chrome                                                 | 実機試験                                                        |
 | `SHR-DEC-024` | login方式の実機確認              | browserだけで受け取る方式                                                       | PC ChromeとAndroidのinstall済みPWAで確認（test用projectが要る） |
 | `SHR-DEC-016` | CSPへ追加するorigin              | `connect-src`へ3つ（Firestore、Authの2つ）。`script-src`と`frame-src`は変えない | 実機確認のときに、実際の通信を見て確定                          |
-| `SHR-DEC-019` | QRの描画方法                     | 未定                                                                            | 依存を追加するか自前で描くかをM1で決定                          |
 | `SHR-DEC-023` | Firestoreのregion                | 東京                                                                            | project作成時に決定（作成後は変更できない）                     |
 | `SHR-DEC-029` | 地図の上限                       | 1 roomに6枚まで。1枚は圧縮後で約3.6 MBまで（4分割まで）                         | 実際の地図と、大きい地図のfixtureでの実測                       |
 | `SHR-DEC-030` | itemのhallへの手動割り当ての扱い | hostが管理する共有data（itemの場所の情報として扱う）                            | routeの共有の設計を固めるときに確定                             |

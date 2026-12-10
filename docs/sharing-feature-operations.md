@@ -31,6 +31,22 @@ client向けの設定は、build時の定数として注入する（環境変数
 - 共有の有効／無効
 - Firebaseのweb app用の接続設定（project ID、API key、app IDなど）
 
+定数名は、M1で次の6つに固定した（2026-12-10）。有効にするには、6つすべてが要る。
+
+| 定数名                          | 内容                                                             |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `VITE_SHARING_ENABLED`          | 共有の有効／無効。`true`との厳密一致だけを有効とする             |
+| `VITE_FIREBASE_API_KEY`         | Firebaseのweb app用のAPI key                                     |
+| `VITE_FIREBASE_AUTH_DOMAIN`     | FirebaseのAuth domain                                            |
+| `VITE_FIREBASE_PROJECT_ID`      | Firebaseのproject ID                                             |
+| `VITE_FIREBASE_APP_ID`          | Firebaseのweb appのID                                            |
+| `VITE_SHARING_GOOGLE_CLIENT_ID` | Googleのlogin画面へ移るときに使うclient ID（login方式は設計7.1） |
+
+`VITE_SHARING_GOOGLE_CLIENT_ID`は、appが自分でGoogleのlogin画面へ移る方式（`SHR-DEC-015`）に要るため、
+M1で必須の設定に加えた。どれも秘密の値ではない（clientへ配る値である）が、実値はcommitしない。
+接続設定の5つは、値の形も検査する。欠けている、または形が合わない設定が1つでもあれば、共有は
+無効のままになる（`src/features/sharing/domain/featureGate.ts`）。
+
 規則:
 
 - 共有の有効は、明示的に有効を表す値との厳密一致だけとする。

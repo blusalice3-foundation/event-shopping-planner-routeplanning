@@ -13,7 +13,9 @@
 ## 1. 正本と変更規則
 
 - contract固定後は、本書、rules、rules試験、client adapter、試験matrixを同じ変更で更新する。
-- serverの正本は、repositoryに置くFirestore rulesとindex定義とする（置き場所はM1で固定する）。
+- serverの正本は、repositoryに置くFirestore rulesとindex定義とする。置き場所は
+  `firebase/firestore.rules`と`firebase/firestore.indexes.json`とする（2026-12-10決定。作るのはM2。
+  構成は[設計](./sharing-feature-design.md) 4章）。
 - rulesは、許可していないaccessを既定で拒否する形で書く。
 - 期限と更新時刻にはserver時刻（`request.time`）を使う。client時刻を認可や競合の判断に使わない。
 - clientとroomはprotocol versionを持ち、非互換時は副作用なしで止める。
