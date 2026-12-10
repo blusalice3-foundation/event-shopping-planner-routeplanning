@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
+import { AcceptedItemContext } from "../features/shopping-list/renderers/ViewportRowState";
 import type { ShoppingItem } from "../types/item";
 import ShoppingItemCard from "./ShoppingItemCard";
 const item: ShoppingItem = {
@@ -252,6 +253,64 @@ describe("batched card text overflow", () => {
     await flush();
     expect(screen.getByTitle("短いサークル名")).not.toHaveClass(
       "border-dashed",
+    );
+  });
+});
+
+// 編集できないイベント（別のタブで共有中）では、入力は保存の入口で拒否される。行は入力を先に
+// 表示するので、受け付け済みの値を読む関数が作り直されたら、その値へ戻す。
+describe("an input that was refused", () => {
+  const view = (read: (id: string) => ShoppingItem | undefined) => (
+    <AcceptedItemContext.Provider value={read}>
+      <ShoppingItemCard {...current} />
+    </AcceptedItemContext.Provider>
+  );
+  let current = props();
+  beforeEach(() => {
+    current = props();
+  });
+  const enter = () => {
+    fireEvent.change(screen.getByRole("combobox", { name: "購入予定数量" }), {
+      target: { value: "3" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "購入金額" }), {
+      target: { value: "500" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "利用者メモ" }), {
+      target: { value: "拒否される入力" },
+    });
+  };
+
+  it("returns to the accepted values when the reader is replaced", () => {
+    const { rerender } = render(view(() => item));
+    enter();
+    expect(current.onUpdate).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("combobox", { name: "購入予定数量" })).toHaveValue(
+      "3",
+    );
+
+    rerender(view(() => item));
+    expect(screen.getByRole("combobox", { name: "購入予定数量" })).toHaveValue(
+      "25",
+    );
+    expect(screen.getByRole("combobox", { name: "購入金額" })).toHaveValue(
+      "1255",
+    );
+    expect(screen.getByRole("textbox", { name: "利用者メモ" })).toHaveValue(
+      "メモ",
+    );
+  });
+
+  it("keeps showing an input while the same reader is in use", () => {
+    const read = () => item;
+    const { rerender } = render(view(read));
+    enter();
+    rerender(view(read));
+    expect(screen.getByRole("combobox", { name: "購入予定数量" })).toHaveValue(
+      "3",
+    );
+    expect(screen.getByRole("textbox", { name: "利用者メモ" })).toHaveValue(
+      "拒否される入力",
     );
   });
 });

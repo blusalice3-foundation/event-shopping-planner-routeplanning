@@ -479,8 +479,12 @@ export function useApplicationSnapshot(
   const [raw, setRaw] = useState(emptyApplicationSnapshot);
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  // Counts refused edits. A screen that showed the input before it was refused
+  // reads the accepted values again when this changes.
+  const [refusedEditRevision, setRefusedEditRevision] = useState(0);
   /** Reports a refused edit and returns the error callers may throw. */
   const refuseEdit = useCallback((edit: BlockedEdit): EventEditBlockedError => {
+    setRefusedEditRevision((revision) => revision + 1);
     try {
       optionsRef.current?.editGuard?.onEditBlocked?.(
         edit.eventName,
@@ -2201,6 +2205,7 @@ export function useApplicationSnapshot(
     values,
     setters,
     updateItemFields,
+    refusedEditRevision,
     pendingItemIds: [
       ...new Set(
         [

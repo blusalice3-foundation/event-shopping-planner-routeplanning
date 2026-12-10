@@ -169,6 +169,51 @@ describe("a tab in which the shared event is read-only", () => {
     expect(h.result.current.values.eventLists[SHARED][0].remarks).toBe("");
   });
 
+  // 行は入力を先に表示する。拒否のたびに番号を進め、画面が受け付け済みの値を読み直せるようにする。
+  it("advances the refused-edit revision once for each refused edit", async () => {
+    const guard = followerGuard();
+    const h = harness(guard);
+    expect(h.result.current.refusedEditRevision).toBe(0);
+    act(() => {
+      h.result.current.updateItemFields({
+        eventName: SHARED,
+        itemId: "s1",
+        changes: { quantity: 3 },
+        baseline: item("s1"),
+      });
+    });
+    expect(h.result.current.refusedEditRevision).toBe(1);
+    act(() => {
+      h.result.current.setters.setExecuteModeItems((current) => ({
+        ...current,
+        [SHARED]: { [DAY]: [] },
+      }));
+    });
+    expect(h.result.current.refusedEditRevision).toBe(2);
+    await act(async () => {
+      await h.result.current
+        .request({ events: [SHARED], plan: (snapshot) => ({ snapshot }) })
+        .catch(() => {});
+    });
+    expect(h.result.current.refusedEditRevision).toBe(3);
+  });
+
+  it("leaves the refused-edit revision alone for edits that are accepted", async () => {
+    const guard = followerGuard();
+    const h = harness(guard, OTHER);
+    act(() => {
+      h.result.current.updateItemFields({
+        eventName: OTHER,
+        itemId: "o1",
+        changes: { quantity: 3 },
+        baseline: item("o1"),
+        saveImmediately: true,
+      });
+      h.result.current.setters.setDayModes({ [SHARED]: { [DAY]: "execute" } });
+    });
+    await act(async () => h.result.current.flush());
+    expect(h.result.current.refusedEditRevision).toBe(0);
+  });
   it("saves a field edit of another event's item", async () => {
     const guard = followerGuard();
     const h = harness(guard, OTHER);

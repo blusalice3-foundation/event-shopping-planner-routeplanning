@@ -240,16 +240,19 @@ const App: React.FC = () => {
       ),
     [activeEventName, application.rawRef, application.coordinator],
   );
-  const readAcceptedItem = useCallback(
-    (id: string) =>
+  const { refusedEditRevision } = application;
+  const readAcceptedItem = useMemo(() => {
+    // 編集できないイベントへの入力が拒否されるたびに、この関数を作り直す。各行は、関数が変わると
+    // 受け付け済みの値を読み直すので、拒否された入力が行の表示に残らない。
+    void refusedEditRevision;
+    return (id: string) =>
       activeEventName
         ? indexedItem(
             recordEntry(eventListsRef.current, activeEventName) ?? [],
             id,
           )
-        : undefined,
-    [activeEventName, eventListsRef],
-  );
+        : undefined;
+  }, [activeEventName, eventListsRef, refusedEditRevision]);
   const eventMetadataRef = useMemo(
     () => ({
       get current() {
