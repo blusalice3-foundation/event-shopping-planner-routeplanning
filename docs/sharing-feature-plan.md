@@ -75,6 +75,9 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 - 購入の記録（購入状態、限数購入数、価格、remarks）を全memberが更新し、同期する。
 - 商品内容の編集、追加、削除をhostが行い、同期する。
 - 購入の記録を最後に変えたmemberを表示し、他のmemberの変更を通知する。
+- 地図、block、hall、日ごとの設定をhostが配り、memberの端末へ反映する（2026-12-10決定）。
+- memberごとのroute（回る順番）を共有する。変更できるのは本人だけで、他のmemberは見るだけとする
+  （2026-12-10決定）。
 - `rowVersion`とoperation IDによる、先着の確定と安全な再送を行う。
 - 共有専用IndexedDBへoutboxとserver replicaを保存する。
 - 未送信、送信中、競合、権限失効、結果不明、offlineを区別して表示する。
@@ -86,7 +89,10 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 - 手入力の短い合言葉
 - 「向かっています」などの作業状況、現在地
 - 各自のlistの相互閲覧、自分のdataのaccountへの保存
-- map、hall、route、viewport、表示設定の共有
+- 地図の表示位置・拡大率・回転、日ごとのmode、表示設定の共有
+- hostではないmemberによる商品の追加（後の版で追加する予定）
+- member同士（hostを含む）による、実行列のitemの受け渡し（後の版で追加する予定）
+- 全員で1本のrouteの共同編集、hostではないmemberによる地図・hallの編集
 - 担当者、委託、代理購入、再配分、個人予算、精算
 - host引継ぎ
 - push通知、メール通知、一般公開room
@@ -125,12 +131,14 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 | M2  | 未着手   | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
 | M3  | 未着手   | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
 | M4  | 未着手   | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
+| M4b | 未着手   | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
 | M5  | 未着手   | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
 | M6  | 未着手   | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
 
 最初のend-to-end sliceは、feature gate OFF回帰、login、URL／QR参加、初期取得、onlineでの購入状態の
 同期までとする。価格とremarksの同期、hostの商品内容編集は、この基本経路とrulesの試験が通った後に
-同じMVPへ追加する。
+同じMVPへ追加する。その後に、地図の配布、routeの共有の順で追加し、最初の公開にすべて含める
+（2026-12-10決定）。地図とrouteのrulesは、M2でitemのrulesと一緒に作る。
 
 ### 5.1 M0 — 要件と制約の確定
 
@@ -189,6 +197,8 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 - Firebase CLIとemulator、rulesの試験の構成を追加する。
 - rules、index、`sharingConfig/runtime`の初期値を実装する。
 - protocolの必須negative testを実装する。
+- 地図（目録とpart）、日ごとの設定、routeのrulesを実装し、byte列の大きさの検査、`dayKey`のhashの照合、
+  枚数の制限が期待どおりに働くことを確かめる（M0の下書きには含まれていない）。
 - 1 batch／1 transactionに含められる件数を、emulatorとtest用projectの両方で測って固定する。
 - 300商品の初期登録と、1日の想定利用のread／write回数を測り、無料枠に対する余裕を記録する。
 
@@ -199,6 +209,7 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 - 同じoperationのやり直しで、変更が二重に反映されない。
 - server gate OFF時は、clientの状態に関係なく、作成、参加、業務writeが拒否される。
 - 人数、room数、field、値の範囲の上限を超える書込が拒否される。
+- memberによる地図・hall・日ごとの設定の書込、他のmemberのrouteの書込、上限を超えるpartが拒否される。
 
 ### 5.4 M3 — login・作成・参加
 
@@ -248,6 +259,40 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 - purchase statusと限数購入数の不変条件がrulesで守られる。
 - 受信した変更で、`protectionLevel`の自動変更や確認dialogが起きない。
 
+### 5.5b M4b — 地図とrouteの共有
+
+地図の配布を先に作り、routeの共有を後に作る。
+
+実施項目（地図）:
+
+- 地図を詰めた形のJSONにして圧縮し、切り分けて送る処理と、受け取って検査・展開する処理を、workerで
+  作る。browserの標準の圧縮機能を使い、依存を追加しない。
+- room作成の手順へ、日ごとの設定と地図の送信、送信後の照合を加える。上限を超える地図を作成前に示す。
+- 参加の手順へ、地図の受信と、同じ名前の地図を置き換える確認を加える。
+- 受け取った地図、hall定義、日ごとの設定を、専用の依頼でlocal eventへ反映する。地図の再取り込みの
+  処理を使わず、表示位置と回転を保つ。
+- hostの、block定義とhall定義の編集、地図の再取り込み、地図の選択、hallへの手動割り当ての変更を拾い、
+  まとめて送る。memberの端末では、これらの入口を止める。
+
+実施項目（route）:
+
+- routeを別の端末で再現するのに必要な値を、routeの計算の入力から確定し、protocolへ反映する。
+- 実行列、hallの順番、訪問順の確定を拾い、対象の日のrouteに未送信の印を付ける。まとめて、最後の
+  状態だけを送る。
+- 地図の画面へ、routeを見るmemberの選択を加える。選んだmemberの回る順番を既存のrouteの計算へ渡して
+  描く。端末の実行列へは書き込まない。
+- 退出、remove、終了のときに、routeをserverから削除する。
+
+完了条件:
+
+- hostの地図とhallが、memberの端末で同じ内容（hashが一致）になる。hallのIDがhostと一致する。
+- 壊れた地図、上限を超える地図、版の合わないpartを反映しない。その場合も購入の記録の共有が続く。
+- hostがblockやhallを変えると、memberの端末へ届く。memberの表示位置と回転が保たれる。
+- memberの端末で、共有中のeventの地図、block、hallを変更できない。
+- 2つ以上のbrowser contextで、他のmemberのrouteが、そのmemberの端末と同じ訪問順で表示される。
+- 他のmemberのrouteを見ても、自分の実行列と保存内容が変わらない。
+- 実行列の操作の性能が、共有中も基準を満たす（手動測定。測るまでは性能未確認）。
+
 ### 5.6 M5 — offline・lifecycle
 
 実施項目:
@@ -256,6 +301,7 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 - timeout、応答喪失、Auth token更新、再接続、reloadを処理する。
 - 共有sessionの開始時に、local eventと（server replica＋outbox）の差を検出して示す。
 - 一般memberの退出、hostの終了必須規則、期限切れ、招待失効、全write停止を処理する。
+- offline中に変わった自分のrouteと、hostの未送信の地図・hallの変更を、再接続後に最後の状態で送る。
 - hostの終了時にserver上のdataを削除し、途中で止まった削除を再開できるようにする。
 - 端末単位の明示的fallback後はsenderを停止し、local変更を旧roomへ自動再投入しない。
 - 既存XLSX exportをfallback時の退避手段として案内する。
@@ -287,27 +333,31 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 
 ## 6. 主な変更予定箇所
 
-| 現行path                                                                                   | 予定する変更                                                |
-| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| `src/features/sharing/`                                                                    | domain、Firebase adapter、bridge、sync、hooks、UI（新規）   |
-| `firebase/`                                                                                | Firestore rules、index、emulatorの設定（新規）              |
-| `src/app/commands/applicationMutationCoordinator.ts`                                       | 受信した変更を反映する専用の依頼。確定した変更の通知        |
-| `src/app/commands/useShoppingItemMutationCommands.ts`                                      | 共有中の権限による入口の制御                                |
-| `src/app/state/useApplicationSnapshot.ts`                                                  | sharing bridgeとの接続                                      |
-| `src/App.tsx`                                                                              | 共有sessionの最小の接続。品目編集dialogの経路の扱い         |
-| `src/components/EventListScreen.tsx`                                                       | login状態の1行、eventごとの「共有」、参加中のroom           |
-| `src/features/app-shell/components/AppSideMenu.tsx`                                        | 開いているeventの「共有」                                   |
-| `src/features/app-shell/components/AppHeaderShell.tsx`                                     | 共有中・offline・未送信状態                                 |
-| `src/features/app-shell/components/AppOverlayLayer.tsx`                                    | 作成、参加、member、競合、終了dialog                        |
-| `src/features/consistency/domain/eventMutations.ts`                                        | renameとdeleteの確定をsharing bridgeへ知らせる接続          |
-| `src/features/events/itemOps/crud.ts`                                                      | 手動の1件追加の発番を`crypto.randomUUID()`へ                |
-| `vite.config.ts`                                                                           | feature flagとFirebase接続設定の注入（`define`）、SDKの分割 |
-| `scripts/lib/artifact-builder-core.mjs`、`scripts/provider/vercel-command-environment.mjs` | buildへ渡せる環境変数の名前の一覧へ追加                     |
-| `config/csp-policy.json`、`vercel.json`、`src/pwa/cspPolicy.test.ts`                       | `connect-src`へFirebaseの通信先を追加（3つを同じ変更で）    |
-| `config/direct-dependency-usage.json`                                                      | 追加する依存の登録                                          |
-| `config/architecture-policy.json`                                                          | 起動経路からFirebase SDKへ到達しない規則                    |
-| `package.json`                                                                             | emulatorとrules試験のcommand                                |
-| `README.md`                                                                                | 共有機能の説明と、cloud同期がない前提の記述の修正（公開時） |
+| 現行path                                                                                   | 予定する変更                                                               |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `src/features/sharing/`                                                                    | domain、Firebase adapter、bridge、sync、hooks、UI（新規）                  |
+| `firebase/`                                                                                | Firestore rules、index、emulatorの設定（新規）                             |
+| `src/app/commands/applicationMutationCoordinator.ts`                                       | 受信した変更を反映する専用の依頼。確定した変更の通知                       |
+| `src/app/commands/useShoppingItemMutationCommands.ts`                                      | 共有中の権限による入口の制御                                               |
+| `src/app/state/useApplicationSnapshot.ts`                                                  | sharing bridgeとの接続                                                     |
+| `src/App.tsx`                                                                              | 共有sessionの最小の接続。品目編集dialogの経路の扱い                        |
+| `src/components/EventListScreen.tsx`                                                       | login状態の1行、eventごとの「共有」、参加中のroom                          |
+| `src/features/app-shell/components/AppSideMenu.tsx`                                        | 開いているeventの「共有」                                                  |
+| `src/features/app-shell/components/AppHeaderShell.tsx`                                     | 共有中・offline・未送信状態                                                |
+| `src/features/app-shell/components/AppOverlayLayer.tsx`                                    | 作成、参加、member、競合、終了dialog                                       |
+| `src/features/consistency/domain/eventMutations.ts`                                        | renameとdeleteの確定をsharing bridgeへ知らせる接続                         |
+| `src/features/events/itemOps/crud.ts`                                                      | 手動の1件追加の発番を`crypto.randomUUID()`へ                               |
+| `src/app/commands/useMapEditorCommands.ts`、`src/app/commands/useMapRouteCommands.ts`      | 共有中のmemberの入口の制御、hostの変更をsharing bridgeへ知らせる接続       |
+| `src/features/consistency/domain/`                                                         | 受け取った地図、hall、日ごとの設定を反映する専用の計画（再取り込みとは別） |
+| `src/utils/mapDataPersistence.ts`                                                          | 地図の詰めた形を、送信用にも使う（形を変えない）                           |
+| `src/components/map/MapView.tsx`、`src/features/map/routing/`                              | 他のmemberのrouteの表示（回る順番を外から渡す入口）                        |
+| `vite.config.ts`                                                                           | feature flagとFirebase接続設定の注入（`define`）、SDKの分割                |
+| `scripts/lib/artifact-builder-core.mjs`、`scripts/provider/vercel-command-environment.mjs` | buildへ渡せる環境変数の名前の一覧へ追加                                    |
+| `config/csp-policy.json`、`vercel.json`、`src/pwa/cspPolicy.test.ts`                       | `connect-src`へFirebaseの通信先を追加（3つを同じ変更で）                   |
+| `config/direct-dependency-usage.json`                                                      | 追加する依存の登録                                                         |
+| `config/architecture-policy.json`                                                          | 起動経路からFirebase SDKへ到達しない規則                                   |
+| `package.json`                                                                             | emulatorとrules試験のcommand                                               |
+| `README.md`                                                                                | 共有機能の説明と、cloud同期がない前提の記述の修正（公開時）                |
 
 既存IndexedDB（`src/persistence/`）のversionとstore、`EventMetadata`、XLSX、backupの形式は変更しない。
 Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ、`api/`と`config/provider-policy.json`が
@@ -359,22 +409,30 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 | 後始末                 | host終了時に削除。残りは運用者が月1回、Firebase consoleから手で削除                           |
 | logout時の扱い         | 未送信の変更とroom linkを端末に残す。同じaccountで再開                                        |
 | room linkの持ち方      | 共有専用databaseで持つ。eventへ固定IDを追加しない                                             |
+| 地図とhall             | 共有する。変更できるのはhostだけ                                                              |
+| route                  | memberごとに1本。変更できるのは本人だけ。他のmemberは見るだけ                                 |
+| 地図とrouteを作る順番  | 購入状態の共有、地図の配布、routeの共有の順。最初の公開にすべて含める                         |
+| memberによる商品の追加 | 後の版で追加する予定                                                                          |
+| 実行列のitemの受け渡し | 後の版で追加する予定。member同士（hostを含む）が、その場の判断で受け渡せるようにする          |
 
 ### 8.2 実装前に確定する事項
 
 括弧内は設計を進めるための仮置きである。
 
-| 項目                | 仮置き                          | 確定に必要な確認                                          |
-| ------------------- | ------------------------------- | --------------------------------------------------------- |
-| login方式の実機確認 | browserだけで受け取る方式       | PC ChromeとAndroid PWAでの実機確認（test用projectが要る） |
-| CSPへ追加するorigin | `connect-src`へ3つ              | 実機確認のときの実際の通信                                |
-| 商品上限            | 300件                           | 初期登録、取得、低速回線、無料枠の実測                    |
-| 1回の書込の件数     | 100件                           | 実際のFirestoreでの確認（emulatorでは400件まで通った）    |
-| 共有fieldの上限     | protocol 2章の値                | 実際のdataとの照合                                        |
-| Firestoreのregion   | 東京                            | project作成時に決定（変更できない）                       |
-| QRの描画            | 未確定                          | 依存の追加か自前かの比較                                  |
-| 正式browser         | PC Chrome／Edge、Android Chrome | PWAと実機試験                                             |
-| iOS                 | MVP対象外                       | 保存、PWA、loginの実測                                    |
+| 項目                 | 仮置き                                 | 確定に必要な確認                                          |
+| -------------------- | -------------------------------------- | --------------------------------------------------------- |
+| login方式の実機確認  | browserだけで受け取る方式              | PC ChromeとAndroid PWAでの実機確認（test用projectが要る） |
+| CSPへ追加するorigin  | `connect-src`へ3つ                     | 実機確認のときの実際の通信                                |
+| 商品上限             | 300件                                  | 初期登録、取得、低速回線、無料枠の実測                    |
+| 1回の書込の件数      | 100件                                  | 実際のFirestoreでの確認（emulatorでは400件まで通った）    |
+| 共有fieldの上限      | protocol 2章の値                       | 実際のdataとの照合                                        |
+| Firestoreのregion    | 東京                                   | project作成時に決定（変更できない）                       |
+| QRの描画             | 未確定                                 | 依存の追加か自前かの比較                                  |
+| 地図の上限           | 1 roomに6枚、1枚は圧縮後で約3.6 MBまで | 実際の地図と、大きい地図のfixtureでの実測                 |
+| hallへの手動割り当て | hostが管理する共有data                 | routeの共有の設計を固めるときに確定                       |
+| routeの送信の間隔    | 最後の変更から数秒                     | 無料枠と操作感の実測                                      |
+| 正式browser          | PC Chrome／Edge、Android Chrome        | PWAと実機試験                                             |
+| iOS                  | MVP対象外                              | 保存、PWA、loginの実測                                    |
 
 これらの変更がMVPのscope、data model、運用費用を大きく変える場合は、M1以降へ進む前に本書、
 要件、protocol、検証計画を更新する。

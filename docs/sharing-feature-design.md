@@ -112,6 +112,31 @@ Hosting、Analyticsは使わない。
 - 後から保存したtabの画面は、次に読み直すまで、先のtabの変更を表示しない。
 - eventのitem listは、eventごとに1 recordで保存される（変更のあったeventだけを書く）。
 
+### 2.7 地図とrouteの現在の持ち方
+
+- 地図は画像ではなく、XLSXから取り込んだマス目のdataである（`src/types/map.ts`の`DayMapData`。
+  マス目、結合、block定義）。入手の経路はXLSXの取り込みだけである
+  （`src/xlsx/engine/mapWorkbookEngine.ts`）。
+- 地図は、event名と地図の名前（例: `1日目マップ`）ごとに1 recordで保存される。保存のときは、中身の
+  ないマス目を落とした詰めた形にする（`src/utils/mapDataPersistence.ts`）。
+- 取り込みの後に地図を変える操作は、block定義の編集とhall定義の編集だけである
+  （`src/app/commands/useMapEditorCommands.ts`）。マス目は変えない。block定義の編集は、地図1枚の
+  record全体を書き直す。
+- 地図の再取り込み（`src/features/consistency/domain/mapReimport.ts`）は、地図を置き換え、その地図の
+  hall定義を削除し、回転と表示位置を初期化する。
+- hallのIDは、作った端末が時刻と乱数から発番する。別々の端末で作ったhallのIDは一致しない。
+- routeの線は保存されない。実行列の並び、hallの順番、hall定義、itemの場所（itemの`block`と`number`を
+  地図のblock定義と照合したもの）、地図のマス目から、workerが毎回計算する
+  （`src/features/map/routing/`、`src/utils/pathfinding.ts`）。回る順番を自動で決める処理と、出発地点の
+  指定はない。
+- 回る順番は、`executeModeItems`（日ごとのitem IDの並び）と`eventConsistency`（日ごとの、使う地図の
+  選択、itemのhallへの手動割り当て、hallの順番、hallごとの訪問順。`src/types/consistency.ts`）に
+  保存される。`eventConsistency`の日ごとの1 recordには、hostが管理するもの（地図の選択、割り当て）と
+  本人のもの（hallの順番、訪問順）が一緒に入っている。
+- 日の操作（実行列の並べ替えなど）は、地図を変更できない作りになっている。
+- 大きさ: 実際の地図1枚が、JSONで約7.5〜10 MB、詰めた形で約3.3 MB、gzipで約200〜250 KBだった。
+  取り込みの上限は500万マス（`config/xlsx-limits.json`）であり、試験には15万マスの地図がある。
+
 ## 3. 論理architecture
 
 ```text
@@ -210,12 +235,17 @@ event名はserverへ送るevent label（表示用）とは別に扱う。hostの
 
 既存とは別のdatabase（名称は実装時に確定）へ、最低限次を分離する。
 
-| store              | key             | 内容                                                           |
-| ------------------ | --------------- | -------------------------------------------------------------- |
-| `sharingRoomLinks` | `roomId`        | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata |
-| `sharingReplicas`  | `roomId:itemId` | 最後にserverで確定したitemと`rowVersion`                       |
-| `sharingRoomState` | `roomId`        | room、member、確定済みの最大`updatedAt`、最終同期情報          |
-| `sharingOutbox`    | `operationId`   | command、expected version、状態、attempt metadata              |
+| store               | key             | 内容                                                                 |
+| ------------------- | --------------- | -------------------------------------------------------------------- |
+| `sharingRoomLinks`  | `roomId`        | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata       |
+| `sharingReplicas`   | `roomId:itemId` | 最後にserverで確定したitemと`rowVersion`                             |
+| `sharingRoomState`  | `roomId`        | room、member、確定済みの最大`updatedAt`、最終同期情報                |
+| `sharingOutbox`     | `operationId`   | command、expected version、状態、attempt metadata                    |
+| `sharingMapState`   | `roomId:mapId`  | 最後に反映（hostは最後に送信）した`contentVersion`とhash、反映の状態 |
+| `sharingRouteState` | `roomId:dayKey` | 自分のrouteの、最後に送った`rowVersion`と、未送信の有無              |
+
+地図の本体は共有databaseへ二重に持たない。反映した地図は、既存databaseの地図として保存される。
+他のmemberのrouteは保存せず、見ている間だけmemoryに持つ。
 
 禁止事項:
 
@@ -256,17 +286,21 @@ outbox状態:
 Firestoreの文書構成は次のとおりである。field、制約、rulesの規範は
 [protocol](./sharing-feature-protocol.md)で確定する。
 
-| 文書                                     | 役割                                                     |
-| ---------------------------------------- | -------------------------------------------------------- |
-| `sharingConfig/runtime`                  | 作成、参加、業務writeのserver gateと、受け付けるprotocol |
-| `sharingRooms/{roomId}`                  | lifecycle、host、期限、protocol、memberのuid一覧         |
-| `sharingRooms/{roomId}/members/{uid}`    | nickname、色、role、最終確認時刻                         |
-| `sharingRooms/{roomId}/joinProofs/{uid}` | 参加時に示した招待（本人だけが読める）                   |
-| `sharingRooms/{roomId}/items/{itemId}`   | 共有projection、`rowVersion`、最後の変更者、tombstone    |
-| `sharingInvites/{inviteId}`              | 招待。文書IDが招待秘密。参加previewの写しを持つ          |
-| `sharingUsers/{uid}`                     | そのaccountが作成・参加しているroomの一覧                |
+| 文書                                                   | 役割                                                                 |
+| ------------------------------------------------------ | -------------------------------------------------------------------- |
+| `sharingConfig/runtime`                                | 作成、参加、業務writeのserver gateと、受け付けるprotocol             |
+| `sharingRooms/{roomId}`                                | lifecycle、host、期限、protocol、memberのuid一覧                     |
+| `sharingRooms/{roomId}/members/{uid}`                  | nickname、色、role、最終確認時刻                                     |
+| `sharingRooms/{roomId}/joinProofs/{uid}`               | 参加時に示した招待（本人だけが読める）                               |
+| `sharingRooms/{roomId}/items/{itemId}`                 | 共有projection、`rowVersion`、最後の変更者、tombstone                |
+| `sharingInvites/{inviteId}`                            | 招待。文書IDが招待秘密。参加previewの写しを持つ                      |
+| `sharingUsers/{uid}`                                   | そのaccountが作成・参加しているroomの一覧                            |
+| `sharingRooms/{roomId}/maps/{mapId}`                   | 地図1枚の目録（名前、版、hash、分割数）と、その地図のhall定義        |
+| `sharingRooms/{roomId}/maps/{mapId}/parts/{partIndex}` | 圧縮した地図の本体を切り分けたもの                                   |
+| `sharingRooms/{roomId}/layout/current`                 | 日ごとの設定（使う地図の選択、簡易hall、itemのhallへの手動割り当て） |
+| `sharingRooms/{roomId}/members/{uid}/routes/{dayId}`   | memberごと、日ごとの回る順番                                         |
 
-将来機能用のassignment、route、delegation、budget、host takeoverの文書やfieldは追加しない。
+将来機能用の、memberへの担当の割り当て、delegation、budget、host takeoverの文書やfieldは追加しない。
 
 旧版にあった次のものは持たない。
 
@@ -438,6 +472,61 @@ listenerが切れている間は「同期済み」と表示しない。再接続
 - 1つのtransactionは、全件が通るか全件が通らないかのどちらかになる。
 - 結果を対象別に示す。通らなかった分を、検査なしの上書きへ切り替えない。
 
+### 10.6 地図とhallの配布
+
+送信（host）:
+
+1. 端末の地図を、保存用の詰めた形のJSONにし、gzipで圧縮する。browserの標準機能
+   （`CompressionStream`）を使い、依存を追加しない。圧縮とhashの計算はworkerで行う。
+2. 圧縮後のbyte列を、1 partの上限ごとに切り分ける。上限（`SHR-DEC-029`）を超える地図は、room作成前に
+   検出して示す。
+3. 目録と全partを、1つのbatchで書く（[protocol](./sharing-feature-protocol.md) 3.8、3.9、5.8）。
+4. block定義を変えたときは、本体全体を送り直す。hallだけを変えたときは、目録だけを書く。続けて
+   行った編集はまとめ、編集が落ち着いてから送る。
+
+受信（member）:
+
+1. 目録をlistenerで監視する。`contentVersion`が、端末に反映済みの版より進んでいたら、partを取得する。
+2. 全partの版が目録と一致することを確かめ、つなげて展開する。展開は、上限を超えた時点で打ち切る。
+3. 展開した内容のhashを目録と照合し、形式と件数の上限を検査する（既存の地図の検査を使う）。
+4. 専用の依頼としてcoordinatorへ渡し、room linkの先のlocal eventの地図とhall定義を置き換える。
+   この反映は、地図の再取り込みの処理（2.7）を使わない。hall定義はhostのものをIDごと受け取り、
+   表示位置と回転は、マス目の範囲が変わった場合を除いて保つ。
+5. 検査に通らない場合は反映せず、利用者へ示す。購入の記録の共有は続ける。
+
+日ごとの設定（使う地図の選択、簡易hall、itemのhallへの手動割り当て）も、同じく専用の依頼で反映する。
+`eventConsistency`の日ごとのrecordには本人の回る順番も入っているため（2.7）、hostが管理する部分だけを
+置き換え、本人のhallの順番と訪問順は、既存の整合の処理（`src/features/consistency/`）で組み直す。
+参照先のないhallが本人の回る順番に残らないことを、M4bで試験する。
+
+参加時に、同じ名前の地図が端末に既にある場合は、置き換えることを示して確認を得る（`SHR-MAP-003`）。
+memberの端末では、共有中のeventの、block定義とhall定義の編集、地図の再取り込み、地図の選択の変更、
+hallへの手動割り当てを、操作の入口で止める（`SHR-MAP-002`）。
+
+### 10.7 routeの共有
+
+送信（本人）:
+
+1. 実行列の並べ替え、列の間の移動、hallの順番や訪問順の変更が、既存の経路でlocalへ確定する。
+   共有中も、この動作は変えない。
+2. sharing bridgeが、確定した変更から、対象の日のrouteが変わったことを記録する（未送信の印を付ける
+   だけで、操作の反応の中では送らない）。
+3. 最後の変更から一定の時間が過ぎたら、その日の現在の回る順番を1文書として送る
+   （[protocol](./sharing-feature-protocol.md) 3.11、5.9）。途中の経過は送らない。
+4. offline、logout中、別のtabが送受信を担当している間は、未送信の印を残す。再開したときに送る。
+
+閲覧（他のmember）:
+
+1. 利用者が、地図の画面でmemberを選ぶ。選んだmemberのroute文書を監視する。
+2. 受け取った回る順番を、既存のrouteの計算（worker）へ、自分の順番の代わりに渡して、線と訪問地点を
+   描く。端末の実行列と`eventConsistency`へは書き込まない。
+3. 場所を決められないitemは、欠けているものとして示す（`SHR-ROUTE-007`）。最後に更新された時刻を
+   示す（`SHR-ROUTE-006`）。
+4. 選択をやめたら監視を止め、自分のrouteの表示へ戻す。
+
+routeの計算のcacheは、memoryに4件だけである。他のmemberのrouteを見ることで自分のrouteの再計算が
+増えないかを、M4bで測る。
+
 ## 11. offlineと複数tab
 
 - offline queueのallowlistは購入の記録（4 field）だけとする。
@@ -481,17 +570,21 @@ offlineではserver資格を変更できないためlocalで即時停止し、�
 
 ## 13. 画面
 
-| 場所                                 | 追加するもの                                                                  |
-| ------------------------------------ | ----------------------------------------------------------------------------- |
-| event一覧（`EventListScreen`）の上部 | login状態の1行と「Googleでログイン」／logout、参加中のroomの一覧              |
-| event一覧のeventごとのmenu           | 「共有」。未共有ならroomを作成、共有中ならroomの画面を開く                    |
-| side menu（`AppSideMenu`）           | 開いているeventの「共有」                                                     |
-| header（`AppHeaderShell`の通知枠）   | 共有中のmemberの帯（色、頭文字、接続の目安）、offline、未送信件数、競合       |
-| roomの画面（新規のdialog）           | 招待URLのcopyとQR、member一覧、残り時間、退出／終了                           |
-| 招待URLを開いたとき                  | 参加preview（event名、host nickname、商品数、期限、人数の上限）とnickname入力 |
-| item                                 | 購入の記録を最後に変えたmemberの表示（`SHR-UX-007`）                          |
-| 通知                                 | 他のmemberの変更、参加、退出（`SHR-UX-008`）                                  |
-| overlay（`AppOverlayLayer`）         | 作成、参加、競合、終了のdialog                                                |
+| 場所                                   | 追加するもの                                                                             |
+| -------------------------------------- | ---------------------------------------------------------------------------------------- |
+| event一覧（`EventListScreen`）の上部   | login状態の1行と「Googleでログイン」／logout、参加中のroomの一覧                         |
+| event一覧のeventごとのmenu             | 「共有」。未共有ならroomを作成、共有中ならroomの画面を開く                               |
+| side menu（`AppSideMenu`）             | 開いているeventの「共有」                                                                |
+| header（`AppHeaderShell`の通知枠）     | 共有中のmemberの帯（色、頭文字、接続の目安）、offline、未送信件数、競合                  |
+| roomの画面（新規のdialog）             | 招待URLのcopyとQR、member一覧、残り時間、退出／終了                                      |
+| 招待URLを開いたとき                    | 参加preview（event名、host nickname、商品数、期限、人数の上限）とnickname入力            |
+| item                                   | 購入の記録を最後に変えたmemberの表示（`SHR-UX-007`）                                     |
+| 地図の画面                             | routeを見るmemberの選択（自分／他のmember）、見ているのが誰のrouteかと最終更新時刻の表示 |
+| 地図の編集、hallの編集、地図の取り込み | memberの端末では、共有中のeventの入口を止めて理由を表示。hostの端末では、未送信の表示    |
+| room作成の確認                         | 共有されるもの（item、価格とremarks、地図とhall）の表示、上限を超える地図の表示          |
+| 参加の途中                             | 地図の受信の進み具合、同じ名前の地図を置き換える確認                                     |
+| 通知                                   | 他のmemberの変更、参加、退出（`SHR-UX-008`）                                             |
+| overlay（`AppOverlayLayer`）           | 作成、参加、競合、終了のdialog                                                           |
 
 既存の通知は、1件のmessageを表示する形である。続けて届いた通知を失わない表示（まとめる、または
 待ち行列にする）へ拡張する。
@@ -541,20 +634,28 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱�
   まとめて反映する間隔と1回の件数を、実測で決める。
 - 共有OFFと共有中のそれぞれで、既存の性能試験（`AGENTS.md`の基準）を満たすことを確認する。
   測定するまでは性能未確認とする。
+- 実行列の並べ替えと列の間の移動は、性能試験の対象（`range`、`drag`、`transfer`）である。routeの
+  送信の印を付ける処理を、その反応の中へ入れない。
+- 地図の圧縮、展開、hashの計算、検査はworkerで行う。地図1枚の反映は、既存の地図の保存と同じく
+  record全体の書き込みになる。反映にかかる時間を実測する。
 
 ## 18. 主要な採用判断
 
-| 判断                                                           | 採用理由                                                  | 再検討条件                                    |
-| -------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- |
-| local stateとserver replicaを分離                              | 既存local機能とoffline dataを守るため                     | 共有専用appへ全面移行する場合                 |
-| Firebase、rulesだけ（2026-12-10決定）                          | 無料planで運用し、server側programを持たないため           | 回数制限や短い合言葉が必要になった場合        |
-| 全員Google login（2026-12-10決定）                             | 端末を替えてもroomへ戻れ、作成者を制限できるため          | loginなしの参加が必要になった場合             |
-| listenerの確定snapshotだけを反映                               | cacheや未確定の値を正本にしないため                       | ―                                             |
-| 自前のoutbox                                                   | SDKのoffline queueでは結果不明と拒否を扱えないため        | SDKが同等の保証を提供する場合                 |
-| receiptと履歴を持たない                                        | rulesの参照回数の上限と無料枠の中に収めるため             | 実測で余裕があり、履歴が必要になった場合      |
-| 共有dataを別databaseへ分離                                     | 既存databaseのversionと保存処理に影響させないため         | ―                                             |
-| room linkを共有databaseで持つ（2026-12-10決定）                | 既存のevent data、XLSX、backupの形式を変えないため        | event store全体をID keyへ移行する場合         |
-| loginはappが自分で行い、結果をFirebaseへ渡す（2026-12-10決定） | CSPの`script-src`を緩めず、補助pageのiframeも使わないため | 実機で動かない場合                            |
-| 既存item IDをそのまま使う                                      | 破壊的なID一括変換を避けるため                            | 全import形式と参照を安全にmigrationできる場合 |
-| offline operationを限定                                        | 誤再送と構造競合を抑えるため                              | 利用実績と追加競合設計が揃った場合            |
-| assignment等を対象外                                           | 現行の`assignedTo`が安定member IDではないため             | member identityと権限設計を別途追加した場合   |
+| 判断                                                           | 採用理由                                                                                                                    | 再検討条件                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| local stateとserver replicaを分離                              | 既存local機能とoffline dataを守るため                                                                                       | 共有専用appへ全面移行する場合                 |
+| Firebase、rulesだけ（2026-12-10決定）                          | 無料planで運用し、server側programを持たないため                                                                             | 回数制限や短い合言葉が必要になった場合        |
+| 全員Google login（2026-12-10決定）                             | 端末を替えてもroomへ戻れ、作成者を制限できるため                                                                            | loginなしの参加が必要になった場合             |
+| listenerの確定snapshotだけを反映                               | cacheや未確定の値を正本にしないため                                                                                         | ―                                             |
+| 自前のoutbox                                                   | SDKのoffline queueでは結果不明と拒否を扱えないため                                                                          | SDKが同等の保証を提供する場合                 |
+| receiptと履歴を持たない                                        | rulesの参照回数の上限と無料枠の中に収めるため                                                                               | 実測で余裕があり、履歴が必要になった場合      |
+| 共有dataを別databaseへ分離                                     | 既存databaseのversionと保存処理に影響させないため                                                                           | ―                                             |
+| room linkを共有databaseで持つ（2026-12-10決定）                | 既存のevent data、XLSX、backupの形式を変えないため                                                                          | event store全体をID keyへ移行する場合         |
+| loginはappが自分で行い、結果をFirebaseへ渡す（2026-12-10決定） | CSPの`script-src`を緩めず、補助pageのiframeも使わないため                                                                   | 実機で動かない場合                            |
+| 既存item IDをそのまま使う                                      | 破壊的なID一括変換を避けるため                                                                                              | 全import形式と参照を安全にmigrationできる場合 |
+| offline operationを限定                                        | 誤再送と構造競合を抑えるため                                                                                                | 利用実績と追加競合設計が揃った場合            |
+| assignment等を対象外                                           | 現行の`assignedTo`が安定member IDではないため                                                                               | member identityと権限設計を別途追加した場合   |
+| 実行列のitemの受け渡しは後の版（2026-12-10決定）               | 最初の版は、routeを本人だけが書く形にして競合を作らないため。受け渡しは、申し出の文書を足せば、この形を保ったまま追加できる | 後の版の設計を始めるとき                      |
+| 地図を圧縮してFirestoreの文書へ置く（2026-12-10決定）          | file置き場（Cloud Storage）が無料planで使えず、圧縮後の地図は1文書に収まる大きさのため                                      | 地図が上限を超えることが多い場合              |
+| routeはmemberごと、本人だけが変更（2026-12-10決定）            | 実行列の今の動作を変えず、同時編集の競合を作らないため                                                                      | 全員で1本を共同編集する必要が出た場合         |
+| routeの線を送らない                                            | 同じ地図と同じ順番から、各端末が同じ線を計算できるため                                                                      | 計算の方法が端末ごとに変わる場合              |

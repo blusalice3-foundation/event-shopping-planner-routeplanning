@@ -124,6 +124,10 @@ error code、app／protocol version、件数、遅延、gate状態など、運�
 運用者に見えるもの（利用者への説明に含める）:
 
 - Firebase consoleから、loginしたaccountのmail address、共有中の商品内容、nickname、招待文書が見える。
+- 共有中の地図（圧縮したbyte列）、hall定義、各memberの回る順番も、Firebase consoleから見える。
+
+地図は、利用者がXLSXから取り込んだdataである。共有を始めると、その地図が全memberの端末へ配られ、
+退出や終了の後も各端末に残る。このことを、共有開始前にhostへ表示する（`SHR-MAP-009`）。
 
 ## 5. 通常deploy
 
@@ -250,6 +254,18 @@ rulesの不具合はgate OFFとclient停止を先に行い、修正したrules�
 delete約310。listenerのつなぎ直しは、新しい取得として数えられる。rulesが参照する文書もreadに
 数えられる。
 
+地図とrouteを加えた分の見積もり（実測ではない。地図2枚、各1 partの場合）:
+
+- 保存量: 1 roomあたり約0.5 MB（圧縮後の地図2枚）。無料枠の1 GiBに対して小さい。
+- 通信量: 地図の受信が、memberごとに約0.5 MB。hostがblockを変えるたびに、同じ量を全memberが
+  受け取り直す。月の送信量の上限は10 GiBである。
+- read: 参加時と地図の入れ替えのたびに、memberごとに数回。write: 地図1枚の送信で2回。
+- route: 実行列の変更をまとめて送るため、1人あたり1日に数十〜数百write。見ている側は、選んだ
+  memberの変更のたびに1 read。
+
+実際の値はM6で測る。blockの編集を短い間隔で繰り返すと、地図の送り直しで通信量が増える。送信を
+まとめる間隔で抑える。
+
 - room作成を先に停止する。
 - 増加源（特定のaccount、listenerの取り直し、最終確認時刻の更新）を確認する。
 - clientは失敗を区別して表示し、local運用を案内する。outboxは保持する。
@@ -304,9 +320,11 @@ serverでの回数制限はない。
 
 後始末の手順:
 
-- hostがroomを終了すると、hostのclientがitem、member、join proof、招待を削除する。
+- hostがroomを終了すると、hostのclientがitem、地図（目録とpart）、日ごとの設定、全memberのroute、
+  member、join proof、招待を削除する。
 - 途中で止まった削除と、hostが終了しないまま期限切れになったroomは、server上に残る。
-- 運用者は月1回、期限切れのroomと、それに属するitem、member、join proof、招待を、Firebase consoleから
+- 運用者は月1回、期限切れのroomと、それに属するitem、地図、日ごとの設定、route、member、join proof、
+  招待を、Firebase consoleから
   手で削除する（`SHR-DEC-008`。2026-12-10決定）。consoleでの具体的な手順は、M6でtest用projectを
   使って確かめて記録する。
 - 期限による自動削除の機能は、無料planでは使えない（課金の有効化が要る）。

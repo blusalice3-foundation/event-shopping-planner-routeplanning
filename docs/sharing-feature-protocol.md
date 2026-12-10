@@ -54,6 +54,12 @@ rulesでは行えないため、clientで行う（serverでは保証しない）
 | operation ID                   | 8〜64文字                                      |
 | item ID                        | Firestoreの文書IDの制約（`/`を含まない、など） |
 | 1 roomのitem数                 | 300件（`SHR-DEC-002`）                         |
+| 1 roomの地図の枚数             | 6枚（`SHR-DEC-029`）                           |
+| 地図1枚の圧縮後の大きさ        | 4 partまで（1 partは900,000 byte以下）         |
+| 地図1枚の展開後の大きさ        | 64 MBまで（clientで検査）                      |
+| 地図の名前、日のkey            | 各40文字                                       |
+| 日の数                         | 10                                             |
+| 地図1枚のhallの数              | 50                                             |
 
 ## 3. 文書構成
 
@@ -77,6 +83,7 @@ read: login済みの利用者。
 - `maxMembers: integer`（5以下）
 - `acceptingMembers: boolean`
 - `itemCount: integer`（`open`へ遷移するときに確定）
+- `mapIds: string[]`（共有する地図の文書ID。長さは6以下。`SHR-DEC-029`。変更できるのはhostだけ）
 - `createdAt`、`expiresAt`、`closedAt`、`updatedAt`: timestamp
 
 制約（rulesで検査）:
@@ -185,6 +192,98 @@ read: login済みの利用者が、文書IDを指定して1件ずつ取得する
 
 rulesは集合内の文書数を数えられない。人数とroom数の上限は、この配列の長さで検査する。
 
+### 3.8 `sharingRooms/{roomId}/maps/{mapId}`
+
+地図1枚につき1文書（目録）。地図の本体は3.9のpartへ分けて置く。`mapId`はclientが発行する。
+
+- `mapKey: string`（端末での地図の名前。例: `1日目マップ`）
+- `contentVersion: integer`（本体を入れ替えるたびに1増える）
+- `contentHash: string`（圧縮前の本体のSHA-256。16進64文字）
+- `encoding: "gzip-json-v1"`
+- `partCount: integer`（1〜4）
+- `compressedBytes: integer`、`expandedBytes: integer`
+- `halls: array`（この地図のhall定義。ID、名前、頂点、色。件数と大きさに上限）
+- `rowVersion: integer`、`updatedByUid: string`、`updatedAt: timestamp`
+
+制約（rulesで検査）:
+
+- create、update、deleteはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき。
+- createは、同じ書込の後でroomの`mapIds`にこの`mapId`が含まれる場合だけ（枚数の上限を`mapIds`の
+  長さで守る）。
+- `rowVersion`は1ずつ増える。`contentVersion`は、同じか1増えるかのどちらか。
+- 型、範囲、未知fieldの拒否。`halls`の中身の細かい形は、rulesでは検査しきれないため、受け取った
+  clientが検査する（`SHR-SEC-015`）。
+
+本体の内容（圧縮前）は、端末の地図data（マス目、結合、block定義、行と列の最大値、元のsheet名）を、
+保存用の詰めた形にしたJSONである。同じroomの中で`mapKey`が重ならないことは、hostのclientが守る。
+受け取ったclientは、重なっている場合に反映しない。
+
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host。
+
+### 3.9 `sharingRooms/{roomId}/maps/{mapId}/parts/{partIndex}`
+
+地図の本体を圧縮したbyte列を、順に切り分けたもの。`partIndex`は`0`から始まる番号の文字列。
+
+- `contentVersion: integer`（目録と同じ値）
+- `data: bytes`（900,000 byte以下。Firestoreの1文書の上限は1 MiB）
+
+制約（rulesで検査）:
+
+- create、update、deleteはhostだけ。
+- `contentVersion`が、同じ書込の後の目録の`contentVersion`と一致する。
+- `data`の大きさが上限以下。`partIndex`が`0`〜`3`。
+
+本体の入れ替えは、目録と全partを1つのbatchで書く（全部通るか全部通らないかのどちらか）。partの数が
+減る場合は、余ったpartを同じbatchで削除する。1回の要求の上限（10 MiB）に収まる。
+
+read: 3.8と同じ。listenerは付けず、目録の`contentVersion`が変わったときだけ取得する。取得した
+全partの`contentVersion`が目録と一致し、展開した内容のhashが`contentHash`と一致する場合だけ使う。
+一致しない場合は、目録から取り直す。
+
+### 3.10 `sharingRooms/{roomId}/layout/current`
+
+日ごとの設定。1 roomに1文書（文書IDは固定）。
+
+- `days: map`（keyは日のkey。例: `1日目`。件数は10以下）。値は次を持つ。
+  - `selectedMapKey: string | null`（その日に使う地図）
+  - `simpleHalls: array`（地図を使わない日の、blockによる簡易hall）
+  - `assignments: map`（item ID → hallの参照。itemのhallへの手動割り当て。`SHR-DEC-030`）
+- `rowVersion: integer`、`updatedByUid: string`、`updatedAt: timestamp`
+
+制約（rulesで検査）:
+
+- create、updateはhostだけ。`rowVersion`は1ずつ増える。
+- `days`の件数の上限、型、未知fieldの拒否。`days`の値の中身は、受け取ったclientが検査する。
+
+read: 3.8と同じ。listenerで監視する。
+
+### 3.11 `sharingRooms/{roomId}/members/{uid}/routes/{dayId}`
+
+memberごと、日ごとのroute（回る順番）。`dayId`は、日のkeyのSHA-256（16進）とする（日のkeyを
+そのまま文書IDにしないため。rulesで一致を検査する。rulesでこの計算が使えることはM2で確かめる）。
+
+- `dayKey: string`
+- `itemIds: string[]`（実行列の並び。長さは`itemCount`の上限以下）
+- `hallOrder: array`、`hallVisitLists: array`（hallの順番と、hallごとの訪問順）
+- `rowVersion: integer`、`updatedAt: timestamp`
+
+回る順番を別の端末で再現するのに必要な値の一覧は、routeの計算の入力を確かめてから確定する（M4b）。
+線そのものは持たない（`SHR-ROUTE-003`）。
+
+制約（rulesで検査）:
+
+- create、updateは本人（`uid`が`request.auth.uid`と一致）だけ。roomが`open`で期限内、本人が
+  `memberUids`に含まれ、`writesEnabled`のとき。
+- `dayKey`が、3.10の`days`にある。これで、1人が作れるrouteの文書数を日の数までに限る。
+- `rowVersion`は1ずつ増える。`updatedAt`はserver時刻。配列の長さの上限、型、未知fieldの拒否。
+- deleteは本人、またはhost。
+
+operation IDと履歴は持たない。書けるのが本人だけで、送るのは最後の状態だけだからである
+（`SHR-ROUTE-004`、`SHR-ROUTE-005`）。
+
+read: 同じroomのactive member（roomが`open`で期限内のとき）。他のmemberのrouteは、利用者がその
+memberを選んで見ている間だけ監視する。
+
 ## 4. 状態遷移
 
 ### 4.1 room
@@ -254,11 +353,16 @@ Cloud Functionsを使わないため、各操作はclientが行うFirestoreの�
 1. batch: room文書（`initializing`）、hostのmember文書、`sharingUsers/{uid}`の更新。
 2. itemを上限付きのbatchで登録する（1 batchの件数は6.3による。仮置き100件）。
 3. serverからitem件数を取得し、local eventの件数と一致することを確認する。
-4. room文書を`open`へ更新する（`itemCount`を確定）。
-5. 招待文書を作成する。
+4. 日ごとの設定（3.10）を書く。地図を1枚ずつ、目録と全partのbatchで書く（3.8、3.9。room文書の
+   `mapIds`への追加を同じbatchに含める）。
+5. 地図の目録を読み直し、枚数と`contentHash`が端末の地図と一致することを確認する。
+6. room文書を`open`へ更新する（`itemCount`を確定）。
+7. 招待文書を作成する。
 
 - 途中で失敗した場合、roomは`initializing`のまま残り、参加できない。hostは再開または`closed`にできる。
-- 件数とfieldの完全性は、serverではなくhostのclientが確認する。
+- 件数、field、地図の完全性は、serverではなくhostのclientが確認する。
+- 上限を超える地図がある場合は、手順1の前に検出して示す。hostは、その地図を除いて共有を始められる
+  （`SHR-MAP-005`）。
 
 ### 5.2 招待と参加
 
@@ -308,6 +412,10 @@ transactionで次を行う。
 5.4と同じ手順で、`lastOperationKind`を`content`（追加は`create`、削除は`delete`）にする。offlineでは
 queueしない。
 
+`sharing-fs-v1`のrulesは、memberによるitemの作成を拒否する。memberによる追加は後の版の予定である
+（`SHR-DEC-028`）。許可するときは、roomごとの許可の設定、itemの作成者のfield、作成者が自分の作った
+itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め、protocol versionを改める。
+
 ### 5.6 memberの最終確認時刻
 
 - 各memberは、画面を開いている間だけ、自分のmember文書の`lastSeenAt`を2分ごとに更新する
@@ -320,10 +428,46 @@ queueしない。
   `sharingUsers/{uid}`を更新。
 - remove（host）: batchで`memberUids`から対象を削除、対象のmember文書とjoin proofを削除。対象の
   `sharingUsers`は本人が次回に整理する。
-- 終了（host）: room文書を`closed`へ更新する。その後、招待、items、members、join proofsを順に削除し、
-  自分の`sharingUsers`を更新する。削除は途中で止まっても再開できる。room文書は`closed`のまま残す
-  （memberが終了を表示できるようにするため）。
-- 期限切れ: rulesが`expiresAt`以降のitem、memberへのread、writeを拒否する。clientは終了導線を表示する。
+- 終了（host）: room文書を`closed`へ更新する。その後、招待、items、地図（目録とpart）、日ごとの設定、
+  全memberのroute、members、join proofsを順に削除し、自分の`sharingUsers`を更新する。削除は途中で
+  止まっても再開できる。room文書は`closed`のまま残す（memberが終了を表示できるようにするため）。
+- 期限切れ: rulesが`expiresAt`以降のitem、member、地図、日ごとの設定、routeへのread、writeを拒否する
+  （hostによる後始末のreadとdeleteを除く）。clientは終了導線を表示する。
+- 退出とremoveでは、対象memberのrouteを同じbatchで削除する。
+
+### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
+
+- 地図の本体の入れ替え（block定義の変更、地図の再取り込み）: 目録の`contentVersion`と`rowVersion`を
+  1進め、目録と全partを1つのbatchで書く。blockを1つ変えただけでも、本体全体を送り直す。送信は、
+  編集が落ち着いてから行う（続けて行った変更はまとめる）。
+- hallだけの変更: 目録の`halls`と`rowVersion`だけを書く。partは書かない。
+- 日ごとの設定の変更: 3.10の文書を`rowVersion + 1`で書く。
+- 地図の追加と削除: 目録、part、room文書の`mapIds`を同じbatchで書く。
+- offlineではqueueしない。onlineのときだけ行う。送れなかった変更は、hostの端末に「未送信」として
+  示し、onlineになったときに最後の状態を送る。
+- memberは、目録と日ごとの設定をlistenerで監視する。目録の`contentVersion`が進んだら、partを取得し、
+  検査してから反映する。`halls`だけが変わった場合は、partを取得しない。
+
+### 5.9 routeの送信と閲覧
+
+- 送信: 自分の実行列、hallの順番、hallごとの訪問順のどれかが端末で確定したら、対象の日のroute文書を
+  `rowVersion + 1`で書く。続けて行った変更はまとめ、最後の状態だけを送る（間隔は`SHR-DEC-031`）。
+- 書込が拒否された場合（`rowVersion`の不一致）は、自分のroute文書を読み直し、最後の状態を送り直す。
+  書けるのは本人だけなので、起こるのは、同じaccountの別の端末が先に書いた場合である。この場合は、
+  後から送った端末の状態が残る。
+- offline、logout中、送受信を別のtabが担当している間は送らない。再開したときに、最後の状態を送る。
+- 閲覧: 利用者が他のmemberを選んだら、そのmemberのroute文書を監視する。選択をやめたら監視を止める。
+- 受け取ったrouteは、端末の実行列へ書き込まない。表示のためだけに使う。
+
+後の版の予定（`SHR-DEC-032`）: member同士が、自分の実行列にあるitemを受け渡せるようにする。
+`sharing-fs-v1`には含めない。次の形で、3.11の「routeを書けるのは本人だけ」を保ったまま追加できる。
+
+- 受け渡しを表す文書（誰から、誰へ、どの日の、どのitemを、状態）をroomの下に足す。
+- 渡す側または受け取る側が申し出を作り、相手が受ける／断る。受けるのは先着の1回だけ通る。
+- 受け渡しが成立したら、それぞれの端末が、自分の実行列から外す／自分の実行列へ入れる、を行い、
+  自分のroute文書を送る。相手のroute文書を直接書き換えない。
+- 追加するときは、申し出の向き（渡す、頼む）、同意を要るものにするか、offline中の扱い、片方の端末
+  だけが反映した状態の示し方を定め、protocol versionを改める。
 
 ## 6. rules
 
@@ -355,6 +499,12 @@ emulator上で、少なくとも次が拒否されることを試験する。
 - room数の上限を超える作成・参加
 - `sharingConfig`へのclientからのwrite
 - server gateがOFFのときのroom作成、参加、item write
+- memberによる地図の目録、part、日ごとの設定のwrite
+- 上限を超える大きさのpart、目録と`contentVersion`が合わないpart、範囲外の`partIndex`
+- `mapIds`にない地図の目録の作成、枚数の上限を超える地図の追加
+- 他のmemberのrouteのwrite、`days`にない日のrouteの作成、`dayId`が`dayKey`と合わないroute
+- 別roomのmember、退出・removeされたmember、`closed`／期限切れroomでの、地図、日ごとの設定、routeの
+  read／write（hostによる後始末を除く）
 
 ### 6.3 rulesの制約
 
@@ -385,6 +535,11 @@ M0でprotocolどおりのrulesを下書きし、emulatorで確認した内容（
 - 実際のFirestoreでも、同じ文書への参照が1回と数えられること（test用projectで確認する）。
 - 1 batch／1 transactionの件数の確定値。仮置きは100件とする（rulesの上限ではなく、失敗時のやり直しの
   大きさと通信時間から決める）。
+- 地図、日ごとの設定、route（3.8〜3.11）のrulesは、M0の下書きに含まれていない。byte列の大きさの検査、
+  文書IDと`dayKey`のhashの照合、`mapIds`による枚数の制限が、rulesで書けて期待どおりに働くことを、
+  M2でemulatorを使って確かめる。
+- 地図の入れ替えのbatch（目録と最大4 part。合計で約3.6 MB）が、1回の要求の上限と、実際の回線で
+  通ること。
 
 ## 7. 冪等性と結果不明
 
@@ -445,13 +600,15 @@ type SharingError = {
 
 ## 9. retentionと削除
 
-| 文書                        | 保存目的             | 削除の契機                                           |
-| --------------------------- | -------------------- | ---------------------------------------------------- |
-| items、members、join proofs | 共有中の同期         | hostの終了操作でclientが削除。残りは運用者の定期削除 |
-| 招待                        | 参加                 | 失効・再発行・終了時にhostが削除。残りは運用者       |
-| room文書                    | 終了・期限切れの表示 | 終了・期限切れから一定期間後に運用者が削除           |
-| `sharingUsers`              | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                 |
-| Authenticationのuser        | login                | 運用者が管理画面から削除できる（手順は運用計画）     |
+| 文書                             | 保存目的             | 削除の契機                                           |
+| -------------------------------- | -------------------- | ---------------------------------------------------- |
+| items、members、join proofs      | 共有中の同期         | hostの終了操作でclientが削除。残りは運用者の定期削除 |
+| 招待                             | 参加                 | 失効・再発行・終了時にhostが削除。残りは運用者       |
+| 地図（目録、part）、日ごとの設定 | 共有中の地図の配布   | hostの終了操作でclientが削除。残りは運用者の定期削除 |
+| route                            | 他のmemberへの表示   | 退出・remove・終了時に削除。残りは運用者の定期削除   |
+| room文書                         | 終了・期限切れの表示 | 終了・期限切れから一定期間後に運用者が削除           |
+| `sharingUsers`                   | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                 |
+| Authenticationのuser             | login                | 運用者が管理画面から削除できる（手順は運用計画）     |
 
 - 期限による自動削除の機能は、無料planでは使えない（公式文書で確認。課金の有効化が要る）。運用者が
   月1回、Firebase consoleから手で削除する（`SHR-DEC-008`）。
@@ -470,5 +627,8 @@ type SharingError = {
 - [ ] 全error codeがclient表示と試験へ接続されている
 - [ ] retention、後始末、kill switch、rollbackが定義されている
 - [ ] Google loginの方式とCSPへ追加するoriginが確定している
+- [ ] 地図の詰めた形と圧縮の形式、上限が、実際の地図と大きい地図のfixtureに照合されている
+- [ ] routeを別の端末で再現するのに必要な値の一覧が、routeの計算の入力に照合されている
+- [ ] 3.8〜3.11のrulesがemulatorで通る
 
 すべて未着手であり、checklistの完了は実装成果物と試験結果によってのみ更新する。

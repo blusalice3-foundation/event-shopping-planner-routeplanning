@@ -91,6 +91,8 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 | room作成          | `SHR-ROOM-*`               | rules、payload、integration           | 作成dialog                      |
 | 招待／参加        | `SHR-JOIN-*`               | rules、expiry、E2E                    | URL／QR、実機のlogin            |
 | 共有data          | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
+| 地図とhall        | `SHR-MAP-*`                | unit、worker、rules、multi-client     | 実際の地図での配布と反映        |
+| route             | `SHR-ROUTE-*`              | unit、rules、multi-client             | 他のmemberのrouteの表示         |
 | 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
 | offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
 | lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
@@ -118,7 +120,9 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 - Firestoreの文書IDに使えないitem IDを検出する。
 - 共有fieldの上限を超えるitemを、room作成前に検出して示す。切り詰めない。
 - 共有allowlist以外のfieldをpayloadへ含めない。
-- `url`、`protectionLevel`、`orderIndex`、`postponed`、`executeModeItems`の順序をpayloadへ含めない。
+- `url`、`protectionLevel`、`orderIndex`、`postponed`をpayloadへ含めない。`executeModeItems`の並びは、
+  本人のroute文書だけに含める。
+- 日ごとのmode、地図の表示位置、拡大率、回転、blockの自動検出の設定を、どのpayloadにも含めない。
 - unknown field、enum、数量、価格、文字列上限をclientでも拒否する。
 
 ### 6.2 domain state
@@ -130,6 +134,29 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 - 拒否の原因の判定（protocol 8章）と、利用者向けactionへのmapping。
 - やり直しの判定: 自分のoperation IDが残っている、versionが変わっていない、他のmemberが進めた、
   server値が自分の変更後と同じ、の各場合。
+
+### 6.2b 地図とroute
+
+地図（workerの試験を含む）:
+
+- 地図を詰めた形にして圧縮し、切り分け、つなげて展開すると、元と同じ内容（hashが一致）になる。
+- 実際の大きさの地図（既存のfixture）と、大きい地図（15万マス）で、圧縮後の大きさと分割数を記録する。
+- 上限を超える地図を、送信の前に検出する。
+- partが欠けている、順番が違う、版が目録と合わない、hashが合わない、展開後の大きさが上限を超える、
+  形式が不正、の各場合に、反映しない。
+- 展開は、上限を超えた時点で打ち切る（全部を展開してから判定しない）。
+- 受け取った地図の反映で、hall定義がhostのIDのまま入る。表示位置と回転が保たれる。マス目の範囲が
+  変わった場合だけ、表示位置を直す。
+- 受け取った日ごとの設定の反映で、本人のhallの順番と訪問順に、参照先のないhallが残らない。
+- 受け取った地図とhallの反映が、送信の対象（outbox、routeの未送信の印）を作らない。
+
+route:
+
+- 実行列、hallの順番、訪問順の確定で、対象の日だけに未送信の印が付く。
+- 続けて行った変更が1回の送信にまとまり、送る内容が最後の状態になる。
+- 他のmemberの回る順番から、そのmemberの端末と同じ訪問順が得られる（同じ地図とitemの場合）。
+- 場所を決められないitemと、削除されたitemを、欠けているものとして扱う。
+- 他のmemberのrouteを受け取っても、端末の実行列と`eventConsistency`が変わらない。
 
 ### 6.3 feature gate
 
@@ -180,6 +207,11 @@ emulatorの構成を追加後、少なくとも次を自動化する。期待結
 - `sharingConfig`へのclientからのwriteを拒否。
 - 他人の`sharingUsers`、他人のjoin proofのreadを拒否。
 - member文書に、Google accountの氏名やmail addressのfieldを書けない。
+- memberによる、地図の目録、part、日ごとの設定の書込を拒否。
+- 他のmemberのrouteの書込を拒否。本人のrouteの書込は通る。
+- 日ごとの設定にない日のroute、`dayId`が`dayKey`と合わないrouteを拒否。
+- 別room、退出・remove済み、closed／期限切れの、地図、日ごとの設定、routeのreadを拒否（hostの
+  後始末を除く）。
 
 ### 8.2 invite
 
@@ -214,6 +246,10 @@ emulatorの構成を追加後、少なくとも次を自動化する。期待結
 - 1 batch／1 transactionに含められる件数を、emulatorとtest用projectの両方で測る。
 - write 1件あたりの、rulesによる文書参照の回数を記録する。
 - emulatorと実projectでrulesの挙動が違う点がないかを、test用projectで主要な経路を通して確認する。
+- 上限を超える大きさのpart、範囲外の`partIndex`、目録と版の合わないpart、枚数の上限を超える地図の
+  追加を拒否。
+- 地図の入れ替えのbatch（目録と最大数のpart）が、emulatorとtest用projectで通る。目録とpartの一部
+  だけが書かれた状態にならない。
 
 ### 8.6 deploy
 
@@ -242,6 +278,14 @@ Google loginは手動試験（12章）で確認する。
 - reload後にroom linkとserver replicaを復元する。
 - 招待秘密を永続化していない。
 - 別の端末（別のbrowser context）で同じaccountへloginし、参加中のroomを取り直せる。
+- hostの地図とhallが、参加したmemberの端末で同じ内容になる。地図を持たないeventも共有できる。
+- 同じ名前の地図がmemberの端末に既にある場合、確認の後に置き換わる。断った場合の扱いが示される。
+- hostがblockとhallを変えると、memberの端末へ届く。地図の入れ替えの途中の状態が、memberの端末に
+  反映されない。
+- memberの端末で、共有中のeventの地図、block、hallの編集と、地図の再取り込みが止まる。
+- memberが実行列を並べ替えると、他のmemberが選んで見ているrouteに反映される。
+- 他のmemberのrouteを見ている間も、自分の実行列の操作と保存が今までどおり働く。
+- 退出、remove、終了の後、そのmemberのrouteがserverに残らない。受け取った地図は端末に残る。
 
 ## 10. offlineと回復matrix
 
@@ -250,6 +294,9 @@ Google loginは手動試験（12章）で確認する。
 | case                         | 必須確認                               |
 | ---------------------------- | -------------------------------------- |
 | 操作前offline                | 購入の記録以外をqueueしない            |
+| offline中の実行列の変更      | 復帰後に、routeの最後の状態だけを送る  |
+| offline中のhostの地図の変更  | 未送信と表示し、復帰後に送る           |
+| 地図の受信の途中で切断       | 途中の地図を反映せず、復帰後に取り直す |
 | 送信前切断                   | operationをqueuedで保持                |
 | 送信中切断                   | outcome unknownと、やり直しによる確定  |
 | 書込成功、listener断         | 書込の結果で確定                       |
@@ -314,6 +361,8 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - accessible name、heading、dialog title、form error関連付け。
 - syncing、offline、conflict、成功、失敗、他のmemberの変更を適切なlive regionで通知する。
 - 状態と、変更したmemberを色だけで表現しない。
+- 他のmemberのrouteを見ていること、誰のrouteか、最終更新時刻を、色以外でも示し、screen readerで
+  分かる。routeを見るmemberの選択をkeyboardで操作できる。
 - QRと同値のURLをtextで利用できる。
 - 200% zoomとreflow。
 - contrast、touch target、reduced motion。
@@ -348,8 +397,13 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - outbox滞留時のUI responsiveness。
 - room終了時の削除の時間とdelete回数。
 - 共有OFFと共有中のそれぞれで、買い物操作の反応（`AGENTS.md`の基準と手順による手動測定）。
+- 地図1枚の圧縮、送信、受信、展開、反映の時間と、その間の画面の反応（PCとlow-end Android）。
+- 地図の送信と受信の通信量、保存量、read／write回数。
+- 実行列の操作を続けたときの、routeの送信の回数。
+- 共有中の、実行列の並べ替えと列の間の移動の反応（`range`、`drag`、`transfer`の手動測定）。
 
-結果に基づき商品上限、accountごとのroom数、1回の書込の件数、最終確認時刻の間隔を固定する。
+結果に基づき商品上限、accountごとのroom数、1回の書込の件数、最終確認時刻の間隔、地図の上限、
+routeの送信の間隔を固定する。
 測定していない項目は「性能未確認」と書く。
 
 ## 16. rollback／incident rehearsal

@@ -21,22 +21,24 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 
 ## 2. 用語
 
-| 用語               | 意味                                                                           |
-| ------------------ | ------------------------------------------------------------------------------ |
-| local event        | 現在のbrowserに保存されているevent。変更可能な表示名（event名）をkeyにしている |
-| room link          | local eventとroomの結び付け。共有専用のdatabaseに保存する                      |
-| room               | 1つのeventを小規模グループで共有するserver上の単位                             |
-| host               | roomを作成し、商品構造とroom終了を管理するmember                               |
-| member             | Google loginでroomへ参加する利用者                                             |
-| shared projection  | `ShoppingItem`から明示的に選んだ共有対象field                                  |
-| 購入の記録         | `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks`の4 field      |
-| 商品内容           | shared projectionのうち、購入の記録以外のfield                                 |
-| server replica     | 最後にserverで確定したroom／item状態のlocal copy                               |
-| optimistic overlay | server確定前にUIへ一時表示する端末上の変更                                     |
-| outbox             | 未送信または結果確認待ちの共有command                                          |
-| operation ID       | 同じ副作用を安全に再送するための一意なID                                       |
-| rules              | Firestore Security Rules。serverで読み書きを許可・拒否する定義                 |
-| fallback           | 選択した端末の共有senderを停止し、その端末だけlocal運用へ移す明示操作          |
+| 用語               | 意味                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| local event        | 現在のbrowserに保存されているevent。変更可能な表示名（event名）をkeyにしている     |
+| room link          | local eventとroomの結び付け。共有専用のdatabaseに保存する                          |
+| room               | 1つのeventを小規模グループで共有するserver上の単位                                 |
+| host               | roomを作成し、商品構造とroom終了を管理するmember                                   |
+| member             | Google loginでroomへ参加する利用者                                                 |
+| shared projection  | `ShoppingItem`から明示的に選んだ共有対象field                                      |
+| 購入の記録         | `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks`の4 field          |
+| 商品内容           | shared projectionのうち、購入の記録以外のfield                                     |
+| 地図               | XLSXから取り込んだマス目のdata（マス目、結合、block定義）。画像ではない            |
+| route              | 日ごとの回る順番（実行列の並び、hallの順番、hallごとの訪問順）。線は端末が計算する |
+| server replica     | 最後にserverで確定したroom／item状態のlocal copy                                   |
+| optimistic overlay | server確定前にUIへ一時表示する端末上の変更                                         |
+| outbox             | 未送信または結果確認待ちの共有command                                              |
+| operation ID       | 同じ副作用を安全に再送するための一意なID                                           |
+| rules              | Firestore Security Rules。serverで読み書きを許可・拒否する定義                     |
+| fallback           | 選択した端末の共有senderを停止し、その端末だけlocal運用へ移す明示操作              |
 
 ## 3. MVPの利用条件
 
@@ -46,6 +48,7 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 - 1つのlocal eventにつき同時に有効な共有roomは1つ。これは端末内のUX制約であり、
   serverが全端末へ強制する不変条件ではない
 - 1つのaccountが同時に持てるroomは、作成2、参加を含めて5（2026-12-10決定）
+- 1つのroomで共有できる地図は最大6枚、1枚は圧縮後で約3.6 MBまで（仮置き。`SHR-DEC-029`）
 - 面識のある小規模グループによる限定利用
 - PC Chrome／Edge、Android Chrome／PWA
 - serverはFirebaseの無料plan（Authentication、Firestore）を使い、Cloud Functionsを使わない
@@ -113,16 +116,24 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | 補助情報   | `priorityLevel`                                                  | hostだけ          |
 | 購入の記録 | `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks` | active member全員 |
 
-初期MVPで共有しないfield:
+item以外の共有対象（2026-12-10決定。要件は4.10、4.11）:
 
-- `url`
-- `protectionLevel`
-- `source`
-- `lastSyncedAt`
-- `manualHallId`
-- `orderIndex`、`postponed`
-- `executeModeItems`の順序、`dayModes`
-- map、hall、route、viewport、UI設定、spreadsheet URL
+| 種別              | 内容                                                           | 更新できるmember |
+| ----------------- | -------------------------------------------------------------- | ---------------- |
+| 地図              | マス目、結合、block定義                                        | hostだけ         |
+| hall              | hall定義（地図上の範囲、blockによる簡易hall）                  | hostだけ         |
+| 日ごとの設定      | その日に使う地図の選択、itemのhallへの手動割り当て             | hostだけ         |
+| memberごとのroute | 日ごとの回る順番（実行列の並び、hallの順番、hallごとの訪問順） | 本人だけ         |
+
+初期MVPで共有しないもの:
+
+- itemの`url`、`protectionLevel`、`source`、`lastSyncedAt`、`orderIndex`、`postponed`
+- 日ごとのmode（`dayModes`）
+- 地図の表示位置、拡大率、回転
+- focus modeの現在地
+- routeの線（各端末が、同じ地図と回る順番から計算する）
+- blockの自動検出の設定（取り込み時だけに使う値）
+- UI設定、spreadsheet URL
 
 `assignedTo`はMVP対象外とし、member IDへ正規化する設計が確定するまでserverへ送らない。
 
@@ -158,15 +169,15 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 
 ### 4.7 offlineと複数tab
 
-| ID            | 要件                                                                                                                          |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SHR-OFF-001` | MVPでoffline queueを許す操作は購入の記録の更新だけとする                                                                      |
-| `SHR-OFF-002` | outboxを共有専用IndexedDBへ保存し、localStorageへfallbackしない。FirestoreのSDKが持つofflineの書込queueに依存しない           |
-| `SHR-OFF-003` | timeoutや応答喪失は`outcome_unknown`として区別し、serverの現在値を読んで結果を確定する。同じoperationを確認なしに作り直さない |
-| `SHR-OFF-004` | reload、sleep、一時的なAuth更新後もoperation IDとpayloadを維持する                                                            |
-| `SHR-OFF-005` | 共有の送受信は1 tabに限定する。それ以外のtabでは、共有中のeventだけを編集不可にする（2026-12-10決定）                         |
-| `SHR-OFF-006` | 資格失効、room終了、protocol不一致、server緊急停止では自動再送を停止する                                                      |
-| `SHR-OFF-007` | `navigator.onLine`だけで同期可否や完了を判定しない                                                                            |
+| ID            | 要件                                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-OFF-001` | MVPでoffline queueを許す操作は購入の記録の更新だけとする。自分のrouteは、queueへ入れず、最後の状態だけを送り直す（`SHR-ROUTE-005`） |
+| `SHR-OFF-002` | outboxを共有専用IndexedDBへ保存し、localStorageへfallbackしない。FirestoreのSDKが持つofflineの書込queueに依存しない                 |
+| `SHR-OFF-003` | timeoutや応答喪失は`outcome_unknown`として区別し、serverの現在値を読んで結果を確定する。同じoperationを確認なしに作り直さない       |
+| `SHR-OFF-004` | reload、sleep、一時的なAuth更新後もoperation IDとpayloadを維持する                                                                  |
+| `SHR-OFF-005` | 共有の送受信は1 tabに限定する。それ以外のtabでは、共有中のeventだけを編集不可にする（2026-12-10決定）                               |
+| `SHR-OFF-006` | 資格失効、room終了、protocol不一致、server緊急停止では自動再送を停止する                                                            |
+| `SHR-OFF-007` | `navigator.onLine`だけで同期可否や完了を判定しない                                                                                  |
 
 ### 4.8 memberとroom lifecycle
 
@@ -181,7 +192,7 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | `SHR-LIFE-007` | hostは、同じGoogle accountでloginし直せば、別端末や再installの後でもroomを管理できる。server全損から同一roomを復元する保証はMVPに含めない                                            |
 | `SHR-LIFE-008` | room終了や共有障害後もlocal eventとXLSX exportを利用できる                                                                                                                           |
 | `SHR-LIFE-009` | hostはmemberをremoveでき、対象memberのserver read、writeを同じ処理で失効させる                                                                                                       |
-| `SHR-LIFE-010` | hostがroomを終了したとき、server上のitem、member、招待を削除する。削除しきれなかったroomと期限切れroomは、運用手順で削除する                                                         |
+| `SHR-LIFE-010` | hostがroomを終了したとき、server上のitem、地図、日ごとの設定、route、member、招待を削除する。削除しきれなかったroomと期限切れroomは、運用手順で削除する                              |
 | `SHR-LIFE-011` | loginしたmemberは、参加中のroomの一覧をaccountから取り直せる                                                                                                                         |
 
 ### 4.9 状態表示とaccessibility
@@ -198,23 +209,60 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | `SHR-UX-008` | 他のmemberの購入状態の変更、参加、退出を短い通知で知らせる。続けて届いた通知を失わず、設定で止められる |
 | `SHR-UX-009` | login状態（未login／login中のaccount）と、login／logoutの操作を共有の入口に表示する                    |
 
+### 4.10 地図とhallの共有
+
+地図は画像ではなく、XLSXから取り込んだマス目のdataである。取り込みの後に変わるのは、block定義と
+hall定義だけである。見本のdataでは、1枚がJSONで約10 MB、圧縮後で約245 KBだった。
+
+| ID            | 要件                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-MAP-001` | hostは、room作成時に、eventの地図（マス目、結合、block定義）、hall定義、日ごとの設定（使う地図の選択、itemのhallへの手動割り当て）を共有する                        |
+| `SHR-MAP-002` | 地図、block、hall、日ごとの設定を変更できるのはhostだけとする。memberの端末では、共有中のeventのこれらの編集と地図の再取り込みを操作の入口で止め、理由を表示する    |
+| `SHR-MAP-003` | memberは参加時に地図を受け取り、room linkの先のlocal eventへ反映する。同じ名前の地図が端末に既にある場合は、置き換えることを示して確認を得る                        |
+| `SHR-MAP-004` | 受け取った地図は、反映の前に検査する（展開後の大きさ、形式、件数の上限、内容のhash）。検査に通らない地図は反映せず、利用者へ示す。購入の記録の共有は続ける          |
+| `SHR-MAP-005` | 地図は圧縮して送り、1文書に入らない大きさは分割する。上限（`SHR-DEC-029`）を超える地図は、room作成前に検出して示す。その場合、地図なしで共有を始められる            |
+| `SHR-MAP-006` | hostが地図、block、hall、日ごとの設定を変更したら、memberへ届けて反映する。反映で、memberの表示位置、拡大率、回転を初期化しない（マス目の範囲が変わった場合を除く） |
+| `SHR-MAP-007` | 地図を持たないeventと、地図なしの日も共有できる                                                                                                                     |
+| `SHR-MAP-008` | 退出、remove、room終了の後も、受け取った地図とhallは端末のlocal eventに残る                                                                                         |
+| `SHR-MAP-009` | 共有開始前に、地図とhallも全memberへ配られることをhostへ表示する                                                                                                    |
+| `SHR-MAP-010` | 地図の送信、受信、展開、反映を、画面の操作を止めない形で行い、進み具合と失敗を表示する。途中で止まった送受信は再開またはやり直しができる                            |
+
+### 4.11 memberごとのroute
+
+routeの線は保存されておらず、回る順番（実行列の並び、hallの順番、hallごとの訪問順）と地図から、
+各端末が毎回計算している。共有するのは回る順番である（2026-12-10決定。`SHR-DEC-026`）。
+
+| ID              | 要件                                                                                                                                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-ROUTE-001` | 各memberは、日ごとに自分のroute（回る順番）を持つ。変更できるのは本人だけとする。共有中も、実行列の操作は今までどおり自分の端末のものとして働く |
+| `SHR-ROUTE-002` | active memberは、他のmemberを選んで、その人のrouteを地図と一覧で見られる。見るだけであり、自分の実行列とrouteを変えない                         |
+| `SHR-ROUTE-003` | routeの線はserverへ送らない。同じ地図と同じ回る順番から、各端末が計算する                                                                       |
+| `SHR-ROUTE-004` | 自分のrouteの送信は、実行列の操作の確定後に、操作の反応の外で行う。続けて行った変更はまとめ、最後の状態だけを送る                               |
+| `SHR-ROUTE-005` | offline中の変更は端末に残し、再接続後に最後の状態だけを送る。途中の経過は送らない                                                               |
+| `SHR-ROUTE-006` | 他のmemberのrouteには、最後に更新された時刻を表示する。そのmemberが未送信の変更を持っている可能性があることを、確定した内容のように見せない     |
+| `SHR-ROUTE-007` | 他のmemberのrouteに、自分の端末で場所を決められないitem（地図にないblockや番号、削除されたitem）が含まれる場合は、欠けていることを示す          |
+| `SHR-ROUTE-008` | 退出、remove、room終了のとき、そのmemberのrouteをserverから削除する。端末の実行列は変えない                                                     |
+| `SHR-ROUTE-009` | 他のmemberのrouteを見ている間、それが自分のrouteではないことを、色以外の表現でも示す                                                            |
+
 ## 5. Securityとprivacy要件
 
-| ID            | 要件                                                                                                         |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `SHR-SEC-001` | client bundleへ置けるFirebase資格情報は、公開を前提としたweb app用の接続設定だけとする                       |
-| `SHR-SEC-002` | service accountのkey、管理用credentialをclientとrepositoryへ置かない                                         |
-| `SHR-SEC-003` | rulesは`request.auth.uid`からactorを決め、client申告のactor IDやroleを信頼しない                             |
-| `SHR-SEC-004` | browserからの直接writeは、rulesが許可した文書、field、状態遷移だけに限る。許可していないものは既定で拒否する |
-| `SHR-SEC-005` | rulesはactiveな同一room memberに必要最小限のreadだけを許可する                                               |
-| `SHR-SEC-006` | 別room、未認証、退出済み、期限切れ、終了済みのaccessを、emulator上のrules試験で拒否する                      |
-| `SHR-SEC-007` | rulesはwriteのたびにroom状態、member資格、role、期限、payloadの型と上限を検査する                            |
-| `SHR-SEC-008` | 招待秘密、Auth token、秘密を含むpayloadをconsole、analytics、診断へ出さない                                  |
-| `SHR-SEC-009` | Firebaseの通信に必要なoriginだけを必要最小限のCSPへ追加する。`script-src`を緩めないlogin方式を優先する       |
-| `SHR-SEC-010` | Firebaseの応答と招待URLをService Worker cacheへ保存しない                                                    |
-| `SHR-SEC-011` | Auth sessionはFirebase SDKの管理下だけで保存し、application独自copyを作らず、logout時に削除する              |
-| `SHR-SEC-012` | Google accountの氏名、mail address、画像を共有の文書へ保存せず、他のmemberへ表示しない                       |
-| `SHR-SEC-013` | 招待文書は、文書IDを知っている場合だけ1件ずつ読める。作成したhost以外に一覧取得を許可しない                  |
+| ID            | 要件                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-SEC-001` | client bundleへ置けるFirebase資格情報は、公開を前提としたweb app用の接続設定だけとする                                          |
+| `SHR-SEC-002` | service accountのkey、管理用credentialをclientとrepositoryへ置かない                                                            |
+| `SHR-SEC-003` | rulesは`request.auth.uid`からactorを決め、client申告のactor IDやroleを信頼しない                                                |
+| `SHR-SEC-004` | browserからの直接writeは、rulesが許可した文書、field、状態遷移だけに限る。許可していないものは既定で拒否する                    |
+| `SHR-SEC-005` | rulesはactiveな同一room memberに必要最小限のreadだけを許可する                                                                  |
+| `SHR-SEC-006` | 別room、未認証、退出済み、期限切れ、終了済みのaccessを、emulator上のrules試験で拒否する                                         |
+| `SHR-SEC-007` | rulesはwriteのたびにroom状態、member資格、role、期限、payloadの型と上限を検査する                                               |
+| `SHR-SEC-008` | 招待秘密、Auth token、秘密を含むpayloadをconsole、analytics、診断へ出さない                                                     |
+| `SHR-SEC-009` | Firebaseの通信に必要なoriginだけを必要最小限のCSPへ追加する。`script-src`を緩めないlogin方式を優先する                          |
+| `SHR-SEC-010` | Firebaseの応答と招待URLをService Worker cacheへ保存しない                                                                       |
+| `SHR-SEC-011` | Auth sessionはFirebase SDKの管理下だけで保存し、application独自copyを作らず、logout時に削除する                                 |
+| `SHR-SEC-012` | Google accountの氏名、mail address、画像を共有の文書へ保存せず、他のmemberへ表示しない                                          |
+| `SHR-SEC-013` | 招待文書は、文書IDを知っている場合だけ1件ずつ読める。作成したhost以外に一覧取得を許可しない                                     |
+| `SHR-SEC-014` | 地図、hall、日ごとの設定の書込はhostだけ、routeの書込は本人だけであることを、rulesで検査する。読めるのはactive memberだけとする |
+| `SHR-SEC-015` | serverから受け取った地図、hall、routeを、検査なしに端末のdataへ反映しない。受け取った内容をcodeとして実行しない                 |
 
 2026-12-10に受容した残余risk（Cloud Functionsを使わないことによる）:
 
@@ -234,18 +282,20 @@ privacy表示には少なくとも次を含める。
 
 ## 6. 非機能要件
 
-| ID            | 要件                                                                                                              |
-| ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `SHR-NFR-001` | 共有機能OFF時の既存起動、保存、編集、map、focus、export／importに回帰を生じさせない                               |
-| `SHR-NFR-002` | 300商品の初期登録と通常の同期を低速なmobile回線で実測し、release上限を決める                                      |
-| `SHR-NFR-003` | client crash、tab終了、PWA background後も確定済みreplicaとoutboxを復元できる                                      |
-| `SHR-NFR-004` | 文書構成とrulesの変更はprotocol versionで区別し、旧clientを安全に停止できる                                       |
-| `SHR-NFR-005` | logと診断はerror code、version、件数、遅延などの非秘密情報を中心にする                                            |
-| `SHR-NFR-006` | Auth、Firestoreの失敗率、outbox滞留、競合、無料枠の消費を確認できる                                               |
-| `SHR-NFR-007` | retentionと物理削除を文書の種類ごとに定義し、削除処理を冪等にする                                                 |
-| `SHR-NFR-008` | PC Chrome／Edge、Android Chrome／PWAで同じ安全要件を満たす                                                        |
-| `SHR-NFR-009` | 想定利用（5人、300商品、1日）のread／write回数を実測し、無料枠に対する余裕を記録する                              |
-| `SHR-NFR-010` | 共有中の買い物操作の反応は、既存の性能通過基準（`AGENTS.md`）を満たす。送信とoutbox保存を操作の反応の中で待たない |
+| ID            | 要件                                                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `SHR-NFR-001` | 共有機能OFF時の既存起動、保存、編集、map、focus、export／importに回帰を生じさせない                                     |
+| `SHR-NFR-002` | 300商品の初期登録と通常の同期を低速なmobile回線で実測し、release上限を決める                                            |
+| `SHR-NFR-003` | client crash、tab終了、PWA background後も確定済みreplicaとoutboxを復元できる                                            |
+| `SHR-NFR-004` | 文書構成とrulesの変更はprotocol versionで区別し、旧clientを安全に停止できる                                             |
+| `SHR-NFR-005` | logと診断はerror code、version、件数、遅延などの非秘密情報を中心にする                                                  |
+| `SHR-NFR-006` | Auth、Firestoreの失敗率、outbox滞留、競合、無料枠の消費を確認できる                                                     |
+| `SHR-NFR-007` | retentionと物理削除を文書の種類ごとに定義し、削除処理を冪等にする                                                       |
+| `SHR-NFR-008` | PC Chrome／Edge、Android Chrome／PWAで同じ安全要件を満たす                                                              |
+| `SHR-NFR-009` | 想定利用（5人、300商品、1日）のread／write回数を実測し、無料枠に対する余裕を記録する                                    |
+| `SHR-NFR-010` | 共有中の買い物操作の反応は、既存の性能通過基準（`AGENTS.md`）を満たす。送信とoutbox保存を操作の反応の中で待たない       |
+| `SHR-NFR-011` | 共有中の実行列の操作（並べ替え、列の間の移動）の反応は、既存の性能通過基準を満たす。routeの送信をその反応の中で待たない |
+| `SHR-NFR-012` | 地図の圧縮、展開、検査を、画面の操作を止めない場所（worker）で行う                                                      |
 
 ## 7. MVP対象外
 
@@ -254,9 +304,12 @@ privacy表示には少なくとも次を含める。
 - 手入力の短い合言葉（serverでの回数制限がないと安全に作れない）
 - 「向かっています」などの作業状況、現在地の表示
 - 各自のlistを見せ合う相互閲覧
-- hostではないmemberによる商品の追加
-- memberへの商品担当とroute同期
-- map／hall共有
+- hostではないmemberによる商品の追加（後の版で追加する予定。`SHR-DEC-028`）
+- member同士（hostを含む）が、自分の実行列にあるitemを受け渡す機能（後の版で追加する予定。
+  `SHR-DEC-032`）
+- hostが一方的に行うmemberへの商品担当の割り当て、他のmemberのrouteを本人の同意なしに編集する機能
+- 全員で1本のrouteを共同編集する機能
+- 地図、block、hallを、hostではないmemberが編集する機能
 - 希望者別の数量、委託、代理購入、引取、再配分
 - 個人予算、支出のprivate集計、精算
 - 自分のdataをaccountへ保存して端末間で引き継ぐ機能
@@ -297,18 +350,26 @@ M0の確認で決まった事項（2026-12-10）:
 | `SHR-DEC-018` | 最終確認時刻を書く間隔        | 画面を開いている間だけ2分ごと（購入の記録の同期とは別。同期は変更のたびに届く）                                                                                                       |
 | `SHR-DEC-020` | logout時の扱い                | 未送信の変更とroom linkを端末に残し、送信を止める。同じaccountでloginし直したら再開する。別のaccountでは送らない                                                                      |
 | `SHR-DEC-021` | room linkの持ち方             | 共有専用databaseで持つ。eventへ固定IDを追加しない                                                                                                                                     |
+| `SHR-DEC-025` | 地図とhallの共有              | 共有する。変更できるのはhostだけ                                                                                                                                                      |
+| `SHR-DEC-026` | routeの共有                   | memberごとに1本。変更できるのは本人だけ。他のmemberは見るだけ                                                                                                                         |
+| `SHR-DEC-027` | 地図とrouteを作る順番         | 購入状態の共有、地図の配布、routeの共有の順に作り、最初の公開にすべて含める                                                                                                           |
+| `SHR-DEC-028` | memberによるitemの追加        | 後の版で追加する予定。最初の版では作らない                                                                                                                                            |
+| `SHR-DEC-032` | 実行列のitemの受け渡し        | 後の版で追加する予定。member同士（hostを含む）が、自分の実行列にあるitemを、その場の判断で受け渡せるようにする。最初の版では作らない                                                  |
 
 ### 8.2 未決
 
-| ID            | 未決事項                    | 現在の仮置き                                                                    | 確定の方法                                                      |
-| ------------- | --------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `SHR-DEC-002` | 商品上限                    | 300件                                                                           | test用projectでの実測                                           |
-| `SHR-DEC-007` | 正式browser                 | PC Chrome／Edge、Android Chrome                                                 | 実機試験                                                        |
-| `SHR-DEC-024` | login方式の実機確認         | browserだけで受け取る方式                                                       | PC ChromeとAndroidのinstall済みPWAで確認（test用projectが要る） |
-| `SHR-DEC-016` | CSPへ追加するorigin         | `connect-src`へ3つ（Firestore、Authの2つ）。`script-src`と`frame-src`は変えない | 実機確認のときに、実際の通信を見て確定                          |
-| `SHR-DEC-019` | QRの描画方法                | 未定                                                                            | 依存を追加するか自前で描くかをM1で決定                          |
-| `SHR-DEC-022` | 共有fieldの最大長と値の上限 | [protocol](./sharing-feature-protocol.md) 2章の値                               | 現行のappには上限がない。実際のdataと照合してM1で確定           |
-| `SHR-DEC-023` | Firestoreのregion           | 東京                                                                            | project作成時に決定（作成後は変更できない）                     |
+| ID            | 未決事項                         | 現在の仮置き                                                                    | 確定の方法                                                      |
+| ------------- | -------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `SHR-DEC-002` | 商品上限                         | 300件                                                                           | test用projectでの実測                                           |
+| `SHR-DEC-007` | 正式browser                      | PC Chrome／Edge、Android Chrome                                                 | 実機試験                                                        |
+| `SHR-DEC-024` | login方式の実機確認              | browserだけで受け取る方式                                                       | PC ChromeとAndroidのinstall済みPWAで確認（test用projectが要る） |
+| `SHR-DEC-016` | CSPへ追加するorigin              | `connect-src`へ3つ（Firestore、Authの2つ）。`script-src`と`frame-src`は変えない | 実機確認のときに、実際の通信を見て確定                          |
+| `SHR-DEC-019` | QRの描画方法                     | 未定                                                                            | 依存を追加するか自前で描くかをM1で決定                          |
+| `SHR-DEC-022` | 共有fieldの最大長と値の上限      | [protocol](./sharing-feature-protocol.md) 2章の値                               | 現行のappには上限がない。実際のdataと照合してM1で確定           |
+| `SHR-DEC-023` | Firestoreのregion                | 東京                                                                            | project作成時に決定（作成後は変更できない）                     |
+| `SHR-DEC-029` | 地図の上限                       | 1 roomに6枚まで。1枚は圧縮後で約3.6 MBまで（4分割まで）                         | 実際の地図と、大きい地図のfixtureでの実測                       |
+| `SHR-DEC-030` | itemのhallへの手動割り当ての扱い | hostが管理する共有data（itemの場所の情報として扱う）                            | routeの共有の設計を固めるときに確定                             |
+| `SHR-DEC-031` | routeの送信をまとめる間隔        | 最後の変更から数秒                                                              | 無料枠と操作感の実測                                            |
 
 これらの決定でMVPのrisk、費用、data modelが変わる場合、実装前に本書、
 [protocol](./sharing-feature-protocol.md)、[検証計画](./sharing-feature-verification.md)を同時に更新する。
