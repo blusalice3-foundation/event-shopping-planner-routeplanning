@@ -1,9 +1,12 @@
 # 共有・連携機能 設計
 
-> 状態: Draft／未着手
+> 状態: Draft／未着手（2026-12-10 改訂）
 >
 > 本書は`event-shopping-planner-routeplanning-1.9.6.7`へ新規実装するための設計案であり、
-> 既存schema、migration、RPC、共有runtimeが存在することを示さない。
+> Firebase project、rules、共有runtimeが存在することを示さない。
+>
+> 2026-12-10の利用者決定により、基盤をFirebase（Authentication、Firestore、Security Rules。
+> Cloud Functionsなし）へ変更し、現行ソースの構成に合わせて全体を見直した。
 
 ## 1. 設計目標
 
@@ -11,90 +14,105 @@
 - server正本、server replica、楽観的変更、outboxの境界を明確にする。
 - 二重実行、通信断、順序逆転、同時更新、資格失効を安全に扱う。
 - 共有不能時にlocal eventを失わず、明示的なfallbackへ移れるようにする。
-- MVP対象外の将来機能をschemaや状態管理へ先行投入しない。
+- 既存の買い物操作の反応の速さを変えない。
+- MVP対象外の将来機能を文書構成や状態管理へ先行投入しない。
 
 ## 2. 現行コードから見た制約
 
-### 2.1 状態管理
+2026-12-10時点のソースで確認した内容である。実装の着手時に、変わっていないことを確認し直す。
 
-`src/App.tsx`が次の主要stateを個別の`useState`で保持し、
-`src/hooks/useIndexedDbPersistence.ts`が保存と復元を行う。
+### 2.1 状態管理と操作の経路
 
-- `eventLists`
-- `eventMetadata`
-- `executeModeItems`
-- `dayModes`
-- `mapData`
-- `mapRotationSettings`
-- `mapViewportSettings`
-- `routeSettings`
-- `hallDefinitions`
-- `hallRouteSettings`
+- 主状態はapplication snapshotとして持ち、変更はmutation coordinator
+  （`src/app/commands/applicationMutationCoordinator.ts`）への依頼として1か所を通る。
+- 購入状態、価格、数量、remarksの変更は、`src/app/commands/useShoppingItemMutationCommands.ts`の
+  `updateItem`／`updateItems`から、`src/app/state/useApplicationSnapshot.ts`の`updateItemFields`
+  （入力の型は`src/app/state/itemFieldMutation.ts`）へ集まる。
+- 例外がある。品目の編集dialogは別の経路（編集の計画を直接依頼する）を通る。追加、削除、並べ替えは
+  event listを置き換える経路を通る。
+- 利用者の操作には付随する処理がある。購入済みにするには価格が要る。売切では事後通販の回答を
+  remarksへ書くことがある。編集mode以外で状態、価格、数量を変えると`protectionLevel`が自動で変わる。
 
-共有機能の状態をこれらへ直接混在させると、server snapshotやoutboxの反映で既存保存処理が
-意図せず上書きされる。共有session、server replica、outboxは`src/features/sharing/`へ隔離し、
-`App.tsx`とは明示的なadapterで接続する。
+共有機能は、この経路の外から状態を直接書き換えない。送信は、変更が確定した後に同じ境界で拾う。
+受信は、専用の依頼として同じcoordinatorへ渡し、利用者の操作に付随する処理を起こさない。
 
 ### 2.2 local永続化
 
-現行IndexedDBはversion 5で、通常10 storeと汎用`syncQueue`を持つ。`syncQueue`は
-`saveSyncQueue`／`loadSyncQueue`以外から利用されず、要素型は`unknown[]`である。
+- IndexedDB `EventShoppingPlannerDB`はversion 11（`src/persistence/db/constants.ts`）。保存はworkerで行う。
+- eventごとに1 recordで、`ShoppingItem[]`全体を持つ。itemごとのversionはない。
+- `syncQueue` storeは、現在は永続化の制御情報（世代、checkpointなど）を持つ。共有には使わず、触らない。
 
 共有実装では次を行う。
 
-- version 5から次versionへの前方migrationを追加する。
-- 既存storeと`syncQueue`は破壊しない。
-- 型付きの共有専用storeを新設する。
-- 共有storeはlocalStorage fallback対象にしない。
-- migration失敗時は共有だけを無効化し、既存local storeを初期化しない。
+- 共有専用のdataは、既存とは別のIndexedDB databaseへ置く（5.2）。既存databaseのversionを上げない。
+- 共有databaseを開けない、または壊れている場合は、共有だけを無効化する。既存storeを初期化しない。
+- 共有databaseはlocalStorage fallbackの対象にしない。
 
-### 2.3 Supabase
+### 2.3 buildと配信の制約
 
-現行production graphにはSupabase SDK、`src/lib/supabase.ts`、Auth、RPC、Realtimeを呼ぶ
-consumerは存在しない。共有機能を実装するphaseで、SDK、型付きadapter、環境変数allowlist、
-通信先CSPを同じcompatibility clusterとして追加する。
+- client向けの環境変数は、`vite.config.ts`の`envPrefix`の設定により、`VITE_*`の名前では渡らない。
+  build時の定数として注入する仕組み（build IDと同じ方法）を使う。
+- CSPの正本は`config/csp-policy.json`で、`connect-src 'self'`、`script-src 'self'`である。検査script、
+  単体試験、browser試験、`vercel.json`がこの内容に固定されている。
+- 依存の追加は`config/direct-dependency-usage.json`への登録が要る（`npm run verify:dependency-usage`）。
+- 外部serviceの設定名は`config/provider-policy.json`に固定されている。
+- `config/architecture-policy.json`に、起動経路から特定のSDKへ到達しないことを検査する規則がある。
+  Firebase SDKにも同種の規則を追加する。
+- Service Worker（`src/sw.ts`）は、別originへの通信とGET以外を素通しする。
+- 既存のSupabaseは、計測とCSP reportの受け口としてserver側（`api/`）だけで使っている。共有機能とは
+  関係を持たせない。
 
-共有有効化は、client生成の可否だけではなく次の全条件を満たす場合だけとする。
+### 2.4 Firebase
 
-1. `VITE_SHARING_ENABLED === "true"`
-2. URLとanon keyが設定されている
-3. clientが対応protocolを取得できる
-4. server側release gateが有効である
+共有有効化は、次の全条件を満たす場合だけとする。
 
-### 2.4 識別子
+1. client feature flag（build時の定数）が有効である
+2. Firebaseの接続設定が揃っている
+3. `sharingConfig/runtime`を取得でき、clientのprotocol versionが受け付けられている
+4. 利用者がGoogle loginしている
 
-eventは`eventName`をRecord keyとしており、rename時に複数storeのkeyを移動する。表示名を
-server連携のidentityにできないため、`EventMetadata`へ`localEventId`を追加する。
+1と2を満たさない場合、Firebase SDKを読み込まない。3と4は、利用者が共有の入口を開いたときに初めて
+確認する（共有を使わない利用者の起動時に通信しない）。
 
-itemはIDを持つが、UUIDと時刻＋乱数が混在する。既存IDを一括変換するとimport、update、
-map参照へ影響するため、次の方針を採る。
+使うのはFirebase AuthenticationとFirestoreだけとする。Cloud Functions、Realtime Database、Storage、
+Hosting、Analyticsは使わない。
 
-- 既存item IDはそのまま維持する。
-- 新規発番だけを`crypto.randomUUID()`へ統一する。
-- server itemは独自UUIDを持つ。
-- `(room_id, source_item_id)`でlocal itemとの対応を一意にする。
-- source IDは`text`とし、既存IDがUUIDであることを要求しない。
+### 2.5 識別子
+
+- eventは変更可能な`eventName`をkeyにしている。安定IDはない。`EventMetadata`（`src/types/item.ts`）へ
+  `localEventId`を追加する。
+- item IDは、一括追加、更新、XLSX取り込みでは`crypto.randomUUID()`またはfileのID列の値である。
+  手動の1件追加の経路は未確認であり、M1で確認する。
+- 同じXLSXを取り込んだ端末どうしは、item IDが一致する。同じGoogle Sheetを別々に取り込んだ端末は、
+  item IDが一致しない。
+
+方針:
+
+- 既存item IDはそのまま維持し、room内のitem文書のIDに使う。
+- Firestoreの文書IDに使えない値（空、`/`を含む、長すぎるなど）は、room作成前に検出して案内する。
+- 参加した端末では、hostのitem IDを正とする。item IDが一致するlocal eventだけを紐付け候補にする。
 
 ## 3. 論理architecture
 
 ```text
-既存UI / App state
-        │ 明示的なcommand・projection
-        ▼
-sharing UI / hooks
+既存UI / application snapshot / mutation coordinator
+        │ 送信: 確定した変更を拾う     ▲ 受信: 専用の依頼として渡す
+        ▼                              │
+sharing bridge（既存との唯一の接点）
         │
         ▼
-sharing domain ── optimistic overlay
+sharing domain ── optimistic overlay（未確定の端末変更）
         │
-        ├── IndexedDB server replica
-        ├── IndexedDB typed outbox
-        └── Supabase adapter ── RPC ── Postgres transaction / RLS
-                                ▲
-                                └── Realtime invalidation
+        ├── 共有専用IndexedDB: server replica
+        ├── 共有専用IndexedDB: outbox
+        └── Firebase adapter ── Firestore（rulesが検査）
+                    │              ▲
+                    │              └── listener（serverからの確定snapshot）
+                    └── Firebase Authentication（Google login）
 ```
 
-Realtime payloadを直接React stateの正本にしない。通知を受けたsync coordinatorがrevisionを比較し、
-差分またはsnapshotを取得してserver replicaを更新する。
+listenerが届けたsnapshotのうち、serverから届いた確定分だけをserver replicaへ反映する。SDKの
+local cacheを正本にしない（SDKのoffline永続化は有効にしない）。
 
 ## 4. module構成
 
@@ -103,6 +121,8 @@ Realtime payloadを直接React stateの正本にしない。通知を受けたsy
 ```text
 src/features/sharing/
   components/
+    SharingEntry.tsx
+    SignInPanel.tsx
     CreateRoomDialog.tsx
     JoinRoomDialog.tsx
     SharingStatus.tsx
@@ -117,24 +137,29 @@ src/features/sharing/
   data/
     sharingDb.ts
     sharingRepository.ts
-    supabaseSharingApi.ts
+    firebaseSharingApi.ts
+    firebaseAuthApi.ts
+  bridge/
+    sharingBridge.ts
   hooks/
     useSharingSession.ts
     useSharingSync.ts
   types.ts
+firebase/
+  firestore.rules
+  firestore.indexes.json
 ```
 
 責務:
 
-- `components`: 表示と利用者操作。Supabaseを直接呼ばない。
+- `components`: 表示と利用者操作。Firebaseを直接呼ばない。
 - `domain`: 純粋な型、validation、状態遷移、conflict判断。
-- `data`: IndexedDBとSupabaseのI/O。
-- `hooks`: lifecycle、購読、outbox sender、既存Appとの接続。
+- `data`: IndexedDBとFirebaseのI/O。Firebase SDKをimportしてよいのはここだけとする。
+- `bridge`: 既存のcoordinatorとの接続。送信する変更の抽出と、受信した変更の反映。
+- `hooks`: lifecycle、listener、outbox sender。
 - `sharingRepository`: UIから見た唯一のdata access境界。
 
-共有中の購入状態更新は`SharingCommandPort`相当の共通入口へ集約する。現行のedit、execute、
-focus、map popup、bulk操作から直接`setEventLists`だけを更新する経路を残さず、共通commandが
-local反映とoutbox作成を一つの操作として扱う。
+Firebase SDKを含む部分は、共有の入口を開いたときに初めて読み込む（起動時のbundleへ入れない）。
 
 ## 5. local data model
 
@@ -146,9 +171,9 @@ local反映とoutbox作成を一つの操作として扱う。
 localEventId: string;
 ```
 
-migration規則:
+規則:
 
-- 既存eventは起動後のmigrationで一度だけUUIDを付与する。
+- 既存eventは、起動後に一度だけUUIDを付与する。
 - metadataがないeventにも既定metadataを作成する。
 - renameではmetadataとIDを維持する。
 - duplicateは新IDを発行する。
@@ -156,22 +181,24 @@ migration規則:
 - legacy XLSXはevent名だけで暗黙にrestoreせず、更新対象を利用者が明示しない場合は新IDを発行する。
 - 通常のspreadsheet更新やCSV追加ではevent IDを変更しない。
 
-### 5.2 共有専用IndexedDB store
+`localEventId`はserverへ送らない。端末内で、local eventとroomを結ぶためだけに使う。
 
-名称は実装時に確定するが、最低限次を分離する。
+### 5.2 共有専用IndexedDB database
 
-| store              | key                   | 内容                                          |
-| ------------------ | --------------------- | --------------------------------------------- |
-| `sharingRoomLinks` | `localEventId`        | room ID、member ID、非秘密のsession metadata  |
-| `sharingReplicas`  | `roomId:sourceItemId` | 最後にserverで確定したitem rowとversion       |
-| `sharingRoomState` | `roomId`              | room、member、revision、最終同期情報          |
-| `sharingOutbox`    | `operationId`         | command、request hash、状態、attempt metadata |
+既存とは別のdatabase（名称は実装時に確定）へ、最低限次を分離する。
 
-共有専用storeの禁止事項:
+| store              | key             | 内容                                                  |
+| ------------------ | --------------- | ----------------------------------------------------- |
+| `sharingRoomLinks` | `localEventId`  | room ID、自分のuid、role、非秘密のsession metadata    |
+| `sharingReplicas`  | `roomId:itemId` | 最後にserverで確定したitemと`rowVersion`              |
+| `sharingRoomState` | `roomId`        | room、member、確定済みの最大`updatedAt`、最終同期情報 |
+| `sharingOutbox`    | `operationId`   | command、expected version、状態、attempt metadata     |
 
-- 招待token、Auth access tokenのapplication独自copy、service secretを保存しない。
+禁止事項:
+
+- 招待秘密、Auth tokenのapplication独自copy、管理用credentialを保存しない。
 - optimistic overlayをserver replicaへ上書きしない。
-- 共有storeをlocalStorageへfallbackしない。
+- localStorageへfallbackしない。
 - outboxを認識できない旧形式から推測で再送しない。
 
 ### 5.3 client state
@@ -179,12 +206,12 @@ migration規則:
 session状態:
 
 - `disabled`
+- `signed_out`
 - `connecting`
 - `joining`
 - `syncing`
 - `ready`
 - `degraded`
-- `closing`
 - `closed`
 
 outbox状態:
@@ -198,215 +225,237 @@ outbox状態:
 - `failed`
 - `discarded`
 
-`session.ready`はclient UIが操作可能であることを表し、後述の`room.open`とは別の型とする。
-個別operationの同期完了は、outboxとserver revisionを別に確認して表示する。
+`session.ready`はclient UIが操作可能であることを表し、`room.open`とは別の型とする。個別operationの
+同期完了は、outboxとserver replicaを別に確認して表示する。
 
 ## 6. server data model
 
-初期MVPの最小候補は次のとおりである。列、index、constraintの規範は
+Firestoreの文書構成は次のとおりである。field、制約、rulesの規範は
 [protocol](./sharing-feature-protocol.md)で確定する。
 
-| table                          | 役割                                                                     |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| `sharing_rooms`                | lifecycle、host、期限、protocol、全体revision                            |
-| `sharing_invites`              | 招待秘密のhash／HMAC、期限、失効、試行制御                               |
-| `sharing_members`              | member ID、nickname、role、status、last seen。生Auth user IDは公開しない |
-| `sharing_items`                | 共有projection、source item ID、row version、tombstone                   |
-| `sharing_item_events`          | 購入状態変更と取消のappend-only記録                                      |
-| `sharing_operation_receipts`   | 冪等operationのrequest hashと最小結果                                    |
-| `sharing_runtime_control`      | 作成、参加、業務writeのserver gate                                       |
-| `sharing_creator_grants`       | pilotのroom作成を許可する一回限りcodeのHMAC、期限、使用状態              |
-| `sharing_member_auth_bindings` | privateなAuth userとroom memberの対応                                    |
+| 文書                                     | 役割                                                     |
+| ---------------------------------------- | -------------------------------------------------------- |
+| `sharingConfig/runtime`                  | 作成、参加、業務writeのserver gateと、受け付けるprotocol |
+| `sharingRooms/{roomId}`                  | lifecycle、host、期限、protocol、memberのuid一覧         |
+| `sharingRooms/{roomId}/members/{uid}`    | nickname、色、role、最終確認時刻                         |
+| `sharingRooms/{roomId}/joinProofs/{uid}` | 参加時に示した招待（本人だけが読める）                   |
+| `sharingRooms/{roomId}/items/{itemId}`   | 共有projection、`rowVersion`、最後の変更者、tombstone    |
+| `sharingInvites/{inviteId}`              | 招待。文書IDが招待秘密。参加previewの写しを持つ          |
+| `sharingUsers/{uid}`                     | そのaccountが作成・参加しているroomの一覧                |
 
-将来機能用のassignment、route、delegation、budget、host takeover tableや列は追加しない。
+将来機能用のassignment、route、delegation、budget、host takeoverの文書やfieldは追加しない。
+
+旧版にあった次のものは持たない。
+
+- 操作ごとの受付記録（receipt）とrequest hash
+- 購入状態変更の追記記録（履歴）。item文書には最後の変更だけが残る
+- room全体のrevision
+- creator codeとその記録
 
 ## 7. 認証と招待
 
 ### 7.1 Auth
 
-- Supabase Anonymous Authを初期候補とする。
-- actorはRPC内の`auth.uid()`から決める。
-- clientから渡されたuser IDやroleを認可に使わない。
-- Anonymous Authが作れない場合、共有だけを利用不可にしてlocal機能を維持する。
-- 現行`persistSession: true`を維持する場合、sessionはSupabase SDKが選んだstorageだけに保存し、
-  application独自のtoken copyを作らない。
-- reload回復と引き換えにbrowser storageへsessionが残るriskをM0でreviewし、logout時にSDK sessionと
-  非秘密room linkの扱いを試験する。
+- 全員がGoogle accountでloginする（Firebase Authentication）。
+- actorはrulesの`request.auth.uid`から決める。clientから渡されたuser IDやroleを認可に使わない。
+- loginできない場合、共有だけを利用不可にしてlocal機能を維持する。
+- sessionはFirebase SDKが管理するstorageだけに保存し、application独自のtoken copyを作らない。
+- Google accountの氏名、mail address、画像を、共有の文書へ書かず、画面にも他のmember向けには出さない。
+- logout時は、SDK sessionを削除する。room linkとoutboxの扱い（保持して再login後に再開するか）は
+  M1で決める。
+
+login方式は未確定である（`SHR-DEC-015`）。候補:
+
+1. 画面全体をGoogleのlogin画面へ移し、戻ってきた結果をFirebaseへ渡す方式。外部scriptを読み込まず、
+   `script-src`を変えずに済む見込みがある。
+2. Firebaseのlogin補助pageを、自domainの下で中継する方式（Vercelの設定で中継する）。
+
+Firebaseの標準のredirect loginは、Firebase Hosting以外で配信するappでは、そのままでは動かない場合がある
+（公式文書に対処方法の一覧がある）。popup方式は、PWAとmobileで安定しないおそれがある。どの方式も、
+この appのCSPとAndroidのinstall済みPWAで動くかは未確認であり、M0で実機確認して決める。
 
 ### 7.2 招待URL／QR
 
-- clientがCSPRNGで高entropy tokenを生成し、serverにはhashだけを保存する。
-- URLのfragmentへtokenを入れ、queryやRefererへ流さない。
-- clientはfragment読取直後に`history.replaceState`を行い、join RPCに必要な間だけtokenをmemoryで
-  保持する。
+- clientがCSPRNGで128 bit以上の招待秘密を生成し、それを文書IDとする招待文書を作る。
+- URLのfragmentへ招待秘密を入れ、queryやRefererへ流さない。
+- clientはfragment読取直後に`history.replaceState`を行い、参加に必要な間だけmemoryで保持する。
+- loginのために画面を移る方式を採る場合、戻ってくるまでの間だけ、招待秘密を`sessionStorage`へ
+  一時的に置く必要が生じる。置く場合は、戻った直後に消す。方式の決定と合わせてM0で扱いを決める。
 - QRは同じ招待URLを表す。アプリ内camera scannerはMVP対象外とする。
-- 再発行時は旧credentialを失効する。
+- 再発行時は旧招待文書を削除する。
+- 招待秘密は、serverではhash化されない（文書IDそのもの）。一覧取得はrulesで拒否する。
 
 ### 7.3 手入力code
 
-- clientがtokenとは別の短期codeをCSPRNGで生成する。
-- server秘密を使ったHMACだけを保存する。
-- room単位と送信元単位のrate limit、attempt上限、期限を設ける。
-- codeのentropyとUXはM0で決定し、protocolへ固定する。
+MVP対象外とする。短いcodeは総当たりに弱く、serverでの回数制限がないと安全に作れない。追加する場合は、
+回数制限の手段（server側programの導入を含む）を決めてからprotocolを改める。
 
-### 7.4 秘密を伴うoperationの応答喪失
+### 7.4 作成と再発行の応答喪失
 
-- createとinvite rotationはoffline outboxへ入れず、online時だけ実行する。
-- clientは秘密を含まないoperation IDを送信前に永続化し、token／codeはmemoryだけに保持する。
-- 応答喪失後もmemoryが残る間は同じoperation IDと同じ秘密で冪等再送する。
-- reloadで秘密を失った場合、同じAuth sessionとoperation IDでhost roomの非秘密結果だけを取得し、
-  新しいtoken／codeへrotateする。
-- rotateの応答を失った場合も、さらに新しいcredentialへrotateして不明なcredentialを失効する。
+- createとinvite再発行はoffline outboxへ入れず、online時だけ実行する。
+- room作成が途中で止まった場合、hostは`sharingUsers`の一覧から`initializing`のroomを見つけ、再開または
+  終了できる。
+- 招待の作成結果が不明な場合、招待秘密がmemoryに残っていれば、同じIDの文書を取得して確認する。
+  reloadで招待秘密を失った場合は、新しい招待を作り直す。hostは自分が作った招待を一覧でき、
+  不要なものを削除できる。
 
 ## 8. 認可
 
-- browser roleによる共有tableの直接INSERT／UPDATE／DELETEを禁止する。
-- activeな同一room memberに必要最小限のSELECTだけをRLSで許可する。
-- 招待、receipt、runtime controlの秘密列をbrowserからSELECTできない領域に置く。
-- hostだけがitem構造、招待、参加受付、room終了を変更できる。
-- hostはmemberをremoveでき、対象memberの資格を同じtransactionで失効する。
-- active memberは購入状態と限数購入数だけを変更できる。
-- 退出、block、期限切れ、closed後はread、write、Realtimeを拒否する。
-- `SECURITY DEFINER` RPCを使う場合は空の`search_path`と完全修飾object名を使用する。
+- rulesで許可していない文書と操作は、既定で拒否される。
+- activeな同一room memberに必要最小限のreadだけを許可する。
+- hostだけが商品内容、追加、削除、招待、参加受付、room終了を変更できる。
+- hostはmemberをremoveでき、同じ書込で対象memberの資格を失効する。
+- active memberは購入の記録（4 field）だけを変更できる。
+- 退出、remove、期限切れ、closed後は、itemとmemberのread、writeを拒否する。
+- rulesは、writeのたびにroom状態、member資格、role、期限、gate、payloadの型と上限を検査する。
 
-RLSだけでRPCの業務条件を省略しない。RPCでもroom、member、role、期限、gate、rate、
-payload上限を同じtransaction内で検査する。
+serverでの回数制限はない。rulesで守れるのは、1件ごとの正しさと、配列の長さで表せる上限だけである。
 
 ## 9. commandと冪等性
 
-共有mutationは次を共通fieldとして持つ。room ID、target ID、expected versionは、対象が既に存在する
-operationでだけ必須とする。
+共有mutationは次を持つ。
 
-- `operation_id`
-- operation種別
-- room ID
-- target ID
-- expected version
-- payload
-- protocol version
+- operation ID
+- operation種別（`create`／`content`／`purchase`／`delete`）
+- room ID、item ID
+- expected version（対象が既に存在する場合）
+- payload（変更後の値）
 
-serverはcanonical payloadからrequest hashを計算する。
+手順（[protocol](./sharing-feature-protocol.md) 5.4）:
 
-1. Authとoperation envelopeを検査し、request hashを計算する。
-2. `(actor, operation_id, operation_kind)`のreceiptを確認する。
-3. 同じhashのreceiptがあれば、現在のgate、rate、room状態より先に保存済み結果を返す。
-4. hashが違えば`idempotency_conflict`で拒否する。
-5. 新規実行だけmember、room、gate、rate、expected version、業務不変条件を検査する。
-6. 業務row、event、revision、receiptを同じtransactionで確定する。
+1. transactionでitem文書を読む。
+2. `lastOperationId`が自分のIDなら、適用済みとして終える。
+3. `rowVersion`がexpectedと違い、server値が自分の変更後と同じなら成功、違えば競合として終える。
+4. 同じなら、変更と`rowVersion + 1`、operation IDを書く。
 
-client timeout後は同じoperation IDと同じpayloadで再送する。新しいoperation IDを発行して
-結果不明の操作を重複実行しない。
+client timeout後は、同じoperation IDで同じ手順をやり直す。新しいoperation IDを発行して結果不明の
+操作を重複実行しない。自分の変更が適用された後に他のmemberが上書きした場合と、適用されなかった場合は
+区別できないが、どちらもserverの新しい確定値を表示して競合として扱う。
 
 ## 10. 同期
 
 ### 10.1 初期同期
 
 - hostはroomを`initializing`で作成する。
-- itemを上限付きchunkで登録する。
-- 件数とhashを検査して`open`へ遷移する。
+- itemを上限付きのbatchで登録する。
+- hostのclientが件数を照合して`open`へ遷移する。
 - memberは`open`になるまで参加できない。
-- join後にroom、member、itemのsnapshotを取得してlocal linkを作る。
+- join後にroom、member、itemを全件取得して、server replicaとlocal linkを作る。
+- 参加した端末では、item IDが一致するlocal eventがあれば紐付け候補として示す。なければ、hostのlistから
+  新しいlocal eventを作る。
 
-### 10.2 通常同期
+### 10.2 通常同期（送信）
 
-1. UIがdomain commandを発行する。
-2. commandをoutboxへ永続化する。
-3. optimistic overlayをUIへ表示する。
-4. senderが同じoperationをRPCへ送る。
-5. server結果をreplicaへ保存する。
-6. confirmedになったoutbox entryを安全に削除する。
-7. overlayを除去し、server replicaから既存App stateへprojectionする。
+1. 利用者の操作が、既存の経路でlocalへ確定する（表示はここで変わる）。
+2. sharing bridgeが、確定した変更から共有対象の差分を取り出す。
+3. commandをoutboxへ保存する（操作の反応の中では待たない）。
+4. senderがFirestoreのtransactionで送る。
+5. 成功したらserver replicaを更新し、outbox entryを`confirmed`にして削除する。
+6. 拒否・競合のときは、server replicaの値をlocalへ戻し、利用者へ示す。
 
-Realtimeはroom revisionの変化を通知する。受信漏れ、重複、順序逆転を前提とし、clientは
-現在revisionとの差を確認して差分またはsnapshotを取得する。
+3の保存が終わる前にtabが終了した場合に備え、共有sessionの開始時に、local eventの共有fieldと
+（server replica＋outbox）を比べる。差があれば、未送信の端末変更として利用者へ示し、確認のうえで
+新しいoperationとして送る（元のoperationが存在しないため、二重実行にはならない）。
 
-`sharing_rooms.revision`をroom全体revisionとする。member／itemの公開変更rowには、そのtransactionで
-採番した同じ値を`change_revision`として記録する。差分取得は最新room controlと
-`change_revision > last_revision`のmember／item upsert／tombstoneを返し、保持範囲を超えた場合だけ
-snapshotへ切り替える。
+### 10.3 通常同期（受信）
 
-### 10.3 競合
+1. listenerが、serverで確定したitemの変更を届ける。
+2. `rowVersion`がreplicaより新しいものだけをserver replicaへ保存する。
+3. そのitemに未確定の端末変更（outbox）がなければ、sharing bridgeが専用の依頼としてlocal eventへ
+   反映する。この反映は、利用者の操作に付随する処理（`protectionLevel`の自動変更、確認dialog、
+   価格の必須検査）を起こさず、outboxも作らない。
+4. 未確定の端末変更があれば、送信の結果（成功または競合）が出るまでlocalの表示を保つ。
 
-- stale expected versionは`revision_conflict`で拒否する。
-- item内容の競合はserver値とhostの端末変更を比較して再適用／破棄を選ぶ。
-- 購入状態の競合は黙って再適用せず、server確定状態を表示する。
-- serverで既に同じ意味の状態になっている場合だけ、明示的なno-op成功を返せる。
+listenerが切れている間は「同期済み」と表示しない。再接続後は、確定済みの最大`updatedAt`以降を
+取り直す。利用者の再読込操作では、件数を照合し、合わなければ全件を取り直す。
+
+### 10.4 競合
+
+- 古い`rowVersion`からの更新は、rulesが拒否する（transactionの読取で先に分かる）。
+- 商品内容の競合は、server値とhostの端末変更を比較して再適用／破棄を選ぶ。
+- 購入の記録の競合は、黙って再適用せず、server確定状態と変更したmemberを表示する。
+- serverで既に同じ状態になっている場合は、成功として扱う。
 - client clockによるlast-write-winsを採用しない。
+
+### 10.5 一括操作
+
+- 一括の購入状態変更は、protocolの件数上限ごとにtransactionを分ける。
+- 1つのtransactionは、全件が通るか全件が通らないかのどちらかになる。
+- 結果を対象別に示す。通らなかった分を、検査なしの上書きへ切り替えない。
 
 ## 11. offlineと複数tab
 
-- offline queueのallowlistは購入状態と限数購入数だけとする。
+- offline queueのallowlistは購入の記録（4 field）だけとする。
 - network errorはbackoffとjitterを使って再試行する。
-- 401はsession refresh後に同一operationを再送する。
-- 403、room closed、member inactive、protocol mismatch、server write停止は`blocked`にする。
-- 応答を受ける前に接続が切れた場合は`outcome_unknown`とし、receipt確認または同一operationの
-  冪等再送で解決する。
-- Web Locks等でapplication全体のwriterを1 tabに限定する。
-- 現行永続化は`eventLists`等をstore単位で丸ごと保存するため、senderだけを限定しても安全ではない。
-- lockを取れないtabはread-only表示にし、共有event以外の編集によるstaleな全体state保存も行わない。
-- 安全なexclusive lockを提供できないbrowserでは共有sessionを開始しない。
-- browser storageが利用できない場合、offline mutationを受け付けない。
+- Auth errorは、SDKのtoken更新後に同じoperationをやり直す。
+- room closed、member inactive、protocol mismatch、server write停止は`blocked`にする。
+- 応答を受ける前に接続が切れた場合は`outcome_unknown`とし、9章の手順のやり直しで解決する。
+- FirestoreのSDKのoffline書込queueには頼らない（transactionはofflineで動かず、再起動後は拒否された
+  書込の結果が分からないため）。
+- 共有の送受信は、Web Locksで1 tabに限定する。
+- lockを取れないtabでは、共有中のeventだけを編集不可にし、理由を表示する。他のeventと共有以外の
+  機能は使える。現行の永続化はeventごとに1 recordで保存するため、他のeventの編集が共有中のeventを
+  上書きしない、という前提に基づく。この前提をM1で試験して確認する。
+- 安全なlockを提供できないbrowserでは共有sessionを開始しない。
+- 共有databaseが利用できない場合、offlineでの変更を受け付けない。
 
 ## 12. room lifecycle
 
 room状態:
 
 ```text
-initializing → open → closing → closed
-       └──────────────→ closed
+initializing → open → closed
+       └────────────→ closed
 ```
 
 - `initializing`: hostが初期dataを登録中。参加不可。
 - `open`: 参加と通常同期が可能。
-- `closing`: 新規通常mutationを停止し、hostが未送信／結果不明を確認する。
-- `closed`: 参加、read、write、Realtimeを停止する。local copyは残せる。
-- 期限切れはserver時刻から導出し、通常writeを拒否して終了導線を表示する。
+- `closed`: 参加、itemとmemberのread、writeを停止する。local copyは残る。
+- 期限切れはserver時刻から判定し、itemとmemberのread、writeを拒否して終了導線を表示する。
+
+hostは終了の前に、自端末の未送信と結果不明を確認する。終了後、hostのclientがitem、member、招待を
+削除する。削除が途中で止まった場合は、次にhostが開いたときに続きを行う。残ったものは運用者が
+削除する（[運用計画](./sharing-feature-operations.md)）。
 
 MVPのfallbackは端末単位であり、server roomや他memberを一括変更しない。clientがsenderを停止し、
-local eventを独立運用へ切り替える。onlineの一般memberは先に退出RPC、hostはroom closeを試みる。
+local eventを独立運用へ切り替える。onlineの一般memberは先に退出、hostはroom終了を試みる。
 offlineではserver資格を変更できないためlocalで即時停止し、その旨を表示する。fallback後の変更を
 旧roomへ自動mergeせず、再接続しても自動復帰しない。
 
-## 13. error model
+## 13. 画面
 
-UIで分岐が必要なerrorは、message文字列ではなく安定codeで返す。
+| 場所                                 | 追加するもの                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| event一覧（`EventListScreen`）の上部 | login状態の1行と「Googleでログイン」／logout、参加中のroomの一覧              |
+| event一覧のeventごとのmenu           | 「共有」。未共有ならroomを作成、共有中ならroomの画面を開く                    |
+| side menu（`AppSideMenu`）           | 開いているeventの「共有」                                                     |
+| header（`AppHeaderShell`の通知枠）   | 共有中のmemberの帯（色、頭文字、接続の目安）、offline、未送信件数、競合       |
+| roomの画面（新規のdialog）           | 招待URLのcopyとQR、member一覧、残り時間、退出／終了                           |
+| 招待URLを開いたとき                  | 参加preview（event名、host nickname、商品数、期限、人数の上限）とnickname入力 |
+| item                                 | 購入の記録を最後に変えたmemberの表示（`SHR-UX-007`）                          |
+| 通知                                 | 他のmemberの変更、参加、退出（`SHR-UX-008`）                                  |
+| overlay（`AppOverlayLayer`）         | 作成、参加、競合、終了のdialog                                                |
 
-- `not_authenticated`
-- `not_authorized`
-- `sharing_disabled`
-- `room_not_found`
-- `room_initializing`
-- `room_closing`
-- `room_closed`
-- `room_expired`
-- `room_full`
-- `invite_invalid`
-- `invite_expired`
-- `invite_revoked`
-- `rate_limited`
-- `payload_too_large`
-- `invalid_request`
-- `idempotency_conflict`
-- `revision_conflict`
-- `member_inactive`
-- `protocol_mismatch`
-- `operation_in_progress`
+既存の通知は、1件のmessageを表示する形である。続けて届いた通知を失わない表示（まとめる、または
+待ち行列にする）へ拡張する。
 
-各errorはretry可否、outbox状態、利用者向け表示、log levelを
-[protocol](./sharing-feature-protocol.md)へ定義する。
+## 14. error model
 
-## 14. PWA、version、rollback
+UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱う。rulesによる拒否は原因を区別できない
+形で届くため、clientが関連する文書を読んで原因を判定する。code、判定方法、retry可否、outbox状態は
+[protocol](./sharing-feature-protocol.md) 8章に定義する。
 
-- clientとroomは`protocol_version`を持つ。
+## 15. PWA、version、rollback
+
+- clientとroomはprotocol versionを持つ。
 - 非互換clientは通常mutationを送らず、updateまたはlocal fallbackを案内する。
-- Supabase APIと招待URLはWorkboxでcacheしない。
+- Firebaseの通信と招待URLは、Service Workerでcacheしない。
 - Service Worker更新中の旧client／新client混在をbrowser試験する。
-- migrationはforward-onlyとする。
-- rollbackはserver gate OFF、送信停止、互換clientの再配備を先に行う。
-- IndexedDB versionを下げず、旧clientが新storeを無視できるようにする。
-- schemaを破壊的に戻すdown migrationを通常rollbackにしない。
+- rulesの変更は、直前のclientが安全に拒否されるか動き続けるかを確認してからdeployする。
+- rollbackは、server gate OFF、送信停止、互換clientの再配備を先に行う。
+- 共有databaseは既存databaseと別であり、既存databaseのversionに影響しない。
 
-## 15. privacyと診断
+## 16. privacyと診断
 
 診断へ含めてよい候補:
 
@@ -414,7 +463,6 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで返�
 - protocol version
 - session状態
 - 非秘密のroom ID短縮表現
-- server revision
 - outbox状態別件数
 - 最後に成功した同期時刻
 - 安定error code
@@ -422,22 +470,33 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで返�
 含めないもの:
 
 - Auth token
-- 招待URL、QR payload、手入力code
-- service role key、DB password
+- 招待URL、QR payload
+- 管理用credential
 - 商品名、remarks、URL、価格などの業務data
-- nicknameや生のuser ID
-- request payloadとrequest hash
+- nickname、uid、Google accountの情報
 
 保持期間、削除処理、監視項目は[運用計画](./sharing-feature-operations.md)で確定する。
 
-## 16. 主要な採用判断
+## 17. 性能
 
-| 判断                              | 採用理由                                          | 再検討条件                                    |
-| --------------------------------- | ------------------------------------------------- | --------------------------------------------- |
-| local stateとserver replicaを分離 | 既存local機能とoffline dataを守るため             | 共有専用appへ全面移行する場合                 |
-| Realtimeはinvalidateだけ          | 欠落、重複、順序逆転へ耐えるため                  | 別transportで完全順序と再送が保証される場合   |
-| RPC経由mutation                   | 認可、冪等性、不変条件をtransactionへ集約するため | 同等のserver command層を採用する場合          |
-| eventへ安定UUIDを追加             | rename可能な表示名をidentityにしないため          | event store全体をID keyへ移行する場合         |
-| 既存item IDをtextで保持           | 破壊的なID一括変換を避けるため                    | 全import形式と参照を安全にmigrationできる場合 |
-| offline operationを限定           | 誤再送と構造競合を抑えるため                      | pilot実測と追加競合設計が完了した場合         |
-| assignment等を対象外              | 現行の`assignedTo`が安定member IDではないため     | member identityと権限設計を別途追加した場合   |
+- 買い物操作の反応（操作から表示まで）の中で、送信、outbox保存、listenerの処理を待たない。
+- 受信した変更の反映は、利用者の操作と同じcoordinatorを通るため、操作と重なると待ちが生じうる。
+  まとめて反映する間隔と1回の件数を、実測で決める。
+- 共有OFFと共有中のそれぞれで、既存の性能試験（`AGENTS.md`の基準）を満たすことを確認する。
+  測定するまでは性能未確認とする。
+
+## 18. 主要な採用判断
+
+| 判断                                  | 採用理由                                           | 再検討条件                                    |
+| ------------------------------------- | -------------------------------------------------- | --------------------------------------------- |
+| local stateとserver replicaを分離     | 既存local機能とoffline dataを守るため              | 共有専用appへ全面移行する場合                 |
+| Firebase、rulesだけ（2026-12-10決定） | 無料planで運用し、server側programを持たないため    | 回数制限や短い合言葉が必要になった場合        |
+| 全員Google login（2026-12-10決定）    | 端末を替えてもroomへ戻れ、作成者を制限できるため   | loginなしの参加が必要になった場合             |
+| listenerの確定snapshotだけを反映      | cacheや未確定の値を正本にしないため                | ―                                             |
+| 自前のoutbox                          | SDKのoffline queueでは結果不明と拒否を扱えないため | SDKが同等の保証を提供する場合                 |
+| receiptと履歴を持たない               | rulesの参照回数の上限と無料枠の中に収めるため      | 実測で余裕があり、履歴が必要になった場合      |
+| 共有dataを別databaseへ分離            | 既存databaseのversionと保存処理に影響させないため  | ―                                             |
+| eventへ安定UUIDを追加                 | rename可能な表示名をidentityにしないため           | event store全体をID keyへ移行する場合         |
+| 既存item IDをそのまま使う             | 破壊的なID一括変換を避けるため                     | 全import形式と参照を安全にmigrationできる場合 |
+| offline operationを限定               | 誤再送と構造競合を抑えるため                       | 利用実績と追加競合設計が揃った場合            |
+| assignment等を対象外                  | 現行の`assignedTo`が安定member IDではないため      | member identityと権限設計を別途追加した場合   |

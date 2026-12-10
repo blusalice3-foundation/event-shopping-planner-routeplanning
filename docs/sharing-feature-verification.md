@@ -1,9 +1,11 @@
 # 共有・連携機能 検証計画
 
-> 状態: Test plan／機能未着手
+> 状態: Test plan／機能未着手（2026-12-10 改訂）
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
+>
+> 2026-12-10の利用者決定（基盤をFirebaseへ変更、Google login必須など）を反映した。
 
 ## 1. 判定語
 
@@ -19,63 +21,73 @@
 
 ## 2. 現行baseline
 
-2026-07-31のsource監査結果:
+2026-12-10のsource確認の結果:
 
-- 共有UI、Auth、RPC、Realtime、同期runtimeは未実装。
-- `supabase/`、migration、DB試験は存在しない。
-- IndexedDBはversion 5で、共有用の型付きstoreはない。
-- sharing用E2E、複数client、offline、RLS試験はない。
+- 共有UI、Auth、Firestore接続、同期runtimeは未実装。
+- Firebaseの設定、rules、emulatorの構成、rules試験は存在しない。
+- IndexedDBはversion 11で、共有用のdatabaseとstoreはない。
+- sharing用のE2E、複数client、offlineの試験はない。
+- 既存の試験基盤として、Vitest（unit／integration／worker）、Playwrightのbrowser試験、
+  accessibility確認（`npm run test:a11y`）、CSP・依存・architectureの検査がある。
 
 実装とrelease試験はGit管理下のclean working treeで行う。
 
 ## 3. 現行command
 
-| Gate              | command                | 初期状態  |
-| ----------------- | ---------------------- | --------- |
-| type              | `npm run typecheck`    | `NOT RUN` |
-| lint              | `npm run lint`         | `NOT RUN` |
-| unit／integration | `npm run test:run`     | `NOT RUN` |
-| format            | `npm run format:check` | `NOT RUN` |
-| production build  | `npm run build`        | `NOT RUN` |
+| Gate                      | command                                                                | 初期状態  |
+| ------------------------- | ---------------------------------------------------------------------- | --------- |
+| type                      | `npm run typecheck`                                                    | `NOT RUN` |
+| lint                      | `npm run lint`                                                         | `NOT RUN` |
+| format                    | `npm run format:check`                                                 | `NOT RUN` |
+| 文字コード                | `npm run test:encoding`                                                | `NOT RUN` |
+| unit／integration／worker | `npm run test:unit`、`npm run test:integration`、`npm run test:worker` | `NOT RUN` |
+| production build          | `npm run build:release-a`                                              | `NOT RUN` |
+| CSP                       | `npm run verify:csp-policy`                                            | `NOT RUN` |
+| 依存                      | `npm run verify:dependency-usage`                                      | `NOT RUN` |
+| architecture              | `npm run verify:architecture`                                          | `NOT RUN` |
+| 外部serviceの設定         | `npm run verify:provider-policy`                                       | `NOT RUN` |
+| 一般機能のbrowser試験     | `npm run test:browser:functional`                                      | `NOT RUN` |
+| accessibility             | `npm run test:a11y`                                                    | `NOT RUN` |
 
 現在存在しないもの:
 
-- Supabase local migration commandとDB test command
-- pgTAP等のRLS／RPC test
-- Playwright／Cypress等の複数browser E2E
-- axe等のaccessibility自動補助検査
+- Firebase CLI、emulatorの構成、rules試験のcommand
+- 共有機能のbrowser試験（複数のbrowser context）
 
 導入前はこれらを自動`PASS`と記録しない。追加時は`package.json`、tool設定、本書を同じ変更で更新する。
 
+emulatorはJavaを必要とする。開発機とCIのJavaの版がemulatorの要求を満たすかは未確認であり、M2で
+確認する。
+
 ## 4. release gate
 
-| Gate | 内容                                           | 初期状態        |
-| ---- | ---------------------------------------------- | --------------- |
-| G0   | 要件、未決事項、脅威、上限、対応browserの確定  | `NOT RUN`       |
-| G1   | local ID、IndexedDB migration、feature OFF回帰 | `NOT AVAILABLE` |
-| G2   | schema、RPC、RLS、冪等性、競合のDB contract    | `NOT AVAILABLE` |
-| G3   | room作成、参加、snapshot、online同期           | `NOT AVAILABLE` |
-| G4   | offline、複数tab、lifecycle、fallback          | `NOT AVAILABLE` |
-| G5   | browser、PWA、accessibility、security          | `NOT AVAILABLE` |
-| G6   | staging、kill switch、rollback、限定pilot      | `NOT AVAILABLE` |
+| Gate | 内容                                                      | 初期状態        |
+| ---- | --------------------------------------------------------- | --------------- |
+| G0   | 要件、未決事項、脅威、上限、対応browser、login方式の確定  | `NOT RUN`       |
+| G1   | local ID、共有database、feature OFF回帰                   | `NOT AVAILABLE` |
+| G2   | rules、状態遷移、先着、やり直し、上限のserver contract    | `NOT AVAILABLE` |
+| G3   | login、room作成、参加、初期取得、online同期               | `NOT AVAILABLE` |
+| G4   | offline、複数tab、lifecycle、fallback                     | `NOT AVAILABLE` |
+| G5   | browser、PWA、accessibility、security、性能               | `NOT AVAILABLE` |
+| G6   | test用projectでの実利用、停止手順、rollback、無料枠の実測 | `NOT AVAILABLE` |
 
 G0から順に満たす。後続gateの一部が動いても、前段のdata lossやsecurity gateを省略しない。
 
 ## 5. 要件trace
 
-| 要件領域       | 主な要件ID                 | 自動試験                            | 手動試験                       |
-| -------------- | -------------------------- | ----------------------------------- | ------------------------------ |
-| feature gate   | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build    | gate OFF smoke                 |
-| stable ID      | `SHR-ID-*`                 | unit、IDB migration、export／import | rename／duplicate確認          |
-| room作成       | `SHR-ROOM-*`               | RPC、RLS、payload、integration      | 作成dialog                     |
-| 招待／参加     | `SHR-JOIN-*`               | token／code、rate、expiry、E2E      | URL／QR／code                  |
-| 共有data       | `SHR-DATA-*`               | projection、validation、permission  | 共有前preview                  |
-| 同期／競合     | `SHR-SYNC-*`               | multi-client、idempotency、race     | conflict dialog                |
-| offline        | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab     | sleep／PWA復帰                 |
-| lifecycle      | `SHR-LIFE-*`               | state、permission、expiry           | leave／close／fallback         |
-| UX／a11y       | `SHR-UX-*`                 | component、axe導入後                | keyboard、reader、zoom         |
-| security       | `SHR-SEC-*`                | RLS negative、bundle scan、CSP      | devtools／network確認          |
-| non-functional | `SHR-NFR-*`                | performance、migration、monitoring  | mobile回線、incident rehearsal |
+| 要件領域       | 主な要件ID                 | 自動試験                              | 手動試験                        |
+| -------------- | -------------------------- | ------------------------------------- | ------------------------------- |
+| feature gate   | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build      | gate OFF smoke                  |
+| stable ID      | `SHR-ID-*`                 | unit、export／import                  | rename／duplicate確認           |
+| room作成       | `SHR-ROOM-*`               | rules、payload、integration           | 作成dialog                      |
+| 招待／参加     | `SHR-JOIN-*`               | rules、expiry、E2E                    | URL／QR、実機のlogin            |
+| 共有data       | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
+| 同期／競合     | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
+| offline        | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
+| lifecycle      | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
+| UX／a11y       | `SHR-UX-*`                 | component、`test:a11y`                | keyboard、reader、zoom          |
+| security       | `SHR-SEC-*`                | rules negative、bundle scan、CSP      | devtools／network確認           |
+| non-functional | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測 | mobile回線、停止手順のrehearsal |
 
 この表は計画段階のroutingであり、prefix単位の`PASS`を許可しない。M0で全要件IDを1行ずつ、
 自動／手動test case ID、owner、状態へ対応させるtrace matrixを追加する。release候補では要件IDごとに
@@ -90,11 +102,12 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 - renameでIDを維持する。
 - duplicateで新IDを発行する。
 - version付きXLSXの同一event restore、別copy、legacy importの規則が異なる。
-- 新規item IDがUUIDになる。
+- 新規item IDがUUIDになる（手動の1件追加を含む）。
 - 既存の非UUID item IDを破壊しない。
+- Firestoreの文書IDに使えないitem IDを検出する。
 - 共有allowlist以外のfieldをpayloadへ含めない。
-- `orderIndex`、`postponed`、`executeModeItems`の順序をMVP payloadへ含めない。
-- unknown field、enum、数量、文字列上限を拒否する。
+- `url`、`protectionLevel`、`orderIndex`、`postponed`、`executeModeItems`の順序をpayloadへ含めない。
+- unknown field、enum、数量、価格、文字列上限をclientでも拒否する。
 
 ### 6.2 domain state
 
@@ -102,135 +115,154 @@ G0から順に満たす。後続gateの一部が動いても、前段のdata los
 - `ready`と個別operationの同期完了を混同しない。
 - blocked／conflict／outcome unknownのretry判断。
 - purchase statusと限数購入数のvalidation。
-- stable error codeから利用者向けactionへのmapping。
+- 拒否の原因の判定（protocol 8章）と、利用者向けactionへのmapping。
+- やり直しの判定: 自分のoperation IDが残っている、versionが変わっていない、他のmemberが進めた、
+  server値が自分の変更後と同じ、の各場合。
 
 ### 6.3 feature gate
 
-- flag未設定、false、URL欠落、anon key欠落。
-- gate OFF時にSupabase Auth、channel、RPCが0回。
+- flag未設定、false、Firebase設定の欠落。
+- gate OFF時にFirebase SDKの読み込み、Auth、listener、書込が0回。
 - gate OFFでも既存local保存が動く。
-- server gate取得失敗時にfail closedする。
+- 共有の入口を開くまで、Firebaseへの通信が0回。
+- `sharingConfig/runtime`の取得失敗時にfail closedする。
 - SDK管理以外のAuth token copyを作らず、logout後にsessionを復元しない。
 
-## 7. IndexedDB migration
+### 6.4 sharing bridge
 
-version 5のfixtureを使う。
+- 全購入状態mutation入口（edit、execute、focus、map popup、bulk）の変更が拾われる。
+- 受信した変更の反映で、`protectionLevel`の自動変更、確認dialog、価格の必須検査が起きない。
+- 受信した変更の反映で、outbox entryが作られない（送り返さない）。
+- 未確定の端末変更があるitemは、受信で上書きされない。
+- hostではないmemberの、商品内容の編集、追加、削除の入口が止まる。
 
-- 通常10 storeの全dataを保持する。
+## 7. local永続化
+
+既存databaseの実データfixtureを使う。
+
+- `localEventId`の付与後も、既存の全storeの内容を保持する。
 - 大容量のmap dataを破損しない。
-- `syncQueue`を推測変換または自動送信しない。
-- 新しい共有storeを作成する。
-- upgrade途中のabort後に再試行できる。
-- `blocked`と`versionchange`を利用者へ安全に案内する。
+- `syncQueue`（永続化の制御情報）を変更しない。
+- 既存databaseのversionが変わらない。
+- 共有databaseを新規に作成できる。作成途中の失敗後に再試行できる。
+- 共有databaseを開けない場合、共有だけを無効化し、既存storeを初期化しない。
 - quota不足ではlocal storeを初期化せず共有を無効化する。
-- 共有storeをlocalStorageへfallbackしない。
+- 共有databaseをlocalStorageへfallbackしない。
 - reload後にreplicaとoutboxを復元する。
-- unknown schema versionを送信せず隔離する。
+- unknown schema versionのoutboxを送信せず隔離する。
+- outbox保存の前にtabが終了した場合の差を、次の開始時に検出する。
 
-## 8. backend contractとsecurity
+## 8. server contractとsecurity
 
-local Supabase基盤を追加後、少なくとも次を自動化する。
+emulatorの構成を追加後、少なくとも次を自動化する。期待結果の一覧は
+[protocol](./sharing-feature-protocol.md) 6.2を正本とする。
 
-### 8.1 Auth／RLS
+### 8.1 Auth／rules
 
 - 未認証read／writeを拒否。
 - 別room read／writeを拒否。
-- left／blocked memberを拒否。
-- closed／expired roomのserver read、通常write、Realtimeを拒否。
-- client申告actor／role改ざんを無視。
-- public tableの直接mutationを拒否。
-- private invite／receipt／runtime controlのSELECTを拒否。
-- public member rowから生Auth user IDを取得できない。
-- Realtimeで別room rowを取得できない。
+- 退出・removeされたmemberを拒否。
+- closed／期限切れroomのitem、memberのread、writeを拒否。
+- `hostUid`、`role`、`updatedByUid`、`purchaseUpdatedByUid`の詐称を拒否。
+- 本書に列挙していない文書pathへのaccessを拒否。
+- `sharingConfig`へのclientからのwriteを拒否。
+- 他人の`sharingUsers`、他人のjoin proofのreadを拒否。
+- member文書に、Google accountの氏名やmail addressのfieldを書けない。
 
 ### 8.2 invite
 
-- token hash／code HMACだけを保存。
-- expiry、revocation、rotation。
-- code試行上限とrate limit。
-- operator発行creator codeの期限、一回限り消費、失効、並行使用。
-- 同じcredentialの並行joinでmember上限を超えない。
-- previewが秘密や不要なmember情報を返さない。
+- 文書IDを知らない利用者が招待を取得できない。他人が作った招待を一覧できない。
+- 期限切れ、削除済み、別roomの招待で参加できない。
+- `initializing`、`closed`、期限切れ、受付停止、満員のroomへ参加できない。
+- 同じ招待の並行joinでmember上限を超えない。
+- 招待文書とjoin proofが、他のmemberへ招待秘密を見せない。
+- 再発行後、旧招待で参加できない。
 
-### 8.3 idempotency
+### 8.3 やり直し
 
-- 同じoperation ID、kind、payloadの逐次／並行再送。
-- 同じIDを異なるpayloadへ再利用。
-- transaction commit直後の応答喪失。
-- 初回成功後にgate OFF、rate到達、room closing、member退出となっても同じreceipt結果を回収。
-- manual／creator codeのplain hashがreceiptへ残らない。
-- create応答喪失後に非秘密operation IDからroomを確認し、新credentialへrotate。
-- invite rotation応答喪失後に再rotateして不明なcredentialを失効。
-- receipt存在時の資格失効。
-- receiptと業務rowの片方だけが残らない。
+- 同じoperation IDのやり直しで、`rowVersion`が2回進まない。
+- 書込直後の応答喪失を模擬し、やり直しで`confirmed`になる。
+- 他のmemberが進めた後のやり直しで、上書きせず競合になる。
+- 作成、参加、退出、終了を繰り返しても、結果が変わらない。
+- 作成の途中で止まったroomを、再開または終了できる。
 
 ### 8.4 concurrency
 
-- 同じitemへの同時purchase state変更。
-- host内容変更とmember purchase変更の競合。
-- room closeとitem mutationの競合。
-- room control変更で全体revisionが増え、member／item rowの`change_revision`が同じtransactionの
-  room revisionと一致する。
-- invite rotationとjoinの競合。
-- member leaveとoutbox replayの競合。
-- host remove後に対象memberのread、write、Realtimeが同時に失効する。
-- lock順の競合試験でdeadlockがない。
+- 同じitemへの同時purchase変更で、1件だけが確定する。
+- hostの内容変更とmemberのpurchase変更の競合。
+- room終了とitem mutationの競合。
+- 招待の再発行とjoinの競合。
+- member退出とoutboxの送信の競合。
+- hostによるremove後、対象memberのread、writeが失効する。
+- 一括変更の1 transactionが、全件通るか全件通らないかのどちらかになる。
 
-### 8.5 migration
+### 8.5 上限とrulesの制約
 
-- 空DBへのreset。
-- 直前schemaからのforward upgrade。
-- 生成型に未反映のtable／RPC差分を検出。
-- RLS enabled漏れ、grant過多、default executeを検出。
-- server gate OFFを初期値にする。
+- memberの人数、accountごとのroom数、fieldの長さ、数量、価格の上限を超える書込を拒否。
+- 1 batch／1 transactionに含められる件数を、emulatorとtest用projectの両方で測る。
+- write 1件あたりの、rulesによる文書参照の回数を記録する。
+- emulatorと実projectでrulesの挙動が違う点がないかを、test用projectで主要な経路を通して確認する。
+
+### 8.6 deploy
+
+- 空のprojectへrulesとindexをdeployできる。
+- rulesの構文errorや、indexの不足をdeploy前に検出する。
+- `sharingConfig/runtime`の初期値が全gate OFFである。
 
 ## 9. client integration
 
-2つ以上の独立browser contextで試験する。
+2つ以上の独立browser contextで試験する。Google loginは、自動試験ではemulatorのAuthを使い、実際の
+Google loginは手動試験（12章）で確認する。
 
 - hostがroomを作成し、memberがURLで参加する。
 - QRの内容とcopy URLが一致する。
-- manual codeで参加する。
-- 同名eventを自動mergeしない。
-- 初期snapshotの件数とfield mappingが一致する。
-- hostの商品編集がmemberへ反映される。
-- memberのpurchase stateがhostへ反映される。
-- edit、execute、focus、map popup、bulkの全purchase mutationが共通commandを通る。
-- 一般memberは退出できるが、active hostの直接退出は`host_must_close_room`で拒否され終了導線へ移る。
-- Realtime eventの欠落、重複、順序逆転後に収束する。
+- 同名eventを自動mergeしない。item IDが一致するeventだけを紐付け候補に出す。
+- 初期取得の件数とfield mappingが一致する。
+- hostの商品編集、追加、削除がmemberへ反映される。
+- memberの購入の記録（購入状態、限数購入数、価格、remarks）がhostへ反映される。
+- edit、execute、focus、map popup、bulkの全purchase mutationが共有される。
+- 購入の記録を最後に変えたmemberが表示される。hostが後から商品内容を変えても、表示が変わらない。
+- 他のmemberの変更、参加、退出が通知される。続けて届いた通知が失われない。
+- 一般memberは退出できるが、hostの退出は`host_must_close_room`で止まり終了導線へ移る。
+- listenerの切断、重複、順序の入れ替わりの後に収束する。
 - stale versionでconflict dialogを表示する。
-- optimistic update拒否後にcanonical stateへ戻る。
+- optimistic update拒否後にserver確定値へ戻る。
 - reload後にroom linkとserver replicaを復元する。
 - 招待秘密を永続化していない。
+- 別の端末（別のbrowser context）で同じaccountへloginし、参加中のroomを取り直せる。
 
 ## 10. offlineと回復matrix
 
 各caseで、local表示、outbox状態、server副作用、復旧後の収束、利用者表示を確認する。
 
-| case                         | 必須確認                       |
-| ---------------------------- | ------------------------------ |
-| 操作前offline                | allowlist以外をqueueしない     |
-| RPC送信前切断                | operationをqueuedで保持        |
-| RPC処理中切断                | outcome unknownと冪等再送      |
-| RPC成功、Realtime断          | RPC結果とrevisionで確定        |
-| Realtimeだけ切断             | polling／再取得で収束          |
-| tab reload                   | operation IDとpayloadを維持    |
-| device sleep／PWA background | 復帰後に重複送信しない         |
-| Auth token expiry            | refresh後に同じoperationを再送 |
-| room close中                 | 通常outboxを送信しない         |
-| member退出後                 | outboxをblockedにする          |
-| protocol mismatch            | update／local利用を案内        |
-| server write gate OFF        | 自動retryを停止                |
-| storage quota                | local dataを削除しない         |
+| case                         | 必須確認                               |
+| ---------------------------- | -------------------------------------- |
+| 操作前offline                | 購入の記録以外をqueueしない            |
+| 送信前切断                   | operationをqueuedで保持                |
+| 送信中切断                   | outcome unknownと、やり直しによる確定  |
+| 書込成功、listener断         | 書込の結果で確定                       |
+| listenerだけ切断             | 再接続と取り直しで収束                 |
+| tab reload                   | operation IDとpayloadを維持            |
+| outbox保存前のtab終了        | 次の開始時に差を検出して示す           |
+| device sleep／PWA background | 復帰後に重複送信しない                 |
+| Auth tokenの期限切れ         | 更新後に同じoperationをやり直す        |
+| logout                       | 送信を止め、決めた扱いどおりになる     |
+| room終了後                   | outboxを送信しない                     |
+| member退出後                 | outboxをblockedにする                  |
+| protocol mismatch            | update／local利用を案内                |
+| server write gate OFF        | 自動retryを停止                        |
+| 無料枠の超過                 | 失敗を区別して表示し、local dataを保つ |
+| storage quota                | local dataを削除しない                 |
 
 ## 11. 複数tab
 
-- 2 tabが同じroomとoutboxを開く。
-- application writerが1つだけである。
-- owner tab終了後に別tabが安全に引き継ぐ。
+- 2 tabが同じroomを開く。
+- 共有の送受信を行うtabが1つだけである。
+- 送受信を行うtabの終了後に、別tabが安全に引き継ぐ。
 - stale lockを回収する。
 - 同じentryの並行送信がない。
-- 非owner tabはread-onlyで、別event編集によるstaleな`eventLists`全体保存も行わない。
+- lockを持たないtabでは、共有中のeventが編集不可で、理由が表示される。
+- lockを持たないtabで他のeventを編集しても、共有中のeventの保存内容が変わらない。
 - 安全なexclusive lockを利用できない場合は共有sessionを開始しない。
 
 ## 12. browser／PWA
@@ -244,7 +276,9 @@ local Supabase基盤を追加後、少なくとも次を自動化する。
 
 各対象で確認:
 
-- create／join／URL fragment／QR／manual code
+- 実際のGoogle accountでのlogin、logout、再login
+- login後に、開いていた画面（招待の参加previewを含む）へ戻る
+- create／join／URL fragment／QR
 - normal tabとinstalled PWA
 - touchとkeyboard
 - 縦画面／横画面
@@ -252,10 +286,10 @@ local Supabase基盤を追加後、少なくとも次を自動化する。
 - background／resume
 - offline／online
 - Service Worker更新
-- Supabase HTTP／WebSocketがcacheされない
+- Firebaseの通信がcacheされない
 - deep linkを開いた後にfragmentが不要な場所へ残らない
 - fragment読取直後の`history.replaceState`とback／forward履歴
-- cache clear後もserver資格とlocal dataの説明が正しい
+- cache clear後も、再loginでroomへ戻れる
 
 Firefox、Safari、iPhone、iPadは実測なしに正式対応と記載しない。
 
@@ -263,44 +297,48 @@ Firefox、Safari、iPhone、iPadは実測なしに正式対応と記載しない
 
 WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 
-- 共有入口からcreate／join／leave／closeまでkeyboardだけで操作できる。
+- 共有入口からlogin／create／join／leave／closeまでkeyboardだけで操作できる。
 - dialogの初期focus、trap、Esc、close後のfocus復帰。
 - accessible name、heading、dialog title、form error関連付け。
-- syncing、offline、conflict、成功、失敗を適切なlive regionで通知する。
-- 状態を色だけで表現しない。
-- QRと同値のURL／codeをtextで利用できる。
+- syncing、offline、conflict、成功、失敗、他のmemberの変更を適切なlive regionで通知する。
+- 状態と、変更したmemberを色だけで表現しない。
+- QRと同値のURLをtextで利用できる。
 - 200% zoomとreflow。
 - contrast、touch target、reduced motion。
-- timeoutや自動更新で操作中のfocusを奪わない。
+- timeoutや自動更新、通知で操作中のfocusを奪わない。
 - screen readerでmember、未送信件数、error actionを理解できる。
 
-自動toolを追加してもkeyboardとscreen readerの実確認を省略しない。
+自動toolの結果があってもkeyboardとscreen readerの実確認を省略しない。
 
 ## 14. privacy／secret検査
 
-- production bundleにservice role keyやserver secretがない。
-- source mapとenvironment injectionを確認する。
-- console、network error、analyticsへtoken、code、QR payloadが出ない。
+- production bundleにservice accountのkeyや管理用credentialがない。
+- source mapとbuild時の定数の注入を確認する。
+- console、network error、analyticsへ招待秘密、QR payload、Auth tokenが出ない。
 - URL query、Referer、browser historyに招待秘密が出ない。
-- IndexedDB、localStorage、Cache Storageに招待秘密がない。
-- Auth sessionはSupabase SDK管理keyだけに存在し、application独自copyがなく、logoutで削除される。
-- XLSXと診断exportに秘密、Auth ID、商品payloadが不必要に含まれない。
-- CSPが必要なSupabase originだけを許可する。
-- WorkboxがSupabase responseをNetworkOnlyで扱う。
+- IndexedDB、localStorage、Cache Storageに招待秘密がない（login中の一時保存を採る場合は、戻った直後に
+  消えている）。
+- Auth sessionはFirebase SDK管理の場所だけに存在し、application独自copyがなく、logoutで削除される。
+- 共有の文書に、Google accountの氏名、mail address、画像が保存されていない。
+- XLSXと診断exportに秘密、uid、商品payloadが不必要に含まれない。
+- CSPが必要なoriginだけを許可し、`script-src`が緩んでいない。
+- Service WorkerがFirebaseの応答をcacheしない。
 
 ## 15. performanceと上限
 
 仮上限をそのままrelease値にせず、次を実測する。
 
-- 300商品の初期upload時間、payload size、失敗時再開。
-- 300商品のsnapshot時間、memory、IDB書込時間。
+- 300商品の初期登録の時間、write回数、失敗時の再開。
+- 300商品の初期取得の時間、read回数、memory、IDB書込時間。
 - low-end Androidと低速回線での初回join。
-- 同時4 memberの通常mutationとRealtime。
+- 同時5 memberの通常mutationとlistener。
+- 5人、300商品、1日の想定利用での、read／write／delete回数と、無料枠に対する割合。
 - outbox滞留時のUI responsiveness。
-- room終了、cleanup、retentionのDB負荷。
-- SupabaseのAuth、DB、Realtime、egress利用量。
+- room終了時の削除の時間とdelete回数。
+- 共有OFFと共有中のそれぞれで、買い物操作の反応（`AGENTS.md`の基準と手順による手動測定）。
 
-結果に基づき最大member、商品、期限、rate、chunk size、snapshot page sizeを固定する。
+結果に基づき商品上限、accountごとのroom数、1回の書込の件数、最終確認時刻の間隔を固定する。
+測定していない項目は「性能未確認」と書く。
 
 ## 16. rollback／incident rehearsal
 
@@ -308,13 +346,15 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - join／create gate OFF。
 - client gate OFF版deploy。
 - 直前の互換clientへrollback。
-- forward fix migration。
-- Realtime断からpolling収束。
-- invite漏えいとrotation。
-- RLS逸脱時の封じ込め。
+- rulesの修正のdeployと、直前のrulesへの戻し。
+- 全拒否のrulesへの切替（緊急停止）。
+- listener断からの収束。
+- 招待漏えい時の再発行とmemberのremove。
+- rulesの逸脱時の封じ込め。
 - outboxを残したまま共有を停止。
 - explicit fallbackとXLSX退避。
-- retention cleanupの停止／再開。
+- 期限切れroomの定期削除の実行、中断、再実行。
+- 無料枠の超過時の表示と、翌日の回復。
 
 ## 17. release不可条件
 
@@ -326,11 +366,13 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - 重複副作用またはoutbox消失
 - purchase状態のserver不整合
 - secret漏えい
-- rollbackまたはkill switch未検証
+- rollbackまたは停止手順が未検証
 - 対象browserの再現性あるcrash
+- 対象browserでloginできない
 - keyboard／screen readerの主要導線blocker
-- migration／RLS／RPC試験が`NOT AVAILABLE`
-- 仮上限の実測がない
+- rules試験が`NOT AVAILABLE`
+- 仮上限と無料枠の実測がない
+- 共有OFFの既存機能の回帰
 
 ## 18. 証跡の扱い
 
@@ -340,7 +382,7 @@ release証跡には次を含める。
 - date／time
 - commit SHA
 - build ID
-- environmentとschema version
+- environment（emulator／test用project／production）とprotocol version
 - feature gate状態
 - browser／device／OS
 - commandまたは再現手順
@@ -349,5 +391,5 @@ release証跡には次を含める。
 - artifact link
 - reviewer
 
-商品内容、nickname、token、code、session、secretを証跡へ貼らない。canonical文書へ日々の長大な
-進捗を追記せず、issue、CI artifact、release recordへ分離する。
+商品内容、nickname、招待秘密、uid、Google accountの情報、sessionを証跡へ貼らない。canonical文書へ
+日々の長大な進捗を追記せず、issue、CI artifact、release recordへ分離する。
