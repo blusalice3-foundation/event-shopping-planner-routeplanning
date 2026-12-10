@@ -141,7 +141,7 @@ error code、app／protocol version、件数、遅延、gate状態など、運�
 
 - Firebase consoleから、loginしたaccountを識別する番号、共有中の商品内容、nickname、招待文書が見える。
 - loginしたaccountのmail addressと氏名は、Firebaseの認証に保存されない（Googleへ求める情報を本人の識別
-  だけにしているため。2026-12-10に実機で確認した。consoleの画面では、まだ見ていない）。
+  だけにしているため。2026-12-10に実機で確認し、consoleのuserの一覧にも出ないことを利用者が確認した）。
 - 共有中の地図（圧縮したbyte列）、hall定義、各memberの回る順番も、Firebase consoleから見える。
 
 地図は、利用者がXLSXから取り込んだdataである。共有を始めると、その地図が全memberの端末へ配られ、

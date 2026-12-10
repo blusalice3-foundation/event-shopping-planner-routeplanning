@@ -175,12 +175,12 @@ M1（2026-12-10）で、上の表のうち次が変わった。
   （`SHR-DEC-024`、`SHR-DEC-016`。結果は設計7.1）。確認の中で、loginの間の控えの置き場所を決めた
   （`SHR-DEC-033`）。確認用のpageと結果は`artifacts/sharing-m0-login-spike-20261210/`にある。
 - 実際のFirestoreで、rulesの参照回数の数え方がemulatorと同じであることの確認（protocol 6.3）。
+  確認の後、test用projectのrulesは、利用者が全拒否へ戻した。
+- Firebase consoleのuserの一覧に、mail addressが出ないことの確認（利用者が確認した。設計7.1）。
 
-残っている項目（どれも利用者の作業。M1以降の実装は、これらを待たずに進められる）:
+残っている項目（利用者の作業。M1以降の実装は、これを待たずに進められる）:
 
 - production用のFirebase projectを用意する（手順は運用計画3章）。公開の前までに要る。
-- test用projectのFirestoreのrulesを、確認用のものから全拒否へ戻す。
-- Firebase consoleのuserの一覧に、mail addressが出ないことを見る（clientから見た値では確かめた）。
 
 M3へ送った確認:
 
