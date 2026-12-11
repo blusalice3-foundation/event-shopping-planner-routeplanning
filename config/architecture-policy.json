@@ -217,6 +217,12 @@
       "forbiddenTargetRegex": "^src/features/sharing/data/sharingRuntime\\.ts$"
     },
     {
+      "id": "application-startup-no-sharing-screens",
+      "entry": "src/index.tsx",
+      "importKinds": "static",
+      "forbiddenTargetRegex": "^src/features/sharing/(?:qr/|data/(?:roomService|sharingRoomActions)\\.ts$|hooks/useSharingSession\\.ts$|components/(?!SharingStatus\\.tsx$|SharingAccountRow\\.tsx$|SharingEntry\\.tsx$))"
+    },
+    {
       "id": "service-worker-no-sharing",
       "entry": "src/sw.ts",
       "forbiddenTargetRegex": "^src/features/sharing/"
@@ -260,7 +266,7 @@
     },
     {
       "id": "sharing-no-local-storage",
-      "sourceRegex": "^src/features/sharing/",
+      "sourceRegex": "^src/features/sharing/(?!data/signInHandoffStorage\\.ts$)",
       "pattern": "\\blocalStorage\\b"
     },
     {

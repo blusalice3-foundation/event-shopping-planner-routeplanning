@@ -34,6 +34,8 @@ import {
 } from "./features/shopping-list/model/spaceGroupKey";
 import { useSearchScrollRequest } from "./app/state/useSearchScrollRequest";
 import React, {
+  lazy,
+  Suspense,
   useEffect,
   useCallback,
   useMemo,
@@ -63,12 +65,21 @@ import AppHeaderShell from "./features/app-shell/components/AppHeaderShell";
 import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
 import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
-import SharingPanel from "./features/sharing/components/SharingPanel";
+import SharingAccountRow from "./features/sharing/components/SharingAccountRow";
+import type { SharingPanelIntent } from "./features/sharing/types";
 import SharingStatus from "./features/sharing/components/SharingStatus";
+import { sharingClient } from "./features/sharing/data/sharingClient";
+import { uniqueEventName } from "./features/sharing/domain/attachCandidates";
 import {
   useSharingBridgeState,
+  useSharingClientState,
   useSharingEditBlockedNotice,
-} from "./features/sharing/hooks/useSharingSession";
+  useSharingStartup,
+} from "./features/sharing/hooks/useSharingBridgeState";
+import {
+  buildInitialDayModesForBulkAdd,
+  buildInitialExecuteItemsForBulkAdd,
+} from "./features/events/bulkAdd";
 import { sharingAvailability } from "./features/sharing/sharingBuildConfig";
 import BackupRestoreDialog from "./components/BackupRestoreDialog";
 import PersistenceStatusIndicator from "./components/PersistenceStatusIndicator";
@@ -150,6 +161,12 @@ const sortLabels: Record<SortState, string> = {
   LimitedPurchase: "\u9650\u6570",
 };
 
+// 共有の画面は、開いたときに読み込む。機能フラグがOFFの版には、この読込みごと入らない。
+const SharingPanel =
+  import.meta.env.VITE_SHARING_ENABLED === "true"
+    ? lazy(() => import("./features/sharing/components/SharingPanel"))
+    : null;
+
 // 共有との接続。機能フラグがOFFの版では、どちらも何もしない。
 const sharingApplicationOptions = {
   editGuard: sharingBridge.editGuard,
@@ -179,6 +196,15 @@ const App: React.FC = () => {
   // このタブでは編集できない。
   const sharingState = useSharingBridgeState();
   const [sharingPanelOpen, setSharingPanelOpen] = useState(false);
+  const [sharingIntent, setSharingIntent] = useState<SharingPanelIntent>(null);
+  const sharingClientState = useSharingClientState();
+  // イベント名を渡すと、そのイベントの共有（未共有なら作成、共有中ならルーム）を開く。
+  const openSharingPanel = useCallback((eventName?: string) => {
+    setSharingIntent(eventName === undefined ? null : { eventName });
+    setSharingPanelOpen(true);
+  }, []);
+  // loginの戻りや招待のURLで開かれたときは、共有の画面を開く。
+  useSharingStartup(openSharingPanel);
   const sharedEventReadOnly =
     activeEventName !== null && sharingState.blockedEvents.has(activeEventName);
   const conflictRetryButtonRef = useRef<HTMLButtonElement>(null);
@@ -388,10 +414,33 @@ const App: React.FC = () => {
       sharingAvailability.enabled
         ? {
             availability: sharingAvailability,
-            onOpen: () => setSharingPanelOpen(true),
+            // 開いているイベントがあれば、そのイベントの共有を開く。
+            onOpen: () =>
+              openSharingPanel(
+                activeTab === "eventList" || activeEventName === null
+                  ? undefined
+                  : activeEventName,
+              ),
           }
         : null,
-    [],
+    [activeEventName, activeTab, openSharingPanel],
+  );
+  const eventListSharing = useMemo(
+    () =>
+      sharingAvailability.enabled
+        ? {
+            row: (
+              <SharingAccountRow
+                bridge={sharingState}
+                client={sharingClientState}
+                onOpen={() => openSharingPanel()}
+                onSignOut={() => void sharingClient.signOut().catch(() => {})}
+              />
+            ),
+            onShare: openSharingPanel,
+          }
+        : null,
+    [openSharingPanel, sharingClientState, sharingState],
   );
   const {
     setMapTabMenuOpen,
@@ -552,6 +601,32 @@ const App: React.FC = () => {
   });
 
   const commitApplicationSnapshotPatch = application.commitPatch;
+  // 共有ルームの品目を、新しいイベントとしてこの端末へ保存する。同じ名前のイベントへは
+  // 混ぜない（名前が重なるときは別の名前にする）。保存した名前を返す。
+  const handleCreateEventFromSharing = useCallback(
+    async (name: string, items: ShoppingItem[]): Promise<string> => {
+      const currentLists = eventListsRef.current;
+      const eventName = uniqueEventName(name, Object.keys(currentLists));
+      await commitApplicationSnapshotPatch({
+        eventLists: { ...currentLists, [eventName]: items },
+        dayModes: {
+          ...dayModes,
+          [eventName]: buildInitialDayModesForBulkAdd(items),
+        },
+        executeModeItems: {
+          ...executeModeItemsRef.current,
+          [eventName]: buildInitialExecuteItemsForBulkAdd(items),
+        },
+      });
+      return eventName;
+    },
+    [
+      commitApplicationSnapshotPatch,
+      dayModes,
+      eventListsRef,
+      executeModeItemsRef,
+    ],
+  );
   const { flush: flushApplication, isPending: isApplicationPending } =
     application;
   application.handlers.current = {
@@ -2334,11 +2409,15 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-200 font-sans">
       <MutationConfirmationDialog application={application} />
-      {sharingPanelOpen && (
-        <SharingPanel
-          eventLists={eventLists}
-          onClose={() => setSharingPanelOpen(false)}
-        />
+      {sharingPanelOpen && SharingPanel && (
+        <Suspense fallback={null}>
+          <SharingPanel
+            eventLists={eventLists}
+            intent={sharingIntent}
+            onCreateLocalEvent={handleCreateEventFromSharing}
+            onClose={() => setSharingPanelOpen(false)}
+          />
+        </Suspense>
       )}
       {placementRejection && (
         <div
@@ -2761,6 +2840,7 @@ const App: React.FC = () => {
       >
         <AppMainContent
           onPlacementRejected={showPlacementRejection}
+          eventListSharing={eventListSharing}
           eventGeneration={
             activeEventName
               ? application.coordinator.generation(activeEventName)

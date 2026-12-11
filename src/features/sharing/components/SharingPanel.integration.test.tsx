@@ -4,7 +4,12 @@ import type {
   SharingBridge,
   SharingBridgeState,
 } from "../bridge/sharingBridge";
-import type { SharingSdkLoader } from "../data/sharingSdkLoader";
+import {
+  fakeRoomActions,
+  fakeSharingClient,
+  shoppingItem,
+  type FakeSharingClient,
+} from "../../../test/sharingFakes";
 import { editBlockedEventNames } from "../domain/roomLink";
 import type {
   RoomLinkRecord,
@@ -67,6 +72,10 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
     notifyEventIdentityChange: vi.fn(),
     relinkRoom: vi.fn(() => Promise.resolve()),
     removeRoom: vi.fn(() => Promise.resolve()),
+    saveRoomLink: vi.fn((input) =>
+      Promise.resolve(link(input.roomId, input.eventName)),
+    ),
+    putReplicas: vi.fn(() => Promise.resolve()),
     refresh: vi.fn(() => Promise.resolve()),
   };
   return {
@@ -85,43 +94,42 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
   };
 }
 
-const fakeLoader = (
-  load: SharingSdkLoader["load"] = () =>
-    Promise.resolve({ projectId: "esp-sharing-test", stop: async () => {} }),
-) => {
-  const loader: SharingSdkLoader = {
-    load: vi.fn(load),
-    isRequested: () => false,
-  };
-  return loader;
-};
-
 const settle = () => act(async () => {});
 
+/** The panel over a fake bridge and a fake connection (signed out once loaded). */
 function renderPanel(
   bridge: SharingBridge,
-  loader: SharingSdkLoader = fakeLoader(),
+  fake: FakeSharingClient = fakeSharingClient(),
   eventLists: Record<string, { id: string }[]> = {},
 ) {
   const onClose = vi.fn();
   render(
     <SharingPanel
-      eventLists={eventLists}
+      eventLists={Object.fromEntries(
+        Object.entries(eventLists).map(([name, items]) => [
+          name,
+          items.map((item) => shoppingItem(item.id)),
+        ]),
+      )}
       onClose={onClose}
-      dependencies={{ bridge, loader }}
+      dependencies={{
+        bridge,
+        client: fake.client,
+        actions: fakeRoomActions(),
+      }}
     />,
   );
-  return { onClose, loader };
+  return { onClose, client: fake.client };
 }
 
 describe("SharingPanel", () => {
   it("starts local sharing, and loads the connection only in the tab in charge", async () => {
     const fake = fakeBridge();
-    const { loader } = renderPanel(fake.bridge);
+    const { client } = renderPanel(fake.bridge);
     await settle();
     const dialog = screen.getByRole("dialog", { name: "共有" });
     expect(fake.bridge.start).toHaveBeenCalled();
-    expect(loader.load).toHaveBeenCalledOnce();
+    expect(client.connect).toHaveBeenCalledOnce();
     expect(
       within(dialog).getByText("このタブが共有の送受信を担当します。"),
     ).toBeVisible();
@@ -133,36 +141,36 @@ describe("SharingPanel", () => {
   // lockを取れないtabでは理由を表示する。接続の部品も読み込まない。
   it("explains a tab that does not hold the lock and loads nothing there", async () => {
     const fake = fakeBridge({ runtime: runtimeState({}, "follower") });
-    const { loader } = renderPanel(fake.bridge);
+    const { client } = renderPanel(fake.bridge);
     await settle();
     expect(screen.getByRole("status")).toHaveTextContent(
       "別のタブが共有の送受信を担当しています。このタブでは、共有中のイベントを編集できません",
     );
-    expect(loader.load).not.toHaveBeenCalled();
+    expect(client.connect).not.toHaveBeenCalled();
   });
 
   it("loads the connection once the tab takes the lock over", async () => {
     const fake = fakeBridge({ runtime: runtimeState({}, "follower") });
-    const { loader } = renderPanel(fake.bridge);
+    const { client } = renderPanel(fake.bridge);
     await settle();
     fake.set({
       ...runtimeState(),
       lock: { role: "owner", takenOver: true },
     });
     await settle();
-    expect(loader.load).toHaveBeenCalledOnce();
+    expect(client.connect).toHaveBeenCalledOnce();
     expect(screen.getByText(/担当が別のタブから移りました。/)).toBeVisible();
   });
 
   // 安全なlockを提供できないbrowserでは共有sessionを開始しない。
   it("does not start sharing in a browser without a lock", async () => {
     const fake = fakeBridge({ runtime: runtimeState({}, "unsupported") });
-    const { loader } = renderPanel(fake.bridge);
+    const { client } = renderPanel(fake.bridge);
     await settle();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "このブラウザでは複数のタブの調整ができないため、共有を開始できません。",
     );
-    expect(loader.load).not.toHaveBeenCalled();
+    expect(client.connect).not.toHaveBeenCalled();
   });
 
   // 共有databaseが利用できない場合は、共有だけを使えない状態にする。
@@ -173,12 +181,12 @@ describe("SharingPanel", () => {
         databaseMessage: "共有用の保存領域を開けませんでした。",
       }),
     });
-    const { loader } = renderPanel(fake.bridge);
+    const { client } = renderPanel(fake.bridge);
     await settle();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "共有用の保存領域を利用できないため、共有を使えません。買い物リストなどの他の機能は、そのまま使えます。（共有用の保存領域を開けませんでした。）",
     );
-    expect(loader.load).not.toHaveBeenCalled();
+    expect(client.connect).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "もう一度試す" }));
     expect(fake.bridge.refresh).toHaveBeenCalledOnce();
   });
@@ -189,7 +197,10 @@ describe("SharingPanel", () => {
       <SharingPanel
         eventLists={{}}
         onClose={vi.fn()}
-        dependencies={{ bridge: failed.bridge, loader: fakeLoader() }}
+        dependencies={{
+          bridge: failed.bridge,
+          client: fakeSharingClient().client,
+        }}
       />,
     );
     vi.mocked(failed.bridge.start).mockClear();
@@ -198,15 +209,17 @@ describe("SharingPanel", () => {
     first.unmount();
 
     const fake = fakeBridge();
-    const loader = fakeLoader(() => Promise.reject(new Error("offline")));
-    renderPanel(fake.bridge, loader);
+    const failing = fakeSharingClient({}, () =>
+      Promise.reject(new Error("offline")),
+    );
+    const { client } = renderPanel(fake.bridge, failing);
     await settle();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "接続に必要な部品を読み込めませんでした。",
     );
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
     await settle();
-    expect(loader.load).toHaveBeenCalledTimes(2);
+    expect(client.connect).toHaveBeenCalledTimes(2);
   });
 
   it("shows a preparing state until the runtime has read its storage", async () => {
@@ -225,7 +238,7 @@ describe("SharingPanel", () => {
         replicaItemIds: { room: ["a"] },
       }),
     });
-    renderPanel(fake.bridge, fakeLoader(), { 冬の即売会: [{ id: "a" }] });
+    renderPanel(fake.bridge, undefined, { 冬の即売会: [{ id: "a" }] });
     await settle();
     const row = screen.getByText("冬の即売会").closest("li");
     expect(row).toHaveTextContent("共有中");
@@ -240,7 +253,7 @@ describe("SharingPanel", () => {
         replicaItemIds: { room: ["a", "b"] },
       }),
     });
-    renderPanel(fake.bridge, fakeLoader(), {
+    renderPanel(fake.bridge, undefined, {
       新しい名前: [{ id: "a" }, { id: "b" }, { id: "c" }],
       無関係: [{ id: "z" }],
     });
@@ -278,7 +291,7 @@ describe("SharingPanel", () => {
         replicaItemIds: { room: ["a", "b"] },
       }),
     });
-    renderPanel(fake.bridge, fakeLoader(), {
+    renderPanel(fake.bridge, undefined, {
       元: [{ id: "a" }, { id: "b" }],
       複製: [{ id: "a" }],
     });
@@ -293,7 +306,7 @@ describe("SharingPanel", () => {
       within(row)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["「元」へ結び直す", "「複製」へ結び直す"]);
+    ).toEqual(["「元」へ結び直す", "「複製」へ結び直す", "共有ルームを開く"]);
     expect(fake.bridge.relinkRoom).not.toHaveBeenCalled();
 
     // 選んだだけでは結び付けない。やめると、選ぶ前へ戻る。
@@ -328,7 +341,7 @@ describe("SharingPanel", () => {
         replicaItemIds: { room: ["a"], other: [] },
       }),
     });
-    renderPanel(fake.bridge, fakeLoader(), {
+    renderPanel(fake.bridge, undefined, {
       元: [{ id: "a" }],
       複製: [{ id: "a" }],
     });
@@ -362,7 +375,7 @@ describe("SharingPanel", () => {
       blockedEvents: new Set(["旧い名前", "新しい名前", "別の共有"]),
       staleEvents: new Set(["旧い名前"]),
     });
-    renderPanel(fake.bridge, fakeLoader(), {
+    renderPanel(fake.bridge, undefined, {
       旧い名前: [{ id: "a" }],
       別の共有: [{ id: "z" }],
     });
@@ -391,7 +404,7 @@ describe("SharingPanel", () => {
         replicaItemIds: { room: ["a"], gone: ["g"] },
       }),
     });
-    renderPanel(fake.bridge, fakeLoader(), { 別: [{ id: "z" }] });
+    renderPanel(fake.bridge, undefined, { 別: [{ id: "z" }] });
     await settle();
     const rows = screen.getAllByTestId("sharing-room-link-stopped");
     expect(rows[0]).toHaveTextContent(
@@ -413,7 +426,7 @@ describe("SharingPanel", () => {
     vi.mocked(fake.bridge.relinkRoom).mockRejectedValue(
       new Error("「新」は既に別の共有ルームに結び付いています。"),
     );
-    renderPanel(fake.bridge, fakeLoader(), { 新: [{ id: "a" }] });
+    renderPanel(fake.bridge, undefined, { 新: [{ id: "a" }] });
     await settle();
     fireEvent.click(
       screen.getByRole("button", { name: "このイベントへ結び直す" }),
@@ -438,10 +451,10 @@ describe("SharingPanel", () => {
 
   it("says so in a build without sharing", async () => {
     const fake = fakeBridge({ status: "off", runtime: null });
-    const { loader } = renderPanel(fake.bridge);
+    const { client } = renderPanel(fake.bridge);
     await settle();
     expect(screen.getByText("この版では共有を利用できません。")).toBeVisible();
-    expect(loader.load).not.toHaveBeenCalled();
+    expect(client.connect).not.toHaveBeenCalled();
   });
 });
 

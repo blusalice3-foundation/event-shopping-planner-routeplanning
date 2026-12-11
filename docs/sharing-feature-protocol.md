@@ -409,6 +409,17 @@ Cloud Functionsを使わないため、各操作はclientが行うFirestoreの�
 - 上限を超える地図がある場合は、手順1の前に検出して示す。hostは、その地図を除いて共有を始められる
   （`SHR-MAP-005`）。
 
+M3の実装（2026-12-11）:
+
+- 手順1、2、3、6、7を実装した。手順4と5（日ごとの設定と地図）は、M4bで足す。それまでのclientが
+  作るroomは、`mapIds`が空で、日ごとの設定の文書を持たない。
+- 手順1の前に、clientが`sharingConfig/runtime`（`createEnabled`と、受け付けるprotocol version）と、
+  自分の`sharingUsers`（room数の上限）を読み、通らないと分かっている作成を始めない。
+- 再開では、serverにあるitemを読む。端末のeventにないitemがある場合と、共有fieldの内容が端末の
+  eventと違うitemがある場合は、止める（hostは、そのroomを終了して作り直す）。それ以外の場合は、
+  足りないitemだけを登録し、件数が一致してから`open`にする。
+- `itemCount`は、手順3で数えた値を、手順6で書く。
+
 ### 5.2 招待と参加
 
 - preview: clientは招待URLから取り出したinvite IDで`sharingInvites/{inviteId}`を`get`する。存在しない、
@@ -420,6 +431,22 @@ Cloud Functionsを使わないため、各操作はclientが行うFirestoreの�
   `acceptingMembers`、`memberUids`の長さが`maxMembers`以下であること、`joinEnabled`を検査する。
 - 失効: hostが招待文書を削除する。再発行: 削除と新規作成。
 - 同時のjoinで上限を超えないことは、room文書の更新の競合（後着の再試行時に長さの検査で拒否）で守る。
+
+M3の実装（2026-12-11）:
+
+- 招待URLの形は`<origin>/#join=<inviteId>`である。`inviteId`は、24 byteの乱数を、URLで使える
+  文字の32文字で表したものとする。
+- joinの書込の前に、clientは、招待文書の有無と期限、`sharingConfig/runtime`の`joinEnabled`と
+  protocol version、自分の`sharingUsers`（room数の上限）を確かめ、通らないと分かっている参加を
+  始めない。
+- joinの書込を断られたとき、clientは、招待文書の有無、招待の期限、`joinEnabled`とprotocol versionの
+  順で読み直して原因を判定する。どれにも当たらない場合は`room_full`とする。参加前の利用者は
+  room文書を読めないので、満員、hostによる受付停止（`acceptingMembers`）、roomの状態が`open`で
+  ないことは区別できない（8章の`room_full`の判定方法のとおり、推定である）。
+- 既に参加しているaccount（自分の`sharingUsers`の一覧にroomがある）は、joinの書込をせず、roomの
+  内容の取得へ進む。
+- memberの色（`color`）は、uidから決めた候補で参加する。参加の後にmemberの一覧を読み、他のmemberと
+  重なっていれば、空いている色へ書き換える。書き換えに失敗しても、参加は成立したままとする。
 
 ### 5.3 読取と同期
 

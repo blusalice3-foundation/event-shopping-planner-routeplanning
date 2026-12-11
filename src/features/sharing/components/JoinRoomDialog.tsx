@@ -1,0 +1,289 @@
+import React from "react";
+import type { ShoppingItem } from "../../../types/item";
+import {
+  findAttachCandidates,
+  uniqueEventName,
+} from "../domain/attachCandidates";
+import { normalizeNickname, ROOM_SETTINGS } from "../domain/roomDocuments";
+import type { LocalEventItemIds } from "../domain/roomLink";
+import { describeSharingFailure } from "../domain/serverErrors";
+import { toLocalItem } from "../domain/sharedItem";
+import type { SharingSession } from "../hooks/useSharingSession";
+import {
+  formatDateTime,
+  formatRemaining,
+  JOIN_ROOM_PRIVACY,
+} from "./privacyTexts";
+import {
+  buttonClass,
+  cardClass,
+  ErrorNote,
+  headingClass,
+  inputClass,
+  noteClass,
+  primaryButtonClass,
+  PrivacyNotice,
+  useAsyncAction,
+  useLoaded,
+  warningClass,
+} from "./sharingUi";
+
+/**
+ * What an invite leads to, before the user joins (SHR-JOIN-003): the event,
+ * who invites, how much there is, until when and for how many people.
+ * Nothing about the user is sent until the button is pressed.
+ */
+export const JoinRoomDialog: React.FC<{
+  secret: string;
+  session: SharingSession;
+  onJoined(roomId: string): void;
+  onCancel(): void;
+}> = ({ secret, session, onJoined, onCancel }) => {
+  const [nickname, setNickname] = React.useState("");
+  const action = useAsyncAction();
+  const { state, reload } = useLoaded(
+    () => session.actions.previewInvite(secret),
+    secret,
+  );
+  const join = () =>
+    action.run(async () => {
+      const joined = await session.actions.joinRoom(secret, nickname);
+      onJoined(joined.roomId);
+    });
+  return (
+    <section aria-label="共有への参加" data-testid="sharing-join-room">
+      <h3 className={headingClass}>招待された共有</h3>
+      {state.status === "loading" && (
+        <p role="status" className={noteClass}>
+          招待の内容を確かめています…
+        </p>
+      )}
+      {state.status === "failed" && (
+        <>
+          <ErrorNote message={describeSharingFailure(state.error)} />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonClass} onClick={reload}>
+              もう一度確かめる
+            </button>
+            <button type="button" className={buttonClass} onClick={onCancel}>
+              招待を閉じる
+            </button>
+          </div>
+        </>
+      )}
+      {state.status === "ready" && (
+        <>
+          <dl className={cardClass} data-testid="sharing-join-preview">
+            <div className="flex gap-2">
+              <dt className="font-bold">イベント</dt>
+              <dd>{state.value.invite.eventLabel}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-bold">招待した人</dt>
+              <dd>{state.value.invite.hostNickname}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-bold">品目</dt>
+              <dd>{state.value.invite.itemCount.toLocaleString("ja-JP")}件</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-bold">期限</dt>
+              <dd>
+                {formatDateTime(state.value.invite.expiresAt)}（
+                {formatRemaining(state.value.invite.expiresAt, Date.now())}）
+              </dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-bold">人数の上限</dt>
+              <dd>{state.value.invite.maxMembers}人</dd>
+            </div>
+          </dl>
+          {state.value.alreadyMember ? (
+            <p className={noteClass}>
+              このアカウントは、この共有に既に参加しています。この端末へ取り込めます。
+            </p>
+          ) : (
+            <>
+              <PrivacyNotice text={JOIN_ROOM_PRIVACY} />
+              <label className="my-2 block text-sm font-bold">
+                ニックネーム（参加者に表示されます。
+                {ROOM_SETTINGS.nicknameMaxLength}文字まで）
+                <input
+                  className={inputClass}
+                  value={nickname}
+                  maxLength={ROOM_SETTINGS.nicknameMaxLength}
+                  autoComplete="off"
+                  onChange={(event) => setNickname(event.target.value)}
+                />
+              </label>
+            </>
+          )}
+          <ErrorNote message={action.error} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={primaryButtonClass}
+              disabled={
+                action.busy ||
+                (!state.value.alreadyMember &&
+                  normalizeNickname(nickname) === null)
+              }
+              onClick={join}
+            >
+              {state.value.alreadyMember ? "この端末へ取り込む" : "参加する"}
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={action.busy}
+              onClick={onCancel}
+            >
+              やめる
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+};
+
+/**
+ * Links a room the account is in to an event of this device (SHR-JOIN-006).
+ * An event is offered only when it holds items of the room; the user picks
+ * it. An event that merely has the same name is never merged: the room is
+ * taken in as a new event under another name.
+ */
+export const AttachRoomView: React.FC<{
+  roomId: string;
+  session: SharingSession;
+  events: LocalEventItemIds;
+  onCreateLocalEvent(name: string, items: ShoppingItem[]): Promise<string>;
+  onDone(): void;
+  onCancel(): void;
+}> = ({ roomId, session, events, onCreateLocalEvent, onDone, onCancel }) => {
+  const action = useAsyncAction();
+  const { state, reload } = useLoaded(
+    () => session.actions.loadRoom(roomId),
+    roomId,
+  );
+  const links = session.bridge.runtime?.links ?? [];
+  if (state.status === "loading")
+    return (
+      <p role="status" className={noteClass}>
+        共有の内容を受け取っています…
+      </p>
+    );
+  if (state.status === "failed")
+    return (
+      <section aria-label="共有の取り込み">
+        <ErrorNote message={describeSharingFailure(state.error)} />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={buttonClass} onClick={reload}>
+            もう一度受け取る
+          </button>
+          <button type="button" className={buttonClass} onClick={onCancel}>
+            戻る
+          </button>
+        </div>
+      </section>
+    );
+  const snapshot = state.value;
+  const roomItems = snapshot.items;
+  if (!roomItems)
+    return (
+      <section aria-label="共有の取り込み">
+        <p role="alert" className={warningClass}>
+          この共有は
+          {snapshot.phase === "expired"
+            ? "期限が切れている"
+            : snapshot.phase === "closed"
+              ? "終了している"
+              : "まだ作成の途中の"}
+          ため、この端末へ取り込めません。
+        </p>
+        <button type="button" className={buttonClass} onClick={onCancel}>
+          戻る
+        </button>
+      </section>
+    );
+  const candidates = findAttachCandidates(
+    roomItems.map((item) => item.itemId),
+    events,
+    links,
+  );
+  const names = Object.keys(events);
+  const newName = uniqueEventName(snapshot.room.eventLabel, names);
+  const attach = (eventName: string) =>
+    action.run(async () => {
+      await session.actions.attachRoom(snapshot, eventName);
+      onDone();
+    });
+  const takeIn = () =>
+    action.run(async () => {
+      const created = await onCreateLocalEvent(
+        newName,
+        roomItems.map((item) => toLocalItem(item.itemId, item.fields)),
+      );
+      await session.actions.attachRoom(snapshot, created);
+      onDone();
+    });
+  return (
+    <section aria-label="共有の取り込み" data-testid="sharing-attach-room">
+      <h3 className={headingClass}>
+        「{snapshot.room.eventLabel}」をこの端末へ取り込む
+      </h3>
+      <p className={noteClass}>
+        共有の品目は{roomItems.length.toLocaleString("ja-JP")}件です。
+      </p>
+      {candidates.length > 0 && (
+        <>
+          <p className={noteClass}>
+            同じ品目を持つイベントが、この端末にあります。結び付けるイベントを選ぶか、新しいイベントとして取り込んでください（自動では結び付けません）。
+          </p>
+          <ul>
+            {candidates.map((candidate) => (
+              <li key={candidate.eventName} className={cardClass}>
+                <p className="my-1">
+                  {candidate.eventName}（一致する品目{" "}
+                  {candidate.matchedItemCount}件）
+                </p>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  disabled={action.busy}
+                  onClick={() => attach(candidate.eventName)}
+                >
+                  「{candidate.eventName}」へ結び付ける
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {candidates.length === 0 && names.includes(snapshot.room.eventLabel) && (
+        <p className={noteClass}>
+          同じ名前のイベントがこの端末にありますが、共有の品目を1件も含んでいないため、別のイベントとして取り込みます。
+        </p>
+      )}
+      <ErrorNote message={action.error} />
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={candidates.length ? buttonClass : primaryButtonClass}
+          disabled={action.busy}
+          onClick={takeIn}
+        >
+          新しいイベント「{newName}」として取り込む
+        </button>
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={action.busy}
+          onClick={onCancel}
+        >
+          あとで
+        </button>
+      </div>
+    </section>
+  );
+};

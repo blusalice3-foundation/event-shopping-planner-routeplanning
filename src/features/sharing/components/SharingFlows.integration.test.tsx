@@ -1,0 +1,721 @@
+/**
+ * The sharing panel from the user's side: creating a room, the invite,
+ * joining, taking a room in, resuming and ending. The server is the
+ * in-memory fake; the room operations and the screens are the real ones.
+ */
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createFakeSharingWorld,
+  type FakeSharingWorld,
+} from "../../../test/sharingFakeServer";
+import { fakeSharingClient, shoppingItem } from "../../../test/sharingFakes";
+import type { ShoppingItem } from "../../../types/item";
+import type {
+  SharingBridge,
+  SharingBridgeState,
+} from "../bridge/sharingBridge";
+import { parseInviteText } from "../domain/inviteLink";
+import { ROOM_SETTINGS } from "../domain/roomDocuments";
+import { SharingServerError } from "../domain/serverErrors";
+import type {
+  ReplicaRecord,
+  RoomLinkRecord,
+  SharingRuntimeState,
+  SharingTabRole,
+} from "../types";
+import SharingPanel, { type SharingPanelIntent } from "./SharingPanel";
+
+const EVENT = "夏の即売会";
+const items = (count: number, prefix = "item") =>
+  Array.from({ length: count }, (_, index) =>
+    shoppingItem(`${prefix}-${index}`),
+  );
+
+/** The sharing records of one device, behind the bridge's interface. */
+function fakeDevice(role: SharingTabRole = "owner") {
+  let runtime: SharingRuntimeState = {
+    database: "ready",
+    databaseMessage: null,
+    lock: { role, takenOver: false },
+    links: [],
+    replicaItemIds: {},
+  };
+  const listeners = new Set<() => void>();
+  let state: SharingBridgeState;
+  const publish = (next: SharingRuntimeState) => {
+    runtime = next;
+    state = {
+      status: "running",
+      runtime,
+      blockedEvents: new Set(),
+      staleEvents: new Set(),
+    };
+    for (const listener of [...listeners]) listener();
+  };
+  publish(runtime);
+  const putReplicas = (records: readonly ReplicaRecord[]) => {
+    const [first] = records;
+    if (!first) return;
+    publish({
+      ...runtime,
+      replicaItemIds: {
+        ...runtime.replicaItemIds,
+        [first.roomId]: records.map((record) => record.itemId),
+      },
+    });
+  };
+  const bridge: SharingBridge = {
+    start: vi.fn(),
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    editGuard: {
+      blockedEventNames: () => state.blockedEvents,
+      blockedReason: () => "理由",
+    },
+    onEditBlocked: () => () => {},
+    notifyEventIdentityChange: vi.fn(),
+    relinkRoom: vi.fn(() => Promise.resolve()),
+    refresh: vi.fn(() => Promise.resolve()),
+    saveRoomLink: vi.fn(async (input, replicas = []) => {
+      const record: RoomLinkRecord = {
+        schemaVersion: 1,
+        ...input,
+        state: "linked",
+        linkedAt: 1,
+        updatedAt: 1,
+      };
+      publish({
+        ...runtime,
+        links: [
+          ...runtime.links.filter((link) => link.roomId !== input.roomId),
+          record,
+        ],
+      });
+      putReplicas(replicas);
+      return record;
+    }),
+    putReplicas: vi.fn(async (records) => putReplicas(records)),
+    removeRoom: vi.fn(async (roomId) => {
+      const { [roomId]: _dropped, ...rest } = runtime.replicaItemIds;
+      publish({
+        ...runtime,
+        links: runtime.links.filter((link) => link.roomId !== roomId),
+        replicaItemIds: rest,
+      });
+    }),
+  };
+  return { bridge, links: () => runtime.links, runtime: () => runtime };
+}
+
+interface PanelOptions {
+  world: FakeSharingWorld;
+  /** Null: connected and signed out. */
+  uid: string | null;
+  eventLists?: Record<string, ShoppingItem[]>;
+  intent?: SharingPanelIntent;
+  invite?: string | null;
+  role?: SharingTabRole;
+}
+
+function renderPanel(options: PanelOptions) {
+  const device = fakeDevice(options.role);
+  const fake = fakeSharingClient({
+    connection: "ready",
+    auth: options.uid
+      ? { status: "signed-in", uid: options.uid }
+      : { status: "signed-out" },
+    pendingInvite: options.invite ?? null,
+  });
+  const uid = options.uid;
+  const client = {
+    ...fake.client,
+    session: () => (uid ? { uid, server: options.world.serverFor(uid) } : null),
+  };
+  const onCreateLocalEvent = vi.fn(
+    async (name: string, _items: ShoppingItem[]) => name,
+  );
+  const view = render(
+    <SharingPanel
+      eventLists={options.eventLists ?? {}}
+      intent={options.intent ?? null}
+      onClose={vi.fn()}
+      onCreateLocalEvent={onCreateLocalEvent}
+      dependencies={{ bridge: device.bridge, client }}
+    />,
+  );
+  return { ...view, device, client, fake, onCreateLocalEvent };
+}
+
+const type = (label: RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const click = (name: string | RegExp) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+/** A room `host` created and opened from another device, with an invite. */
+async function hostedRoom(world: FakeSharingWorld, count = 3) {
+  const first = renderPanel({
+    world,
+    uid: "host",
+    eventLists: { [EVENT]: items(count) },
+    intent: { eventName: EVENT },
+  });
+  type(/ニックネーム/, "ほすと");
+  click("共有を始める");
+  const url = await screen.findByTestId("sharing-invite-url");
+  const secret = parseInviteText((url as HTMLInputElement).value);
+  if (!secret) throw new Error("no invite on screen");
+  const [link] = first.device.links();
+  first.unmount();
+  return { roomId: link?.roomId ?? "", secret };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("creating a room", () => {
+  // 作成前に、共有する項目・人数の上限・期限・残るリスクを表示する。
+  it("shows what will be shared before anything is sent, then creates and shows the invite", async () => {
+    const world = createFakeSharingWorld();
+    const { device } = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(3) },
+      intent: { eventName: EVENT },
+    });
+    const dialog = await screen.findByTestId("sharing-create-room");
+    expect(dialog).toHaveTextContent(`「${EVENT}」の共有を始める`);
+    expect(dialog).toHaveTextContent("3件（上限300件）");
+    expect(dialog).toHaveTextContent("あなたを含めて5人まで");
+    expect(dialog).toHaveTextContent("始めてから72時間");
+    expect(within(dialog).getByTestId("sharing-privacy-notice")).toBeVisible();
+    // ここまでにサーバーへ送ったのは、自分の共有ルームの一覧の読み取りだけ。
+    expect(
+      world.calls.filter((call) => !call.endsWith(" getUserRoomLists")),
+    ).toEqual([]);
+
+    // ニックネームを入れるまでは始められない。
+    expect(screen.getByRole("button", { name: "共有を始める" })).toBeDisabled();
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+
+    const detail = await screen.findByTestId("sharing-room-detail");
+    await waitFor(() =>
+      expect(screen.getByTestId("sharing-room-phase")).toHaveTextContent(
+        "共有中です。",
+      ),
+    );
+    expect(detail).toHaveTextContent("1人（上限5人）");
+    expect(detail).toHaveTextContent("ほすと（共有を始めた人）");
+    const [link] = device.links();
+    expect(link).toMatchObject({ eventName: EVENT, role: "host", uid: "host" });
+    expect(world.rooms.get(link!.roomId)).toMatchObject({
+      status: "open",
+      itemCount: 3,
+    });
+
+    // 招待：QRコードと、同じ内容のコピーできる文字列。
+    const url = (await screen.findByTestId(
+      "sharing-invite-url",
+    )) as HTMLInputElement;
+    const [invite] = [...world.invites.values()];
+    expect(url.value).toBe(
+      `${window.location.origin}/#join=${invite?.inviteId}`,
+    );
+    expect(url.readOnly).toBe(true);
+    expect(await screen.findByTestId("sharing-invite-qr")).toBeVisible();
+    // 秘密は、端末の記録にも、アドレスにも入らない。
+    expect(JSON.stringify(device.runtime())).not.toContain(invite!.inviteId);
+    expect(window.location.href).not.toContain(invite!.inviteId);
+  });
+
+  it("copies the invite link, and makes a new one on request", async () => {
+    const world = createFakeSharingWorld();
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(1) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    const url = (await screen.findByTestId(
+      "sharing-invite-url",
+    )) as HTMLInputElement;
+    const first = url.value;
+    click("URLをコピー");
+    expect(await screen.findByText("コピーしました。")).toBeVisible();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(first);
+
+    click("招待を作り直す");
+    const confirm = screen.getByRole("group", {
+      name: "招待の作り直しの確認",
+    });
+    expect(confirm).toHaveTextContent(
+      "今までの招待のURLとQRコードは使えなくなります",
+    );
+    fireEvent.click(within(confirm).getByRole("button", { name: "やめる" }));
+    expect(world.invites.size).toBe(1);
+    click("招待を作り直す");
+    click("作り直す");
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("sharing-invite-url") as HTMLInputElement).value,
+      ).not.toBe(first),
+    );
+    expect(world.invites.size).toBe(1);
+    expect(parseInviteText(first)).not.toBe([...world.invites.keys()][0]);
+  });
+
+  it("does not offer to start while an item cannot be shared", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: [shoppingItem("a/b"), shoppingItem("ok")] },
+      intent: { eventName: EVENT },
+    });
+    const dialog = await screen.findByTestId("sharing-create-room");
+    expect(dialog).toHaveTextContent("共有できない内容の品目が1件あります。");
+    expect(dialog).toHaveTextContent("1件目: 品目のIDを共有に使えません");
+    type(/ニックネーム/, "ほすと");
+    expect(screen.getByRole("button", { name: "共有を始める" })).toBeDisabled();
+    click("やめる");
+    expect(screen.queryByTestId("sharing-create-room")).toBeNull();
+    expect(world.calls.some((call) => call.endsWith("createRoom"))).toBe(false);
+  });
+
+  // 完了条件：作成の応答を失っても、共有ルームを見つけて再開または終了できる。
+  it("finds an interrupted creation again and resumes it", async () => {
+    const world = createFakeSharingWorld();
+    world.failNext("createItems", new SharingServerError("network"));
+    const { device } = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(3) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "サーバーと通信できませんでした。",
+    );
+    expect(screen.getByTestId("sharing-create-room")).toHaveTextContent(
+      "「共有中のイベント」の一覧から再開または終了できます。",
+    );
+    const [link] = device.links();
+    expect(world.rooms.get(link!.roomId)?.status).toBe("initializing");
+
+    click("やめる");
+    click("共有ルームを開く");
+    await waitFor(() =>
+      expect(screen.getByTestId("sharing-room-phase")).toHaveTextContent(
+        "作成の途中です（まだ誰も参加できません）。",
+      ),
+    );
+    expect(screen.queryByTestId("sharing-invite")).toBeNull();
+    click("作成を再開する");
+    await waitFor(() =>
+      expect(screen.getByTestId("sharing-room-phase")).toHaveTextContent(
+        "共有中です。",
+      ),
+    );
+    expect(world.rooms.get(link!.roomId)).toMatchObject({
+      status: "open",
+      itemCount: 3,
+    });
+  });
+
+  it("ends an interrupted creation after a confirmation", async () => {
+    const world = createFakeSharingWorld();
+    world.failNext("createItems", new SharingServerError("network"));
+    const { device } = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(3) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByRole("alert");
+    const roomId = device.links()[0]!.roomId;
+    click("やめる");
+    click("共有ルームを開く");
+    await screen.findByText("作成の途中です（まだ誰も参加できません）。");
+
+    click("共有を終了する");
+    const confirm = screen.getByRole("group", { name: "確認" });
+    expect(confirm).toHaveTextContent("サーバーの共有の内容は削除され");
+    fireEvent.click(within(confirm).getByRole("button", { name: "やめる" }));
+    expect(world.rooms.get(roomId)?.status).toBe("initializing");
+    click("共有を終了する");
+    click("終了する");
+    await waitFor(() => expect(device.links()).toEqual([]));
+    expect(world.rooms.get(roomId)?.status).toBe("closed");
+    expect(world.users.get("host")?.hostedRoomIds).toEqual([]);
+    expect(screen.getByText("共有中のイベントはありません。")).toBeVisible();
+  });
+});
+
+describe("joining by invite", () => {
+  // 参加の前に、イベント名・招待した人・品目数・期限・人数の上限を表示する。
+  it("previews the room, joins, and takes it in as a new event", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const { device, client, onCreateLocalEvent } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+    });
+    const preview = await screen.findByTestId("sharing-join-preview");
+    expect(preview).toHaveTextContent(`イベント${EVENT}`);
+    expect(preview).toHaveTextContent("招待した人ほすと");
+    expect(preview).toHaveTextContent("品目3件");
+    expect(preview).toHaveTextContent("人数の上限5人");
+    expect(preview).toHaveTextContent(/期限.+あと/);
+    // 参加するまでは、参加者として記録されない。
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+    expect(screen.getByRole("button", { name: "参加する" })).toBeDisabled();
+
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    const attach = await screen.findByTestId("sharing-attach-room");
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    // 招待の秘密は、使い終わったら手放す。
+    expect(client.setPendingInvite).toHaveBeenCalledWith(null);
+    expect(attach).toHaveTextContent("共有の品目は3件です。");
+    expect(device.links()).toEqual([]);
+
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    expect(onCreateLocalEvent).toHaveBeenCalledOnce();
+    const [name, taken] = onCreateLocalEvent.mock.calls[0]!;
+    expect(name).toBe(EVENT);
+    expect(taken.map((item) => item.id)).toEqual([
+      "item-0",
+      "item-1",
+      "item-2",
+    ]);
+    expect(taken[0]).toMatchObject({ title: "新刊item-0", quantity: 1 });
+    expect(device.links()).toMatchObject([
+      { roomId, eventName: EVENT, role: "member", uid: "guest" },
+    ]);
+    expect(device.runtime().replicaItemIds[roomId]).toEqual([
+      "item-0",
+      "item-1",
+      "item-2",
+    ]);
+  });
+
+  // 完了条件：同名のイベントを、IDの確認なしにmergeしない。
+  it("never merges an event for its name alone", async () => {
+    const world = createFakeSharingWorld();
+    const { secret } = await hostedRoom(world);
+    const { device, onCreateLocalEvent } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+      eventLists: { [EVENT]: items(3, "other") },
+    });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    const attach = await screen.findByTestId("sharing-attach-room");
+    expect(attach).toHaveTextContent(
+      "同じ名前のイベントがこの端末にありますが、共有の品目を1件も含んでいないため、別のイベントとして取り込みます。",
+    );
+    expect(screen.queryByRole("button", { name: /へ結び付ける/ })).toBeNull();
+    click(`新しいイベント「${EVENT}（共有）」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    expect(onCreateLocalEvent.mock.calls[0]?.[0]).toBe(`${EVENT}（共有）`);
+    expect(device.links()[0]?.eventName).toBe(`${EVENT}（共有）`);
+  });
+
+  // 品目IDが一致するイベントは候補として示し、利用者が選んだときだけ結び付ける。
+  it("offers an event that holds the room's items and links it only when chosen", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const { device, onCreateLocalEvent } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+      eventLists: { 手元の写し: items(2), 無関係: items(2, "x") },
+    });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    const attach = await screen.findByTestId("sharing-attach-room");
+    expect(attach).toHaveTextContent("手元の写し（一致する品目 2件）");
+    expect(attach).not.toHaveTextContent("無関係（");
+    expect(attach).toHaveTextContent("自動では結び付けません");
+    expect(device.links()).toEqual([]);
+    click("「手元の写し」へ結び付ける");
+    await screen.findByTestId("sharing-room-detail");
+    expect(onCreateLocalEvent).not.toHaveBeenCalled();
+    expect(device.links()).toMatchObject([{ roomId, eventName: "手元の写し" }]);
+  });
+
+  // 完了条件：招待の無効・期限切れ・満員・受付停止を区別して表示できる。
+  it("says whether an invite is invalid, expired, full or stopped", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const shown = async (prepare: () => void, join = false) => {
+      prepare();
+      const view = renderPanel({ world, uid: "late", invite: secret });
+      if (join) {
+        await screen.findByTestId("sharing-join-preview");
+        type(/ニックネーム/, "おそい");
+        click("参加する");
+      }
+      const text = (await screen.findByRole("alert")).textContent;
+      view.unmount();
+      return text;
+    };
+    const texts = [
+      await shown(() => {
+        world.gate = { ...world.gate!, joinEnabled: false };
+      }),
+      await shown(() => {
+        world.gate = { ...world.gate!, joinEnabled: true };
+        world.rooms.set(roomId, {
+          ...world.rooms.get(roomId)!,
+          memberUids: ["host", "a", "b", "c", "d"],
+        });
+      }, true),
+      await shown(() => {
+        world.invites.set(secret, {
+          ...world.invites.get(secret)!,
+          expiresAt: Date.now() - 1,
+        });
+      }),
+      await shown(() => {
+        world.invites.delete(secret);
+      }),
+    ];
+    expect(texts[0]).toContain("共有の受付を、運用側で止めています。");
+    expect(texts[1]).toContain("人数が上限に達しているため");
+    expect(texts[2]).toContain("この招待は期限が切れています。");
+    expect(texts[3]).toContain("この招待は無効です。");
+    expect(new Set(texts).size).toBe(4);
+    expect(world.rooms.get(roomId)?.memberUids).not.toContain("late");
+  });
+
+  it("asks a signed-out user to log in first, and keeps the invite meanwhile", async () => {
+    const world = createFakeSharingWorld();
+    const { client } = renderPanel({
+      world,
+      uid: null,
+      invite: "x".repeat(32),
+    });
+    const waiting = await screen.findByTestId("sharing-invite-waiting");
+    expect(waiting).toHaveTextContent("共有への招待を開いています。");
+    expect(waiting).toHaveTextContent("ログインしてください");
+    expect(screen.queryByTestId("sharing-join-room")).toBeNull();
+    expect(world.calls).toEqual([]);
+    click("Googleでログイン");
+    expect(client.startSignIn).toHaveBeenCalledOnce();
+    click("招待を閉じる");
+    expect(client.setPendingInvite).toHaveBeenCalledWith(null);
+  });
+
+  it("joins only in the tab that is in charge of sharing", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({
+      world,
+      uid: "guest",
+      invite: "x".repeat(32),
+      role: "follower",
+    });
+    expect(
+      await screen.findByTestId("sharing-invite-waiting"),
+    ).toHaveTextContent(
+      "参加の操作は、共有を担当しているタブで行ってください。",
+    );
+    expect(world.calls).toEqual([]);
+  });
+
+  it("opens an invite the user pastes", async () => {
+    const world = createFakeSharingWorld();
+    const { client } = renderPanel({ world, uid: "guest" });
+    await screen.findByText("招待を受け取った場合");
+    expect(screen.getByRole("button", { name: "招待を開く" })).toBeDisabled();
+    type(/招待のURL/, "https://app.example/");
+    click("招待を開く");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "招待のURLとして読み取れませんでした。",
+    );
+    const secret = "A".repeat(32);
+    type(/招待のURL/, ` https://app.example/#join=${secret} `);
+    click("招待を開く");
+    expect(client.setPendingInvite).toHaveBeenCalledExactlyOnceWith(secret);
+  });
+});
+
+describe("a room on another device of the same account", () => {
+  // 完了条件：別の端末で同じアカウントへloginすると、参加中の共有ルームを取り直せる。
+  it("is listed from the server and can be taken in", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId } = await hostedRoom(world);
+    const { device, onCreateLocalEvent } = renderPanel({ world, uid: "host" });
+    const row = await screen.findByTestId("sharing-account-room");
+    expect(row).toHaveTextContent("共有ルーム 1（あなたが始めた共有）");
+    fireEvent.click(within(row).getByRole("button", { name: "開く" }));
+    const detail = await screen.findByTestId("sharing-room-detail");
+    expect(detail).toHaveTextContent(
+      "この共有ルームは、まだこの端末のイベントに結び付いていません。",
+    );
+    await screen.findByText(`「${EVENT}」の共有`);
+    // ホストは、新しい端末でも招待を読み直せる。
+    expect(await screen.findByTestId("sharing-invite-url")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "この端末の結び付けを外す" }),
+    ).toBeNull();
+    click("この端末へ取り込む");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await waitFor(() =>
+      expect(device.links()).toMatchObject([{ roomId, role: "host" }]),
+    );
+    expect(onCreateLocalEvent).toHaveBeenCalledOnce();
+  });
+
+  it("is not listed again once this device has it", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(2) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+    click("戻る");
+    await screen.findByText("共有中のイベント");
+    await act(async () => {});
+    expect(screen.queryByTestId("sharing-account-room")).toBeNull();
+    expect(screen.getByTestId("sharing-room-link")).toHaveTextContent(EVENT);
+    // 共有中のイベントは、もう一度「共有を始める」の一覧には出ない。
+    expect(
+      screen.getByText("共有を始められるイベントがありません。"),
+    ).toBeVisible();
+  });
+
+  it("says so when the list cannot be read, and tries again", async () => {
+    const world = createFakeSharingWorld();
+    world.failNext("getUserRoomLists", new SharingServerError("network"));
+    renderPanel({ world, uid: "host" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "サーバーと通信できませんでした。",
+    );
+    click("もう一度確かめる");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+});
+
+describe("leaving a room on this device", () => {
+  const joinedDevice = async (world: FakeSharingWorld) => {
+    const { roomId, secret } = await hostedRoom(world);
+    const view = renderPanel({ world, uid: "guest", invite: secret });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    await screen.findByText("共有中です。");
+    return { ...view, roomId };
+  };
+
+  // 結び付けの解除は、この端末の記録だけを消す。
+  it("unlinks on this device only, after a confirmation", async () => {
+    const world = createFakeSharingWorld();
+    const { device, roomId } = await joinedDevice(world);
+    // 参加者には、招待も終了も出さない。
+    expect(screen.queryByTestId("sharing-invite")).toBeNull();
+    expect(screen.queryByRole("button", { name: "共有を終了する" })).toBeNull();
+    const before = world.calls.length;
+    click("この端末の結び付けを外す");
+    expect(screen.getByRole("group", { name: "確認" })).toHaveTextContent(
+      "この端末の結び付けだけを外します。サーバーの共有はそのまま残り",
+    );
+    click("結び付けを外す");
+    await waitFor(() => expect(device.links()).toEqual([]));
+    // サーバーへ送るのは、一覧へ戻った画面の読み取りだけ。
+    await screen.findByTestId("sharing-account-room");
+    expect(world.calls.slice(before)).toEqual(["guest getUserRoomLists"]);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    // loginしていれば、サーバーの一覧から取り直せる。
+    expect(await screen.findByTestId("sharing-account-room")).toBeVisible();
+  });
+
+  it("leaves the room after a confirmation", async () => {
+    const world = createFakeSharingWorld();
+    const { device, roomId } = await joinedDevice(world);
+    click("退出する");
+    expect(screen.getByRole("group", { name: "確認" })).toHaveTextContent(
+      "共有から退出します。",
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "確認" })).getByRole("button", {
+        name: "退出する",
+      }),
+    );
+    await waitFor(() => expect(device.links()).toEqual([]));
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+    expect(world.users.get("guest")?.joinedRoomIds).toEqual([]);
+  });
+
+  it("shows a room that has expired, and why its state cannot be read without a login", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId } = await joinedDevice(world);
+    click("戻る");
+    world.rooms.set(roomId, {
+      ...world.rooms.get(roomId)!,
+      expiresAt: Date.now() - ROOM_SETTINGS.lifetimeMs,
+    });
+    click("共有ルームを開く");
+    await waitFor(() =>
+      expect(screen.getByTestId("sharing-room-phase")).toHaveTextContent(
+        "期限が切れています。",
+      ),
+    );
+    expect(screen.getByRole("button", { name: "一覧から外す" })).toBeVisible();
+  });
+});
+
+describe("a room view without a login", () => {
+  it("asks for a login and still lets the device forget the room", async () => {
+    const world = createFakeSharingWorld();
+    const view = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(1) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+    const calls = world.calls.length;
+    act(() => view.fake.set({ auth: { status: "signed-out" } }));
+    expect(screen.getByTestId("sharing-room-detail")).toHaveTextContent(
+      "サーバーの状態を確かめるには、ログインしてください。",
+    );
+    expect(screen.queryByTestId("sharing-invite-url")).toBeNull();
+    click("この端末の結び付けを外す");
+    click("結び付けを外す");
+    await waitFor(() => expect(view.device.links()).toEqual([]));
+    expect(world.calls.length).toBe(calls);
+  });
+});

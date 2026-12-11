@@ -1,0 +1,81 @@
+/**
+ * Failures of an exchange with the server, by the stable codes of the
+ * protocol (chapter 8). The UI branches on `code`, never on the text.
+ *
+ * The server refuses a request without saying why, so some codes are the
+ * client's conclusion after it has read the related documents.
+ */
+export type SharingServerErrorCode =
+  | "not_authenticated"
+  | "sharing_disabled"
+  | "protocol_mismatch"
+  | "room_not_found"
+  | "room_initializing"
+  | "room_closed"
+  | "room_expired"
+  | "room_full"
+  | "invite_invalid"
+  | "invite_expired"
+  | "member_inactive"
+  | "not_authorized"
+  | "revision_conflict"
+  | "invalid_request"
+  | "quota_exceeded"
+  | "network"
+  | "host_must_close_room";
+
+const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
+  not_authenticated: "ログインが必要です。",
+  sharing_disabled:
+    "共有の受付を、運用側で止めています。時間をおいて、もう一度お試しください。",
+  protocol_mismatch:
+    "このアプリの版では、この共有を扱えません。アプリを更新してから、もう一度お試しください。",
+  room_not_found: "共有ルームが見つかりません。",
+  room_initializing:
+    "この共有ルームは、まだ作成の途中です。作成した人の準備が終わるまでお待ちください。",
+  room_closed: "この共有ルームは終了しています。",
+  room_expired: "この共有ルームは期限が切れています。",
+  room_full:
+    "人数が上限に達しているため、この共有ルームへ参加できません（作成した人が受付を止めている場合も、この表示になります）。",
+  invite_invalid:
+    "この招待は無効です。URLが途中で切れていないか確かめるか、作成した人に新しい招待を頼んでください。",
+  invite_expired:
+    "この招待は期限が切れています。作成した人に新しい招待を頼んでください。",
+  member_inactive:
+    "この共有ルームのメンバーではなくなっています（退出したか、作成した人が外しました）。",
+  not_authorized: "この操作は許可されていません。",
+  revision_conflict:
+    "ほかの端末の変更と重なりました。最新の状態を確かめてから、もう一度お試しください。",
+  invalid_request: "送ろうとした内容を、サーバーが受け付けませんでした。",
+  quota_exceeded:
+    "利用できる量の上限に達しました。時間をおいて、もう一度お試しください。",
+  network:
+    "サーバーと通信できませんでした。通信の状態を確かめて、もう一度お試しください。",
+  host_must_close_room:
+    "作成した人は退出できません。共有ルームを終了してください。",
+};
+
+export class SharingServerError extends Error {
+  constructor(
+    readonly code: SharingServerErrorCode,
+    message: string = DEFAULT_TEXT[code],
+    /** The underlying failure, for diagnostics only. */
+    readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = "SharingServerError";
+  }
+}
+
+export const isSharingServerError = (
+  error: unknown,
+  code?: SharingServerErrorCode,
+): error is SharingServerError =>
+  error instanceof SharingServerError &&
+  (code === undefined || error.code === code);
+
+/** The sentence shown to the user for any failure of a sharing operation. */
+export const describeSharingFailure = (error: unknown): string =>
+  error instanceof Error && error.message !== ""
+    ? error.message
+    : "共有の操作に失敗しました。";

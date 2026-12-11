@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fakeSdkHandle } from "../../../test/sharingFakes";
 import type { SharingAvailability } from "../domain/featureGate";
 import {
   createSharingSdkLoader,
@@ -22,8 +23,8 @@ const enabled: SharingAvailability = {
 
 const sdkModule = (): SharingSdkModule => ({
   startFirebaseRuntime: vi.fn((config) => ({
+    ...fakeSdkHandle(),
     projectId: config.firebase.projectId,
-    stop: async () => {},
   })),
 });
 

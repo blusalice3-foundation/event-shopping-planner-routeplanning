@@ -37,8 +37,8 @@ export interface NewRoomLink {
 
 /**
  * The last server-confirmed state of one item (store `sharingReplicas`).
- * The item payload is defined with the protocol (M4); M1 uses only the
- * identity and the version.
+ * item holds the shared fields as the server confirmed them (M3 stores
+ * them at creation and at joining; M4 keeps them current).
  */
 export interface ReplicaRecord {
   schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
@@ -86,14 +86,23 @@ export type LocalEventIdentityChange =
 /**
  * The local half of sharing in one tab: the sharing database, the room links
  * and the tab lock. It performs no network communication and does not load
- * the Firebase SDK. It runs only while the feature gate is open.
+ * the Firebase SDK (that is the sharing client's part). It runs only while the feature gate is open.
  */
 export interface SharingRuntime {
   getState(): SharingRuntimeState;
   subscribe(listener: (state: SharingRuntimeState) => void): () => void;
   /** Settles when the first read of the database has finished or failed. */
   whenStarted(): Promise<void>;
-  saveRoomLink(link: NewRoomLink): Promise<RoomLinkRecord>;
+  /**
+   * Links a room to an event. The room's server replica, when given, is
+   * stored in the same transaction, so a link never exists without it.
+   */
+  saveRoomLink(
+    link: NewRoomLink,
+    replicas?: readonly ReplicaRecord[],
+  ): Promise<RoomLinkRecord>;
+  /** Stores the server-confirmed state of items of a linked room. */
+  putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;
@@ -101,3 +110,9 @@ export interface SharingRuntime {
   refresh(): Promise<void>;
   stop(): void;
 }
+
+/** What the sharing panel was opened for. Null: nothing in particular. */
+export type SharingPanelIntent = {
+  /** The event whose "share" entry was used. */
+  readonly eventName: string;
+} | null;

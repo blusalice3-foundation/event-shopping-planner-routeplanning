@@ -53,6 +53,23 @@ M2の後の状態:
 - Auth、Firestore接続、同期runtime、sharing用のE2E、複数clientの試験は、まだない。clientの製品codeは
   M2では変えていない。
 
+M3の後の状態:
+
+- login、roomの作成、招待、参加、初期取得、roomとlocal eventの紐付け、退出と終了（最小限）、
+  結び付けの解除がある。同期runtimeは、まだない。
+- 試験は3種類ある。
+  - unit: loginの往復、招待URL、文書の形、itemの共有field、紐付け候補、error、QR、room操作
+    （memory上の作り物のserverを使う）、loginの間の控え、起動時のfragmentの読み取り。
+  - integration: 共有の画面（作成、招待、参加、取り込み、再開、退出、終了、解除、logoutの後の表示）、
+    event一覧の1行、起動時の動き。作り物のserverを使う。
+  - emulator: clientのroom操作を、実際のrulesに対して動かす（`npm run test:sharing-client`。3章）。
+- 作り物のserver（`src/test/sharingFakeServer.ts`）は、rulesと同じ場面で拒否を返すように作ってある。
+  rulesそのものではない。rulesを変えたときは、作り物のserverと、emulatorの試験の両方を見直す。
+- 実際のGoogle login、test用projectでの作成と参加、sharing用のE2E（複数のbrowser context）は、
+  まだ行っていない。実際のGoogle loginは、自動試験に入れない。
+- M3の時点で通った検査は、[実行計画](./sharing-feature-plan.md) 5.4の実施結果にある。性能は
+  測定していない。
+
 ## 3. 現行command
 
 | Gate                      | command                                                                | 初期状態  |
@@ -70,6 +87,7 @@ M2の後の状態:
 | 一般機能のbrowser試験     | `npm run test:browser:functional`                                      | `NOT RUN` |
 | accessibility             | `npm run test:a11y`                                                    | `NOT RUN` |
 | rules（emulator）         | `npm run test:sharing-rules`                                           | `NOT RUN` |
+| room操作（emulator）      | `npm run test:sharing-client`                                          | `NOT RUN` |
 
 現在存在しないもの:
 
@@ -89,6 +107,16 @@ rulesの試験（`npm run test:sharing-rules`）の動き方:
   実行されない）。
 - `quality`、`quality:local`、通常CIには、まだ含めていない（CIにJDKがないため）。rulesまたは
   `firebase/`を変えたときは、手元で実行する。CIへ組み込むかは、公開準備（M6）までに決める。
+
+room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方:
+
+- 同じscriptでemulatorを起動し、`src/features/sharing/data/roomService.emulator.test.ts`をVitestで
+  実行する。clientのroom操作（作成、再開、招待、参加、取得、退出、終了）を、`firebase/`の実際の
+  rulesに対して動かす。loginは使わず、emulatorが受け付ける作り物のaccountを使う。
+- このfileは、emulatorの場所を表す環境変数がないときは、全件をskipする。そのため、
+  `npm run test:unit`では実行されない（skipとして数えられる）。
+- rulesの試験と同じ理由で、`quality`、`quality:local`、通常CIには含めていない。room操作、rules、
+  `firebase/`を変えたときは、手元で実行する。
 
 emulatorとrules試験に必要なもの:
 
@@ -255,6 +283,20 @@ rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装し�
 - 8.5のうち、test用projectで行う項目と、8.6（deploy）。これらは、確認用のpage
   （`artifacts/sharing-m2-real-check-20261211/`）を使って、手で1回行った（8.5、8.6の末尾）。
 
+M3で、clientのroom操作の試験を足した（`roomService.test.ts`と、emulatorの
+`roomService.emulator.test.ts`）。次を確かめている。
+
+- 8.2のうち、clientが原因を判定して示す部分。存在しない招待、期限切れの招待、満員、serverでの
+  受付停止を、別のcodeにする。満員と、hostによる受付停止（`acceptingMembers`）は、同じcode
+  （`room_full`）になる（[実行計画](./sharing-feature-plan.md) 5.4）。作成の途中のroomには、招待を
+  作れず、参加もできない（参加の書込が断られた場合は、同じく`room_full`になる）。
+- 8.3のうち、作成の途中で止まったroomの再開と終了。再開では、serverにないitemだけを書く。件数が
+  一致するまで、roomを`open`にしない。作成の応答を失った場合を、書込の途中で失敗を起こして
+  模擬している。
+- 8.3のうち、作成、参加、退出、終了のやり直し。既に参加しているaccountの参加は、書込をせずに
+  取り込みへ進む。
+- 8.5のうち、accountごとのroom数の上限と、serverのgateを、書込の前にclientが確かめること。
+
 ### 8.1 Auth／rules
 
 - 未認証read／writeを拒否。
@@ -361,6 +403,22 @@ Google loginは手動試験（12章）で確認する。
 - 他のmemberのrouteを見ている間も、自分の実行列の操作と保存が今までどおり働く。
 - 退出、remove、終了の後、そのmemberのrouteがserverに残らない。受け取った地図は端末に残る。
 
+M3の時点（2026-12-11）:
+
+- 複数のbrowser contextを使う試験は、まだない。上の箇条のうち、次のものを、jsdomの画面の試験
+  （`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`。作り物のserver）で
+  確かめている。hostの作成とmemberの参加は、1つの作り物のserverへ、accountを替えてつなぐ形で行う。
+  - hostがroomを作成し、memberがURLで参加する。
+  - QRの内容とcopy URLが一致する（QRの読み戻しは`encodeQr.test.ts`）。
+  - 同名eventを自動mergeしない。item IDが一致するeventだけを紐付け候補に出す。
+  - 初期取得の件数とfield mappingが一致する（`sharedItem.test.ts`、`roomService.test.ts`）。
+  - 一般memberは退出できるが、hostの退出は`host_must_close_room`で止まり終了導線へ移る。
+  - reload後にroom linkとserver replicaを復元する。
+  - 招待秘密を永続化していない。
+  - 別の端末で同じaccountへloginし、参加中のroomを取り直せる。
+- 実際のbrowserで行ったのは、flag ONのbuild（架空の設定値）のpreviewでの、表示とfragmentの除去の
+  確認だけである（実行計画5.4）。
+
 ## 10. offlineと回復matrix
 
 各caseで、local表示、outbox状態、server副作用、復旧後の収束、利用者表示を確認する。
@@ -434,6 +492,49 @@ Google loginは手動試験（12章）で確認する。
 
 Firefox、Safari、iPhone、iPadは実測なしに正式対応と記載しない。
 
+### 12.1 HTTPSの配信先でのloginの確認手順
+
+状態: 手順だけを用意した（M3）。実施していない。M0の実機確認（設計7.1）は`http://localhost`で行って
+おり、HTTPSの配信先で、installした画面への戻り方が同じかどうかは、確かめていない。
+
+この確認で行う、実際のprojectへの操作は次のとおりである。どれも、利用者の了承の後に、利用者が行う。
+
+- 配信先（Vercelのpreview）の環境設定へ、test用projectの6つの定数を入れる（運用計画2.1）。
+- Google側のclientへ、戻り先のURL（`https://<配信先のhost>/`。末尾の`/`まで完全一致）を登録する。
+- loginすると、test用projectのFirebase Authenticationに、userが1件できる。Firestoreへは書かない。
+  rulesは全拒否のままでよい（loginの成否は、rulesに関係しない）。
+- 戻し方: Firebase consoleで、できたuserを削除する。登録した戻り先のURLを、Google側のclientから
+  消す。配信先の環境設定の値を消す。
+
+rulesが全拒否の間は、loginの後に、roomの一覧と招待のpreviewがerrorになる。これは、この確認では
+正常である。作成と参加まで確かめる場合は、rulesのdeployと、作り物のdataの書込が要るので、対象と
+戻し方を示して、別に了承を得る。
+
+手順（各環境で行い、結果を環境ごとに記録する）:
+
+1. PCのChrome: 配信先を開く。event一覧の1行の「共有を開く」から共有の画面を開き、
+   「Googleでログイン」を押す。accountを選んで戻る。
+   - 「ログイン中」と表示される。address barに`#id_token`が残っていない。
+   - reloadの後も「ログイン中」のままである。
+   - devtoolsのnetworkで、通信先が設計7.5の3つだけである。consoleに、CSPで止まった通信がない
+     （HTTPSの配信先では、実際のCSPが付く。`localhost`のpreviewでは付かない）。
+   - 「ログアウト」の後、「ログインしていません」と表示される。reloadの後も戻らない。
+2. AndroidのChrome（installしていない状態）: 1と同じ。
+3. Androidで、appをinstallする。installした画面の中でloginする。installした画面へ戻り、
+   「ログイン中」と表示される。
+4. Androidで、installしたまま、Chromeのtabで配信先を開いてloginする。どちらへ戻ったか（Chromeの
+   tabか、installした画面か）を記録する。戻った先で「ログイン中」と表示される。
+5. logoutした状態で、`https://<配信先のhost>/#join=`の後ろに、英数字32文字（作り物）を付けたURLを
+   開く。共有の画面が開き、address barから`#join`が消える。loginして戻る。
+   - 同じtabへ戻った場合: 招待が引き継がれ、参加のpreviewへ進む（rulesが全拒否の間は、errorの
+     表示になる）。
+   - installした画面へ戻った場合: 「招待のURLをもう一度開いてください」という案内が出る。
+6. 同時に2つのtabでloginを始め、先に始めた方を後から完了させる。先に始めた方は、loginが成立せず、
+   案内が出る。
+
+結果は、環境（browserの版、端末、配信先）と一緒に`artifacts/`の下へ置き、設計7.1の
+「確認していないこと」を書き換える。
+
 ## 13. accessibility
 
 WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
@@ -466,6 +567,20 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - XLSXと診断exportに秘密、uid、商品payloadが不必要に含まれない。
 - CSPが必要なoriginだけを許可し、`script-src`が緩んでいない。
 - Service WorkerがFirebaseの応答をcacheしない。
+
+M3の時点（2026-12-11）で、自動で確かめているもの:
+
+- 招待秘密が、URL、履歴のentry、`localStorage`、共有databaseへ出ない（`sharingLaunch.test.ts`、
+  `sharingClient.test.ts`、`sharingRoomActions.test.ts`、`SharingFlows.integration.test.tsx`）。loginの
+  間だけ`sessionStorage`へ置き、戻った直後に消す（`signInHandoffStorage.test.ts`）。
+- 共有moduleで`localStorage`に触れるのが、loginの間の控えを扱う1 fileだけである
+  （`npm run verify:architecture`）。
+- CSPの`connect-src`が、設計7.5の3つと`'self'`だけである。`script-src`は`'self'`だけで、`frame-src`を
+  足していない（`cspPolicy.test.ts`、`npm run verify:csp-policy`）。
+- logoutの後に、roomの内容と招待URLを画面に表示しない（`SharingFlows.integration.test.tsx`）。
+
+まだ確かめていないもの: 実際のbrowserでのconsoleとnetwork（HTTPSの配信先。12.1）、Cache Storage、
+Service WorkerがFirebaseの応答をcacheしないこと、buildの成果物の走査の自動化、XLSXと診断の出力。
 
 ## 15. performanceと上限
 

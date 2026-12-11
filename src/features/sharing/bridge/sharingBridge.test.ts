@@ -48,7 +48,8 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
       return () => listeners.delete(listener);
     },
     whenStarted: () => Promise.resolve(),
-    saveRoomLink: () => Promise.reject(new Error("unused")),
+    saveRoomLink: vi.fn((input) => Promise.resolve(link(input.eventName))),
+    putReplicas: vi.fn(() => Promise.resolve()),
     applyEventIdentityChange: (change) => {
       changes.push(change);
       return Promise.resolve();
@@ -354,5 +355,29 @@ describe("with the feature gate open", () => {
     expect(fake.runtime.relinkRoom).toHaveBeenCalledWith("room", "即売会");
     expect(fake.runtime.removeRoom).toHaveBeenCalledWith("room");
     expect(fake.runtime.refresh).toHaveBeenCalledOnce();
+  });
+
+  // 共有ルームとの結び付けと、受け取った品目の控えは、担当のruntimeが保存する。
+  it("forwards a new room link and its replicas to the runtime", async () => {
+    const fake = fakeRuntime("owner");
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    const input = {
+      roomId: "room-即売会",
+      eventName: "即売会",
+      uid: "uid-a",
+      role: "host" as const,
+    };
+    await expect(bridge.saveRoomLink(input)).rejects.toMatchObject({
+      code: "sharing-disabled",
+    });
+    bridge.start();
+    await expect(bridge.saveRoomLink(input, [])).resolves.toMatchObject({
+      roomId: "room-即売会",
+    });
+    await bridge.putReplicas([]);
+    expect(fake.runtime.saveRoomLink).toHaveBeenCalledWith(input, []);
+    expect(fake.runtime.putReplicas).toHaveBeenCalledWith([]);
   });
 });

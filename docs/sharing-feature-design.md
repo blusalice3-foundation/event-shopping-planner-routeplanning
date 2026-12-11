@@ -230,6 +230,27 @@ scripts/sharing/
   run-firestore-emulator.mjs    emulatorを起動し、渡されたcommandを実行して止める
 ```
 
+M3で作ったのは、次の部分である（2026-12-11）。`SyncConflictDialog`、`commands`、`projection`、
+`syncState`、`useSharingSync`は、まだない（M4以降）。
+
+```text
+src/features/sharing/
+  components/  SharingAccountRow.tsx（event一覧の1行）、SignInPanel.tsx、CreateRoomDialog.tsx、
+               JoinRoomDialog.tsx（参加previewと、local eventへの取り込み）、RoomDetail.tsx（roomの画面）、
+               InviteQr.tsx、privacyTexts.ts（16.1の文面）、sharingUi.tsx（共通の小さな部品）
+  domain/      signInHandoff.ts（loginの往復）、inviteLink.ts（招待URL）、roomDocuments.ts（文書の形と
+               設定値）、sharedItem.ts（itemの共有field）、attachCandidates.ts（紐付け候補）、
+               serverErrors.ts（安定codeと表示の文）
+  data/        sharingServerApi.ts（serverの操作の型。SDKの名前を含まない）、firebaseAuthApi.ts、
+               firebaseSharingApi.ts、firebaseErrors.ts、roomService.ts（作成、再開、招待、参加、取得、
+               退出、終了）、sharingRoomActions.ts（room操作と端末への保存の組み合わせ）、
+               sharingClient.ts（SDKの読み込みとloginの状態）、sharingLaunch.ts（起動時のfragmentの
+               読み取りと除去）、signInHandoffStorage.ts（loginの間の控え）
+  hooks/       useSharingBridgeState.ts（起動時に要るhook）
+  qr/          encodeQr.ts（`uqr`の呼び出し）
+src/test/      sharingFakes.ts、sharingFakeServer.ts（試験用の作り物）
+```
+
 `firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
 
 - Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
@@ -265,6 +286,20 @@ M1の実装では、読み込みを2段に分けた。
 - 起動経路から到達しないことの検査（`npm run verify:architecture`）は、静的importだけを辿る
   （`entryGraphRules`の`importKinds: "static"`）。動的importを起動経路に数えると、この規則を
   書けないためである。
+
+M3で、読み込みは次のようになった（2026-12-11）。
+
+- 起動時に読み込む部分に、event一覧の1行、起動時のfragmentの読み取り（招待URLと、loginからの戻り）、
+  loginの状態を持つ部品（`sharingClient`）が加わった。どれもSDKを含まない。fragmentの読み取りは、
+  画面を描く前に行う（`src/index.tsx`）。feature gateが閉じているbuildでは、読み取らない。
+- 共有の画面（`SharingPanel`と、その中の作成、参加、roomの画面）は、動的importの別chunkにした。
+  共有の画面を開いたときに読み込む。feature gateが閉じているbuildの出力には入らない。
+- SDKを含む部分を読み込むのは、次のときである。lockを持つtabで共有の画面を開いたとき。loginから
+  戻ったとき、または招待URLを開いたとき（共有の画面も開く）。room linkのある端末で、lockを持つtabを
+  開いたとき（画面は開かず、loginの状態だけを確かめる）。
+- QRの符号化（`uqr`）は、招待を表示するときに読み込む、別のchunkである。
+- 共有の画面、room操作、QRが起動経路から到達しない規則
+  （`application-startup-no-sharing-screens`）を、`config/architecture-policy.json`へ足した。
 
 ## 5. local data model
 
@@ -302,6 +337,20 @@ M1の実装で決まった点（2026-12-10）:
   room linkは古い名前を指したまま残り、次の起動で上の「item IDの一致で探して結び直す」手順に入る。
 - room linkを端末から取り除く操作（結び付けの解除）の画面は、M3で、roomからの退出と一緒に作る。
 
+M3の実装で決まった点（2026-12-11）:
+
+- room linkは、serverでroom文書を作った直後に保存する。itemの登録の途中で止まっても、端末に
+  room linkが残り、次に開いたときに再開または終了できる。端末にroom linkがない場合（別の端末、
+  cacheを消した後）は、`sharingUsers`の一覧からroomを見つける（7.4）。
+- 作成と参加のときに、serverで確定したitemの共有fieldと`rowVersion`を`sharingReplicas`へ保存する。
+- 参加で受け取ったroomを、どのlocal eventへ結び付けるかは、item IDで決める。roomのitem IDを1件でも
+  含むeventを候補に出し、一致した件数を表示する。利用者が候補を選ぶか、別のeventとして取り込むかを
+  決める。名前が同じでも、item IDが一致しないeventは候補にしない。別のeventとして取り込む場合、
+  同じ名前のeventがあれば、名前の後ろに「（共有）」を付ける（それもあれば「（共有2）」と続ける）。
+- 結び付けの解除は、端末のroom linkとserver replicaを削除する。serverのroomとmemberの資格は
+  変えない。roomの画面から、確認のうえで行う。memberの退出とhostの終了は、serverでの操作が
+  成功した後に、同じ削除を行う。
+
 event名はserverへ送るevent label（表示用）とは別に扱う。hostのevent名を、参加者のlocal eventの名前に
 強制しない。
 
@@ -322,7 +371,9 @@ event名はserverへ送るevent label（表示用）とは別に扱う。hostの
 あっても、別のkeyと衝突しないためである。`roomId`を持つstoreのうち、room単位で読むもの
 （`sharingReplicas`、`sharingOutbox`、`sharingMapState`、`sharingRouteState`）には、`roomId`のindexを置く。
 M1で中身を使っているのは`sharingRoomLinks`と、`sharingReplicas`のitem IDだけである。ほかのstoreは、
-器だけを作ってある（中身の形はM3以降で決める）。
+器だけを作ってある（中身の形はM3以降で決める）。M3で、`sharingRoomLinks`へ自分のuidとroleを、
+`sharingReplicas`へitemの共有fieldと`rowVersion`を、保存するようになった。ほかのstoreは、M3でも
+使っていない。
 
 地図の本体は共有databaseへ二重に持たない。反映した地図は、既存databaseの地図として保存される。
 他のmemberのrouteは保存せず、見ている間だけmemoryに持つ。
@@ -425,7 +476,25 @@ login方式（`SHR-DEC-015`。2026-12-10決定。同じ日に実機で確認し�
   - 招待秘密は、tabごとの置き場（`sessionStorage`）だけに置く（7.2）。
   - 理由は、下の実機確認の結果である。install済みの端末のChromeで始めたloginは、installした画面へ
     戻り、tabごとの置き場は引き継がれない。照合用の値まで失うと、loginそのものが失敗する。
-  - 同時に2つのloginを始めた場合の扱い（後から始めたものだけを通す、など）は、M3で決める。
+  - 同時に2つのloginを始めた場合は、後から始めたものだけを通す（M3で決めた）。控えは1つだけ持ち、
+    後から始めたloginが上書きする。先に始めたloginが戻ってきたときは、照合が一致しないので
+    loginを成立させず、案内を表示する。このとき、後から始めたloginの控えは消さない。
+
+M3の実装で決まった点（2026-12-11）:
+
+- 有効期間は10分で確定した。控えのkeyは、`localStorage`の`esp-sharing-sign-in-v1`と、
+  `sessionStorage`の`esp-sharing-sign-in-invite-v1`である。この2つを読み書きするのは
+  `data/signInHandoffStorage.ts`だけで、共有moduleのほかのfileが`localStorage`に触れないことを、
+  architectureの検査で確かめる。
+- 戻ってきたID tokenについて、state、nonce、発行先（`aud`）、発行元（`iss`）を照合してから、
+  Firebaseへ渡す。fragmentは、読み取った直後にaddress barと履歴から除く（招待URLと同じ処理）。
+- 戻り先は、配信元の直下（`<origin>/`）とする。Google側のclientへ登録する戻り先は、これと完全に
+  一致させる（[運用計画](./sharing-feature-operations.md) 3章）。
+- Googleのlogin画面では、毎回accountを選ばせる（`prompt=select_account`）。共有の端末で、前の人の
+  accountのまま進まないためである。
+- loginしているaccountは、「ログイン中」とだけ表示する。名前とmail addressは受け取っていない。
+- logoutは、event一覧の1行と、共有の画面から行える。logoutの後は、roomの内容と招待URLを画面に
+  表示しない。
 
 実機確認の結果（2026-12-10。test用project。確認用のpageと結果は
 `artifacts/sharing-m0-login-spike-20261210/`）:
@@ -477,6 +546,15 @@ login方式（`SHR-DEC-015`。2026-12-10決定。同じ日に実機で確認し�
     （`config/direct-dependency-usage.json`、`config/toolchain-versions.json`）も同じ変更で行う。
   - QRの内容がcopyできる招待URLと一致することの試験方法（試験だけで使う復号の部品を足すか、など）は、
     M3で決める。
+  - M3で、`uqr` 0.1.3に固定した（依存なし、MIT）。誤り訂正の水準はMとし、周りに4マスの余白を置く。
+    試験では、描いたマス目を画像に直し、試験だけで使う復号の部品（`jsqr` 1.4.0。開発用の依存）で
+    読み戻して、招待URLと一致することを確かめる。
+- 招待URLの形は`<origin>/#join=<招待秘密>`とする（M3で確定）。招待秘密は24 byteの乱数で、
+  URLで使える文字の32文字で表す。
+- hostの端末は、招待秘密を保存しない。roomの画面を開くたびに、自分が作った招待をserverから読んで、
+  URLとQRを表示する。
+- 招待URLを開けない場合（installした画面で受け取ったURLを開けない、など）のために、共有の画面に
+  招待URLを貼り付ける欄を置く。
 - 再発行時は旧招待文書を削除する。
 - 招待秘密は、serverではhash化されない（文書IDそのもの）。一覧取得はrulesで拒否する。
 
@@ -736,6 +814,29 @@ offlineではserver資格を変更できないためlocalで即時停止し、�
 既存の通知は、1件のmessageを表示する形である。続けて届いた通知を失わない表示（まとめる、または
 待ち行列にする）へ拡張する。
 
+M3で作った画面（2026-12-11）:
+
+- event一覧の上部の1行: loginの状態と、「Googleでログイン」または「ログアウト」。共有中のeventの
+  数も表示する。SDKを読み込む前は、loginの状態を確かめていないことを表示し、共有の画面を開く
+  buttonを置く。参加中のroomの一覧は、この行ではなく、共有の画面に置いた。
+- event一覧のeventごとのmenuの「共有」と、side menuの「共有」: どちらも共有の画面（1つのdialog）を
+  開く。未共有のeventなら作成の確認、共有中のeventならroomの画面になる。
+- 共有の画面: loginの案内、共有中のeventの一覧、accountが参加しているroomのうち、この端末にまだ
+  ないもの（「この端末へ取り込む」）、招待URLを貼り付ける欄。
+- 作成の確認: 16.1の文面、nicknameの入力、商品数、共有できないitemの一覧（理由つき）、登録の
+  進み具合。
+- 参加preview: event名、hostのnickname、商品数、期限、人数の上限、16.1の文面、nicknameの入力。
+  参加の後に、紐付け候補の選択、または別のeventとしての取り込みへ進む。
+- roomの画面: 状態、期限と残り時間、人数、memberの一覧、招待URLのcopyとQR、招待の作り直し、
+  退出（member）、終了（host）、結び付けの解除。作成の途中で止まったroomでは、再開と終了を示す。
+- 参加できない理由は、招待が無効、招待の期限切れ、満員または受付停止、serverでの受付停止、を
+  別の文で表示する。満員と、hostによる受付停止は、区別できない
+  （[実行計画](./sharing-feature-plan.md) 5.4）。作成の途中のroomには招待を作れないので、
+  参加の入口がない。roomの期限が切れると、招待の期限も切れている。
+
+M3で作っていないもの: headerのmemberの帯、未送信件数、競合、itemの「誰が」表示、通知、地図に関する
+表示、地図の受信の進み具合。
+
 ## 14. error model
 
 UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱う。rulesによる拒否は原因を区別できない
@@ -777,7 +878,8 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱�
 ### 16.1 privacy表示の文面
 
 状態: 確定（2026-12-10。利用者が案のとおりで確定とした）。同じ日の実機確認の結果を受けて、mail addressと
-名前の記述を改めた（下の「実機確認の結果で改めた箇所」）。画面の部品と配置はM3で作る。
+名前の記述を改めた（下の「実機確認の結果で改めた箇所」）。画面の部品と配置はM3で作った。文面は
+`components/privacyTexts.ts`に置き、人数と期限の数字は設定の値から表示する。
 
 - 文面は、画面の他の表示に合わせて、アプリの言葉（イベント、品目、マップ、ホール）で書く。
 - 人数と期限の数字は、文面へ固定せず、設定の値（`SHR-DEC-001`、`SHR-DEC-003`）から表示する。下の文面の

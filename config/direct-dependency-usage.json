@@ -398,6 +398,17 @@
         }
       ]
     },
+    "jsqr": {
+      "scope": "devDependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "test",
+          "file": "src/features/sharing/qr/encodeQr.test.ts",
+          "specifier": "jsqr"
+        }
+      ]
+    },
     "pg": {
       "scope": "devDependencies",
       "evidence": [
@@ -495,6 +506,17 @@
           "graph": "build",
           "file": "eslint.config.js",
           "specifier": "typescript-eslint"
+        }
+      ]
+    },
+    "uqr": {
+      "scope": "dependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "production",
+          "file": "src/features/sharing/qr/encodeQr.ts",
+          "specifier": "uqr"
         }
       ]
     },

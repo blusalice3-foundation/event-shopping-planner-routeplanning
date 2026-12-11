@@ -6,7 +6,16 @@ describe("CSP policy safety floor", () => {
     expect(policy.directives["script-src"]).toEqual(["'self'"]);
     expect(policy.directives["style-src-elem"]).toEqual(["'self'"]);
     expect(policy.directives["worker-src"]).toEqual(["'self'"]);
-    expect(policy.directives["connect-src"]).toEqual(["'self'"]);
+    // 共有（Firebase）の通信先は、確定した3つだけを足す（docs/sharing-feature-design.md 7.5）。
+    expect(policy.directives["connect-src"]).toEqual([
+      "'self'",
+      "https://firestore.googleapis.com",
+      "https://identitytoolkit.googleapis.com",
+      "https://securetoken.googleapis.com",
+    ]);
+    // Googleのloginへは画面全体で移るので、script・frameの許可は増やさない。
+    expect(policy.directives["script-src"]).toEqual(["'self'"]);
+    expect("frame-src" in policy.directives).toBe(false);
     expect(policy.directives["script-src"]).not.toContain("'unsafe-inline'");
     expect(policy.directives["script-src"]).not.toContain("'unsafe-eval'");
   });

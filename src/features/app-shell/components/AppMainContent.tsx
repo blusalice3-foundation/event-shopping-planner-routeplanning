@@ -420,6 +420,11 @@ export type AppMainContentProps = {
   readonly onPlacementRejected?: (message: string) => void;
   readonly model: AppMainContentModel;
   readonly actions: AppMainContentActions;
+  /** 共有が有効な版だけ渡される。イベント一覧の上の1行と、イベントごとの「共有」。 */
+  readonly eventListSharing?: {
+    readonly row: React.ReactNode;
+    readonly onShare: (eventName: string) => void;
+  } | null;
 };
 
 const AppMainContent: React.FC<AppMainContentProps> = ({
@@ -427,6 +432,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   actions,
   eventGeneration = 0,
   onPlacementRejected,
+  eventListSharing = null,
 }) => {
   const {
     navigation: {
@@ -636,6 +642,8 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onImportExportFile={() => exportFileInputRef.current?.click()}
           onExportBackup={handleBackupExport}
           onRestoreBackup={handleBackupRestoreRequest}
+          sharingRow={eventListSharing?.row}
+          onShare={eventListSharing?.onShare}
         />
       )}
       {activeTab === "import" && (

@@ -1,83 +1,71 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useMemo } from "react";
 import {
   sharingBridge,
   type SharingBridge,
   type SharingBridgeState,
 } from "../bridge/sharingBridge";
 import {
-  sharingSdkLoader,
-  type SharingSdkLoader,
-} from "../data/sharingSdkLoader";
+  browserRandomBytes,
+  sharingClient,
+  type SharingClient,
+  type SharingClientConnection,
+  type SharingClientState,
+} from "../data/sharingClient";
+import {
+  createSharingRoomActions,
+  type SharingRoomActions,
+} from "../data/sharingRoomActions";
 import {
   resolveRoomLink,
   type LocalEventItemIds,
   type RoomLinkResolution,
 } from "../domain/roomLink";
+import {
+  useSharingBridgeState,
+  useSharingClientState,
+} from "./useSharingBridgeState";
 
-/**
- * Starts the local sharing runtime (when the feature gate is open) and
- * follows its state. With the gate closed the state stays `off`.
- */
-export function useSharingBridgeState(
-  bridge: SharingBridge = sharingBridge,
-): SharingBridgeState {
-  useEffect(() => bridge.start(), [bridge]);
-  return useSyncExternalStore(
-    bridge.subscribe,
-    bridge.getState,
-    bridge.getState,
-  );
-}
+// The sharing screens take these types from here: components do not reach
+// into the data layer.
+export type {
+  InvitePreview,
+  JoinResult,
+  RoomSnapshot,
+} from "../data/roomService";
+export type { SharingRoomActions } from "../data/sharingRoomActions";
+export type { SharingClientState } from "../data/sharingClient";
 
-const EDIT_BLOCKED_NOTICE_INTERVAL_MS = 3000;
-
-/**
- * Shows the reason when an edit of a shared event is refused in this tab.
- * A burst of refused edits (a drag, a repeated key) shows one notice.
- */
-export function useSharingEditBlockedNotice(
-  notify: (reason: string) => void,
-  bridge: SharingBridge = sharingBridge,
-): void {
-  const notifyRef = useRef(notify);
-  notifyRef.current = notify;
-  useEffect(() => {
-    let last = -Infinity;
-    return bridge.onEditBlocked((_eventName, reason) => {
-      const now = Date.now();
-      if (now - last < EDIT_BLOCKED_NOTICE_INTERVAL_MS) return;
-      last = now;
-      notifyRef.current(reason);
-    });
-  }, [bridge]);
-}
-
+export {
+  useSharingBridgeState,
+  useSharingClientState,
+  useSharingEditBlockedNotice,
+} from "./useSharingBridgeState";
 /** Whether the part that talks to the server has been loaded. */
-export type SharingConnectionStatus = "idle" | "loading" | "ready" | "failed";
+export type SharingConnectionStatus = SharingClientConnection;
 
 export interface SharingSession {
   bridge: SharingBridgeState;
   /** One entry for each room link, in the order of the links. */
   resolutions: readonly RoomLinkResolution[];
+  client: SharingClientState;
   connection: SharingConnectionStatus;
-  /** Loads the part that talks to the server. Nothing is sent. */
+  /** Loads the part that talks to the server and reads the stored session. */
   prepareConnection(): void;
   /** Starts the local runtime again after it failed to load. */
   restart(): void;
   refresh(): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
+  startSignIn(): void;
+  signOut(): Promise<void>;
+  setPendingInvite(secret: string | null): void;
+  dismissNotices(): void;
+  actions: SharingRoomActions;
 }
 
 export interface SharingSessionDependencies {
   bridge?: SharingBridge;
-  loader?: SharingSdkLoader;
+  client?: SharingClient;
+  actions?: SharingRoomActions;
 }
 
 /**
@@ -90,16 +78,9 @@ export function useSharingSession(
   dependencies: SharingSessionDependencies = {},
 ): SharingSession {
   const bridge = dependencies.bridge ?? sharingBridge;
-  const loader = dependencies.loader ?? sharingSdkLoader;
+  const client = dependencies.client ?? sharingClient;
   const state = useSharingBridgeState(bridge);
-  const [connection, setConnection] = useState<SharingConnectionStatus>("idle");
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const clientState = useSharingClientState(client);
 
   const resolutions = useMemo(() => {
     const runtime = state.runtime;
@@ -115,24 +96,41 @@ export function useSharingSession(
   }, [events, state.runtime]);
 
   const prepareConnection = useCallback(() => {
-    setConnection("loading");
-    loader.load().then(
-      () => {
-        if (mounted.current) setConnection("ready");
-      },
-      () => {
-        if (mounted.current) setConnection("failed");
-      },
-    );
-  }, [loader]);
+    // The outcome is shown from the client's state.
+    void client.connect().catch(() => {});
+  }, [client]);
+
+  const injectedActions = dependencies.actions;
+  const actions = useMemo(
+    () =>
+      injectedActions ??
+      createSharingRoomActions({
+        session: client.session,
+        store: {
+          links: () => bridge.getState().runtime?.links ?? [],
+          saveRoomLink: bridge.saveRoomLink,
+          putReplicas: bridge.putReplicas,
+          removeRoom: bridge.removeRoom,
+        },
+        now: Date.now,
+        random: browserRandomBytes,
+      }),
+    [bridge, client, injectedActions],
+  );
 
   return {
     bridge: state,
     resolutions,
-    connection,
+    client: clientState,
+    connection: clientState.connection,
     prepareConnection,
     restart: bridge.start,
     refresh: bridge.refresh,
     relinkRoom: bridge.relinkRoom,
+    startSignIn: client.startSignIn,
+    signOut: client.signOut,
+    setPendingInvite: client.setPendingInvite,
+    dismissNotices: client.dismissNotices,
+    actions,
   };
 }

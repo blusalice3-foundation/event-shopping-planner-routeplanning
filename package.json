@@ -40,6 +40,7 @@
     "test:worker": "vitest run --project worker --passWithNoTests",
     "test:api": "node --test api/csp-report.test.mjs api/google-sheets-csv.test.mjs api/not-found.test.mjs",
     "test:sharing-rules": "node scripts/sharing/run-firestore-emulator.mjs -- node --test --test-concurrency=1 firebase/tests/config.test.mjs firebase/tests/rules-rooms.test.mjs firebase/tests/rules-members.test.mjs firebase/tests/rules-items.test.mjs firebase/tests/rules-maps-routes.test.mjs",
+    "test:sharing-client": "node scripts/sharing/run-firestore-emulator.mjs -- npx vitest run --project unit src/features/sharing/data/roomService.emulator.test.ts",
     "measure:sharing-emulator": "node scripts/sharing/run-firestore-emulator.mjs -- node firebase/measure/measure-emulator.mjs",
     "test:coverage-policy": "node --test scripts/coverage-policy/coverage-policy.test.mjs",
     "test:coverage": "node scripts/coverage-policy/run-coverage-policy.mjs",
@@ -150,12 +151,14 @@
     "exceljs": "4.4.0",
     "firebase": "13.5.0",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@firebase/rules-unit-testing": "6.0.0",
     "@playwright/test": "1.62.1",
+    "@tailwindcss/postcss": "4.3.3",
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.2",
     "@testing-library/user-event": "14.6.1",
@@ -176,6 +179,7 @@
     "firebase-tools": "15.39.0",
     "globals": "17.9.0",
     "jsdom": "30.0.1",
+    "jsqr": "1.4.0",
     "pg": "8.22.0",
     "postcss": "8.5.26",
     "prettier": "3.8.1",
@@ -188,8 +192,7 @@
     "vite-plugin-pwa": "1.3.0",
     "vitest": "4.1.10",
     "yauzl": "3.4.0",
-    "yazl": "3.3.1",
-    "@tailwindcss/postcss": "4.3.3"
+    "yazl": "3.3.1"
   },
   "overrides": {
     "brace-expansion@1": "1.1.21",

@@ -49,7 +49,26 @@ export interface ShareableItem {
   eventDate: string;
   quantity: number;
   price: number | null;
+  /** Checked when present: the server accepts only the known values. */
+  purchaseStatus?: string;
+  limitedPurchasedQuantity?: number;
+  priorityLevel?: string;
 }
+
+const SHARED_PURCHASE_STATUSES: readonly string[] = [
+  "None",
+  "Purchased",
+  "SoldOut",
+  "Absent",
+  "Postpone",
+  "Late",
+  "LimitedPurchase",
+];
+const SHARED_PRIORITY_LEVELS: readonly string[] = [
+  "none",
+  "priority",
+  "highest",
+];
 
 export type ItemIdProblem =
   | "not-a-string"
@@ -78,7 +97,10 @@ export type ItemShareabilityIssue =
       field: SharedTextField;
     }
   | { kind: "quantity"; index: number; itemId: string; value: unknown }
-  | { kind: "price"; index: number; itemId: string; value: unknown };
+  | { kind: "price"; index: number; itemId: string; value: unknown }
+  /** The purchase state is not one the server accepts. */
+  | { kind: "purchase-state"; index: number; itemId: string }
+  | { kind: "priority"; index: number; itemId: string };
 
 export interface EventShareability {
   /** True when the event can be shared as it is. */
@@ -159,6 +181,28 @@ export function findItemShareabilityIssues(
       price > SHARING_LIMITS.priceMax)
   )
     issues.push({ kind: "price", index, itemId, value: price });
+  const status: unknown = item.purchaseStatus;
+  if (status !== undefined) {
+    const limited: unknown = item.limitedPurchasedQuantity;
+    const limitedOk =
+      typeof limited === "number" &&
+      Number.isInteger(limited) &&
+      limited >= 1 &&
+      typeof quantity === "number" &&
+      limited < quantity;
+    if (
+      typeof status !== "string" ||
+      !SHARED_PURCHASE_STATUSES.includes(status) ||
+      (status === "LimitedPurchase" && !limitedOk)
+    )
+      issues.push({ kind: "purchase-state", index, itemId });
+  }
+  const priority: unknown = item.priorityLevel;
+  if (
+    priority !== undefined &&
+    (typeof priority !== "string" || !SHARED_PRIORITY_LEVELS.includes(priority))
+  )
+    issues.push({ kind: "priority", index, itemId });
   return issues;
 }
 
@@ -233,5 +277,9 @@ export function describeShareabilityIssue(
       return `${row}: 数量が共有できる範囲（${SHARING_LIMITS.quantityMin}〜${SHARING_LIMITS.quantityMax}の整数）の外です。`;
     case "price":
       return `${row}: 価格が共有できる範囲（未入力または${SHARING_LIMITS.priceMin}〜${SHARING_LIMITS.priceMax.toLocaleString("ja-JP")}）の外です。`;
+    case "purchase-state":
+      return `${row}: 購入の状態を共有できません（「限定購入」の購入数は、1以上で数量より少ない必要があります）。`;
+    case "priority":
+      return `${row}: 優先度を共有できません。`;
   }
 }

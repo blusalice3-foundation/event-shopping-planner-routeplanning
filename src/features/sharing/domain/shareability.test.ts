@@ -224,6 +224,58 @@ describe("describeShareabilityIssue", () => {
   });
 });
 
+// サーバーが受け付けない購入の状態と優先度は、送る前に見つける。
+describe("the purchase state and the priority", () => {
+  it("are not checked on an item that carries neither", () => {
+    expect(findItemShareabilityIssues(item(), 0)).toEqual([]);
+  });
+
+  it("pass when the server would accept them", () => {
+    for (const overrides of [
+      { purchaseStatus: "None" },
+      { purchaseStatus: "Purchased", priorityLevel: "highest" },
+      {
+        purchaseStatus: "LimitedPurchase",
+        quantity: 3,
+        limitedPurchasedQuantity: 2,
+      },
+      { priorityLevel: "none" },
+    ])
+      expect(findItemShareabilityIssues(item(overrides), 0)).toEqual([]);
+  });
+
+  it("are reported when the server would refuse them", () => {
+    const kinds = (overrides: Partial<ShareableItem>) =>
+      findItemShareabilityIssues(item(overrides), 4).map((issue) => issue.kind);
+    expect(kinds({ purchaseStatus: "Unknown" })).toEqual(["purchase-state"]);
+    expect(kinds({ purchaseStatus: 1 as unknown as string })).toEqual([
+      "purchase-state",
+    ]);
+    // 限定購入の購入数は、1以上で数量より少ない整数。
+    for (const limitedPurchasedQuantity of [undefined, 0, 3, 1.5])
+      expect(
+        kinds({
+          purchaseStatus: "LimitedPurchase",
+          quantity: 3,
+          limitedPurchasedQuantity,
+        }),
+      ).toEqual(["purchase-state"]);
+    expect(kinds({ priorityLevel: "urgent" })).toEqual(["priority"]);
+    expect(kinds({ priorityLevel: 2 as unknown as string })).toEqual([
+      "priority",
+    ]);
+  });
+
+  it("are described for the user", () => {
+    const { issues } = assessEventShareability([
+      item({ purchaseStatus: "LimitedPurchase", priorityLevel: "urgent" }),
+    ]);
+    expect(issues.map(describeShareabilityIssue)).toEqual([
+      "1件目: 購入の状態を共有できません（「限定購入」の購入数は、1以上で数量より少ない必要があります）。",
+      "1件目: 優先度を共有できません。",
+    ]);
+  });
+});
 describe("isShareableEventLabel", () => {
   it("accepts 1 to 100 characters", () => {
     expect(isShareableEventLabel("C")).toBe(true);

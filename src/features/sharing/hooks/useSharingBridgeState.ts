@@ -1,0 +1,104 @@
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  sharingBridge,
+  type SharingBridge,
+  type SharingBridgeState,
+} from "../bridge/sharingBridge";
+import {
+  sharingClient,
+  type SharingClient,
+  type SharingClientState,
+} from "../data/sharingClient";
+
+/*
+ * The hooks the application shell uses at startup. They reach nothing that
+ * talks to the server: the room operations live behind the sharing panel,
+ * which is loaded when it is opened.
+ */
+/**
+ * Starts the local sharing runtime (when the feature gate is open) and
+ * follows its state. With the gate closed the state stays `off`.
+ */
+export function useSharingBridgeState(
+  bridge: SharingBridge = sharingBridge,
+): SharingBridgeState {
+  useEffect(() => bridge.start(), [bridge]);
+  return useSyncExternalStore(
+    bridge.subscribe,
+    bridge.getState,
+    bridge.getState,
+  );
+}
+
+const EDIT_BLOCKED_NOTICE_INTERVAL_MS = 3000;
+
+/**
+ * Shows the reason when an edit of a shared event is refused in this tab.
+ * A burst of refused edits (a drag, a repeated key) shows one notice.
+ */
+export function useSharingEditBlockedNotice(
+  notify: (reason: string) => void,
+  bridge: SharingBridge = sharingBridge,
+): void {
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  useEffect(() => {
+    let last = -Infinity;
+    return bridge.onEditBlocked((_eventName, reason) => {
+      const now = Date.now();
+      if (now - last < EDIT_BLOCKED_NOTICE_INTERVAL_MS) return;
+      last = now;
+      notifyRef.current(reason);
+    });
+  }, [bridge]);
+}
+
+/** The state of the connection to the server side, for any component. */
+export function useSharingClientState(
+  client: SharingClient = sharingClient,
+): SharingClientState {
+  return useSyncExternalStore(
+    client.subscribe,
+    client.getState,
+    client.getState,
+  );
+}
+
+/**
+ * What sharing does by itself when the app starts (with the gate open):
+ *
+ * - the address the app was opened with carried the return of a login or an
+ *   invite: the server part is loaded and the sharing panel opens;
+ * - this device already has a shared event and this tab is in charge: the
+ *   server part is loaded, so the login state is known without asking.
+ *
+ * In every other case nothing is loaded until the user opens sharing.
+ */
+export function useSharingStartup(
+  openPanel: () => void,
+  bridge: SharingBridge = sharingBridge,
+  client: SharingClient = sharingClient,
+): void {
+  const openRef = useRef(openPanel);
+  openRef.current = openPanel;
+  useEffect(() => {
+    if (!client.hasLaunchWork()) return;
+    openRef.current();
+    void client.connect().catch(() => {});
+  }, [client]);
+  const state = useSharingBridgeState(bridge);
+  const connection = useSharingClientState(client).connection;
+  const runtime = state.runtime;
+  const sharesHere =
+    runtime?.database === "ready" &&
+    runtime.lock.role === "owner" &&
+    runtime.links.length > 0;
+  useEffect(() => {
+    if (sharesHere && connection === "idle")
+      void client.connect().catch(() => {});
+  }, [client, connection, sharesHere]);
+}
+
+// The line above the event list takes this type from here: it is part of the
+// startup bundle and must not pull the room operations in.
+export type { SharingClientState } from "../data/sharingClient";

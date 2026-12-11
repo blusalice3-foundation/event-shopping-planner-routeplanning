@@ -6,7 +6,13 @@ import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
 import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
 import { sharingAvailability } from "../sharingBuildConfig";
-import type { SharingRuntime, SharingRuntimeState } from "../types";
+import type {
+  NewRoomLink,
+  ReplicaRecord,
+  RoomLinkRecord,
+  SharingRuntime,
+  SharingRuntimeState,
+} from "../types";
 
 /** Shown wherever an edit of a shared event is refused in a follower tab. */
 export const SHARED_EVENT_READ_ONLY_REASON =
@@ -64,7 +70,13 @@ export interface SharingBridge {
   /** A rename or delete was saved in the application database. */
   notifyEventIdentityChange(change: EventIdentityChange): void;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
+  /** Removes the room link and everything stored for the room here. */
   removeRoom(roomId: string): Promise<void>;
+  saveRoomLink(
+    link: NewRoomLink,
+    replicas?: readonly ReplicaRecord[],
+  ): Promise<RoomLinkRecord>;
+  putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   refresh(): Promise<void>;
 }
 
@@ -190,6 +202,10 @@ export function createSharingBridge(
       running().then((target) => target.relinkRoom(roomId, eventName)),
     removeRoom: (roomId) =>
       running().then((target) => target.removeRoom(roomId)),
+    saveRoomLink: (link, replicas) =>
+      running().then((target) => target.saveRoomLink(link, replicas)),
+    putReplicas: (records) =>
+      running().then((target) => target.putReplicas(records)),
     refresh: () => running().then((target) => target.refresh()),
   };
 }

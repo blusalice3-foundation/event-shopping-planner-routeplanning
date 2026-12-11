@@ -25,7 +25,10 @@ import {
 export interface SharingRepository {
   listRoomLinks(): Promise<RoomLinkRecord[]>;
   /** Links a room to an event. An event holds one live room link at most. */
-  saveRoomLink(link: NewRoomLink): Promise<RoomLinkRecord>;
+  saveRoomLink(
+    link: NewRoomLink,
+    replicas?: readonly ReplicaRecord[],
+  ): Promise<RoomLinkRecord>;
   /** Follows a committed rename or delete. Returns the changed links. */
   applyEventIdentityChange(
     change: LocalEventIdentityChange,
@@ -99,10 +102,10 @@ export function createSharingRepository(
         readRoomLinks,
       ),
 
-    saveRoomLink: (input) =>
+    saveRoomLink: (input, replicas = []) =>
       runSharingTransaction(
         db,
-        [SHARING_STORES.roomLinks],
+        [SHARING_STORES.roomLinks, SHARING_STORES.replicas],
         "readwrite",
         async (transaction) => {
           const links = await readRoomLinks(transaction);
@@ -126,6 +129,11 @@ export function createSharingRepository(
           await sharingRequest(
             transaction.objectStore(SHARING_STORES.roomLinks).add(record),
           );
+          const replicaStore = transaction.objectStore(SHARING_STORES.replicas);
+          for (const replica of replicas) {
+            if (replica.roomId !== input.roomId) throw unknownRecord();
+            await sharingRequest(replicaStore.put(replica));
+          }
           return record;
         },
       ),

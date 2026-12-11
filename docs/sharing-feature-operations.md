@@ -47,6 +47,10 @@ M1で必須の設定に加えた。どれも秘密の値ではない（clientへ
 接続設定の5つは、値の形も検査する。欠けている、または形が合わない設定が1つでもあれば、共有は
 無効のままになる（`src/features/sharing/domain/featureGate.ts`）。
 
+M3で、CSPの`connect-src`へ、Firebaseの3つの通信先を足した（設計7.5。`config/csp-policy.json`、
+`vercel.json`）。CSPはbuildの定数ではなく配信の設定なので、共有が無効のbuildにも同じCSPが付く。
+共有が無効のbuildは、この3つへ通信するcodeを含まない。
+
 規則:
 
 - 共有の有効は、明示的に有効を表す値との厳密一致だけとする。
@@ -108,7 +112,8 @@ projectの準備（利用者の作業。M0）:
 - Google側のclient（Googleを有効にしたときに、そのprojectに作られるweb用のclient）へ、appの配信先を
   登録する。戻り先のURLは完全一致で登録する（productionの配信先、test用の配信先、開発用の
   `http://localhost`の各port）。別のprojectで作ったclientを使う場合は、Firebase側の許可一覧へ
-  そのclient IDを登録する。
+  そのclient IDを登録する。appが使う戻り先は、配信元の直下（`<origin>/`。末尾の`/`を含む）である
+  （M3で確定。設計7.1）。
 - Firestoreのrulesは、最初は全拒否にしておく（M2でrulesをdeployするまで）。
 
 接続設定（API keyを含む）は、clientへ配る前提の公開値である。守りは、rules、Google側のclientの
@@ -210,6 +215,8 @@ rulesとclientを同時に非互換変更しない。rulesは少なくとも直�
 - `npm run test:sharing-rules`（emulatorでのrules試験。JDK 21以上が要る。
   [検証計画](./sharing-feature-verification.md) 3章）
 - `npm run measure:sharing-emulator`（emulatorでの件数とread／writeの測定）
+- `npm run test:sharing-client`（emulatorで、clientのroom操作を実際のrulesに対して動かす試験。
+  JDK 21以上が要る。検証計画3章）
 
 将来追加するもの:
 

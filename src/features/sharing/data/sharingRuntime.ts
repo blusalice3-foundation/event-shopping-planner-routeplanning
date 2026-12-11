@@ -169,8 +169,10 @@ export function startSharingRuntime(
       return () => listeners.delete(listener);
     },
     whenStarted: () => started,
-    saveRoomLink: (link) =>
-      write((repository) => repository.saveRoomLink(link)),
+    saveRoomLink: (link, replicas) =>
+      write((repository) => repository.saveRoomLink(link, replicas)),
+    putReplicas: (records) =>
+      write((repository) => repository.putReplicas(records)),
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

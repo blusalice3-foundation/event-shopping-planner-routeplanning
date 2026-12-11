@@ -69,6 +69,17 @@ M1（2026-12-10）で、上の表のうち次が変わった。
   複数clientの試験は、まだない。
 - 識別子: 手動の1件追加のitem IDもUUIDになった。それより前に追加したitemのIDは変わらない。
 
+M3（2026-12-11）で、次が変わった（内容は5.4）。
+
+- Firebase: `firebase/auth`と`firebase/firestore`を使い始めた。flagがONで、設定が揃ったbuildだけが、
+  共有を開いたときに通信する。
+- 共有機能: login、roomの作成、招待（URLとQR）、参加、初期取得、roomとlocal eventの紐付けがある。
+  同期は、まだない。
+- CSP: `connect-src`へ3つの通信先を足した（設計7.5）。flag OFFのbuildにも同じCSPが付く。
+- QR: 符号化のlibrary（`uqr` 0.1.3）を依存へ足した。
+- テスト: loginの往復、room操作（memory上の作り物のserverと、emulatorの実際のrules）、共有の画面の
+  試験がある。複数のbrowser contextを使う試験は、まだない。
+
 実装とrelease証跡は、変更履歴を追跡できるGit管理下のworking treeで行う。
 
 ## 3. MVPの目的と範囲
@@ -140,16 +151,16 @@ M1（2026-12-10）で、上の表のうち次が変わった。
 すべて未着手から開始する。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
 含めない。
 
-| ID  | 状態   | 内容               | 主な完了条件                                                                     |
-| --- | ------ | ------------------ | -------------------------------------------------------------------------------- |
-| M0  | 完了   | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
-| M1  | 完了   | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
-| M2  | 完了   | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
-| M3  | 未着手 | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
-| M4  | 未着手 | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
-| M4b | 未着手 | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
-| M5  | 未着手 | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
-| M6  | 未着手 | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
+| ID  | 状態                        | 内容               | 主な完了条件                                                                     |
+| --- | --------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| M0  | 完了                        | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
+| M1  | 完了                        | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
+| M2  | 完了                        | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
+| M3  | 実装済み（確認の残りは5.4） | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
+| M4  | 未着手                      | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
+| M4b | 未着手                      | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
+| M5  | 未着手                      | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
+| M6  | 未着手                      | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
 
 最初のend-to-end sliceは、feature gate OFF回帰、login、URL／QR参加、初期取得、onlineでの購入状態の
 同期までとする。価格とremarksの同期、hostの商品内容編集は、この基本経路とrulesの試験が通った後に
@@ -184,7 +195,8 @@ M1（2026-12-10）で、上の表のうち次が変わった。
 
 M3へ送った確認:
 
-- productionの配信先（HTTPS）での、loginとinstallした画面への戻り方の確認。
+- productionの配信先（HTTPS）での、loginとinstallした画面への戻り方の確認。M3で手順を用意した
+  （[検証計画](./sharing-feature-verification.md) 12章）。実施は、まだである（5.4）。
 
 完了条件:
 
@@ -340,6 +352,74 @@ M2を完了とした後も、利用者の判断を待っている点（2026-12-1
 - reload後も招待秘密を永続化せず、成立済みroomとの非秘密linkだけを復元できる。
 - 作成や招待の応答を失っても、loginし直せばroomを見つけて再開または終了できる。
 - 別の端末で同じaccountへloginすると、参加中のroomを取り直せる。
+
+実施結果（2026-12-11。自動試験と、架空の設定値でのbuildの範囲）:
+
+- 実施項目の10個を実装した。画面と部品は[設計](./sharing-feature-design.md) 4章・13章、loginの往復は
+  設計7.1、招待は設計7.2にある。
+- 完了条件の6つを、自動試験で確かめた。room操作の試験は2種類ある。memory上の作り物のserver
+  （rulesと同じ拒否を返す）を使うものと、emulatorの実際のrulesに対して動かすもの
+  （`npm run test:sharing-client`）である。画面の試験は、作り物のserverを使う。
+- M1・M2から送られた3点のうち、結び付けの解除の画面と、QR libraryの版の固定を行った。
+- 通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、`test:worker`、
+  `test:sharing-client`、`verify:csp-policy`、`verify:architecture`、`verify:dependency-usage`、
+  `verify:provider-policy`、`verify:toolchain:policy`、`verify:test-project-membership`、
+  `verify:coverage-policy`。`format:check`は、repositoryのfileについては通る（管理外の
+  `.claude/launch.json`があるworking treeでは、そのfileの1件で失敗する。M1と同じ）。
+- flag OFFのbuildの出力には、Firebase SDK、共有の画面、room操作、QRのchunkが入らない。flag ONのbuild
+  では、それぞれ別のchunkになり、共有の画面を開いたときに読み込まれる（設計4章）。
+- flag ONのbuild（架空の設定値）のpreviewで、次を見た。event一覧の1行と共有の画面が出る。共有の
+  画面を開いても、外部への通信が起きない。招待URLを開くと、address barからfragmentが消え、
+  招待秘密が保存場所（localStorage、sessionStorage、IndexedDB）に残らない。
+
+残っている項目:
+
+- 実際のGoogle accountでのlogin、test用projectでの作成と参加は、行っていない（rulesのdeployと実際の
+  書込が要るため、利用者の了承を得てから行う）。productionの配信先（HTTPS）でのloginと、installした
+  画面への戻り方の確認も、まだである。手順は検証計画12章にある。
+- `test:browser:functional`と`build:release-a`の検証は、未commitのworking treeでは実行できないため、
+  行っていない。共有の画面のbrowser試験（複数のbrowser context）は、まだない。
+- 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
+  参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
+- 共有の画面の、keyboard、focus、200% zoom、screen readerの手動の確認は、行っていない。event一覧の
+  eventごとのmenuの「共有」は、自動試験だけで確かめた（previewでは、eventのある状態を作っていない）。
+
+利用者の判断を待っている点:
+
+- 参加を断られたとき、「満員」と「hostが参加の受付を止めている（`acceptingMembers`がfalse）」を、
+  clientは区別できない。参加前の利用者はroom文書を読めず、招待文書にも人数と受付の状態がないためで
+  ある。区別するには、rulesかdata modelの変更が要る。M3では、どちらも`room_full`として、両方の
+  可能性を書いた文で表示する。M3には、hostが受付を止める画面はない。serverの
+  `joinEnabled`がfalseの場合は、`sharing_disabled`として別の文で表示する。
+- 同じ理由で、参加previewに現在の人数を表示できない。要件の`SHR-JOIN-004`は「現在人数／上限」と
+  書いているが、protocol 3.6は、現在人数を招待文書に持たないと定めている。M3は、上の実施項目の
+  とおり、人数の上限だけを表示する。要件の文を直すか、現在人数を持たせるかの判断が要る。
+- 「共有を始める前」の文面（設計16.1）は、マップとホールの設定が共有されると書いている。M3は地図を
+  送らない（M4b）。文面は確定済みのため変えていない。
+
+実施項目から変えた点、足した点:
+
+- hostによる終了（終了と、item・member・招待の削除）と、memberの退出を、最小限だけ作った。完了条件の
+  「再開または終了」と、結び付けの解除の画面に要るためである。未送信の確認、期限切れの扱いの全体、
+  削除の中断と再開は、M5で作る。
+- room作成の手順（[protocol](./sharing-feature-protocol.md) 5.1）のうち、日ごとの設定と地図の登録
+  （手順4・5）は行わない。M4bで足す。
+- loginしているaccountの表示は「ログイン中」だけとした。Googleへ求める情報が本人の識別だけ
+  （`SHR-DEC-024`）なので、名前とmail addressは手元にない。
+- event一覧の1行は、SDKを読み込むまで、loginの状態を表示しない（「共有を開くと確かめます」と
+  表示する）。起動時にSDKを読み込むのは、loginから戻ったとき、招待URLを開いたとき、room linkのある
+  端末でlockを持つtabを開いたときだけである。共有を使わない端末では、起動時に通信しない。
+- serverへの接続、作成、参加は、lockを持つtabだけで行う。
+- 作成前の検査（`domain/shareability.ts`。M1で作った）へ、購入状態と優先度の値の検査を足した。rulesが
+  拒否する値を、作成の前に示すためである。
+- 同時に2つのloginを始めた場合は、後から始めたものだけが通る（設計7.1）。
+- 依存に`uqr`（QRの符号化）と`jsqr`（開発用。QRを読み戻す試験だけで使う）を足した。依存の登録
+  （`config/direct-dependency-usage.json`）を変更した。
+- architectureの検査（`config/architecture-policy.json`）を2か所変更した。共有moduleで
+  `localStorage`を禁じる規則から、loginの間の控えを扱う1 file（`data/signInHandoffStorage.ts`）を
+  除いた（`SHR-DEC-033`）。共有の画面、room操作、QRが起動経路から到達しない規則を足した。
+- emulatorでclientのroom操作を試験するcommand（`npm run test:sharing-client`）を足した。
+  `quality`と通常CIには含めていない（rulesの試験と同じ理由）。
 
 ### 5.5 M4 — online同期
 
@@ -499,36 +579,36 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 
 ### 8.1 決定済み（2026-12-10）
 
-| 項目                       | 決定                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------- |
-| 本人確認                   | 全員Google login必須                                                                              |
-| 基盤                       | Firebase（test用とproduction用）、Firestore、無料plan、rulesだけ                                  |
-| 入り口                     | 招待URLとQRを先に作る。手入力の合言葉は後の版                                                     |
-| 人数と期限                 | hostを含め5人。既定72時間、最大7日                                                                |
-| 価格とremarks              | 全memberが更新できる                                                                              |
-| 商品の追加・編集・削除     | hostだけ                                                                                          |
-| 「向かっています」         | 後の版                                                                                            |
-| 複数tab                    | 送受信は1 tab。他のtabは共有中のeventだけ編集不可                                                 |
-| roomを作れる人             | loginした人なら誰でも。accountごとに同時room数を制限                                              |
-| 実装順                     | 共通listの購入状態の共有を先に作る                                                                |
-| offline queue              | 購入の記録だけ                                                                                    |
-| login方式                  | appが自分でGoogleのlogin画面へ移り、結果をFirebaseへ渡す。browserだけで受け取る方式を先に試す     |
-| accountごとのroom数        | 作成2、参加を含めて5                                                                              |
-| 最終確認時刻の間隔         | 画面を開いている間だけ2分ごと                                                                     |
-| 後始末                     | host終了時に削除。残りは運用者が月1回、Firebase consoleから手で削除                               |
-| logout時の扱い             | 未送信の変更とroom linkを端末に残す。同じaccountで再開                                            |
-| room linkの持ち方          | 共有専用databaseで持つ。eventへ固定IDを追加しない                                                 |
-| 地図とhall                 | 共有する。変更できるのはhostだけ                                                                  |
-| route                      | memberごとに1本。変更できるのは本人だけ。他のmemberは見るだけ                                     |
-| 地図とrouteを作る順番      | 購入状態の共有、地図の配布、routeの共有の順。最初の公開にすべて含める                             |
-| memberによる商品の追加     | 後の版で追加する予定                                                                              |
-| 実行列のitemの受け渡し     | 後の版で追加する予定。member同士（hostを含む）が、その場の判断で受け渡せるようにする              |
-| 共有fieldの上限            | protocol 2章の値で確定（M1で実際のdataと照合した。件数と地図の上限は対象外）                      |
-| QRの描画                   | 符号化は依存を持たない小さなlibraryを追加して行い、描画は自前でSVGに描く。版の固定はM3（設計7.2） |
-| rulesとindex定義の置き場所 | `firebase/`（`firestore.rules`、`firestore.indexes.json`、`firebase.json`、`tests/`。作るのはM2） |
-| login方式の実機確認        | browserだけで受け取る方式で確定。Googleへ求める情報は本人の識別だけ。HTTPSの配信先での確認はM3    |
-| CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信はM4で確かめる）                    |
-| loginの間の控えの置き場所  | 照合用の値は端末で共通の置き場へ短時間だけ。招待秘密はtabごとの置き場だけ（設計7.1、7.2）         |
+| 項目                       | 決定                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| 本人確認                   | 全員Google login必須                                                                               |
+| 基盤                       | Firebase（test用とproduction用）、Firestore、無料plan、rulesだけ                                   |
+| 入り口                     | 招待URLとQRを先に作る。手入力の合言葉は後の版                                                      |
+| 人数と期限                 | hostを含め5人。既定72時間、最大7日                                                                 |
+| 価格とremarks              | 全memberが更新できる                                                                               |
+| 商品の追加・編集・削除     | hostだけ                                                                                           |
+| 「向かっています」         | 後の版                                                                                             |
+| 複数tab                    | 送受信は1 tab。他のtabは共有中のeventだけ編集不可                                                  |
+| roomを作れる人             | loginした人なら誰でも。accountごとに同時room数を制限                                               |
+| 実装順                     | 共通listの購入状態の共有を先に作る                                                                 |
+| offline queue              | 購入の記録だけ                                                                                     |
+| login方式                  | appが自分でGoogleのlogin画面へ移り、結果をFirebaseへ渡す。browserだけで受け取る方式を先に試す      |
+| accountごとのroom数        | 作成2、参加を含めて5                                                                               |
+| 最終確認時刻の間隔         | 画面を開いている間だけ2分ごと                                                                      |
+| 後始末                     | host終了時に削除。残りは運用者が月1回、Firebase consoleから手で削除                                |
+| logout時の扱い             | 未送信の変更とroom linkを端末に残す。同じaccountで再開                                             |
+| room linkの持ち方          | 共有専用databaseで持つ。eventへ固定IDを追加しない                                                  |
+| 地図とhall                 | 共有する。変更できるのはhostだけ                                                                   |
+| route                      | memberごとに1本。変更できるのは本人だけ。他のmemberは見るだけ                                      |
+| 地図とrouteを作る順番      | 購入状態の共有、地図の配布、routeの共有の順。最初の公開にすべて含める                              |
+| memberによる商品の追加     | 後の版で追加する予定                                                                               |
+| 実行列のitemの受け渡し     | 後の版で追加する予定。member同士（hostを含む）が、その場の判断で受け渡せるようにする               |
+| 共有fieldの上限            | protocol 2章の値で確定（M1で実際のdataと照合した。件数と地図の上限は対象外）                       |
+| QRの描画                   | 符号化は`uqr` 0.1.3（依存なし）で行い、描画は自前でSVGに描く（M3で版を固定した。設計7.2）          |
+| rulesとindex定義の置き場所 | `firebase/`（`firestore.rules`、`firestore.indexes.json`、`firebase.json`、`tests/`。作るのはM2）  |
+| login方式の実機確認        | browserだけで受け取る方式で確定。Googleへ求める情報は本人の識別だけ。HTTPSの配信先での確認は未実施 |
+| CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信はM4で確かめる）                     |
+| loginの間の控えの置き場所  | 照合用の値は端末で共通の置き場へ短時間だけ。招待秘密はtabごとの置き場だけ（設計7.1、7.2）          |
 
 ### 8.2 実装前に確定する事項
 

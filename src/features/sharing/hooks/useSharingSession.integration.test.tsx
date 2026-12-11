@@ -5,7 +5,9 @@ import {
   enabledSharingAvailability,
 } from "../../../test/sharingFixtures";
 import { createSharingBridge } from "../bridge/sharingBridge";
+import { createSharingClient } from "../data/sharingClient";
 import { createSharingSdkLoader } from "../data/sharingSdkLoader";
+import { createSignInHandoffStorage } from "../data/signInHandoffStorage";
 import type { SharingRuntime, SharingRuntimeState } from "../types";
 import {
   useSharingBridgeState,
@@ -37,12 +39,25 @@ const runtime: SharingRuntime = {
   subscribe: () => () => {},
   whenStarted: () => Promise.resolve(),
   saveRoomLink: () => Promise.reject(new Error("unused")),
+  putReplicas: () => Promise.resolve(),
   applyEventIdentityChange: () => Promise.resolve(),
   relinkRoom: () => Promise.resolve(),
   removeRoom: () => Promise.resolve(),
   refresh: () => Promise.resolve(),
   stop: () => {},
 };
+
+const clientOver = (loader: ReturnType<typeof createSharingSdkLoader>) =>
+  createSharingClient({
+    availability: enabledSharingAvailability,
+    loader,
+    takeLaunch: () => ({ kind: "none" }),
+    storage: createSignInHandoffStorage(null, null),
+    origin: () => "https://app.example",
+    navigate: () => {},
+    now: () => 0,
+    random: (length) => new Uint8Array(length),
+  });
 
 const openBridge = () =>
   createSharingBridge(enabledSharingAvailability, () =>
@@ -80,9 +95,11 @@ describe("useSharingBridgeState", () => {
 describe("useSharingSession", () => {
   it("resolves every room link against the local events", async () => {
     const bridge = openBridge();
-    const loader = createSharingSdkLoader(enabledSharingAvailability, null);
+    const client = clientOver(
+      createSharingSdkLoader(enabledSharingAvailability, null),
+    );
     const hook = renderHook(
-      ({ events }) => useSharingSession(events, { bridge, loader }),
+      ({ events }) => useSharingSession(events, { bridge, client }),
       {
         initialProps: {
           events: { 新しい名前: ["a"] } as Record<string, string[]>,
@@ -108,11 +125,10 @@ describe("useSharingSession", () => {
   it("loads the connection only when asked, and reports a failure", async () => {
     const bridge = openBridge();
     const importSdk = vi.fn(() => Promise.reject(new Error("offline")));
-    const loader = createSharingSdkLoader(
-      enabledSharingAvailability,
-      importSdk,
+    const client = clientOver(
+      createSharingSdkLoader(enabledSharingAvailability, importSdk),
     );
-    const hook = renderHook(() => useSharingSession({}, { bridge, loader }));
+    const hook = renderHook(() => useSharingSession({}, { bridge, client }));
     await act(async () => {});
     expect(importSdk).not.toHaveBeenCalled();
     expect(hook.result.current.connection).toBe("idle");

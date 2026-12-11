@@ -4,10 +4,13 @@ import type {
   SharingConnectionConfig,
 } from "../domain/featureGate";
 import { sharingAvailability } from "../sharingBuildConfig";
+import type { SharingAuthApi, SharingServerApi } from "./sharingServerApi";
 
 /** The SDK-free view of the running Firebase SDK. */
 export interface SharingSdkHandle {
   readonly projectId: string;
+  readonly auth: SharingAuthApi;
+  readonly server: SharingServerApi;
   stop(): Promise<void>;
 }
 
