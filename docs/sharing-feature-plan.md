@@ -366,6 +366,10 @@ M2を完了とした後も、利用者の判断を待っている点（2026-12-1
   `verify:provider-policy`、`verify:toolchain:policy`、`verify:test-project-membership`、
   `verify:coverage-policy`。`format:check`は、repositoryのfileについては通る（管理外の
   `.claude/launch.json`があるworking treeでは、そのfileの1件で失敗する。M1と同じ）。
+- commitした後のclean working treeで、`build:release-a`（flag OFF）の検証が通った。
+  `test:browser:functional`（flag OFF。4並列）は、622件が通り、1件が失敗した。失敗は
+  `csp-full-flows.spec.ts`の1件で、pageを開く時点の通信のerror（`net::ERR_NO_BUFFER_SPACE`）だった。
+  そのfileだけを1並列で実行し直すと、6件すべてが通った。全体の実行し直しは、行っていない。
 - flag OFFのbuildの出力には、Firebase SDK、共有の画面、room操作、QRのchunkが入らない。flag ONのbuild
   では、それぞれ別のchunkになり、共有の画面を開いたときに読み込まれる（設計4章）。
 - flag ONのbuild（架空の設定値）のpreviewで、次を見た。event一覧の1行と共有の画面が出る。共有の
@@ -377,8 +381,7 @@ M2を完了とした後も、利用者の判断を待っている点（2026-12-1
 - 実際のGoogle accountでのlogin、test用projectでの作成と参加は、行っていない（rulesのdeployと実際の
   書込が要るため、利用者の了承を得てから行う）。productionの配信先（HTTPS）でのloginと、installした
   画面への戻り方の確認も、まだである。手順は検証計画12章にある。
-- `test:browser:functional`と`build:release-a`の検証は、未commitのworking treeでは実行できないため、
-  行っていない。共有の画面のbrowser試験（複数のbrowser context）は、まだない。
+- 共有の画面のbrowser試験（複数のbrowser context）は、まだない。
 - 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
   参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
 - 共有の画面の、keyboard、focus、200% zoom、screen readerの手動の確認は、行っていない。event一覧の
