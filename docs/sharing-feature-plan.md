@@ -699,6 +699,10 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 `.claude/launch.json`の1件で失敗する。M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品と
 Firebaseの通信先が入っていないことを確かめた。
 
+上の変更をcommitした後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+`test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）が
+通った。これは機能の確認であり、性能の合格ではない。`test:a11y`と`test:coverage`は、実行していない。
+
 M4の時点で残っていること:
 
 - 性能は未確認である。保存の経路（確定の口、保存前の検査）と、買い物listの行へ処理を足した
@@ -707,7 +711,6 @@ M4の時点で残っていること:
   （browserの試験はCSPを外している。emulatorは、実際の通信先を使わない）。M3で確かめたのは、loginと
   1回ごとの読み書きである。listenerは、同じ`firestore.googleapis.com`への長い接続（SDKの
   WebChannel）を使う想定だが、確認は、test用projectへrulesをdeployした後になる。
-- release buildの検証と、一般機能のbrowser試験は、commitの前なので実行していない。
 - 実際のbrowserでの手動の確認（2台の端末、screen reader、狭い幅）は、行っていない。
 - 参加previewの画面のkeyboardと狭い幅の自動試験の追加は、行っていない。
 - 既存の「別のタブで共有中」の表示（`SharingStatus`）は、executeの画面で、左端の縦の帯に文字の
