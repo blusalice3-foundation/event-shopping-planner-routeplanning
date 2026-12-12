@@ -303,12 +303,17 @@ M3へ送った確認:
 - read／write回数と時間の、実際のFirestoreでの実測（M6）。
 - 上の83件に含まれない経路は、emulatorの試験だけで確かめている。
 
-M2を完了とした後も、利用者の判断を待っている点（2026-12-11の時点）:
+M2を完了とした後に残っていた3点は、利用者が決めた（2026-12-12）:
 
-- hostは、期限切れの後でも、作成から7日以内なら`expiresAt`を延ばせる。protocol 3.2は、延長の上限だけを
-  定めている。期限切れの後の延長を止めるなら、rulesと試験を変える。
-- 下の「足した点」のうち、rulesで足した検査を、そのまま採用するかどうか。
-- rulesの試験を通常CIへ入れるかどうか（CIにJDK 21がない）。
+- 期限切れの後の延長は、認めない。hostが`expiresAt`を変えられるのは、期限が切れる前だけとした
+  （rulesと試験を変えた。protocol 3.2。rulesの試験は201件になり、emulatorですべて通る）。延長の
+  画面は、まだない（M5）。変えたrulesは、test用projectへはdeployしていない（test用projectのrulesは
+  全拒否のままである）。
+- 下の「足した点」のrulesで足した検査は、そのまま採用する。地図の件数の上限（仮置き）は、M4bで
+  確定するままとする。
+- rulesの試験は、通常CIへは入れず、別のworkflow（`.github/workflows/sharing-rules.yml`）で、rulesと
+  共有のserver操作のcodeが変わったときと、手動実行のときだけ流す（検証計画3章）。GitHub上での動作は、
+  まだ確かめていない。
 
 実施項目から変えた点、足した点（rulesで足した検査。protocol 3章へ反映した）:
 
@@ -347,7 +352,8 @@ M2を完了とした後も、利用者の判断を待っている点（2026-12-1
 完了条件:
 
 - 作成途中のroomへ参加できない。
-- 招待の無効、期限切れ、満員、受付停止を区別して表示できる。
+- 招待の無効、期限切れ、満員、受付停止を区別して表示できる。ただし、満員と、hostによる受付停止は、
+  1つの文で示す（区別しない。2026-12-12決定。下の「利用者が決めた点」）。
 - 同名eventをID確認なしにmergeしない。
 - reload後も招待秘密を永続化せず、成立済みroomとの非秘密linkだけを復元できる。
 - 作成や招待の応答を失っても、loginし直せばroomを見つけて再開または終了できる。
@@ -468,31 +474,62 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
   consoleで、collectionが1つも残っていないことを確かめた（2026-12-12）。browserの
   `localhost:4195`の保存領域と、buildの出力を消した。
 
+共有の画面のbrowser試験と、読み上げに渡る内容の点検（2026-12-12）:
+
+- 複数のbrowserを使う自動試験を足した（`npm run test:sharing-browser`。3件。
+  [検証計画](./sharing-feature-verification.md) 3章、9章）。FirestoreとAuthenticationのemulatorと、
+  実際のrulesに対して、loginから作成、招待、参加、取り込み、別の端末での取り直し、招待の作り直しまでを
+  動かす。上の「取り込みで出る保存の確認が押せない」不具合は、この試験で見つかる種類のものである
+  （試験は、実際の保存の確認を押して進む）。
+- この試験のために、emulatorへつなぐ切り替えを、製品のcodeへ入れた（利用者の了承。2026-12-12）。
+  buildの定数`VITE_SHARING_EMULATOR`が`true`のbuildだけが、emulatorへつなぐfileを含む。通常のbuildと、
+  共有を有効にしたbuildの出力に、このfileのchunkも、emulatorのaddressもないことを確かめた。release
+  buildの検証は、このfileを含む出力を不合格にする（運用計画2.1）。
+- Googleのlogin画面は、試験の中の作り物が答える。試験の間、このPCの外への通信は止めている。
+- 読み上げ（screen reader）に渡る内容を、画面の試験の中で、axeで検査した（8つの状態。中程度以上の
+  違反は0件）。見つけて直したものが2つある。参加者の一覧に名前がなかった。「コピーしました。」と
+  途中経過の文は、screen readerによっては読まれない形で出していた（検証計画13.1）。
+- 音声での確認（人が聞いて確かめる）は、行っていない。手順を検証計画13.1に用意した。
+- 上の変更（利用者が決めた点によるrulesの変更を含む）の後に、未commitの作業ツリーで通った検査:
+  `typecheck`、`lint`、`test:encoding`、`test:unit`（3,444件）、`test:integration`（1,416件）、
+  `test:worker`（294件）、`test:sharing-rules`（201件）、`test:sharing-client`（7件）、
+  `test:sharing-browser`（3件）、`verify:architecture`、`verify:csp-policy`、
+  `verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
+  `verify:toolchain:policy`、`verify:provider-policy`、`verify:baseline`、`verify:foundation`、
+  `verify:release-state`。
+- `build:release-a`の検証と`test:browser:functional`は、commitの後でないと実行できないので、この変更の
+  後は流していない。release buildの検証が、emulatorへつなぐbuildを不合格にすることも、実際の出力では
+  まだ確かめていない（検査のcodeを足しただけである）。
+
 残っている項目:
 
-- productionの配信先（HTTPS）でのloginと、installした画面への戻り方の確認は、まだである。手順は
-  検証計画12章にある。
-- 共有の画面のbrowser試験（複数のbrowser context）は、まだない。上の1件目の不具合は、この試験が
-  あれば見つかる種類のものである。
+- HTTPSの配信先でのloginと、installした画面への戻り方の確認は、まだである。手順は検証計画12.1に
+  ある。このrepositoryは、branchをpushしただけではdeployされないので、確認用の配信先を別に用意する
+  必要がある（用意の仕方は、まだ決めていない）。branchは、pushしてある（PRは作っていない）。
+- screen readerでの音声の確認は、まだである（検証計画13.1）。
 - 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
   参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
-- 参加previewの画面のkeyboard、focus、zoomの確認は、行っていない。screen readerでの確認は、どの画面
-  でも行っていない。
+- 参加previewの画面のkeyboard、focus、zoomの、実際のbrowserでの手動の確認は、行っていない
+  （自動試験は、この画面を操作して通っている）。
 - side menuから共有を開いた場合の、閉じた後のfocusの戻り先がない。
 - loginの前にeventの「共有」を選ぶと、loginの案内になる。loginの後は、一覧からeventを選び直す。
+- rulesの試験のworkflow（`sharing-rules`）は、GitHub上では、まだ動かしていない。
+- 期限切れの後の延長を止めたrulesは、test用projectへdeployしていない（test用projectのrulesは、
+  全拒否のままである）。
 
-利用者の判断を待っている点:
+利用者が決めた点（2026-12-12。M3の間、判断を待っていた3点）:
 
-- 参加を断られたとき、「満員」と「hostが参加の受付を止めている（`acceptingMembers`がfalse）」を、
-  clientは区別できない。参加前の利用者はroom文書を読めず、招待文書にも人数と受付の状態がないためで
-  ある。区別するには、rulesかdata modelの変更が要る。M3では、どちらも`room_full`として、両方の
-  可能性を書いた文で表示する。M3には、hostが受付を止める画面はない。serverの
-  `joinEnabled`がfalseの場合は、`sharing_disabled`として別の文で表示する。
-- 同じ理由で、参加previewに現在の人数を表示できない。要件の`SHR-JOIN-004`は「現在人数／上限」と
-  書いているが、protocol 3.6は、現在人数を招待文書に持たないと定めている。M3は、上の実施項目の
-  とおり、人数の上限だけを表示する。要件の文を直すか、現在人数を持たせるかの判断が要る。
-- 「共有を始める前」の文面（設計16.1）は、マップとホールの設定が共有されると書いている。M3は地図を
-  送らない（M4b）。文面は確定済みのため変えていない。
+- 参加を断られたとき、「満員」と「hostが参加の受付を止めている（`acceptingMembers`がfalse）」は、
+  区別しない。今のまま、どちらも`room_full`として、両方の可能性を書いた1つの文で表示する。clientは
+  2つを区別できない（参加前の利用者はroom文書を読めず、招待文書にも人数と受付の状態がない）。
+  区別するには、rulesかdata modelの変更が要る。M3には、hostが受付を止める画面がないので、その画面を
+  作る段階（M5）で、改めて決める。要件の`SHR-JOIN-006`と、上の完了条件へ、この旨を書いた。serverの
+  `joinEnabled`がfalseの場合は、今までどおり、`sharing_disabled`として別の文で表示する。
+- 参加previewには、人数の上限だけを表示する。現在の人数は表示しない（protocol 3.6のとおり、招待文書に
+  現在人数を持たない）。要件の`SHR-JOIN-004`の文を、「人数の上限」へ直した。
+- 「共有を始める前」の文面（設計16.1）は、確定済みのまま変えない。文面はマップとホールの設定が共有
+  されると書いているが、M3は地図を送らない。M4bで地図が入ると、文面と実際が揃う。それまでの間、
+  共有は公開していない（productionでは無効）。
 
 実施項目から変えた点、足した点:
 
@@ -517,6 +554,10 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
   除いた（`SHR-DEC-033`）。共有の画面、room操作、QRが起動経路から到達しない規則を足した。
 - emulatorでclientのroom操作を試験するcommand（`npm run test:sharing-client`）を足した。
   `quality`と通常CIには含めていない（rulesの試験と同じ理由）。
+- 複数のbrowserとemulatorで共有を試験するcommand（`npm run test:sharing-browser`）を足した。
+  `quality`と通常CIには含めていない。Firebase SDKを読み込めるfileの一覧
+  （`config/architecture-policy.json`）へ、emulatorへつなぐ1 file
+  （`data/firebaseEmulatorRuntime.ts`）を足した。
 
 ### 5.5 M4 — online同期
 

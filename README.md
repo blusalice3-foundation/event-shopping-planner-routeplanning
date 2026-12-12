@@ -668,13 +668,15 @@ npm run dev
 | `npm run test:release-a-browser`                   | 隔離Chromeで複数tab・SW・offlineをpreflight      |
 | `npm run test:release-a-rollback`                  | 同一origin/profileで旧版rollbackと復帰を演習     |
 | `npm run test:sharing-rules`                       | 共有機能のFirestore rulesをemulatorで試験        |
+| `npm run test:sharing-client`                      | 共有機能のroom操作をemulatorで試験               |
+| `npm run test:sharing-browser`                     | 共有機能を複数のbrowserとemulatorで試験          |
 | `npm run lint`                                     | ESLintでTypeScript/Reactソースを検査             |
 | `npm run lint:fix`                                 | ESLintで安全に自動修正できる違反を修正           |
 | `npm run format`                                   | Prettierで対象ファイルを整形                     |
 | `npm run format:check`                             | Prettierの整形状態を確認                         |
 | `npm run generate-icons`                           | PWA用アイコンを生成                              |
 
-`npm run test:sharing-rules`はJDK 21以上が必要です（`ESP_SHARING_JAVA_HOME`、`JAVA_HOME`、`PATH`の順に探します）。emulatorだけを使い、実際のFirebase projectへは接続しません。`npm run quality`とCIには含まれません。詳細は[共有機能の検証計画](docs/sharing-feature-verification.md)の3章を参照してください。
+`npm run test:sharing-rules`、`npm run test:sharing-client`、`npm run test:sharing-browser`はJDK 21以上が必要です（`ESP_SHARING_JAVA_HOME`、`JAVA_HOME`、`PATH`の順に探します）。emulatorだけを使い、実際のFirebase projectへは接続しません。`npm run quality`と通常CIには含まれません。GitHubでは、rulesと共有のserver操作のcodeが変わったときだけ、別のworkflow（`sharing-rules`）で、rulesとroom操作の試験を実行します。`npm run test:sharing-browser`は、emulatorへつなぐbuildを作って4174番で配信し、終わると`dist`を消します。詳細は[共有機能の検証計画](docs/sharing-feature-verification.md)の3章を参照してください。
 
 依存関係を`npm ci`で導入した後、`npm run quality`を実行してください。CIはこれに加えて、使い捨てDBの試験、QAビルド、Release Aビルド、ブラウザ・アクセシビリティ試験なども実行します。ESLintはerrorとwarningのどちらも0件を必須にします。`npm run lint:fix`は自動修正できる違反だけを変更するため、実行後に差分を確認し、残った違反は手動で修正してください。
 

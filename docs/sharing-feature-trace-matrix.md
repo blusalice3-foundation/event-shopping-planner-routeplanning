@@ -18,7 +18,9 @@
   - rules: emulator上のrules試験（`firebase/tests/`。`npm run test:sharing-rules`）
   - emulator: clientのroom操作を、emulatorの実際のrulesに対して動かす試験
     （`npm run test:sharing-client`。M3で追加）
-  - E2E: 複数のbrowser contextを使うbrowser試験（まだない。M3では作っていない）
+  - E2E: 複数のbrowser contextを使うbrowser試験（`tests/sharing-browser/`。
+    `npm run test:sharing-browser`。M3の作成、招待、参加、取り込みの分を、2026-12-12に追加した。
+    同期などの分は、まだない）
   - 既にある試験は、file名を書く。
 - 「手動」は、人が画面や端末で確かめる確認である。「（利用者）」と書いたものは、実際のGoogle account、
   実機、test用projectのどれかが要り、利用者が行う。それ以外は、実装者がpreviewで行う。
@@ -35,7 +37,9 @@
   動き（表示、再試行など）は、その行の他の種別の試験で確かめる。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
-  作り物のserverを使う。E2Eがまだない行は、`NOT RUN`（一部）のままにしてある。実際のGoogle accountと
+  作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
+  作成、招待、参加、取り込み、別の端末での取り直しの分を、2026-12-12に足した。E2Eに試験file名を書いた
+  行が、その対象である。E2Eがまだない行は、`NOT RUN`（一部）のままにしてある。実際のGoogle accountと
   test用projectでの作成から終了までは、開発中の確認として1回通した（計画5.4）。release候補のcommitでの
   判定ではないので、手動の行の状態は変えていない。実機が要る確認は、まだ行っていない。
 
@@ -63,34 +67,34 @@
 | `SHR-ID-002` | 6.1      | `A-ID-002`: unit、integration（`roomLink.test.ts`、`eventMutations.test.ts`、`sharingRuntime.integration.test.ts`、`SharingPanel.integration.test.tsx`）                          | `M-ID-002`: rename、delete、復元の後の表示を確かめる | M1                       | `NOT RUN`         |
 | `SHR-ID-003` | 6.1、9   | `A-ID-003`: unit（`itemOps.regression.test.ts`、`shareability.test.ts`、`roomService.test.ts`）、rules（`rules-items.test.mjs`）、emulator（`roomService.emulator.test.ts`）、E2E | ―                                                    | M1（serverの分はM2、M3） | `NOT RUN`（一部） |
 | `SHR-ID-004` | 6.1      | `A-ID-004`: unit（`itemOps.regression.test.ts`）                                                                                                                                  | ―                                                    | M1                       | `NOT RUN`         |
-| `SHR-ID-005` | 6.1、9   | `A-ID-005`: unit（`roomLink.test.ts`、`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                       | ―                                                    | M1（参加の分はM3）       | `NOT RUN`（一部） |
+| `SHR-ID-005` | 6.1、9   | `A-ID-005`: unit（`roomLink.test.ts`、`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                            | ―                                                    | M1（参加の分はM3）       | `NOT RUN`         |
 | `SHR-ID-006` | 6.1      | `A-ID-006`: unit（`shareability.test.ts`）、integration（`SharingFlows.integration.test.tsx`。作成前の案内）                                                                      | `M-ID-006`: 作成の画面で案内を確かめる               | M1（案内の画面はM3）     | `NOT RUN`         |
 | `SHR-ID-007` | 6.1      | `A-ID-007`: unit、integration（`roomLink.test.ts`、`SharingPanel.integration.test.tsx`）                                                                                          | ―                                                    | M1                       | `NOT RUN`         |
 
 ## 4. room作成
 
-| 要件ID         | 期待結果 | 自動                                                                                                                                                                           | 手動                                         | 段階   | 状態              |
-| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | ------ | ----------------- |
-| `SHR-ROOM-001` | 9        | `A-ROOM-001`: unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、emulator（`roomService.emulator.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E | `M-ROOM-001`: 実機で作成する（利用者。12章） | M3     | `NOT RUN`（一部） |
-| `SHR-ROOM-002` | 9、13    | `A-ROOM-002`: integration（`SharingFlows.integration.test.tsx`。作成の画面）                                                                                                   | `M-ROOM-002`: 作成の画面の表示を確かめる     | M3     | `NOT RUN`         |
-| `SHR-ROOM-003` | 8.2、8.3 | `A-ROOM-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`）、unit（`roomService.test.ts`）、emulator（`roomService.emulator.test.ts`）、E2E                        | ―                                            | M2、M3 | `NOT RUN`（一部） |
-| `SHR-ROOM-004` | 8.1、8.5 | `A-ROOM-004`: rules（`rules-rooms.test.mjs`）                                                                                                                                  | ―                                            | M2     | `NOT RUN`         |
-| `SHR-ROOM-005` | 8.3、9   | `A-ROOM-005`: rules（`rules-rooms.test.mjs`）、unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）                 | ―                                            | M2、M3 | `NOT RUN`         |
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                      | 手動                                         | 段階   | 状態              |
+| -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------ | ----------------- |
+| `SHR-ROOM-001` | 9        | `A-ROOM-001`: unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、emulator（`roomService.emulator.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`） | `M-ROOM-001`: 実機で作成する（利用者。12章） | M3     | `NOT RUN`         |
+| `SHR-ROOM-002` | 9、13    | `A-ROOM-002`: integration（`SharingFlows.integration.test.tsx`。作成の画面）                                                                                                                              | `M-ROOM-002`: 作成の画面の表示を確かめる     | M3     | `NOT RUN`         |
+| `SHR-ROOM-003` | 8.2、8.3 | `A-ROOM-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`）、unit（`roomService.test.ts`）、emulator（`roomService.emulator.test.ts`）、E2E                                                   | ―                                            | M2、M3 | `NOT RUN`（一部） |
+| `SHR-ROOM-004` | 8.1、8.5 | `A-ROOM-004`: rules（`rules-rooms.test.mjs`）                                                                                                                                                             | ―                                            | M2     | `NOT RUN`         |
+| `SHR-ROOM-005` | 8.3、9   | `A-ROOM-005`: rules（`rules-rooms.test.mjs`）、unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）                                            | ―                                            | M2、M3 | `NOT RUN`         |
 
 ## 5. 招待と参加
 
-| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                              | 手動                                                         | 段階   | 状態              |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------ | ----------------- |
-| `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`encodeQr.test.ts`）、integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E                  | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3 | `NOT RUN`（一部） |
-| `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（`inviteLink.test.ts`、`sharingLaunch.test.ts`。fragmentの読み取りと除去）、E2E                                                                                                                | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3     | `NOT RUN`（一部） |
-| `SHR-JOIN-003` | 8.2      | `A-JOIN-003`: rules（`rules-members.test.mjs`）                                                                                                                                                                   | ―                                                            | M2     | `NOT RUN`         |
-| `SHR-JOIN-004` | 9        | `A-JOIN-004`: integration（`SharingFlows.integration.test.tsx`。現在人数は表示しない。実行計画5.4）、E2E                                                                                                          | `M-JOIN-004`: 参加previewの表示を確かめる                    | M3     | `NOT RUN`（一部） |
-| `SHR-JOIN-005` | 8.1、9   | `A-JOIN-005`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`roomDocuments.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                  | `M-JOIN-005`: 実際のGoogle accountで参加する（利用者。12章） | M2、M3 | `NOT RUN`（一部） |
-| `SHR-JOIN-006` | 6.2、8.2 | `A-JOIN-006`: unit（`roomService.test.ts`、`serverErrors.test.ts`。原因の判定。満員と受付停止は区別できない。実行計画5.4）、rules（`rules-members.test.mjs`）、integration（`SharingFlows.integration.test.tsx`） | ―                                                            | M2、M3 | `NOT RUN`（一部） |
-| `SHR-JOIN-007` | 9        | `A-JOIN-007`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                                                         | ―                                                            | M3     | `NOT RUN`（一部） |
-| `SHR-JOIN-008` | 9、14    | `A-JOIN-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（保存場所の走査）                                   | `M-JOIN-008`: devtoolsで保存場所を確かめる                   | M3     | `NOT RUN`（一部） |
-| `SHR-JOIN-009` | 8.2、10  | `A-JOIN-009`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）                                                                                | ―                                                            | M2、M3 | `NOT RUN`         |
-| `SHR-JOIN-010` | 9        | `A-JOIN-010`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                                                         | ―                                                            | M3     | `NOT RUN`（一部） |
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                   | 手動                                                         | 段階   | 状態              |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------ | ----------------- |
+| `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`encodeQr.test.ts`）、integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                            | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3 | `NOT RUN`         |
+| `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（`inviteLink.test.ts`、`sharingLaunch.test.ts`。fragmentの読み取りと除去）、E2E（`sharing-rooms.spec.ts`）                                                                                                                          | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3     | `NOT RUN`         |
+| `SHR-JOIN-003` | 8.2      | `A-JOIN-003`: rules（`rules-members.test.mjs`）                                                                                                                                                                                                        | ―                                                            | M2     | `NOT RUN`         |
+| `SHR-JOIN-004` | 9        | `A-JOIN-004`: integration（`SharingFlows.integration.test.tsx`。人数は上限だけを表示する。2026-12-12決定）、E2E（`sharing-rooms.spec.ts`）                                                                                                             | `M-JOIN-004`: 参加previewの表示を確かめる                    | M3     | `NOT RUN`         |
+| `SHR-JOIN-005` | 8.1、9   | `A-JOIN-005`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`roomDocuments.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                                       | `M-JOIN-005`: 実際のGoogle accountで参加する（利用者。12章） | M2、M3 | `NOT RUN`（一部） |
+| `SHR-JOIN-006` | 6.2、8.2 | `A-JOIN-006`: unit（`roomService.test.ts`、`serverErrors.test.ts`。原因の判定。満員と受付停止は区別しない。2026-12-12決定）、rules（`rules-members.test.mjs`）、integration（`SharingFlows.integration.test.tsx`）                                     | ―                                                            | M2、M3 | `NOT RUN`（一部） |
+| `SHR-JOIN-007` | 9        | `A-JOIN-007`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                   | ―                                                            | M3     | `NOT RUN`         |
+| `SHR-JOIN-008` | 9、14    | `A-JOIN-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`。address barと、localStorage、sessionStorage、IndexedDBの走査） | `M-JOIN-008`: devtoolsで保存場所を確かめる                   | M3     | `NOT RUN`         |
+| `SHR-JOIN-009` | 8.2、10  | `A-JOIN-009`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）                                                                                                                     | ―                                                            | M2、M3 | `NOT RUN`         |
+| `SHR-JOIN-010` | 9        | `A-JOIN-010`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                   | ―                                                            | M3     | `NOT RUN`         |
 
 ## 6. 共有商品
 
@@ -146,7 +150,7 @@
 | `SHR-LIFE-004` | 8.1、8.4 | `A-LIFE-004`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）                                                                 | ―                                                      | M2     | `NOT RUN`         |
 | `SHR-LIFE-005` | 8.1      | `A-LIFE-005`: rules（`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                           | ―                                                      | M2     | `NOT RUN`         |
 | `SHR-LIFE-006` | 10、16   | `A-LIFE-006`: integration                                                                                                             | `M-LIFE-006`: fallbackの手順を行う                     | M5     | `NOT AVAILABLE`   |
-| `SHR-LIFE-007` | 9、12    | `A-LIFE-007`: unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                  | `M-LIFE-007`: cacheを消した後に再loginする（利用者）   | M3     | `NOT RUN`（一部） |
+| `SHR-LIFE-007` | 9、12    | `A-LIFE-007`: unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）       | `M-LIFE-007`: cacheを消した後に再loginする（利用者）   | M3     | `NOT RUN`         |
 | `SHR-LIFE-008` | 10、16   | `A-LIFE-008`: integration、既存の回帰試験                                                                                             | `M-LIFE-008`: 終了の後にXLSXへ出力する                 | M5     | `NOT AVAILABLE`   |
 | `SHR-LIFE-009` | 8.4      | `A-LIFE-009`: rules（`rules-members.test.mjs`）、E2E                                                                                  | ―                                                      | M2、M5 | `NOT RUN`（一部） |
 | `SHR-LIFE-010` | 9、16    | `A-LIFE-010`: integration（emulator）                                                                                                 | `M-LIFE-010`: 期限切れroomの削除を行う（利用者。16章） | M5、M6 | `NOT AVAILABLE`   |
@@ -157,13 +161,15 @@
 共有の画面の手動の確認は、loginの前の画面（共有の入口、loginの案内、招待URLの入力）だけを、開発中の
 previewで行った（keyboard、focus、幅320px、200% zoomに当たる幅。計画5.4）。loginの後の画面（作成、
 room、取り込み）は、test用projectで、keyboard、focus、幅320px、200% zoomに当たる幅を見た（計画5.4）。
-参加previewの画面のこの確認と、screen readerでの確認は、まだである。このため、`M-UX-003`、
-`M-UX-004`、`M-UX-006`は`NOT RUN`のままである。共有の画面は、既存のdialogの部品を使っており、focusの
+参加previewの画面のこの確認と、screen readerでの確認（音声で聞く確認）は、まだである。このため、
+`M-UX-003`、`M-UX-004`、`M-UX-006`は`NOT RUN`のままである。screen readerでの確認の手順は、検証計画
+13.1にある。名前、役割、構造（読み上げに渡る内容）は、画面の試験の中で、axeで検査している
+（`SharingFlows.integration.test.tsx`。8つの状態。色のcontrastは対象外）。共有の画面は、既存のdialogの部品を使っており、focusの
 扱いはその部品による（開いた直後のfocusは、見出しへ置く）。画面が切り替わってfocusがpageへ落ちた
 ときは、見出しへ戻し、内容を先頭から表示する。画面の中の確認は、開いたときに何も変えない答えへ
 focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面は、アプリ共通の保存の確認より1段下の層に置く
-（取り込みの保存の確認が、上に出るようにするため）。共有の画面を対象にした`test:a11y`の試験は、
-まだない。
+（取り込みの保存の確認が、上に出るようにするため）。共有の画面を対象にした`test:a11y`の試験
+（実際のbrowserでのaxeの検査）は、まだない。
 
 | 要件ID       | 期待結果 | 自動                                                                                                                                        | 手動                                                        | 段階   | 状態              |
 | ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------ | ----------------- |

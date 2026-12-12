@@ -104,6 +104,9 @@ read: login済みの利用者。
 - 作成者は`hostUid`かつ`memberUids == [hostUid]`、`status == "initializing"`。
 - `expiresAt`は`createdAt`より後で、`createdAt`から7日以内。
 - 作成後に`protocolVersion`、`hostUid`、`createdAt`、`expiresAt`の延長上限を超える変更をしない。
+- `expiresAt`を変えられるのは、期限が切れる前だけである。期限が切れたroomは、作成から7日以内でも
+  延長できない（2026-12-12決定）。期限切れの後も、`expiresAt`に触れない変更と、後始末のための終了は
+  通る。
 - `memberUids`の変更は、本人の追加（参加）、本人の削除（退出）、hostによる他memberの削除だけ。
   hostが1回の書込で削除できるのは1人で、対象のmember文書とjoin proofが、同じ書込の後に
   残っていないこと。退出も、本人のmember文書とjoin proofが同じ書込の後に残っていないこと。

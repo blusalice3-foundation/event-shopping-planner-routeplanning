@@ -57,19 +57,24 @@ M3の後の状態:
 
 - login、roomの作成、招待、参加、初期取得、roomとlocal eventの紐付け、退出と終了（最小限）、
   結び付けの解除がある。同期runtimeは、まだない。
-- 試験は3種類ある。
+- 試験は4種類ある。
   - unit: loginの往復、招待URL、文書の形、itemの共有field、紐付け候補、error、QR、room操作
     （memory上の作り物のserverを使う）、loginの間の控え、起動時のfragmentの読み取り。
   - integration: 共有の画面（作成、招待、参加、取り込み、再開、退出、終了、解除、logoutの後の表示）、
     event一覧の1行、起動時の動き。作り物のserverを使う。
   - emulator: clientのroom操作を、実際のrulesに対して動かす（`npm run test:sharing-client`。3章）。
+  - browser: 2つ以上のbrowser（端末の代わり）で、loginから作成、招待、参加、取り込みまでを、
+    emulatorと実際のrulesに対して動かす（`npm run test:sharing-browser`。3章、9章）。
 - 作り物のserver（`src/test/sharingFakeServer.ts`）は、rulesと同じ場面で拒否を返すように作ってある。
   rulesそのものではない。rulesを変えたときは、作り物のserverと、emulatorの試験の両方を見直す。
 - 実際のGoogle loginと、test用projectでの作成、参加、取り込み、退出、終了は、手動で1回通した
-  （2026-12-12。結果は[実行計画](./sharing-feature-plan.md) 5.4）。sharing用のE2E（複数のbrowser
-  context）は、まだない。実際のGoogle loginは、自動試験に入れない。
+  （2026-12-12。結果は[実行計画](./sharing-feature-plan.md) 5.4）。実際のGoogle loginは、自動試験に
+  入れない（browserの試験は、Googleのlogin画面を、試験の中の作り物に置き換える）。
 - 画面の試験（integration）は、保存の関数を作り物にしている。共有の画面と、アプリ共通の保存の確認の
-  重なりは、2つを並べた試験（`SharingPanel.integration.test.tsx`）で確かめる。
+  重なりは、2つを並べた試験（`SharingPanel.integration.test.tsx`）と、browserの試験（実際の保存の
+  確認が出る）で確かめる。
+- 共有の画面の、名前、役割、構造（読み上げに渡る内容）は、画面の試験の中で、axeで検査する
+  （`SharingFlows.integration.test.tsx`。13.1）。色のcontrastは、jsdomでは測れないので外している。
 - M3の時点で通った検査は、[実行計画](./sharing-feature-plan.md) 5.4の実施結果にある。性能は
   測定していない。
 
@@ -91,12 +96,9 @@ M3の後の状態:
 | accessibility             | `npm run test:a11y`                                                    | `NOT RUN` |
 | rules（emulator）         | `npm run test:sharing-rules`                                           | `NOT RUN` |
 | room操作（emulator）      | `npm run test:sharing-client`                                          | `NOT RUN` |
+| 共有のbrowser試験         | `npm run test:sharing-browser`                                         | `NOT RUN` |
 
-現在存在しないもの:
-
-- 共有機能のbrowser試験（複数のbrowser context）
-
-導入前はこれらを自動`PASS`と記録しない。追加時は`package.json`、tool設定、本書を同じ変更で更新する。
+commandを足すときは、`package.json`、tool設定、本書を同じ変更で更新する。
 
 rulesの試験（`npm run test:sharing-rules`）の動き方:
 
@@ -105,11 +107,16 @@ rulesの試験（`npm run test:sharing-rules`）の動き方:
   順に実行して、emulatorを止める。
 - project IDは`demo-esp-sharing`で固定する。`demo-`で始まるIDは、実際のprojectへつながらない。
   loginも、接続設定のfileも使わない。
-- emulatorは`127.0.0.1`の8085番を使う。
+- emulatorは`127.0.0.1`の8085番を使う（browserの試験で起動するAuthenticationのemulatorは9099番）。
 - 試験fileを足したときは、`package.json`の`test:sharing-rules`へpathを書き足す（書き足さないと
   実行されない）。
-- `quality`、`quality:local`、通常CIには、まだ含めていない（CIにJDKがないため）。rulesまたは
-  `firebase/`を変えたときは、手元で実行する。CIへ組み込むかは、公開準備（M6）までに決める。
+- `quality`、`quality:local`、通常CI（`quality.yml`）には含めない（JDKが要るため）。rulesまたは
+  `firebase/`を変えたときは、手元で実行する。
+- GitHubでは、別のworkflow（`.github/workflows/sharing-rules.yml`）で実行する（2026-12-12決定）。
+  `firebase/`、`scripts/sharing/`、`src/features/sharing/data/`、`src/features/sharing/domain/`、
+  このworkflowのfileのどれかが変わったPRとmainへのpush、および手動実行のときだけ動く。JDK 21を
+  入れて、rulesの試験とroom操作の試験（下）を実行する。GitHub上での動作は、まだ確かめていない
+  （PRを作るか、mainへ入った後に手動実行するまで動かない）。
 
 room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方:
 
@@ -119,13 +126,41 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
 - このfileは、emulatorの場所を表す環境変数がないときは、全件をskipする。そのため、
   `npm run test:unit`では実行されない（skipとして数えられる）。
 - rulesの試験と同じ理由で、`quality`、`quality:local`、通常CIには含めていない。room操作、rules、
-  `firebase/`を変えたときは、手元で実行する。
+  `firebase/`を変えたときは、手元で実行する。GitHubでは、rulesの試験と同じworkflowで実行する。
+
+共有のbrowser試験（`npm run test:sharing-browser`。2026-12-12に追加）の動き方:
+
+- `scripts/sharing/run-sharing-browser-tests.mjs`が、次の順に行う。
+  1. 共有を有効にし、emulatorへつなぐbuildを作る。接続設定は作り物で、project IDは
+     `demo-esp-sharing`である。
+  2. FirestoreとAuthenticationのemulatorを起動し、Playwrightで`tests/sharing-browser/`の試験を
+     実行する（設定は`playwright.sharing.config.ts`。previewは4174番。1並列、再試行なし）。
+  3. `dist`を消す（emulatorへつなぐbuildを、次のpreviewや検査が拾わないようにするため）。
+- emulatorへつなぐ切り替えは、buildの定数`VITE_SHARING_EMULATOR`である。`true`のbuildだけが、
+  emulatorへつなぐfile（`src/features/sharing/data/firebaseEmulatorRuntime.ts`）を含む。
+  - 通常のbuildと、共有を有効にしたbuildは、このfileを含まない（出力に、このfileのchunkも、
+    emulatorのaddressもないことを確かめた）。
+  - release buildの検証（`scripts/verify-release-a-build.mjs`）は、このfileのchunkがある出力を
+    不合格にする。
+  - 配布物を作る経路（`scripts/lib/artifact-builder-core.mjs`）と、Vercelのcommandへ渡す環境変数の
+    一覧（`scripts/provider/vercel-command-environment.mjs`）は、この定数の名前を載せていない。
+    前者は、載っていない`VITE_`の名前があると止まる。
+- 1つのbrowser contextを、1台の端末として扱う（保存領域が別になる）。
+- Googleのlogin画面は、試験が答える。appが送った`state`と`nonce`を入れた、署名のないID tokenを
+  作って、appへ戻す。Authenticationのemulatorは、署名のないtokenを受け付ける。appの側の検査
+  （`state`、`nonce`、`aud`、`iss`）は、実際と同じように働く。
+- 試験の間、このPCの外への通信は、すべて止めている。
+- previewが付けるCSPは、emulatorのaddressを許可していないので、この試験ではCSPを外している。CSPは、
+  一般機能のbrowser試験と、HTTPSの配信先での確認（12.1）で確かめる。
+- 各試験の前に、emulatorのdataとaccountを消し、受付の設定（`sharingConfig/runtime`）を入れ直す。
+- `quality`、`quality:local`、通常CI、rulesの試験のworkflowには含めていない。共有の画面、room操作、
+  loginの往復、rulesを変えたときに、手元で実行する。JDKが要る（下）。
 
 emulatorとrules試験に必要なもの:
 
 - Java: 現在のFirebase CLI（15系）はJDK 21以上を求める。次の版（16）はJDK 25以上を求めると予告
-  されており、起動のたびに警告が出る。開発機には、既定のJava（8）とは別にJDK 21がある。CIには
-  未導入である。
+  されており、起動のたびに警告が出る。開発機には、既定のJava（8）とは別にJDK 21がある。通常CIには
+  入れていない。rulesの試験のworkflowだけが、JDK 21を入れる。
 - JDKは、環境変数`ESP_SHARING_JAVA_HOME`、`JAVA_HOME`、`PATH`の`java`の順に探し、21以上の最初の
   ものを使う。見つからないときは、見つけた版を示して止まる。
 - rules試験の部品（`@firebase/rules-unit-testing` 6系）は、Node 24.12以上と`firebase` 13系を求める。
@@ -406,11 +441,21 @@ Google loginは手動試験（12章）で確認する。
 - 他のmemberのrouteを見ている間も、自分の実行列の操作と保存が今までどおり働く。
 - 退出、remove、終了の後、そのmemberのrouteがserverに残らない。受け取った地図は端末に残る。
 
-M3の時点（2026-12-11）:
+M3の時点（2026-12-12）:
 
-- 複数のbrowser contextを使う試験は、まだない。上の箇条のうち、次のものを、jsdomの画面の試験
-  （`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`。作り物のserver）で
-  確かめている。hostの作成とmemberの参加は、1つの作り物のserverへ、accountを替えてつなぐ形で行う。
+- 複数のbrowser contextを使う試験（`tests/sharing-browser/sharing-rooms.spec.ts`。3章）は、3件ある。
+  emulatorと実際のrulesに対して、次を確かめる。
+  - hostがloginし、eventを共有する。memberが、別のbrowserで招待のURLを開き、loginして、previewを
+    見て参加し、新しいeventとして取り込む。hostが、serverから読み直して、memberを見る。
+  - 招待の秘密が、開いた直後にaddress barから消える。loginの往復の後も引き継がれる。
+    localStorageとsessionStorageに残らない。loginから戻った後、ID tokenがaddress barに残らない。
+  - 取り込みで出る保存の確認を、共有の画面の上で押せる。
+  - 同じ名前で品目の違うeventを持つ端末は、別の名前のeventとして取り込む（結び付けの候補を出さない）。
+  - 同じaccountでloginした2台目の端末が、roomを見つけ、招待を読み、取り込める。
+  - 招待を作り直すと、古いURLは「無効」と表示される。
+- 上の箇条のうち、次のものは、jsdomの画面の試験（`SharingFlows.integration.test.tsx`、
+  `SharingEntry.integration.test.tsx`。作り物のserver）でも確かめている。hostの作成とmemberの参加は、
+  1つの作り物のserverへ、accountを替えてつなぐ形で行う。
   - hostがroomを作成し、memberがURLで参加する。
   - QRの内容とcopy URLが一致する（QRの読み戻しは`encodeQr.test.ts`）。
   - 同名eventを自動mergeしない。item IDが一致するeventだけを紐付け候補に出す。
@@ -419,8 +464,9 @@ M3の時点（2026-12-11）:
   - reload後にroom linkとserver replicaを復元する。
   - 招待秘密を永続化していない。
   - 別の端末で同じaccountへloginし、参加中のroomを取り直せる。
-- 実際のbrowserで行ったのは、flag ONのbuild（架空の設定値）のpreviewでの、表示とfragmentの除去の
-  確認だけである（実行計画5.4）。
+- browserの試験が扱っていないもの: 期限切れの招待、満員、受付停止、作成途中のroomへの参加、退出、
+  終了、QRの読み取り。これらは、画面の試験とemulatorの試験（room操作、rules）で確かめている。
+- 実際のbrowserでの手動の確認（test用project）の結果は、実行計画5.4にある。
 
 ## 10. offlineと回復matrix
 
@@ -500,6 +546,18 @@ Firefox、Safari、iPhone、iPadは実測なしに正式対応と記載しない
 状態: 手順だけを用意した（M3）。実施していない。M0の実機確認（設計7.1）は`http://localhost`で行って
 おり、HTTPSの配信先で、installした画面への戻り方が同じかどうかは、確かめていない。
 
+配信先について（2026-12-12に確かめたこと）: このrepositoryは、branchをpushしただけでは、Vercelへ
+deployされない（deployは、mainを対象にした手動のworkflowだけが行う）。そのため、この確認には、
+確認用の配信先を別に用意する必要がある。用意の仕方は、まだ決めていない。productionの配信先は
+使わない。候補は2つある。
+
+- Vercel: Vercel CLIから、test用projectの設定で作ったbuildを、確認用のprojectまたはpreviewとして
+  deployする。実際の配信と同じ仕組みで確かめられる。Vercelへのloginと、deploy先の指定は、利用者が
+  行う。previewのURLは、deployのたびに変わり、既定では閲覧にVercelのloginが要る。
+- test用projectのFirebase Hosting: 同じbuildを、test用projectのHostingへdeployする。URLが変わらず、
+  Firebase CLIは開発機でlogin済みである。実際の配信（Vercel）とは別の仕組みなので、CSPなどのheaderを、
+  Hostingの設定へ写す必要がある。test用projectへの新しい種類のdeployなので、利用者の了承が要る。
+
 この確認で行う、実際のprojectへの操作は次のとおりである。どれも、利用者の了承の後に、利用者が行う。
 
 - 配信先（Vercelのpreview）の環境設定へ、test用projectの6つの定数を入れる（運用計画2.1）。
@@ -556,6 +614,50 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - screen readerでmember、未送信件数、error actionを理解できる。
 
 自動toolの結果があってもkeyboardとscreen readerの実確認を省略しない。
+
+### 13.1 M3の画面のscreen readerでの確認
+
+状態（2026-12-12）: 音声での確認は、行っていない（人が聞いて確かめる必要がある）。代わりに行ったのは、
+次の2つである。
+
+- 名前、役割、構造の自動検査: 共有の画面の8つの状態（loginの前、一覧、作成の確認、room、確認の問い、
+  参加のpreview、取り込み、断られた招待）をaxeで検査し、中程度以上の違反は0件だった
+  （`SharingFlows.integration.test.tsx`。色のcontrastは対象外）。
+- この検査と、読み上げに渡る内容の点検で見つけて直したもの:
+  - 参加者の一覧に名前がなかった。「参加者」と付けた。
+  - 「コピーしました。」と、作成、終了などの途中経過の文は、文と同時に通知用の場所を作っていた。
+    この形は、screen readerによっては読まれない。場所を先に置き、後から文を入れる形にした。
+
+自動検査で分かるのは、名前と役割が付いていることまでである。実際に何が、どの順で読まれるかは、
+次の手順で確かめる。Windowsのナレーター（Ctrl＋Windows＋Enterで開始）とChrome、または
+AndroidのTalkBackとChromeで行う。作成と参加まで進むには、test用projectが要る（実行計画5.4の
+確認と同じ準備）。loginの前の画面（1〜3）は、flag ONのbuildだけで確かめられる。
+
+| 番号 | 操作                                                    | 読まれること                                                                                    |
+| ---- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1    | event一覧の「共有を開く」を押す                         | dialogであることと、名前「共有」。続けて見出し「共有」                                          |
+| 2    | Tabで進む                                               | 「Googleでログイン」、招待のURLの入力欄、「招待を開く」（入力するまで無効）、「閉じる」へ進める |
+| 3    | 招待のURLの欄へ、招待ではない文字を入れて「招待を開く」 | 「招待のURLとして読み取れませんでした。」の警告（押した直後に、自動で読まれる）                 |
+| 4    | loginの後、eventの「共有」を開く                        | 見出し「共有」。先へ進むと、品目の件数、人数の上限、期限、共有されるもの                        |
+| 5    | ニックネームを入れずに「共有を始める」へ進む            | buttonが使えない（無効）と読まれる                                                              |
+| 6    | 「共有を始める」を押す                                  | 途中経過の文（「…しています」）。終わると見出し「共有」                                         |
+| 7    | roomの画面を先へ進む                                    | 状態、期限、人数。「参加者」という名前の一覧と、その件数。招待のURLの入力欄                     |
+| 8    | 「URLをコピー」を押す                                   | 「コピーしました。」（押した直後に、自動で読まれる）                                            |
+| 9    | QRへ進む                                                | 画像であることと、名前「招待のQRコード」                                                        |
+| 10   | 「招待を作り直す」を押す                                | focusが「やめる」へ移り、問いの文（今までの招待が使えなくなる旨）が読まれる                     |
+| 11   | 「共有を終了する」を押す                                | focusが「やめる」へ移り、問いの文が読まれる。「やめる」で、元のbuttonへ戻る                     |
+| 12   | 招待のURLを開く（別のaccount）                          | 見出し「共有」。先へ進むと、event名、招待した人、品目の件数、期限、人数の上限                   |
+| 13   | 無効な招待のURLを開く                                   | 「この招待は無効です」の警告（自動で読まれる）                                                  |
+| 14   | 参加の後、取り込みの画面へ進む                          | 品目の件数と、取り込み先の選択肢（buttonの名前にevent名が入っている）                           |
+
+確かめる点と、分かっている弱い点:
+
+- 画面が切り替わった後は、focusが見出し「共有」へ移る。読まれるのは見出しだけで、新しい画面の内容は、
+  利用者が先へ進んで読む。切り替わったことが伝わるかどうかを確かめる。
+- 「…を確かめています…」などの、読み込みの間だけ出る文は、文と同時に通知用の場所を作っている。
+  読まれない場合がある（内容は、読み込みの後の画面で分かる）。
+- 結果は、使ったscreen reader、browser、端末と一緒に`artifacts/`の下へ置く。読まれなかったもの、
+  順序が分かりにくかったものを記録する。
 
 ## 14. privacy／secret検査
 

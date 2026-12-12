@@ -44,7 +44,7 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 
 - hostを含め2〜5人（2026-12-10決定）
 - 最大300商品（仮置き。M2・M6で実測して固定する）
-- room期限は既定72時間、最大7日（2026-12-10決定）
+- room期限は既定72時間、最大7日（2026-12-10決定）。期限が切れた後は、延長できない（2026-12-12決定）
 - 1つのlocal eventにつき同時に有効な共有roomは1つ。これは端末内のUX制約であり、
   serverが全端末へ強制する不変条件ではない
 - 1つのaccountが同時に持てるroomは、作成2、参加を含めて5（2026-12-10決定）
@@ -92,18 +92,18 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 
 ### 4.4 招待と参加
 
-| ID             | 要件                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `SHR-JOIN-001` | hostは招待URLと同値のQRを表示、copy、失効、再発行できる                                                                      |
-| `SHR-JOIN-002` | 招待URLの高entropy秘密はURL fragmentで受け渡し、読取直後に`history.replaceState`で除去し、query parameterや永続logへ出さない |
-| `SHR-JOIN-003` | 手入力codeはMVP対象外とする（7章）。MVPでは、推測できない長さの招待秘密だけを参加資格にする                                  |
-| `SHR-JOIN-004` | 参加前にevent名、host nickname、商品数、期限、現在人数／上限をpreviewする                                                    |
-| `SHR-JOIN-005` | 利用者は本名を避けたnicknameを入力し、Google login成立後に参加する                                                           |
-| `SHR-JOIN-006` | 無効、失効、期限切れ、満員、受付停止を区別して表示する                                                                       |
-| `SHR-JOIN-007` | 同名eventが存在しても自動mergeせず、IDが一致しない場合は別copyを既定にする                                                   |
-| `SHR-JOIN-008` | 生の招待秘密をclientのIndexedDB、localStorage、XLSX、診断exportへ保存しない。他のmemberが読める文書へも保存しない            |
-| `SHR-JOIN-009` | create／invite再発行はonline専用とする。再発行すると旧招待は使えなくなる                                                     |
-| `SHR-JOIN-010` | 参加時に、item IDが一致するlocal eventがあれば紐付け候補として示す（同じXLSXを取り込んだ端末を想定）                         |
+| ID             | 要件                                                                                                                                                                              |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-JOIN-001` | hostは招待URLと同値のQRを表示、copy、失効、再発行できる                                                                                                                           |
+| `SHR-JOIN-002` | 招待URLの高entropy秘密はURL fragmentで受け渡し、読取直後に`history.replaceState`で除去し、query parameterや永続logへ出さない                                                      |
+| `SHR-JOIN-003` | 手入力codeはMVP対象外とする（7章）。MVPでは、推測できない長さの招待秘密だけを参加資格にする                                                                                       |
+| `SHR-JOIN-004` | 参加前にevent名、host nickname、商品数、期限、人数の上限をpreviewする。現在の人数は表示しない（2026-12-12決定）                                                                   |
+| `SHR-JOIN-005` | 利用者は本名を避けたnicknameを入力し、Google login成立後に参加する                                                                                                                |
+| `SHR-JOIN-006` | 無効、失効、期限切れ、満員、受付停止を区別して表示する。満員と、hostによる受付停止は、1つの文で示す（区別しない。hostが受付を止める画面を作る段階で改めて決める。2026-12-12決定） |
+| `SHR-JOIN-007` | 同名eventが存在しても自動mergeせず、IDが一致しない場合は別copyを既定にする                                                                                                        |
+| `SHR-JOIN-008` | 生の招待秘密をclientのIndexedDB、localStorage、XLSX、診断exportへ保存しない。他のmemberが読める文書へも保存しない                                                                 |
+| `SHR-JOIN-009` | create／invite再発行はonline専用とする。再発行すると旧招待は使えなくなる                                                                                                          |
+| `SHR-JOIN-010` | 参加時に、item IDが一致するlocal eventがあれば紐付け候補として示す（同じXLSXを取り込んだ端末を想定）                                                                              |
 
 ### 4.5 共有商品
 
@@ -332,7 +332,7 @@ privacy表示には少なくとも次を含める。
 | ID            | 事項               | 決定                                                             |
 | ------------- | ------------------ | ---------------------------------------------------------------- |
 | `SHR-DEC-001` | member上限         | hostを含め5人                                                    |
-| `SHR-DEC-003` | room期限           | 既定72時間、最大7日                                              |
+| `SHR-DEC-003` | room期限           | 既定72時間、最大7日。期限が切れた後は延長できない（2026-12-12）  |
 | `SHR-DEC-004` | room作成制限       | Google loginした人なら誰でも。accountごとに同時room数を制限      |
 | `SHR-DEC-005` | 手入力code         | MVP対象外。招待URLとQRを先に作る                                 |
 | `SHR-DEC-006` | offline許可操作    | 購入の記録（4 field）だけ                                        |

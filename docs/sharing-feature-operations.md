@@ -51,6 +51,16 @@ M3で、CSPの`connect-src`へ、Firebaseの3つの通信先を足した（設�
 `vercel.json`）。CSPはbuildの定数ではなく配信の設定なので、共有が無効のbuildにも同じCSPが付く。
 共有が無効のbuildは、この3つへ通信するcodeを含まない。
 
+試験用の定数が1つある（2026-12-12に追加）。`VITE_SHARING_EMULATOR`が`true`のbuildは、Firebaseの
+projectではなく、このPCのemulatorへつなぐ。共有のbrowser試験（`npm run test:sharing-browser`）だけが
+使う。配布するbuildには使わない。
+
+- この定数は、名前の一覧（上の2つのfile）へ登録していない。配布物を作る経路
+  （`artifact-builder-core.mjs`）は、一覧にない`VITE_`の名前があると止まる。Vercelのcommandへは、
+  一覧にない名前は渡らない。
+- release buildの検証は、emulatorへつなぐcodeを含む出力を不合格にする。
+- 共有が無効のbuildでは、この定数を指定しても、何も変わらない。
+
 規則:
 
 - 共有の有効は、明示的に有効を表す値との厳密一致だけとする。
@@ -213,15 +223,19 @@ rulesとclientを同時に非互換変更しない。rulesは少なくとも直�
 - `npm run test:browser:functional`
 - `npm run test:a11y`
 - `npm run test:sharing-rules`（emulatorでのrules試験。JDK 21以上が要る。
-  [検証計画](./sharing-feature-verification.md) 3章）
+  [検証計画](./sharing-feature-verification.md) 3章。GitHubでは、rulesと共有のserver操作のcodeが
+  変わったときだけ、`sharing-rules`のworkflowが実行する）
 - `npm run measure:sharing-emulator`（emulatorでの件数とread／writeの測定）
 - `npm run test:sharing-client`（emulatorで、clientのroom操作を実際のrulesに対して動かす試験。
   JDK 21以上が要る。検証計画3章）
+- `npm run test:sharing-browser`（複数のbrowserで、loginから作成、招待、参加、取り込みまでを、
+  emulatorに対して動かす試験。JDK 21以上が要る。emulatorへつなぐbuildを作り、終わると`dist`を消す。
+  検証計画3章）
 
 将来追加するもの:
 
 - rulesとindexのdeploy
-- 共有機能の複数browser context E2E
+- 同期（M4以降）の、複数browser context E2E
 - 期限切れroomの削除（運用者用のscript）
 
 追加後は`package.json`または再現可能なtool設定を正本とする。手作業だけの秘密値付きcommandを
