@@ -125,6 +125,8 @@ service cloud.firestore {
               || (before.status == 'open' && after.status == 'closed'))
           && (after.status != 'closed' || before.status == 'closed' || after.closedAt == request.time)
           && (after.status == 'closed' || after.closedAt == null)
+          // The expiry moves only while the room has not expired: an expired room stays expired.
+          && (after.expiresAt == before.expiresAt || notExpired(before))
           && (after.memberUids == before.memberUids || hostMemberChange(before, after))
           && (after.mapIds == before.mapIds || hostMapChange(before, after));
       }

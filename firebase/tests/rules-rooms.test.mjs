@@ -418,6 +418,17 @@ describe("room state (protocol 4.1, SHR-ROOM-003, SHR-LIFE-003)", () => {
     );
   });
 
+  // 期限切れの後は、作成から7日以内でも、期限を延ばせない（2026-12-12 利用者の決定）。
+  it("rejects the host moving the expiry of a room that has expired", async () => {
+    await seedRoom(env, { roomId: "room-a", expired: true });
+    const room = roomRef(dbOf(env, "host"), "room-a");
+    await denied(updateDoc(room, { expiresAt: hoursFromNow(24), ...stamp() }));
+    await denied(updateDoc(room, { expiresAt: hoursFromNow(-2), ...stamp() }));
+    // 期限に触れない変更と、後始末のための終了は、今までどおり通る。
+    await allowed(updateDoc(room, { eventLabel: "renamed", ...stamp() }));
+    await allowed(closeRoom(dbOf(env, "host"), "room-a"));
+  });
+
   it("rejects the host leaving an open room or adding a member directly", async () => {
     await seedRoom(env, { roomId: "room-a", members: ["alice"] });
     const room = roomRef(dbOf(env, "host"), "room-a");
