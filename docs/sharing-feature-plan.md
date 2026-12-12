@@ -701,13 +701,15 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品、入口の表示、Firebaseの通信先が入っていない
 ことを確かめた（規則と保存の時点の検査の文は入るが、呼ばれない）。
 
-最初のM4のcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+入口と入力の規則を足したcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証と、
 `test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）が
-通った。これは機能の確認であり、性能の合格ではない。入口と入力の規則を足した後は、どちらも、
-まだ実行していない（未commitの作業ツリーでは、releaseの検証が止まる）。
+通った。最初のM4のcommitの後にも、同じ2つが、同じ件数で通っている。これは機能の確認であり、性能の
+合格ではない。
+
 accessibilityの試験（`@a11y`の2件）は、入口と入力の規則を足した作業ツリーのbuild（flag OFF）に対して
 通った。`npm run test:a11y`そのもの（releaseの検証を含む）は、実行していない。共有がONの画面を
 対象にしたaccessibilityの自動検査は、ない。
+
 M4の時点で残っていること:
 
 - 性能は未確認である。保存の経路（確定の口、保存前の検査）と、買い物listの行（「誰が」の印、
