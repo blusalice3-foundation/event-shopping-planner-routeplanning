@@ -60,9 +60,64 @@ focus、zoom、screen reader。HTTPSの配信先とinstallした画面。
 - hostがroomを終了した後、rulesを全拒否へ戻した（`deploy-deny-all`。成功で終了）。
 - `sharingRooms`、`sharingInvites`、`sharingUsers`、`sharingConfig`を削除するcommandを実行した
   （`delete`。`sharingInvites`の1回目は、終了時にCLIが異常終了した。4つとも、もう一度実行して成功で
-  終了した）。CLIは削除した件数を表示しないので、削除の後の状態はconsoleで見る。
+  終了した）。CLIは削除した件数を表示しないので、削除の後の状態はconsoleで見る。利用者がconsoleの
+  「データ」で、collectionが1つも残っていないことを確かめた（2026-12-12）。
 - 両方のbrowserで、`localhost:4195`の保存領域（IndexedDB、localStorage、sessionStorage、cache、
   service worker）を消した。アプリのloginの状態も、ここで消える。Googleのloginには触れていない。
 - 一時作業ツリーとbuildの出力を消し、previewを止めた。
 - Firebase Authenticationには、loginした2つのaccountのuserが残る。consoleの「Authentication」で
   消せる。
+
+## 2回目: loginの後の画面の操作性（2026-12-12）
+
+1回目で見ていなかった、loginの後の画面のkeyboard、focus、狭い幅、zoomを見た。
+
+### 条件
+
+- 対象: 1回目の修正をcommitしたもの。確認の途中で3件の不具合を直し、buildし直した。
+- build、配信、serverの準備は、1回目と同じ。
+- browser: アプリ内のbrowserだけ。利用者が、1つのGoogle accountでloginした（host）。
+- data: 作り物のevent「共有確認用イベント」（5件）と、そこから作ったroom 1つ。
+- 幅: 通常の幅、320×640、512×384（200% zoomに当たる幅）。
+- 参加previewは、2つ目のaccountが要るので見ていない。screen readerでは見ていない。
+
+### 結果
+
+| 確認                                                                                         | 結果         |
+| -------------------------------------------------------------------------------------------- | ------------ |
+| loginから戻った後、共有の画面が開き、focusが見出し「共有」にある                               | 通過         |
+| Tabとshift+Tabが、dialogの中だけを回る（一覧、作成の確認、room、取り込み）                     | 通過         |
+| Enterだけで、作成の確認を開き、nicknameを入れて、roomを作れる                                  | 通過         |
+| 画面が切り替わった後、focusがdialogの中にあり、Escで閉じられる                                 | 修正後に通過 |
+| 閉じた後、focusが、開いたbutton（「共有を開く」）へ戻る                                        | 通過         |
+| 確認（終了、結び付けの解除、招待の作り直し）を開くと、focusが「やめる」にあり、buttonが見える | 修正後に通過 |
+| 確認を「やめる」で閉じると、focusが、確認を開いたbuttonへ戻る                                  | 修正後に通過 |
+| 画面が切り替わった後、次の画面が先頭から表示される                                             | 修正後に通過 |
+| 結び付けを外す→accountのroomを開く→取り込みの画面→同じ品目を持つeventへ結び付ける（keyboard） | 通過         |
+| hostの終了（keyboard）。一覧へ戻り、accountのroomの一覧からも消える                            | 通過         |
+| 320×640: 横scrollなし、画面の端を越える部品なし、buttonと入力欄の高さ44px以上                  | 通過         |
+| 512×384: 横scrollなし、「閉じる」が見える                                                      | 通過         |
+| QRに名前（「招待のQRコード」）、招待のURLの欄にlabelがある                                     | 通過         |
+| consoleにCSPの違反とerrorが出ない                                                              | 通過         |
+
+512×384では、内容の見える高さが170pxほどで、QR（224px）の全体が一度に見えない（直していない。URLの
+copyが代わりになる）。
+
+### 見つけて直した不具合
+
+1. 画面が切り替わるたびに、focusがdialogの外（page）へ落ちた。押したbuttonが画面から消えるためで
+   ある。その状態ではEscが効かない（Tabを1回押せば、dialogの最初のbuttonへ戻る）。focusがpageへ
+   落ちたら、見出しへ戻すようにした。
+2. 画面の中の確認を開いたときも、focusがpageへ落ちた。512×384では、確認のbuttonが2つともscrollの
+   外に隠れた。確認を開いたら「やめる」へfocusを置き、確認を見える位置へ出すようにした。「やめる」を
+   押すと、確認を開いたbuttonへfocusを戻す。
+3. 画面が切り替わっても、前の画面のscrollの位置が残り、次の画面が途中から表示された。先頭から表示
+   するようにした。
+
+### 後始末
+
+- hostがroomを終了した後、rulesを全拒否へ戻した（`deploy-deny-all`。成功で終了）。
+- `sharingRooms`、`sharingInvites`、`sharingUsers`、`sharingConfig`を削除するcommandを実行した
+  （4つとも成功で終了）。CLIは削除した件数を表示しないので、削除の後の状態はconsoleで見る。
+- アプリ内のbrowserの`localhost:4195`の保存領域を消し、tabを閉じた。Googleのloginには触れていない。
+- 一時作業ツリーとbuildの出力を消し、previewを止めた。

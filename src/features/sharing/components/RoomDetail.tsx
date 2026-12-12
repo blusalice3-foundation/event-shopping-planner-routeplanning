@@ -10,6 +10,7 @@ import { formatDateTime, formatRemaining } from "./privacyTexts";
 import {
   buttonClass,
   cardClass,
+  ConfirmGroup,
   dangerButtonClass,
   ErrorNote,
   headingClass,
@@ -18,6 +19,7 @@ import {
   primaryButtonClass,
   useAsyncAction,
   useLoaded,
+  useReturnFocus,
   warningClass,
 } from "./sharingUi";
 
@@ -56,6 +58,8 @@ function InviteSection({
     roomId,
   );
   const fieldRef = React.useRef<HTMLInputElement>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  useReturnFocus(confirming ? "replace-invite" : null, containerRef);
   const replace = () =>
     action.run(async () => {
       await session.actions.replaceInvite(roomId);
@@ -98,7 +102,7 @@ function InviteSection({
     clipboard.writeText(url).then(() => setCopied(true), select);
   };
   return (
-    <div data-testid="sharing-invite">
+    <div ref={containerRef} data-testid="sharing-invite">
       {url ? (
         <>
           <p className={noteClass}>
@@ -131,36 +135,20 @@ function InviteSection({
         <p className={noteClass}>使える招待がありません。</p>
       )}
       {confirming ? (
-        <div
-          role="group"
-          aria-label="招待の作り直しの確認"
-          className={cardClass}
-        >
-          <p className="my-1 font-bold">{CONFIRM_TEXT["replace-invite"]}</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className={primaryButtonClass}
-              disabled={action.busy}
-              onClick={replace}
-            >
-              作り直す
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={action.busy}
-              onClick={() => setConfirming(false)}
-            >
-              やめる
-            </button>
-          </div>
-        </div>
+        <ConfirmGroup
+          label="招待の作り直しの確認"
+          text={CONFIRM_TEXT["replace-invite"]}
+          confirmLabel="作り直す"
+          busy={action.busy}
+          onConfirm={replace}
+          onCancel={() => setConfirming(false)}
+        />
       ) : (
         <button
           type="button"
           className={buttonClass}
           disabled={action.busy}
+          data-confirm-trigger="replace-invite"
           onClick={url ? () => setConfirming(true) : replace}
         >
           {url ? "招待を作り直す" : "招待を作る"}
@@ -189,6 +177,8 @@ const RoomDetail: React.FC<{
   const [confirm, setConfirm] = React.useState<Confirm>(null);
   const [progress, setProgress] = React.useState<string | null>(null);
   const action = useAsyncAction();
+  const sectionRef = React.useRef<HTMLElement>(null);
+  useReturnFocus(confirm, sectionRef);
   const signedIn = session.client.auth.status === "signed-in";
   const { state, reload } = useLoaded(
     signedIn ? () => session.actions.loadRoom(roomId) : null,
@@ -222,7 +212,11 @@ const RoomDetail: React.FC<{
     });
   };
   return (
-    <section aria-label="共有ルーム" data-testid="sharing-room-detail">
+    <section
+      ref={sectionRef}
+      aria-label="共有ルーム"
+      data-testid="sharing-room-detail"
+    >
       <h3 className={headingClass}>
         「{link?.eventName ?? snapshot?.room.eventLabel ?? "共有ルーム"}」の共有
       </h3>
@@ -322,33 +316,23 @@ const RoomDetail: React.FC<{
       )}
       <ErrorNote message={action.error} />
       {confirm && confirm !== "replace-invite" ? (
-        <div role="group" aria-label="確認" className={cardClass}>
-          <p className="my-1 font-bold">{CONFIRM_TEXT[confirm]}</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className={
-                confirm === "unlink" ? primaryButtonClass : dangerButtonClass
-              }
-              disabled={action.busy}
-              onClick={() => run(confirm)}
-            >
-              {confirm === "close"
-                ? "終了する"
-                : confirm === "leave"
-                  ? "退出する"
-                  : "結び付けを外す"}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={action.busy}
-              onClick={() => setConfirm(null)}
-            >
-              やめる
-            </button>
-          </div>
-        </div>
+        <ConfirmGroup
+          label="確認"
+          text={CONFIRM_TEXT[confirm]}
+          confirmLabel={
+            confirm === "close"
+              ? "終了する"
+              : confirm === "leave"
+                ? "退出する"
+                : "結び付けを外す"
+          }
+          confirmClassName={
+            confirm === "unlink" ? primaryButtonClass : dangerButtonClass
+          }
+          busy={action.busy}
+          onConfirm={() => run(confirm)}
+          onCancel={() => setConfirm(null)}
+        />
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
           {snapshot?.role === "host" && (
@@ -356,6 +340,7 @@ const RoomDetail: React.FC<{
               type="button"
               className={buttonClass}
               disabled={action.busy}
+              data-confirm-trigger="close"
               onClick={() => setConfirm("close")}
             >
               共有を終了する
@@ -366,6 +351,7 @@ const RoomDetail: React.FC<{
               type="button"
               className={buttonClass}
               disabled={action.busy}
+              data-confirm-trigger="leave"
               onClick={() => setConfirm("leave")}
             >
               {snapshot.phase === "open" ? "退出する" : "一覧から外す"}
@@ -386,6 +372,7 @@ const RoomDetail: React.FC<{
               type="button"
               className={buttonClass}
               disabled={action.busy}
+              data-confirm-trigger="unlink"
               onClick={() => setConfirm("unlink")}
             >
               この端末の結び付けを外す

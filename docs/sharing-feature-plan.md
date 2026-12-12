@@ -417,7 +417,8 @@ test用projectでの確認（2026-12-12。利用者の了承を得て行った�
   作り物のserverの試験だけで確かめている。
 - 確認の後、rulesを全拒否へ戻し、4つのpath（`sharingRooms`、`sharingInvites`、`sharingUsers`、
   `sharingConfig`）を削除するcommandを実行した。CLIは削除した件数を表示しないので、削除の後の状態は
-  consoleで見る。両方のbrowserの`localhost:4195`の保存領域と、buildの出力を消した。Firebase
+  consoleで見る。利用者がconsoleで、collectionが1つも残っていないことを確かめた（2026-12-12）。
+  両方のbrowserの`localhost:4195`の保存領域と、buildの出力を消した。Firebase
   Authenticationには、loginした2つのaccountのuserが残る（consoleで消せる）。
 - 記録は`artifacts/sharing-m3-real-check-20261212/README.md`にある。
 
@@ -432,8 +433,38 @@ test用projectでの確認（2026-12-12。利用者の了承を得て行った�
   address barから除くようにした（設計7.2）。直したbuildで、両方のbrowserで見た。
 - 2件を直した後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、
   `test:worker`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
-  `verify:test-project-membership`、`verify:coverage-policy`。browser試験、release buildの検証、
-  `test:sharing-client`は、この後は流していない。
+  `verify:test-project-membership`、`verify:coverage-policy`。
+- 2件の修正をcommitした後のclean working treeで、次が通った。`build:release-a`（flag OFF）の検証。
+  `test:browser:functional`（flag OFF。4並列。623件が通り、失敗は0件）。`test:a11y`（2件）。
+  `test:sharing-client`（7件）。`test:sharing-rules`（200件）。`test:coverage`。
+
+loginの後の画面の操作性の確認（2026-12-12。test用project、2回目）:
+
+- 同じ手順でtest用projectをもう一度使い、hostの1人だけで、作成の確認、room、招待とQR、結び付けの
+  解除、accountから見つけたroom、取り込み、終了の各画面を、keyboardだけで操作した。幅320pxと、
+  200% zoomに当たる幅（512×384）でも見た。参加previewは、2つ目のaccountが要るので見ていない。
+- 通ったもの: Tabとshift+Tabがdialogの中だけを回る。Enterで各buttonを押せる。どの画面も横scrollが
+  出ず、buttonの高さは44px以上で、「閉じる」が見えている。QRには名前（「招待のQRコード」）が付き、
+  招待のURLの欄にはlabelが付いている。consoleにCSPの違反とerrorは出なかった。
+- 見つけて直した不具合（3件）:
+  - 画面が切り替わるたびに（一覧→作成の確認→room→取り込み、「戻る」など）、focusがdialogの外
+    （page）へ落ちていた。押したbuttonが画面から消えるためである。その状態ではEscが効かず、読み上げる
+    ものもない。focusがpageへ落ちたら、見出し「共有」へ戻すようにした。入力中の欄からfocusを奪う
+    ことはない。
+  - 確認（「終了する／やめる」など）を開いたときも、同じ理由でfocusがpageへ落ち、200% zoomに当たる
+    幅では、確認のbuttonがscrollの外に隠れていた。確認を開いたら、何も変えない答え（「やめる」）へ
+    focusを置き、確認を見える位置へ出すようにした。問いの文は、そのbuttonの説明として読まれる。
+    「やめる」を押すと、確認を開いたbuttonへfocusが戻る。
+  - 画面が切り替わっても、前の画面のscrollの位置が残り、次の画面が途中から表示されていた。次の画面は
+    先頭から表示するようにした。
+- 3件とも、直したbuildで、実際の画面で見た。画面の試験（jsdom）を3件足した。
+- 3件を直した後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、
+  `test:worker`、`verify:architecture`、`verify:test-project-membership`、`verify:coverage-policy`。
+  browser試験とrelease buildの検証は、この修正の後は流していない。
+- 200% zoomに当たる幅では、内容の見える高さが170pxほどになり、QR（224px）の全体が一度に見えない。
+  URLのcopyで代わりになるので、直していない。
+- 確認の後、roomを終了し、rulesを全拒否へ戻し、4つのpathを削除するcommandを実行した。browserの
+  `localhost:4195`の保存領域と、buildの出力を消した。
 
 残っている項目:
 
@@ -443,8 +474,8 @@ test用projectでの確認（2026-12-12。利用者の了承を得て行った�
   あれば見つかる種類のものである。
 - 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
   参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
-- loginの後の画面のkeyboard、focus、zoomの確認は、行っていない（test用projectでの確認は、操作が
-  通ることだけを見た）。screen readerでの確認は、どの画面でも行っていない。
+- 参加previewの画面のkeyboard、focus、zoomの確認は、行っていない。screen readerでの確認は、どの画面
+  でも行っていない。
 - side menuから共有を開いた場合の、閉じた後のfocusの戻り先がない。
 - loginの前にeventの「共有」を選ぶと、loginの案内になる。loginの後は、一覧からeventを選び直す。
 

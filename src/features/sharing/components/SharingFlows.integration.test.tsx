@@ -695,6 +695,100 @@ describe("leaving a room on this device", () => {
   });
 });
 
+// 画面が切り替わると、focusのあったbuttonが消える。focusがdialogの外（ページ）へ落ちると、
+// Escが効かず、読み上げも止まる。
+describe("where the focus goes when the panel changes what it shows", () => {
+  /** A click the way a keyboard makes one: the button has the focus first. */
+  const press = (
+    name: string | RegExp,
+    within_: HTMLElement = document.body,
+  ) => {
+    const button = within(within_).getByRole("button", { name });
+    act(() => button.focus());
+    fireEvent.click(button);
+  };
+  const heading = () => screen.getByRole("heading", { name: "共有", level: 2 });
+
+  it("goes to the heading when one screen gives way to the next", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({ world, uid: "host", eventLists: { [EVENT]: items(2) } });
+    await waitFor(() => expect(heading()).toHaveFocus());
+
+    // 前の画面をscrollしていても、次の画面は先頭から見せる。
+    const contents = heading().nextElementSibling as HTMLElement;
+    contents.scrollTop = 300;
+    press("共有を始める");
+    await screen.findByTestId("sharing-create-room");
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(contents.scrollTop).toBe(0);
+
+    type(/ニックネーム/, "ほすと");
+    press("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+    await waitFor(() => expect(heading()).toHaveFocus());
+
+    press("戻る");
+    await screen.findByTestId("sharing-room-link");
+    await waitFor(() => expect(heading()).toHaveFocus());
+    // dialogの中にあるので、Escが届く。
+    expect(screen.getByRole("dialog", { name: "共有" })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
+
+  it("does not take the focus from a field the user is in", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({ world, uid: "host", eventLists: { [EVENT]: items(2) } });
+    const field = await screen.findByLabelText("招待のURL");
+    act(() => field.focus());
+    // 一覧の読み込みが終わって、画面の内容が変わる。
+    await screen.findByText("共有中のイベントはありません。");
+    await act(async () => {});
+    expect(field).toHaveFocus();
+  });
+
+  it("goes to a question when it opens, and back to the button that asked when it is called off", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(1) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+
+    press("共有を終了する");
+    // 何も変えない答えにfocusを置く。質問は、そのbuttonの説明として読まれる。
+    const question = screen.getByRole("group", { name: "確認" });
+    const no = within(question).getByRole("button", { name: "やめる" });
+    expect(no).toHaveFocus();
+    expect(no).toHaveAccessibleDescription(/共有を終了します。/);
+    expect(question).toHaveAccessibleDescription(/共有を終了します。/);
+    press("やめる", question);
+    expect(
+      screen.getByRole("button", { name: "共有を終了する" }),
+    ).toHaveFocus();
+
+    press("招待を作り直す");
+    const invite = screen.getByRole("group", { name: "招待の作り直しの確認" });
+    expect(
+      within(invite).getByRole("button", { name: "やめる" }),
+    ).toHaveFocus();
+    press("やめる", invite);
+    expect(
+      screen.getByRole("button", { name: "招待を作り直す" }),
+    ).toHaveFocus();
+
+    // 答えた後は、次の画面の見出しへ移る。
+    press("共有を終了する");
+    press("終了する", screen.getByRole("group", { name: "確認" }));
+    await screen.findByText("共有中のイベントはありません。");
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+});
+
 describe("a room view without a login", () => {
   it("asks for a login and still lets the device forget the room", async () => {
     const world = createFakeSharingWorld();

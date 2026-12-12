@@ -1,6 +1,7 @@
 import React from "react";
 import { useModalDialogBehavior } from "../../../hooks/useModalDialogBehavior";
 import type { ShoppingItem } from "../../../types/item";
+import { isTopModal } from "../../../utils/modalFocusBoundary";
 import { parseInviteText } from "../domain/inviteLink";
 import {
   singleRelinkCandidate,
@@ -21,12 +22,13 @@ import SignInPanel from "./SignInPanel";
 import {
   buttonClass,
   cardClass,
+  ConfirmGroup,
   ErrorNote,
   headingClass,
   inputClass,
   noteClass,
-  primaryButtonClass,
   useLoaded,
+  useReturnFocus,
   warningClass,
 } from "./sharingUi";
 
@@ -108,6 +110,8 @@ function RoomLinkRow({
   const [chosen, setChosen] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const rowRef = React.useRef<HTMLLIElement>(null);
+  useReturnFocus(chosen, rowRef);
   const open = onOpen && (
     <button type="button" className={buttonClass} onClick={onOpen}>
       共有ルームを開く
@@ -160,6 +164,7 @@ function RoomLinkRow({
   };
   return (
     <li
+      ref={rowRef}
       className="my-2 rounded border border-amber-300 px-3 py-2 text-sm"
       data-testid="sharing-room-link-stopped"
     >
@@ -185,6 +190,7 @@ function RoomLinkRow({
                 <button
                   type="button"
                   className={buttonClass}
+                  data-confirm-trigger={entry.eventName}
                   onClick={() => setChosen(entry.eventName)}
                 >
                   「{entry.eventName}」へ結び直す
@@ -203,6 +209,7 @@ function RoomLinkRow({
           <button
             type="button"
             className={buttonClass}
+            data-confirm-trigger={candidate.eventName}
             onClick={() => setChosen(candidate.eventName)}
           >
             このイベントへ結び直す
@@ -210,29 +217,15 @@ function RoomLinkRow({
         </>
       )}
       {confirming && (
-        <div role="group" aria-label="結び直しの確認">
-          <p className="my-1 font-bold">
-            この共有を「{confirming.eventName}」へ結び直します。よろしいですか？
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className={primaryButtonClass}
-              disabled={busy}
-              onClick={() => relink(confirming.eventName)}
-            >
-              結び直す
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => setChosen(null)}
-            >
-              やめる
-            </button>
-          </div>
-        </div>
+        <ConfirmGroup
+          label="結び直しの確認"
+          text={`この共有を「${confirming.eventName}」へ結び直します。よろしいですか？`}
+          confirmLabel="結び直す"
+          busy={busy}
+          onConfirm={() => relink(confirming.eventName)}
+          onCancel={() => setChosen(null)}
+          className=""
+        />
       )}
       {error && (
         <p role="alert" className="my-1 text-red-700">
@@ -662,6 +655,28 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
   React.useEffect(() => {
     if (usable && connection === "idle") prepareConnection();
   }, [connection, prepareConnection, usable]);
+  // The panel changes what it shows in place: one screen gives way to the
+  // next, a button to its result. Whatever had the focus is then gone, and
+  // the browser leaves the focus on the page itself: outside the dialog,
+  // where Escape is not heard and a screen reader has nothing to read. It is
+  // put back on the heading, and the contents are shown from their top: the
+  // new screen would otherwise open scrolled to where the old one was. A part
+  // that knows a better place (a question, the button that asked it) has
+  // already taken the focus by then.
+  const contentsRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const observer = new MutationObserver(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      if (!isTopModal(dialog)) return;
+      headingRef.current?.focus({ preventScroll: true });
+      if (contentsRef.current) contentsRef.current.scrollTop = 0;
+    });
+    observer.observe(dialog, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [dialogRef]);
 
   return (
     <div
@@ -684,7 +699,7 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
         >
           共有
         </h2>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={contentsRef} className="min-h-0 flex-1 overflow-y-auto">
           <SharingPanelBody
             session={session}
             eventLists={eventLists}

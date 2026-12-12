@@ -41,6 +41,103 @@ export function ErrorNote({ message }: { message: string | null }) {
   );
 }
 
+/**
+ * A question that takes the place of the button that asked it. That button
+ * is gone from the page, so the focus would be left on nothing. It goes to
+ * the answer that changes nothing ("やめる"): a key held down a moment too
+ * long then answers no, and the question is read out as that button's
+ * description. The question is also brought into view, since it can open
+ * below the edge of a small screen.
+ */
+export function ConfirmGroup({
+  label,
+  text,
+  confirmLabel,
+  confirmClassName = primaryButtonClass,
+  busy,
+  onConfirm,
+  onCancel,
+  className = cardClass,
+}: {
+  label: string;
+  text: string;
+  confirmLabel: string;
+  confirmClassName?: string;
+  busy: boolean;
+  onConfirm(): void;
+  onCancel(): void;
+  className?: string;
+}) {
+  const groupRef = React.useRef<HTMLDivElement>(null);
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
+  const textId = React.useId();
+  React.useLayoutEffect(() => {
+    cancelRef.current?.focus({ preventScroll: true });
+    // jsdom has no scrollIntoView.
+    groupRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  return (
+    <div
+      ref={groupRef}
+      role="group"
+      aria-label={label}
+      aria-describedby={textId}
+      className={className}
+    >
+      <p id={textId} className="my-1 font-bold">
+        {text}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={confirmClassName}
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </button>
+        <button
+          ref={cancelRef}
+          type="button"
+          className={buttonClass}
+          disabled={busy}
+          aria-describedby={textId}
+          onClick={onCancel}
+        >
+          やめる
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * When a question closes, the focus goes back to the button that asked it:
+ * the one inside `container` whose `data-confirm-trigger` is the question's
+ * name. Only when the focus was left on nothing; a focus the user has moved
+ * is not taken away.
+ */
+export function useReturnFocus(
+  open: string | null,
+  container: React.RefObject<HTMLElement | null>,
+): void {
+  const previous = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    const was = previous.current;
+    previous.current = open;
+    if (open !== null || was === null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    Array.from(
+      container.current?.querySelectorAll<HTMLElement>(
+        "[data-confirm-trigger]",
+      ) ?? [],
+    )
+      .find((element) => element.dataset.confirmTrigger === was)
+      ?.focus();
+  }, [container, open]);
+}
+
 export interface AsyncAction {
   busy: boolean;
   error: string | null;
