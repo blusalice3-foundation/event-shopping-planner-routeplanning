@@ -42,6 +42,10 @@ import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
 import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
 import {
+  ITEM_ENTRY_RULES_BUILT_IN,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
+import {
   ShoppingItemBackgroundProvider,
   ShoppingItemSelectionCheckbox,
   ShoppingItemSelectionFrame,
@@ -579,6 +583,9 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   const [menuVisible, setMenuVisible] = useState(false);
   recordShoppingRender("card");
   const captureItemGuard = useContext(ItemGuardContext);
+  // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
+  const entryScope = useItemEntryRules();
+  const contentLockedReason = entryScope?.rules.contentBlockedReason ?? null;
   const limitedGuardRef = useRef<ItemContentGuard>();
   const readAcceptedItem = useContext(AcceptedItemContext);
   const [optimisticItem, setOptimisticItem] = useState(
@@ -1069,6 +1076,13 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   }, [item.url]);
 
   const handleRemarksChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // 上限を超える入力は、その場で断って理由を出す（値は変えない）。
+    const refusal =
+      entryScope?.rules.textRefusal("remarks", e.target.value) ?? null;
+    if (refusal !== null) {
+      entryScope?.refuse(refusal);
+      return;
+    }
     commitItemUpdate({ ...optimisticItemRef.current, remarks: e.target.value });
   };
 
@@ -1303,6 +1317,21 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
         }`}
       >
         {formatDisplayQuantity(item)}
+      </button>
+    ) : ITEM_ENTRY_RULES_BUILT_IN &&
+      contentLockedReason !== null &&
+      !readOnly ? (
+      // 数量は品目の内容なので、変更できない端末では、選択の代わりに値を示す。
+      // 押すと理由を出す（押せる部品なので、無効の印は付けない）。
+      <button
+        type="button"
+        aria-label={`購入予定数量 ${item.quantity}（この端末では変更できません）`}
+        data-testid="quantity-locked"
+        onClick={() => entryScope?.refuse(contentLockedReason)}
+        className="flex h-8 flex-none items-center rounded-md bg-slate-100 pl-1.5 pr-1.5 text-[13px] font-semibold tabular-nums text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+      >
+        <span aria-hidden="true">×</span>
+        {item.quantity}
       </button>
     ) : (
       <span className="flex h-8 flex-none items-center rounded-md bg-slate-100 pl-1.5 pr-1 text-[13px] font-semibold focus-within:ring-2 focus-within:ring-blue-500 dark:bg-slate-700">

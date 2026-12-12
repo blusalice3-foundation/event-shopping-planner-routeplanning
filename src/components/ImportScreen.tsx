@@ -25,6 +25,12 @@ import { normalizeSheetItemsUrls } from "../features/events/updateDiff";
 import SheetImportSummary from "./SheetImportSummary";
 import { normalizeExecutionVisitDay } from "../utils/visitProjection";
 import {
+  ITEM_ENTRY_RULES_BUILT_IN,
+  useItemEntryGate,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
+import { ItemEntryNotice } from "./ItemEntryNotice";
+import {
   createSheetRowExclusionSummary,
   missingRequiredSheetFields,
   recordSheetRowExclusion,
@@ -187,6 +193,9 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const isEditing = itemToEdit !== null;
   const isCreatingNew = activeEventName === null;
   const isSingleItemAdd = !isCreatingNew && !isEditing;
+  // 開いているイベントの入力の規則（共有中のイベントで、追加できる端末と値の上限を決める）。
+  const entryGate = useItemEntryGate();
+  const addBlockedReason = useItemEntryRules()?.rules.addBlockedReason ?? null;
 
   useEffect(() => {
     setSingleEventDateError(false);
@@ -503,6 +512,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const value = e.target.value;
+    if (!isCreatingNew && !entryGate.acceptText("eventDate", value)) return;
     setSingleEventDateError(false);
     setSingleEventDate(value);
   };
@@ -790,6 +800,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     const value = e.target.value;
     // Allow only numbers
     if (/^\d*$/.test(value)) {
+      if (!isCreatingNew && !entryGate.acceptPrice(value)) return;
       setSinglePrice(value);
     }
   };
@@ -797,6 +808,26 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const handlePriceSelectChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setSinglePrice(e.target.value);
   };
+
+  // 共有中のイベントで、品目を追加できない端末には、入力欄の代わりに理由を示す。
+  if (ITEM_ENTRY_RULES_BUILT_IN && isSingleItemAdd && addBlockedReason !== null)
+    return (
+      <div
+        className="bg-white dark:bg-slate-800 rounded-lg shadow-lg p-6 sm:p-8 animate-fade-in"
+        data-hides-saved-status=""
+      >
+        <h2 className="text-xl sm:text-2xl font-bold mb-2 text-slate-900 dark:text-white text-center">
+          {`「${activeEventName}」にアイテムを追加`}
+        </h2>
+        <p
+          role="note"
+          data-testid="item-add-blocked-note"
+          className="mx-auto max-w-xl rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-slate-900 dark:border-sky-700 dark:bg-sky-950 dark:text-slate-100"
+        >
+          {addBlockedReason}
+        </p>
+      </div>
+    );
 
   return (
     <div
@@ -1105,6 +1136,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
           </>
         ) : (
           <div className="space-y-4">
+            <ItemEntryNotice gate={entryGate} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="singleCircle" className={labelClass}>
@@ -1116,6 +1148,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   ref={singleCircleInputRef}
                   value={singleCircle}
                   onChange={(e) => {
+                    if (!entryGate.acceptText("circle", e.target.value)) return;
                     setSingleCircle(e.target.value);
                     setSingleCircleError(false);
                   }}
@@ -1158,7 +1191,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   type="text"
                   id="singleTitle"
                   value={singleTitle}
-                  onChange={(e) => setSingleTitle(e.target.value)}
+                  onChange={(e) => {
+                    if (!entryGate.acceptText("title", e.target.value)) return;
+                    setSingleTitle(e.target.value);
+                  }}
                   className={formInputClass}
                   placeholder="新刊セット"
                 />
@@ -1217,7 +1253,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   type="text"
                   id="singleBlock"
                   value={singleBlock}
-                  onChange={(e) => setSingleBlock(e.target.value)}
+                  onChange={(e) => {
+                    if (!entryGate.acceptText("block", e.target.value)) return;
+                    setSingleBlock(e.target.value);
+                  }}
                   className={formInputClass}
                   placeholder="東1"
                 />
@@ -1230,7 +1269,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   type="text"
                   id="singleNumber"
                   value={singleNumber}
-                  onChange={(e) => setSingleNumber(e.target.value)}
+                  onChange={(e) => {
+                    if (!entryGate.acceptText("number", e.target.value)) return;
+                    setSingleNumber(e.target.value);
+                  }}
                   className={formInputClass}
                   inputMode="text"
                   pattern="[a-zA-Z0-9-]*"
@@ -1315,7 +1357,11 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   type="text"
                   id="singleRemarks"
                   value={singleRemarks}
-                  onChange={(e) => setSingleRemarks(e.target.value)}
+                  onChange={(e) => {
+                    if (!entryGate.acceptText("remarks", e.target.value))
+                      return;
+                    setSingleRemarks(e.target.value);
+                  }}
                   className={formInputClass}
                   placeholder="スケブお願い"
                 />

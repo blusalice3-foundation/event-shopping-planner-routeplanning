@@ -478,21 +478,31 @@ M3の時点（2026-12-12）:
 
 M4の時点（2026-12-12）:
 
-- 複数のbrowser contextを使う同期の試験（`tests/sharing-browser/sharing-sync.spec.ts`）は、1件ある。
-  hostとmemberが、同じ品目のeventを先に持ち、memberは招待から参加して、そのeventへ結び付ける。
-  emulatorと実際のrulesに対して、次を確かめる。
+- 複数のbrowser contextを使う同期の試験（`tests/sharing-browser/sharing-sync.spec.ts`）は、2件ある。
+  どちらも、hostとmemberが、同じ品目のeventを先に持ち、memberは招待から参加して、そのeventへ
+  結び付ける。1件目は、emulatorと実際のrulesに対して、次を確かめる。
   - 両方の端末のheaderに、同期済みであることが文で出る。memberの帯に2人が並ぶ。
   - memberの購入状態の変更が、hostの画面へ届く。「誰が」の印と通知が出る。hostの画面にdialogが
     出ず、その品目の保護の表示が変わらない。
   - hostの購入状態（売切）と備考の変更が、memberの画面へ届く。売切にしたhostの端末には、既存の確認
     （事後通販･頒布可否確認）が出る。受信したmemberの端末には出ない。
-  - memberが数量を変えようとすると、理由が表示され、値が変わらない。hostの数量の変更は、memberへ
-    届く。
+  - memberの端末の行には、数量を選ぶ部品がなく、数量の表示がある。押すと理由が表示される。hostの
+    数量の変更は、memberの表示へ届く。
   - memberの通信を切った間に、両方が同じ品目を別の状態にする。通信が戻ると、memberの画面は
     serverの確定値になり、要確認の一覧に、この端末の変更とserverの確定値が並ぶ。「もう一度送る」を
     選ぶと、両方の端末がその値になる。
   - memberが再読み込みした後も、同期済みになり、値が保たれている。
-- emulatorの試験（`sharingSync.emulator.test.ts`。12件）は、Firebaseへつなぐ部品を、実際のrulesに
+- 2件目は、地図のあるeventで、focus modeと地図のpopupを操作する。
+  - memberがfocus modeで購入状態を変えると、hostの画面へ届き、「誰が」の印が出る。
+  - memberが地図のspaceを開き、popupからitemの編集を開く。内容の欄（サークル名、数量）は変更
+    できず、理由が示される。購入状態を変えて保存すると、hostの画面へ届く。
+  - memberがpopupの「新規アイテム追加」と「削除」を押すと、理由が表示され、追加の画面も削除の
+    確認も開かない。
+  - hostがfocus modeで購入状態を変えると、memberのlistへ届く。memberの画面にdialogは出ない。
+- 参加previewの試験（`tests/sharing-browser/sharing-rooms.spec.ts`）を1件足した（この fileは4件に
+  なった）。幅320と、幅512・高さ384（200% zoomに当たる大きさ）で、pageが横へscrollせず、preview、
+  nicknameの欄、「参加する」が画面の幅に収まる。keyboardだけで、nicknameを入れ、参加し、新しいevent
+  として取り込む。その間、focusは共有のdialogの中にあり、focusのある部品は画面の中にある。- emulatorの試験（`sharingSync.emulator.test.ts`。12件）は、Firebaseへつなぐ部品を、実際のrulesに
   対して動かす。
   - listenerは、最初にroomの全件を渡し、その後は変わった分だけを渡す。時刻を指定すると、その時刻
     より後に変わった分だけを渡す（同じ書込に入っていたitemは、届き直さない）。
@@ -505,8 +515,8 @@ M4の時点（2026-12-12）:
     片方が要確認になり、もう一度送ると両方がその値になる。memberの商品内容の変更は、元へ戻る。
     serverが書込を止めると、sessionは止まり、理由を示す。
 - 作り物のserverを使う試験:
-  - 同期のsession（`sharingSync.test.ts`。39件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
-    扱い、重複と逆順の配信、切断の後の付け直し、集計が合わないときの全件の取り直し、応答を失った
+  - 同期のsession（`sharingSync.test.ts`。40件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
+    扱い、重複と逆順の配信、listenerがcacheだけを持つ間は同期済みにしないこと、切断の後の付け直し、集計が合わないときの全件の取り直し、応答を失った
     操作の同じIDでの再送、100件ごとの分割、一括の結果、memberの商品内容の変更の取り消し、理由の
     ない拒否の扱い、上限を超える値、再起動の後の未送信の変更、受信の起点、loginとaccount、roomの
     終了と退出、書込の停止、`lastSeenAt`、通知、applicationが反映を断ったときの再試行。
@@ -516,10 +526,23 @@ M4の時点（2026-12-12）:
     eventでは購読しない）。
   - 受信した変更の反映（`externalItemChanges.test.ts`）と、application stateの検査と受け渡し
     （`useApplicationSnapshot.sharedItemChanges.test.tsx`）、bridge（`sharingBridge.test.ts`）。
-- この章の箇条のうち、M4でまだ試験がないもの: focusと地図のpopupからの変更を、画面を操作して
-  確かめるbrowserの試験（入口の一覧と、拾う場所が1つであることは、実行計画5.5にある。browserの
-  試験が操作するのは、executeの行である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
-  ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
+- Firebaseへつなぐ部品のlistener（`firebaseSharingApi.test.ts`。9件。SDKを作り物に替える）:
+  cache由来のsnapshotと、この端末の書込が確定していないsnapshotを、共有moduleへ渡さない。cacheの
+  後の最初のserverのsnapshotは全件として読み、その後は変わった分だけを読む。roomとmemberの
+  listenerも、cache由来のsnapshotを渡さない。
+- 入口と入力の規則:
+  - 規則（`itemEntryRules.test.ts`。12件）: host、member、役割が分からない端末の規則。文字数、
+    数量、金額の、上限ちょうどと1つ超え。
+  - 画面（`SharingItemEntry.integration.test.tsx`。12件）: 行（規則がないときとhostでは数量を
+    選べる。memberでは数量の表示になり、押すと理由が出る。上限を超える備考を断る）、編集dialog
+    （memberでは内容の欄が無効で、理由が出る。購入の記録の欄は使える。hostの上限を超える入力を
+    断り、理由を示す）、限数の入力（memberは購入予定量を変えられず、実購入数は変えられる）、追加の
+    画面（memberには入力欄の代わりに理由を示す。hostの上限を超える入力を断る）。- この章の箇条のうち、M4でまだ試験がないもの: 一括の操作と、editのlistからの変更を、画面を操作して
+    確かめるbrowserの試験（入口の一覧と、拾う場所が1つであることは、実行計画5.5にある。browserの
+    試験が操作するのは、executeの行、focus mode、地図のpopupである）。地図のpopupとfocus modeの
+    追加のdialog、限数の未入力の一覧の、入力の規則の画面の試験（型と手順は、試験のある画面と同じ
+    である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
+    ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
 
 ## 10. offlineと回復matrix
 

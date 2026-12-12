@@ -16,7 +16,48 @@ export const EVENT = "共有試験イベント";
 export const HOST_NAME = "ほすと";
 export const MEMBER_NAME = "げすと";
 
-const backup = (eventName: string, idPrefix: string, executeMode: boolean) => ({
+// A small map of the first day: block 東A with the spaces 1 to 3 in one
+// column. At 100% zoom and the initial offset, space 1 is row 2 / column 2.
+const MAP_NAMES = ["1日目マップ", "１日目マップ"];
+const forEachMapName = <T>(value: T): Record<string, T> =>
+  Object.fromEntries(MAP_NAMES.map((name) => [name, value]));
+const map = {
+  cells: [],
+  mergedCells: [],
+  maxRow: 6,
+  maxCol: 6,
+  blocks: [
+    {
+      name: "東A",
+      startRow: 1,
+      startCol: 1,
+      endRow: 5,
+      endCol: 5,
+      numberCells: [1, 2, 3].map((value) => ({
+        row: value + 1,
+        col: 2,
+        value,
+      })),
+    },
+  ],
+};
+const hall = {
+  id: "hall",
+  name: "東館",
+  vertices: [
+    { row: 1, col: 1 },
+    { row: 1, col: 5 },
+    { row: 5, col: 5 },
+    { row: 5, col: 1 },
+  ],
+};
+
+const backup = (
+  eventName: string,
+  idPrefix: string,
+  executeMode: boolean,
+  withMap = false,
+) => ({
   kind: "event-shopping-planner-backup",
   version: 1,
   exportedAt: "2026-12-12T00:00:00.000Z",
@@ -47,11 +88,23 @@ const backup = (eventName: string, idPrefix: string, executeMode: boolean) => ({
         }
       : {},
     dayModes: executeMode ? { [eventName]: { "1日目": "execute" } } : {},
-    mapData: {},
+    mapData: withMap ? { [eventName]: forEachMapName(map) } : {},
     mapRotationSettings: {},
     routeSettings: {},
-    hallDefinitions: {},
-    hallRouteSettings: {},
+    hallDefinitions: withMap ? { [eventName]: forEachMapName([hall]) } : {},
+    hallRouteSettings: withMap
+      ? {
+          [eventName]: forEachMapName({
+            hallOrder: ["hall"],
+            hallVisitLists: [
+              {
+                hallId: "hall",
+                itemIds: [1, 2, 3].map((index) => `${idPrefix}-${index}`),
+              },
+            ],
+          }),
+        }
+      : {},
     mapViewportSettings: {},
   },
 });
@@ -187,13 +240,15 @@ export const signIn = async (page: Page): Promise<void> => {
 
 /**
  * Restores a backup with one event, which the app then opens. With
- * `executeMode` the items are in the list where purchases are recorded.
+ * `executeMode` the items are in the list where purchases are recorded; with
+ * `withMap` the event has a map of its first day.
  */
 export const restoreEvent = async (
   page: Page,
   eventName: string,
   idPrefix: string,
   executeMode = false,
+  withMap = false,
 ): Promise<void> => {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
@@ -201,7 +256,7 @@ export const restoreEvent = async (
       name: "sharing-browser-test-backup.json",
       mimeType: "application/json",
       buffer: Buffer.from(
-        JSON.stringify(backup(eventName, idPrefix, executeMode)),
+        JSON.stringify(backup(eventName, idPrefix, executeMode, withMap)),
         "utf8",
       ),
     });
@@ -227,11 +282,12 @@ export const openSharingOfOpenEvent = async (page: Page): Promise<void> => {
 export const hostSharesEvent = async (
   page: Page,
   executeMode = false,
+  withMap = false,
 ): Promise<string> => {
   await openApp(page);
   await signIn(page);
   await closePanel(page);
-  await restoreEvent(page, EVENT, "item", executeMode);
+  await restoreEvent(page, EVENT, "item", executeMode, withMap);
   await openSharingOfOpenEvent(page);
 
   const create = page.getByTestId("sharing-create-room");

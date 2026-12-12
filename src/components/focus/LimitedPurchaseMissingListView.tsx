@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import type { ShoppingItem } from "../../types/item";
 import LimitedPurchaseExcessConfirmDialog from "../LimitedPurchaseExcessConfirmDialog";
+import { useItemEntryGate } from "../../app/state/itemEntryRules";
+import { ItemEntryNotice } from "../ItemEntryNotice";
 import {
   applyLimitedPurchase,
   applyPurchasedFromLimitedInput,
@@ -72,6 +74,9 @@ export function LimitedPurchaseMissingListView({
       missingItems.map((item) => [item.id, createRowState(item)]),
     ),
   );
+  // 開いているイベントの入力の規則。購入予定量は品目の内容なので、変更できない端末がある。
+  const entryGate = useItemEntryGate();
+  const plannedLocked = entryGate.contentBlockedReason !== null;
   const [excessConfirm, setExcessConfirm] = useState<{
     item: ShoppingItem;
     planned: number;
@@ -182,6 +187,9 @@ export function LimitedPurchaseMissingListView({
           </button>
         </div>
 
+        <div className="mb-3 space-y-2 empty:hidden">
+          <ItemEntryNotice gate={entryGate} showContentLock />
+        </div>
         <div className="space-y-3">
           {missingItems.map((item) => {
             const row = getRow(item);
@@ -222,13 +230,20 @@ export function LimitedPurchaseMissingListView({
                     購入予定量
                     <input
                       value={row.plannedText}
-                      onChange={(e) =>
+                      readOnly={plannedLocked}
+                      aria-readonly={plannedLocked || undefined}
+                      onChange={(e) => {
+                        if (
+                          plannedLocked ||
+                          !entryGate.acceptQuantity(e.target.value)
+                        )
+                          return;
                         updateRow(item.id, {
                           plannedText: e.target.value,
                           error: null,
-                        })
-                      }
-                      className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                        });
+                      }}
+                      className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm read-only:cursor-not-allowed read-only:bg-slate-100 read-only:text-slate-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:read-only:bg-slate-700 dark:read-only:text-slate-300"
                       inputMode="numeric"
                     />
                   </label>
@@ -236,12 +251,13 @@ export function LimitedPurchaseMissingListView({
                     価格
                     <input
                       value={row.priceText}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        if (!entryGate.acceptPrice(e.target.value)) return;
                         updateRow(item.id, {
                           priceText: e.target.value,
                           error: null,
-                        })
-                      }
+                        });
+                      }}
                       className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
                       inputMode="numeric"
                     />

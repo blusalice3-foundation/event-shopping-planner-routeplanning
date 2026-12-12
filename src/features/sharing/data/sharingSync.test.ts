@@ -330,6 +330,29 @@ describe("an unreliable listener", () => {
     expect(b.room().attention).toEqual([]);
   });
 
+  // SHR-SYNC-005：listener が付いていることを、同期済みの根拠にしない。
+  it("is not up to date while its listener has only the cache", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    expect(b.room().phase).toBe("live");
+    const before = b.fields("c");
+
+    world.staleListeners();
+    await clock.settle();
+    // The listener is still attached, but nothing it holds is the server's.
+    expect(world.listenerCount()).toBeGreaterThan(0);
+    expect(b.room().phase).toBe("reconnecting");
+    expect(b.fields("c")).toEqual(before);
+
+    // The next snapshot of the server brings the device up to date again.
+    a.edit("c", { purchaseStatus: "Purchased" });
+    await clock.settle(2_000);
+    expect(b.room().phase).toBe("live");
+    expect(b.fields("c")?.purchaseStatus).toBe("Purchased");
+    expect(b.fields("c")).toEqual(serverFields(world, "c"));
+  });
+
   it("attaches again after the connection was lost and catches up", async () => {
     const a = host();
     const b = member();

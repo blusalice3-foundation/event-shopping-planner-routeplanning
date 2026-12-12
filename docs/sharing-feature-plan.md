@@ -663,7 +663,7 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 
 | 完了条件                                        | 確かめた試験                                                                                                                                                                                            |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2つ以上のbrowser contextで収束する              | browser（`sharing-sync.spec.ts`。emulatorと実際のrules）。emulator（`sharingSync.emulator.test.ts`の「two sync sessions」）。unit（`sharingSync.test.ts`）                                              |
+| 2つ以上のbrowser contextで収束する              | browser（`sharing-sync.spec.ts`。emulatorと実際のrules。executeの行、focus mode、地図のpopup）。emulator（`sharingSync.emulator.test.ts`の「two sync sessions」）。unit（`sharingSync.test.ts`）        |
 | 切断、重複、順序の入れ替わりの後に収束する      | unit（`sharingSync.test.ts`の「an unreliable listener」。作り物のserver）。browserの試験は、片方の通信を切って戻す場合だけを扱う                                                                        |
 | 古いversion、別room、権限外の構造変更を拒否する | emulator（`sharingSync.emulator.test.ts`。clientの書込がrulesに拒否されること）。rules（`rules-items.test.mjs`。M2）                                                                                    |
 | 購入状態と限数購入数の不変条件をrulesで守る     | rules（`rules-items.test.mjs`。M2で作成。M4でrulesは変えていない）。clientは、送る前に同じ条件で止める（`syncOperations.test.ts`）                                                                      |
@@ -676,10 +676,12 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
   付けるたびに届き直す件数を0にするためと、更新と削除の取りこぼしも検出するためである。
 - outboxは作っていない（M5）。送信中の操作は、memoryの中だけにある。送信の途中でtabを閉じた変更は、
   次の起動で「この端末の未送信の変更」として示し、利用者が選んでから送る（設計10.2の末尾の規則）。
-- memberの商品内容の変更・追加・削除は、保存の時点で止めて理由を表示する。編集dialogや追加のbuttonを、
-  前もって無効にする表示は作っていない。memberが編集dialogで内容を変えて保存すると、保存されず、
-  理由が表示される。
-- 通信できない間のhostの商品内容の変更は、購入の記録と同じく、memoryの中で送信を待つ。offlineで
+- memberの商品内容の変更・追加・削除は、操作の入口で止めて理由を表示する（`SHR-DATA-008`）。
+  共有fieldの上限を超える入力は、入力の時点で断って理由を表示する（`SHR-DATA-010`）。画面ごとの
+  動きは、設計10.3にある。編集dialogは、memberの端末でも開く（購入状態、金額、備考は変更できる
+  ため）。内容の欄だけを、変更できない状態にする。入口で止めるのは、品目を1件ずつ入力・変更・追加・
+  削除する画面と、表からの更新である。backupやXLSXからの復元、日の統合、blockの定義の変更のように、
+  eventをまとめて書き換える操作は、保存の時点の検査で止まる。- 通信できない間のhostの商品内容の変更は、購入の記録と同じく、memoryの中で送信を待つ。offlineで
   queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、M5でoutboxと一緒に作る。
 - 「通知を止める」の設定は、保存していない（tabを閉じると戻る）。
 - memberの`lastSeenAt`を2分ごとに更新する処理（protocol 5.6）を、同期のsessionへ入れた。画面が
@@ -690,29 +692,33 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 - `npm run test:sharing-client`へ、同期の試験を足した。2つのfileを順に実行する指定を付けた。
 - browserの試験の共通の手順を、1つのfile（`tests/sharing-browser/sharingDevices.ts`）へ移した。
 
-未commitの作業ツリーで通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`（3,533件）、
-`test:integration`（1,427件）、`test:worker`（299件）、`test:sharing-rules`（201件）、
-`test:sharing-client`（19件）、`test:sharing-browser`（4件）、`verify:architecture`、
-`verify:csp-policy`、`verify:dependency-usage`、`verify:test-project-membership`、
-`verify:coverage-policy`、`verify:provider-policy`、`verify:toolchain:policy`、`verify:baseline`、
-`verify:release-state`。`format:check`は、repositoryのfileについては通る（管理外の
-`.claude/launch.json`の1件で失敗する。M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品と
-Firebaseの通信先が入っていないことを確かめた。
+通った検査（入口と入力の規則、足した試験を含む作業ツリー）: `typecheck`、`lint`、`test:encoding`、
+`test:unit`（3,555件）、`test:integration`（1,439件）、`test:worker`（299件）、`test:sharing-rules`
+（201件）、`test:sharing-client`（19件）、`test:sharing-browser`（6件）、`test:coverage`、
+`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
+`verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。
+`format:check`は、repositoryのfileについては通る（管理外の`.claude/launch.json`の1件で失敗する。
+M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品、入口の表示、Firebaseの通信先が入っていない
+ことを確かめた（規則と保存の時点の検査の文は入るが、呼ばれない）。
 
-上の変更をcommitした後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+最初のM4のcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証と、
 `test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）が
-通った。これは機能の確認であり、性能の合格ではない。`test:a11y`と`test:coverage`は、実行していない。
-
+通った。これは機能の確認であり、性能の合格ではない。入口と入力の規則を足した後は、どちらも、
+まだ実行していない（未commitの作業ツリーでは、releaseの検証が止まる）。
+accessibilityの試験（`@a11y`の2件）は、入口と入力の規則を足した作業ツリーのbuild（flag OFF）に対して
+通った。`npm run test:a11y`そのもの（releaseの検証を含む）は、実行していない。共有がONの画面を
+対象にしたaccessibilityの自動検査は、ない。
 M4の時点で残っていること:
 
-- 性能は未確認である。保存の経路（確定の口、保存前の検査）と、買い物listの行へ処理を足した
-  （設計17章）。`npm run test:browser:short`は、まだ実行していない。
+- 性能は未確認である。保存の経路（確定の口、保存前の検査）と、買い物listの行（「誰が」の印、
+  入力の規則）へ処理を足した（設計17章）。`npm run test:browser:short`は、まだ実行していない。
 - Firestoreのlistenerの通信先と、CSPの`connect-src`の照合は、実際のprojectでは確かめていない
   （browserの試験はCSPを外している。emulatorは、実際の通信先を使わない）。M3で確かめたのは、loginと
   1回ごとの読み書きである。listenerは、同じ`firestore.googleapis.com`への長い接続（SDKの
   WebChannel）を使う想定だが、確認は、test用projectへrulesをdeployした後になる。
 - 実際のbrowserでの手動の確認（2台の端末、screen reader、狭い幅）は、行っていない。
-- 参加previewの画面のkeyboardと狭い幅の自動試験の追加は、行っていない。
+- 一括の操作と、editのlistからの購入の記録の変更は、browserの試験では操作していない（拾う場所が
+  1つであることは、unitの試験で確かめている）。
 - 既存の「別のタブで共有中」の表示（`SharingStatus`）は、executeの画面で、左端の縦の帯に文字の
   先頭が隠れる。同期の帯は、左の余白を広げて避けた。`SharingStatus`は直していない。
 

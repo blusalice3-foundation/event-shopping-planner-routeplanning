@@ -31,6 +31,8 @@ import {
 import { useModalDialogBehavior } from "../hooks/useModalDialogBehavior";
 import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { normalizeExecutionVisitDay } from "../utils/visitProjection";
+import { useItemEntryGate } from "../app/state/itemEntryRules";
+import { ItemEntryNotice } from "./ItemEntryNotice";
 
 interface ItemEditDialogProps {
   item: ShoppingItem;
@@ -136,6 +138,9 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [eventDateError, setEventDateError] = useState(false);
+  // 開いているイベントの入力の規則（共有中のイベントで、変更できる欄と値の上限を決める）。
+  const entryGate = useItemEntryGate();
+  const contentLocked = entryGate.contentBlockedReason !== null;
   const eventDateInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setEventDateError(false);
@@ -194,7 +199,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
     [onSave, selectionIntent, saving, mapSelectionRequired, validateEventDate],
   );
   const formInputClass =
-    "w-full p-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-slate-900 dark:text-white";
+    "w-full p-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-700 dark:disabled:text-slate-300";
   const labelClass =
     "block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1";
 
@@ -223,9 +228,10 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
   const handlePriceInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const value = e.target.value.replace(/[^0-9]/g, "");
+      if (!entryGate.acceptPrice(value)) return;
       setForm((prev) => ({ ...prev, price: value }));
     },
-    [],
+    [entryGate],
   );
 
   const handlePriceSelectChange = useCallback(
@@ -358,6 +364,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
           </p>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+          <ItemEntryNotice gate={entryGate} showContentLock />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor={fieldIds.circle} className={labelClass}>
@@ -370,10 +377,12 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                 id={fieldIds.circle}
                 type="text"
                 required
+                disabled={contentLocked}
                 value={form.circle}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, circle: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (!entryGate.acceptText("circle", e.target.value)) return;
+                  setForm((prev) => ({ ...prev, circle: e.target.value }));
+                }}
                 className={formInputClass}
                 placeholder="サークル名"
                 list={fieldIds.circleSuggestions}
@@ -393,10 +402,12 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <input
                 id={fieldIds.title}
                 type="text"
+                disabled={contentLocked}
                 value={form.title}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, title: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (!entryGate.acceptText("title", e.target.value)) return;
+                  setForm((prev) => ({ ...prev, title: e.target.value }));
+                }}
                 className={formInputClass}
                 placeholder="新刊セット"
               />
@@ -411,12 +422,15 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                 id={fieldIds.eventDate}
                 ref={eventDateInputRef}
                 type="text"
+                disabled={contentLocked}
                 value={form.eventDate}
                 aria-invalid={eventDateError || undefined}
                 aria-describedby={
                   eventDateError ? `${fieldIds.eventDate}-error` : undefined
                 }
                 onChange={(e) => {
+                  if (!entryGate.acceptText("eventDate", e.target.value))
+                    return;
                   setEventDateError(false);
                   setForm((prev) => ({ ...prev, eventDate: e.target.value }));
                 }}
@@ -439,10 +453,12 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <input
                 id={fieldIds.block}
                 type="text"
+                disabled={contentLocked}
                 value={form.block}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, block: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (!entryGate.acceptText("block", e.target.value)) return;
+                  setForm((prev) => ({ ...prev, block: e.target.value }));
+                }}
                 className={formInputClass}
               />
             </div>
@@ -453,10 +469,12 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <input
                 id={fieldIds.number}
                 type="text"
+                disabled={contentLocked}
                 value={form.number}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, number: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (!entryGate.acceptText("number", e.target.value)) return;
+                  setForm((prev) => ({ ...prev, number: e.target.value }));
+                }}
                 className={formInputClass}
                 placeholder="01a"
               />
@@ -532,7 +550,9 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                   <input
                     id={fieldIds.limitedPlanned}
                     value={form.quantity}
+                    disabled={contentLocked}
                     onChange={(e) => {
+                      if (!entryGate.acceptQuantity(e.target.value)) return;
                       setForm((prev) => ({
                         ...prev,
                         quantity: e.target.value,
@@ -553,6 +573,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                   id={fieldIds.quantity}
                   value={quantitySelectValue}
                   aria-label="数量"
+                  disabled={contentLocked}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, quantity: e.target.value }))
                   }
@@ -669,6 +690,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <select
                 id={fieldIds.priority}
                 value={form.priorityLevel}
+                disabled={contentLocked}
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
@@ -709,9 +731,10 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                 id={fieldIds.remarks}
                 type="text"
                 value={form.remarks}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, remarks: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (!entryGate.acceptText("remarks", e.target.value)) return;
+                  setForm((prev) => ({ ...prev, remarks: e.target.value }));
+                }}
                 aria-label="利用者メモ"
                 className={formInputClass}
                 placeholder="スケブお願い"

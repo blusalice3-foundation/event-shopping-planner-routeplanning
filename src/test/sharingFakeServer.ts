@@ -53,6 +53,11 @@ export interface FakeSharingWorld {
   releaseListeners(options?: { reverse?: boolean; duplicate?: boolean }): void;
   /** Ends every listener, as when the connection is lost. */
   breakListeners(error?: unknown): void;
+  /**
+   * The item listeners lose the server and go on trying, as when the SDK
+   * has only its cache: nothing is handed over, they only say so.
+   */
+  staleListeners(): void;
   listenerCount(): number;
   /** Tells the listeners of a room that the test changed it directly. */
   announce(roomId: string): void;
@@ -156,6 +161,13 @@ export function createFakeSharingWorld(
     },
     breakListeners(error = new SharingServerError("network")) {
       for (const watcher of [...watchers]) end(watcher, error);
+    },
+    staleListeners() {
+      for (const watcher of [...watchers])
+        if (watcher.kind === "items")
+          deliver(() => {
+            if (watchers.has(watcher)) watcher.handlers.stale?.();
+          });
     },
     listenerCount: () => watchers.size,
     announce: emitRoom,

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import {
   EVENT,
   HOST_NAME,
@@ -204,5 +204,91 @@ test("the account finds its room from a second browser, and a replaced invite st
 
   await host.context.close();
   await second.context.close();
+  await member.context.close();
+});
+
+test("the join preview fits a narrow screen and is completed with the keyboard alone", async ({
+  browser,
+}) => {
+  const host = await newDevice(browser, "google-host");
+  const member = await newDevice(browser, "google-member");
+  const invite = await hostSharesEvent(host.page);
+  await openInviteAndSignIn(member.page, invite);
+  const page = member.page;
+  const preview = page.getByTestId("sharing-join-preview");
+  const join = page.getByTestId("sharing-join-room");
+  const nickname = join.getByLabel(/ニックネーム/);
+  const submit = join.getByRole("button", { name: "参加する" });
+
+  // A phone held upright, and the size a 200% zoom leaves of 1024×768.
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 512, height: 384 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(preview).toContainText(`イベント${EVENT}`);
+    await expect(preview).toContainText(`招待した人${HOST_NAME}`);
+    // Nothing is cut off sideways: the page does not scroll sideways, and
+    // each part can be brought inside the width of the screen.
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    for (const part of [preview, nickname, submit]) {
+      await part.scrollIntoViewIfNeeded();
+      const box = await part.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(size.width);
+      await expect(part).toBeInViewport();
+    }
+  }
+
+  // With the keyboard alone: the focus is in the dialog and stays in it.
+  const focusInPanel = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('[data-testid="sharing-panel"]')
+          ?.contains(document.activeElement) ?? false,
+    );
+  const tabTo = async (target: Locator): Promise<void> => {
+    for (let presses = 0; presses < 40; presses++) {
+      if (
+        await target.evaluate((element) => element === document.activeElement)
+      )
+        return;
+      await page.keyboard.press("Tab");
+      expect(await focusInPanel()).toBe(true);
+    }
+    throw new Error("the control was not reached with the Tab key");
+  };
+  expect(await focusInPanel()).toBe(true);
+  await tabTo(nickname);
+  await page.keyboard.type(MEMBER_NAME);
+  await expect(nickname).toHaveValue(MEMBER_NAME);
+  await tabTo(submit);
+  // The focused control is on the screen, not under an edge of it.
+  await expect(submit).toBeInViewport();
+  await page.keyboard.press("Enter");
+
+  const attach = page.getByTestId("sharing-attach-room");
+  await expect(attach).toContainText("共有の品目は3件です。");
+  const takeIn = attach.getByRole("button", {
+    name: `新しいイベント「${EVENT}」として取り込む`,
+  });
+  await tabTo(takeIn);
+  await expect(takeIn).toBeInViewport();
+  await page.keyboard.press("Enter");
+  const detail = page.getByTestId("sharing-room-detail");
+  const save = page.getByRole("button", { name: "確認して保存" });
+  await expect(detail.or(save).first()).toBeVisible();
+  if (await save.isVisible()) await save.click();
+  await expect(detail).toContainText("2人（上限5人）");
+
+  await host.context.close();
   await member.context.close();
 });

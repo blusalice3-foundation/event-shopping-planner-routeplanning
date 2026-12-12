@@ -72,6 +72,9 @@ import SharingStatus from "./features/sharing/components/SharingStatus";
 import { SharingMarkScope } from "./features/sharing/components/SharingPurchaseMark";
 import { sharingClient } from "./features/sharing/data/sharingClient";
 import { uniqueEventName } from "./features/sharing/domain/attachCandidates";
+import { sharedItemEntryRules } from "./features/sharing/domain/itemEntryRules";
+import type { ItemEntryScope } from "./app/ports/ItemEntryRulesPort";
+import { ItemEntryRulesContext } from "./app/state/itemEntryRules";
 import {
   useSharingBridgeState,
   useSharingClientState,
@@ -429,6 +432,39 @@ const App: React.FC = () => {
     concurrentStatus.xlsxOperation?.activity ?? null;
   useSharingEditBlockedNotice((reason) =>
     overlayCommands.status.showSmartInsertToast(reason, "error"),
+  );
+  // 共有中のイベントで、品目を入力・変更する画面が従う規則（通常は null）。
+  // 役割が変わらない限り同じ値なので、行は描き直されない。
+  const refuseItemEntryRef = useRef<(reason: string) => void>(() => {});
+  refuseItemEntryRef.current = (reason) =>
+    overlayCommands.status.showSmartInsertToast(reason, "error");
+  const followedRole =
+    followedRoomLink === null ? undefined : followedRoomLink.role;
+  const itemEntryScope = useMemo<ItemEntryScope | null>(
+    () =>
+      SHARING_UI_ENABLED && followedRole !== undefined
+        ? {
+            rules: sharedItemEntryRules(followedRole),
+            refuse: (reason) => refuseItemEntryRef.current(reason),
+          }
+        : null,
+    [followedRole],
+  );
+  /** 入口で止める理由があれば表示して true を返す。 */
+  const refuseItemEntry = useCallback(
+    (kind: "add" | "delete" | "content"): boolean => {
+      if (!itemEntryScope) return false;
+      const reason =
+        kind === "add"
+          ? itemEntryScope.rules.addBlockedReason
+          : kind === "delete"
+            ? itemEntryScope.rules.deleteBlockedReason
+            : itemEntryScope.rules.contentBlockedReason;
+      if (reason === null) return false;
+      itemEntryScope.refuse(reason);
+      return true;
+    },
+    [itemEntryScope],
   );
   const sharingEntry = useMemo(
     () =>
@@ -1183,17 +1219,19 @@ const App: React.FC = () => {
 
   const handleDeleteRequest = useCallback(
     (item: ShoppingItem) => {
+      if (refuseItemEntry("delete")) return;
       overlayCommands.item.openDelete(item);
     },
-    [overlayCommands.item],
+    [overlayCommands.item, refuseItemEntry],
   );
 
   const handleDeleteItemFromMap = useCallback(
     (itemId: string) => {
+      if (refuseItemEntry("delete")) return;
       const item = firstItemById.get(itemId);
       if (item) overlayCommands.item.openDelete(item);
     },
-    [firstItemById, overlayCommands.item],
+    [firstItemById, overlayCommands.item, refuseItemEntry],
   );
 
   const handleClearNewItemDefaults = useCallback(() => {
@@ -1381,7 +1419,7 @@ const App: React.FC = () => {
     [commitApplicationSnapshotPatch],
   );
   const {
-    handleUpdateEvent,
+    handleUpdateEvent: updateEvent,
     handleDuplicateEventResolution,
     handleDuplicateEventCancel,
     handleCancelUpdate,
@@ -1420,7 +1458,32 @@ const App: React.FC = () => {
       reportError: (message) => console.error(message),
     },
   });
-
+  // 共有中のイベントを表から更新すると品目の内容が変わるので、内容を変えられない
+  // 端末では、取込みを始める前に理由を出して止める。
+  const handleUpdateEvent = useCallback<typeof updateEvent>(
+    async (eventName) => {
+      if (SHARING_UI_ENABLED) {
+        const link =
+          sharingRuntimeState?.database === "ready" &&
+          sharingRuntimeState.lock.role === "owner"
+            ? sharingRuntimeState.links.find(
+                (candidate) =>
+                  candidate.state === "linked" &&
+                  candidate.eventName === eventName,
+              )
+            : undefined;
+        const reason = link
+          ? sharedItemEntryRules(link.role).contentBlockedReason
+          : null;
+        if (reason !== null) {
+          overlayCommands.status.showSmartInsertToast(reason, "error");
+          return;
+        }
+      }
+      await updateEvent(eventName);
+    },
+    [overlayCommands.status, sharingRuntimeState, updateEvent],
+  );
   invalidateEventUpdateForEventRef.current = invalidateEventUpdateForEvent;
 
   const {
@@ -1503,12 +1566,12 @@ const App: React.FC = () => {
     handleBatchAddToExecuteListFromMap,
     handleBatchAddToExecuteListFromMapAtPosition,
     handleBatchRemoveFromExecuteListFromMap,
-    handleAddNewItemFromMap,
+    handleAddNewItemFromMap: addNewItemFromMap,
     handleAddItemFromFocusMode,
     handleMoveToFirstFromMap,
     handleMoveToLastFromMap,
-    handleUpdateItemPriority,
-    handleUpdateItemPriorityFromEdit,
+    handleUpdateItemPriority: updateItemPriority,
+    handleUpdateItemPriorityFromEdit: updateItemPriorityFromEdit,
     handleUpdateHallOrderForPriorityChangeFromEdit,
     handleUpdateBlocks,
     handleUpdateHalls,
@@ -1579,7 +1642,30 @@ const App: React.FC = () => {
     },
     persistence: { commitApplicationSnapshotPatch },
   });
-
+  // 共有中のイベントで、内容を変えられない端末は、追加と優先度の変更を入口で止める。
+  const handleAddNewItemFromMap = useCallback<typeof addNewItemFromMap>(
+    (eventDate, block, number) => {
+      if (refuseItemEntry("add")) return;
+      addNewItemFromMap(eventDate, block, number);
+    },
+    [addNewItemFromMap, refuseItemEntry],
+  );
+  const handleUpdateItemPriority = useCallback<typeof updateItemPriority>(
+    (itemId, priorityLevel) => {
+      if (refuseItemEntry("content")) return;
+      updateItemPriority(itemId, priorityLevel);
+    },
+    [refuseItemEntry, updateItemPriority],
+  );
+  const handleUpdateItemPriorityFromEdit = useCallback<
+    typeof updateItemPriorityFromEdit
+  >(
+    (itemId, priorityLevel) => {
+      if (refuseItemEntry("content")) return;
+      updateItemPriorityFromEdit(itemId, priorityLevel);
+    },
+    [refuseItemEntry, updateItemPriorityFromEdit],
+  );
   const endMapEditorSession = useCallback(() => {
     activeMapEditorSessionRef.current = null;
     overlayCommands.mapEditor.close();
@@ -3333,7 +3419,9 @@ const App: React.FC = () => {
   // 共有中のイベントでは、品目の行が「購入記録を最後に変えた人」を読めるようにする。
   // 機能フラグがOFFの版には入らない。
   return SHARING_UI_ENABLED ? (
-    <SharingMarkScope eventName={activeEventName}>{screen}</SharingMarkScope>
+    <ItemEntryRulesContext.Provider value={itemEntryScope}>
+      <SharingMarkScope eventName={activeEventName}>{screen}</SharingMarkScope>
+    </ItemEntryRulesContext.Provider>
   ) : (
     screen
   );

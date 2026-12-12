@@ -1,6 +1,11 @@
 import { flattenExecutionPlacementItems } from "../utils/executionPlacement";
 import { recordEntry } from "../utils/ownRecord";
 import { ItemGuardContext } from "../features/shopping-list/renderers/ViewportRowState";
+import {
+  entryPriceAccepted,
+  entryRefused,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
 import type { ItemContentGuard } from "../app/ports/PersistenceCommandPort";
 import {
   rememberItemUpdateGuard,
@@ -2871,8 +2876,12 @@ const FocusMode: React.FC<FocusModeProps> = ({
   const closeCellPopup = useCallback(() => {
     setCellPopupState((prev) => ({ ...prev, isOpen: false }));
   }, []);
+  // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
+  const entryScope = useItemEntryRules();
   const openAddItemDialog = useCallback(() => {
     if (!currentVisit || isInspecting) return;
+    // 品目を追加できない端末では、入力の画面を開かずに理由を出す。
+    if (entryRefused(entryScope, "add")) return;
     const firstItem = currentVisit.items[0];
     setAddItemDialog({
       isOpen: true,
@@ -2890,9 +2899,10 @@ const FocusMode: React.FC<FocusModeProps> = ({
       purchaseStatus: "Purchased",
     });
     closeCellPopup();
-  }, [currentVisit, cellPopupState, closeCellPopup, isInspecting]);
+  }, [currentVisit, cellPopupState, closeCellPopup, entryScope, isInspecting]);
   const openAddItemDialogFromList = useCallback(() => {
     if (!currentVisit || isInspecting) return;
+    if (entryRefused(entryScope, "add")) return;
     const firstItem = currentVisit.items[0];
     const uniqueCircles = [
       ...new Set(currentVisit.items.map((item) => item.circle).filter(Boolean)),
@@ -2913,7 +2923,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
       url: "",
       purchaseStatus: "Purchased",
     });
-  }, [currentVisit, isInspecting]);
+  }, [currentVisit, entryScope, isInspecting]);
   // アイテム追加ダイアログを閉じる
   const closeAddItemDialog = useCallback(() => {
     setAddItemDialog((prev) => ({ ...prev, isOpen: false }));
@@ -2985,9 +2995,10 @@ const FocusMode: React.FC<FocusModeProps> = ({
     (e: React.ChangeEvent<HTMLInputElement>) => {
       if (isInspecting) return;
       const value = e.target.value.replace(/[^0-9]/g, "");
+      if (!entryPriceAccepted(entryScope, value)) return;
       setNewItemForm((prev) => ({ ...prev, price: value }));
     },
-    [isInspecting],
+    [entryScope, isInspecting],
   );
   // 価格選択ハンドラ
   const handlePriceSelectChange = useCallback(
