@@ -284,6 +284,73 @@ test("keeps the controlled application available during an offline reload", asyn
   }
 });
 
+test("starts again after every Cache Storage entry of the origin was deleted", async ({
+  context,
+  page,
+}) => {
+  // Filtering software on the device can delete the caches while the worker
+  // stays registered (AdGuard's HTTPS filtering does this when the worker
+  // activates and whenever AdGuard restarts). The worker must refill its
+  // precache instead of leaving the application stopped at start-up.
+  await waitForApplication(page);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect
+    .poll(() =>
+      page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+    )
+    .toBe(true);
+  const identityBefore = await readRuntimePageIdentity(page);
+  const precachedBefore = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const counts = await Promise.all(
+      names.map(
+        async (name) => (await (await caches.open(name)).keys()).length,
+      ),
+    );
+    return counts.reduce((total, count) => total + count, 0);
+  });
+  expect(precachedBefore).toBeGreaterThan(0);
+
+  await page.evaluate(async () => {
+    const names = await caches.keys();
+    await Promise.all(names.map((name) => caches.delete(name)));
+  });
+  expect(await page.evaluate(() => caches.keys())).toEqual([]);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("#loading-screen")).toHaveClass(/hidden/);
+  await expect(page.locator("#root")).not.toBeEmpty();
+  await expect(page.getByText("診断コード")).toHaveCount(0);
+  expect(await readRuntimePageIdentity(page)).toEqual(identityBefore);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const names = await caches.keys();
+        const counts = await Promise.all(
+          names.map(
+            async (name) => (await (await caches.open(name)).keys()).length,
+          ),
+        );
+        return counts.reduce((total, count) => total + count, 0);
+      }),
+    )
+    .toBe(precachedBefore);
+
+  // The refilled precache serves the application offline again.
+  await context.setOffline(true);
+  try {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("#loading-screen")).toHaveClass(/hidden/);
+    await expect(page.locator("#root")).not.toBeEmpty();
+    expect(await readRuntimePageIdentity(page)).toEqual(identityBefore);
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
 test("@a11y has no moderate, serious, or critical automated accessibility violations", async ({
   page,
 }) => {

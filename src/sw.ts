@@ -20,6 +20,7 @@ type ExtendableEventLike = Event & {
 type FetchEventLike = Event & {
   request: Request;
   respondWith(response: Promise<Response> | Response): void;
+  waitUntil?(promise: Promise<unknown>): void;
 };
 
 type MessageSourceLike = {
@@ -109,6 +110,30 @@ const install = async (): Promise<void> => {
   await cache.addAll(precacheUrls.map(absoluteUrl));
 };
 
+// The precache can disappear while this worker stays registered. Filtering
+// software on the device can do this: AdGuard's HTTPS filtering prepends code
+// to this script that deletes every Cache Storage entry of the origin when the
+// worker activates and whenever AdGuard restarts. Without the precache this
+// worker cannot report its release identity, and the page refuses to start
+// until the worker's script changes. Refill from the network instead: the same
+// all-or-nothing request as install, so the cache is never left half filled.
+const PRECACHE_RESTORE_ATTEMPTS = 2;
+let precacheRestore: Promise<boolean> | null = null;
+
+const restorePrecache = (): Promise<boolean> => {
+  if (!precacheRestore) {
+    const attempt = install().then(
+      () => true,
+      () => false,
+    );
+    precacheRestore = attempt;
+    void attempt.then(() => {
+      if (precacheRestore === attempt) precacheRestore = null;
+    });
+  }
+  return precacheRestore;
+};
+
 const activate = async (): Promise<void> => {
   const names = await caches.keys();
   await Promise.all(
@@ -119,7 +144,10 @@ const activate = async (): Promise<void> => {
   // Deliberately leave control takeover to natural browser activation.
 };
 
-const handleFetch = async (request: Request): Promise<Response> => {
+const handleFetch = async (
+  request: Request,
+  keepAlive: (task: Promise<unknown>) => void,
+): Promise<Response> => {
   const requestUrl = new URL(request.url);
   if (
     request.method !== "GET" ||
@@ -136,6 +164,9 @@ const handleFetch = async (request: Request): Promise<Response> => {
       ignoreVary: true,
     });
     if (shell) return shell;
+    // The shell is missing, so the precache is gone. Start refilling it now:
+    // the page that this navigation loads asks for the release identity next.
+    keepAlive(restorePrecache());
     return fetch(request);
   }
 
@@ -162,8 +193,15 @@ const identityResponse = async (
     );
   }
   try {
-    const cache = await caches.open(CACHE_NAME);
-    const response = await cache.match(absoluteUrl(versionedIdentityUrl));
+    let response: Response | undefined;
+    for (let restores = 0; ; restores += 1) {
+      const cache = await caches.open(CACHE_NAME);
+      response = await cache.match(absoluteUrl(versionedIdentityUrl));
+      if (response || restores === PRECACHE_RESTORE_ATTEMPTS) break;
+      // A refill can itself be deleted by a deletion that was still running,
+      // so look again after each one.
+      if (!(await restorePrecache())) break;
+    }
     if (!response) {
       return createReleaseIdentityErrorResponse(
         request.requestId,
@@ -319,7 +357,11 @@ workerGlobal.addEventListener("activate", ((event: ExtendableEventLike) => {
   event.waitUntil(activate());
 }) as EventListener);
 workerGlobal.addEventListener("fetch", ((event: FetchEventLike) => {
-  event.respondWith(handleFetch(event.request));
+  event.respondWith(
+    handleFetch(event.request, (task) => {
+      event.waitUntil?.(task);
+    }),
+  );
 }) as EventListener);
 workerGlobal.addEventListener("message", ((event: MessageEventLike) => {
   const task = handleMessage(event);

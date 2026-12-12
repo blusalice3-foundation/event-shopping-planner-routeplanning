@@ -430,6 +430,216 @@ describe("Service Worker offline precache fetch", () => {
   });
 });
 
+describe("Service Worker precache restore", () => {
+  const identityUrl = `https://planner.test/release-identity.${"1".repeat(40)}.${"2".repeat(64)}.json`;
+  const shellUrl = "https://planner.test/index.html";
+  const identityBytes = '{"sourceSha":"restored"}';
+
+  const identityRequest = (suffix: string) => ({
+    type: "GET_RELEASE_IDENTITY",
+    protocolVersion: 1,
+    requestId: `00000000-0000-4000-8000-0000000000${suffix}`,
+    expectedWorkerState: "active",
+  });
+
+  // Models Cache Storage after filtering software deleted every cache: the
+  // cache can be opened again, but it is empty until addAll() refills it.
+  const stubDeletedPrecache = (
+    network: (url: string) => Promise<Response>,
+    initial: Array<[string, string]> = [],
+  ) => {
+    const stored = new Map<string, string>(initial);
+    const addAll = vi.fn(async (urls: string[]) => {
+      const bodies = await Promise.all(
+        urls.map(async (url) => {
+          const response = await network(url);
+          if (!response.ok) throw new TypeError("Request failed.");
+          return [url, await response.text()] as const;
+        }),
+      );
+      bodies.forEach(([url, body]) => stored.set(url, body));
+    });
+    const match = vi.fn(async (key: string | Request) => {
+      const body = stored.get(typeof key === "string" ? key : key.url);
+      return body === undefined ? undefined : new Response(body);
+    });
+    vi.stubGlobal("caches", {
+      open: vi.fn(async () => ({ match, addAll })),
+    });
+    return { stored, addAll, match };
+  };
+
+  const onlineNetwork = async (url: string): Promise<Response> =>
+    new Response(url === identityUrl ? identityBytes : "network shell");
+
+  it("refills the deleted precache and then reports the release identity", async () => {
+    const { addAll, stored } = stubDeletedPrecache(onlineNetwork);
+    const listener = await bootWorker([]);
+    const postResponse = vi.fn();
+
+    await dispatchMessage(listener, identityRequest("01"), {
+      portPostMessage: postResponse,
+    });
+
+    expect(addAll).toHaveBeenCalledOnce();
+    expect(addAll).toHaveBeenCalledWith([shellUrl, identityUrl]);
+    expect(stored.get(shellUrl)).toBe("network shell");
+    expect(postResponse).toHaveBeenCalledOnce();
+    expect(postResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        requestId: identityRequest("01").requestId,
+        workerState: "active",
+        canonicalIdentityBytes: identityBytes,
+      }),
+    );
+  });
+
+  it("does not touch the network while the precache is intact", async () => {
+    const network = vi.fn(onlineNetwork);
+    const { addAll } = stubDeletedPrecache(network, [
+      [shellUrl, "controller-owned shell"],
+      [identityUrl, identityBytes],
+    ]);
+    const listener = await bootWorker([]);
+    const postResponse = vi.fn();
+
+    await dispatchMessage(listener, identityRequest("02"), {
+      portPostMessage: postResponse,
+    });
+
+    expect(addAll).not.toHaveBeenCalled();
+    expect(network).not.toHaveBeenCalled();
+    expect(postResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        canonicalIdentityBytes: identityBytes,
+      }),
+    );
+  });
+
+  it("keeps reporting the missing identity while the refill fails, and retries on the next request", async () => {
+    let online = false;
+    const { addAll, stored } = stubDeletedPrecache(async (url) => {
+      if (!online) throw new TypeError("network unavailable");
+      return onlineNetwork(url);
+    });
+    const listener = await bootWorker([]);
+    const offlineResponse = vi.fn();
+
+    await dispatchMessage(listener, identityRequest("03"), {
+      portPostMessage: offlineResponse,
+    });
+
+    expect(addAll).toHaveBeenCalledOnce();
+    expect(stored.size).toBe(0);
+    expect(offlineResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        errorCode: "IDENTITY_NOT_PRECACHED",
+      }),
+    );
+
+    online = true;
+    const onlineResponse = vi.fn();
+    await dispatchMessage(listener, identityRequest("04"), {
+      portPostMessage: onlineResponse,
+    });
+
+    expect(addAll).toHaveBeenCalledTimes(2);
+    expect(onlineResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        canonicalIdentityBytes: identityBytes,
+      }),
+    );
+  });
+
+  it("stores nothing when one precached file cannot be fetched", async () => {
+    const { stored } = stubDeletedPrecache(async (url) =>
+      url === identityUrl
+        ? new Response("gone", { status: 404 })
+        : new Response("shell of a newer release"),
+    );
+    const listener = await bootWorker([]);
+    const postResponse = vi.fn();
+
+    await dispatchMessage(listener, identityRequest("05"), {
+      portPostMessage: postResponse,
+    });
+
+    expect(stored.size).toBe(0);
+    expect(postResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        errorCode: "IDENTITY_NOT_PRECACHED",
+      }),
+    );
+  });
+
+  it("starts the refill on a navigation without the shell and shares it with the identity request", async () => {
+    let releaseNetwork: (() => void) | undefined;
+    const networkGate = new Promise<void>((resolve) => {
+      releaseNetwork = resolve;
+    });
+    const { addAll } = stubDeletedPrecache(async (url) => {
+      await networkGate;
+      return onlineNetwork(url);
+    });
+    const networkShell = new Response("network shell");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => networkShell),
+    );
+    const listeners = await bootWorkerListeners([]);
+    const fetchListener = listeners.get("fetch");
+    const messageListener = listeners.get("message");
+    if (!fetchListener || !messageListener) {
+      throw new Error("Service Worker listeners are missing.");
+    }
+    let navigationResponse: Promise<Response> | undefined;
+    const keptAlive: Array<Promise<unknown>> = [];
+    fetchListener({
+      request: {
+        method: "GET",
+        mode: "navigate",
+        url: "https://planner.test/",
+      } as Request,
+      respondWith(response: Promise<Response> | Response) {
+        navigationResponse = Promise.resolve(response);
+      },
+      waitUntil(promise: Promise<unknown>) {
+        keptAlive.push(promise);
+      },
+    } as unknown as WorkerFetchEvent);
+
+    await expect(navigationResponse).resolves.toBe(networkShell);
+    expect(keptAlive).toHaveLength(1);
+    expect(addAll).toHaveBeenCalledOnce();
+
+    const postResponse = vi.fn();
+    const identityTask = dispatchMessage(
+      messageListener,
+      identityRequest("06"),
+      { portPostMessage: postResponse },
+    );
+    await Promise.resolve();
+    expect(postResponse).not.toHaveBeenCalled();
+
+    releaseNetwork?.();
+    await identityTask;
+    await expect(keptAlive[0]).resolves.toBe(true);
+
+    expect(addAll).toHaveBeenCalledOnce();
+    expect(postResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        canonicalIdentityBytes: identityBytes,
+      }),
+    );
+  });
+});
+
 describe("Service Worker cache activation", () => {
   it("deletes only stale owned precaches and preserves the current and foreign caches", async () => {
     const currentCache = `event-shopping-planner-precache-${"1".repeat(40)}-${"2".repeat(64)}`;
