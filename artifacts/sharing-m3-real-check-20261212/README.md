@@ -119,5 +119,6 @@ copyが代わりになる）。
 - hostがroomを終了した後、rulesを全拒否へ戻した（`deploy-deny-all`。成功で終了）。
 - `sharingRooms`、`sharingInvites`、`sharingUsers`、`sharingConfig`を削除するcommandを実行した
   （4つとも成功で終了）。CLIは削除した件数を表示しないので、削除の後の状態はconsoleで見る。
+  利用者がconsoleの「データ」で、collectionが1つも残っていないことを確かめた（2026-12-12）。
 - アプリ内のbrowserの`localhost:4195`の保存領域を消し、tabを閉じた。Googleのloginには触れていない。
 - 一時作業ツリーとbuildの出力を消し、previewを止めた。

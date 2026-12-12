@@ -460,10 +460,12 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
 - 3件とも、直したbuildで、実際の画面で見た。画面の試験（jsdom）を3件足した。
 - 3件を直した後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、
   `test:worker`、`verify:architecture`、`verify:test-project-membership`、`verify:coverage-policy`。
-  browser試験とrelease buildの検証は、この修正の後は流していない。
+- 3件の修正をcommitした後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+  `test:browser:functional`（flag OFF。4並列。623件が通り、失敗は0件）が通った。
 - 200% zoomに当たる幅では、内容の見える高さが170pxほどになり、QR（224px）の全体が一度に見えない。
   URLのcopyで代わりになるので、直していない。
-- 確認の後、roomを終了し、rulesを全拒否へ戻し、4つのpathを削除するcommandを実行した。browserの
+- 確認の後、roomを終了し、rulesを全拒否へ戻し、4つのpathを削除するcommandを実行した。利用者が
+  consoleで、collectionが1つも残っていないことを確かめた（2026-12-12）。browserの
   `localhost:4195`の保存領域と、buildの出力を消した。
 
 残っている項目:
