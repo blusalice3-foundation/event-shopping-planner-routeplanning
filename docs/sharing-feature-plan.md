@@ -715,15 +715,34 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 accessibilityの試験（`@a11y`の2件）は、同じclean working treeのrelease build（flag OFF）に対して
 通った。共有がONの画面を対象にしたaccessibilityの自動検査は、ない。
 
+test用projectでの確認（2026-12-13。利用者の了承を得て行った）:
+
+- rulesとindex定義をtest用projectへdeployし、利用者が別々のGoogle accountでloginした2つのbrowser
+  （hostはChrome、memberはアプリ内のbrowser）で、作り物のevent（5件）を共有した。記録は
+  `artifacts/sharing-m4-real-check-20261213/README.md`にある。確認の後、rulesを全拒否へ戻し、dataを
+  削除した。
+- 通った確認: 購入状態の往復と「誰が」の印、通知、hostの数量の変更とmemberのメモの変更、memberの
+  入口の停止（数量、追加）、再読み込みの後の一致、「通知を止める」の保存、同時の変更による競合と
+  要確認の一覧からの再送、hostの終了の後のmemberの表示。狭い幅（429px、320×640、512×384）で、帯、
+  通知、印、要確認の一覧が横にはみ出さない。要確認の一覧は、keyboardで開き、focusが中を巡り、Escで
+  閉じて元へ戻る。
+- listenerの通信は、`firestore.googleapis.com`への長い接続（SDKのWebChannel）だった。listenerを
+  つないだままの約5分で、通信先は`firestore.googleapis.com`と`identitytoolkit.googleapis.com`だけで、
+  CSPの違反とconsoleのerrorは出なかった（`SHR-DEC-016`の3つに収まる）。
+- 見つけたこと（直していない）:
+  1. 「再確認」をkeyboardで押すと、確認の間buttonが無効になり、focusが文書の先頭へ外れる。
+  2. 「通知を止める」は、通知が無いときに外すと、欄が消え、focusも外れる。次の通知まで止め直せない。
+  3. 要確認の最後の1件を解決すると、一覧と、開いたbuttonが消え、focusが文書の先頭へ外れる。
+  4. memberの入口で出る理由のうち、アプリの通知で出すもの（数量、追加、削除、優先度など）は、
+     読み上げの対象の場所に出ていない。
+
 M4の時点で残っていること:
 
 - 性能は未確認である。保存の経路（確定の口、保存前の検査）と、買い物listの行（「誰が」の印、
   入力の規則）へ処理を足した（設計17章）。`npm run test:browser:short`は、まだ実行していない。
-- Firestoreのlistenerの通信先と、CSPの`connect-src`の照合は、実際のprojectでは確かめていない
-  （browserの試験はCSPを外している。emulatorは、実際の通信先を使わない）。M3で確かめたのは、loginと
-  1回ごとの読み書きである。listenerは、同じ`firestore.googleapis.com`への長い接続（SDKの
-  WebChannel）を使う想定だが、確認は、test用projectへrulesをdeployした後になる。
-- 実際のbrowserでの手動の確認（2台の端末、screen reader、狭い幅）は、行っていない。
+- test用projectでの確認で見つけた4件（上）は、直していない。
+- 実際のscreen reader、別の端末（HTTPSの配信先が要る）、200% zoomでの確認は、行っていない。通信を
+  切った状態での変更と再接続は、実際のprojectでは確かめていない。
 - 一括の操作と、editのlistからの購入の記録の変更は、browserの試験では操作していない（拾う場所が
   1つであることは、unitの試験で確かめている）。
 - 既存の「別のタブで共有中」の表示（`SharingStatus`）は、executeの画面で、左端の縦の帯に文字の
@@ -892,7 +911,7 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 | QRの描画                   | 符号化は`uqr` 0.1.3（依存なし）で行い、描画は自前でSVGに描く（M3で版を固定した。設計7.2）          |
 | rulesとindex定義の置き場所 | `firebase/`（`firestore.rules`、`firestore.indexes.json`、`firebase.json`、`tests/`。作るのはM2）  |
 | login方式の実機確認        | browserだけで受け取る方式で確定。Googleへ求める情報は本人の識別だけ。HTTPSの配信先での確認は未実施 |
-| CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信はM4で確かめる）                     |
+| CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信もM4で確かめた）                     |
 | loginの間の控えの置き場所  | 照合用の値は端末で共通の置き場へ短時間だけ。招待秘密はtabごとの置き場だけ（設計7.1、7.2）          |
 
 ### 8.2 実装前に確定する事項

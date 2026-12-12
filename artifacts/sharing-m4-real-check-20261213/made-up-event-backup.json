@@ -1,0 +1,282 @@
+{
+  "kind": "event-shopping-planner-backup",
+  "version": 1,
+  "exportedAt": "2026-12-13T00:00:00.000Z",
+  "eventSettings": {
+    "blockDetectionSettings": {}
+  },
+  "data": {
+    "eventLists": {
+      "共有確認用イベント": [
+        {
+          "id": "real-1",
+          "circle": "確認サークル1",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "01a",
+          "title": "確認用の本1",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none"
+        },
+        {
+          "id": "real-2",
+          "circle": "確認サークル2",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "02a",
+          "title": "確認用の本2",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none"
+        },
+        {
+          "id": "real-3",
+          "circle": "確認サークル3",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "03a",
+          "title": "確認用の本3",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 2,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none"
+        },
+        {
+          "id": "real-4",
+          "circle": "確認サークル4",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "04a",
+          "title": "確認用の本4",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none"
+        },
+        {
+          "id": "real-5",
+          "circle": "確認サークル5",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "05a",
+          "title": "確認用の本5",
+          "price": 2500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none"
+        }
+      ]
+    },
+    "eventMetadata": {},
+    "executeModeItems": {
+      "共有確認用イベント": {
+        "1日目": [
+          "real-1",
+          "real-2",
+          "real-3",
+          "real-4",
+          "real-5"
+        ]
+      }
+    },
+    "dayModes": {
+      "共有確認用イベント": {
+        "1日目": "execute"
+      }
+    },
+    "mapData": {
+      "共有確認用イベント": {
+        "1日目マップ": {
+          "cells": [],
+          "mergedCells": [],
+          "maxRow": 8,
+          "maxCol": 6,
+          "blocks": [
+            {
+              "name": "東A",
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 7,
+              "endCol": 5,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 2,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 2,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 2,
+                  "value": 5
+                }
+              ]
+            }
+          ]
+        },
+        "１日目マップ": {
+          "cells": [],
+          "mergedCells": [],
+          "maxRow": 8,
+          "maxCol": 6,
+          "blocks": [
+            {
+              "name": "東A",
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 7,
+              "endCol": 5,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 2,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 2,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 2,
+                  "value": 5
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mapRotationSettings": {},
+    "routeSettings": {},
+    "hallDefinitions": {
+      "共有確認用イベント": {
+        "1日目マップ": [
+          {
+            "id": "hall",
+            "name": "東館",
+            "vertices": [
+              {
+                "row": 1,
+                "col": 1
+              },
+              {
+                "row": 1,
+                "col": 5
+              },
+              {
+                "row": 7,
+                "col": 5
+              },
+              {
+                "row": 7,
+                "col": 1
+              }
+            ]
+          }
+        ],
+        "１日目マップ": [
+          {
+            "id": "hall",
+            "name": "東館",
+            "vertices": [
+              {
+                "row": 1,
+                "col": 1
+              },
+              {
+                "row": 1,
+                "col": 5
+              },
+              {
+                "row": 7,
+                "col": 5
+              },
+              {
+                "row": 7,
+                "col": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "hallRouteSettings": {
+      "共有確認用イベント": {
+        "1日目マップ": {
+          "hallOrder": [
+            "hall"
+          ],
+          "hallVisitLists": [
+            {
+              "hallId": "hall",
+              "itemIds": [
+                "real-1",
+                "real-2",
+                "real-3",
+                "real-4",
+                "real-5"
+              ]
+            }
+          ]
+        },
+        "１日目マップ": {
+          "hallOrder": [
+            "hall"
+          ],
+          "hallVisitLists": [
+            {
+              "hallId": "hall",
+              "itemIds": [
+                "real-1",
+                "real-2",
+                "real-3",
+                "real-4",
+                "real-5"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mapViewportSettings": {}
+  }
+}

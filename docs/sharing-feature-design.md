@@ -645,9 +645,10 @@ MVP対象外とする。短いcodeは総当たりに弱く、serverでの回数�
 
 Firebaseには、web app向けのCSPの公式の一覧がない。上の一覧はSDKのsourceから読み取ったものであり、
 2026-12-10の実機確認で、実際の通信がこの3つだけであることを確かめて確定した（`SHR-DEC-016`。7.1）。
-確かめたのは、login、Auth tokenの更新、Firestoreへの書込である。Firestoreのlistenerの通信は、listenerを
-作るM4で確かめる（同じ`https://firestore.googleapis.com`を使う見込みである）。Googleのlogin画面へ
-移ること自体は、画面全体の移動なので、CSPの対象ではない。
+確かめたのは、login、Auth tokenの更新、Firestoreへの書込である。Firestoreのlistenerの通信は、M4の
+test用projectでの確認（2026-12-13）で確かめた。同じ`https://firestore.googleapis.com`への長い接続
+（SDKのWebChannel）であり、CSPの違反は出なかった。Googleのlogin画面へ移ること自体は、画面全体の
+移動なので、CSPの対象ではない。
 
 ## 8. 認可
 
