@@ -16,6 +16,7 @@ import type { RoomSyncView } from "../features/sharing/domain/syncState";
 import type {
   ReplicaRecord,
   RoomLinkRecord,
+  SharingDeviceSettings,
   SharingRole,
   SharingRuntimeState,
 } from "../features/sharing/types";
@@ -156,8 +157,20 @@ function applyChanges(
   return [...next, ...changes.additions];
 }
 
+/** The settings the sharing database of one device holds. */
+export interface DeviceSettingsStore {
+  stored: SharingDeviceSettings;
+  /** While true the database refuses to store the settings. */
+  refuseStore: boolean;
+}
+
+export const createDeviceSettingsStore = (
+  stored: SharingDeviceSettings = { noticesMuted: false },
+): DeviceSettingsStore => ({ stored, refuseStore: false });
+
 export interface SyncDevice {
   sync: SharingSync;
+  settings: DeviceSettingsStore;
   /** The saved items of the event, as the application holds them. */
   items(): readonly ShoppingItem[];
   item(itemId: string): ShoppingItem | undefined;
@@ -184,6 +197,8 @@ export interface SyncDeviceOptions {
   /** What the sharing database holds; default: the records of `items`. */
   replicas?: ReplicaRecord[];
   signedIn?: boolean;
+  /** What the sharing database holds as settings; default: none chosen. */
+  settings?: DeviceSettingsStore;
   /** Default: the room and the event of `seedRoom`. */
   roomId?: string;
   eventName?: string;
@@ -228,8 +243,10 @@ export function createSyncDevice(
   const sessionListeners = new Set<() => void>();
   let uid: string | null = options.signedIn === false ? null : options.uid;
   let operationCount = 0;
+  const settings = options.settings ?? createDeviceSettingsStore();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
+    settings,
     items: () => lists[eventName] ?? [],
     item: (itemId) => device.items().find((item) => item.id === itemId),
     fields(itemId) {
@@ -292,6 +309,11 @@ export function createSyncDevice(
       listReplicas: async () => [...replicas.values()],
       storeReplicas: async (records) => {
         for (const record of records) replicas.set(record.itemId, record);
+      },
+      readDeviceSettings: async () => ({ ...settings.stored }),
+      storeDeviceSettings: async (next) => {
+        if (settings.refuseStore) throw new Error("refused");
+        settings.stored = { ...next };
       },
     },
     session: () =>

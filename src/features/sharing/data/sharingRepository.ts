@@ -4,11 +4,15 @@ import {
   parseRoomLinkRecord,
 } from "../domain/roomLink";
 import {
+  DEFAULT_SHARING_DEVICE_SETTINGS,
+  SHARING_DEVICE_SETTINGS_KEY,
   SHARING_RECORD_SCHEMA_VERSION,
+  type DeviceSettingsRecord,
   type LocalEventIdentityChange,
   type NewRoomLink,
   type ReplicaRecord,
   type RoomLinkRecord,
+  type SharingDeviceSettings,
 } from "../types";
 import {
   SHARING_ROOM_INDEX,
@@ -40,7 +44,26 @@ export interface SharingRepository {
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   listReplicaItemIds(roomId: string): Promise<string[]>;
   listReplicas(roomId: string): Promise<ReplicaRecord[]>;
+  /** The settings of this device; the defaults when none can be read. */
+  readDeviceSettings(): Promise<SharingDeviceSettings>;
+  /**
+   * Stores the settings of this device. A stored record this version cannot
+   * read is left as it is, and nothing is stored.
+   */
+  saveDeviceSettings(settings: SharingDeviceSettings): Promise<void>;
 }
+
+const isDeviceSettingsRecord = (
+  value: unknown,
+): value is DeviceSettingsRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<DeviceSettingsRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === SHARING_DEVICE_SETTINGS_KEY &&
+    typeof record.noticesMuted === "boolean"
+  );
+};
 
 const isReplicaRecord = (value: unknown, roomId: string): boolean => {
   if (value === null || typeof value !== "object") return false;
@@ -270,6 +293,46 @@ export function createSharingRepository(
             if (!isReplicaRecord(value, roomId)) throw unknownRecord();
             return value as ReplicaRecord;
           });
+        },
+      ),
+
+    // A setting is a convenience: one this version cannot read counts as not
+    // chosen, and does not make sharing unavailable.
+    readDeviceSettings: () =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.roomState)
+              .get(SHARING_DEVICE_SETTINGS_KEY),
+          );
+          return isDeviceSettingsRecord(stored)
+            ? { noticesMuted: stored.noticesMuted }
+            : { ...DEFAULT_SHARING_DEVICE_SETTINGS };
+        },
+      ),
+
+    saveDeviceSettings: (settings) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.roomState);
+          const stored: unknown = await sharingRequest(
+            store.get(SHARING_DEVICE_SETTINGS_KEY),
+          );
+          if (stored !== undefined && !isDeviceSettingsRecord(stored)) return;
+          const record: DeviceSettingsRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: SHARING_DEVICE_SETTINGS_KEY,
+            noticesMuted: settings.noticesMuted,
+            updatedAt: now(),
+          };
+          await sharingRequest(store.put(record));
         },
       ),
   };

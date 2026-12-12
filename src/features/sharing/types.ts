@@ -60,6 +60,29 @@ export interface ReplicaRecord {
   purchaseUpdatedAt?: number | null;
 }
 
+/**
+ * The key of this device's settings in the store `sharingRoomState`. A room
+ * ID is a Firestore document ID, which cannot contain "/", so no room has it.
+ */
+export const SHARING_DEVICE_SETTINGS_KEY = "device/settings";
+
+/** What the user chose for sharing on this device, whatever the room. */
+export interface SharingDeviceSettings {
+  /** Notices of what the other members did are not shown. */
+  noticesMuted: boolean;
+}
+
+export const DEFAULT_SHARING_DEVICE_SETTINGS: SharingDeviceSettings = {
+  noticesMuted: false,
+};
+
+/** The stored form of the settings (store `sharingRoomState`). */
+export interface DeviceSettingsRecord extends SharingDeviceSettings {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: typeof SHARING_DEVICE_SETTINGS_KEY;
+  updatedAt: number;
+}
+
 /** Which tab may send and receive. */
 export type SharingTabRole =
   /** The lock request has not been answered yet. */
@@ -123,6 +146,9 @@ export interface SharingRuntime {
    * tab in charge follows a room, and it does so many times a minute.
    */
   storeReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /** The settings of this device; the defaults when none were stored. */
+  readDeviceSettings(): Promise<SharingDeviceSettings>;
+  storeDeviceSettings(settings: SharingDeviceSettings): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;

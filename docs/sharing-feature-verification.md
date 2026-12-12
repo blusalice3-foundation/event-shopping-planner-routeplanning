@@ -492,6 +492,8 @@ M4の時点（2026-12-12）:
     serverの確定値になり、要確認の一覧に、この端末の変更とserverの確定値が並ぶ。「もう一度送る」を
     選ぶと、両方の端末がその値になる。
   - memberが再読み込みした後も、同期済みになり、値が保たれている。
+  - memberが「通知を止める」を選ぶと、他のmemberの通知が消え、設定が共有専用のdatabaseへ保存
+    される。再読み込みの後も止まったままで、hostの変更は、通知なしで届く。
 - 2件目は、地図のあるeventで、focus modeと地図のpopupを操作する。
   - memberがfocus modeで購入状態を変えると、hostの画面へ届き、「誰が」の印が出る。
   - memberが地図のspaceを開き、popupからitemの編集を開く。内容の欄（サークル名、数量）は変更
@@ -502,7 +504,8 @@ M4の時点（2026-12-12）:
 - 参加previewの試験（`tests/sharing-browser/sharing-rooms.spec.ts`）を1件足した（この fileは4件に
   なった）。幅320と、幅512・高さ384（200% zoomに当たる大きさ）で、pageが横へscrollせず、preview、
   nicknameの欄、「参加する」が画面の幅に収まる。keyboardだけで、nicknameを入れ、参加し、新しいevent
-  として取り込む。その間、focusは共有のdialogの中にあり、focusのある部品は画面の中にある。- emulatorの試験（`sharingSync.emulator.test.ts`。12件）は、Firebaseへつなぐ部品を、実際のrulesに
+  として取り込む。その間、focusは共有のdialogの中にあり、focusのある部品は画面の中にある。
+- emulatorの試験（`sharingSync.emulator.test.ts`。12件）は、Firebaseへつなぐ部品を、実際のrulesに
   対して動かす。
   - listenerは、最初にroomの全件を渡し、その後は変わった分だけを渡す。時刻を指定すると、その時刻
     より後に変わった分だけを渡す（同じ書込に入っていたitemは、届き直さない）。
@@ -515,7 +518,7 @@ M4の時点（2026-12-12）:
     片方が要確認になり、もう一度送ると両方がその値になる。memberの商品内容の変更は、元へ戻る。
     serverが書込を止めると、sessionは止まり、理由を示す。
 - 作り物のserverを使う試験:
-  - 同期のsession（`sharingSync.test.ts`。40件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
+  - 同期のsession（`sharingSync.test.ts`。43件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
     扱い、重複と逆順の配信、listenerがcacheだけを持つ間は同期済みにしないこと、切断の後の付け直し、集計が合わないときの全件の取り直し、応答を失った
     操作の同じIDでの再送、100件ごとの分割、一括の結果、memberの商品内容の変更の取り消し、理由の
     ない拒否の扱い、上限を超える値、再起動の後の未送信の変更、受信の起点、loginとaccount、roomの
@@ -530,6 +533,11 @@ M4の時点（2026-12-12）:
   cache由来のsnapshotと、この端末の書込が確定していないsnapshotを、共有moduleへ渡さない。cacheの
   後の最初のserverのsnapshotは全件として読み、その後は変わった分だけを読む。roomとmemberの
   listenerも、cache由来のsnapshotを渡さない。
+- 「通知を止める」の設定の保存（`SHR-UX-008`）: 同期のsession（`sharingSync.test.ts`。保存した
+  設定で始まること、tabで選んだ値が保存済みの値より優先されること、保存できないときはそのtabだけで
+  有効なこと）、保存領域（`sharingRepository.integration.test.ts`。初期値、保存と読み込み、roomを
+  削除しても残ること、読めない記録を書き換えないこと）、tabをまたぐ読み込み
+  （`sharingRuntime.integration.test.ts`）。
 - 入口と入力の規則:
   - 規則（`itemEntryRules.test.ts`。12件）: host、member、役割が分からない端末の規則。文字数、
     数量、金額の、上限ちょうどと1つ超え。
@@ -537,12 +545,13 @@ M4の時点（2026-12-12）:
     選べる。memberでは数量の表示になり、押すと理由が出る。上限を超える備考を断る）、編集dialog
     （memberでは内容の欄が無効で、理由が出る。購入の記録の欄は使える。hostの上限を超える入力を
     断り、理由を示す）、限数の入力（memberは購入予定量を変えられず、実購入数は変えられる）、追加の
-    画面（memberには入力欄の代わりに理由を示す。hostの上限を超える入力を断る）。- この章の箇条のうち、M4でまだ試験がないもの: 一括の操作と、editのlistからの変更を、画面を操作して
-    確かめるbrowserの試験（入口の一覧と、拾う場所が1つであることは、実行計画5.5にある。browserの
-    試験が操作するのは、executeの行、focus mode、地図のpopupである）。地図のpopupとfocus modeの
-    追加のdialog、限数の未入力の一覧の、入力の規則の画面の試験（型と手順は、試験のある画面と同じ
-    である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
-    ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
+    画面（memberには入力欄の代わりに理由を示す。hostの上限を超える入力を断る）。
+- この章の箇条のうち、M4でまだ試験がないもの: 一括の操作と、editのlistからの変更を、画面を操作して
+  確かめるbrowserの試験（入口の一覧と、拾う場所が1つであることは、実行計画5.5にある。browserの
+  試験が操作するのは、executeの行、focus mode、地図のpopupである）。地図のpopupとfocus modeの
+  追加のdialog、限数の未入力の一覧の、入力の規則の画面の試験（型と手順は、試験のある画面と同じ
+  である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
+  ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
 
 ## 10. offlineと回復matrix
 

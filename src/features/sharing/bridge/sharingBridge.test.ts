@@ -56,6 +56,8 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     putReplicas: vi.fn(() => Promise.resolve()),
     listReplicas: vi.fn(() => Promise.resolve([])),
     storeReplicas: vi.fn(() => Promise.resolve()),
+    readDeviceSettings: vi.fn(() => Promise.resolve({ noticesMuted: false })),
+    storeDeviceSettings: vi.fn(() => Promise.resolve()),
     applyEventIdentityChange: (change) => {
       changes.push(change);
       return Promise.resolve();

@@ -190,6 +190,10 @@ export function startSharingRuntime(
       }
       if (replicaItemIds !== state.replicaItemIds) set({ replicaItemIds });
     },
+    readDeviceSettings: () =>
+      withRepository((repository) => repository.readDeviceSettings()),
+    storeDeviceSettings: (settings) =>
+      withRepository((repository) => repository.saveDeviceSettings(settings)),
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

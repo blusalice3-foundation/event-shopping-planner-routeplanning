@@ -2,7 +2,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveRoomLink } from "../domain/roomLink";
-import type { ReplicaRecord } from "../types";
+import { SHARING_DEVICE_SETTINGS_KEY, type ReplicaRecord } from "../types";
 import {
   SHARING_STORES,
   openSharingDatabase,
@@ -271,6 +271,83 @@ describe("records this version cannot read", () => {
           ),
       ),
     ).toEqual([unknown]);
+  });
+});
+
+// SHR-UX-008：通知を止める設定を、共有用の保存領域へ保存する。
+describe("the settings of the device", () => {
+  const readRaw = () =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readonly",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).getAll(),
+        ),
+    );
+  const putRaw = (value: unknown) =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readwrite",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).put(value),
+        ),
+    );
+
+  it("are the defaults while nothing was stored", async () => {
+    expect(await repository.readDeviceSettings()).toEqual({
+      noticesMuted: false,
+    });
+    expect(await readRaw()).toEqual([]);
+  });
+
+  it("are stored in one record and read back", async () => {
+    await repository.saveDeviceSettings({ noticesMuted: true });
+    expect(await repository.readDeviceSettings()).toEqual({
+      noticesMuted: true,
+    });
+    clock = 200;
+    await repository.saveDeviceSettings({ noticesMuted: false });
+    expect(await repository.readDeviceSettings()).toEqual({
+      noticesMuted: false,
+    });
+    expect(await readRaw()).toEqual([
+      {
+        schemaVersion: 1,
+        roomId: SHARING_DEVICE_SETTINGS_KEY,
+        noticesMuted: false,
+        updatedAt: 200,
+      },
+    ]);
+  });
+
+  it("stay when a room is removed", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveDeviceSettings({ noticesMuted: true });
+    await repository.removeRoom("room");
+    expect(await repository.readDeviceSettings()).toEqual({
+      noticesMuted: true,
+    });
+    expect(await repository.listRoomLinks()).toEqual([]);
+  });
+
+  // 認識できない記録は、推測で直さない。設定は「選んでいない」として扱い、共有は使える。
+  it("count as not chosen when the record cannot be read, and the record is kept", async () => {
+    const unknown = {
+      roomId: SHARING_DEVICE_SETTINGS_KEY,
+      schemaVersion: 2,
+      muted: "yes",
+    };
+    await putRaw(unknown);
+    expect(await repository.readDeviceSettings()).toEqual({
+      noticesMuted: false,
+    });
+    await repository.saveDeviceSettings({ noticesMuted: true });
+    expect(await readRaw()).toEqual([unknown]);
+    expect(await repository.listRoomLinks()).toEqual([]);
   });
 });
 

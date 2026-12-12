@@ -186,6 +186,23 @@ describe("two tabs", () => {
       replicaItemIds: { room: [] },
     });
   });
+
+  it("reads the settings stored by an earlier session", async () => {
+    const first = await openTab();
+    expect(await first.runtime.readDeviceSettings()).toEqual({
+      noticesMuted: false,
+    });
+    await first.runtime.storeDeviceSettings({ noticesMuted: true });
+    first.tab.close();
+    first.runtime.stop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = await openTab();
+    expect(await second.runtime.readDeviceSettings()).toEqual({
+      noticesMuted: true,
+    });
+    // The settings are not a room: the links are as they were.
+    expect(second.runtime.getState().links).toEqual([]);
+  });
 });
 
 describe("a tab whose sharing database is unavailable", () => {

@@ -673,7 +673,8 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 
 - 受信の起点を変えた（[protocol](./sharing-feature-protocol.md) 5.3）。「確定済みの最大の`updatedAt`
   以上」を「より後」にし、照合する値を、件数から、件数と`rowVersion`の合計にした。理由は、listenerを
-  付けるたびに届き直す件数を0にするためと、更新と削除の取りこぼしも検出するためである。
+  付けるたびに届き直す件数を0にするためと、更新と削除の取りこぼしも検出するためである。この変更を、
+  利用者が承認した（2026-12-13）。
 - outboxは作っていない（M5）。送信中の操作は、memoryの中だけにある。送信の途中でtabを閉じた変更は、
   次の起動で「この端末の未送信の変更」として示し、利用者が選んでから送る（設計10.2の末尾の規則）。
 - memberの商品内容の変更・追加・削除は、操作の入口で止めて理由を表示する（`SHR-DATA-008`）。
@@ -681,9 +682,13 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
   動きは、設計10.3にある。編集dialogは、memberの端末でも開く（購入状態、金額、備考は変更できる
   ため）。内容の欄だけを、変更できない状態にする。入口で止めるのは、品目を1件ずつ入力・変更・追加・
   削除する画面と、表からの更新である。backupやXLSXからの復元、日の統合、blockの定義の変更のように、
-  eventをまとめて書き換える操作は、保存の時点の検査で止まる。- 通信できない間のhostの商品内容の変更は、購入の記録と同じく、memoryの中で送信を待つ。offlineで
-  queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、M5でoutboxと一緒に作る。
-- 「通知を止める」の設定は、保存していない（tabを閉じると戻る）。
+  eventをまとめて書き換える操作は、保存の時点の検査で止まる。
+- 通信できない間のhostの商品内容の変更は、購入の記録と同じく、memoryの中で送信を待つ。offlineで
+  queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、M5でoutboxと一緒に作る
+  （2026-12-13、利用者の決定。それまで、この要件は満たしていない）。
+- 「通知を止める」の設定を、端末ごとに、共有専用のdatabaseへ保存する（`SHR-UX-008`。2026-12-13、
+  利用者の決定）。次に開いたときも、roomが変わっても、止まったままになる。置き場所は、設計5.2に
+  ある（`sharingRoomState`の1件。databaseのversionとstoreの構成は変えていない）。
 - memberの`lastSeenAt`を2分ごとに更新する処理（protocol 5.6）を、同期のsessionへ入れた。画面が
   見えている間だけ更新する。
 - architectureの検査（`config/architecture-policy.json`）を2か所変更した。同期のsessionが起動経路から
@@ -693,7 +698,7 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 - browserの試験の共通の手順を、1つのfile（`tests/sharing-browser/sharingDevices.ts`）へ移した。
 
 通った検査（入口と入力の規則、足した試験を含む作業ツリー）: `typecheck`、`lint`、`test:encoding`、
-`test:unit`（3,555件）、`test:integration`（1,439件）、`test:worker`（299件）、`test:sharing-rules`
+`test:unit`（3,558件）、`test:integration`（1,444件）、`test:worker`（299件）、`test:sharing-rules`
 （201件）、`test:sharing-client`（19件）、`test:sharing-browser`（6件）、`test:coverage`、
 `verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
 `verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。

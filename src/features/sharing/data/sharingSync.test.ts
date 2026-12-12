@@ -6,6 +6,7 @@ import {
 import { shoppingItem } from "../../../test/sharingFakes";
 import {
   ROOM_ID,
+  createDeviceSettingsStore,
   createManualClock,
   createSyncDevice,
   replicasOf,
@@ -883,6 +884,77 @@ describe("notices", () => {
       noticesMuted: true,
     });
     expect(a.fields("a")?.purchaseStatus).toBe("Purchased");
+  });
+
+  // SHR-UX-008：通知を止める設定は、この端末に保存し、次に開いたときも有効にする。
+  it("keeps the choice to turn the notices off for the next start on the device", async () => {
+    const settings = createDeviceSettingsStore();
+    const first = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      settings,
+    });
+    await clock.settle();
+    first.sync.setNoticesMuted(true);
+    await clock.settle();
+    expect(settings.stored).toEqual({ noticesMuted: true });
+    first.sync.stop();
+
+    const second = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      settings,
+    });
+    const b = member();
+    await clock.settle();
+    expect(second.sync.getState().noticesMuted).toBe(true);
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(second.sync.getState().notices).toEqual([]);
+    expect(second.fields("a")?.purchaseStatus).toBe("Purchased");
+
+    second.sync.setNoticesMuted(false);
+    await clock.settle();
+    expect(settings.stored).toEqual({ noticesMuted: false });
+  });
+
+  it("lets a choice made in the tab stand over the stored one", async () => {
+    const settings = createDeviceSettingsStore({ noticesMuted: true });
+    const a = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      settings,
+    });
+    // Before the stored settings have been read.
+    a.sync.setNoticesMuted(false);
+    await clock.settle();
+    expect(a.sync.getState().noticesMuted).toBe(false);
+    expect(settings.stored).toEqual({ noticesMuted: false });
+  });
+
+  it("turns the notices off for the tab when the choice cannot be stored", async () => {
+    const settings = createDeviceSettingsStore();
+    settings.refuseStore = true;
+    const a = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      settings,
+    });
+    const b = member();
+    await clock.settle();
+    a.sync.setNoticesMuted(true);
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(a.sync.getState()).toMatchObject({
+      notices: [],
+      noticesMuted: true,
+    });
+    expect(settings.stored).toEqual({ noticesMuted: false });
+    expect(a.room().phase).toBe("live");
   });
 
   it("removes a notice the user closed", async () => {

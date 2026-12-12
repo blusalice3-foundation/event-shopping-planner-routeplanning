@@ -61,6 +61,30 @@ const closeDistributionCheck = async (page: Page): Promise<void> => {
 };
 const synced = (page: Page) =>
   expect(strip(page)).toHaveAttribute("data-sync-tone", "synced");
+// The notices of what the other members did (not the warnings).
+const othersNotices = (page: Page): Locator =>
+  page
+    .getByTestId("sharing-sync-notices")
+    .locator('li[data-notice-tone="info"]');
+// Runs in the page: whether the device has stored that the notices are off.
+const storedNoticesMuted = (): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    const open = indexedDB.open("EventShoppingPlannerSharingDB");
+    open.onerror = () => reject(new Error("the sharing database did not open"));
+    open.onsuccess = () => {
+      const db = open.result;
+      const request = db
+        .transaction("sharingRoomState", "readonly")
+        .objectStore("sharingRoomState")
+        .get("device/settings");
+      request.onerror = () => reject(new Error("the settings were not read"));
+      request.onsuccess = () => {
+        const record = request.result as { noticesMuted?: unknown } | undefined;
+        db.close();
+        resolve(record?.noticesMuted === true);
+      };
+    };
+  });
 
 test.beforeEach(resetServer);
 
@@ -212,6 +236,13 @@ test("two browsers converge on purchase records, and a received change asks noth
   await synced(host.page);
   await synced(member.page);
 
+  // The member turns the notices of the others off; the device keeps that.
+  const muted = member.page.getByTestId("sharing-notices-muted");
+  await expect(othersNotices(member.page)).not.toHaveCount(0);
+  await muted.check();
+  await expect(othersNotices(member.page)).toHaveCount(0);
+  await expect.poll(() => member.page.evaluate(storedNoticesMuted)).toBe(true);
+
   // After a reload the device starts from what it stored and agrees again.
   await openApp(member.page);
   await member.page
@@ -221,6 +252,12 @@ test("two browsers converge on purchase records, and a received change asks noth
   await synced(member.page);
   await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
   await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
+  // The notices are still off: a change of the host arrives without one.
+  await expect(muted).toBeChecked();
+  await setStatus(host.page, "item-2", "売切", "Postpone");
+  await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
+  await synced(member.page);
+  await expect(othersNotices(member.page)).toHaveCount(0);
 
   expect(errors).toEqual([]);
   await host.context.close();

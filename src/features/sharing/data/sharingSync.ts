@@ -88,7 +88,12 @@ const NOTICE_LIMIT = 20;
 export interface SharingSyncDependencies {
   runtime: Pick<
     SharingRuntime,
-    "getState" | "subscribe" | "listReplicas" | "storeReplicas"
+    | "getState"
+    | "subscribe"
+    | "listReplicas"
+    | "storeReplicas"
+    | "readDeviceSettings"
+    | "storeDeviceSettings"
   >;
   /** The signed-in account and the server; null while signed out. */
   session(): SharingClientSession | null;
@@ -230,6 +235,8 @@ export function createSharingSync(
   let notices: SyncNotice[] = [];
   let noticeSequence = 0;
   let noticesMuted = false;
+  /** The user set it in this tab; the stored setting no longer applies. */
+  let mutedChosenHere = false;
   let state: SharingSyncState = { rooms: [], notices, noticesMuted };
   let stopped = false;
   let publishQueued = false;
@@ -309,6 +316,11 @@ export function createSharingSync(
       ...notices.slice(-(NOTICE_LIMIT - 1)),
       { id: ++noticeSequence, text, tone },
     ];
+    publish();
+  };
+  const muteNotices = (muted: boolean): void => {
+    noticesMuted = muted;
+    if (muted) notices = notices.filter((notice) => notice.tone !== "info");
     publish();
   };
   const setPhase = (room: Room, phase: RoomSyncPhase): void => {
@@ -1269,6 +1281,16 @@ export function createSharingSync(
   const releaseSession = dependencies.subscribeSession(() => follow());
   follow();
 
+  // What the user chose on this device before. A choice made in this tab
+  // while the settings were being read stands.
+  void runtime.readDeviceSettings().then(
+    (settings) => {
+      if (stopped || mutedChosenHere || !settings.noticesMuted) return;
+      muteNotices(true);
+    },
+    () => {},
+  );
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -1334,9 +1356,11 @@ export function createSharingSync(
       publish();
     },
     setNoticesMuted(muted) {
-      noticesMuted = muted;
-      if (muted) notices = notices.filter((notice) => notice.tone !== "info");
-      publish();
+      mutedChosenHere = true;
+      muteNotices(muted);
+      // Kept for the next start on this device. When it cannot be stored the
+      // choice holds for this tab only.
+      void runtime.storeDeviceSettings({ noticesMuted: muted }).catch(() => {});
     },
     async refresh(roomId) {
       const room = rooms.get(roomId);
