@@ -517,20 +517,42 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
   して止め、loginが成立しなかった。PCでは、時間をおいた2回目からは、警告は出ていない。Androidでも、
   accountを選んだときに同じ警告が出て、利用者が警告を越えて確かめた。2つの端末で出たので、
   PCだけの一時的な判定ではない。理由は切り分けていない（できたばかりのpreview channelのhostで
-  あることによるのか、Googleから戻る方式やpageの内容によるのか）。実際の配信先でも起きるか
-  どうかは、公開の前に確かめる必要がある。記録は
+  あることによるのか、Googleから戻る方式やpageの内容によるのか）。利用者の見立ては、Google側へ
+  登録した戻り先の設定が反映される前にloginを試したため、である（時間をおいた後は出ていない）。
+  一方で、警告が出ていた間は、配信先のURLを直接開いても止められた。また、channelを消した後、
+  端末のAdGuardは、このhostへの通信をすべて止めていた。どちらの説明が正しいかは、確かめていない。
+  実際の配信先でも起きるかどうかは、公開の前に確かめる必要がある。記録は
   `artifacts/sharing-m3-https-check-20261212/README.md`にある。
 - 同じ確認で、AndroidのChromeでは、Googleから戻ったときに、appが起動を止めた（「安全のためアプリを
   起動できませんでした」。診断codeは`active-worker-identity-mismatch`）。loginは成立していない。
-  reloadしても同じ画面のままである。PCのChromeでは再現しない。端末のAdGuardを無効にすると、
-  同じ端末でappが起動し、loginできた。原因は、AdGuardが、新しいhost（AdGuardの側の除外に入って
-  いない）の通信へ手を加えていたことと考えてよい。起動の検査は、共有より前からある仕組みで、
-  codeは変えていない。ただし、起動を止めた画面では、Googleから受け取った`#id_token`がaddress barに
-  残る。同じような道具を使う端末で起き得るので、この点の扱いを、公開の前に決める必要がある。
+  reloadしても同じ画面のままである。端末のAdGuardを無効にすると、同じ端末でappが起動し、
+  loginできた。原因は、USBでつないだ端末で確かめた（2026-12-12）。AdGuardのHTTPS filteringは、
+  `sw.js`の先頭へ自分のcodeを足す。そのcodeは、Service Workerが有効になったときと、AdGuardが
+  再起動したときに、そのoriginのCache Storageをすべて消す。Service Workerは登録されたまま、
+  precacheだけが無くなるので、Service Workerは識別fileを返せず（`IDENTITY_NOT_PRECACHED`）、
+  pageは起動を止める。`sw.js`の中身が変わるまで入れ直しが起きないので、reloadでも「更新を再確認」
+  でも直らない。loginは関係がなく、2回目以降の訪問で必ず起きる。AdGuardが無くても、Cache Storageを
+  消すだけで同じ画面になる（共有より前からある弱点）。
+- 上の件の修正として、Service Workerは、precacheが無くなっていたら、networkから入れ直す
+  （installと同じ、全部そろうか何も入れないかの要求）。入れ直しは、shellが無いnavigationで始め、
+  識別fileの問い合わせは、入れ直しの完了を待ってから答える。入れ直せないとき（offline、配信先が
+  別のreleaseへ変わった後）は、今までどおり起動を止める。単体試験と、Cache Storageを消してから
+  reloadするbrowser試験を足した（browser試験は、修正前のcodeでは失敗する）。残る制約は2つある。
+  AdGuardが有効な端末では、AdGuardが再起動するたびにoffline用の保存が消えるので、その後に
+  onlineで一度開くまで、offlineでは起動できない。また、識別fileの問い合わせは2秒で打ち切るので、
+  通信が遅いと、入れ直しが間に合わず、1回目だけ起動を止めた画面になることがある（reloadで直る）。
+  修正後のbuildは、AdGuardが有効な実際の端末で確かめた。最初の訪問の後にprecacheが消されても、
+  reloadで起動し、precacheが戻った。AdGuardを再起動した後のreloadでも、起動した（記録は
+  `artifacts/sharing-m3-https-check-20261212/adguard-investigation.md`）。
+- 起動を止めた画面がloginの途中で出ると、Googleから受け取った`#id_token`がaddress barに残る。
+  この点は、今は変えない（2026-12-12に利用者が決めた）。公開の準備（M6）で改めて決める。
 - branchは、pushしてある（PRは作っていない）。
 - screen readerでの音声の確認は、まだである（検証計画13.1）。
 - 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
   参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
+  `npm run test:browser:short`を1回流したが、性能4群へ進む前に、一般機能の部分で止まった
+  （615件通過、8件失敗。8件とも、fileのdownloadが取り消された。そのうち1 fileは、単独で流し直すと
+  通った。原因は特定していない）。性能の測定値は1つも採れていない。
 - 参加previewの画面のkeyboard、focus、zoomの、実際のbrowserでの手動の確認は、行っていない
   （自動試験は、この画面を操作して通っている）。
 - side menuから共有を開いた場合の、閉じた後のfocusの戻り先がない。

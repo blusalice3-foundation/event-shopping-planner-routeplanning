@@ -529,7 +529,9 @@ HTTPSの配信先での確認（2026-12-12。test用projectのFirebase Hosting�
   `localhost`での結果と同じである。
 - 起きた問題（どちらも記録にある）: Chromeが、loginで戻る先のURLを、「危険なサイト」として止める
   ことがあった（PCでは1回目だけ。Androidでも出て、利用者が警告を越えて確かめた）。理由は
-  切り分けていない。Androidでは、端末のAdGuardが有効な間、appが起動を止めた。
+  切り分けていない。Androidでは、端末のAdGuardが有効な間、appが起動を止めた。原因は、AdGuardが
+  `sw.js`へ足すcodeが、Cache Storageを消すことである。loginの仕組みとは関係がない。Service Workerが
+  precacheを入れ直すように直した（計画書5.4）。
 
 確認していないこと:
 
