@@ -41,4 +41,23 @@ describe("startFirebaseRuntime", () => {
     await restarted.stop();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  // The build for the emulators (firebaseEmulatorRuntime.ts) uses this to
+  // change the address before the SDK sends anything.
+  it("hands Firestore to the caller once, before the first use", async () => {
+    const fetchSpy = vi.fn(() => {
+      throw new Error("Starting must not use the network.");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    const firestore = vi.fn();
+
+    const handle = startFirebaseRuntime(config, { firestore });
+    expect(firestore).not.toHaveBeenCalled();
+    const server = handle.server;
+    expect(handle.server).toBe(server);
+    expect(firestore).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await handle.stop();
+  });
 });

@@ -9,6 +9,7 @@
 import type { FirebaseApp } from "firebase/app";
 import {
   GoogleAuthProvider,
+  type Auth,
   browserLocalPersistence,
   indexedDBLocalPersistence,
   initializeAuth,
@@ -19,12 +20,17 @@ import {
 import { toSharingServerError } from "./firebaseErrors";
 import type { SharingAuthApi } from "./sharingServerApi";
 
-export function createFirebaseAuthApi(app: FirebaseApp): SharingAuthApi {
+export function createFirebaseAuthApi(
+  app: FirebaseApp,
+  /** Runs before the first request (firebaseEmulatorRuntime.ts). */
+  configure?: (auth: Auth) => void,
+): SharingAuthApi {
   // `initializeAuth` without a redirect resolver: `getAuth` would load the
   // helper that talks to the auth domain.
   const auth = initializeAuth(app, {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence],
   });
+  configure?.(auth);
   return {
     whenReady: () => auth.authStateReady(),
     currentUser: () =>

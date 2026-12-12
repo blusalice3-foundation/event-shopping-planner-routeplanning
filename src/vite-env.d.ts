@@ -6,6 +6,8 @@
 // scripts/provider/vercel-command-environment.mjs).
 interface ImportMetaEnv {
   readonly VITE_SHARING_ENABLED?: string;
+  /** "true" only in a build for the browser tests of sharing. */
+  readonly VITE_SHARING_EMULATOR?: string;
   readonly VITE_FIREBASE_API_KEY?: string;
   readonly VITE_FIREBASE_AUTH_DOMAIN?: string;
   readonly VITE_FIREBASE_PROJECT_ID?: string;

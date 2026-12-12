@@ -8,7 +8,8 @@
  * Firestore are created when they are first asked for.
  */
 import { deleteApp, initializeApp, type FirebaseApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
+import type { Auth } from "firebase/auth";
+import { getFirestore, type Firestore } from "firebase/firestore";
 import type { SharingConnectionConfig } from "../domain/featureGate";
 import { createFirebaseAuthApi } from "./firebaseAuthApi";
 import { createFirebaseSharingApi } from "./firebaseSharingApi";
@@ -28,8 +29,18 @@ export interface FirebaseRuntimeHandle {
   stop(): Promise<void>;
 }
 
+/**
+ * Changes where the SDK connects, before its first request. Only the build
+ * for the emulators passes these (firebaseEmulatorRuntime.ts).
+ */
+export interface FirebaseRuntimeHooks {
+  readonly auth?: (auth: Auth) => void;
+  readonly firestore?: (firestore: Firestore) => void;
+}
+
 export function startFirebaseRuntime(
   config: SharingConnectionConfig,
+  hooks: FirebaseRuntimeHooks = {},
 ): FirebaseRuntimeHandle {
   app ??= initializeApp(
     {
@@ -44,12 +55,17 @@ export function startFirebaseRuntime(
   return {
     projectId: config.firebase.projectId,
     get auth() {
-      return (authApi ??= createFirebaseAuthApi(started));
+      return (authApi ??= createFirebaseAuthApi(started, hooks.auth));
     },
     get server() {
-      // The default cache is in memory: nothing of a room is written to
-      // the SDK's own storage (the sharing database is the only copy).
-      return (serverApi ??= createFirebaseSharingApi(getFirestore(started)));
+      if (serverApi === null) {
+        // The default cache is in memory: nothing of a room is written to
+        // the SDK's own storage (the sharing database is the only copy).
+        const firestore = getFirestore(started);
+        hooks.firestore?.(firestore);
+        serverApi = createFirebaseSharingApi(firestore);
+      }
+      return serverApi;
     },
     async stop() {
       if (app === started) {

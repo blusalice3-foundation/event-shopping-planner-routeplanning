@@ -41,6 +41,7 @@
     "test:api": "node --test api/csp-report.test.mjs api/google-sheets-csv.test.mjs api/not-found.test.mjs",
     "test:sharing-rules": "node scripts/sharing/run-firestore-emulator.mjs -- node --test --test-concurrency=1 firebase/tests/config.test.mjs firebase/tests/rules-rooms.test.mjs firebase/tests/rules-members.test.mjs firebase/tests/rules-items.test.mjs firebase/tests/rules-maps-routes.test.mjs",
     "test:sharing-client": "node scripts/sharing/run-firestore-emulator.mjs -- npx vitest run --project unit src/features/sharing/data/roomService.emulator.test.ts",
+    "test:sharing-browser": "node scripts/sharing/run-sharing-browser-tests.mjs",
     "measure:sharing-emulator": "node scripts/sharing/run-firestore-emulator.mjs -- node firebase/measure/measure-emulator.mjs",
     "test:coverage-policy": "node --test scripts/coverage-policy/coverage-policy.test.mjs",
     "test:coverage": "node scripts/coverage-policy/run-coverage-policy.mjs",

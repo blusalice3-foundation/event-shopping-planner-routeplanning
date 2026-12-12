@@ -129,7 +129,7 @@
     },
     {
       "id": "firebase-sdk-only-in-sharing-adapter",
-      "sourceRegex": "^src/(?!features/sharing/data/firebase(?:Runtime|AuthApi|SharingApi)\\.ts$)",
+      "sourceRegex": "^src/(?!features/sharing/data/firebase(?:Runtime|EmulatorRuntime|AuthApi|SharingApi)\\.ts$)",
       "packageRegex": "^(?:firebase|@firebase)(?:/|$)"
     },
     {
@@ -208,7 +208,7 @@
       "id": "application-startup-no-firebase-sdk",
       "entry": "src/index.tsx",
       "importKinds": "static",
-      "forbiddenTargetRegex": "^src/features/sharing/data/firebase(?:Runtime|AuthApi|SharingApi)\\.ts$"
+      "forbiddenTargetRegex": "^src/features/sharing/data/firebase(?:Runtime|EmulatorRuntime|AuthApi|SharingApi)\\.ts$"
     },
     {
       "id": "application-startup-no-sharing-runtime",

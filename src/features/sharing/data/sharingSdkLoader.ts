@@ -55,10 +55,14 @@ export function createSharingSdkLoader(
 }
 
 // The flag is tested here as a build constant, so a build with sharing off
-// contains neither this import nor the SDK chunk.
+// contains neither this import nor the SDK chunk. The same holds for the
+// emulators: only a build for the browser tests of sharing contains the file
+// that connects to them.
 const importFirebaseRuntime =
   import.meta.env.VITE_SHARING_ENABLED === "true"
-    ? (): Promise<SharingSdkModule> => import("./firebaseRuntime")
+    ? import.meta.env.VITE_SHARING_EMULATOR === "true"
+      ? (): Promise<SharingSdkModule> => import("./firebaseEmulatorRuntime")
+      : (): Promise<SharingSdkModule> => import("./firebaseRuntime")
     : null;
 
 export const sharingSdkLoader = createSharingSdkLoader(

@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import {
@@ -211,6 +211,17 @@ if (
 await readStaticApplicationStylesheetContract(distDirectory, {
   staticDirectory: ".",
 });
+
+// A build for the browser tests of sharing connects to local emulators
+// (VITE_SHARING_EMULATOR). It is never a release.
+const emulatorChunks = (
+  await readdir(path.join(distDirectory, "assets"))
+).filter((fileName) => fileName.startsWith("firebaseEmulatorRuntime"));
+if (emulatorChunks.length > 0) {
+  throw new Error(
+    "Release A verification failed: the build connects sharing to the emulators.",
+  );
+}
 
 const vercelConfig = await readJson(path.join(projectRoot, "vercel.json"));
 const serviceWorkerHeader = vercelConfig.headers?.find(

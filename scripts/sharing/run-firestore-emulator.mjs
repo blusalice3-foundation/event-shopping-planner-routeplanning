@@ -74,9 +74,16 @@ const findJava = () => {
 
 const separator = process.argv.indexOf("--");
 const command = separator < 0 ? [] : process.argv.slice(separator + 1);
-if (command.length === 0) {
+// `--with-auth` before the separator also starts the Authentication emulator
+// (the browser tests of sharing log in against it).
+const options = process.argv.slice(2, separator < 0 ? undefined : separator);
+const withAuth = options.includes("--with-auth");
+if (
+  command.length === 0 ||
+  options.some((option) => option !== "--with-auth")
+) {
   process.stderr.write(
-    "usage: node scripts/sharing/run-firestore-emulator.mjs -- <command> [arguments]\n",
+    "usage: node scripts/sharing/run-firestore-emulator.mjs [--with-auth] -- <command> [arguments]\n",
   );
   process.exit(2);
 }
@@ -120,7 +127,7 @@ const quote = (argument) =>
 const cliArguments = [
   "emulators:exec",
   "--only",
-  "firestore",
+  withAuth ? "firestore,auth" : "firestore",
   "--project",
   EMULATOR_PROJECT_ID,
   "--config",

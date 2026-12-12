@@ -631,6 +631,13 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.VITE_SHARING_ENABLED": JSON.stringify(
         sharingEnabled ? "true" : "false",
       ),
+      // Only the build for the browser tests of sharing connects to the
+      // emulators (src/features/sharing/data/firebaseEmulatorRuntime.ts).
+      "import.meta.env.VITE_SHARING_EMULATOR": JSON.stringify(
+        sharingEnabled && process.env.VITE_SHARING_EMULATOR === "true"
+          ? "true"
+          : "false",
+      ),
       "import.meta.env.VITE_FIREBASE_API_KEY": sharingSetting(
         "VITE_FIREBASE_API_KEY",
       ),
