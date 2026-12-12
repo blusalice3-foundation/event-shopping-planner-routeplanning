@@ -497,15 +497,37 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
   `verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
   `verify:toolchain:policy`、`verify:provider-policy`、`verify:baseline`、`verify:foundation`、
   `verify:release-state`。
-- `build:release-a`の検証と`test:browser:functional`は、commitの後でないと実行できないので、この変更の
-  後は流していない。release buildの検証が、emulatorへつなぐbuildを不合格にすることも、実際の出力では
-  まだ確かめていない（検査のcodeを足しただけである）。
+- 上の変更をcommitした後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+  `test:browser:functional`（flag OFF。4並列。623件が通り、失敗は0件）が通った。
+- 同じclean working treeで、emulatorへつなぐbuildを作り、release buildの検証へかけた。検証は、
+  emulatorへつなぐbuildであることを理由に、不合格にした（足した検査が、実際の出力で働く）。
 
 残っている項目:
 
 - HTTPSの配信先でのloginと、installした画面への戻り方の確認は、まだである。手順は検証計画12.1に
   ある。このrepositoryは、branchをpushしただけではdeployされないので、確認用の配信先を別に用意する
-  必要がある（用意の仕方は、まだ決めていない）。branchは、pushしてある（PRは作っていない）。
+  必要がある。配信先は、test用projectのFirebase Hostingのpreview channelにする（2026-12-12に利用者が
+  決めた）。PCのChromeの分（検証計画12.1の手順1、5、6）は、確かめた。login、reloadの後の保持、
+  logout、招待を開いたままのlogin、2つのtabで始めたloginが、期待どおりに動いた。通信先は、
+  配信先のほかは2つのhostだけで、実際のCSPのheaderの下で、違反は起きなかった。Androidの分
+  （手順2〜4）も、利用者が行った。Chromeのtabでloginが成立し、installした画面の中で始めたloginは
+  installした画面へ戻って成立し、install済みの端末のChromeのtabで始めたloginはinstallした画面へ
+  戻って成立した（`localhost`でのM0の結果と同じ。設計7.1）。実際の配信先（Vercel）では、確かめていない。
+- 上の確認で、loginの1回目の試行のときだけ、Googleから戻る先のURLを、Chromeが「危険なサイト」と
+  して止め、loginが成立しなかった。PCでは、時間をおいた2回目からは、警告は出ていない。Androidでも、
+  accountを選んだときに同じ警告が出て、利用者が警告を越えて確かめた。2つの端末で出たので、
+  PCだけの一時的な判定ではない。理由は切り分けていない（できたばかりのpreview channelのhostで
+  あることによるのか、Googleから戻る方式やpageの内容によるのか）。実際の配信先でも起きるか
+  どうかは、公開の前に確かめる必要がある。記録は
+  `artifacts/sharing-m3-https-check-20261212/README.md`にある。
+- 同じ確認で、AndroidのChromeでは、Googleから戻ったときに、appが起動を止めた（「安全のためアプリを
+  起動できませんでした」。診断codeは`active-worker-identity-mismatch`）。loginは成立していない。
+  reloadしても同じ画面のままである。PCのChromeでは再現しない。端末のAdGuardを無効にすると、
+  同じ端末でappが起動し、loginできた。原因は、AdGuardが、新しいhost（AdGuardの側の除外に入って
+  いない）の通信へ手を加えていたことと考えてよい。起動の検査は、共有より前からある仕組みで、
+  codeは変えていない。ただし、起動を止めた画面では、Googleから受け取った`#id_token`がaddress barに
+  残る。同じような道具を使う端末で起き得るので、この点の扱いを、公開の前に決める必要がある。
+- branchは、pushしてある（PRは作っていない）。
 - screen readerでの音声の確認は、まだである（検証計画13.1）。
 - 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
   参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。

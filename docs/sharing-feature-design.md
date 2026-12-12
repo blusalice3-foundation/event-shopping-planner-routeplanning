@@ -514,10 +514,27 @@ M3の実装で決まった点（2026-12-11）:
   通信はなかった。
 - Firebase consoleのuserの一覧にも、mail addressは出ていなかった（利用者が確認した）。
 
+HTTPSの配信先での確認（2026-12-12。test用projectのFirebase Hostingのpreview channel。記録は
+`artifacts/sharing-m3-https-check-20261212/`）:
+
+- 環境: PCのChromeと、AndroidのChrome（browserのままと、installした画面）。配信には、実際の配信と
+  同じCSPなどのheaderを付けた。Vercelの配信先ではない。
+- PCのChrome: loginが成立し、reloadの後も続いた。logoutできた。招待を開いたままloginすると、同じtabへ
+  戻り、招待が引き継がれた。2つのtabで始めたloginは、後から始めたものだけが通った。通信先は、
+  7.5のうちの2つ（token更新用のhostへの通信は、時期ではないので起きていない）で、実際のCSPの下で
+  違反は起きなかった。
+- AndroidのChrome（未install）: loginが成立し、reloadの後も続いた。logoutできた。
+- Androidで、installした画面の中で始めたloginは、installした画面へ戻り、成立した。
+- Androidで、install済みの端末のChromeのtabで始めたloginは、installした画面へ戻り、成立した。
+  `localhost`での結果と同じである。
+- 起きた問題（どちらも記録にある）: Chromeが、loginで戻る先のURLを、「危険なサイト」として止める
+  ことがあった（PCでは1回目だけ。Androidでも出て、利用者が警告を越えて確かめた）。理由は
+  切り分けていない。Androidでは、端末のAdGuardが有効な間、appが起動を止めた。
+
 確認していないこと:
 
-- productionの配信先（HTTPSのVercel）での動作。`localhost`とHTTPSで、installした画面への戻り方が
-  違わないことは確かめていない。
+- productionの配信先（HTTPSのVercel）での動作。上の確認は、別の配信の仕組み（Firebase Hosting）で
+  行った。
 - Edge、iOS。
 
 ### 7.2 招待URL／QR

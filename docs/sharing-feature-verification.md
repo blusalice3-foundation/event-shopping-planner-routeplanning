@@ -543,29 +543,38 @@ Firefox、Safari、iPhone、iPadは実測なしに正式対応と記載しない
 
 ### 12.1 HTTPSの配信先でのloginの確認手順
 
-状態: 手順だけを用意した（M3）。実施していない。M0の実機確認（設計7.1）は`http://localhost`で行って
-おり、HTTPSの配信先で、installした画面への戻り方が同じかどうかは、確かめていない。
+状態: 2026-12-12に、test用projectのFirebase Hostingのpreview channelで実施した（PCのChromeと、
+AndroidのChrome、installした画面）。結果は設計7.1と、`artifacts/sharing-m3-https-check-20261212/`に
+ある。installした画面への戻り方は、`http://localhost`でのM0の実機確認と同じだった。実際の配信先
+（Vercel）では、実施していない。
 
 配信先について（2026-12-12に確かめたこと）: このrepositoryは、branchをpushしただけでは、Vercelへ
 deployされない（deployは、mainを対象にした手動のworkflowだけが行う）。そのため、この確認には、
-確認用の配信先を別に用意する必要がある。用意の仕方は、まだ決めていない。productionの配信先は
-使わない。候補は2つある。
+確認用の配信先を別に用意する必要がある。productionの配信先は使わない。
 
-- Vercel: Vercel CLIから、test用projectの設定で作ったbuildを、確認用のprojectまたはpreviewとして
-  deployする。実際の配信と同じ仕組みで確かめられる。Vercelへのloginと、deploy先の指定は、利用者が
-  行う。previewのURLは、deployのたびに変わり、既定では閲覧にVercelのloginが要る。
-- test用projectのFirebase Hosting: 同じbuildを、test用projectのHostingへdeployする。URLが変わらず、
-  Firebase CLIは開発機でlogin済みである。実際の配信（Vercel）とは別の仕組みなので、CSPなどのheaderを、
-  Hostingの設定へ写す必要がある。test用projectへの新しい種類のdeployなので、利用者の了承が要る。
+配信先は、test用projectのFirebase Hostingのpreview channelにする（2026-12-12に利用者が決めた）。
+Vercel CLIからdeployする案は、Vercelへのloginとdeploy先の指定が要り、previewのURLがdeployのたびに
+変わるので、採らなかった。
 
-この確認で行う、実際のprojectへの操作は次のとおりである。どれも、利用者の了承の後に、利用者が行う。
+- 配信するもの: 対象のcommitを、一時作業ツリーで、test用projectの設定（運用計画2.1の定数）を使って
+  buildした出力。emulatorへつなぐbuildは使わない。
+- 配信の仕方: `artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs`の`deploy`。channelの名前は
+  `m3-login-check`で、7日で自動的に消える。Hostingの本番のchannel（`live`）は変えない。
+- header: `vercel.json`のCSPなどのheaderを、Hostingの設定へ写して配信する（scriptが`vercel.json`から
+  作る）。実際の配信（Vercel）とは別の仕組みなので、Vercelの上での動作の確認にはならない。`/api`が
+  ないので、CSPの違反の報告先は404になる。
+- URL: channelのURLは、test用projectのIDを含む。repository、報告へ書かない。scriptは、URLを
+  repositoryの外のfileへ書く。
 
-- 配信先（Vercelのpreview）の環境設定へ、test用projectの6つの定数を入れる（運用計画2.1）。
-- Google側のclientへ、戻り先のURL（`https://<配信先のhost>/`。末尾の`/`まで完全一致）を登録する。
+この確認で行う、実際のprojectへの操作は次のとおりである。どれも、利用者の了承の後に行う。
+
+- preview channelへのdeploy（開発機のFirebase CLIから行う）。
+- Google側のclientへ、戻り先のURL（`https://<配信先のhost>/`。末尾の`/`まで完全一致）を登録する
+  （利用者が、Google Cloud consoleで行う）。
 - loginすると、test用projectのFirebase Authenticationに、userが1件できる。Firestoreへは書かない。
   rulesは全拒否のままでよい（loginの成否は、rulesに関係しない）。
-- 戻し方: Firebase consoleで、できたuserを削除する。登録した戻り先のURLを、Google側のclientから
-  消す。配信先の環境設定の値を消す。
+- 戻し方: preview channelを消す（scriptの`delete`）。登録した戻り先のURLを、Google側のclientから
+  消す。Firebase consoleで、できたuserを削除する（残す場合は、そのままでよい）。
 
 rulesが全拒否の間は、loginの後に、roomの一覧と招待のpreviewがerrorになる。これは、この確認では
 正常である。作成と参加まで確かめる場合は、rulesのdeployと、作り物のdataの書込が要るので、対象と
