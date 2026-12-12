@@ -65,9 +65,11 @@ import AppHeaderShell from "./features/app-shell/components/AppHeaderShell";
 import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
 import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
+import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
 import SharingAccountRow from "./features/sharing/components/SharingAccountRow";
 import type { SharingPanelIntent } from "./features/sharing/types";
 import SharingStatus from "./features/sharing/components/SharingStatus";
+import { SharingMarkScope } from "./features/sharing/components/SharingPurchaseMark";
 import { sharingClient } from "./features/sharing/data/sharingClient";
 import { uniqueEventName } from "./features/sharing/domain/attachCandidates";
 import {
@@ -167,10 +169,18 @@ const SharingPanel =
     ? lazy(() => import("./features/sharing/components/SharingPanel"))
     : null;
 
+const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
+// 同期の状態の帯は、共有中のイベントを開いたときに読み込む。
+const SharingSyncStrip = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingSyncStrip"))
+  : null;
+
 // 共有との接続。機能フラグがOFFの版では、どちらも何もしない。
 const sharingApplicationOptions = {
   editGuard: sharingBridge.editGuard,
   onEventIdentityCommitted: sharingBridge.notifyEventIdentityChange,
+  // 保存が確定するたびに呼ばれる。共有中のルームが無ければ、何もせずに戻る。
+  onSnapshotApplied: sharingBridge.notifySnapshotApplied,
 };
 
 const App: React.FC = () => {
@@ -207,6 +217,17 @@ const App: React.FC = () => {
   useSharingStartup(openSharingPanel);
   const sharedEventReadOnly =
     activeEventName !== null && sharingState.blockedEvents.has(activeEventName);
+  // このタブが同期を担当している、表示中のイベントの共有ルーム。
+  const sharingRuntimeState = sharingState.runtime;
+  const followedRoomLink =
+    activeEventName !== null &&
+    sharingRuntimeState?.database === "ready" &&
+    sharingRuntimeState.lock.role === "owner"
+      ? (sharingRuntimeState.links.find(
+          (link) =>
+            link.state === "linked" && link.eventName === activeEventName,
+        ) ?? null)
+      : null;
   const conflictRetryButtonRef = useRef<HTMLButtonElement>(null);
   const latestRetryableFailures = useRef(application.retryableFailures);
   latestRetryableFailures.current = application.retryableFailures;
@@ -599,6 +620,19 @@ const App: React.FC = () => {
     setters: application.hydrationSetters,
     onHydratedSnapshot: application.coordinator.initializeEventGenerations,
   });
+
+  // 共有の同期へ、受信した変更をイベントへ反映する経路を渡す（保存済みのデータを
+  // 読み終えてから）。共有中のルームが無い間は、何も読み込まれない。
+  const { rawRef: applicationRawRef, requestExternal } = application;
+  useEffect(() => {
+    if (!isInitialized) return undefined;
+    return sharingBridge.attachApplication(
+      createExternalItemChangePort(
+        () => applicationRawRef.current,
+        requestExternal,
+      ),
+    );
+  }, [isInitialized, applicationRawRef, requestExternal]);
 
   const commitApplicationSnapshotPatch = application.commitPatch;
   // 共有ルームの品目を、新しいイベントとしてこの端末へ保存する。同じ名前のイベントへは
@@ -2406,7 +2440,7 @@ const App: React.FC = () => {
     setZoomLevel(Math.max(15, Math.min(150, newZoom)));
   };
 
-  return (
+  const screen = (
     <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-200 font-sans">
       {/* 共有の画面は、保存の確認より先に置く。共有の取り込みはイベントを保存するので、
           その確認は共有の画面の上に出る必要がある（後に置いたものが上になる）。 */}
@@ -2601,6 +2635,7 @@ const App: React.FC = () => {
         sharingEntry={sharingEntry}
         notice={
           sharedEventReadOnly ||
+          followedRoomLink !== null ||
           unsavedRecoveryRecords.length > 0 ||
           application.unsavedJournalFailed ||
           autosaveJournalFailed ? (
@@ -2611,6 +2646,19 @@ const App: React.FC = () => {
                   reloadNeeded={sharingState.staleEvents.has(activeEventName)}
                 />
               )}
+              {followedRoomLink !== null &&
+                !sharedEventReadOnly &&
+                SharingSyncStrip && (
+                  <Suspense fallback={null}>
+                    <SharingSyncStrip
+                      link={followedRoomLink}
+                      client={sharingClientState}
+                      onOpenSharing={() =>
+                        openSharingPanel(followedRoomLink.eventName)
+                      }
+                    />
+                  </Suspense>
+                )}
               <UnsavedChangesRecoveryNotice
                 ready={isInitialized}
                 onResume={application.resumeUnsavedChanges}
@@ -3281,6 +3329,13 @@ const App: React.FC = () => {
         onExportBackup={handleBackupExport}
       />
     </div>
+  );
+  // 共有中のイベントでは、品目の行が「購入記録を最後に変えた人」を読めるようにする。
+  // 機能フラグがOFFの版には入らない。
+  return SHARING_UI_ENABLED ? (
+    <SharingMarkScope eventName={activeEventName}>{screen}</SharingMarkScope>
+  ) : (
+    screen
   );
 };
 

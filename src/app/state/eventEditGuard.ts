@@ -1,3 +1,4 @@
+import type { ShoppingItem } from "../../types/item";
 import { recordEntry } from "../../utils/ownRecord";
 import type { EventEditGuardPort } from "../ports/EventEditGuardPort";
 
@@ -53,6 +54,65 @@ export function findBlockedStoreChange(
     const before = recordEntry(previous as Record<string, unknown>, name);
     const after = recordEntry(next as Record<string, unknown>, name);
     if (before !== after && !equal(before, after)) return blocked(guard, name);
+  }
+  return null;
+}
+
+/** The checked events among the named ones. Empty in the ordinary case. */
+export function checkedEvents(
+  guard: EventEditGuardPort | undefined,
+  eventNames: Iterable<string | null | undefined>,
+): string[] {
+  const names = guard?.checkedEventNames?.();
+  if (!names?.size) return [];
+  return [...new Set(eventNames)].filter(
+    (name): name is string => typeof name === "string" && names.has(name),
+  );
+}
+
+/**
+ * The first change of an item of a checked event that the guard refuses, or
+ * null. An event that is created or removed as a whole is not looked at.
+ */
+export function findBlockedItemChange(
+  guard: EventEditGuardPort | undefined,
+  eventName: string,
+  previous: readonly ShoppingItem[] | undefined,
+  next: readonly ShoppingItem[] | undefined,
+): BlockedEdit | null {
+  if (!guard?.itemChangeBlockedReason || !previous || !next) return null;
+  if (previous === next) return null;
+  const before = new Map(previous.map((item) => [item.id, item]));
+  for (const item of next) {
+    const old = before.get(item.id) ?? null;
+    before.delete(item.id);
+    if (old === item) continue;
+    const reason = guard.itemChangeBlockedReason(eventName, old, item);
+    if (reason !== null) return { eventName, reason };
+  }
+  for (const old of before.values()) {
+    const reason = guard.itemChangeBlockedReason(eventName, old, null);
+    if (reason !== null) return { eventName, reason };
+  }
+  return null;
+}
+
+/** The same for two values of the item store. */
+export function findBlockedItemStoreChange(
+  guard: EventEditGuardPort | undefined,
+  previous: unknown,
+  next: unknown,
+): BlockedEdit | null {
+  const names = guard?.checkedEventNames?.();
+  if (!names?.size || previous === next) return null;
+  for (const name of names) {
+    const found = findBlockedItemChange(
+      guard,
+      name,
+      recordEntry(previous as Record<string, ShoppingItem[]>, name),
+      recordEntry(next as Record<string, ShoppingItem[]>, name),
+    );
+    if (found) return found;
   }
   return null;
 }

@@ -40,6 +40,7 @@ import ClockIcon from "./icons/ClockIcon";
 import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
+import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
 import {
   ShoppingItemBackgroundProvider,
   ShoppingItemSelectionCheckbox,
@@ -88,6 +89,9 @@ const ExternalLinkIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     />
   </svg>
 );
+
+// ビルド時の定数。共有がOFFの版では、共有の印を描く分岐ごと取り除かれる。
+const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
 
 export interface ShoppingItemCardProps {
   item: ShoppingItem;
@@ -1408,6 +1412,11 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       className="h-5 w-auto flex-none object-contain"
     />
   ));
+  // 共有中のイベントで、購入記録を最後に変えた人の印。機能フラグがOFFの版には入らない。
+  // 印は自分で同期の状態を読むので、変わってもこのカードは描き直さない。
+  const purchaseMark = SHARING_UI_ENABLED ? (
+    <SharingPurchaseMark itemId={item.id} />
+  ) : null;
   if (layoutMode === "smartphone") {
     const warningStripe = hasWarningTags ? (
       <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-32 opacity-30 [background-image:repeating-linear-gradient(45deg,#fef08a_0px,#fef08a_10px,#000_10px,#000_20px)] [background-size:28.28px_28.28px]" />
@@ -1552,6 +1561,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                 }`,
               )}
               {warningTagImages}
+              {purchaseMark}
               {itemUrlHref && (
                 <a
                   href={itemUrlHref}
@@ -1682,6 +1692,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                   }`,
                 )}
                 {warningTagImages}
+                {purchaseMark}
                 {itemUrlHref && (
                   <a
                     href={itemUrlHref}
@@ -1952,6 +1963,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           </div>
           {/* 3段目: リンク / 備考 */}
           <div className="relative z-10 flex min-w-0 items-center justify-end gap-1.5">
+            {purchaseMark}
             {pcUrlLink}
             {pcMemo}
           </div>
@@ -1968,6 +1980,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           </div>
           <div className="relative z-10 ml-auto flex flex-none items-center gap-1.5">
             {warningTagImages}
+            {purchaseMark}
             {pcUrlLink}
           </div>
           {pcMemo}

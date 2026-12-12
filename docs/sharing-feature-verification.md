@@ -77,6 +77,8 @@ M3の後の状態:
   （`SharingFlows.integration.test.tsx`。13.1）。色のcontrastは、jsdomでは測れないので外している。
 - M3の時点で通った検査は、[実行計画](./sharing-feature-plan.md) 5.4の実施結果にある。性能は
   測定していない。
+- M4（同期）の試験は、同じ4種類へ足した（9章の「M4の時点」）。通った検査は、実行計画5.5の実装結果に
+  ある。性能は測定していない。
 
 ## 3. 現行command
 
@@ -127,6 +129,10 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
   `npm run test:unit`では実行されない（skipとして数えられる）。
 - rulesの試験と同じ理由で、`quality`、`quality:local`、通常CIには含めていない。room操作、rules、
   `firebase/`を変えたときは、手元で実行する。GitHubでは、rulesの試験と同じworkflowで実行する。
+- M4で、同期の試験（`src/features/sharing/data/sharingSync.emulator.test.ts`）を同じcommandへ足した。
+  itemのlistener、transaction、集計の読取を、実際のrulesに対して動かす。同期のsessionを2つ作り、
+  収束することも確かめる。2つのfileは、同じemulatorのdataを試験ごとに消すので、1 fileずつ順に
+  実行する（`--no-file-parallelism`）。
 
 共有のbrowser試験（`npm run test:sharing-browser`。2026-12-12に追加）の動き方:
 
@@ -153,6 +159,8 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
 - previewが付けるCSPは、emulatorのaddressを許可していないので、この試験ではCSPを外している。CSPは、
   一般機能のbrowser試験と、HTTPSの配信先での確認（12.1）で確かめる。
 - 各試験の前に、emulatorのdataとaccountを消し、受付の設定（`sharingConfig/runtime`）を入れ直す。
+- 試験fileは、`sharing-rooms.spec.ts`（作成、招待、参加）と、`sharing-sync.spec.ts`（同期。M4で追加）で
+  ある。端末を作る手順と、roomへ入る手順は、`sharingDevices.ts`にまとめた。
 - `quality`、`quality:local`、通常CI、rulesの試験のworkflowには含めていない。共有の画面、room操作、
   loginの往復、rulesを変えたときに、手元で実行する。JDKが要る（下）。
 
@@ -467,6 +475,51 @@ M3の時点（2026-12-12）:
 - browserの試験が扱っていないもの: 期限切れの招待、満員、受付停止、作成途中のroomへの参加、退出、
   終了、QRの読み取り。これらは、画面の試験とemulatorの試験（room操作、rules）で確かめている。
 - 実際のbrowserでの手動の確認（test用project）の結果は、実行計画5.4にある。
+
+M4の時点（2026-12-12）:
+
+- 複数のbrowser contextを使う同期の試験（`tests/sharing-browser/sharing-sync.spec.ts`）は、1件ある。
+  hostとmemberが、同じ品目のeventを先に持ち、memberは招待から参加して、そのeventへ結び付ける。
+  emulatorと実際のrulesに対して、次を確かめる。
+  - 両方の端末のheaderに、同期済みであることが文で出る。memberの帯に2人が並ぶ。
+  - memberの購入状態の変更が、hostの画面へ届く。「誰が」の印と通知が出る。hostの画面にdialogが
+    出ず、その品目の保護の表示が変わらない。
+  - hostの購入状態（売切）と備考の変更が、memberの画面へ届く。売切にしたhostの端末には、既存の確認
+    （事後通販･頒布可否確認）が出る。受信したmemberの端末には出ない。
+  - memberが数量を変えようとすると、理由が表示され、値が変わらない。hostの数量の変更は、memberへ
+    届く。
+  - memberの通信を切った間に、両方が同じ品目を別の状態にする。通信が戻ると、memberの画面は
+    serverの確定値になり、要確認の一覧に、この端末の変更とserverの確定値が並ぶ。「もう一度送る」を
+    選ぶと、両方の端末がその値になる。
+  - memberが再読み込みした後も、同期済みになり、値が保たれている。
+- emulatorの試験（`sharingSync.emulator.test.ts`。12件）は、Firebaseへつなぐ部品を、実際のrulesに
+  対して動かす。
+  - listenerは、最初にroomの全件を渡し、その後は変わった分だけを渡す。時刻を指定すると、その時刻
+    より後に変わった分だけを渡す（同じ書込に入っていたitemは、届き直さない）。
+  - 集計の読取が、件数と`rowVersion`の合計を返す。
+  - 古い版に基づく変更を含む1回分は、1件も書かれない（`conflict`と`not-attempted`）。
+  - memberの商品内容の変更、追加、削除と、roomにいないaccountの書込が、拒否される。
+  - hostの編集、追加、削除が書かれる（削除はtombstone）。
+  - roomとmemberのlistenerが届く。`lastSeenAt`を更新できるのは、自分の分だけである。
+  - 同期のsessionを2つ作る。購入の記録と、hostの編集・追加・削除が収束する。同時の別々の変更は、
+    片方が要確認になり、もう一度送ると両方がその値になる。memberの商品内容の変更は、元へ戻る。
+    serverが書込を止めると、sessionは止まり、理由を示す。
+- 作り物のserverを使う試験:
+  - 同期のsession（`sharingSync.test.ts`。39件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
+    扱い、重複と逆順の配信、切断の後の付け直し、集計が合わないときの全件の取り直し、応答を失った
+    操作の同じIDでの再送、100件ごとの分割、一括の結果、memberの商品内容の変更の取り消し、理由の
+    ない拒否の扱い、上限を超える値、再起動の後の未送信の変更、受信の起点、loginとaccount、roomの
+    終了と退出、書込の停止、`lastSeenAt`、通知、applicationが反映を断ったときの再試行。
+  - 画面（`SharingSync.integration.test.tsx`。11件）: 帯の状態の文、接続待ちと未送信の件数、追って
+    いないときの理由、止まったroomの理由、要確認の一覧（両方の値、送り直し、破棄、Escape、focus）、
+    通知（閉じる、止める、新しい2件だけを並べる）、「誰が」の印（行を描き直さない。共有していない
+    eventでは購読しない）。
+  - 受信した変更の反映（`externalItemChanges.test.ts`）と、application stateの検査と受け渡し
+    （`useApplicationSnapshot.sharedItemChanges.test.tsx`）、bridge（`sharingBridge.test.ts`）。
+- この章の箇条のうち、M4でまだ試験がないもの: focusと地図のpopupからの変更を、画面を操作して
+  確かめるbrowserの試験（入口の一覧と、拾う場所が1つであることは、実行計画5.5にある。browserの
+  試験が操作するのは、executeの行である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
+  ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
 
 ## 10. offlineと回復matrix
 

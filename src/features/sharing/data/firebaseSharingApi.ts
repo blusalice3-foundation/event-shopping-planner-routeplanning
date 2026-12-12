@@ -11,13 +11,17 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  count,
   doc,
+  getAggregateFromServer,
   getCountFromServer,
   getDocFromServer,
   getDocsFromServer,
+  onSnapshot,
   query,
   runTransaction,
   serverTimestamp,
+  sum,
   where,
   type DocumentData,
   type Firestore,
@@ -30,12 +34,18 @@ import {
   parseRuntimeGate,
   parseUserRoomLists,
   SHARING_PROTOCOL_VERSION,
+  type MemberDocument,
   type UserRoomLists,
 } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
-import { parseSharedItemFields, type ServerItem } from "../domain/sharedItem";
+import {
+  parseSharedItemFields,
+  type ServerItemOperationKind,
+  type ServerItemRecord,
+} from "../domain/sharedItem";
+import { decideItemOperation } from "../domain/syncOperations";
 import { toSharingServerError } from "./firebaseErrors";
-import type { SharingServerApi } from "./sharingServerApi";
+import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 /** Timestamps become milliseconds; everything else is passed through. */
 const plain = (data: DocumentData | undefined): unknown =>
@@ -53,6 +63,57 @@ const unreadable = (): SharingServerError =>
     "protocol_mismatch",
     "サーバーの記録を、このアプリの版では読めません。アプリを更新してから、もう一度お試しください。",
   );
+
+const OPERATION_KINDS: readonly ServerItemOperationKind[] = [
+  "create",
+  "content",
+  "purchase",
+  "delete",
+];
+
+/** One item document as the sharing module reads it; throws when unknown. */
+function readItemRecord(itemId: string, data: DocumentData): ServerItemRecord {
+  const fields = parseSharedItemFields(data);
+  const rowVersion: unknown = data.rowVersion;
+  const deleted: unknown = data.deleted;
+  const updatedAt: unknown = data.updatedAt;
+  const updatedByUid: unknown = data.updatedByUid;
+  const purchaseUpdatedByUid: unknown = data.purchaseUpdatedByUid;
+  const purchaseUpdatedAt: unknown = data.purchaseUpdatedAt;
+  const lastOperationId: unknown = data.lastOperationId;
+  const lastOperationKind: unknown = data.lastOperationKind;
+  if (
+    !fields ||
+    typeof rowVersion !== "number" ||
+    !Number.isInteger(rowVersion) ||
+    rowVersion < 1 ||
+    typeof deleted !== "boolean" ||
+    !(updatedAt instanceof Timestamp) ||
+    typeof updatedByUid !== "string" ||
+    (purchaseUpdatedByUid !== null &&
+      typeof purchaseUpdatedByUid !== "string") ||
+    (purchaseUpdatedAt !== null && !(purchaseUpdatedAt instanceof Timestamp)) ||
+    typeof lastOperationId !== "string" ||
+    !OPERATION_KINDS.includes(lastOperationKind as ServerItemOperationKind)
+  )
+    throw unreadable();
+  return {
+    itemId,
+    rowVersion,
+    deleted,
+    fields,
+    updatedAt: {
+      seconds: updatedAt.seconds,
+      nanoseconds: updatedAt.nanoseconds,
+    },
+    updatedByUid,
+    purchaseUpdatedByUid,
+    purchaseUpdatedAt:
+      purchaseUpdatedAt === null ? null : purchaseUpdatedAt.toMillis(),
+    lastOperationId,
+    lastOperationKind: lastOperationKind as ServerItemOperationKind,
+  };
+}
 
 const run = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
@@ -185,21 +246,9 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
     listItems: (roomId) =>
       run(async () => {
         const snapshot = await getDocsFromServer(itemsOf(roomId));
-        return snapshot.docs.map((entry): ServerItem => {
-          const data = entry.data();
-          const fields = parseSharedItemFields(data);
-          const rowVersion: unknown = data.rowVersion;
-          const deleted: unknown = data.deleted;
-          if (
-            !fields ||
-            typeof rowVersion !== "number" ||
-            !Number.isInteger(rowVersion) ||
-            rowVersion < 1 ||
-            typeof deleted !== "boolean"
-          )
-            throw unreadable();
-          return { itemId: entry.id, rowVersion, deleted, fields };
-        });
+        return snapshot.docs.map((entry) =>
+          readItemRecord(entry.id, entry.data()),
+        );
       }),
 
     deleteItems: (roomId, itemIds) =>
@@ -207,6 +256,201 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
         for (const itemId of itemIds)
           transaction.delete(doc(itemsOf(roomId), itemId));
       }),
+
+    summarizeItems: (roomId) =>
+      run(async () => {
+        const result = await getAggregateFromServer(itemsOf(roomId), {
+          count: count(),
+          versionSum: sum("rowVersion"),
+        });
+        return result.data();
+      }),
+
+    watchItems: (roomId, after, handlers) => {
+      const source = after
+        ? query(
+            itemsOf(roomId),
+            where(
+              "updatedAt",
+              ">",
+              new Timestamp(after.seconds, after.nanoseconds),
+            ),
+          )
+        : itemsOf(roomId);
+      // False until a snapshot of the server has been handed over whole: a
+      // snapshot from the cache is skipped, so the next one from the server
+      // is read in full instead of by its changes.
+      let followed = false;
+      return onSnapshot(
+        source,
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) {
+            followed = false;
+            handlers.stale?.();
+            return;
+          }
+          if (snapshot.metadata.hasPendingWrites) {
+            followed = false;
+            return;
+          }
+          try {
+            const entries = followed
+              ? snapshot
+                  .docChanges()
+                  .filter((change) => change.type !== "removed")
+                  .map((change) => change.doc)
+              : snapshot.docs;
+            followed = true;
+            handlers.next(
+              entries.map((entry) => readItemRecord(entry.id, entry.data())),
+            );
+          } catch (error) {
+            handlers.error(toSharingServerError(error));
+          }
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      );
+    },
+
+    commitItemOperations: (roomId, uid, operations) =>
+      run(() =>
+        runTransaction(
+          db,
+          async (transaction) => {
+            const references = operations.map((operation) =>
+              doc(itemsOf(roomId), operation.itemId),
+            );
+            const snapshots = await Promise.all(
+              references.map((reference) => transaction.get(reference)),
+            );
+            const current = snapshots.map((snapshot) =>
+              snapshot.exists()
+                ? readItemRecord(snapshot.id, snapshot.data())
+                : null,
+            );
+            const decisions = operations.map((operation, index) =>
+              decideItemOperation(current[index], operation),
+            );
+            const stopped = decisions.some(
+              (decision) =>
+                decision.outcome === "conflict" ||
+                decision.outcome === "invalid",
+            );
+            return operations.map((operation, index): ItemOperationResult => {
+              const decision = decisions[index];
+              const before = current[index];
+              const base = {
+                operationId: operation.operationId,
+                itemId: operation.itemId,
+              };
+              if (decision.outcome !== "write")
+                return { ...base, outcome: decision.outcome, server: before };
+              if (stopped)
+                return { ...base, outcome: "not-attempted", server: before };
+              const management = {
+                rowVersion: decision.rowVersion,
+                updatedByUid: uid,
+                updatedAt: serverTimestamp(),
+                lastOperationId: operation.operationId,
+                lastOperationKind: operation.kind,
+              };
+              if (operation.kind === "create")
+                transaction.set(references[index], {
+                  ...operation.fields,
+                  ...management,
+                  deleted: false,
+                  purchaseUpdatedByUid: null,
+                  purchaseUpdatedAt: null,
+                });
+              else if (operation.kind === "purchase")
+                transaction.update(references[index], {
+                  ...operation.fields,
+                  ...management,
+                  purchaseUpdatedByUid: uid,
+                  purchaseUpdatedAt: serverTimestamp(),
+                });
+              else if (operation.kind === "content")
+                transaction.update(references[index], {
+                  ...operation.fields,
+                  ...management,
+                });
+              else
+                transaction.update(references[index], {
+                  ...management,
+                  deleted: true,
+                });
+              const purchase = operation.kind === "purchase";
+              return {
+                ...base,
+                outcome: "applied",
+                server: {
+                  itemId: operation.itemId,
+                  rowVersion: decision.rowVersion,
+                  deleted: decision.deleted,
+                  fields: decision.fields,
+                  // The server sets the times; they arrive with the listener.
+                  updatedAt: null,
+                  updatedByUid: uid,
+                  purchaseUpdatedByUid: purchase
+                    ? uid
+                    : (before?.purchaseUpdatedByUid ?? null),
+                  purchaseUpdatedAt: purchase
+                    ? null
+                    : (before?.purchaseUpdatedAt ?? null),
+                  lastOperationId: operation.operationId,
+                  lastOperationKind: operation.kind,
+                },
+              };
+            });
+          },
+          { maxAttempts: 1 },
+        ),
+      ),
+
+    watchRoom: (roomId, handlers) =>
+      onSnapshot(
+        roomRef(roomId),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          if (!snapshot.exists()) {
+            handlers.next(null);
+            return;
+          }
+          const room = parseRoomDocument(roomId, plain(snapshot.data()));
+          if (room) handlers.next(room);
+          else handlers.error(unreadable());
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    watchMembers: (roomId, handlers) =>
+      onSnapshot(
+        collection(db, "sharingRooms", roomId, "members"),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          const members: MemberDocument[] = [];
+          for (const entry of snapshot.docs) {
+            const member = parseMemberDocument(entry.id, plain(entry.data()));
+            if (!member) {
+              handlers.error(unreadable());
+              return;
+            }
+            members.push(member);
+          }
+          handlers.next(members);
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    touchMember: (roomId, uid) =>
+      write((transaction) =>
+        transaction.update(memberRef(roomId, uid), {
+          lastSeenAt: serverTimestamp(),
+        }),
+      ),
 
     listMembers: (roomId) =>
       run(async () => {

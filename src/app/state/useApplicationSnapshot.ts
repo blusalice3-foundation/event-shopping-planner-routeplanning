@@ -23,7 +23,10 @@ import type {
   EventIdentityChange,
 } from "../ports/EventEditGuardPort";
 import {
+  checkedEvents,
   findBlockedEvent,
+  findBlockedItemChange,
+  findBlockedItemStoreChange,
   findBlockedStoreChange,
   type BlockedEdit,
 } from "./eventEditGuard";
@@ -467,6 +470,11 @@ export interface ApplicationSnapshotOptions {
   editGuard?: EventEditGuardPort;
   /** An event was renamed or deleted and the change is saved. */
   onEventIdentityCommitted?(change: EventIdentityChange): void;
+  /**
+   * The saved state changed (a save was confirmed, or the stored data was
+   * read at start-up). Called inside the save path: it must return at once.
+   */
+  onSnapshotApplied?(snapshot: PersistenceSnapshot): void;
 }
 
 /** Committed state stays separate from accepted edits retained after a save failure. */
@@ -782,6 +790,13 @@ export function useApplicationSnapshot(
           persistence.adoptCommittedSnapshot?.(rawRef.current);
           setRaw(rawRef.current);
           handlers.current.applied(rawRef.current, events);
+          try {
+            optionsRef.current?.onSnapshotApplied?.(
+              rawRef.current as unknown as PersistenceSnapshot,
+            );
+          } catch {
+            // The save is complete whatever the observer does.
+          }
         },
         onApplyFailure: (error) => {
           if (writeStopReason.current) return;
@@ -1209,15 +1224,69 @@ export function useApplicationSnapshot(
     (
       intent: Omit<MutationIntent, "id"> & { id?: string },
     ): Promise<PersistenceSnapshot> => {
-      const blocked = findBlockedEvent(
-        optionsRef.current?.editGuard,
-        intent.events,
-      );
-      return blocked
-        ? Promise.reject(refuseEdit(blocked))
-        : requestAccepted(intent);
+      const guard = optionsRef.current?.editGuard;
+      const blocked = findBlockedEvent(guard, intent.events);
+      if (blocked) return Promise.reject(refuseEdit(blocked));
+      // Empty unless an event limits the changes of its items (sharing).
+      const checked = checkedEvents(guard, intent.events);
+      if (!checked.length) return requestAccepted(intent);
+      return requestAccepted({
+        ...intent,
+        plan: (snapshot, choices) => {
+          // The planner may write into its input: the items are kept aside.
+          const before = checked.map(
+            (name) =>
+              [
+                name,
+                structuredClone(recordEntry(snapshot.eventLists, name)),
+              ] as const,
+          );
+          const plan = intent.plan(snapshot, choices);
+          for (const [name, items] of before) {
+            const refused = findBlockedItemChange(
+              guard,
+              name,
+              items as ShoppingItem[] | undefined,
+              recordEntry(plan.snapshot.eventLists, name) as
+                | ShoppingItem[]
+                | undefined,
+            );
+            if (refused) throw refuseEdit(refused);
+          }
+          return plan;
+        },
+      });
     },
     [refuseEdit, requestAccepted],
+  );
+  /**
+   * A change that did not come from the user (`ExternalItemChangePort`). It
+   * takes the same queue as every other change and nothing else of a user's
+   * command: no pending count, no failure notice, no confirmation.
+   */
+  const externalSequence = useRef(0);
+  const requestExternal = useCallback(
+    async (
+      events: readonly string[],
+      plan: (snapshot: PersistenceSnapshot) => MutationPlan,
+    ): Promise<void> => {
+      if (writeStopReason.current) throw writeStopReason.current;
+      const id = `external:${++externalSequence.current}`;
+      let skipped = false;
+      const result = await coordinator.request({
+        id,
+        events: [...events],
+        plan: (snapshot) => {
+          const planned = plan(snapshot);
+          skipped = planned.skipCommit === true;
+          return planned;
+        },
+      });
+      if (result.status === "committed" || skipped) return;
+      if (result.status === "confirmation-required") coordinator.discard(id);
+      throw new MutationCancelledError();
+    },
+    [coordinator],
   );
   const submitBatch = useCallback(
     (batch: Batch) => {
@@ -1351,8 +1420,17 @@ export function useApplicationSnapshot(
               next,
               semanticEqual,
             );
-            if (blocked) {
-              refuseEdit(blocked);
+            const refused =
+              blocked ??
+              (key === "eventLists"
+                ? findBlockedItemStoreChange(
+                    optionsRef.current?.editGuard,
+                    previous,
+                    next,
+                  )
+                : null);
+            if (refused) {
+              refuseEdit(refused);
               return previous;
             }
             // Submit accepted memo input before combining it with a structural proposal.
@@ -1707,6 +1785,19 @@ export function useApplicationSnapshot(
       }
       const accepted = planItemContentMutation(source, proposedEdits);
       const next = accepted.snapshot;
+      const refused =
+        next === source
+          ? null
+          : findBlockedItemStoreChange(
+              optionsRef.current?.editGuard,
+              source.eventLists,
+              next.eventLists,
+            );
+      if (refused) {
+        refuseEdit(refused);
+        finishInput();
+        return;
+      }
       if (
         next === source &&
         !proposedEdits.some((edit) => edit.limitedPurchase)
@@ -1808,6 +1899,14 @@ export function useApplicationSnapshot(
             persistence.adoptCommittedSnapshot?.(rawRef.current);
             setRaw(rawRef.current);
             rebuildPreview();
+            if (key === "eventLists")
+              try {
+                optionsRef.current?.onSnapshotApplied?.(
+                  rawRef.current as unknown as PersistenceSnapshot,
+                );
+              } catch {
+                // The stored data is adopted whatever the observer does.
+              }
           },
         ]),
       ) as unknown as PersistedStateSetters,
@@ -1869,7 +1968,10 @@ export function useApplicationSnapshot(
               semanticEqual,
             ),
           )
-          .find((entry) => entry !== null);
+          .find((entry) => entry !== null) ??
+        (patch.eventLists
+          ? findBlockedItemStoreChange(guard, base.eventLists, patch.eventLists)
+          : null);
       if (readOnly) throw refuseEdit(readOnly);
       const next = { ...base, ...patch };
       if (settings) {
@@ -2224,6 +2326,7 @@ export function useApplicationSnapshot(
     hydrationSetters,
     handlers,
     request,
+    requestExternal,
     commitPatch,
     queueShoppingMovePatch,
     coordinator,

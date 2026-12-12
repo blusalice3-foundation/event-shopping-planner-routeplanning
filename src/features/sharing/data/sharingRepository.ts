@@ -39,7 +39,21 @@ export interface SharingRepository {
   removeRoom(roomId: string): Promise<void>;
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   listReplicaItemIds(roomId: string): Promise<string[]>;
+  listReplicas(roomId: string): Promise<ReplicaRecord[]>;
 }
+
+const isReplicaRecord = (value: unknown, roomId: string): boolean => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<ReplicaRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === roomId &&
+    typeof record.itemId === "string" &&
+    typeof record.rowVersion === "number" &&
+    Number.isInteger(record.rowVersion) &&
+    record.rowVersion >= 1
+  );
+};
 
 const unknownRecord = (): SharingError =>
   new SharingError(
@@ -235,6 +249,26 @@ export function createSharingRepository(
             const itemId = Array.isArray(key) ? key[1] : undefined;
             if (typeof itemId !== "string") throw unknownRecord();
             return itemId;
+          });
+        },
+      ),
+
+    listReplicas: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.replicas],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown[] = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.replicas)
+              .index(SHARING_ROOM_INDEX)
+              .getAll(roomId),
+          );
+          return stored.map((value) => {
+            // An unknown record is neither dropped nor guessed at.
+            if (!isReplicaRecord(value, roomId)) throw unknownRecord();
+            return value as ReplicaRecord;
           });
         },
       ),

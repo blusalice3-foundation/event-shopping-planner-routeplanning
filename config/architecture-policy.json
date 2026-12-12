@@ -220,7 +220,13 @@
       "id": "application-startup-no-sharing-screens",
       "entry": "src/index.tsx",
       "importKinds": "static",
-      "forbiddenTargetRegex": "^src/features/sharing/(?:qr/|data/(?:roomService|sharingRoomActions)\\.ts$|hooks/useSharingSession\\.ts$|components/(?!SharingStatus\\.tsx$|SharingAccountRow\\.tsx$|SharingEntry\\.tsx$))"
+      "forbiddenTargetRegex": "^src/features/sharing/(?:qr/|data/(?:roomService|sharingRoomActions)\\.ts$|hooks/useSharingSession\\.ts$|components/(?!SharingStatus\\.tsx$|SharingAccountRow\\.tsx$|SharingEntry\\.tsx$|SharingPurchaseMark\\.tsx$))"
+    },
+    {
+      "id": "application-startup-no-sharing-sync",
+      "entry": "src/index.tsx",
+      "importKinds": "static",
+      "forbiddenTargetRegex": "^src/features/sharing/data/sharingSync(?:Start)?\\.ts$"
     },
     {
       "id": "service-worker-no-sharing",

@@ -3,6 +3,7 @@ import {
   type SharingAvailability,
   type SharingBuildConstants,
 } from "../features/sharing/domain/featureGate";
+import { EMPTY_SYNC_STATE } from "../features/sharing/domain/syncState";
 
 /**
  * Build constants of a made-up Firebase project, for tests only. They have
@@ -32,4 +33,16 @@ export const incompleteSharingAvailability: SharingAvailability =
 export const disabledSharingAvailability: SharingAvailability = {
   enabled: false,
   reason: "flag-off",
+};
+
+/** The sync part of a bridge that follows no room, for a test's own bridge. */
+export const idleSharingSyncBridge = {
+  attachApplication: () => () => {},
+  notifySnapshotApplied: () => {},
+  getSyncState: () => EMPTY_SYNC_STATE,
+  subscribeSync: () => () => {},
+  resolveAttention: () => {},
+  dismissNotice: () => {},
+  setNoticesMuted: () => {},
+  refreshRoom: () => Promise.resolve(),
 };

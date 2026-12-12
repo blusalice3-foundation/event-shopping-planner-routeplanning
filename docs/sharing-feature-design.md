@@ -251,6 +251,25 @@ src/features/sharing/
 src/test/      sharingFakes.ts、sharingFakeServer.ts（試験用の作り物）
 ```
 
+M4で作ったのは、次の部分である（2026-12-12）。最初の構成例にあった`SyncConflictDialog`、`commands`、
+`projection`、`useSharingSync`は、下の名前のfileになった。outboxと、退出・終了・期限切れの扱いの
+全体は、まだない（M5）。
+
+```text
+src/features/sharing/
+  components/  SharingSyncStrip.tsx（headerの同期の帯）、SharingSyncAttention.tsx（要確認の一覧）、
+               SharingPurchaseMark.tsx（itemの「誰が」の印と、その範囲を伝える部品）
+  domain/      syncOperations.ts（操作の種類、差分の取り出し、transactionの中の判定）、syncState.ts
+               （画面が読む同期の状態と、その1行の文）、itemChangeGuard.ts（共有中のeventで保存を
+               止める判定と理由）、memberDisplay.ts（memberの色と頭文字）
+  data/        sharingSync.ts（同期のsession。送信、受信、競合、通知）、sharingSyncStart.ts（sessionを
+               loginの状態へつなぐ入口。動的importの別chunk）
+src/app/ports/ExternalItemChangePort.ts          受信した変更を反映する境界
+src/app/state/externalItemChangeAdapter.ts
+src/features/consistency/domain/externalItemChanges.ts   受信した変更をlocal eventへ反映する計画
+src/test/      sharingSyncHarness.ts（試験用の端末と、試験が進める時計）
+```
+
 `firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
 
 - Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
@@ -300,6 +319,20 @@ M3で、読み込みは次のようになった（2026-12-11）。
 - QRの符号化（`uqr`）は、招待を表示するときに読み込む、別のchunkである。
 - 共有の画面、room操作、QRが起動経路から到達しない規則
   （`application-startup-no-sharing-screens`）を、`config/architecture-policy.json`へ足した。
+
+M4で、読み込みは次のようになった（2026-12-12）。
+
+- 同期のsession（`data/sharingSyncStart.ts`と`data/sharingSync.ts`）は、動的importの別chunkである。
+  読み込むのは、lockを持つtabに、結び付いたroom（`linked`）が1つ以上あるときだけである。共有を
+  使っていない端末と、lockを持たないtabでは、読み込まない。起動経路から到達しない規則
+  （`application-startup-no-sharing-sync`）を足した。
+- headerの同期の帯（`SharingSyncStrip`。要確認の一覧を含む）は、動的importの別chunkである。共有中の
+  eventを、lockを持つtabで開いたときに読み込む。
+- itemの「誰が」の印（`SharingPurchaseMark`）は、買い物listの行から静的にimportする。起動経路に
+  入るので、上の規則（`application-startup-no-sharing-screens`）の例外へ足した。この部品は、同期の
+  状態の型と、bridgeの読み取りだけを使う。feature gateが閉じているbuildでは、行の中の分岐ごと
+  取り除かれる（build時の定数で分けている。gateを閉じたbuildの出力に、印、同期の帯、同期のsessionの
+  文字列と、Firebaseの通信先が無いことを確かめた）。
 
 ## 5. local data model
 
@@ -677,8 +710,41 @@ client timeout後は、同じoperation IDで同じ手順をやり直す。新し
    価格の必須検査）を起こさず、outboxも作らない。
 4. 未確定の端末変更があれば、送信の結果（成功または競合）が出るまでlocalの表示を保つ。
 
-listenerが切れている間は「同期済み」と表示しない。再接続後は、確定済みの最大`updatedAt`以降を
-取り直す。利用者の再読込操作では、件数を照合し、合わなければ全件を取り直す。
+listenerが切れている間は「同期済み」と表示しない。再接続後は、確定済みの最大`updatedAt`より後を
+取り直す。利用者の再読込操作と、listenerを付けた後の最初のsnapshotでは、件数と`rowVersion`の合計を
+照合し、合わなければ全件を取り直す（[protocol](./sharing-feature-protocol.md) 5.3）。
+
+M4の実装（2026-12-12）:
+
+- 拾う場所は1つである。application stateの、確定した変更を反映する口（coordinatorの`apply`）と、
+  起動時の読み込みが、保存後の`eventLists`をsharing bridgeへ渡す（`onSnapshotApplied`）。bridgeは、
+  同期のsessionへ渡して、すぐ戻る。差分の取り出しは、その後の別の順番で行う。配列と品目の参照が
+  前回と同じなら、比べない（変わっていないeventと品目は、参照が保たれる）。画面の入口（edit、
+  execute、focus、地図のpopup、一括、取り込み、復元）ごとの接続は持たない。
+- 同期のsessionは、itemごとに、serverの最新の確定値（`server`）、端末と合意した値と版（`view`）、
+  送信中の操作（`inflight`）、送信待ちの値（`queued`）、利用者の判断を待つ変更（`held`）を別に持つ。
+  共有databaseのserver replicaへ書くのは、端末の値とserverの確定値が一致したときである。
+- 送信は、roomごとに1つのtransactionだけを同時に行う。1回に入れるのは最大100件で、itemごとに1操作で
+  ある。通信の失敗では、同じ操作（同じoperation ID）を、間隔を延ばしながら送り直す（2秒から60秒）。
+  無料枠の超過では、10分待つ。理由の分からない拒否では、2回まで送り直し、次にserverの停止とroomの
+  状態を読んで原因を調べ、それでも分からなければ、1件ずつに分けて送る。1件でも拒否された操作は、
+  serverの値へ戻して「要確認」へ入れる。
+- 受信した変更は、`ExternalItemChangePort`を通る専用の依頼で反映する。この依頼は、利用者の操作の
+  依頼（`requestAccepted`）とは別の入口で、保存待ちの件数、失敗の表示、確認dialogを持たない。確認が
+  必要になる計画は、捨てて、後で試し直す。計画は、共有fieldの値をそのまま置く
+  （`externalItemChanges.ts`）。`protectionLevel`と価格の必須検査は、利用者の操作の入口にあるので、
+  通らない。
+- 自分が反映した変更が、送信の対象として戻ってこないように、反映の間は印を付け、反映後の値を
+  合意した値として記録する。
+- 起動時に、端末の値が、合意した値ともserverの確定値とも違うitemは、自動では送らず、「要確認」へ
+  入れる（10.2の末尾の規則）。outboxはまだない（M5）ので、送信中に閉じたtabの変更は、次の起動で
+  ここへ入る。
+- hostではないmemberの、商品内容の変更・追加・削除は、保存の時点で止めて理由を表示する（application
+  stateのguard。`itemChangeGuard.ts`）。共有fieldの上限を超える値も、同じ場所で止める。guardを
+  通らない経路で入った変更に備えて、同期のsessionも、memberの商品内容の変更を元へ戻して知らせる。
+  画面の入口（編集dialogや追加のbutton）を前もって無効にする表示は、作っていない。
+- 通信の失敗の間は、商品内容の変更も、購入の記録と同じく、memoryの中で送信を待つ。offlineで
+  queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、outboxと一緒にM5で作る。
 
 ### 10.4 競合
 
@@ -859,6 +925,32 @@ M3で作った画面（2026-12-11）:
 M3で作っていないもの: headerのmemberの帯、未送信件数、競合、itemの「誰が」表示、通知、地図に関する
 表示、地図の受信の進み具合。
 
+M4で作った画面（2026-12-12）:
+
+- headerの同期の帯: 共有中のeventを、lockを持つtabで開いている間、headerの通知枠に出る。状態を、
+  記号と文で示す（同期済み、確認中、送信中と件数、接続待ちと未送信の件数、要確認の件数、共有停止中と
+  その理由）。色だけでは区別しない。memberの帯（色、頭文字、最終確認時刻から導いた接続の目安）、
+  serverを最後に確認した時刻、「再確認」（件数と版の合計を照合し、合わなければ全件を取り直す。
+  止まったroomでは、つなぎ直す）を置く。同期のsessionがそのroomを追っていないときは、理由
+  （loginしていない、別のaccount、接続中）を表示する。
+- 通知: 帯の下に、他のmemberの変更、参加、退出を並べる（`aria-live="polite"`）。同時に届いた変更は、
+  1件にまとめる。同じ文は重ねない。20件まで保ち、1件ずつ閉じられる。並べるのは新しい2件で、
+  それより前の分は「前の通知を表示」で開く（headerが画面を覆わないようにするため）。まとめて
+  閉じるbuttonを置く。「通知を止める」を選ぶと、
+  他のmemberの変更・参加・退出は出さない（注意の通知は出す）。この設定は、tabを閉じるまで有効で
+  ある（保存していない）。既存の通知（1件を表示する形）は、変えていない。
+- 要確認の一覧（dialog）: 競合、起動時に見つかった未送信の変更、共有できる範囲を超える変更、
+  serverが理由を示さず拒否した変更を、itemごとに示す。違うfieldについて、この端末の変更と、
+  serverが確定した内容を並べ、serverの購入記録を最後に変えた人を示す。「この端末の変更をもう一度
+  送る」（serverの今の値の上へ、新しい操作として送る）と、「サーバーの内容にする」を選べる。
+- itemの「誰が」の印: 購入状態が未購入以外のitemに、購入の記録を最後に変えたmemberの色と頭文字を
+  表示する。自分は「自」と枠で区別する。読み上げ用の文を持つ。
+- 一括の結果: 一度に送った変更のうち、同期できなかったものがあれば、件数を通知し、対象を要確認の
+  一覧に示す。
+
+M4で作っていないもの: 編集dialogや追加のbuttonを、memberの端末で前もって無効にする表示（保存の時点で
+止めて、理由を表示する）。地図に関する表示（M4b）。退出・終了・期限切れの後の画面の全体（M5）。
+
 ## 14. error model
 
 UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱う。rulesによる拒否は原因を区別できない
@@ -994,6 +1086,21 @@ loginの前（共有の入口。`SHR-UX-009`、`SHR-FLG-004`）:
   送信の印を付ける処理を、その反応の中へ入れない。
 - 地図の圧縮、展開、hashの計算、検査はworkerで行う。地図1枚の反映は、既存の地図の保存と同じく
   record全体の書き込みになる。反映にかかる時間を実測する。
+
+M4で既存の経路へ足した処理（2026-12-12。性能は未確認）:
+
+- 確定した変更を反映する口で、関数を1回呼ぶ（共有がOFFのbuildと、同期のsessionがないときは、何も
+  しない関数である）。同期のsessionがあるときも、参照を控えて戻るだけで、差分の取り出しは、反応の
+  外で行う。
+- 保存の依頼ごとに、検査の対象のevent（共有中で、このtabが担当しているもの）の集合を1回読む。
+  対象のeventへの変更だけ、変更前の品目を写し取り（`structuredClone`）、計画の後で比べる。共有して
+  いないeventと、共有がOFFのbuildでは、写し取らない。
+- 買い物listの行（`ShoppingItemCard`）へ、「誰が」の印を足した。行は、同期の状態を読まない。印の
+  部品が自分で読むので、同期の状態が変わっても、行は描き直さない。共有がONのbuildで、eventを共有して
+  いないとき: 行ごとに、contextの値を1回読む（何も描かず、購読もしない）。共有中: 行ごとに、同期の
+  状態の購読が1つ増える。状態が変わるたびに、行の数だけ、Mapからの読み取りが走る。印を描き直すのは、
+  そのitemの印が変わったときだけである。
+- 受信した変更の反映は、まとめる間隔を設けていない。listenerの1回の配信を、1回の依頼で反映する。
 
 ## 18. 主要な採用判断
 

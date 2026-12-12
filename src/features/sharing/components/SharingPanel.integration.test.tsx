@@ -13,6 +13,7 @@ import {
   shoppingItem,
   type FakeSharingClient,
 } from "../../../test/sharingFakes";
+import { idleSharingSyncBridge } from "../../../test/sharingFixtures";
 import { editBlockedEventNames } from "../domain/roomLink";
 import type {
   RoomLinkRecord,
@@ -61,6 +62,7 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
   };
   const listeners = new Set<() => void>();
   const bridge: SharingBridge = {
+    ...idleSharingSyncBridge,
     start: vi.fn(),
     getState: () => state,
     subscribe(listener) {

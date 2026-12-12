@@ -63,6 +63,11 @@ export interface MemberDocument {
   color: MemberColor;
   role: "host" | "member";
   joinedAt: number;
+  /**
+   * When the member's app last reported itself (protocol 5.6). A hint for
+   * "connected lately"; the server does not detect a lost connection.
+   */
+  lastSeenAt?: number;
 }
 
 /** The rooms of one account (`sharingUsers/{uid}`). */
@@ -165,12 +170,19 @@ export function parseMemberDocument(
   value: unknown,
 ): MemberDocument | null {
   if (!isRaw(value)) return null;
-  const { nickname, color, role, joinedAt } = value;
+  const { nickname, color, role, joinedAt, lastSeenAt } = value;
   if (!isText(nickname, 1, ROOM_SETTINGS.nicknameMaxLength)) return null;
   if (!MEMBER_COLORS.includes(color as MemberColor)) return null;
   if (role !== "host" && role !== "member") return null;
   if (!isTime(joinedAt)) return null;
-  return { uid, nickname, color: color as MemberColor, role, joinedAt };
+  return {
+    uid,
+    nickname,
+    color: color as MemberColor,
+    role,
+    joinedAt,
+    ...(isTime(lastSeenAt) ? { lastSeenAt } : {}),
+  };
 }
 
 /** A missing document means the account has no room yet. */

@@ -50,6 +50,47 @@ export interface ServerItem {
   fields: SharedItemFields;
 }
 
+/**
+ * A server time as the server holds it. The sub-millisecond part is kept:
+ * the receive cursor compares for "later than", and a time cut to
+ * milliseconds would bring the same items back on every start.
+ */
+export interface ServerTime {
+  seconds: number;
+  nanoseconds: number;
+}
+
+export const compareServerTime = (a: ServerTime, b: ServerTime): number =>
+  a.seconds - b.seconds || a.nanoseconds - b.nanoseconds;
+
+export const isServerTime = (value: unknown): value is ServerTime =>
+  value !== null &&
+  typeof value === "object" &&
+  Number.isInteger((value as ServerTime).seconds) &&
+  Number.isInteger((value as ServerTime).nanoseconds);
+
+export type ServerItemOperationKind =
+  | "create"
+  | "content"
+  | "purchase"
+  | "delete";
+
+/** An item with what the server records about its last change. */
+export interface ServerItemRecord extends ServerItem {
+  /**
+   * Null for a write of this device whose time has not come back yet: the
+   * server sets the time, and the write itself does not return it.
+   */
+  updatedAt: ServerTime | null;
+  updatedByUid: string;
+  /** Who last changed the purchase record; null while nobody has. */
+  purchaseUpdatedByUid: string | null;
+  /** Milliseconds since the epoch, for display only. */
+  purchaseUpdatedAt: number | null;
+  lastOperationId: string;
+  lastOperationKind: ServerItemOperationKind;
+}
+
 /** The shared fields of a local item. The item is not changed. */
 export function toSharedItemFields(item: ShoppingItem): SharedItemFields {
   return {

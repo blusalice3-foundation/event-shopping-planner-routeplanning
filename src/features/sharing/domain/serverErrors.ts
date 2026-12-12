@@ -55,6 +55,10 @@ const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
     "作成した人は退出できません。共有ルームを終了してください。",
 };
 
+/** The sentence for a code alone (a room that stopped for that reason). */
+export const sharingServerErrorText = (code: SharingServerErrorCode): string =>
+  DEFAULT_TEXT[code];
+
 export class SharingServerError extends Error {
   constructor(
     readonly code: SharingServerErrorCode,

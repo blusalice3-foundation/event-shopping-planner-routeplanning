@@ -36,9 +36,14 @@ export interface NewRoomLink {
 }
 
 /**
- * The last server-confirmed state of one item (store `sharingReplicas`).
- * item holds the shared fields as the server confirmed them (M3 stores
- * them at creation and at joining; M4 keeps them current).
+ * A server-confirmed state of one item (store `sharingReplicas`): the last
+ * one the local event was brought in line with. `item` holds the shared
+ * fields as the server confirmed them. M3 stores a record at creation and
+ * at joining; the sync session (M4) stores one each time the local item and
+ * the server's item agree, so a difference between this record and the
+ * local item after a restart is a change of this device that was not sent.
+ *
+ * The fields after `item` are absent on a record that M3 stored.
  */
 export interface ReplicaRecord {
   schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
@@ -46,6 +51,13 @@ export interface ReplicaRecord {
   itemId: string;
   rowVersion: number;
   item: unknown;
+  /** True for an item the host deleted (the server keeps a tombstone). */
+  deleted?: boolean;
+  /** The server's time of this version; the receive cursor is their latest. */
+  updatedAt?: { seconds: number; nanoseconds: number } | null;
+  /** Who last changed the purchase record, and when (milliseconds). */
+  purchaseUpdatedByUid?: string | null;
+  purchaseUpdatedAt?: number | null;
 }
 
 /** Which tab may send and receive. */
@@ -103,6 +115,14 @@ export interface SharingRuntime {
   ): Promise<RoomLinkRecord>;
   /** Stores the server-confirmed state of items of a linked room. */
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /** Every stored record of one room. */
+  listReplicas(roomId: string): Promise<ReplicaRecord[]>;
+  /**
+   * Stores records while a room is being followed. Unlike `putReplicas` it
+   * neither reads the room links again nor tells the other tabs: only the
+   * tab in charge follows a room, and it does so many times a minute.
+   */
+  storeReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;

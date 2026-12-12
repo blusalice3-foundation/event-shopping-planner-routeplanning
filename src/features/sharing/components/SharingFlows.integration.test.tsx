@@ -18,6 +18,7 @@ import {
   type FakeSharingWorld,
 } from "../../../test/sharingFakeServer";
 import { fakeSharingClient, shoppingItem } from "../../../test/sharingFakes";
+import { idleSharingSyncBridge } from "../../../test/sharingFixtures";
 import type { ShoppingItem } from "../../../types/item";
 import type {
   SharingBridge,
@@ -74,6 +75,7 @@ function fakeDevice(role: SharingTabRole = "owner") {
     });
   };
   const bridge: SharingBridge = {
+    ...idleSharingSyncBridge,
     start: vi.fn(),
     getState: () => state,
     subscribe(listener) {

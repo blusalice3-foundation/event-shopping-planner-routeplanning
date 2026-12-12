@@ -157,7 +157,7 @@ M3（2026-12-11）で、次が変わった（内容は5.4）。
 | M1  | 完了                        | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
 | M2  | 完了                        | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
 | M3  | 実装済み（確認の残りは5.4） | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
-| M4  | 未着手                      | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
+| M4  | 実装済み（確認の残りは5.5） | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
 | M4b | 未着手                      | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
 | M5  | 未着手                      | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
 | M6  | 未着手                      | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
@@ -637,6 +637,81 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
 - 古いversionからの上書き、別roomの更新、権限外の商品構造変更が拒否される。
 - purchase statusと限数購入数の不変条件がrulesで守られる。
 - 受信した変更で、`protectionLevel`の自動変更や確認dialogが起きない。
+
+M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設計](./sharing-feature-design.md) 4章、10章、
+13章、17章にある。
+
+購入の記録を変える入口の一覧（実施項目の2番目）:
+
+- 買い物listの行（edit、execute）: 金額、数量、備考、購入状態のmenu、限数の入力、保護の切り替え
+- executeの一括の購入状態
+- focus mode: 行、一括の購入状態、限数の取り消し
+- 限数の未入力の一覧
+- 地図のpopup
+- 品目の編集dialog、取り込みの画面からの編集
+- 追加（1件、一括、spreadsheetの取り込み、重複の解決）、削除、並べ替え、列の間の移動
+- eventの更新と再取り込み、優先度とblockの変更、地図の取り込み
+- backupとXLSXからの復元、eventの削除と名前の変更、旧dataの整理、日の統合
+- 共有roomからのeventの作成、受信した変更の反映、未保存の変更の再開
+- 起動時の移行と正規化（保存領域へ直接書いた後、起動時の読み込みで反映する）
+
+どの入口も、保存後の状態を書き換える場所は2つだけである（coordinatorの確定の口と、起動時の
+読み込み。`useApplicationSnapshot.ts`）。この2つで保存後の品目をsharing bridgeへ渡すので、入口ごとの
+接続は持たない。品目単位の取り消し（undo）は、appにない。
+
+完了条件の確認:
+
+| 完了条件                                        | 確かめた試験                                                                                                                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2つ以上のbrowser contextで収束する              | browser（`sharing-sync.spec.ts`。emulatorと実際のrules）。emulator（`sharingSync.emulator.test.ts`の「two sync sessions」）。unit（`sharingSync.test.ts`）                                              |
+| 切断、重複、順序の入れ替わりの後に収束する      | unit（`sharingSync.test.ts`の「an unreliable listener」。作り物のserver）。browserの試験は、片方の通信を切って戻す場合だけを扱う                                                                        |
+| 古いversion、別room、権限外の構造変更を拒否する | emulator（`sharingSync.emulator.test.ts`。clientの書込がrulesに拒否されること）。rules（`rules-items.test.mjs`。M2）                                                                                    |
+| 購入状態と限数購入数の不変条件をrulesで守る     | rules（`rules-items.test.mjs`。M2で作成。M4でrulesは変えていない）。clientは、送る前に同じ条件で止める（`syncOperations.test.ts`）                                                                      |
+| 受信で`protectionLevel`の変更と確認dialogがない | unit（`externalItemChanges.test.ts`、`useApplicationSnapshot.sharedItemChanges.test.tsx`）。browser（受信した端末で、保護の表示が変わらず、dialogが出ない。売切にした本人の端末には、既存の確認が出る） |
+
+実施項目から変えた点、足した点:
+
+- 受信の起点を変えた（[protocol](./sharing-feature-protocol.md) 5.3）。「確定済みの最大の`updatedAt`
+  以上」を「より後」にし、照合する値を、件数から、件数と`rowVersion`の合計にした。理由は、listenerを
+  付けるたびに届き直す件数を0にするためと、更新と削除の取りこぼしも検出するためである。
+- outboxは作っていない（M5）。送信中の操作は、memoryの中だけにある。送信の途中でtabを閉じた変更は、
+  次の起動で「この端末の未送信の変更」として示し、利用者が選んでから送る（設計10.2の末尾の規則）。
+- memberの商品内容の変更・追加・削除は、保存の時点で止めて理由を表示する。編集dialogや追加のbuttonを、
+  前もって無効にする表示は作っていない。memberが編集dialogで内容を変えて保存すると、保存されず、
+  理由が表示される。
+- 通信できない間のhostの商品内容の変更は、購入の記録と同じく、memoryの中で送信を待つ。offlineで
+  queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、M5でoutboxと一緒に作る。
+- 「通知を止める」の設定は、保存していない（tabを閉じると戻る）。
+- memberの`lastSeenAt`を2分ごとに更新する処理（protocol 5.6）を、同期のsessionへ入れた。画面が
+  見えている間だけ更新する。
+- architectureの検査（`config/architecture-policy.json`）を2か所変更した。同期のsessionが起動経路から
+  到達しない規則（`application-startup-no-sharing-sync`）を足した。起動経路に入ってよい共有の部品へ、
+  itemの印（`SharingPurchaseMark.tsx`）を足した。
+- `npm run test:sharing-client`へ、同期の試験を足した。2つのfileを順に実行する指定を付けた。
+- browserの試験の共通の手順を、1つのfile（`tests/sharing-browser/sharingDevices.ts`）へ移した。
+
+未commitの作業ツリーで通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`（3,533件）、
+`test:integration`（1,427件）、`test:worker`（299件）、`test:sharing-rules`（201件）、
+`test:sharing-client`（19件）、`test:sharing-browser`（4件）、`verify:architecture`、
+`verify:csp-policy`、`verify:dependency-usage`、`verify:test-project-membership`、
+`verify:coverage-policy`、`verify:provider-policy`、`verify:toolchain:policy`、`verify:baseline`、
+`verify:release-state`。`format:check`は、repositoryのfileについては通る（管理外の
+`.claude/launch.json`の1件で失敗する。M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品と
+Firebaseの通信先が入っていないことを確かめた。
+
+M4の時点で残っていること:
+
+- 性能は未確認である。保存の経路（確定の口、保存前の検査）と、買い物listの行へ処理を足した
+  （設計17章）。`npm run test:browser:short`は、まだ実行していない。
+- Firestoreのlistenerの通信先と、CSPの`connect-src`の照合は、実際のprojectでは確かめていない
+  （browserの試験はCSPを外している。emulatorは、実際の通信先を使わない）。M3で確かめたのは、loginと
+  1回ごとの読み書きである。listenerは、同じ`firestore.googleapis.com`への長い接続（SDKの
+  WebChannel）を使う想定だが、確認は、test用projectへrulesをdeployした後になる。
+- release buildの検証と、一般機能のbrowser試験は、commitの前なので実行していない。
+- 実際のbrowserでの手動の確認（2台の端末、screen reader、狭い幅）は、行っていない。
+- 参加previewの画面のkeyboardと狭い幅の自動試験の追加は、行っていない。
+- 既存の「別のタブで共有中」の表示（`SharingStatus`）は、executeの画面で、左端の縦の帯に文字の
+  先頭が隠れる。同期の帯は、左の余白を広げて避けた。`SharingStatus`は直していない。
 
 ### 5.5b M4b — 地図とrouteの共有
 

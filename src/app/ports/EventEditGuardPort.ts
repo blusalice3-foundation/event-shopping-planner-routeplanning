@@ -1,3 +1,5 @@
+import type { ShoppingItem } from "../../types/item";
+
 /**
  * Lets a feature make some events read-only in this tab (sharing: another
  * tab is the one that sends and receives). The application state layer asks
@@ -11,6 +13,21 @@ export interface EventEditGuardPort {
   blockedReason(eventName: string): string;
   /** Called each time an edit was refused. */
   onEditBlocked?(eventName: string, reason: string): void;
+  /**
+   * The events whose item changes are checked one by one (sharing: a room
+   * limits what a device may change). Empty in the ordinary case, and then
+   * nothing below is asked.
+   */
+  checkedEventNames?(): ReadonlySet<string>;
+  /**
+   * Why this change of one item is refused, or null when it is allowed.
+   * `previous` is null for a new item and `next` is null for a removed one.
+   */
+  itemChangeBlockedReason?(
+    eventName: string,
+    previous: ShoppingItem | null,
+    next: ShoppingItem | null,
+  ): string | null;
 }
 
 /** A committed change of an event's name or existence. */

@@ -2,14 +2,24 @@ import type {
   EventEditGuardPort,
   EventIdentityChange,
 } from "../../../app/ports/EventEditGuardPort";
+import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
+import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
+import { sharedItemChangeBlockedReason } from "../domain/itemChangeGuard";
 import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
+import {
+  EMPTY_SYNC_STATE,
+  type SharingSync,
+  type SharingSyncState,
+  type SyncAttentionChoice,
+} from "../domain/syncState";
 import { sharingAvailability } from "../sharingBuildConfig";
 import type {
   NewRoomLink,
   ReplicaRecord,
   RoomLinkRecord,
+  SharingRole,
   SharingRuntime,
   SharingRuntimeState,
 } from "../types";
@@ -49,6 +59,23 @@ export interface SharingRuntimeModule {
   startSharingRuntime(): SharingRuntime;
 }
 
+/** The sync session's code, loaded when this tab follows a room. */
+export interface SharingSyncModule {
+  startSharingSync(
+    runtime: SharingRuntime,
+    application: ExternalItemChangePort,
+  ): SharingSync;
+}
+
+/**
+ * The saved state the application reports after every save. The lists are
+ * those of the application's items (`ShoppingItem`); the application's own
+ * type for a saved snapshot does not say so.
+ */
+export interface AppliedSnapshot {
+  eventLists: Readonly<Record<string, readonly unknown[]>>;
+}
+
 /**
  * The connection between the application and the sharing module. The
  * application reports committed renames and deletes here and asks which
@@ -78,17 +105,86 @@ export interface SharingBridge {
   ): Promise<RoomLinkRecord>;
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   refresh(): Promise<void>;
+  /**
+   * Gives the sync session the way to bring received changes into an
+   * event. Without it no room is followed. Returns the function that takes
+   * it away again.
+   */
+  attachApplication(port: ExternalItemChangePort): () => void;
+  /**
+   * The application saved a change. Returns at once: with no room followed
+   * it does nothing, and otherwise the session looks at the items later.
+   */
+  notifySnapshotApplied(snapshot: AppliedSnapshot): void;
+  /** The sync of the rooms this tab follows; empty while there is none. */
+  getSyncState(): SharingSyncState;
+  subscribeSync(listener: () => void): () => void;
+  resolveAttention(
+    roomId: string,
+    itemId: string,
+    choice: SyncAttentionChoice,
+  ): void;
+  dismissNotice(id: number): void;
+  setNoticesMuted(muted: boolean): void;
+  refreshRoom(roomId: string): Promise<void>;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
+const NO_ROLES: ReadonlyMap<string, SharingRole | null> = new Map();
 
 export function createSharingBridge(
   availability: SharingAvailability,
   importRuntime: (() => Promise<SharingRuntimeModule>) | null,
+  importSync: (() => Promise<SharingSyncModule>) | null = null,
 ): SharingBridge {
   const open = availability.enabled && importRuntime !== null;
   const listeners = new Set<() => void>();
+  const syncListeners = new Set<() => void>();
   const blockListeners = new Set<(eventName: string, reason: string) => void>();
+  // The events this tab follows a room for, with this device's role in it.
+  // An edit of their items is checked one by one (see `editGuard`).
+  let roles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
+  let checked: ReadonlySet<string> = NO_EVENTS;
+  let application: ExternalItemChangePort | null = null;
+  let started: SharingRuntime | null = null;
+  let sync: SharingSync | null = null;
+  let syncLoading = false;
+  let releaseSync: (() => void) | null = null;
+  const publishSync = (): void => {
+    for (const listener of [...syncListeners]) listener();
+  };
+  const endSync = (): void => {
+    releaseSync?.();
+    releaseSync = null;
+    sync?.stop();
+    sync = null;
+    publishSync();
+  };
+  /** Loads the sync session once this tab has a room to follow. */
+  const ensureSync = (): void => {
+    if (sync || syncLoading || !importSync || !started || !application) return;
+    if (!roles.size) return;
+    const runtimeAtStart = started;
+    const applicationAtStart = application;
+    syncLoading = true;
+    void importSync().then(
+      (module) => {
+        syncLoading = false;
+        if (started !== runtimeAtStart || application !== applicationAtStart) {
+          ensureSync();
+          return;
+        }
+        sync = module.startSharingSync(runtimeAtStart, applicationAtStart);
+        releaseSync = sync.subscribe(publishSync);
+        publishSync();
+      },
+      () => {
+        // The chunk could not be loaded (offline, an update in progress):
+        // asked for again at the next change of the room links.
+        syncLoading = false;
+      },
+    );
+  };
   let state: SharingBridgeState = {
     status: open ? "idle" : "off",
     runtime: null,
@@ -124,6 +220,14 @@ export function createSharingBridge(
     else if (linksKnown) blockedEvents = new Set([...blockedNow, ...stale]);
     // The links cannot be read: nothing that was read-only is released.
     else blockedEvents = new Set(followed);
+    const followedRooms = new Map<string, SharingRole | null>();
+    if (linksKnown && runtimeState.lock.role === "owner")
+      for (const link of runtimeState.links)
+        if (link.state === "linked")
+          followedRooms.set(link.eventName, link.role);
+    roles = followedRooms.size ? followedRooms : NO_ROLES;
+    checked = followedRooms.size ? new Set(followedRooms.keys()) : NO_EVENTS;
+    ensureSync();
     set({
       status: "running",
       runtime: runtimeState,
@@ -147,10 +251,11 @@ export function createSharingBridge(
       if (!open || runtime) return;
       set({ ...state, status: "starting" });
       const loading = importRuntime().then((module) => {
-        const started = module.startSharingRuntime();
-        started.subscribe(adopt);
-        adopt(started.getState());
-        return started;
+        const target = module.startSharingRuntime();
+        started = target;
+        target.subscribe(adopt);
+        adopt(target.getState());
+        return target;
       });
       runtime = loading;
       loading.catch(() => {
@@ -178,6 +283,15 @@ export function createSharingBridge(
       onEditBlocked(eventName, reason) {
         for (const listener of [...blockListeners]) listener(eventName, reason);
       },
+      checkedEventNames: () => checked,
+      itemChangeBlockedReason: (eventName, previous, next) =>
+        roles.has(eventName)
+          ? sharedItemChangeBlockedReason(
+              roles.get(eventName) ?? null,
+              previous,
+              next,
+            )
+          : null,
     },
     onEditBlocked(listener) {
       blockListeners.add(listener);
@@ -207,17 +321,54 @@ export function createSharingBridge(
     putReplicas: (records) =>
       running().then((target) => target.putReplicas(records)),
     refresh: () => running().then((target) => target.refresh()),
+    attachApplication(port) {
+      if (!open) return () => {};
+      application = port;
+      ensureSync();
+      return () => {
+        if (application !== port) return;
+        application = null;
+        endSync();
+      };
+    },
+    notifySnapshotApplied(snapshot) {
+      sync?.notifyCommitted(
+        snapshot.eventLists as Readonly<
+          Record<string, readonly ShoppingItem[]>
+        >,
+      );
+    },
+    getSyncState: () => sync?.getState() ?? EMPTY_SYNC_STATE,
+    subscribeSync(listener) {
+      syncListeners.add(listener);
+      return () => syncListeners.delete(listener);
+    },
+    resolveAttention(roomId, itemId, choice) {
+      sync?.resolveAttention(roomId, itemId, choice);
+    },
+    dismissNotice(id) {
+      sync?.dismissNotice(id);
+    },
+    setNoticesMuted(muted) {
+      sync?.setNoticesMuted(muted);
+    },
+    refreshRoom: (roomId) => sync?.refresh(roomId) ?? Promise.resolve(),
   };
 }
 
 // The flag is tested here as a build constant, so a build with sharing off
-// contains neither this import nor the runtime chunk.
+// contains neither these imports nor their chunks.
 const importSharingRuntime =
   import.meta.env.VITE_SHARING_ENABLED === "true"
     ? (): Promise<SharingRuntimeModule> => import("../data/sharingRuntime")
+    : null;
+const importSharingSync =
+  import.meta.env.VITE_SHARING_ENABLED === "true"
+    ? (): Promise<SharingSyncModule> => import("../data/sharingSyncStart")
     : null;
 
 export const sharingBridge = createSharingBridge(
   sharingAvailability,
   importSharingRuntime,
+  importSharingSync,
 );

@@ -1,6 +1,7 @@
 # 共有・連携機能 要件trace matrix
 
-> 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）
+> 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
+> 反映した（2026-12-12）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -20,7 +21,7 @@
     （`npm run test:sharing-client`。M3で追加）
   - E2E: 複数のbrowser contextを使うbrowser試験（`tests/sharing-browser/`。
     `npm run test:sharing-browser`。M3の作成、招待、参加、取り込みの分を、2026-12-12に追加した。
-    同期などの分は、まだない）
+    同期の分（`sharing-sync.spec.ts`）を、M4で追加した。地図、route、offline、lifecycleの分は、まだない）
   - 既にある試験は、file名を書く。
 - 「手動」は、人が画面や端末で確かめる確認である。「（利用者）」と書いたものは、実際のGoogle account、
   実機、test用projectのどれかが要り、利用者が行う。それ以外は、実装者がpreviewで行う。
@@ -35,6 +36,8 @@
 - M2で追加したrulesの試験は、emulatorで通っている。これも開発中の確認であり、release gateの`PASS`には
   数えない。rulesの試験が確かめるのは、serverが受け付ける／拒否する内容である。同じ要件のclient側の
   動き（表示、再試行など）は、その行の他の種別の試験で確かめる。
+- M4で追加した試験（同期、競合、「誰が」の表示、通知）は、unit、integration、emulator、E2Eで通っている。
+  これも開発中の確認であり、release gateの`PASS`には数えない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
@@ -98,35 +101,35 @@
 
 ## 6. 共有商品
 
-| 要件ID         | 期待結果 | 自動                                                                                                           | 手動                                                   | 段階           | 状態              |
-| -------------- | -------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------- | ----------------- |
-| `SHR-DATA-001` | 9、13    | `A-DATA-001`: integration（`SharingFlows.integration.test.tsx`。作成の画面）                                   | `M-DATA-001`: 共有前の表示を確かめる                   | M3             | `NOT RUN`         |
-| `SHR-DATA-002` | 6.4、8.1 | `A-DATA-002`: rules（`rules-items.test.mjs`）、integration                                                     | ―                                                      | M2、M4         | `NOT RUN`（一部） |
-| `SHR-DATA-003` | 6.4、9   | `A-DATA-003`: integration、E2E                                                                                 | `M-DATA-003`: 各導線から購入の記録を変える             | M4             | `NOT AVAILABLE`   |
-| `SHR-DATA-004` | 6.1      | `A-DATA-004`: unit（`sharedItem.test.ts`。payload）                                                            | ―                                                      | M3             | `NOT RUN`         |
-| `SHR-DATA-005` | 8.1、8.5 | `A-DATA-005`: rules（`rules-items.test.mjs`）                                                                  | ―                                                      | M2             | `NOT RUN`         |
-| `SHR-DATA-006` | 8.4、9   | `A-DATA-006`: rules（`rules-items.test.mjs`）、E2E                                                             | ―                                                      | M2、M4         | `NOT RUN`（一部） |
-| `SHR-DATA-007` | 6.4      | `A-DATA-007`: integration                                                                                      | ―                                                      | M4             | `NOT AVAILABLE`   |
-| `SHR-DATA-008` | 6.4      | `A-DATA-008`: integration                                                                                      | `M-DATA-008`: memberの端末で入口が止まることを確かめる | M4             | `NOT AVAILABLE`   |
-| `SHR-DATA-009` | 6.1      | `A-DATA-009`: unit（`shareability.test.ts`）、integration（`SharingFlows.integration.test.tsx`。作成前の表示） | `M-DATA-009`: 作成の画面で該当itemの表示を確かめる     | M1（表示はM3） | `NOT RUN`         |
-| `SHR-DATA-010` | 6.1      | `A-DATA-010`: integration（入力の時点で止まる）                                                                | `M-DATA-010`: 入力欄で確かめる                         | M4             | `NOT AVAILABLE`   |
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                        | 手動                                                   | 段階           | 状態              |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------- | ----------------- |
+| `SHR-DATA-001` | 9、13    | `A-DATA-001`: integration（`SharingFlows.integration.test.tsx`。作成の画面）                                                                                                                | `M-DATA-001`: 共有前の表示を確かめる                   | M3             | `NOT RUN`         |
+| `SHR-DATA-002` | 6.4、8.1 | `A-DATA-002`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`itemChangeGuard.test.ts`、`sharingSync.test.ts`）                                         | ―                                                      | M2、M4         | `NOT RUN`         |
+| `SHR-DATA-003` | 6.4、9   | `A-DATA-003`: unit（`useApplicationSnapshot.sharedItemChanges.test.tsx`。拾う場所が1つであること）、E2E（`sharing-sync.spec.ts`。executeの行）                                              | `M-DATA-003`: 各導線から購入の記録を変える             | M4             | `NOT RUN`（一部） |
+| `SHR-DATA-004` | 6.1      | `A-DATA-004`: unit（`sharedItem.test.ts`。payload）                                                                                                                                         | ―                                                      | M3             | `NOT RUN`         |
+| `SHR-DATA-005` | 8.1、8.5 | `A-DATA-005`: rules（`rules-items.test.mjs`）                                                                                                                                               | ―                                                      | M2             | `NOT RUN`         |
+| `SHR-DATA-006` | 8.4、9   | `A-DATA-006`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`sharingSync.test.ts`）                                                                    | ―                                                      | M2、M4         | `NOT RUN`         |
+| `SHR-DATA-007` | 6.4      | `A-DATA-007`: unit（`externalItemChanges.test.ts`、`useApplicationSnapshot.sharedItemChanges.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                     | ―                                                      | M4             | `NOT RUN`         |
+| `SHR-DATA-008` | 6.4      | `A-DATA-008`: unit（`itemChangeGuard.test.ts`、`useApplicationSnapshot.sharedItemChanges.test.tsx`）、E2E（`sharing-sync.spec.ts`）。保存の時点で止める。入口を前もって無効にする表示はない | `M-DATA-008`: memberの端末で入口が止まることを確かめる | M4             | `NOT RUN`（一部） |
+| `SHR-DATA-009` | 6.1      | `A-DATA-009`: unit（`shareability.test.ts`）、integration（`SharingFlows.integration.test.tsx`。作成前の表示）                                                                              | `M-DATA-009`: 作成の画面で該当itemの表示を確かめる     | M1（表示はM3） | `NOT RUN`         |
+| `SHR-DATA-010` | 6.1      | `A-DATA-010`: unit（`itemChangeGuard.test.ts`。保存の時点で止まる）                                                                                                                         | `M-DATA-010`: 入力欄で確かめる                         | M4             | `NOT RUN`（一部） |
 
 ## 7. 同期、冪等性、競合
 
-| 要件ID         | 期待結果 | 自動                                                       | 手動                                           | 段階   | 状態              |
-| -------------- | -------- | ---------------------------------------------------------- | ---------------------------------------------- | ------ | ----------------- |
-| `SHR-SYNC-001` | 6.2、9   | `A-SYNC-001`: integration、E2E                             | ―                                              | M4     | `NOT AVAILABLE`   |
-| `SHR-SYNC-002` | 6.2、8.3 | `A-SYNC-002`: unit、rules（`rules-items.test.mjs`）        | ―                                              | M2、M4 | `NOT RUN`（一部） |
-| `SHR-SYNC-003` | 8.3      | `A-SYNC-003`: rules（`rules-items.test.mjs`）、integration | ―                                              | M2、M4 | `NOT RUN`（一部） |
-| `SHR-SYNC-004` | 8.3、10  | `A-SYNC-004`: unit、integration                            | ―                                              | M5     | `NOT AVAILABLE`   |
-| `SHR-SYNC-005` | 6.2、9   | `A-SYNC-005`: unit、E2E                                    | ―                                              | M4     | `NOT AVAILABLE`   |
-| `SHR-SYNC-006` | 8.4      | `A-SYNC-006`: rules（`rules-items.test.mjs`）              | ―                                              | M2     | `NOT RUN`         |
-| `SHR-SYNC-007` | 9        | `A-SYNC-007`: E2E                                          | `M-SYNC-007`: 競合の画面を操作する             | M4     | `NOT AVAILABLE`   |
-| `SHR-SYNC-008` | 6.2、10  | `A-SYNC-008`: unit、integration                            | `M-SYNC-008`: 未送信と結果不明の表示を確かめる | M4、M5 | `NOT AVAILABLE`   |
-| `SHR-SYNC-009` | 6.2、8.1 | `A-SYNC-009`: unit、rules（`rules-items.test.mjs`）        | ―                                              | M2     | `NOT RUN`（一部） |
-| `SHR-SYNC-010` | 8.1、9   | `A-SYNC-010`: rules（`rules-items.test.mjs`）、E2E         | ―                                              | M2、M4 | `NOT RUN`（一部） |
-| `SHR-SYNC-011` | 8.4      | `A-SYNC-011`: rules（`rules-items.test.mjs`）、integration | ―                                              | M2、M4 | `NOT RUN`（一部） |
-| `SHR-SYNC-012` | 6.2      | `A-SYNC-012`: unit                                         | ―                                              | M4     | `NOT AVAILABLE`   |
+| 要件ID         | 期待結果 | 自動                                                                                                                     | 手動                                           | 段階   | 状態              |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ------ | ----------------- |
+| `SHR-SYNC-001` | 6.2、9   | `A-SYNC-001`: unit（`sharingSync.test.ts`）、E2E（`sharing-sync.spec.ts`）                                               | ―                                              | M4     | `NOT RUN`         |
+| `SHR-SYNC-002` | 6.2、8.3 | `A-SYNC-002`: unit（`syncOperations.test.ts`）、rules（`rules-items.test.mjs`）                                          | ―                                              | M2、M4 | `NOT RUN`         |
+| `SHR-SYNC-003` | 8.3      | `A-SYNC-003`: rules（`rules-items.test.mjs`）、unit（`sharingSync.test.ts`。同じIDでの再送）                             | ―                                              | M2、M4 | `NOT RUN`         |
+| `SHR-SYNC-004` | 8.3、10  | `A-SYNC-004`: unit、integration                                                                                          | ―                                              | M5     | `NOT AVAILABLE`   |
+| `SHR-SYNC-005` | 6.2、9   | `A-SYNC-005`: unit（`sharingSync.test.ts`）。cache由来のsnapshotを除く部分は、試験がない                                 | ―                                              | M4     | `NOT RUN`（一部） |
+| `SHR-SYNC-006` | 8.4      | `A-SYNC-006`: rules（`rules-items.test.mjs`）                                                                            | ―                                              | M2     | `NOT RUN`         |
+| `SHR-SYNC-007` | 9        | `A-SYNC-007`: integration（`SharingSync.integration.test.tsx`）、E2E（`sharing-sync.spec.ts`）                           | `M-SYNC-007`: 競合の画面を操作する             | M4     | `NOT RUN`         |
+| `SHR-SYNC-008` | 6.2、10  | `A-SYNC-008`: unit（`sharingSync.test.ts`）、integration（`SharingSync.integration.test.tsx`）。結果不明の表示はM5       | `M-SYNC-008`: 未送信と結果不明の表示を確かめる | M4、M5 | `NOT RUN`（一部） |
+| `SHR-SYNC-009` | 6.2、8.1 | `A-SYNC-009`: unit（`syncOperations.test.ts`）、rules（`rules-items.test.mjs`）                                          | ―                                              | M2     | `NOT RUN`         |
+| `SHR-SYNC-010` | 8.1、9   | `A-SYNC-010`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`sharingSync.test.ts`） | ―                                              | M2、M4 | `NOT RUN`         |
+| `SHR-SYNC-011` | 8.4      | `A-SYNC-011`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`sharingSync.test.ts`） | ―                                              | M2、M4 | `NOT RUN`         |
+| `SHR-SYNC-012` | 6.2      | `A-SYNC-012`: unit（`syncOperations.test.ts`、`sharingSync.test.ts`）                                                    | ―                                              | M4     | `NOT RUN`         |
 
 ## 8. offlineと複数tab
 
@@ -173,14 +176,14 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 
 | 要件ID       | 期待結果 | 自動                                                                                                                                        | 手動                                                        | 段階   | 状態              |
 | ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------ | ----------------- |
-| `SHR-UX-001` | 13       | `A-UX-001`: integration（状態の表示）                                                                                                       | `M-UX-001`: 色以外で区別できることを確かめる                | M4、M5 | `NOT AVAILABLE`   |
+| `SHR-UX-001` | 13       | `A-UX-001`: integration（`SharingSync.integration.test.tsx`。同期の状態の表示）。結果不明と終了の表示はM5                                   | `M-UX-001`: 色以外で区別できることを確かめる                | M4、M5 | `NOT RUN`（一部） |
 | `SHR-UX-002` | 10、13   | `A-UX-002`: integration                                                                                                                     | `M-UX-002`: screen readerで件数と理由を確かめる             | M5     | `NOT AVAILABLE`   |
 | `SHR-UX-003` | 13       | `A-UX-003`: integration、`test:a11y`                                                                                                        | `M-UX-003`: keyboardでdialogを操作する                      | M3     | `NOT AVAILABLE`   |
 | `SHR-UX-004` | 13       | `A-UX-004`: integration、`test:a11y`                                                                                                        | `M-UX-004`: screen readerで通知とerrorを確かめる            | M3〜M5 | `NOT AVAILABLE`   |
 | `SHR-UX-005` | 9、13    | `A-UX-005`: integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E                                    | `M-UX-005`: URLをcopyして参加する                           | M3     | `NOT RUN`（一部） |
 | `SHR-UX-006` | 12、13   | `A-UX-006`: `test:a11y`                                                                                                                     | `M-UX-006`: keyboard、200% zoom、狭幅、縦横、reduced motion | M6     | `NOT AVAILABLE`   |
-| `SHR-UX-007` | 9、13    | `A-UX-007`: integration、E2E                                                                                                                | `M-UX-007`: 色以外で分かることを確かめる                    | M4     | `NOT AVAILABLE`   |
-| `SHR-UX-008` | 9、13    | `A-UX-008`: integration、E2E                                                                                                                | `M-UX-008`: 通知がfocusを奪わないことを確かめる             | M4     | `NOT AVAILABLE`   |
+| `SHR-UX-007` | 9、13    | `A-UX-007`: integration（`SharingSync.integration.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                | `M-UX-007`: 色以外で分かることを確かめる                    | M4     | `NOT RUN`         |
+| `SHR-UX-008` | 9、13    | `A-UX-008`: integration（`SharingSync.integration.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                | `M-UX-008`: 通知がfocusを奪わないことを確かめる             | M4     | `NOT RUN`         |
 | `SHR-UX-009` | 12       | `A-UX-009`: integration（`SharingEntry.integration.test.tsx`、`SharingFlows.integration.test.tsx`。accountの名前は表示しない。実行計画5.4） | `M-UX-009`: login、logout、再loginを行う（利用者）          | M3     | `NOT RUN`         |
 
 ## 11. 地図とhallの共有

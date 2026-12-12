@@ -173,6 +173,23 @@ export function startSharingRuntime(
       write((repository) => repository.saveRoomLink(link, replicas)),
     putReplicas: (records) =>
       write((repository) => repository.putReplicas(records)),
+    listReplicas: (roomId) =>
+      withRepository((repository) => repository.listReplicas(roomId)),
+    storeReplicas: async (records) => {
+      await withRepository((repository) => repository.putReplicas(records));
+      // The state lists the item IDs of each room: add the new ones here,
+      // without reading the database again.
+      let replicaItemIds = state.replicaItemIds;
+      for (const record of records) {
+        const known = replicaItemIds[record.roomId];
+        if (!known || known.includes(record.itemId)) continue;
+        replicaItemIds = {
+          ...replicaItemIds,
+          [record.roomId]: [...known, record.itemId],
+        };
+      }
+      if (replicaItemIds !== state.replicaItemIds) set({ replicaItemIds });
+    },
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
+import { shoppingItem } from "../../../test/sharingFakes";
 import {
   disabledSharingAvailability as flagOff,
   enabledSharingAvailability as enabled,
   incompleteSharingAvailability,
 } from "../../../test/sharingFixtures";
+import { MEMBER_CONTENT_REASON } from "../domain/itemChangeGuard";
+import { EMPTY_SYNC_STATE, type SharingSync } from "../domain/syncState";
 import type {
   LocalEventIdentityChange,
   RoomLinkRecord,
@@ -50,6 +54,8 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     whenStarted: () => Promise.resolve(),
     saveRoomLink: vi.fn((input) => Promise.resolve(link(input.eventName))),
     putReplicas: vi.fn(() => Promise.resolve()),
+    listReplicas: vi.fn(() => Promise.resolve([])),
+    storeReplicas: vi.fn(() => Promise.resolve()),
     applyEventIdentityChange: (change) => {
       changes.push(change);
       return Promise.resolve();
@@ -379,5 +385,190 @@ describe("with the feature gate open", () => {
     await bridge.putReplicas([]);
     expect(fake.runtime.saveRoomLink).toHaveBeenCalledWith(input, []);
     expect(fake.runtime.putReplicas).toHaveBeenCalledWith([]);
+  });
+});
+
+// 同期の本体は、このtabがルームを担当するときだけ読み込む。
+describe("the sync session", () => {
+  const port: ExternalItemChangePort = {
+    readItems: () => null,
+    applyItemChanges: () => Promise.resolve(),
+  };
+  const fakeSync = () => {
+    const listeners = new Set<() => void>();
+    const sync: SharingSync = {
+      getState: vi.fn(() => ({ ...EMPTY_SYNC_STATE, noticesMuted: true })),
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      notifyCommitted: vi.fn(),
+      resolveAttention: vi.fn(),
+      dismissNotice: vi.fn(),
+      setNoticesMuted: vi.fn(),
+      refresh: vi.fn(() => Promise.resolve()),
+      stop: vi.fn(),
+    };
+    return { sync, emit: () => listeners.forEach((listener) => listener()) };
+  };
+  const setup = (
+    role: SharingTabRole,
+    links: RoomLinkRecord[],
+    importFails = false,
+  ) => {
+    const fake = fakeRuntime(role, links);
+    const session = fakeSync();
+    const startSharingSync = vi.fn(() => session.sync);
+    const importSync = vi.fn(() =>
+      importFails
+        ? Promise.reject(new Error("chunk"))
+        : Promise.resolve({ startSharingSync }),
+    );
+    const bridge = createSharingBridge(
+      enabled,
+      () => Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      importSync,
+    );
+    return { fake, session, startSharingSync, importSync, bridge };
+  };
+  const shared = (role: "host" | "member"): RoomLinkRecord => ({
+    ...link("即売会"),
+    uid: "uid-a",
+    role,
+  });
+
+  it("is not loaded while this device has no shared room", async () => {
+    const { bridge, importSync } = setup("owner", []);
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    expect(importSync).not.toHaveBeenCalled();
+    expect(bridge.getSyncState()).toBe(EMPTY_SYNC_STATE);
+    // Reporting a save costs nothing.
+    bridge.notifySnapshotApplied({ eventLists: {} });
+    expect(bridge.editGuard.checkedEventNames?.().size).toBe(0);
+  });
+
+  it("is not loaded in a tab that is not in charge", async () => {
+    const { bridge, importSync } = setup("follower", [shared("member")]);
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    expect(importSync).not.toHaveBeenCalled();
+    expect(bridge.editGuard.checkedEventNames?.().size).toBe(0);
+  });
+
+  it("is not loaded before the application can take received changes", async () => {
+    const { bridge, importSync } = setup("owner", [shared("member")]);
+    bridge.start();
+    await settle();
+    expect(importSync).not.toHaveBeenCalled();
+    bridge.attachApplication(port);
+    await settle();
+    expect(importSync).toHaveBeenCalledOnce();
+  });
+
+  it("starts once for a room this tab is in charge of, and forwards to it", async () => {
+    const { bridge, fake, session, startSharingSync, importSync } = setup(
+      "owner",
+      [shared("member")],
+    );
+    const listener = vi.fn();
+    bridge.subscribeSync(listener);
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    fake.set({ links: [shared("member"), link("夏")] });
+    await settle();
+
+    expect(importSync).toHaveBeenCalledOnce();
+    expect(startSharingSync).toHaveBeenCalledExactlyOnceWith(
+      fake.runtime,
+      port,
+    );
+    expect(listener).toHaveBeenCalled();
+    expect(bridge.getSyncState().noticesMuted).toBe(true);
+
+    const eventLists = { 即売会: [] };
+    bridge.notifySnapshotApplied({ eventLists });
+    expect(session.sync.notifyCommitted).toHaveBeenCalledWith(eventLists);
+    bridge.resolveAttention("room", "a", "reapply");
+    expect(session.sync.resolveAttention).toHaveBeenCalledWith(
+      "room",
+      "a",
+      "reapply",
+    );
+    bridge.dismissNotice(3);
+    bridge.setNoticesMuted(false);
+    await bridge.refreshRoom("room");
+    expect(session.sync.dismissNotice).toHaveBeenCalledWith(3);
+    expect(session.sync.setNoticesMuted).toHaveBeenCalledWith(false);
+    expect(session.sync.refresh).toHaveBeenCalledWith("room");
+
+    listener.mockClear();
+    session.emit();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it("stops when the application is taken away", async () => {
+    const { bridge, session } = setup("owner", [shared("host")]);
+    const detach = bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    detach();
+    expect(session.sync.stop).toHaveBeenCalledOnce();
+    expect(bridge.getSyncState()).toBe(EMPTY_SYNC_STATE);
+  });
+
+  it("asks for the code again after it could not be loaded", async () => {
+    const { bridge, fake, importSync } = setup(
+      "owner",
+      [shared("member")],
+      true,
+    );
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    expect(importSync).toHaveBeenCalledOnce();
+    fake.set({ links: [shared("member")] });
+    await settle();
+    expect(importSync).toHaveBeenCalledTimes(2);
+  });
+
+  // SHR-DATA-008：member の品目内容の編集を、入口で止める。
+  it("checks the item changes of the events it follows, by this device's role", async () => {
+    const { bridge, fake } = setup("owner", [shared("member")]);
+    bridge.start();
+    await settle();
+    const guard = bridge.editGuard;
+    const item = shoppingItem("a");
+    expect([...(guard.checkedEventNames?.() ?? [])]).toEqual(["即売会"]);
+    expect(
+      guard.itemChangeBlockedReason?.("即売会", item, {
+        ...item,
+        title: "改題",
+      }),
+    ).toBe(MEMBER_CONTENT_REASON);
+    expect(
+      guard.itemChangeBlockedReason?.("即売会", item, {
+        ...item,
+        purchaseStatus: "Purchased",
+      }),
+    ).toBeNull();
+    // An event that is not shared is never refused.
+    expect(
+      guard.itemChangeBlockedReason?.("夏", item, { ...item, title: "改題" }),
+    ).toBeNull();
+
+    fake.set({ links: [shared("host")] });
+    expect(
+      guard.itemChangeBlockedReason?.("即売会", item, {
+        ...item,
+        title: "改題",
+      }),
+    ).toBeNull();
+
+    fake.set({ links: [{ ...shared("member"), state: "event-deleted" }] });
+    expect(guard.checkedEventNames?.().size).toBe(0);
   });
 });

@@ -1,0 +1,200 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  EVENT,
+  MEMBER_NAME,
+  closePanel,
+  hostSharesEvent,
+  newDevice,
+  openApp,
+  openInviteAndSignIn,
+  resetServer,
+  restoreEvent,
+} from "./sharingDevices";
+
+// The online sync of a shared event between two browsers, against the
+// Authentication and Firestore emulators with the real rules. Run with
+// `npm run test:sharing-browser`.
+//
+// Each browser context is one device with its own storage. Both hold the
+// event before the room exists, as two people who imported the same sheet.
+
+const MEMBER_CONTENT_REASON =
+  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度）の変更は、共有を作成した人だけができます。";
+
+const card = (page: Page, itemId: string): Locator =>
+  page.locator(`[data-item-id="${itemId}"]`).first();
+const strip = (page: Page): Locator => page.getByTestId("sharing-sync-strip");
+const statusButton = (page: Page, itemId: string, label: string): Locator =>
+  card(page, itemId).getByRole("button", {
+    name: `Current status: ${label}. Click to change.`,
+    exact: true,
+  });
+const setStatus = async (
+  page: Page,
+  itemId: string,
+  from: string,
+  to: string,
+): Promise<void> => {
+  await statusButton(page, itemId, from).click();
+  await page.getByRole("radio", { name: `${to}に変更`, exact: true }).click();
+};
+// The app asks the person who marked an item as sold out whether it will be
+// sold later. It belongs to that person's operation, not to the change.
+const distributionCheck = (page: Page): Locator =>
+  page.getByRole("dialog", { name: "事後通販･頒布可否確認" });
+const closeDistributionCheck = async (page: Page): Promise<void> => {
+  const dialog = distributionCheck(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toBeHidden();
+};
+const synced = (page: Page) =>
+  expect(strip(page)).toHaveAttribute("data-sync-tone", "synced");
+
+test.beforeEach(resetServer);
+
+test("two browsers converge on purchase records, and a received change asks nothing", async ({
+  browser,
+}) => {
+  // Two devices, a cut connection and a reload: longer than the default.
+  test.setTimeout(240_000);
+  const host = await newDevice(browser, "google-host");
+  const member = await newDevice(browser, "google-member");
+  for (const device of [host, member])
+    await device.context.addInitScript(() =>
+      localStorage.setItem("purchaseStatusControlMode", "radial"),
+    );
+  const errors: string[] = [];
+  for (const device of [host, member])
+    device.page.on("pageerror", (error) => errors.push(error.message));
+
+  // The host shares the event; the member holds the same items and links
+  // the room to them.
+  const invite = await hostSharesEvent(host.page, true);
+  await closePanel(host.page);
+  await openApp(member.page);
+  await restoreEvent(member.page, EVENT, "item", true);
+  await openInviteAndSignIn(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  await member.page
+    .getByTestId("sharing-attach-room")
+    .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
+    .click();
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible();
+  await closePanel(member.page);
+  await member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await expect(member.page.getByRole("heading", { name: EVENT })).toBeVisible();
+
+  // Both devices say, in words, that they are up to date.
+  await synced(host.page);
+  await synced(member.page);
+  await expect(strip(host.page)).toContainText("共有：同期済み");
+  await expect(
+    strip(host.page)
+      .getByRole("list", { name: "メンバー" })
+      .getByRole("listitem"),
+  ).toHaveCount(2);
+
+  // The member records a purchase; the host's screen follows.
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  const mark = card(host.page, "item-1").getByTestId("sharing-purchase-mark");
+  await expect(mark).toContainText(
+    `購入記録を最後に変えたのは${MEMBER_NAME}さん`,
+  );
+  await expect(host.page.getByTestId("sharing-sync-notices")).toContainText(
+    MEMBER_NAME,
+  );
+  // A received change is not an operation of this device's user: nothing is
+  // asked, and the item's protection is not changed by it.
+  await expect(host.page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    card(host.page, "item-1").getByRole("button", {
+      name: "保護なし",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await synced(host.page);
+  await synced(member.page);
+
+  // The other way round, with the memo and the price of another item.
+  await setStatus(host.page, "item-2", "未購入", "SoldOut");
+  await closeDistributionCheck(host.page);
+  await card(host.page, "item-3")
+    .getByRole("textbox", { name: "利用者メモ", exact: true })
+    .fill("列が長い");
+  await card(host.page, "item-3")
+    .getByRole("textbox", { name: "利用者メモ", exact: true })
+    .blur();
+  await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
+  await expect(
+    card(member.page, "item-3").getByRole("textbox", {
+      name: "利用者メモ",
+      exact: true,
+    }),
+  ).toHaveValue("列が長い");
+  await expect(member.page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    card(member.page, "item-2").getByTestId("sharing-purchase-mark"),
+  ).toBeVisible();
+
+  // The planned quantity is the host's to change; a member's change is
+  // stopped with the reason, and the host's reaches the member.
+  const memberQuantity = card(member.page, "item-3").getByRole("combobox", {
+    name: "購入予定数量",
+    exact: true,
+  });
+  await memberQuantity.selectOption("2");
+  await expect(member.page.getByText(MEMBER_CONTENT_REASON)).toBeVisible();
+  await expect(memberQuantity).toHaveValue("1");
+  await card(host.page, "item-3")
+    .getByRole("combobox", { name: "購入予定数量", exact: true })
+    .selectOption("3");
+  await expect(memberQuantity).toHaveValue("3");
+
+  // Both changed the same item while the member was cut off: the later one
+  // is not written over the other; its user decides.
+  await member.context.setOffline(true);
+  await setStatus(member.page, "item-1", "購入済", "Postpone");
+  await setStatus(host.page, "item-1", "購入済", "Absent");
+  await synced(host.page);
+  await member.context.setOffline(false);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-tone",
+    "attention",
+    { timeout: 90_000 },
+  );
+  await expect(statusButton(member.page, "item-1", "欠席")).toBeVisible();
+  await member.page.getByTestId("sharing-attention-open").click();
+  const attention = member.page.getByRole("dialog", { name: "要確認の変更" });
+  const row = attention.getByRole("row", { name: /購入の状態/ });
+  await expect(row.getByRole("cell").nth(0)).toHaveText("後回し");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("欠席");
+  await attention
+    .getByRole("button", { name: "この端末の変更をもう一度送る" })
+    .click();
+  await expect(attention).toBeHidden();
+  await expect(statusButton(host.page, "item-1", "後回し")).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
+  await synced(host.page);
+  await synced(member.page);
+
+  // After a reload the device starts from what it stored and agrees again.
+  await openApp(member.page);
+  await member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await synced(member.page);
+  await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});

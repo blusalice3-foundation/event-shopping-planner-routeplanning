@@ -10,6 +10,7 @@ import {
   type SharingClientState,
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
+import type { PurchaseMark, SharingSyncState } from "../domain/syncState";
 
 /*
  * The hooks the application shell uses at startup. They reach nothing that
@@ -112,6 +113,49 @@ export function useSharingStartup(
     if (sharesHere && connection === "idle")
       void client.connect().catch(() => {});
   }, [client, connection, sharesHere]);
+}
+
+/** The sync of the rooms this tab follows. Empty while there is none. */
+export function useSharingSyncState(
+  bridge: SharingBridge = sharingBridge,
+): SharingSyncState {
+  return useSyncExternalStore(
+    bridge.subscribeSync,
+    bridge.getSyncState,
+    bridge.getSyncState,
+  );
+}
+
+/** The followed room of an event, or null. Changes only when that changes. */
+export function useFollowedRoomId(
+  eventName: string | null,
+  bridge: SharingBridge = sharingBridge,
+): string | null {
+  const read = (): string | null =>
+    eventName === null
+      ? null
+      : (bridge
+          .getSyncState()
+          .rooms.find((room) => room.eventName === eventName)?.roomId ?? null);
+  return useSyncExternalStore(bridge.subscribeSync, read, read);
+}
+
+/**
+ * Who last changed the purchase record of one item of a followed room. The
+ * value is the same object until that changes, so a row that reads it is
+ * drawn again only then.
+ */
+export function usePurchaseMark(
+  roomId: string,
+  itemId: string,
+  bridge: SharingBridge = sharingBridge,
+): PurchaseMark | null {
+  const read = (): PurchaseMark | null =>
+    bridge
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)
+      ?.marks.get(itemId) ?? null;
+  return useSyncExternalStore(bridge.subscribeSync, read, read);
 }
 
 // The line above the event list takes this type from here: it is part of the

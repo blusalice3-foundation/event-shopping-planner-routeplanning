@@ -15,7 +15,12 @@ import type {
   RuntimeGate,
   UserRoomLists,
 } from "../domain/roomDocuments";
-import type { ServerItem, SharedItemFields } from "../domain/sharedItem";
+import type {
+  ServerItemRecord,
+  ServerTime,
+  SharedItemFields,
+} from "../domain/sharedItem";
+import type { ItemOperation } from "../domain/syncOperations";
 
 /** The signed-in account. The app holds no name or address of it. */
 export interface SharingUser {
@@ -76,6 +81,51 @@ export interface LeaveRoomInput {
   lists: UserRoomLists;
 }
 
+/** Where a listener hands over what the server confirmed, and its end. */
+export interface WatchHandlers<T> {
+  next(value: T): void;
+  /**
+   * The listener ended (a `SharingServerError`). It does not start again by
+   * itself: the caller decides whether to attach a new one.
+   */
+  error(error: unknown): void;
+  /**
+   * The listener lost the server and goes on trying by itself. Until the
+   * next `next`, what was handed over may be out of date.
+   */
+  stale?(): void;
+}
+
+/** The number of items of a room and the sum of their `rowVersion`. */
+export interface ItemsSummary {
+  count: number;
+  versionSum: number;
+}
+
+export type ItemOperationOutcome =
+  /** Written by this request. */
+  | "applied"
+  /** A retry of an operation the server already holds. */
+  | "confirmed"
+  /** The server already was in the state the operation wants. */
+  | "same-state"
+  | "conflict"
+  /** The result would break the item's rules; nothing was written. */
+  | "invalid"
+  /** Another operation of the request stopped it; this one was not tried. */
+  | "not-attempted";
+
+export interface ItemOperationResult {
+  operationId: string;
+  itemId: string;
+  outcome: ItemOperationOutcome;
+  /**
+   * The item as the server holds it after the request (for `applied`, as
+   * this request wrote it). Null when the room holds no such item.
+   */
+  server: ServerItemRecord | null;
+}
+
 export interface SharingServerApi {
   /** Null when the gate document does not exist: everything stays closed. */
   getRuntimeGate(): Promise<RuntimeGate | null>;
@@ -96,8 +146,43 @@ export interface SharingServerApi {
     items: readonly NewServerItem[],
   ): Promise<void>;
   countItems(roomId: string): Promise<number>;
-  listItems(roomId: string): Promise<ServerItem[]>;
+  listItems(roomId: string): Promise<ServerItemRecord[]>;
   deleteItems(roomId: string, itemIds: readonly string[]): Promise<void>;
+  /** One aggregate read: the count and the sum of every `rowVersion`. */
+  summarizeItems(roomId: string): Promise<ItemsSummary>;
+  /**
+   * Hands over the items whose `updatedAt` is later than `after` (every
+   * item when null), and each later change, as the server confirmed them.
+   * An empty list means "the server has answered and nothing changed".
+   * Returns the function that detaches the listener.
+   */
+  watchItems(
+    roomId: string,
+    after: ServerTime | null,
+    handlers: WatchHandlers<ServerItemRecord[]>,
+  ): () => void;
+  /**
+   * Up to 100 changes of different items as one transaction (protocol 5.4):
+   * every item is read first, and either all the changes that are still
+   * needed are written or none is. A conflict is an answer, not a failure.
+   */
+  commitItemOperations(
+    roomId: string,
+    uid: string,
+    operations: readonly ItemOperation[],
+  ): Promise<ItemOperationResult[]>;
+
+  /** Null: the room document does not exist. */
+  watchRoom(
+    roomId: string,
+    handlers: WatchHandlers<RoomDocument | null>,
+  ): () => void;
+  watchMembers(
+    roomId: string,
+    handlers: WatchHandlers<MemberDocument[]>,
+  ): () => void;
+  /** Sets the member's `lastSeenAt` to the server's time (protocol 5.6). */
+  touchMember(roomId: string, uid: string): Promise<void>;
 
   listMembers(roomId: string): Promise<MemberDocument[]>;
   setMemberColor(
