@@ -68,6 +68,11 @@ export interface SharingClient {
   startSignIn(): void;
   signOut(): Promise<void>;
   setPendingInvite(secret: string | null): void;
+  /**
+   * A fragment that arrived while the app was open (an invite link opened
+   * in this tab). True when the sharing screen has something to show.
+   */
+  receiveAddressFragment(fragment: LaunchFragment): boolean;
   dismissNotices(): void;
   /** Null until the SDK is loaded and an account is signed in. */
   session(): SharingClientSession | null;
@@ -231,6 +236,21 @@ export function createSharingClient(
     setPendingInvite(secret) {
       adoptLaunch();
       set({ pendingInvite: secret, inviteNotice: null });
+    },
+    receiveAddressFragment(fragment) {
+      if (!availability.enabled) return false;
+      adoptLaunch();
+      if (fragment.kind === "invite") {
+        set({ pendingInvite: fragment.secret, inviteNotice: null });
+        return true;
+      }
+      if (fragment.kind === "invite-invalid") {
+        set({ inviteNotice: INVITE_INVALID_NOTICE });
+        return true;
+      }
+      // The return of a login always loads the page, and is handled at
+      // startup. One that arrives any other way is not acted on.
+      return false;
     },
     dismissNotices() {
       set({ signInNotice: null, inviteNotice: null });

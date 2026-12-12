@@ -375,17 +375,78 @@ M2を完了とした後も、利用者の判断を待っている点（2026-12-1
 - flag ONのbuild（架空の設定値）のpreviewで、次を見た。event一覧の1行と共有の画面が出る。共有の
   画面を開いても、外部への通信が起きない。招待URLを開くと、address barからfragmentが消え、
   招待秘密が保存場所（localStorage、sessionStorage、IndexedDB）に残らない。
+- 同じpreviewへ、利用者のeventのbackup（150件）を取り込んで、loginの前まで（共有の入口、loginの
+  案内、招待URLの入力）を見た。loginはしていない。
+  - eventごとのmenuの「共有」と、side menuの「共有」から、共有の画面が開く。loginの前は、loginの
+    案内を表示する。loginの後は、「イベントの共有を始める」の一覧からeventを選ぶ。
+  - Tabとshift+Tabは、dialogの中だけを回る。Escで閉じる。event一覧の1行とeventのmenuから開いた
+    場合は、閉じると、開いたbuttonへfocusが戻る。side menuから開いた場合は、menuが閉じてbuttonが
+    なくなるので、focusの戻り先がない。
+  - 幅320pxと、200% zoomに当たる幅512pxで、横のscrollが出ない。「閉じる」が画面の中にあり、buttonの
+    高さは44px以上である。dialogの名前は「共有」で、`aria-modal`が付く。
+  - 150件のitemの値（ID、文字数、数量、価格、購入状態、優先度）は、作成前の検査の規則に掛からない。
+    これは、保存されたitemを規則と照らした結果である。作成の確認の画面は、loginが要るので見ていない。
+- この確認で、開いた直後のfocusが、読み込みの順によって招待URLの入力欄へ入る場合があることが
+  分かった。開いた直後のfocusを、見出し「共有」へ置くように直した。
+
+test用projectでの確認（2026-12-12。利用者の了承を得て行った）:
+
+- 条件: この実装を、test用projectの設定でbuildし、`http://localhost:4195`で配信した。rulesとindex定義を
+  test用projectへdeployし、利用者がconsoleで`sharingConfig/runtime`を作って3つのgateをtrueにした。
+  hostはChrome、参加者は別のbrowserで、利用者が別々のGoogle accountでloginした。書いたのは、作り物の
+  event（5件）から作ったroomだけである。
+- loginの往復が、どちらのbrowserでも通った。参加者は、招待を開いたままloginし、戻った後に参加preview
+  が出た。loginの後、address barにfragmentが残らず、loginの間の控えも残らない。
+- 作成: 確認の画面に、件数、上限、期限、共有されるものの説明が出る。作成の後、状態、期限、人数、
+  参加者、招待のURLとQRが出る。招待秘密は、localStorage、sessionStorage、IndexedDBのどこにも残らない。
+  通信先は、`identitytoolkit.googleapis.com`と`firestore.googleapis.com`だけだった。
+- reloadの後、event一覧の1行に「共有中」のeventが出て、roomと招待をserverから読み直せる。
+- 参加: previewに、event名、招待した人、件数、期限、人数の上限が出る。参加の後、同じ名前のeventが
+  手元にあっても、品目のIDが一致しないので、別のeventとして取り込む案内になる。hostの画面でも、
+  参加者が2人になる。
+- 完了条件のうち、次を実際のserverで見た。
+  - 同名eventをID確認なしにmergeしない（上のとおり）。
+  - reload後に、非秘密のlinkだけからroomを復元できる。
+  - 端末の結び付けを外した後、accountからroomを見つけて、同じ品目を持つeventへ結び付け直せる
+    （hostと参加者の両方。応答を失った場合と、別の端末でloginした場合に当たる経路）。hostは、
+    そこから終了もできる。
+  - 無効な招待（作り物の秘密、作り直す前の招待、終了したroomの招待）は、「この招待は無効です」と
+    表示する。
+- 招待の作り直し、参加者の退出（手元のeventは残り、hostの画面の人数が1人へ戻る）、hostの終了が通った。
+- 見ていないもの: 期限切れの招待、満員、受付停止、作成途中のroomへの参加。これらは、emulatorと
+  作り物のserverの試験だけで確かめている。
+- 確認の後、rulesを全拒否へ戻し、4つのpath（`sharingRooms`、`sharingInvites`、`sharingUsers`、
+  `sharingConfig`）を削除するcommandを実行した。CLIは削除した件数を表示しないので、削除の後の状態は
+  consoleで見る。両方のbrowserの`localhost:4195`の保存領域と、buildの出力を消した。Firebase
+  Authenticationには、loginした2つのaccountのuserが残る（consoleで消せる）。
+- 記録は`artifacts/sharing-m3-real-check-20261212/README.md`にある。
+
+この確認で見つけて直した不具合（2件）:
+
+- 取り込みで出る保存の確認（アプリ共通のdialog）が、共有の画面の後ろに出て、押せなかった。取り込みが
+  そこで止まっていた。共有の画面を、保存の確認より1段下の層へ移し、画面の並びも変えた。画面の試験
+  （jsdom）は、保存の関数を作り物にしていたので、これを見つけられなかった。2つのdialogを並べた試験を
+  足した。直したbuildで、確認が共有の画面の上に出て、取り込みが終わることを見た。
+- アプリを開いたままのtabで招待URLを開くと（pageは読み込み直されず、fragmentだけが変わる）、招待を
+  取り込まず、秘密がaddress barに残った。fragmentの変化を見張り、起動時と同じように取り込んで
+  address barから除くようにした（設計7.2）。直したbuildで、両方のbrowserで見た。
+- 2件を直した後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、
+  `test:worker`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
+  `verify:test-project-membership`、`verify:coverage-policy`。browser試験、release buildの検証、
+  `test:sharing-client`は、この後は流していない。
 
 残っている項目:
 
-- 実際のGoogle accountでのlogin、test用projectでの作成と参加は、行っていない（rulesのdeployと実際の
-  書込が要るため、利用者の了承を得てから行う）。productionの配信先（HTTPS）でのloginと、installした
-  画面への戻り方の確認も、まだである。手順は検証計画12章にある。
-- 共有の画面のbrowser試験（複数のbrowser context）は、まだない。
+- productionの配信先（HTTPS）でのloginと、installした画面への戻り方の確認は、まだである。手順は
+  検証計画12章にある。
+- 共有の画面のbrowser試験（複数のbrowser context）は、まだない。上の1件目の不具合は、この試験が
+  あれば見つかる種類のものである。
 - 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、
   参加で受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
-- 共有の画面の、keyboard、focus、200% zoom、screen readerの手動の確認は、行っていない。event一覧の
-  eventごとのmenuの「共有」は、自動試験だけで確かめた（previewでは、eventのある状態を作っていない）。
+- loginの後の画面のkeyboard、focus、zoomの確認は、行っていない（test用projectでの確認は、操作が
+  通ることだけを見た）。screen readerでの確認は、どの画面でも行っていない。
+- side menuから共有を開いた場合の、閉じた後のfocusの戻り先がない。
+- loginの前にeventの「共有」を選ぶと、loginの案内になる。loginの後は、一覧からeventを選び直す。
 
 利用者の判断を待っている点:
 

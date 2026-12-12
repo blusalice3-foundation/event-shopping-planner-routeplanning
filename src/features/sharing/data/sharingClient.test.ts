@@ -431,3 +431,53 @@ describe("an invite the user opens by hand", () => {
     expect(local.values.size + session.values.size).toBe(0);
   });
 });
+
+// アプリを開いたままのタブで招待のURLを開いた場合（ページは読み込み直されない）。
+describe("a fragment that arrives while the app is open", () => {
+  it("takes an invite in, in memory only, in place of the one that was open", () => {
+    const { client, loader, local, session } = setup();
+    client.setPendingInvite("0".repeat(32));
+    expect(
+      client.receiveAddressFragment({ kind: "invite", secret: SECRET }),
+    ).toBe(true);
+    expect(client.getState()).toMatchObject({
+      pendingInvite: SECRET,
+      inviteNotice: null,
+    });
+    expect(loader.load).not.toHaveBeenCalled();
+    expect(local.values.size + session.values.size).toBe(0);
+  });
+
+  it("reports a damaged invite link", () => {
+    const { client } = setup();
+    expect(client.receiveAddressFragment({ kind: "invite-invalid" })).toBe(
+      true,
+    );
+    expect(client.getState().inviteNotice).toBe(INVITE_INVALID_NOTICE);
+    expect(client.getState().pendingInvite).toBeNull();
+  });
+
+  it("does not act on anything else", () => {
+    const { client } = setup();
+    expect(client.receiveAddressFragment({ kind: "none" })).toBe(false);
+    expect(
+      client.receiveAddressFragment({
+        kind: "sign-in-return",
+        value: { idToken: null, state: "s", error: "access_denied" },
+      }),
+    ).toBe(false);
+    expect(client.getState()).toMatchObject({
+      pendingInvite: null,
+      inviteNotice: null,
+      signInNotice: null,
+    });
+  });
+
+  it("does nothing with the feature gate closed", () => {
+    const { client } = setup({ availability: disabledSharingAvailability });
+    expect(
+      client.receiveAddressFragment({ kind: "invite", secret: SECRET }),
+    ).toBe(false);
+    expect(client.getState().pendingInvite).toBeNull();
+  });
+});

@@ -109,6 +109,11 @@ export function fakeSharingClient(
     setPendingInvite: vi.fn((secret: string | null) =>
       set({ pendingInvite: secret, inviteNotice: null }),
     ),
+    receiveAddressFragment: vi.fn((fragment) => {
+      if (fragment.kind !== "invite") return false;
+      set({ pendingInvite: fragment.secret, inviteNotice: null });
+      return true;
+    }),
     dismissNotices: vi.fn(() =>
       set({ signInNotice: null, inviteNotice: null }),
     ),

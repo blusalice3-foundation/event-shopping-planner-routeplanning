@@ -642,10 +642,16 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
     [eventLists],
   );
   const session = useSharingSession(events, dependencies);
+  // The contents arrive in steps (the records, then the connection), so the
+  // first control is not the same from one opening to the next. The heading
+  // is always there; starting on it keeps the reading order and does not
+  // open the on-screen keyboard.
+  const headingRef = React.useRef<HTMLHeadingElement>(null);
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
     isOpen: true,
     containExternalFocus: true,
     onEscape: onClose,
+    initialFocusRef: headingRef,
   });
   // The part that talks to the server is loaded when the panel opens, and
   // only in the tab that is in charge of sharing (design 4.3). A returning
@@ -661,14 +667,23 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
     <div
       ref={dialogRef}
       onKeyDown={onDialogKeyDown}
-      className="fixed inset-0 z-[21000] flex items-center justify-center bg-black/50 p-4"
+      // One step under the application's confirmation dialog (21000):
+      // taking a room in saves an event, and the confirmation of that save
+      // has to come up over this panel, not under it.
+      className="fixed inset-0 z-[20000] flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="共有"
       data-testid="sharing-panel"
     >
       <section className="flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white p-5 text-slate-900 shadow-xl dark:bg-slate-800 dark:text-slate-100">
-        <h2 className="mb-3 shrink-0 text-lg font-bold">共有</h2>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="mb-3 shrink-0 text-lg font-bold outline-none"
+        >
+          共有
+        </h2>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <SharingPanelBody
             session={session}

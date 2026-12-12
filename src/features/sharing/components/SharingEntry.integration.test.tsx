@@ -19,6 +19,7 @@ import type {
   SharingBridgeState,
 } from "../bridge/sharingBridge";
 import type { SharingClientState } from "../data/sharingClient";
+import type { watchSharingAddress } from "../data/sharingLaunch";
 import { useSharingStartup } from "../hooks/useSharingBridgeState";
 import type { SharingSession } from "../hooks/useSharingSession";
 import type {
@@ -232,6 +233,36 @@ describe("useSharingStartup", () => {
     await act(async () => {});
     expect(open).toHaveBeenCalledOnce();
     expect(fake.client.connect).toHaveBeenCalledOnce();
+  });
+
+  // アプリを開いたままのタブで招待のURLを開いたときも、共有の画面を開く。
+  it("opens the panel and connects when an invite arrives while the app is open", async () => {
+    const fake = fakeSharingClient();
+    const open = vi.fn();
+    let arrive!: Parameters<typeof watchSharingAddress>[0];
+    const stop = vi.fn();
+    const watch = vi.fn((onFragment: typeof arrive) => {
+      arrive = onFragment;
+      return stop;
+    });
+    const view = renderHook(() =>
+      useSharingStartup(open, fakeBridge(bridgeState()), fake.client, watch),
+    );
+    await act(async () => {});
+    expect(open).not.toHaveBeenCalled();
+
+    // 共有に関係のない変化では、何もしない。
+    await act(async () => arrive({ kind: "none" }));
+    expect(open).not.toHaveBeenCalled();
+    expect(fake.client.connect).not.toHaveBeenCalled();
+
+    await act(async () => arrive({ kind: "invite", secret: "s".repeat(32) }));
+    expect(fake.client.getState().pendingInvite).toBe("s".repeat(32));
+    expect(open).toHaveBeenCalledOnce();
+    expect(fake.client.connect).toHaveBeenCalledOnce();
+
+    view.unmount();
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   // 共有中のイベントがある端末では、担当のタブがloginの状態を確かめる。

@@ -9,6 +9,7 @@ import {
   type SharingClient,
   type SharingClientState,
 } from "../data/sharingClient";
+import { watchSharingAddress } from "../data/sharingLaunch";
 
 /*
  * The hooks the application shell uses at startup. They reach nothing that
@@ -72,12 +73,15 @@ export function useSharingClientState(
  * - this device already has a shared event and this tab is in charge: the
  *   server part is loaded, so the login state is known without asking.
  *
- * In every other case nothing is loaded until the user opens sharing.
+ * Later, an invite link opened in this tab is handled like one the app was
+ * opened with. In every other case nothing is loaded until the user opens
+ * sharing.
  */
 export function useSharingStartup(
   openPanel: () => void,
   bridge: SharingBridge = sharingBridge,
   client: SharingClient = sharingClient,
+  watchAddress: typeof watchSharingAddress = watchSharingAddress,
 ): void {
   const openRef = useRef(openPanel);
   openRef.current = openPanel;
@@ -86,6 +90,17 @@ export function useSharingStartup(
     openRef.current();
     void client.connect().catch(() => {});
   }, [client]);
+  // An invite link opened in this tab while the app is running: the page is
+  // not loaded again, only the fragment of the address changes.
+  useEffect(
+    () =>
+      watchAddress((fragment) => {
+        if (!client.receiveAddressFragment(fragment)) return;
+        openRef.current();
+        void client.connect().catch(() => {});
+      }),
+    [client, watchAddress],
+  );
   const state = useSharingBridgeState(bridge);
   const connection = useSharingClientState(client).connection;
   const runtime = state.runtime;

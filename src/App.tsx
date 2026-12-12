@@ -2408,7 +2408,8 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-200 font-sans">
-      <MutationConfirmationDialog application={application} />
+      {/* 共有の画面は、保存の確認より先に置く。共有の取り込みはイベントを保存するので、
+          その確認は共有の画面の上に出る必要がある（後に置いたものが上になる）。 */}
       {sharingPanelOpen && SharingPanel && (
         <Suspense fallback={null}>
           <SharingPanel
@@ -2419,6 +2420,7 @@ const App: React.FC = () => {
           />
         </Suspense>
       )}
+      <MutationConfirmationDialog application={application} />
       {placementRejection && (
         <div
           role="alert"

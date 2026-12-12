@@ -65,8 +65,11 @@ M3の後の状態:
   - emulator: clientのroom操作を、実際のrulesに対して動かす（`npm run test:sharing-client`。3章）。
 - 作り物のserver（`src/test/sharingFakeServer.ts`）は、rulesと同じ場面で拒否を返すように作ってある。
   rulesそのものではない。rulesを変えたときは、作り物のserverと、emulatorの試験の両方を見直す。
-- 実際のGoogle login、test用projectでの作成と参加、sharing用のE2E（複数のbrowser context）は、
-  まだ行っていない。実際のGoogle loginは、自動試験に入れない。
+- 実際のGoogle loginと、test用projectでの作成、参加、取り込み、退出、終了は、手動で1回通した
+  （2026-12-12。結果は[実行計画](./sharing-feature-plan.md) 5.4）。sharing用のE2E（複数のbrowser
+  context）は、まだない。実際のGoogle loginは、自動試験に入れない。
+- 画面の試験（integration）は、保存の関数を作り物にしている。共有の画面と、アプリ共通の保存の確認の
+  重なりは、2つを並べた試験（`SharingPanel.integration.test.tsx`）で確かめる。
 - M3の時点で通った検査は、[実行計画](./sharing-feature-plan.md) 5.4の実施結果にある。性能は
   測定していない。
 

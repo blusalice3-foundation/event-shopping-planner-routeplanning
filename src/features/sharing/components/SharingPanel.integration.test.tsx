@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type React from "react";
 import { describe, expect, it, vi } from "vitest";
+import { MutationConfirmationDialog } from "../../app-shell/components/MutationConfirmationDialog";
+import { isTopModal } from "../../../utils/modalFocusBoundary";
 import type {
   SharingBridge,
   SharingBridgeState,
@@ -447,6 +450,89 @@ describe("SharingPanel", () => {
       key: "Escape",
     });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  // 中身は段階を追って出るので、開いた直後のfocusは見出しへ置く
+  // （招待のURLの入力欄へ入ると、端末の文字入力が開いてしまう）。
+  it("starts with the focus on its heading, whatever has been loaded", async () => {
+    const fake = fakeBridge();
+    renderPanel(fake.bridge);
+    const heading = screen.getByRole("heading", { name: "共有", level: 2 });
+    expect(heading).toHaveFocus();
+    await settle();
+    expect(screen.getByLabelText("招待のURL")).toBeVisible();
+    expect(heading).toHaveFocus();
+  });
+
+  // 共有の取り込みはイベントを保存する。その保存の確認（アプリ共通のdialog）は、
+  // 共有の画面の上に出る。下に出ると、押せないまま取り込みが止まる。
+  it("lets the application's save confirmation come up over the panel", async () => {
+    const fake = fakeBridge();
+    const client = fakeSharingClient().client;
+    const confirm = vi.fn();
+    const application = (pending: boolean) =>
+      ({
+        confirmations: pending
+          ? [
+              {
+                token: "t",
+                confirmation: {
+                  title: "保存の確認",
+                  details: ["ユーザー登録"],
+                  comparison: "c",
+                },
+              },
+            ]
+          : [],
+        isConfirmationBusy: false,
+        cancel: vi.fn(),
+        confirm,
+        choose: vi.fn(),
+      }) as unknown as React.ComponentProps<
+        typeof MutationConfirmationDialog
+      >["application"];
+    // The order in the application: the confirmation is the earlier element.
+    const tree = (pending: boolean) => (
+      <>
+        <style>{`
+          .z-\\[21000\\] { position: fixed; z-index: 21000; }
+          .z-\\[20000\\] { position: fixed; z-index: 20000; }
+        `}</style>
+        <MutationConfirmationDialog application={application(pending)} />
+        <SharingPanel
+          eventLists={{}}
+          onClose={vi.fn()}
+          dependencies={{
+            bridge: fake.bridge,
+            client,
+            actions: fakeRoomActions(),
+          }}
+        />
+      </>
+    );
+    const view = render(tree(false));
+    await settle();
+    const panel = screen.getByRole("dialog", { name: "共有" });
+    expect(isTopModal(panel)).toBe(true);
+
+    view.rerender(tree(true));
+    const confirmation = screen.getByRole("dialog", { name: "保存の確認" });
+    expect(isTopModal(confirmation)).toBe(true);
+    expect(confirmation).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+    // 共有の画面は、確認へ移ったfocusを引き戻さない。
+    const save = within(confirmation).getByRole("button", {
+      name: "確認して保存",
+    });
+    act(() => save.focus());
+    expect(save).toHaveFocus();
+    fireEvent.click(save);
+    expect(confirm).toHaveBeenCalledWith("t");
+
+    view.rerender(tree(false));
+    expect(isTopModal(panel)).toBe(true);
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("says so in a build without sharing", async () => {

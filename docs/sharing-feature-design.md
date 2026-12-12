@@ -525,6 +525,9 @@ M3の実装で決まった点（2026-12-11）:
 - clientがCSPRNGで128 bit以上の招待秘密を生成し、それを文書IDとする招待文書を作る。
 - URLのfragmentへ招待秘密を入れ、queryやRefererへ流さない。
 - clientはfragment読取直後に`history.replaceState`を行い、参加に必要な間だけmemoryで保持する。
+- アプリを開いたままのtabで招待URLを開いた場合は、pageが読み込み直されず、fragmentだけが変わる。
+  この変化（`hashchange`）も見張り、起動時と同じように取り込んでaddress barから除く
+  （`data/sharingLaunch.ts`の`watchSharingAddress`）。feature gateが閉じているbuildでは、見張らない。
 - loginのために画面を移るので、未loginの利用者が招待URLを開いた場合は、戻ってくるまでの間だけ、
   招待秘密を`sessionStorage`へ一時的に置く。戻った直後に消す。
 - install済みの端末のChromeのtabで招待URLを開いてloginした場合は、installした画面へ戻るため、
