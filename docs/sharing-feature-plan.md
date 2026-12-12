@@ -697,23 +697,23 @@ M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設�
 - `npm run test:sharing-client`へ、同期の試験を足した。2つのfileを順に実行する指定を付けた。
 - browserの試験の共通の手順を、1つのfile（`tests/sharing-browser/sharingDevices.ts`）へ移した。
 
-通った検査（入口と入力の規則、足した試験を含む作業ツリー）: `typecheck`、`lint`、`test:encoding`、
-`test:unit`（3,558件）、`test:integration`（1,444件）、`test:worker`（299件）、`test:sharing-rules`
-（201件）、`test:sharing-client`（19件）、`test:sharing-browser`（6件）、`test:coverage`、
-`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
-`verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。
-`format:check`は、repositoryのfileについては通る（管理外の`.claude/launch.json`の1件で失敗する。
-M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品、入口の表示、Firebaseの通信先が入っていない
-ことを確かめた（規則と保存の時点の検査の文は入るが、呼ばれない）。
+通った検査（入口と入力の規則、通知の設定の保存、足した試験を含む。最後のcommitの内容）:
+`typecheck`、`lint`、`test:encoding`、`test:unit`（3,558件）、`test:integration`（1,444件）、
+`test:worker`（299件）、`test:sharing-rules`（201件）、`test:sharing-client`（19件）、
+`test:sharing-browser`（6件）、`test:coverage`、`verify:architecture`、`verify:csp-policy`、
+`verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
+`verify:provider-policy`。`format:check`は、repositoryのfileについては通る（管理外の
+`.claude/launch.json`の1件で失敗する。M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品、入口の
+表示、Firebaseの通信先が入っていないことを確かめた（規則と保存の時点の検査の文は入るが、
+呼ばれない。確かめたのは、入口と入力の規則を足した時点である）。
 
-入口と入力の規則を足したcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+通知の設定の保存を足したcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証と、
 `test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）が
-通った。最初のM4のcommitの後にも、同じ2つが、同じ件数で通っている。これは機能の確認であり、性能の
-合格ではない。
+通った。最初のM4のcommitの後と、入口と入力の規則を足したcommitの後にも、同じ2つが、同じ件数で
+通っている。これは機能の確認であり、性能の合格ではない。
 
-accessibilityの試験（`@a11y`の2件）は、入口と入力の規則を足した作業ツリーのbuild（flag OFF）に対して
-通った。`npm run test:a11y`そのもの（releaseの検証を含む）は、実行していない。共有がONの画面を
-対象にしたaccessibilityの自動検査は、ない。
+accessibilityの試験（`@a11y`の2件）は、同じclean working treeのrelease build（flag OFF）に対して
+通った。共有がONの画面を対象にしたaccessibilityの自動検査は、ない。
 
 M4の時点で残っていること:
 
