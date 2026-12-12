@@ -122,11 +122,10 @@ const CreateRoomDialog: React.FC<{
           onChange={(event) => setNickname(event.target.value)}
         />
       </label>
-      {progress && (
-        <p role="status" className={noteClass}>
-          {progress}
-        </p>
-      )}
+      {/* 先に置いておき、後から文を入れる（読み上げに確実に渡すため）。 */}
+      <p role="status" className={progress ? noteClass : undefined}>
+        {progress}
+      </p>
       <ErrorNote message={action.error} />
       {action.error && (
         <p className={noteClass}>

@@ -123,11 +123,10 @@ function InviteSection({
             <button type="button" className={primaryButtonClass} onClick={copy}>
               URLをコピー
             </button>
-            {copied && (
-              <span role="status" className="text-sm">
-                コピーしました。
-              </span>
-            )}
+            {/* 先に置いておき、後から文を入れる（読み上げに確実に渡すため）。 */}
+            <span role="status" className="text-sm">
+              {copied && "コピーしました。"}
+            </span>
           </div>
           <InviteQr text={url} />
         </>
@@ -211,6 +210,7 @@ const RoomDetail: React.FC<{
       }
     });
   };
+  const membersHeadingId = React.useId();
   return (
     <section
       ref={sectionRef}
@@ -269,8 +269,13 @@ const RoomDetail: React.FC<{
           </dl>
           {snapshot.members && (
             <>
-              <h4 className={headingClass}>参加者</h4>
-              <ul className="my-1 list-disc pl-5 text-sm">
+              <h4 id={membersHeadingId} className={headingClass}>
+                参加者
+              </h4>
+              <ul
+                aria-labelledby={membersHeadingId}
+                className="my-1 list-disc pl-5 text-sm"
+              >
                 {snapshot.members.map((member) => (
                   <li key={member.uid}>
                     {member.nickname}
@@ -309,11 +314,10 @@ const RoomDetail: React.FC<{
           )}
         </>
       )}
-      {progress && (
-        <p role="status" className={noteClass}>
-          {progress}
-        </p>
-      )}
+      {/* 先に置いておき、後から文を入れる（読み上げに確実に渡すため）。 */}
+      <p role="status" className={progress ? noteClass : undefined}>
+        {progress}
+      </p>
       <ErrorNote message={action.error} />
       {confirm && confirm !== "replace-invite" ? (
         <ConfirmGroup

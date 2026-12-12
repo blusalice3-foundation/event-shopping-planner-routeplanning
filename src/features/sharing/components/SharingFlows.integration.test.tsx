@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createFakeSharingWorld,
@@ -254,8 +255,13 @@ describe("creating a room", () => {
       "sharing-invite-url",
     )) as HTMLInputElement;
     const first = url.value;
+    // 読み上げに渡る場所は先に置いてあり、押した後に文が入る。
+    const copyStatus = within(screen.getByTestId("sharing-invite"))
+      .getAllByRole("status")
+      .find((element) => element.tagName === "SPAN");
+    expect(copyStatus).toBeEmptyDOMElement();
     click("URLをコピー");
-    expect(await screen.findByText("コピーしました。")).toBeVisible();
+    expect(await screen.findByText("コピーしました。")).toBe(copyStatus);
     expect(writeText).toHaveBeenCalledExactlyOnceWith(first);
 
     click("招待を作り直す");
@@ -786,6 +792,89 @@ describe("where the focus goes when the panel changes what it shows", () => {
     press("終了する", screen.getByRole("group", { name: "確認" }));
     await screen.findByText("共有中のイベントはありません。");
     await waitFor(() => expect(heading()).toHaveFocus());
+  });
+});
+
+// 読み上げに使われる名前・役割・構造を、axeの規則で検査する（中程度以上の違反が0件）。
+// 色の対比は、jsdomでは計算できないので対象外。実際の読み上げは、手動の確認で確かめる。
+describe("what a screen reader is given on each screen", () => {
+  const violations = async () => {
+    const result = await axe.run(document.body, {
+      resultTypes: ["violations"],
+      rules: { "color-contrast": { enabled: false } },
+    });
+    return result.violations
+      .filter(({ impact }) =>
+        ["moderate", "serious", "critical"].includes(impact ?? ""),
+      )
+      .map(({ id, nodes }) => ({
+        id,
+        targets: nodes.map(({ target }) => target.join(" ")),
+      }));
+  };
+
+  it("has no violation before a login and on the list after it", async () => {
+    const world = createFakeSharingWorld();
+    const signedOut = renderPanel({ world, uid: null });
+    await screen.findByRole("button", { name: "Googleでログイン" });
+    expect(await violations()).toEqual([]);
+    signedOut.unmount();
+
+    renderPanel({ world, uid: "host", eventLists: { [EVENT]: items(2) } });
+    await screen.findByText("共有中のイベントはありません。");
+    expect(await violations()).toEqual([]);
+  });
+
+  it("has no violation while a room is created, shown, and asked about", async () => {
+    const world = createFakeSharingWorld();
+    renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(2) },
+      intent: { eventName: EVENT },
+    });
+    await screen.findByTestId("sharing-create-room");
+    expect(await violations()).toEqual([]);
+
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-qr");
+    await screen.findByText("共有中です。");
+    expect(await violations()).toEqual([]);
+    // 参加者の一覧は、listとして読まれる。
+    const members = screen.getByRole("list", { name: "参加者" });
+    expect(within(members).getAllByRole("listitem")).toHaveLength(1);
+    // 招待のQRは、名前のある画像として読まれる。
+    expect(screen.getByRole("img", { name: "招待のQRコード" })).toBeVisible();
+
+    click("共有を終了する");
+    screen.getByRole("group", { name: "確認" });
+    expect(await violations()).toEqual([]);
+  });
+
+  it("has no violation on the join preview, on taking a room in, and on a refused invite", async () => {
+    const world = createFakeSharingWorld();
+    const { secret } = await hostedRoom(world);
+    const guest = renderPanel({ world, uid: "guest", invite: secret });
+    await screen.findByTestId("sharing-join-preview");
+    expect(await violations()).toEqual([]);
+
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    expect(await violations()).toEqual([]);
+    guest.unmount();
+
+    renderPanel({
+      world,
+      uid: "other",
+      invite: "0123456789abcdefghijklmnopqrstuv",
+    });
+    // 断られた理由は、すぐに読み上げられる（alert）。
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "この招待は無効です",
+    );
+    expect(await violations()).toEqual([]);
   });
 });
 
