@@ -805,9 +805,20 @@ test用projectでの確認（2026-12-13。利用者の了承を得て行った�
   （8件）、`test:sharing-client`（19件）、`test:coverage`、`verify:architecture`、`verify:csp-policy`、
   `verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
   `verify:provider-policy`。`test:sharing-rules`は実行していない（rulesを変えていない）。
-  `build:release-a`の検証、`test:browser:functional`、accessibilityの試験は、commitの後のclean working
-  treeで行うもので、この変更の後には実行していない。
-- 性能は、この変更の後には測っていない（性能未確認）。2の部品は、listとfocus modeの画面に、対象の 品目とlistを見比べる処理を1つ足す（確認を開いていない間は、何も比べない）。
+- commitの後のclean working treeで行った検査（flag OFF。2026-12-13）:
+  - `build:release-a`の検証は、通った。
+  - `test:browser:functional`（4並列。再試行なし）は、3回流した。1回目と2回目は、623件が通り、1件が
+    失敗した（skipは54件）。失敗したのは別々の試験で、どちらも、試験の最初にpageを読み込むところで
+    止まった（1回目は`edit-execute-range-selection.spec.ts`の1件で、browserが`ERR_NO_BUFFER_SPACE`を
+    返した。2回目は`cross-feature-consistency.spec.ts`の1件で、画面が「読み込み中...」のまま時間切れに
+    なった）。3回目は、624件が通り、失敗は0件だった（skipは54件）。
+  - 失敗した2件を、同じbuildに対して5回ずつ流すと、すべて通った。所要時間は、これまでのcommitでの
+    実行と同じ範囲だった。失敗の原因は、特定していない。この変更が原因である証拠は見つかって
+    いないが、PCの一時的な状態であると確かめてもいない。
+  - accessibilityの試験（`@a11y`の2件）は、3回目のbuildに対して通った。
+  - これは機能の確認であり、性能の合格ではない。
+- 性能は、この変更の後には測っていない（性能未確認）。2の部品は、listとfocus modeの画面に、対象の
+  品目とlistを見比べる処理を1つ足す（確認を開いていない間は、何も比べない）。
 
 M4の時点で残っていること:
 
