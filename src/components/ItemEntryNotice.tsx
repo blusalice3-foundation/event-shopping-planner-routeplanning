@@ -1,8 +1,42 @@
 import React from "react";
 import {
   ITEM_ENTRY_RULES_BUILT_IN,
+  itemEntryRefusals,
   type ItemEntryGate,
 } from "../app/state/itemEntryRules";
+
+/** How long a refusal stays in the announced region. */
+const REFUSAL_ANNOUNCED_MS = 5000;
+
+/**
+ * Says the refusals that are shown as the application's notice to a screen
+ * reader. The region stays in the document and only its text changes, which
+ * is what makes a screen reader announce it; nothing of it is drawn.
+ */
+export const ItemEntryRefusalAnnouncer: React.FC = () => {
+  const refusal = React.useSyncExternalStore(
+    itemEntryRefusals.subscribe,
+    itemEntryRefusals.get,
+    itemEntryRefusals.get,
+  );
+  React.useEffect(() => {
+    if (!refusal) return;
+    const timer = window.setTimeout(
+      () => itemEntryRefusals.clear(refusal.id),
+      REFUSAL_ANNOUNCED_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [refusal]);
+  return (
+    <div
+      role="alert"
+      className="sr-only"
+      data-testid="item-entry-refusal-announcer"
+    >
+      {refusal && <span key={refusal.id}>{refusal.reason}</span>}
+    </div>
+  );
+};
 
 /** Why the content of the item cannot be changed on this device. */
 export const ItemContentLockNote: React.FC<{ reason: string | null }> = ({

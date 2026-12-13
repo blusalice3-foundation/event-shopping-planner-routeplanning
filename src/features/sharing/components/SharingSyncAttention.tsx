@@ -172,6 +172,11 @@ export type SharingSyncAttentionProps = {
   view: RoomSyncView;
   onResolve(itemId: string, choice: SyncAttentionChoice): void;
   onClose(): void;
+  /**
+   * Where the focus goes when the list closes and the control that opened
+   * it is gone (the last change was decided): the first control in here.
+   */
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 };
 
 /**
@@ -183,6 +188,7 @@ const SharingSyncAttention: React.FC<SharingSyncAttentionProps> = ({
   view,
   onResolve,
   onClose,
+  fallbackFocusRef,
 }) => {
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
@@ -190,6 +196,7 @@ const SharingSyncAttention: React.FC<SharingSyncAttentionProps> = ({
     containExternalFocus: true,
     onEscape: onClose,
     initialFocusRef: headingRef,
+    fallbackFocusRef,
   });
   // A resolved item leaves the list, and its button with it: the focus goes
   // back to the heading instead of being left on nothing.

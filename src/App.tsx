@@ -74,7 +74,11 @@ import { sharingClient } from "./features/sharing/data/sharingClient";
 import { uniqueEventName } from "./features/sharing/domain/attachCandidates";
 import { sharedItemEntryRules } from "./features/sharing/domain/itemEntryRules";
 import type { ItemEntryScope } from "./app/ports/ItemEntryRulesPort";
-import { ItemEntryRulesContext } from "./app/state/itemEntryRules";
+import {
+  ItemEntryRulesContext,
+  itemEntryRefusals,
+} from "./app/state/itemEntryRules";
+import { ItemEntryRefusalAnnouncer } from "./components/ItemEntryNotice";
 import {
   useSharingBridgeState,
   useSharingClientState,
@@ -430,14 +434,17 @@ const App: React.FC = () => {
   } = overlayController;
   const xlsxOperationActivity =
     concurrentStatus.xlsxOperation?.activity ?? null;
-  useSharingEditBlockedNotice((reason) =>
-    overlayCommands.status.showSmartInsertToast(reason, "error"),
-  );
+  // 共有の規則で断った理由は、通知に出すのと同時に、読み上げの領域へも入れる
+  // （通知そのものは読み上げられない。機能フラグがOFFの版には入らない）。
+  const showSharingRefusal = (reason: string): void => {
+    overlayCommands.status.showSmartInsertToast(reason, "error");
+    if (SHARING_UI_ENABLED) itemEntryRefusals.announce(reason);
+  };
+  useSharingEditBlockedNotice(showSharingRefusal);
   // 共有中のイベントで、品目を入力・変更する画面が従う規則（通常は null）。
   // 役割が変わらない限り同じ値なので、行は描き直されない。
   const refuseItemEntryRef = useRef<(reason: string) => void>(() => {});
-  refuseItemEntryRef.current = (reason) =>
-    overlayCommands.status.showSmartInsertToast(reason, "error");
+  refuseItemEntryRef.current = showSharingRefusal;
   const followedRole =
     followedRoomLink === null ? undefined : followedRoomLink.role;
   const itemEntryScope = useMemo<ItemEntryScope | null>(
@@ -3421,6 +3428,7 @@ const App: React.FC = () => {
   return SHARING_UI_ENABLED ? (
     <ItemEntryRulesContext.Provider value={itemEntryScope}>
       <SharingMarkScope eventName={activeEventName}>{screen}</SharingMarkScope>
+      <ItemEntryRefusalAnnouncer />
     </ItemEntryRulesContext.Provider>
   ) : (
     screen

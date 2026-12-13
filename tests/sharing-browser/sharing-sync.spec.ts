@@ -61,6 +61,14 @@ const closeDistributionCheck = async (page: Page): Promise<void> => {
 };
 const synced = (page: Page) =>
   expect(strip(page)).toHaveAttribute("data-sync-tone", "synced");
+// A refusal at an entry is shown as the application's notice and is put into
+// the region that a screen reader announces.
+const refusalShown = async (page: Page, reason: string): Promise<void> => {
+  await expect(page.getByTestId("item-entry-refusal-announcer")).toContainText(
+    reason,
+  );
+  await expect(page.getByText(reason).first()).toBeVisible();
+};
 // The notices of what the other members did (not the warnings).
 const othersNotices = (page: Page): Locator =>
   page
@@ -202,7 +210,7 @@ test("two browsers converge on purchase records, and a received change asks noth
     "購入予定数量 1（この端末では変更できません）",
   );
   await memberQuantity.click();
-  await expect(member.page.getByText(MEMBER_CONTENT_REASON)).toBeVisible();
+  await refusalShown(member.page, MEMBER_CONTENT_REASON);
   await card(host.page, "item-3")
     .getByRole("combobox", { name: "購入予定数量", exact: true })
     .selectOption("3");
@@ -231,9 +239,18 @@ test("two browsers converge on purchase records, and a received change asks noth
     .getByRole("button", { name: "この端末の変更をもう一度送る" })
     .click();
   await expect(attention).toBeHidden();
+  // The list closed with its last change, and the button that opened it is
+  // gone: the keyboard focus is on a control of the line, not lost.
+  const recheck = member.page.getByTestId("sharing-sync-refresh");
+  await expect(recheck).toBeFocused();
   await expect(statusButton(host.page, "item-1", "後回し")).toBeVisible();
   await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
   await synced(host.page);
+  await synced(member.page);
+  // Checking again from the keyboard keeps the focus on the button.
+  await member.page.keyboard.press("Enter");
+  await expect(recheck).toHaveAttribute("aria-disabled", "false");
+  await expect(recheck).toBeFocused();
   await synced(member.page);
 
   // The member turns the notices of the others off; the device keeps that.
@@ -258,6 +275,13 @@ test("two browsers converge on purchase records, and a received change asks noth
   await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
   await synced(member.page);
   await expect(othersNotices(member.page)).toHaveCount(0);
+  // Turning them back on from the keyboard, with no notice in sight, leaves
+  // the checkbox where it is.
+  await muted.focus();
+  await member.page.keyboard.press("Space");
+  await expect(muted).not.toBeChecked();
+  await expect(muted).toBeFocused();
+  await expect.poll(() => member.page.evaluate(storedNoticesMuted)).toBe(false);
 
   expect(errors).toEqual([]);
   await host.context.close();
@@ -334,13 +358,13 @@ test("purchases recorded in focus mode and from the map reach the other device, 
 
   // Adding and deleting are stopped where they start, with the reason.
   await popup.getByRole("button", { name: "新規アイテム追加" }).click();
-  await expect(member.page.getByText(MEMBER_ADD_REASON)).toBeVisible();
+  await refusalShown(member.page, MEMBER_ADD_REASON);
   await expect(member.page.getByRole("dialog")).toHaveCount(1);
   await longPress();
   await member.page
     .getByRole("button", { name: "🗑️ 削除", exact: true })
     .click();
-  await expect(member.page.getByText(MEMBER_DELETE_REASON)).toBeVisible();
+  await refusalShown(member.page, MEMBER_DELETE_REASON);
   await expect(member.page.getByRole("dialog")).toHaveCount(1);
   await expect(popup.getByText("サークル1", { exact: true })).toBeVisible();
 

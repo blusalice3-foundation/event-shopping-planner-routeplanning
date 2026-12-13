@@ -33,6 +33,41 @@ export const useItemEntryRules: () => ItemEntryScope | null =
   ITEM_ENTRY_RULES_BUILT_IN ? useScopeFromContext : useNoScope;
 
 /**
+ * The last refusal shown as the application's notice, for a screen reader.
+ * That notice is drawn for a moment and is not announced, so the reason is
+ * also put into a region that is (`ItemEntryRefusalAnnouncer`). Each refusal
+ * has its own id: the same reason twice is announced twice.
+ */
+export interface ItemEntryRefusal {
+  readonly id: number;
+  readonly reason: string;
+}
+let lastRefusal: ItemEntryRefusal | null = null;
+let refusalCount = 0;
+const refusalListeners = new Set<() => void>();
+const setRefusal = (next: ItemEntryRefusal | null): void => {
+  lastRefusal = next;
+  for (const listener of [...refusalListeners]) listener();
+};
+export const itemEntryRefusals = {
+  announce(reason: string): void {
+    refusalCount += 1;
+    setRefusal({ id: refusalCount, reason });
+  },
+  /** Takes the refusal out of the region, unless a later one replaced it. */
+  clear(id: number): void {
+    if (lastRefusal?.id === id) setRefusal(null);
+  },
+  get: (): ItemEntryRefusal | null => lastRefusal,
+  subscribe(listener: () => void): () => void {
+    refusalListeners.add(listener);
+    return () => {
+      refusalListeners.delete(listener);
+    };
+  },
+};
+
+/**
  * The rules as a form uses them: each entry is asked about before it is
  * taken, and a refused entry leaves its reason in `notice` for the form to
  * show next to the fields. Without rules every entry is taken.

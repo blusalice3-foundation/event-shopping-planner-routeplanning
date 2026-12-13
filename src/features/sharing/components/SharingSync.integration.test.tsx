@@ -296,6 +296,120 @@ describe("notices of what the others did", () => {
     expect(within(notices).queryAllByRole("listitem")).toHaveLength(0);
   });
 });
+
+describe("the keyboard focus on the line (SHR-UX-006)", () => {
+  it("stays on the button that checks again while the check runs", async () => {
+    let finish = (): void => {};
+    const refreshRoom = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(
+      <SharingSyncStrip
+        link={link("member")}
+        client={clientState()}
+        onOpenSharing={vi.fn()}
+        bridge={{ ...bridgeOf(b), refreshRoom } as unknown as SharingBridge}
+      />,
+    );
+    const button = screen.getByTestId("sharing-sync-refresh");
+    button.focus();
+    fireEvent.click(button);
+    // Not disabled: a disabled button would give the focus up.
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveFocus();
+    // A second press while the check runs asks nothing more.
+    fireEvent.click(button);
+    expect(refreshRoom).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(refreshRoom).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves to the next notice, then to the line, when a notice is closed", async () => {
+    renderStrip(a, "host");
+    for (const status of ["Purchased", "SoldOut"] as const) {
+      act(() => b.edit("a", { purchaseStatus: status }));
+      await settle();
+    }
+    const notices = screen.getByTestId("sharing-sync-notices");
+    const closeButtons = () =>
+      within(notices).getAllByRole("button", { name: /閉じる/ });
+    expect(closeButtons()).toHaveLength(2);
+
+    closeButtons()[0].focus();
+    fireEvent.click(closeButtons()[0]);
+    await settle();
+    expect(closeButtons()).toHaveLength(1);
+    expect(closeButtons()[0]).toHaveFocus();
+
+    fireEvent.click(closeButtons()[0]);
+    await settle();
+    expect(within(notices).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getByTestId("sharing-sync-refresh")).toHaveFocus();
+  });
+
+  it("keeps the checkbox of the notices when they are turned back on", async () => {
+    renderStrip(a, "host");
+    act(() => b.edit("a", { purchaseStatus: "Purchased" }));
+    await settle();
+    // Turning the notices off also takes the ones in sight away.
+    fireEvent.click(screen.getByTestId("sharing-notices-muted"));
+    await settle();
+    expect(a.sync.getState().notices).toHaveLength(0);
+
+    // No notice is in sight and the notices are on again: before, the
+    // checkbox went away here and took the focus with it.
+    const checkbox = screen.getByTestId("sharing-notices-muted");
+    checkbox.focus();
+    fireEvent.click(checkbox);
+    await settle();
+    expect(a.sync.getState().noticesMuted).toBe(false);
+    expect(screen.getByTestId("sharing-notices-muted")).toBe(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toHaveFocus();
+  });
+
+  it("goes to the line when the last change to decide is settled", async () => {
+    renderStrip(b, "member");
+    await makeConflict();
+    const opener = screen.getByTestId("sharing-attention-open");
+    opener.focus();
+    fireEvent.click(opener);
+    const send = screen.getByRole("button", {
+      name: "この端末の変更をもう一度送る",
+    });
+    send.focus();
+    fireEvent.click(send);
+    await settle();
+    // The list closed and the button that opened it is gone with the last
+    // change: the focus is on a control that stays.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("sharing-attention-open")).toBeNull();
+    expect(screen.getByTestId("sharing-sync-refresh")).toHaveFocus();
+  });
+
+  it("goes back to the button that opened the list when it is closed", async () => {
+    renderStrip(b, "member");
+    await makeConflict();
+    const opener = screen.getByTestId("sharing-attention-open");
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+});
+
 describe("the mark of who last changed a purchase record", () => {
   it("appears on the item, without drawing the rows again", async () => {
     const draws: Record<string, number> = { a: 0, b: 0 };

@@ -729,12 +729,37 @@ test用projectでの確認（2026-12-13。利用者の了承を得て行った�
 - listenerの通信は、`firestore.googleapis.com`への長い接続（SDKのWebChannel）だった。listenerを
   つないだままの約5分で、通信先は`firestore.googleapis.com`と`identitytoolkit.googleapis.com`だけで、
   CSPの違反とconsoleのerrorは出なかった（`SHR-DEC-016`の3つに収まる）。
-- 見つけたこと（直していない）:
+- 見つけたこと（確認の後に直した。下の「確認で見つけた4件の修正」）:
   1. 「再確認」をkeyboardで押すと、確認の間buttonが無効になり、focusが文書の先頭へ外れる。
   2. 「通知を止める」は、通知が無いときに外すと、欄が消え、focusも外れる。次の通知まで止め直せない。
   3. 要確認の最後の1件を解決すると、一覧と、開いたbuttonが消え、focusが文書の先頭へ外れる。
   4. memberの入口で出る理由のうち、アプリの通知で出すもの（数量、追加、削除、優先度など）は、
      読み上げの対象の場所に出ていない。
+
+確認で見つけた4件の修正（2026-12-13。設計13章）:
+
+- 1: 「再確認」を、確認の間も無効にしない（`aria-disabled`で示し、確認の間の2回目の操作は無視する）。
+- 2: 「通知を止める」の欄は、その画面で一度操作したら、通知が無くても消さない。再読み込みの後は、
+  これまでどおり、通知が出るか、止めているときに出る。
+- 3: 要確認の一覧が閉じたとき、開いたbuttonが無ければ、focusを「再確認」へ移す。同じ原因の
+  もう1つの場所（通知を閉じると、閉じるbuttonが通知と一緒に消える）も直した。focusは次の通知の
+  閉じるbuttonへ、無ければ「再確認」へ移る。
+- 4: 入口で断った理由と、保存の時点で断った理由を、アプリの通知に出すのと同時に、読み上げ用の領域
+  （`role="alert"`。画面には描かない）へ入れる。アプリの通知の部品（共有がOFFのbuildでも使う）は
+  変えていない。アプリの通知そのものが読み上げられないこと（共有に関係しない通知を含む）は、
+  残っている。modalのdialogを開いている間に出た理由が、dialogの外にあるこの領域から読み上げ
+  られるかは、screen readerによる（未確認）。
+- 試験: 画面（`SharingSync.integration.test.tsx`。focusの5件）、読み上げ用の領域
+  （`ItemEntryNotice.integration.test.tsx`）、2つのbrowser（要確認を決めた後のfocus、keyboardでの
+  「再確認」、通知が無いときに「通知を止める」を外す、入口の理由が領域に入る）。実際のscreen readerでは
+  確かめていない。
+- 修正の後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`（3,558件）、
+  `test:integration`（1,450件）、`test:worker`（299件）、`test:sharing-browser`（6件）、
+  `test:coverage`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
+  `verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。gateを閉じた
+  buildの出力に、読み上げ用の領域と同期の帯が入っていないことを確かめた。`test:sharing-rules`、
+  `test:sharing-client`（どちらも、対象のcodeを変えていない）、`build:release-a`の検証、
+  `test:browser:functional`、accessibilityの試験は、修正の後には実行していない。
 
 M4の時点で残っていること:
 
@@ -747,7 +772,9 @@ M4の時点で残っていること:
   64.7ms・78.7ms、`transfer`が96.7ms・102.4ms（3群の基準は160／160ms）だった。10回（`completion`）
   では測っていない。共有を有効にしたbuildと、共有中の性能（行ごとの「誰が」の印の購読、保存前の
   検査）は、測っていない（M6で測る）。
-- test用projectでの確認で見つけた4件（上）は、直していない。
+- 上の性能の測定は、確認で見つけた4件を直す前のものである。4件の修正は、共有を無効にしたbuildの
+  出力には入らない（同期の帯と読み上げ用の領域は、共有がONのbuildだけにある）が、修正の後には
+  測り直していない。
 - 実際のscreen reader、別の端末（HTTPSの配信先が要る）、200% zoomでの確認は、行っていない。通信を
   切った状態での変更と再接続は、実際のprojectでは確かめていない。
 - 一括の操作と、editのlistからの購入の記録の変更は、browserの試験では操作していない（拾う場所が

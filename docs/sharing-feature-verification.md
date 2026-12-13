@@ -486,14 +486,16 @@ M4の時点（2026-12-12）:
     出ず、その品目の保護の表示が変わらない。
   - hostの購入状態（売切）と備考の変更が、memberの画面へ届く。売切にしたhostの端末には、既存の確認
     （事後通販･頒布可否確認）が出る。受信したmemberの端末には出ない。
-  - memberの端末の行には、数量を選ぶ部品がなく、数量の表示がある。押すと理由が表示される。hostの
-    数量の変更は、memberの表示へ届く。
+  - memberの端末の行には、数量を選ぶ部品がなく、数量の表示がある。押すと理由が表示され、同じ文が
+    読み上げ用の領域へ入る。hostの数量の変更は、memberの表示へ届く。
   - memberの通信を切った間に、両方が同じ品目を別の状態にする。通信が戻ると、memberの画面は
     serverの確定値になり、要確認の一覧に、この端末の変更とserverの確定値が並ぶ。「もう一度送る」を
-    選ぶと、両方の端末がその値になる。
+    選ぶと、両方の端末がその値になる。一覧が閉じた後、focusは「再確認」にある。keyboardで
+    「再確認」を押しても、focusはそのbuttonに残る。
   - memberが再読み込みした後も、同期済みになり、値が保たれている。
   - memberが「通知を止める」を選ぶと、他のmemberの通知が消え、設定が共有専用のdatabaseへ保存
-    される。再読み込みの後も止まったままで、hostの変更は、通知なしで届く。
+    される。再読み込みの後も止まったままで、hostの変更は、通知なしで届く。通知が無い状態で、
+    keyboardで外しても、欄は残り、focusもそこに残る。
 - 2件目は、地図のあるeventで、focus modeと地図のpopupを操作する。
   - memberがfocus modeで購入状態を変えると、hostの画面へ届き、「誰が」の印が出る。
   - memberが地図のspaceを開き、popupからitemの編集を開く。内容の欄（サークル名、数量）は変更
@@ -523,10 +525,13 @@ M4の時点（2026-12-12）:
     操作の同じIDでの再送、100件ごとの分割、一括の結果、memberの商品内容の変更の取り消し、理由の
     ない拒否の扱い、上限を超える値、再起動の後の未送信の変更、受信の起点、loginとaccount、roomの
     終了と退出、書込の停止、`lastSeenAt`、通知、applicationが反映を断ったときの再試行。
-  - 画面（`SharingSync.integration.test.tsx`。11件）: 帯の状態の文、接続待ちと未送信の件数、追って
+  - 画面（`SharingSync.integration.test.tsx`。16件）: 帯の状態の文、接続待ちと未送信の件数、追って
     いないときの理由、止まったroomの理由、要確認の一覧（両方の値、送り直し、破棄、Escape、focus）、
     通知（閉じる、止める、新しい2件だけを並べる）、「誰が」の印（行を描き直さない。共有していない
-    eventでは購読しない）。
+    eventでは購読しない）、keyboardのfocus（「再確認」の間、通知を閉じた後、「通知を止める」を
+    外した後、要確認の最後の1件を決めた後、一覧をEscapeで閉じた後）。
+  - 入口で断った理由の読み上げ用の領域（`ItemEntryNotice.integration.test.tsx`）: 領域が先に文書に
+    あること、同じ理由が続いても入れ直すこと、数秒で空に戻ること。
   - 受信した変更の反映（`externalItemChanges.test.ts`）と、application stateの検査と受け渡し
     （`useApplicationSnapshot.sharedItemChanges.test.tsx`）、bridge（`sharingBridge.test.ts`）。
 - Firebaseへつなぐ部品のlistener（`firebaseSharingApi.test.ts`。9件。SDKを作り物に替える）:

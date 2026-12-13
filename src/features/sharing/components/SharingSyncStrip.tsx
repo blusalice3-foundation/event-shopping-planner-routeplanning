@@ -32,7 +32,7 @@ const TONE_MARK: Readonly<Record<SyncStatusTone, string>> = {
 };
 const NOTICES_IN_SIGHT = 2;
 const smallButton =
-  "min-h-8 rounded border border-slate-400 bg-white px-2 py-1 text-xs font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-50";
+  "min-h-8 rounded border border-slate-400 bg-white px-2 py-1 text-xs font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-50 aria-disabled:opacity-50";
 
 const timeText = (time: number): string =>
   new Date(time).toLocaleTimeString("ja-JP", {
@@ -110,11 +110,35 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
   const [attentionOpen, setAttentionOpen] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
   const [allNotices, setAllNotices] = React.useState(false);
+  const [muteTouched, setMuteTouched] = React.useState(false);
+  const controlsRef = React.useRef<HTMLDivElement>(null);
+  const refreshRef = React.useRef<HTMLButtonElement>(null);
+  const noticesRef = React.useRef<HTMLDivElement>(null);
   const view = state.rooms.find((room) => room.roomId === link.roomId);
   const attentionCount = view?.attention.length ?? 0;
   React.useEffect(() => {
     if (attentionCount === 0) setAttentionOpen(false);
   }, [attentionCount]);
+  // A control of the line can leave while it has the keyboard focus: the
+  // button that closes a notice goes with its notice, and the one that opens
+  // the list goes with the last change to decide. The focus then moves to a
+  // control that stays, instead of falling back to the top of the document.
+  const focusedRef = React.useRef<{
+    readonly element: HTMLElement;
+    readonly inNotices: boolean;
+  } | null>(null);
+  React.useEffect(() => {
+    const focused = focusedRef.current;
+    if (!focused || focused.element.isConnected) return;
+    focusedRef.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const next =
+      (focused.inNotices
+        ? noticesRef.current?.querySelector<HTMLElement>("button")
+        : null) ?? refreshRef.current;
+    next?.focus({ preventScroll: true });
+  });
 
   if (!view)
     return (
@@ -143,6 +167,7 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
     : state.notices.slice(-NOTICES_IN_SIGHT);
   const olderCount = state.notices.length - shownNotices.length;
   const refresh = (): void => {
+    if (refreshing) return;
     setRefreshing(true);
     void bridge
       .refreshRoom(view.roomId)
@@ -156,8 +181,31 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
       data-sync-phase={view.phase}
       data-sync-pending={view.pendingCount}
       className={`border-b py-1 pl-5 pr-3 text-xs text-slate-900 ${TONE_CLASS[status.tone]}`}
+      onFocusCapture={(event) => {
+        focusedRef.current = {
+          element: event.target,
+          inNotices: noticesRef.current?.contains(event.target) ?? false,
+        };
+      }}
+      onBlurCapture={(event) => {
+        // Forgotten only when the user moved away from a control that is
+        // still there. A browser may also report a blur for a control that
+        // is being removed, and that one must be kept for the effect above.
+        const left: HTMLElement = event.target;
+        window.setTimeout(() => {
+          if (
+            focusedRef.current?.element === left &&
+            left.isConnected &&
+            document.activeElement !== left
+          )
+            focusedRef.current = null;
+        }, 0);
+      }}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div
+        ref={controlsRef}
+        className="flex flex-wrap items-center gap-x-3 gap-y-1"
+      >
         <p role="status" className="m-0" title={status.detail}>
           <strong className="font-bold">
             <span aria-hidden="true">{TONE_MARK[status.tone]} </span>共有：
@@ -179,10 +227,13 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
             要確認を開く
           </button>
         )}
+        {/* Not `disabled` while the check runs: a disabled button gives up
+            the keyboard focus. A second press is ignored instead. */}
         <button
+          ref={refreshRef}
           type="button"
           className={smallButton}
-          disabled={refreshing}
+          aria-disabled={refreshing}
           onClick={refresh}
           data-testid="sharing-sync-refresh"
         >
@@ -197,7 +248,11 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
       {(view.phase === "stopped" || view.phase === "reconnecting") && (
         <p className="m-0 mt-1">{status.detail}</p>
       )}
-      <div aria-live="polite" data-testid="sharing-sync-notices">
+      <div
+        ref={noticesRef}
+        aria-live="polite"
+        data-testid="sharing-sync-notices"
+      >
         {shownNotices.length > 0 && (
           <ul className="m-0 mt-1 list-none p-0">
             {shownNotices.map((notice) => (
@@ -225,8 +280,10 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
         )}
       </div>
       {/* Offered with the first notice, and kept while the notices are off,
-          so the line stays short for a user who is not bothered by them. */}
-      {(state.notices.length > 0 || state.noticesMuted) && (
+          so the line stays short for a user who is not bothered by them.
+          Once the user has changed the setting here it stays for this visit:
+          turning the notices back on must not take the checkbox away. */}
+      {(state.notices.length > 0 || state.noticesMuted || muteTouched) && (
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           {(olderCount > 0 || allNotices) && state.notices.length > 0 && (
             <button
@@ -257,7 +314,10 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
             <input
               type="checkbox"
               checked={state.noticesMuted}
-              onChange={(event) => bridge.setNoticesMuted(event.target.checked)}
+              onChange={(event) => {
+                setMuteTouched(true);
+                bridge.setNoticesMuted(event.target.checked);
+              }}
               data-testid="sharing-notices-muted"
             />
             ほかの人の変更・参加・退出の通知を止める
@@ -271,6 +331,7 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
             bridge.resolveAttention(view.roomId, itemId, choice)
           }
           onClose={() => setAttentionOpen(false)}
+          fallbackFocusRef={controlsRef}
         />
       )}
     </div>
