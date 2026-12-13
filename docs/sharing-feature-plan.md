@@ -757,9 +757,12 @@ test用projectでの確認（2026-12-13。利用者の了承を得て行った�
   `test:integration`（1,450件）、`test:worker`（299件）、`test:sharing-browser`（6件）、
   `test:coverage`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
   `verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。gateを閉じた
-  buildの出力に、読み上げ用の領域と同期の帯が入っていないことを確かめた。`test:sharing-rules`、
-  `test:sharing-client`（どちらも、対象のcodeを変えていない）、`build:release-a`の検証、
-  `test:browser:functional`、accessibilityの試験は、修正の後には実行していない。
+  buildの出力に、読み上げ用の領域と同期の帯が入っていないことを確かめた。`test:sharing-rules`と
+  `test:sharing-client`は、修正の後には実行していない（どちらも、対象のcodeを変えていない）。
+- 修正のcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証、
+  `test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）、
+  accessibilityの試験（`@a11y`の2件。同じbuild）が通った。件数は、修正の前と同じである。これは機能の
+  確認であり、性能の合格ではない。
 
 M4の時点で残っていること:
 
