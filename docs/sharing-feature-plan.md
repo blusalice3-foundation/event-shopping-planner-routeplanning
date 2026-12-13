@@ -547,7 +547,8 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
 - 起動を止めた画面がloginの途中で出ると、Googleから受け取った`#id_token`がaddress barに残る。
   この点は、今は変えない（2026-12-12に利用者が決めた）。公開の準備（M6）で改めて決める。
 - branchは、pushしてある（PRは作っていない）。
-- screen readerでの音声の確認は、まだである（検証計画13.1）。
+- screen readerでの音声の確認は、行っていない。2026-12-13の利用者の決定で、行わないことにした
+  （検証計画13章）。
 - 性能は、共有を無効にしたbuild（release-a）で、`npm run test:browser:short`（`short`、各5回、
   全144ケース、全群1並列、retry 0）を流して合格した（2026-12-12。Service Workerの修正の後の、
   cleanな作業ツリー）。run
@@ -792,13 +793,15 @@ test用projectでの確認（2026-12-13。利用者の了承を得て行った�
     6件）、画面（`SharingSync.integration.test.tsx`。一覧に並ぶ項目と再送）、2つのbrowser（memberが
     備考だけ、hostが購入の状態を変えた後の再送で、両方が残る）。
   - 2: 画面の部品（`usePostEventCheckStaleTargets.integration.test.tsx`）、2つのbrowser（hostの確認が
-    開いている間にmemberが購入済にすると、閉じて理由が出て、備考は空のまま）。listの画面での動きを、
-    browserで確かめた。focus modeの画面では、同じ部品を使うが、browserでは確かめていない。
+    開いている間にmemberが購入済にすると、閉じて理由が出て、備考は空のまま）。listの画面と、focus modeの
+    画面（hostが集中モードで売切にして確認が開いている間に、memberが購入済にする）での動きを、browserで
+    確かめた。
   - 4: unit（`sharingTabLock.test.ts`。lockの移動、元のtabの復帰、拒否されたとき）、統合
     （`sharingRuntime.integration.test.ts`、`SharingPanel.integration.test.tsx`、`sharingBridge.test.ts`、
     `sharingSync.test.ts`。担当が移ったtabが送受信を止め、未送信の変更を要確認に出す）、2つのbrowser
     （1つの端末の2つのtab。2つ目のtabで招待を開き、loginして参加できる。1つ目のtabに案内が出る）。
-- 見ていないもの: 実際の端末（Android、iOS）での4の動き。`steal`を使えないbrowser。担当を取られた
+- 見ていないもの: iOSでの4の動き（Androidの実際の端末では、下のemulatorでの確認で見た）。
+  `steal`を使えないbrowser。担当を取られた
   tabに未送信の変更がある場合の、browserでの動き（unitの試験だけ）。実際のscreen readerでの、2の通知の
   読み上げ（アプリの通知そのものは読み上げられない。既存の制限）。
 - 変更の後に通った検査（commitの前の作業ツリー）: `typecheck`、`lint`、`format:check`、`test:encoding`、
@@ -855,8 +858,14 @@ M4の時点で残っていること:
   だった。上の2つの測定とは別の記録である。各5回の記録どうしは、変更前後の比較には使わないので、
   前の測定との値の差が何によるかは、判断していない。10回（`completion`）では測っていない。共有を
   有効にしたbuildと、共有中の性能は、測っていない（M6で測る）。
-- 実際のscreen reader、200% zoomでの確認は、行っていない。別の端末は、Androidの端末1台で、下の
-  機内モードの確認だけを行った（iOSと、HTTPSの配信先からの確認は、行っていない）。
+- 実際のscreen readerと、200% zoomでの確認は、行っていない。2026-12-13の利用者の決定で、どちらも
+  行わないことにした（このアプリは、screen readerでの運用と、browserの200% zoomでの運用を前提に
+  しない。表示の大きさは、アプリ内の表示設定で変える。`AGENTS.md`と検証計画13章に書いた）。この
+  節と、M3までの節にある「screen readerでは未確認」「200% zoomに当たる幅」の記述は、当時の記録
+  として残す。既存の自動検査と、読み上げ用の領域の実装は、取り除かない。
+- iOSでの確認は、行っていない。2026-12-13に利用者が、今回は行わないと決めた（iOSは、MVPの対象外で
+  ある）。別の端末は、Androidの端末1台で、下の機内モードの確認だけを行った（HTTPSの配信先からの
+  確認は、M4では行っていない）。
 - 通信を切った状態での変更と再接続は、test用projectで確かめた（2026-12-13。利用者の了承を得て
   行った。4件の修正の後のcommit。hostはアプリ内のbrowser、memberはChromeで、利用者がDevToolsで
   memberのtabだけを切った。記録は`artifacts/sharing-m4-real-check-20261213/offline-reconnect.md`）。
@@ -909,6 +918,26 @@ M4の時点で残っていること:
     上の決定4で変えた。
   - 見ていないもの: 指での操作、TalkBack、電波が弱い場所での圏外、mobile dataだけの接続、端末をhostに
     する場合、installしたPWA、iOS。
+- 実際の端末で、招待を開いたtabへ担当が移る動き（決定4）を、emulatorで確かめた（2026-12-13。利用者の
+  選択で、test用projectではなく、PCのemulatorを使った。PCで、AuthenticationとFirestoreのemulator、
+  emulator用のbuildの配信、hostのbrowserを動かし、利用者のAndroidの端末のChromeを、USBの転送で
+  つないだ。loginは、自動試験と同じ作り物のloginで、端末のアプリのtabから出るGoogleのloginの画面への
+  要求にだけ、PCから答えた。配信には、自動試験と同じく、本番のCSPを付けていない。端末では、
+  service workerが動いていた。test用projectへは、何もdeployせず、何も書いていない）。
+  - 通った確認: 端末の1つ目のtabでアプリを開くと、そのtabが担当になる。利用者が、PCの画面のQRコードを
+    端末のカメラで読み取ると、招待が新しいtabで開き、そのtabが担当を取った。1つ目のtabには、
+    「担当が別のタブへ移りました」と出た。loginの往復の後も2つ目のtabが担当のままで、参加のpreviewが
+    出て、参加と取り込みが終わった（幅360pxで、横のはみ出しはない）。2つ目のtabへ、hostの購入の記録が
+    届き（「誰が」の印が出る）、端末で書いた備考がhostへ届いた。1つ目のtabを前面にしても、担当を
+    取り返さず、その後も2つ目のtabが受信した。
+  - 気づいた点（直していない）: hostが共有ルームの画面を開いたままにしていると、memberが参加しても、
+    その画面の「人数」と「参加者」は変わらない（開き直すと、2人になる。同期の帯には、参加の通知が出る）。
+  - 見ていないもの: 本物のGoogleのloginの画面との往復、HTTPSの配信先、本番のCSP、指での操作（QRコードを
+    読み取った後の操作は、USB経由のscriptのclickで行った）、担当を取られたtabに未送信の変更がある場合、
+    iOS。
+  - 後始末: 端末のChromeの、確認用のorigin（`127.0.0.1:4174`）の保存領域とservice workerを消し、残りが
+    無いことを確かめて、アプリのtabを閉じた。USBの転送を外し、emulatorと配信を止め、emulator用の
+    buildを消した。
 - 一括の操作と、editのlistからの購入の記録の変更は、browserの試験では操作していない（拾う場所が
   1つであることは、unitの試験で確かめている）。
 - 既存の「別のタブで共有中」の表示（`SharingStatus`）は、executeの画面で、左端の縦の帯に文字の
@@ -1039,7 +1068,8 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 - `npm run test:browser:functional`
 - `npm run test:sharing-rules`（emulatorでのrules試験。rulesまたは`firebase/`を変えたとき）
 - 複数client、offline、reload、PWA更新の統合試験
-- keyboard、focus、live region、200% zoom、色以外の状態表現の確認
+- keyboard、focus、色以外の状態表現の確認（live regionは自動検査まで。実際のscreen readerと200% zoomは、
+  2026-12-13の決定で対象外）
 
 操作の反応に関わる変更の後は、`AGENTS.md`の規則に従って性能を手動で測る。測定していない変更は
 「性能未確認」と書く。

@@ -503,6 +503,9 @@ M4の時点（2026-12-12）:
   - memberがpopupの「新規アイテム追加」と「削除」を押すと、理由が表示され、追加の画面も削除の
     確認も開かない。
   - hostがfocus modeで購入状態を変えると、memberのlistへ届く。memberの画面にdialogは出ない。
+  - hostがfocus modeで品目を売切にして、確認（事後通販･頒布可否確認）が開いている間に、memberが
+    その品目を購入済にすると、確認が閉じて理由が出る。hostはfocus modeのままで、備考へは何も
+    書かれない（2026-12-13に足した）。
 - 参加previewの試験（`tests/sharing-browser/sharing-rooms.spec.ts`）を1件足した（この fileは4件に
   なった）。幅320と、幅512・高さ384（200% zoomに当たる大きさ）で、pageが横へscrollせず、preview、
   nicknameの欄、「参加する」が画面の幅に収まる。keyboardだけで、nicknameを入れ、参加し、新しいevent
@@ -572,7 +575,8 @@ M4の時点（2026-12-12）:
       案内が出る。
     - 2つのbrowser（`sharing-rooms.spec.ts`。この fileは5件になった）: 1つの端末で、先にアプリを開いた
       tabがある状態で、2つ目のtabで招待を開く。loginの往復の後も2つ目のtabが担当になり、参加と
-      取り込みが終わる。1つ目のtabに「担当が別のタブへ移りました」と出る。- 入口と入力の規則:
+      取り込みが終わる。1つ目のtabに「担当が別のタブへ移りました」と出る。
+- 入口と入力の規則:
   - 規則（`itemEntryRules.test.ts`。12件）: host、member、役割が分からない端末の規則。文字数、
     数量、金額の、上限ちょうどと1つ超え。
   - 画面（`SharingItemEntry.integration.test.tsx`。12件）: 行（規則がないときとhostでは数量を
@@ -726,6 +730,13 @@ rulesが全拒否の間は、loginの後に、roomの一覧と招待のpreview�
 
 ## 13. accessibility
 
+利用の前提（2026-12-13、利用者の決定。`AGENTS.md`の「screen reader と 200% zoom を利用の前提に
+しない」）: このアプリは、screen readerでの運用と、browserの200% zoomでの運用を前提にしない。
+実際のscreen readerで音声を聞く確認と、200% zoomでのreflowの確認は、行わない。下の一覧と13.1の
+手順のうち、この2つに当たる項目は、対象外である（記録として残す）。既存の自動検査（axe、
+`npm run test:a11y`）と、名前・役割・読み上げ用の領域の実装は、取り除かず、通る状態を保つ。keyboard、
+focus、狭い画面、色以外の状態表現は、引き続き確かめる。
+
 WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 
 - 共有入口からlogin／create／join／leave／closeまでkeyboardだけで操作できる。
@@ -736,16 +747,19 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 - 他のmemberのrouteを見ていること、誰のrouteか、最終更新時刻を、色以外でも示し、screen readerで
   分かる。routeを見るmemberの選択をkeyboardで操作できる。
 - QRと同値のURLをtextで利用できる。
-- 200% zoomとreflow。
+- 200% zoomとreflow（対象外。2026-12-13の決定）。狭い画面（スマートフォンの幅）での表示は、確かめる。
 - contrast、touch target、reduced motion。
 - timeoutや自動更新、通知で操作中のfocusを奪わない。
-- screen readerでmember、未送信件数、error actionを理解できる。
+- screen readerでmember、未送信件数、error actionを理解できる（実際のscreen readerでの確認は対象外。
+  2026-12-13の決定。名前と役割が付いていることは、自動検査で確かめる）。
 
-自動toolの結果があってもkeyboardとscreen readerの実確認を省略しない。
+自動toolの結果があってもkeyboardの実確認を省略しない。screen readerの実確認は、行わない
+（2026-12-13の決定）。
 
 ### 13.1 M3の画面のscreen readerでの確認
 
-状態（2026-12-12）: 音声での確認は、行っていない（人が聞いて確かめる必要がある）。代わりに行ったのは、
+状態: 音声での確認は、行っていない。2026-12-13の利用者の決定で、行わないことにした（このアプリは、
+screen readerでの運用を前提にしない）。下の手順と表は、記録として残す。2026-12-12までに行ったのは、
 次の2つである。
 
 - 名前、役割、構造の自動検査: 共有の画面の8つの状態（loginの前、一覧、作成の確認、room、確認の問い、
@@ -876,7 +890,7 @@ M2はclientの製品codeを変えていない。
 - rollbackまたは停止手順が未検証
 - 対象browserの再現性あるcrash
 - 対象browserでloginできない
-- keyboard／screen readerの主要導線blocker
+- keyboardの主要導線blocker（screen readerは対象外。2026-12-13の決定）
 - rules試験が`NOT AVAILABLE`
 - 仮上限と無料枠の実測がない
 - 共有OFFの既存機能の回帰

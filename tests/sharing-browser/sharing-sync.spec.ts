@@ -454,6 +454,32 @@ test("purchases recorded in focus mode and from the map reach the other device, 
   await expect(member.page.getByRole("dialog")).toHaveCount(0);
   await synced(member.page);
 
+  // The question about a sold-out item, asked in focus mode, closes as well
+  // when the member records the purchase of that item (plan 5.5, decision 2).
+  await setStatus(host.page, "item-1", "購入済", "SoldOut");
+  await expect(distributionCheck(host.page)).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "売切")).toBeVisible();
+  await setStatus(member.page, "item-1", "売切", "Purchased");
+  await expect(distributionCheck(host.page)).toBeHidden();
+  await expect(
+    host.page
+      .getByText(
+        "購入の状態が変わったため、事後通販･頒布可否の確認を閉じました。",
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(host.page.locator("#focus-mode-footer")).toBeVisible();
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await synced(host.page);
+  await synced(member.page);
+  // Nothing was written to the remarks: the member's memo stays empty.
+  await expect(
+    card(member.page, "item-1").getByRole("textbox", {
+      name: "利用者メモ",
+      exact: true,
+    }),
+  ).toHaveValue("");
+
   expect(errors).toEqual([]);
   await host.context.close();
   await member.context.close();
