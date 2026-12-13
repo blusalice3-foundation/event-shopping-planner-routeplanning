@@ -55,9 +55,15 @@ const show = (
   return value === "" ? "（空）" : String(value);
 };
 
-/** What the device wanted: its change on top of what the server holds. */
+/**
+ * What the device wanted: its change on top of what the server holds. The
+ * rows are the fields in which this differs from the server, so a field the
+ * device did not change is not listed as its change.
+ */
 const wantedOf = (attention: SyncAttention): SharedItemFields | null =>
-  attention.kind === "conflict" || attention.kind === "failed"
+  attention.kind === "conflict" ||
+  attention.kind === "failed" ||
+  (attention.kind === "held" && attention.canReapply)
     ? attention.changes.reduce<SharedItemFields | null>(
         (fields, change) => applyItemChange(fields, change),
         attention.server,

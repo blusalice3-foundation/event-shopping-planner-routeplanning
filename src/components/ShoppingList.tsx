@@ -106,6 +106,11 @@ import {
   upsertPostEventDistributionRemark,
 } from "../utils/postEventDistributionCheck";
 import {
+  POST_EVENT_CHECK_CLOSED_NOTICE,
+  postEventCheckSkippedNotice,
+  usePostEventCheckStaleTargets,
+} from "../hooks/usePostEventCheckStaleTargets";
+import {
   useExecutionSpaceNavigator,
   type ExecutionNavigationGuardFeedback,
 } from "../features/space-navigation/hooks/useExecutionSpaceNavigator";
@@ -1147,14 +1152,29 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     ],
   );
 
+  // Another member's change of a shared event can take the status the
+  // question was asked for away while the question is open.
+  const isStalePostEventTarget = usePostEventCheckStaleTargets(
+    postEventDistributionCheckContext?.targets ?? null,
+    items,
+    () => {
+      setPostEventDistributionCheckContext(null);
+      showLimitedMessage(POST_EVENT_CHECK_CLOSED_NOTICE);
+    },
+  );
   const handlePostEventDistributionCheckApply = useCallback(
     (answers: { itemId: string; answer: PostEventDistributionAnswer }[]) => {
       if (isInspecting || !postEventDistributionCheckEnabled) {
         setPostEventDistributionCheckContext(null);
         return;
       }
+      let skipped = 0;
       const updates = answers.flatMap(({ itemId, answer }) => {
         const latestItem = getLatestItemById(itemId);
+        if (latestItem && isStalePostEventTarget(itemId, latestItem)) {
+          skipped += 1;
+          return [];
+        }
         return latestItem
           ? [
               {
@@ -1169,11 +1189,14 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       });
       updateItemsWithDeferredCleanup(updates, true);
       setPostEventDistributionCheckContext(null);
+      if (skipped > 0) showLimitedMessage(postEventCheckSkippedNotice(skipped));
     },
     [
       getLatestItemById,
       isInspecting,
+      isStalePostEventTarget,
       postEventDistributionCheckEnabled,
+      showLimitedMessage,
       updateItemsWithDeferredCleanup,
     ],
   );

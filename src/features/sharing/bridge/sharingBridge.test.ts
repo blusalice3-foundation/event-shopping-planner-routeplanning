@@ -65,6 +65,7 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     relinkRoom: vi.fn(() => Promise.resolve()),
     removeRoom: vi.fn(() => Promise.resolve()),
     refresh: vi.fn(() => Promise.resolve()),
+    takeOverLock: vi.fn(),
     stop: () => {},
   };
   return {
@@ -163,6 +164,28 @@ describe("with the feature gate open", () => {
     expect(bridge.editGuard.blockedEventNames().size).toBe(0);
   });
 
+  // 2026-12-13の決定：担当が別のtabへ移ったtabでは、共有中のeventを編集不可にする。
+  it("makes the shared events read-only when another tab takes the lock, and asks the runtime to take it", async () => {
+    const fake = fakeRuntime("owner", [link("即売会")]);
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    // Nothing is running yet: nothing to take.
+    bridge.takeOverLock();
+    bridge.start();
+    await settle();
+    expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+
+    fake.set({
+      lock: { role: "follower", takenOver: false, movedAway: true },
+    });
+    expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+    expect(fake.runtime.takeOverLock).not.toHaveBeenCalled();
+
+    bridge.takeOverLock();
+    await settle();
+    expect(fake.runtime.takeOverLock).toHaveBeenCalledOnce();
+  });
   // 担当のtabが共有中のeventを改名・削除しても、古い名前を表示したままのtabでは、
   // 再読み込みまでその名前を編集不可のままにする。
   describe("when another tab renames or deletes a shared event", () => {

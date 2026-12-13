@@ -143,6 +143,11 @@ import {
   upsertPostEventDistributionRemark,
 } from "../utils/postEventDistributionCheck";
 import {
+  POST_EVENT_CHECK_CLOSED_NOTICE,
+  postEventCheckSkippedNotice,
+  usePostEventCheckStaleTargets,
+} from "../hooks/usePostEventCheckStaleTargets";
+import {
   useFocusSpaceNavigator,
   type FocusSpaceAggregateNavigationPayload,
 } from "../features/space-navigation/hooks/useFocusSpaceNavigator";
@@ -1188,6 +1193,16 @@ const FocusMode: React.FC<FocusModeProps> = ({
     },
     [clearAutoAdvanceTimer, isInspecting, postEventDistributionCheckEnabled],
   );
+  // Another member's change of a shared event can take the status the
+  // question was asked for away while the question is open.
+  const isStalePostEventTarget = usePostEventCheckStaleTargets(
+    postEventDistributionCheckContext?.targets ?? null,
+    items,
+    () => {
+      setPostEventDistributionCheckContext(null);
+      setNotification(POST_EVENT_CHECK_CLOSED_NOTICE);
+    },
+  );
   const handlePostEventDistributionCheckApply = useCallback(
     (answers: { itemId: string; answer: PostEventDistributionAnswer }[]) => {
       if (!postEventDistributionCheckEnabled) {
@@ -1199,8 +1214,13 @@ const FocusMode: React.FC<FocusModeProps> = ({
         setNotification("内容確認中は事後通販・頒布可否を記録できません");
         return;
       }
+      let skipped = 0;
       const updates = answers.flatMap(({ itemId, answer }) => {
         const latestItem = getLatestItemById(itemId);
+        if (latestItem && isStalePostEventTarget(itemId, latestItem)) {
+          skipped += 1;
+          return [];
+        }
         return latestItem
           ? [
               {
@@ -1215,10 +1235,12 @@ const FocusMode: React.FC<FocusModeProps> = ({
       });
       updateItemsWithDeferredCleanup(updates, true);
       setPostEventDistributionCheckContext(null);
+      if (skipped > 0) setNotification(postEventCheckSkippedNotice(skipped));
     },
     [
       isInspecting,
       getLatestItemById,
+      isStalePostEventTarget,
       postEventDistributionCheckEnabled,
       setNotification,
       updateItemsWithDeferredCleanup,

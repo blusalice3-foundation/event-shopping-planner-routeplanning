@@ -107,6 +107,50 @@ test("a host shares an event, and a member joins by the invite link in another b
   await member.context.close();
 });
 
+// 2026-12-13の決定：招待を開いたtabへ、共有の担当を移す。
+test("an invite opened in a second tab takes the sharing role, and the join is completed there", async ({
+  browser,
+}) => {
+  const host = await newDevice(browser, "google-host");
+  const member = await newDevice(browser, "google-member");
+  const invite = await hostSharesEvent(host.page);
+
+  // The member's device already has the app open: that tab is in charge.
+  await openApp(member.page);
+  await member.page
+    .getByTestId("sharing-account-row")
+    .getByRole("button", { name: "共有を開く" })
+    .click();
+  await expect(panelOf(member.page)).toContainText(
+    "このタブが共有の送受信を担当します。",
+  );
+
+  // The invite opens in a new tab, as a link or a QR code does. That tab
+  // takes the role, also after the trip to the login page and back.
+  const second = await member.context.newPage();
+  await openInviteAndSignIn(second, invite);
+  const join = second.getByTestId("sharing-join-room");
+  await expect(second.getByTestId("sharing-join-preview")).toContainText(
+    `イベント${EVENT}`,
+  );
+  await expect(panelOf(member.page)).toContainText(
+    "担当が別のタブへ移りました。別のタブが共有の送受信を担当しています。",
+  );
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  const attach = second.getByTestId("sharing-attach-room");
+  await attach
+    .getByRole("button", { name: `新しいイベント「${EVENT}」として取り込む` })
+    .click();
+  const detail = second.getByTestId("sharing-room-detail");
+  const save = second.getByRole("button", { name: "確認して保存" });
+  await expect(detail.or(save).first()).toBeVisible();
+  if (await save.isVisible()) await save.click();
+  await expect(detail).toContainText("2人（上限5人）");
+
+  await host.context.close();
+  await member.context.close();
+});
 test("a device with an event of the same name takes the room in as another event", async ({
   browser,
 }) => {

@@ -48,6 +48,7 @@ const runtime: SharingRuntime = {
   relinkRoom: () => Promise.resolve(),
   removeRoom: () => Promise.resolve(),
   refresh: () => Promise.resolve(),
+  takeOverLock: () => {},
   stop: () => {},
 };
 

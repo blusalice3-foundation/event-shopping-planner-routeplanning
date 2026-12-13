@@ -49,6 +49,17 @@ export type ItemOperationChange =
   | { kind: "purchase"; fields: PurchaseFields }
   | { kind: "delete" };
 
+/**
+ * A change as the fields the device itself changed. What it does not name
+ * stays as the item holds it. An operation is such a change that names
+ * every field of its kind.
+ */
+export type ItemFieldChange =
+  | { kind: "create"; fields: SharedItemFields }
+  | { kind: "content"; fields: Partial<ContentFields> }
+  | { kind: "purchase"; fields: Partial<PurchaseFields> }
+  | { kind: "delete" };
+
 /** One change of one item, as it is sent. */
 export type ItemOperation = ItemOperationChange & {
   /** Issued by the device. A retry carries the same ID. */
@@ -120,11 +131,45 @@ export const isValidSharedItem = (fields: SharedItemFields): boolean =>
  */
 export function applyItemChange(
   base: SharedItemFields | null,
-  change: ItemOperationChange,
+  change: ItemFieldChange,
 ): SharedItemFields | null {
   if (change.kind === "create") return { ...change.fields };
   if (change.kind === "delete" || base === null) return null;
   return { ...base, ...change.fields };
+}
+
+/**
+ * What a device changed, for sending it again on top of what the server
+ * holds now (protocol 4.3): the fields in which `wanted` differs from
+ * `base`, the state the device made its change on. The fields the device
+ * left alone are not part of it, so another member's change of them stays.
+ *
+ * Null: the change cannot be told field by field (one of the three states
+ * is "no such item"), or the touched fields do not fit what the server
+ * holds (the result would break the item's own rules). The caller then
+ * sends the change as a whole.
+ */
+export function touchedItemChanges(
+  base: SharedItemFields | null,
+  wanted: SharedItemFields | null,
+  server: SharedItemFields | null,
+): ItemFieldChange[] | null {
+  if (base === null || wanted === null || server === null) return null;
+  const content: Partial<ContentFields> = {};
+  const purchase: Partial<PurchaseFields> = {};
+  for (const name of CONTENT_FIELD_NAMES)
+    if (wanted[name] !== base[name])
+      Object.assign(content, { [name]: wanted[name] });
+  for (const name of PURCHASE_FIELD_NAMES)
+    if (wanted[name] !== base[name])
+      Object.assign(purchase, { [name]: wanted[name] });
+  if (!isValidSharedItem({ ...server, ...content, ...purchase })) return null;
+  const changes: ItemFieldChange[] = [];
+  if (Object.keys(content).length)
+    changes.push({ kind: "content", fields: content });
+  if (Object.keys(purchase).length)
+    changes.push({ kind: "purchase", fields: purchase });
+  return changes;
 }
 
 /**

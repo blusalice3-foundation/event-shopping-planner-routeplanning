@@ -11,7 +11,7 @@ import {
   type SharingServerErrorCode,
 } from "./serverErrors";
 import type { SharedItemFields } from "./sharedItem";
-import type { ItemOperationChange } from "./syncOperations";
+import type { ItemFieldChange } from "./syncOperations";
 
 export type RoomSyncPhase =
   /** The room is being read for the first time in this session. */
@@ -46,8 +46,11 @@ export interface SyncAttention {
   server: SharedItemFields | null;
   /** Who last changed the purchase record on the server. */
   serverChangedByUid: string | null;
-  /** The device's change, to apply again on top of the server's state. */
-  changes: readonly ItemOperationChange[];
+  /**
+   * The device's change, to apply again on top of the server's state: the
+   * fields the device itself changed, where they can be told apart.
+   */
+  changes: readonly ItemFieldChange[];
   /** False when applying the device's change again cannot succeed. */
   canReapply: boolean;
 }

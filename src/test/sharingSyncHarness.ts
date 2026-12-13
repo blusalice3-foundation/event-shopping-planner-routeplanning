@@ -188,6 +188,8 @@ export interface SyncDevice {
   room(): RoomSyncView;
   setSession(uid: string | null): void;
   setLinks(links: RoomLinkRecord[]): void;
+  /** The tab's role changes, as when another tab takes the lock. */
+  setLock(lock: SharingRuntimeState["lock"]): void;
 }
 
 export interface SyncDeviceOptions {
@@ -281,6 +283,10 @@ export function createSyncDevice(
     },
     setLinks(links) {
       state = { ...state, links };
+      for (const listener of [...runtimeListeners]) listener(state);
+    },
+    setLock(lock) {
+      state = { ...state, lock };
       for (const listener of [...runtimeListeners]) listener(state);
     },
   };

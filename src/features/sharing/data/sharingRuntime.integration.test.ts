@@ -172,6 +172,29 @@ describe("two tabs", () => {
     expect(blocked(second.runtime)).toEqual([]);
   });
 
+  // 2026-12-13の決定：招待を開いたtabへ、担当を移す。
+  it("moves the lock, and the block, to the tab that takes it", async () => {
+    const first = await openTab();
+    const second = await openTab();
+    await first.runtime.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await vi.waitFor(() => expect(blocked(second.runtime)).toEqual(["即売会"]));
+
+    second.runtime.takeOverLock();
+
+    await vi.waitFor(() =>
+      expect(second.runtime.getState().lock).toEqual({
+        role: "owner",
+        takenOver: true,
+      }),
+    );
+    expect(first.runtime.getState().lock).toEqual({
+      role: "follower",
+      takenOver: false,
+      movedAway: true,
+    });
+    expect(blocked(second.runtime)).toEqual([]);
+    expect(blocked(first.runtime)).toEqual(["即売会"]);
+  });
   it("reads the links stored by an earlier session", async () => {
     const first = await openTab();
     await first.runtime.saveRoomLink({ roomId: "room", eventName: "即売会" });

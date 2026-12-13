@@ -7,6 +7,7 @@ import {
   decideItemOperation,
   diffItemChanges,
   purchaseFieldsOf,
+  touchedItemChanges,
   type ItemOperation,
   type ServerItemState,
 } from "./syncOperations";
@@ -266,6 +267,68 @@ describe("diffItemChanges", () => {
       from,
     );
     expect(result).toEqual(to);
+  });
+});
+
+describe("touchedItemChanges", () => {
+  it("names only the fields the device changed", () => {
+    const base = fields();
+    const wanted = fields({ remarks: "列長い" });
+    const now = fields({ purchaseStatus: "Purchased", price: 700 });
+    const changes = touchedItemChanges(base, wanted, now);
+    expect(changes).toEqual([
+      { kind: "purchase", fields: { remarks: "列長い" } },
+    ]);
+    // On top of the server, the other member's status and price stay.
+    expect(
+      changes?.reduce<SharedItemFields | null>(
+        (state, change) => applyItemChange(state, change),
+        now,
+      ),
+    ).toEqual(
+      fields({ purchaseStatus: "Purchased", price: 700, remarks: "列長い" }),
+    );
+  });
+
+  it("keeps the content and the purchase record apart", () => {
+    expect(
+      touchedItemChanges(
+        fields(),
+        fields({ title: "改題", price: null }),
+        fields({ remarks: "メモ" }),
+      ),
+    ).toEqual([
+      { kind: "content", fields: { title: "改題" } },
+      { kind: "purchase", fields: { price: null } },
+    ]);
+  });
+
+  it("is empty when the device changed nothing", () => {
+    expect(
+      touchedItemChanges(fields(), fields(), fields({ remarks: "メモ" })),
+    ).toEqual([]);
+  });
+
+  it("gives no answer when the touched fields do not fit what the server holds", () => {
+    // The device raised the count of a limited purchase; meanwhile the item
+    // became a plain purchase, which holds no such count.
+    const base = fields({
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 1,
+    });
+    const wanted = fields({
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 2,
+    });
+    expect(
+      touchedItemChanges(base, wanted, fields({ purchaseStatus: "Purchased" })),
+    ).toBeNull();
+  });
+
+  it("gives no answer when an item is missing on one side", () => {
+    expect(touchedItemChanges(null, fields(), fields())).toBeNull();
+    expect(touchedItemChanges(fields(), null, fields())).toBeNull();
+    expect(touchedItemChanges(fields(), fields(), null)).toBeNull();
   });
 });
 

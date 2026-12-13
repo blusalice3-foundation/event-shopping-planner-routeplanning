@@ -208,6 +208,7 @@ export function startSharingRuntime(
     removeRoom: (roomId) =>
       write((repository) => repository.removeRoom(roomId)),
     refresh: read,
+    takeOverLock: () => lock.takeOver(),
     stop() {
       if (stopped) return;
       stopped = true;

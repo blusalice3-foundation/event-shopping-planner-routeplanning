@@ -124,6 +124,123 @@ describe("startSharingTabLock", () => {
   });
 });
 
+// 2026-12-13の決定：招待を開いたtabへ、担当を移す。
+describe("taking the lock over", () => {
+  const threeTabs = async () => {
+    const origin = createFakeLockOrigin();
+    const first = startSharingTabLock(origin.tab().locks);
+    await settle();
+    const second = startSharingTabLock(origin.tab().locks);
+    const third = startSharingTabLock(origin.tab().locks);
+    await settle();
+    return { first, second, third };
+  };
+
+  it("makes the asking tab the owner and the former owner a follower", async () => {
+    const { first, second, third } = await threeTabs();
+    const seen: SharingTabLockState[] = [];
+    first.subscribe((state) => seen.push(state));
+
+    // The third tab asks, although the second has waited longer.
+    third.takeOver();
+    await settle();
+
+    expect(third.getState()).toEqual({ role: "owner", takenOver: true });
+    expect(first.getState()).toEqual({
+      role: "follower",
+      takenOver: false,
+      movedAway: true,
+    });
+    expect(second.getState()).toEqual({ role: "follower", takenOver: false });
+    expect(seen).toEqual([
+      { role: "follower", takenOver: false, movedAway: true },
+    ]);
+  });
+
+  it("lets the former owner take over again when the new owner goes away", async () => {
+    const origin = createFakeLockOrigin();
+    const first = startSharingTabLock(origin.tab().locks);
+    await settle();
+    const second = startSharingTabLock(origin.tab().locks);
+    await settle();
+    second.takeOver();
+    await settle();
+
+    second.release();
+    await settle();
+
+    expect(first.getState()).toEqual({ role: "owner", takenOver: true });
+  });
+
+  it("holds the lock once: the tab's earlier wait is given up", async () => {
+    const { first, second, third } = await threeTabs();
+    second.takeOver();
+    await settle();
+
+    // Were the second tab still in the queue, it would stand before these.
+    second.release();
+    await settle();
+
+    const owners = [first, third].filter(
+      (lock) => lock.getState().role === "owner",
+    );
+    expect(owners).toHaveLength(1);
+  });
+
+  it("does nothing in the tab that holds the lock, and nothing before a role is known", async () => {
+    const origin = createFakeLockOrigin();
+    const first = startSharingTabLock(origin.tab().locks);
+    first.takeOver();
+    await settle();
+    const second = startSharingTabLock(origin.tab().locks);
+    await settle();
+
+    first.takeOver();
+    await settle();
+
+    expect(first.getState()).toEqual({ role: "owner", takenOver: false });
+    expect(second.getState()).toEqual({ role: "follower", takenOver: false });
+  });
+
+  it("stays a follower when the browser refuses", async () => {
+    const origin = createFakeLockOrigin();
+    const first = startSharingTabLock(origin.tab().locks);
+    await settle();
+    const inner = origin.tab().locks;
+    const second = startSharingTabLock({
+      request: (name, options, callback) =>
+        options.steal
+          ? Promise.reject(new DOMException("no", "NotSupportedError"))
+          : inner.request(name, options, callback),
+    });
+    await settle();
+
+    second.takeOver();
+    await settle();
+
+    expect(second.getState()).toEqual({ role: "follower", takenOver: false });
+    expect(first.getState()).toEqual({ role: "owner", takenOver: false });
+  });
+
+  it("asks with the same lock name", async () => {
+    const origin = createFakeLockOrigin();
+    startSharingTabLock(origin.tab().locks);
+    await settle();
+    const inner = origin.tab().locks;
+    const request = vi.fn<SharingLockManager["request"]>(
+      (name, options, callback) => inner.request(name, options, callback),
+    );
+    const second = startSharingTabLock({ request });
+    await settle();
+    second.takeOver();
+    await settle();
+    expect(request).toHaveBeenLastCalledWith(
+      SHARING_TAB_LOCK_NAME,
+      { steal: true },
+      expect.any(Function),
+    );
+  });
+});
 describe("browserLockManager", () => {
   it("returns the browser's lock manager, or null without one", () => {
     const locks = { request: () => Promise.resolve() };

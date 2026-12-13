@@ -50,6 +50,8 @@ import {
   diffItemChanges,
   isValidSharedItem,
   purchaseFieldsOf,
+  touchedItemChanges,
+  type ItemFieldChange,
   type ItemOperation,
   type ItemOperationChange,
 } from "../domain/syncOperations";
@@ -410,7 +412,7 @@ export function createSharingSync(
     sync: ItemSync,
     kind: SyncAttentionKind,
     device: ItemState,
-    changes: readonly ItemOperationChange[],
+    changes: readonly ItemFieldChange[],
   ): void => {
     const sendable =
       room.role === "host"
@@ -435,12 +437,29 @@ export function createSharingSync(
     sync: ItemSync,
     kind: SyncAttentionKind,
     device: ItemState,
-    changes: readonly ItemOperationChange[],
+    changes: readonly ItemFieldChange[],
   ): void => {
     sync.held = true;
     dropQueued(room, sync);
     attend(room, sync, kind, device, changes);
   };
+  const applyChanges = (
+    fields: ItemState,
+    changes: readonly ItemFieldChange[],
+  ): ItemState =>
+    changes.reduce<ItemState>(
+      (state, change) => applyItemChange(state, change),
+      fields,
+    );
+  /**
+   * A change from before this session, as the fields in which the local item
+   * differs from `view`: the state in which the item last agreed with the
+   * server (the stored record). Without that state, or when those fields do
+   * not fit what the server holds now, the whole difference from the server.
+   */
+  const heldChanges = (sync: ItemSync, local: ItemState): ItemFieldChange[] =>
+    touchedItemChanges(sync.view.fields, local, serverState(sync)) ??
+    diffItemChanges(serverState(sync), local);
   const scheduleApply = (room: Room): void => {
     if (room.applyRunning) {
       room.applyAgain = true;
@@ -560,7 +579,9 @@ export function createSharingSync(
         sync.held = false;
         room.attention.delete(itemId);
       } else {
-        if (attention)
+        if (attention?.kind === "held")
+          attend(room, sync, "held", local, heldChanges(sync, local));
+        else if (attention)
           room.attention.set(itemId, {
             ...attention,
             device: local,
@@ -581,16 +602,21 @@ export function createSharingSync(
     if (startup) {
       // The server already holds what this device holds: nothing to send.
       if (sameState(local, serverState(sync))) reconcile(room, sync, local);
-      // A change from before this session: the operation that carried it is
-      // gone, so it is sent only after the user has seen both values.
-      else
-        hold(
-          room,
-          sync,
-          "held",
-          local,
-          diffItemChanges(serverState(sync), local),
-        );
+      else {
+        const changes = heldChanges(sync, local);
+        if (
+          sameState(applyChanges(serverState(sync), changes), serverState(sync))
+        ) {
+          // What this device changed is what the server holds as well (the
+          // change arrived, and its answer was lost): the rest of the item
+          // follows the server like an item this device did not change.
+          sync.view = { fields: local, version: sync.view.version };
+          reconcile(room, sync, local);
+        }
+        // A change from before this session: the operation that carried it
+        // is gone, so it is sent only after the user has seen both values.
+        else hold(room, sync, "held", local, changes);
+      }
       return;
     }
     generate(room, sync, base, local);
@@ -740,16 +766,36 @@ export function createSharingSync(
     const local = localState(room.lastSeen.get(sync.itemId));
     room.burst.sent += 1;
     if (result.outcome === "conflict" || result.outcome === "invalid") {
-      room.burst.rejected += 1;
       const changes = [operation, ...sync.queued].map(changeOf);
       dropQueued(room, sync);
-      attend(
-        room,
-        sync,
-        result.outcome === "conflict" ? "conflict" : "failed",
-        local,
-        changes,
-      );
+      // For sending again, a lost change is kept as the fields this device
+      // changed since `view`. An operation names every field of its kind, and
+      // sent again as it is, it would undo what another member changed in
+      // the fields this device left alone.
+      const touched =
+        result.outcome === "conflict"
+          ? touchedItemChanges(
+              sync.view.fields,
+              applyChanges(sync.view.fields, changes),
+              serverState(sync),
+            )
+          : null;
+      if (
+        touched &&
+        sameState(applyChanges(serverState(sync), touched), serverState(sync))
+      )
+        // The server holds what this device changed: nothing is left to ask.
+        room.burst.synced += 1;
+      else {
+        room.burst.rejected += 1;
+        attend(
+          room,
+          sync,
+          result.outcome === "conflict" ? "conflict" : "failed",
+          local,
+          touched ?? changes,
+        );
+      }
       // The change is given up: the local item follows the server next.
       sync.view = { fields: local, version: sync.server?.rowVersion ?? 0 };
       sync.revert = false;
@@ -980,7 +1026,10 @@ export function createSharingSync(
       if (sync.held && sameState(local, serverState(sync))) {
         sync.held = false;
         room.attention.delete(record.itemId);
-      } else if (attention)
+      } else if (sync.held && attention?.kind === "held")
+        // The fields that fit depend on what the server holds.
+        attend(room, sync, "held", local, heldChanges(sync, local));
+      else if (attention)
         room.attention.set(record.itemId, {
           ...attention,
           server: serverState(sync),
@@ -1329,10 +1378,7 @@ export function createSharingSync(
         if (choice !== "reapply" || !attention.canReapply) return;
         room.reapply.set(
           itemId,
-          attention.changes.reduce<ItemState>(
-            (fields, change) => applyItemChange(fields, change),
-            serverState(sync),
-          ),
+          applyChanges(serverState(sync), attention.changes),
         );
         scheduleApply(room);
         return;
@@ -1344,7 +1390,15 @@ export function createSharingSync(
           fields: serverState(sync),
           version: sync.server?.rowVersion ?? 0,
         };
-        evaluate(room, itemId, item, false);
+        const target = applyChanges(serverState(sync), attention.changes);
+        if (sameState(target, local)) evaluate(room, itemId, item, false);
+        else {
+          // Only what this device changed is sent: the other fields of the
+          // local item take the server's values first, and the look at the
+          // saved items after that sends the difference.
+          room.reapply.set(itemId, target);
+          scheduleApply(room);
+        }
       } else {
         sync.view = { fields: local, version: sync.server?.rowVersion ?? 0 };
         reconcile(room, sync, local);

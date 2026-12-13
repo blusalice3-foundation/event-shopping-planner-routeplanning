@@ -2,8 +2,9 @@ import type { SharingLockManager } from "../features/sharing/data/sharingTabLock
 
 /**
  * A lock manager for tests that behaves like the Web Locks API for one
- * origin: one holder at a time, waiting requests granted in order, and a
- * waiting request can be aborted. Each "tab" gets its own client, so closing
+ * origin: one holder at a time, waiting requests granted in order, a
+ * waiting request can be aborted, and a request can take the lock from its
+ * holder (`steal`). Each "tab" gets its own client, so closing
  * a tab releases what it holds.
  */
 export interface FakeLockOrigin {
@@ -27,6 +28,8 @@ export function createFakeLockOrigin(): FakeLockOrigin {
   const holders = new Map<string, object>();
   const queues = new Map<string, Waiter[]>();
   const releases = new Map<object, Set<() => void>>();
+  /** Ends the request that holds a lock, as a stolen lock does. */
+  const steals = new Map<string, () => void>();
 
   const next = (name: string): void => {
     if (holders.has(name)) return;
@@ -52,11 +55,24 @@ export function createFakeLockOrigin(): FakeLockOrigin {
         () => undefined,
         () => undefined,
       );
-    return Promise.race([finished, tabClosed]).then(() => {
-      tabReleases.delete(closed);
-      if (holders.get(name) === owner) holders.delete(name);
-      next(name);
+    let stolen: () => void = () => {};
+    const taken = new Promise<never>((_, reject) => {
+      stolen = () => reject(new DOMException("stolen", "AbortError"));
     });
+    steals.set(name, stolen);
+    return Promise.race([finished, tabClosed, taken]).then(
+      () => {
+        tabReleases.delete(closed);
+        if (steals.get(name) === stolen) steals.delete(name);
+        if (holders.get(name) === owner) holders.delete(name);
+        next(name);
+      },
+      (error: unknown) => {
+        // The lock went to the request that took it.
+        tabReleases.delete(closed);
+        throw error;
+      },
+    );
   };
 
   return {
@@ -65,6 +81,12 @@ export function createFakeLockOrigin(): FakeLockOrigin {
       return {
         locks: {
           request(name, options, callback) {
+            if (options.steal) {
+              steals.get(name)?.();
+              steals.delete(name);
+              holders.delete(name);
+              return hold(name, owner, callback);
+            }
             if (!holders.has(name)) return hold(name, owner, callback);
             if (options.ifAvailable)
               return Promise.resolve().then(() => callback(null));

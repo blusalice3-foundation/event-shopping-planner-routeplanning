@@ -90,6 +90,7 @@ function fakeDevice(role: SharingTabRole = "owner") {
     notifyEventIdentityChange: vi.fn(),
     relinkRoom: vi.fn(() => Promise.resolve()),
     refresh: vi.fn(() => Promise.resolve()),
+    takeOverLock: vi.fn(),
     saveRoomLink: vi.fn(async (input, replicas = []) => {
       const record: RoomLinkRecord = {
         schemaVersion: 1,

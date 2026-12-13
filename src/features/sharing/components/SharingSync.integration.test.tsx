@@ -220,6 +220,40 @@ describe("a change that met another member's change", () => {
     );
   });
 
+  // 2026-12-13の決定：再送は、この端末が変えた項目だけにする（protocol 4.3）。
+  it("lists only the field the device changed, and sends only that one again", async () => {
+    renderStrip(b, "member");
+    world.holdListeners();
+    a.edit("a", { purchaseStatus: "Purchased" });
+    await settle();
+    b.edit("a", { remarks: "列が長い" });
+    await settle();
+    world.releaseListeners();
+    await settle();
+
+    fireEvent.click(screen.getByTestId("sharing-attention-open"));
+    const entry = screen.getByTestId("sharing-attention-item");
+    const cells = within(
+      within(entry).getByRole("row", { name: /備考/ }),
+    ).getAllByRole("cell");
+    expect(cells[0]).toHaveTextContent("列が長い");
+    expect(cells[1]).toHaveTextContent("（空）");
+    // The status was the other member's change, not this device's.
+    expect(within(entry).queryByRole("row", { name: /購入の状態/ })).toBeNull();
+
+    fireEvent.click(
+      within(entry).getByRole("button", {
+        name: "この端末の変更をもう一度送る",
+      }),
+    );
+    await settle();
+    expect(serverFields(world, "a")).toMatchObject({
+      purchaseStatus: "Purchased",
+      remarks: "列が長い",
+    });
+    expect(b.fields("a")?.purchaseStatus).toBe("Purchased");
+    expect(a.fields("a")?.remarks).toBe("列が長い");
+  });
   it("keeps the server's value when the device's change is discarded", async () => {
     renderStrip(b, "member");
     await makeConflict();

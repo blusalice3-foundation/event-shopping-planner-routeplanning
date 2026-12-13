@@ -80,6 +80,7 @@ function LockNote({ session }: { session: SharingSession }) {
   if (lock.role === "follower")
     return (
       <p role="status" className={warningClass}>
+        {lock.movedAway && "担当が別のタブへ移りました。"}
         別のタブが共有の送受信を担当しています。このタブでは、共有中のイベントを編集できません
         （他のイベントは編集できます）。共有の作成と参加は、担当のタブで行ってください。
       </p>
@@ -388,6 +389,18 @@ function SharingPanelBody({
       setIntentUsed(true);
     }
   }, [canOperate, eventLists, intent, intentUsed, links, ready]);
+
+  // An invite opened in a tab that is not in charge: this tab takes the
+  // role, since the join is done here (2026-12-13). A tab the role was
+  // taken from does not take it back by itself.
+  const takeOverLock = session.takeOverLock;
+  const invitePending = client.pendingInvite !== null;
+  const lockRole = ready ? runtime.lock.role : null;
+  const lockMovedAway = runtime?.lock.movedAway === true;
+  React.useEffect(() => {
+    if (invitePending && lockRole === "follower" && !lockMovedAway)
+      takeOverLock();
+  }, [invitePending, lockMovedAway, lockRole, takeOverLock]);
 
   if (bridge.status === "off")
     return <p className={noteClass}>この版では共有を利用できません。</p>;

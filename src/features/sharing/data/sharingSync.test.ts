@@ -305,6 +305,113 @@ describe("changes that meet", () => {
     expect(a.fields("a")).toEqual(serverFields(world, "a"));
     expect(b.fields("a")).toEqual(serverFields(world, "a"));
   });
+
+  // 2026-12-13の決定：送り直すのは、端末が変えた項目だけ。
+  it("sends again only the fields the device changed, and keeps the other member's status", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    world.holdListeners();
+    a.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    // The member's device has not seen the status; it writes a memo only.
+    b.edit("a", { remarks: "列長い" });
+    await clock.settle();
+    world.releaseListeners();
+    await clock.settle();
+
+    expect(b.room().attention).toHaveLength(1);
+    // The status is not listed as a change of this device.
+    expect(b.room().attention[0].changes).toEqual([
+      { kind: "purchase", fields: { remarks: "列長い" } },
+    ]);
+    expect(b.fields("a")).toMatchObject({
+      purchaseStatus: "Purchased",
+      remarks: "",
+    });
+
+    b.sync.resolveAttention(ROOM_ID, "a", "reapply");
+    await clock.settle();
+
+    expect(serverFields(world, "a")).toMatchObject({
+      purchaseStatus: "Purchased",
+      remarks: "列長い",
+    });
+    expect(a.fields("a")).toEqual(serverFields(world, "a"));
+    expect(b.fields("a")).toEqual(serverFields(world, "a"));
+    expect(b.room().attention).toEqual([]);
+  });
+
+  it("asks nothing when the server already holds what the device changed", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    world.holdListeners();
+    a.edit("a", { purchaseStatus: "Purchased", remarks: "列長い" });
+    await clock.settle();
+    b.edit("a", { remarks: "列長い" });
+    await clock.settle();
+    world.releaseListeners();
+    await clock.settle();
+
+    expect(b.room().attention).toEqual([]);
+    expect(
+      b.sync.getState().notices.filter((notice) => notice.tone === "warning"),
+    ).toEqual([]);
+    expect(b.fields("a")).toEqual(serverFields(world, "a"));
+    expect(serverFields(world, "a")).toMatchObject({
+      purchaseStatus: "Purchased",
+      remarks: "列長い",
+    });
+    expect(b.room().pendingCount).toBe(0);
+  });
+
+  it("sends the whole record again when the touched fields do not fit the server's", async () => {
+    const limited = ITEMS.map((item) =>
+      item.id === "b"
+        ? {
+            ...item,
+            purchaseStatus: "LimitedPurchase" as const,
+            limitedPurchasedQuantity: 1,
+          }
+        : item,
+    );
+    seedRoom(world, limited, ["member", "third"]);
+    const a = host(limited);
+    const b = member("member", limited);
+    await clock.settle();
+    world.holdListeners();
+    a.edit("b", {
+      purchaseStatus: "Purchased",
+      limitedPurchasedQuantity: undefined,
+    });
+    await clock.settle();
+    b.edit("b", { limitedPurchasedQuantity: 2 });
+    await clock.settle();
+    world.releaseListeners();
+    await clock.settle();
+
+    expect(serverFields(world, "b")?.purchaseStatus).toBe("Purchased");
+    expect(b.room().attention).toHaveLength(1);
+    // The count alone cannot stand on a plain purchase: the record as the
+    // device had it is offered, as before.
+    expect(b.room().attention[0].changes).toEqual([
+      {
+        kind: "purchase",
+        fields: expect.objectContaining({
+          purchaseStatus: "LimitedPurchase",
+          limitedPurchasedQuantity: 2,
+        }),
+      },
+    ]);
+    b.sync.resolveAttention(ROOM_ID, "b", "reapply");
+    await clock.settle();
+    expect(serverFields(world, "b")).toMatchObject({
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 2,
+    });
+    expect(a.fields("b")).toEqual(serverFields(world, "b"));
+  });
 });
 
 describe("an unreliable listener", () => {
@@ -690,6 +797,100 @@ describe("after a restart", () => {
     expect(b.room().attention).toEqual([]);
   });
 
+  /** The server's item "a" at version 2, as another member left it. */
+  const moveServer = (patch: Partial<ShoppingItem>): void => {
+    const record = world.items.get(ROOM_ID)?.get("a");
+    if (!record) throw new Error("fixture");
+    world.items.get(ROOM_ID)?.set("a", {
+      ...record,
+      rowVersion: 2,
+      fields: { ...record.fields, ...patch },
+      updatedAt: { seconds: Math.floor(clock.now() / 1000), nanoseconds: 5 },
+      updatedByUid: "host",
+      purchaseUpdatedByUid: "host",
+    });
+  };
+
+  // 2026-12-13の決定：送り直すのは、端末が変えた項目だけ（開き直した後も）。
+  it("sends only what the device changed before the restart, and keeps the other member's status", async () => {
+    moveServer({ purchaseStatus: "Purchased" });
+    const local = ITEMS.map((item) =>
+      item.id === "a" ? { ...item, remarks: "列長い" } : item,
+    );
+    const b = createSyncDevice(world, clock, {
+      uid: "member",
+      role: "member",
+      items: local,
+      // The item as it last agreed with the server: no memo, not purchased.
+      replicas: replicasOf(ITEMS),
+    });
+    await clock.settle();
+
+    expect(b.room().attention).toHaveLength(1);
+    expect(b.room().attention[0]).toMatchObject({
+      kind: "held",
+      canReapply: true,
+      changes: [{ kind: "purchase", fields: { remarks: "列長い" } }],
+    });
+    expect(commits("member")).toBe(0);
+
+    b.sync.resolveAttention(ROOM_ID, "a", "reapply");
+    await clock.settle();
+
+    expect(serverFields(world, "a")).toMatchObject({
+      purchaseStatus: "Purchased",
+      remarks: "列長い",
+    });
+    expect(b.fields("a")).toEqual(serverFields(world, "a"));
+    expect(b.room().attention).toEqual([]);
+    expect(commits("member")).toBe(1);
+  });
+
+  it("follows the server when it already holds what the device changed before the restart", async () => {
+    // The change arrived, the answer did not; another member went on.
+    moveServer({ purchaseStatus: "Purchased", remarks: "列長い" });
+    const local = ITEMS.map((item) =>
+      item.id === "a" ? { ...item, remarks: "列長い" } : item,
+    );
+    const b = createSyncDevice(world, clock, {
+      uid: "member",
+      role: "member",
+      items: local,
+      replicas: replicasOf(ITEMS),
+    });
+    await clock.settle();
+
+    expect(b.room().attention).toEqual([]);
+    expect(commits("member")).toBe(0);
+    expect(b.fields("a")).toEqual(serverFields(world, "a"));
+    expect(b.fields("a")?.purchaseStatus).toBe("Purchased");
+  });
+
+  it("offers the whole difference when the device holds no record of the last agreement", async () => {
+    moveServer({ purchaseStatus: "Purchased" });
+    const local = ITEMS.map((item) =>
+      item.id === "a" ? { ...item, remarks: "列長い" } : item,
+    );
+    const b = createSyncDevice(world, clock, {
+      uid: "member",
+      role: "member",
+      items: local,
+      replicas: [],
+    });
+    await clock.settle();
+
+    expect(b.room().attention).toHaveLength(1);
+    expect(b.room().attention[0].changes).toEqual([
+      {
+        kind: "purchase",
+        fields: expect.objectContaining({
+          purchaseStatus: "None",
+          remarks: "列長い",
+        }),
+      },
+    ]);
+  });
+
   // 申し送り：受信の起点。保存した版より後だけを聞き、件数と版の合計で照合する。
   it("listens from the latest stored time and reads only what changed", async () => {
     const first = member();
@@ -821,6 +1022,27 @@ describe("the room and the account", () => {
     expect(world.listenerCount()).toBe(0);
   });
 
+  // 2026-12-13の決定：担当が別のtabへ移ったtabは、閉じたときと同じく送受信を止める。
+  it("ends the session when another tab takes the role, and holds what was not sent until the role returns", async () => {
+    const b = member();
+    await clock.settle();
+    b.edit("a", { purchaseStatus: "Purchased" });
+    b.setLock({ role: "follower", takenOver: false, movedAway: true });
+    await clock.settle();
+
+    expect(b.sync.getState().rooms).toEqual([]);
+    expect(world.listenerCount()).toBe(0);
+    expect(commits("member")).toBe(0);
+
+    b.setLock({ role: "owner", takenOver: true });
+    await clock.settle();
+
+    expect(b.room().phase).toBe("live");
+    expect(b.room().attention).toMatchObject([
+      { itemId: "a", kind: "held", canReapply: true },
+    ]);
+    expect(commits("member")).toBe(0);
+  });
   it("tells the others that the app is open, every two minutes", async () => {
     member();
     await clock.settle();

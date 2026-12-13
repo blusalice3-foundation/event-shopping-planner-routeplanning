@@ -288,6 +288,78 @@ test("two browsers converge on purchase records, and a received change asks noth
   await member.context.close();
 });
 
+// The decisions of 2026-12-13 (plan 5.5).
+test("a question about a sold-out item closes when another member changes the status, and a memo sent again leaves the other's status alone", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  await synced(host.page);
+  await synced(member.page);
+  const memo = (page: Page, itemId: string): Locator =>
+    card(page, itemId).getByRole("textbox", {
+      name: "利用者メモ",
+      exact: true,
+    });
+
+  // The host marks an item as sold out and is asked about it. Before the
+  // host answers, the member finds the item and records the purchase.
+  await setStatus(host.page, "item-2", "未購入", "SoldOut");
+  await expect(distributionCheck(host.page)).toBeVisible();
+  await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
+  await setStatus(member.page, "item-2", "売切", "Purchased");
+  // The question no longer applies: it closes, says why, and writes nothing.
+  await expect(distributionCheck(host.page)).toBeHidden();
+  await expect(
+    host.page
+      .getByText(
+        "購入の状態が変わったため、事後通販･頒布可否の確認を閉じました。",
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(statusButton(host.page, "item-2", "購入済")).toBeVisible();
+  await expect(memo(host.page, "item-2")).toHaveValue("");
+  await synced(host.page);
+  await synced(member.page);
+
+  // While the member is cut off it writes a memo only; the host records the
+  // purchase of the same item.
+  await member.context.setOffline(true);
+  await memo(member.page, "item-3").fill("売り場が奥");
+  await memo(member.page, "item-3").blur();
+  await setStatus(host.page, "item-3", "未購入", "Purchased");
+  await synced(host.page);
+  await member.context.setOffline(false);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-tone",
+    "attention",
+    { timeout: 90_000 },
+  );
+  await member.page.getByTestId("sharing-attention-open").click();
+  const attention = member.page.getByRole("dialog", { name: "要確認の変更" });
+  const row = attention.getByRole("row", { name: /備考/ });
+  await expect(row.getByRole("cell").nth(0)).toHaveText("売り場が奥");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("（空）");
+  // The status is not the member's change, so it is not listed as one.
+  await expect(attention.getByRole("row", { name: /購入の状態/ })).toHaveCount(
+    0,
+  );
+  await attention
+    .getByRole("button", { name: "この端末の変更をもう一度送る" })
+    .click();
+  await expect(attention).toBeHidden();
+  // The memo arrives, and the purchase the host recorded stays.
+  await expect(memo(host.page, "item-3")).toHaveValue("売り場が奥");
+  await expect(statusButton(host.page, "item-3", "購入済")).toBeVisible();
+  await expect(statusButton(member.page, "item-3", "購入済")).toBeVisible();
+  await expect(memo(member.page, "item-3")).toHaveValue("売り場が奥");
+  await synced(host.page);
+  await synced(member.page);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
 test("purchases recorded in focus mode and from the map reach the other device, and a member is stopped at the entry", async ({
   browser,
 }) => {

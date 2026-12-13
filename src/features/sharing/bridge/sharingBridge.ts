@@ -106,6 +106,11 @@ export interface SharingBridge {
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   refresh(): Promise<void>;
   /**
+   * Makes this tab the one in charge of sharing, when another tab is. The
+   * other tab stops sending and receiving, as if it had been closed.
+   */
+  takeOverLock(): void;
+  /**
    * Gives the sync session the way to bring received changes into an
    * event. Without it no room is followed. Returns the function that takes
    * it away again.
@@ -321,6 +326,12 @@ export function createSharingBridge(
     putReplicas: (records) =>
       running().then((target) => target.putReplicas(records)),
     refresh: () => running().then((target) => target.refresh()),
+    takeOverLock() {
+      void runtime?.then(
+        (target) => target.takeOverLock(),
+        () => {},
+      );
+    },
     attachApplication(port) {
       if (!open) return () => {};
       application = port;

@@ -98,6 +98,8 @@ export interface SharingTabLockState {
   role: SharingTabRole;
   /** True when this tab was a follower and took the lock over later. */
   takenOver: boolean;
+  /** True when this tab held the lock and another tab took it. */
+  movedAway?: boolean;
 }
 
 export type SharingDatabaseStatus = "opening" | "ready" | "unavailable";
@@ -154,6 +156,11 @@ export interface SharingRuntime {
   removeRoom(roomId: string): Promise<void>;
   /** Reads the room links again, reopening the database if it was lost. */
   refresh(): Promise<void>;
+  /**
+   * Takes the sharing lock from the tab that holds it. Does nothing unless
+   * this tab is a follower.
+   */
+  takeOverLock(): void;
   stop(): void;
 }
 

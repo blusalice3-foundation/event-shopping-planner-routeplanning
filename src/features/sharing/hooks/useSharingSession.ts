@@ -54,6 +54,8 @@ export interface SharingSession {
   /** Starts the local runtime again after it failed to load. */
   restart(): void;
   refresh(): Promise<void>;
+  /** Makes this tab the one in charge of sharing. */
+  takeOverLock(): void;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   startSignIn(): void;
   signOut(): Promise<void>;
@@ -126,6 +128,7 @@ export function useSharingSession(
     prepareConnection,
     restart: bridge.start,
     refresh: bridge.refresh,
+    takeOverLock: bridge.takeOverLock,
     relinkRoom: bridge.relinkRoom,
     startSignIn: client.startSignIn,
     signOut: client.signOut,

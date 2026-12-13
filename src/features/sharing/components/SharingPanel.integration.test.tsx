@@ -82,6 +82,7 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
     ),
     putReplicas: vi.fn(() => Promise.resolve()),
     refresh: vi.fn(() => Promise.resolve()),
+    takeOverLock: vi.fn(),
   };
   return {
     bridge,
@@ -167,6 +168,45 @@ describe("SharingPanel", () => {
     expect(screen.getByText(/担当が別のタブから移りました。/)).toBeVisible();
   });
 
+  // 2026-12-13の決定：招待を開いたtabへ、担当を移す。
+  it("takes the role when an invite is open in a tab that is not in charge", async () => {
+    const fake = fakeBridge({ runtime: runtimeState({}, "follower") });
+    renderPanel(fake.bridge, fakeSharingClient({ pendingInvite: "secret" }));
+    await settle();
+    expect(fake.bridge.takeOverLock).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("sharing-invite-waiting")).toBeVisible();
+
+    fake.set({ ...runtimeState(), lock: { role: "owner", takenOver: true } });
+    await settle();
+    expect(fake.bridge.takeOverLock).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the role alone without an invite, and in the tab in charge", async () => {
+    const follower = fakeBridge({ runtime: runtimeState({}, "follower") });
+    renderPanel(follower.bridge);
+    const owner = fakeBridge();
+    renderPanel(owner.bridge, fakeSharingClient({ pendingInvite: "secret" }));
+    await settle();
+    expect(follower.bridge.takeOverLock).not.toHaveBeenCalled();
+    expect(owner.bridge.takeOverLock).not.toHaveBeenCalled();
+  });
+
+  it("does not take the role back in the tab it was taken from, and says where it went", async () => {
+    const fake = fakeBridge({
+      runtime: {
+        ...runtimeState(),
+        lock: { role: "follower", takenOver: false, movedAway: true },
+      },
+    });
+    renderPanel(fake.bridge, fakeSharingClient({ pendingInvite: "secret" }));
+    await settle();
+    expect(fake.bridge.takeOverLock).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        /担当が別のタブへ移りました。別のタブが共有の送受信を担当しています。/,
+      ),
+    ).toBeVisible();
+  });
   // 安全なlockを提供できないbrowserでは共有sessionを開始しない。
   it("does not start sharing in a browser without a lock", async () => {
     const fake = fakeBridge({ runtime: runtimeState({}, "unsupported") });

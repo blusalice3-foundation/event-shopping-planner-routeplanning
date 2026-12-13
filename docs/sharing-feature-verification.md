@@ -520,12 +520,12 @@ M4の時点（2026-12-12）:
     片方が要確認になり、もう一度送ると両方がその値になる。memberの商品内容の変更は、元へ戻る。
     serverが書込を止めると、sessionは止まり、理由を示す。
 - 作り物のserverを使う試験:
-  - 同期のsession（`sharingSync.test.ts`。43件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
+  - 同期のsession（`sharingSync.test.ts`。50件）: 収束、競合と再適用・破棄、同じ状態への変更の成功
     扱い、重複と逆順の配信、listenerがcacheだけを持つ間は同期済みにしないこと、切断の後の付け直し、集計が合わないときの全件の取り直し、応答を失った
     操作の同じIDでの再送、100件ごとの分割、一括の結果、memberの商品内容の変更の取り消し、理由の
     ない拒否の扱い、上限を超える値、再起動の後の未送信の変更、受信の起点、loginとaccount、roomの
     終了と退出、書込の停止、`lastSeenAt`、通知、applicationが反映を断ったときの再試行。
-  - 画面（`SharingSync.integration.test.tsx`。16件）: 帯の状態の文、接続待ちと未送信の件数、追って
+  - 画面（`SharingSync.integration.test.tsx`。17件）: 帯の状態の文、接続待ちと未送信の件数、追って
     いないときの理由、止まったroomの理由、要確認の一覧（両方の値、送り直し、破棄、Escape、focus）、
     通知（閉じる、止める、新しい2件だけを並べる）、「誰が」の印（行を描き直さない。共有していない
     eventでは購読しない）、keyboardのfocus（「再確認」の間、通知を閉じた後、「通知を止める」を
@@ -543,7 +543,36 @@ M4の時点（2026-12-12）:
   有効なこと）、保存領域（`sharingRepository.integration.test.ts`。初期値、保存と読み込み、roomを
   削除しても残ること、読めない記録を書き換えないこと）、tabをまたぐ読み込み
   （`sharingRuntime.integration.test.ts`）。
-- 入口と入力の規則:
+- 2026-12-13の決定による変更（[実装計画](./sharing-feature-plan.md) 5.5）の試験:
+  - 再送の対象（protocol 4.3）:
+    - 規則（`syncOperations.test.ts`の`touchedItemChanges`。5件）: 変えた項目だけを返す。商品内容と
+      購入の記録を分ける。変えていなければ空。組でしか成り立たない値と、itemが無い場合は、分けない。
+    - 同期のsession（`sharingSync.test.ts`）: 備考だけを変えた端末の再送で、相手の購入の状態が残る。
+      serverが同じ値を持っていれば要確認にしない。分けられないときは全項目を送る。再起動の後の
+      未送信の変更でも、同じである。端末に保存した内容が無いときは、差の全体を示す。
+    - 画面（`SharingSync.integration.test.tsx`）: 一覧に、変えた項目だけが並ぶ。
+    - 2つのbrowser（`sharing-sync.spec.ts`。この fileは3件になった）: memberが通信の切れている間に
+      備考だけを書き、hostが同じ品目を購入済にする。要確認には備考だけが並び、送り直すと、備考が
+      hostへ届き、購入済が両方に残る。
+  - 売切・限定購入の確認を閉じる:
+    - 部品（`usePostEventCheckStaleTargets.integration.test.tsx`。6件）: 対象が売切でなくなると知らせる。
+      確認を開いた変更がまだlistに出ていない間は待つ。複数の対象のうち1件でも残れば開いたままにする。
+      売切と限定購入の間の変更では閉じない。listから消えたら閉じる。次の確認ではやり直す。
+    - 2つのbrowser（同じ試験の前半）: hostの確認が開いている間に、memberがその品目を購入済にする。
+      確認が閉じ、理由が表示され、hostの備考は空のままである。
+  - 招待を開いたtabへ担当を移す:
+    - lock（`sharingTabLock.test.ts`。15件のうち6件）: 取ったtabが担当になり、元のtabは待つ側へ戻る。
+      取ったtabが閉じると、元のtabが引き継ぐ。取ったtabは、待ちの列に残らない。担当のtabと、役割が
+      決まる前のtabでは、何もしない。browserが断ると、待つ側のままになる。
+    - runtime、bridge、同期のsession（`sharingRuntime.integration.test.ts`、`sharingBridge.test.ts`、
+      `sharingSync.test.ts`）: 担当が移ると、元のtabでは共有中のeventが編集不可になり、送受信が止まる。
+      送っていなかった変更は、担当が戻ったときに要確認に出る。
+    - 画面（`SharingPanel.integration.test.tsx`）: 招待を開いていて担当でないtabは、担当を求める
+      （1回だけ）。招待が無いtab、担当のtab、担当を取られたtabは、求めない。担当を取られたtabに、
+      案内が出る。
+    - 2つのbrowser（`sharing-rooms.spec.ts`。この fileは5件になった）: 1つの端末で、先にアプリを開いた
+      tabがある状態で、2つ目のtabで招待を開く。loginの往復の後も2つ目のtabが担当になり、参加と
+      取り込みが終わる。1つ目のtabに「担当が別のタブへ移りました」と出る。- 入口と入力の規則:
   - 規則（`itemEntryRules.test.ts`。12件）: host、member、役割が分からない端末の規則。文字数、
     数量、金額の、上限ちょうどと1つ超え。
   - 画面（`SharingItemEntry.integration.test.tsx`。12件）: 行（規則がないときとhostでは数量を
