@@ -99,6 +99,8 @@ Androidの端末とtest用projectのFirestoreで確かめた記録。project ID�
   共有を始めようとして、「この操作は許可されていません」になることを確かめた。
 - `sharingRooms`、`sharingInvites`、`sharingUsers`、`sharingConfig`を削除するcommandを実行した
   （4つとも、最後は成功で終了）。CLIは削除した件数を表示しないので、削除の後の状態はconsoleで見る。
+  この確認の後に、利用者がconsoleで、collectionが1つも残っていないことを確かめた（2026-12-13。この
+  folderの3つの確認のすべての後の状態である）。
 - 端末のChromeの`localhost:4195`の保存領域を消し（IndexedDB、cache、service worker、localStorageが
   0件であることを確かめた）、アプリのtabを閉じた。利用者のほかのtabには触れていない。
 - アプリ内のbrowserの`localhost:4195`の保存領域を消した。

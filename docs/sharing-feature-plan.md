@@ -720,7 +720,8 @@ test用projectでの確認（2026-12-13。利用者の了承を得て行った�
 - rulesとindex定義をtest用projectへdeployし、利用者が別々のGoogle accountでloginした2つのbrowser
   （hostはChrome、memberはアプリ内のbrowser）で、作り物のevent（5件）を共有した。記録は
   `artifacts/sharing-m4-real-check-20261213/README.md`にある。確認の後、rulesを全拒否へ戻し、dataを
-  削除した。
+  削除した。M4のすべての確認（下の、通信を切った状態の確認と、実際の端末での確認を含む）が終わった
+  後に、利用者がconsoleで、collectionが1つも残っていないことを確かめた（2026-12-13）。
 - 通った確認: 購入状態の往復と「誰が」の印、通知、hostの数量の変更とmemberのメモの変更、memberの
   入口の停止（数量、追加）、再読み込みの後の一致、「通知を止める」の保存、同時の変更による競合と
   要確認の一覧からの再送、hostの終了の後のmemberの表示。狭い幅（429px、320×640、512×384）で、帯、
