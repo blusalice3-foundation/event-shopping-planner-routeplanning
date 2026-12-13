@@ -574,6 +574,12 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
 - 追加するときは、申し出の向き（渡す、頼む）、同意を要るものにするか、offline中の扱い、片方の端末
   だけが反映した状態の示し方を定め、protocol versionを改める。
 
+後の版の予定（`SHR-DEC-034`）: 他のmemberの実行列に入っているitemに印を出し、候補列でそれを隠せる
+ようにする。3.11の文書とrulesは変えず、protocol versionも改めない。変えるのは監視の範囲だけで、
+共有中は、自分以外のactive member全員のroute文書を監視し、`itemIds`から各端末が印を求める。印は
+鍵として扱わず、実行列への移動をserverで排他にしない（`SHR-DEC-035`）。設計案は
+[別紙](./sharing-feature-member-marks-proposal-20261214.md)にある。
+
 ## 6. rules
 
 ### 6.1 原則
