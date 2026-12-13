@@ -10,6 +10,7 @@ import {
   type SharingClientState,
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
+import type { MemberDocument } from "../domain/roomDocuments";
 import type { PurchaseMark, SharingSyncState } from "../domain/syncState";
 
 /*
@@ -138,6 +139,31 @@ export function useFollowedRoomId(
           .getSyncState()
           .rooms.find((room) => room.eventName === eventName)?.roomId ?? null);
   return useSyncExternalStore(bridge.subscribeSync, read, read);
+}
+
+/** The part of the bridge that a reader of the sync state needs. */
+export type SharingSyncSource = Pick<
+  SharingBridge,
+  "getSyncState" | "subscribeSync"
+>;
+
+/**
+ * The members of a room this tab follows, as its sync session receives them.
+ * Null while the tab does not follow the room or has not received the list.
+ * The value is the same array until the list arrives again.
+ */
+export function useRoomMembers(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): readonly MemberDocument[] | null {
+  const read = (): readonly MemberDocument[] | null => {
+    const members = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)?.members;
+    // A room always has its host: an empty list has not arrived yet.
+    return members && members.length > 0 ? members : null;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
 }
 
 /**

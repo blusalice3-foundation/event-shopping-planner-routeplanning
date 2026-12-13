@@ -3,7 +3,10 @@ import type { ShoppingItem } from "../../../types/item";
 import { buildInviteUrl } from "../domain/inviteLink";
 import type { RoomPhase } from "../domain/roomDocuments";
 import { describeSharingFailure } from "../domain/serverErrors";
-import type { SharingSession } from "../hooks/useSharingSession";
+import {
+  useRoomMembers,
+  type SharingSession,
+} from "../hooks/useSharingSession";
 import type { RoomLinkRecord } from "../types";
 import InviteQr from "./InviteQr";
 import { formatDateTime, formatRemaining } from "./privacyTexts";
@@ -186,6 +189,19 @@ const RoomDetail: React.FC<{
   // What was read while logged in is not shown after a logout: the invite
   // link among it is a secret.
   const snapshot = signedIn && state.status === "ready" ? state.value : null;
+  // The room is read once, when this screen opens. While this tab follows
+  // the room, its sync session receives the member list as it changes; that
+  // list is shown, so a member who joins or leaves appears without reading
+  // the room (and its items) again. A member list this device may not read
+  // (`members` is null) stays hidden.
+  const followedMembers = useRoomMembers(roomId, session.syncSource);
+  const members = snapshot?.members
+    ? (followedMembers ?? snapshot.members)
+    : null;
+  const memberCount =
+    snapshot?.members && followedMembers
+      ? followedMembers.length
+      : (snapshot?.room.memberUids.length ?? 0);
   const run = (kind: Exclude<Confirm, null | "replace-invite">) =>
     action.run(async () => {
       if (kind === "close") await session.actions.closeRoom(roomId);
@@ -262,12 +278,12 @@ const RoomDetail: React.FC<{
             <div className="flex gap-2">
               <dt className="font-bold">人数</dt>
               <dd>
-                {snapshot.room.memberUids.length}人（上限
+                {memberCount}人（上限
                 {snapshot.room.maxMembers}人）
               </dd>
             </div>
           </dl>
-          {snapshot.members && (
+          {members && (
             <>
               <h4 id={membersHeadingId} className={headingClass}>
                 参加者
@@ -276,7 +292,7 @@ const RoomDetail: React.FC<{
                 aria-labelledby={membersHeadingId}
                 className="my-1 list-disc pl-5 text-sm"
               >
-                {snapshot.members.map((member) => (
+                {members.map((member) => (
                   <li key={member.uid}>
                     {member.nickname}
                     {member.role === "host" && "（共有を始めた人）"}

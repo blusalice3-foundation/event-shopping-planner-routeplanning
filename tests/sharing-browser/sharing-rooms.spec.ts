@@ -147,6 +147,13 @@ test("an invite opened in a second tab takes the sharing role, and the join is c
   await expect(detail.or(save).first()).toBeVisible();
   if (await save.isVisible()) await save.click();
   await expect(detail).toContainText("2人（上限5人）");
+  // The host left the room screen open: the new member appears there too,
+  // without the host opening the screen again.
+  const hostDetail = host.page.getByTestId("sharing-room-detail");
+  await expect(hostDetail).toContainText("2人（上限5人）");
+  await expect(hostDetail.getByRole("list", { name: "参加者" })).toContainText(
+    MEMBER_NAME,
+  );
 
   await host.context.close();
   await member.context.close();

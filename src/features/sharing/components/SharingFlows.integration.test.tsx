@@ -25,8 +25,13 @@ import type {
   SharingBridgeState,
 } from "../bridge/sharingBridge";
 import { parseInviteText } from "../domain/inviteLink";
-import { ROOM_SETTINGS } from "../domain/roomDocuments";
+import { ROOM_SETTINGS, type MemberDocument } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
+import {
+  EMPTY_SYNC_STATE,
+  type RoomSyncView,
+  type SharingSyncState,
+} from "../domain/syncState";
 import type {
   ReplicaRecord,
   RoomLinkRecord,
@@ -74,8 +79,20 @@ function fakeDevice(role: SharingTabRole = "owner") {
       },
     });
   };
+  // The sync state is empty until a test publishes one.
+  let sync: SharingSyncState = EMPTY_SYNC_STATE;
+  const syncListeners = new Set<() => void>();
+  const publishSync = (next: SharingSyncState) => {
+    sync = next;
+    for (const listener of [...syncListeners]) listener();
+  };
   const bridge: SharingBridge = {
     ...idleSharingSyncBridge,
+    getSyncState: () => sync,
+    subscribeSync(listener) {
+      syncListeners.add(listener);
+      return () => syncListeners.delete(listener);
+    },
     start: vi.fn(),
     getState: () => state,
     subscribe(listener) {
@@ -119,7 +136,12 @@ function fakeDevice(role: SharingTabRole = "owner") {
       });
     }),
   };
-  return { bridge, links: () => runtime.links, runtime: () => runtime };
+  return {
+    bridge,
+    links: () => runtime.links,
+    runtime: () => runtime,
+    publishSync,
+  };
 }
 
 interface PanelOptions {
@@ -240,6 +262,79 @@ describe("creating a room", () => {
     // 秘密は、端末の記録にも、アドレスにも入らない。
     expect(JSON.stringify(device.runtime())).not.toContain(invite!.inviteId);
     expect(window.location.href).not.toContain(invite!.inviteId);
+  });
+
+  // 2026-12-13の決定：開いたままの画面でも、参加者の増減が分かる。
+  it("shows a member who joins or leaves while the room screen stays open, without reading the room again", async () => {
+    const world = createFakeSharingWorld();
+    const { device } = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(3) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    const detail = await screen.findByTestId("sharing-room-detail");
+    await waitFor(() => expect(detail).toHaveTextContent("1人（上限5人）"));
+    const [link] = device.links();
+    const member = (
+      uid: string,
+      nickname: string,
+      role: MemberDocument["role"],
+    ): MemberDocument => ({ uid, nickname, color: "c1", role, joinedAt: 1 });
+    const following = (members: MemberDocument[]): SharingSyncState => {
+      const room: RoomSyncView = {
+        roomId: link!.roomId,
+        eventName: EVENT,
+        role: "host",
+        uid: "host",
+        phase: "live",
+        stopCode: null,
+        pendingCount: 0,
+        attention: [],
+        members,
+        marks: new Map(),
+        lastConfirmedAt: 1,
+      };
+      return { ...EMPTY_SYNC_STATE, rooms: [room] };
+    };
+    const readsBefore = world.calls.length;
+    const list = () =>
+      within(within(detail).getByRole("list", { name: "参加者" }))
+        .getAllByRole("listitem")
+        .map((entry) => entry.textContent);
+
+    // The sync session of this tab receives the member list as it changes.
+    act(() =>
+      device.publishSync(
+        following([
+          member("guest", "げすと", "member"),
+          member("host", "ほすと", "host"),
+        ]),
+      ),
+    );
+    expect(detail).toHaveTextContent("2人（上限5人）");
+    expect(list()).toEqual(["げすと", "ほすと（共有を始めた人）"]);
+    // The invite and the buttons of the screen stay as they were.
+    expect(screen.getByTestId("sharing-invite-url")).toBeVisible();
+
+    act(() =>
+      device.publishSync(following([member("host", "ほすと", "host")])),
+    );
+    expect(detail).toHaveTextContent("1人（上限5人）");
+    expect(list()).toEqual(["ほすと（共有を始めた人）"]);
+
+    // A list that has not arrived yet (empty), and a tab that no longer
+    // follows the room: what the screen read when it opened is shown.
+    act(() => device.publishSync(following([])));
+    expect(list()).toEqual(["ほすと（共有を始めた人）"]);
+    act(() => device.publishSync(EMPTY_SYNC_STATE));
+    expect(detail).toHaveTextContent("1人（上限5人）");
+    expect(list()).toEqual(["ほすと（共有を始めた人）"]);
+
+    // Nothing of this asked the server for anything.
+    expect(world.calls.slice(readsBefore)).toEqual([]);
   });
 
   it("copies the invite link, and makes a new one on request", async () => {

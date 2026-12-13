@@ -23,6 +23,7 @@ import {
 import {
   useSharingBridgeState,
   useSharingClientState,
+  type SharingSyncSource,
 } from "./useSharingBridgeState";
 
 // The sharing screens take these types from here: components do not reach
@@ -36,6 +37,7 @@ export type { SharingRoomActions } from "../data/sharingRoomActions";
 export type { SharingClientState } from "../data/sharingClient";
 
 export {
+  useRoomMembers,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -62,6 +64,8 @@ export interface SharingSession {
   setPendingInvite(secret: string | null): void;
   dismissNotices(): void;
   actions: SharingRoomActions;
+  /** The sync of the rooms this tab follows, for a part that reads it itself. */
+  syncSource: SharingSyncSource;
 }
 
 export interface SharingSessionDependencies {
@@ -135,5 +139,6 @@ export function useSharingSession(
     setPendingInvite: client.setPendingInvite,
     dismissNotices: client.dismissNotices,
     actions,
+    syncSource: bridge,
   };
 }

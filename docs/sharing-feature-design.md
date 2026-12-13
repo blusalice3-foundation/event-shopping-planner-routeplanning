@@ -902,9 +902,10 @@ M1の実装で決まった点（2026-12-10）:
     tabで「前回この端末で行い、まだ送っていない変更」として要確認に出る。
   - lockを取ったtabの表示は、先のtabが後から保存した内容を含まないことがある。引き継いだときと同じ
     案内（表示が古い場合は再読み込み）を示す。
-  - `steal`を使えないbrowserでは、何も起きず、これまでの案内（担当のタブで行う）のままになる。- 編集不可は、application stateの保存の入口（`src/app/state/useApplicationSnapshot.ts`）で判定する。
-    共有moduleは「このtabで編集してはいけないeventの名前」を渡すだけで、application stateは理由を
-    知らない（`src/app/ports/EventEditGuardPort.ts`）。
+  - `steal`を使えないbrowserでは、何も起きず、これまでの案内（担当のタブで行う）のままになる。
+- 編集不可は、application stateの保存の入口（`src/app/state/useApplicationSnapshot.ts`）で判定する。
+  共有moduleは「このtabで編集してはいけないeventの名前」を渡すだけで、application stateは理由を
+  知らない（`src/app/ports/EventEditGuardPort.ts`）。
 - 編集不可の対象は、eventごとに保存する内容（item、実行列など）の保存、eventのrenameとdeleteである。
   その端末だけの表示の状態（日ごとのmode、地図の回転、地図の表示位置）は対象外とし、lockを持たない
   tabでも変えられる。
@@ -983,6 +984,9 @@ M3で作った画面（2026-12-11）:
   参加の後に、紐付け候補の選択、または別のeventとしての取り込みへ進む。
 - roomの画面: 状態、期限と残り時間、人数、memberの一覧、招待URLのcopyとQR、招待の作り直し、
   退出（member）、終了（host）、結び付けの解除。作成の途中で止まったroomでは、再開と終了を示す。
+  内容は、画面を開いたときに1回読む。人数とmemberの一覧だけは、このtabの同期がそのroomを追って
+  いる間、同期が受け取っているmemberの一覧を表示する（M4、2026-12-13。開いたままの画面でも、参加と
+  退出が分かる。serverの読取は増やさない）。
 - 参加できない理由は、招待が無効、招待の期限切れ、満員または受付停止、serverでの受付停止、を
   別の文で表示する。満員と、hostによる受付停止は、区別できない
   （[実行計画](./sharing-feature-plan.md) 5.4）。作成の途中のroomには招待を作れないので、
