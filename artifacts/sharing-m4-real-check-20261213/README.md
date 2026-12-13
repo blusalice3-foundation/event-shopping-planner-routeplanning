@@ -101,3 +101,13 @@ listenerの通信は、`firestore.googleapis.com`の`/google.firestore.v1.Firest
 - 一時作業ツリーとbuildの出力を消し、previewを止めた。
 - Firebase Authenticationには、loginした2つのaccountのuserが残る。consoleの「Authentication」で
   消せる。
+
+## 追記（同じ日の2回目の確認の後）
+
+- 「見ていないもの」の「通信を切った状態での変更と再接続」は、同じ日に確かめた。記録は
+  `offline-reconnect.md`にある。
+- 上の表の「CSPの違反とconsoleのerrorが出ない（両方）」のうち、Chrome（host）の分は、根拠が足りて
+  いなかった。拡張機能経由のconsoleの読み取りは、CSPの違反のmessageを拾わないことが、2回目の確認で
+  分かった。アプリ内のbrowser（member）の分は有効である。表の結果は、当時の記録のまま残す。
+- 「通信先は2つだけ」は、接続できている間の話である。通信が切れている間は、SDKが
+  `www.google.com`の画像を読もうとし、CSPが止める（`offline-reconnect.md`の「気づいた点」の1）。
