@@ -77,6 +77,8 @@ export interface SharingSession {
    * read from the sharing database, so it is known without a session too.
    */
   outboxSummary(roomId: string): Promise<OutboxSummary>;
+  /** The stored outbox of a room as it is, for the diagnostics. */
+  outboxRecords(roomId: string): Promise<readonly unknown[]>;
   /** The sync of the rooms this tab follows, for a part that reads it itself. */
   syncSource: SharingSyncSource;
 }
@@ -159,6 +161,7 @@ export function useSharingSession(
     dismissNotices: client.dismissNotices,
     actions,
     outboxSummary,
+    outboxRecords: bridge.listOutbox,
     syncSource: bridge,
   };
 }

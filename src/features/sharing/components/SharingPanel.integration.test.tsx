@@ -587,6 +587,146 @@ describe("SharingPanel", () => {
   });
 });
 
+// SHR-NFR-005：診断情報は、利用者が求めたときに作り、画面へ表示する。どこへも送らない。
+describe("the diagnostics of sharing", () => {
+  const ROOM = "Rm7Qx2ZkLw9TfB4cVn1H";
+  const EVENT = "秘密のイベント名";
+  const UID = "uid-SECRET-9f3a";
+  const storedChange = {
+    schemaVersion: 1,
+    operationId: "op-SECRET-5c1d",
+    roomId: ROOM,
+    uid: UID,
+    itemId: "item-SECRET-0042",
+    kind: "purchase",
+    fields: {
+      purchaseStatus: "Purchased",
+      limitedPurchasedQuantity: null,
+      price: 500,
+      remarks: "備考シークレット",
+    },
+    expectedVersion: 1,
+    state: "queued",
+    blockedCode: null,
+    createdAt: Date.UTC(2026, 11, 14, 1, 2, 3),
+    attempts: 0,
+    lastAttemptAt: null,
+  };
+  const sharedBridge = () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        links: [{ ...link(ROOM, EVENT), uid: UID, role: "member" }],
+        replicaItemIds: { [ROOM]: ["item-SECRET-0042"] },
+      }),
+    });
+    vi.mocked(fake.bridge.listOutbox).mockResolvedValue([storedChange]);
+    return fake;
+  };
+  const show = async () => {
+    fireEvent.click(screen.getByTestId("sharing-diagnostics-show"));
+    await settle();
+    return screen.getByTestId("sharing-diagnostics-text");
+  };
+
+  it("shows states and counts when asked, without names, accounts or contents", async () => {
+    const fake = sharedBridge();
+    renderPanel(
+      fake.bridge,
+      fakeSharingClient({ auth: { status: "signed-in", uid: UID } }),
+      { [EVENT]: [{ id: "item-SECRET-0042" }] },
+    );
+    await settle();
+    // Nothing is made, and the outbox is not read, until the user asks.
+    expect(screen.queryByTestId("sharing-diagnostics-text")).toBeNull();
+    const before = vi.mocked(fake.bridge.listOutbox).mock.calls.length;
+
+    const output = await show();
+    expect(vi.mocked(fake.bridge.listOutbox).mock.calls.length).toBe(
+      before + 1,
+    );
+    const text = output.textContent ?? "";
+    expect(text).toContain("protocol: sharing-fs-v1");
+    expect(text).toContain("共有の部品: running");
+    expect(text).toContain("保存領域: ready");
+    expect(text).toContain("タブの役割: owner");
+    expect(text).toContain("接続: ready");
+    expect(text).toContain("ログイン: signed-in");
+    expect(text).toContain("[Rm7Qx2…] 役割: member / 結び付け: linked");
+    expect(text).toContain("同期: このタブでは送受信していません");
+    expect(text).toContain(
+      "保存中の変更: queued 1, sending 0, outcome_unknown 0, blocked 0, unreadable 0 / 最も古いもの: 2026-12-14T01:02:03.000Z",
+    );
+    for (const secret of [
+      ROOM,
+      EVENT,
+      UID,
+      "op-SECRET-5c1d",
+      "item-SECRET-0042",
+      "備考シークレット",
+    ])
+      expect(text).not.toContain(secret);
+    // The text can be reached and scrolled with the keyboard.
+    expect(output).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "診断情報を作り直す" }),
+    ).toBeVisible();
+  });
+
+  it("copies the text only when the user says so, and says when it cannot", async () => {
+    const fake = sharedBridge();
+    renderPanel(fake.bridge);
+    await settle();
+    const output = await show();
+
+    // This browser has no clipboard.
+    fireEvent.click(screen.getByTestId("sharing-diagnostics-copy"));
+    await settle();
+    expect(
+      screen.getByText(
+        "コピーできませんでした。上の文字を選んでコピーしてください。",
+      ),
+    ).toBeVisible();
+
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      fireEvent.click(screen.getByTestId("sharing-diagnostics-copy"));
+      await settle();
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(output.textContent);
+      expect(screen.getByText("コピーしました。")).toBeVisible();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("is there when the storage of sharing cannot be used", async () => {
+    const fake = fakeBridge({
+      runtime: runtimeState({
+        database: "unavailable",
+        databaseMessage: "保存領域を開けません",
+      }),
+    });
+    renderPanel(fake.bridge);
+    await settle();
+    const text = (await show()).textContent ?? "";
+    expect(text).toContain("保存領域: unavailable");
+    expect(text).toContain("共有ルーム: 0件");
+    expect(fake.bridge.listOutbox).not.toHaveBeenCalled();
+  });
+
+  it("reports a room whose stored changes cannot be read", async () => {
+    const fake = sharedBridge();
+    vi.mocked(fake.bridge.listOutbox).mockRejectedValue(new Error("closed"));
+    renderPanel(fake.bridge);
+    await settle();
+    const text = (await show()).textContent ?? "";
+    expect(text).toContain("保存中の変更: 読み取れませんでした");
+  });
+});
+
 describe("SharingStatus", () => {
   // lockを持たないtabでは「別のtabで共有中」と表示し、内容が古い可能性があることを示す。
   it("says the event is shared in another tab and may be out of date", () => {

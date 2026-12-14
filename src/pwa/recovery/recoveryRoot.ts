@@ -2,6 +2,7 @@ import type {
   PromptCloseAllReleaseIdentity,
   ReleaseIdentity,
 } from "../releaseIdentityProtocol";
+import { removeSharingLaunchFragment } from "./launchFragment";
 import type { UpdateBlockerSnapshot } from "./updateBlockerRegistry";
 
 export type WaitingUpdateNoticeOptions =
@@ -35,6 +36,9 @@ export const renderRecoveryRoot = (
     onCheckForUpdate?: () => void | Promise<void>;
   } = {},
 ): void => {
+  // The application, which takes a sharing secret out of the address, does
+  // not run behind this screen.
+  removeSharingLaunchFragment();
   clearRoot(root);
   root.dataset.pwaRecovery = "true";
   const section = document.createElement("section");

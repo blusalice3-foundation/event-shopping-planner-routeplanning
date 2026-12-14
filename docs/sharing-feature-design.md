@@ -1,7 +1,8 @@
 # 共有・連携機能 設計
 
-> 状態: M5まで実装済み（M6は未着手。2026-12-10 改訂。2026-12-14に、M4までの実装と
-> 照合し、M4bとM5の実装を記載した）
+> 状態: M5まで実装済み（M6は進行中。2026-12-10 改訂。2026-12-14に、M4までの実装と
+> 照合し、M4bとM5の実装を記載した。同じ日に、M6で足した、起動を止めた画面でのfragmentの除去
+> （15章）と、診断情報（16章）を記載した）
 >
 > 本書は`event-shopping-planner-routeplanning-1.9.6.7`の共有機能の設計である。各章の、日付と
 > milestoneを付けた段落（「M3で作った」「M4で決めた」など）が、実装した内容である。それ以外は設計で
@@ -1519,6 +1520,18 @@ M4までの実装（2026-12-14に照合）: SDKのerrorから安定codeへの対
 - rulesの変更は、直前のclientが安全に拒否されるか動き続けるかを確認してからdeployする。
 - rollbackは、server gate OFF、送信停止、互換clientの再配備を先に行う。
 - 共有databaseは既存databaseと別であり、既存databaseのversionに影響しない。
+- 起動を止めた画面（`src/pwa/recovery/`）は、共有を有効にしたbuildでは、addressのfragmentが
+  loginの戻り（`id_token`、`error`）または招待（`join`）のときに、fragmentを取り除く（2026-12-14の
+  利用者の決定。M6）。この画面の後ろではappが動かないので、appがfragmentを取り除く処理
+  （`data/sharingLaunch.ts`）が働かないためである。取り除いたloginと招待は、引き継がない。appが
+  起動した後に、利用者がloginまたは招待をやり直す。共有を無効にしたbuildでは、addressを読まず、
+  変えない。
+  - 起動を止める部分は、共有moduleを読み込めない（`scripts/lib/outer-agent-contract.mjs`）。そのため、
+    fragmentの見分け方（3つのparameterの名前）は、`src/pwa/recovery/launchFragment.ts`に別に書いて
+    ある。`domain/inviteLink.ts`の`classifyLaunchFragment`と同じ結果になることを、
+    `launchFragment.test.ts`で照合する。
+  - 起動を止める部分のbuild（`scripts/build-pwa-recovery-agent.mjs`）へ、`VITE_SHARING_ENABLED`を
+    定数として渡す（`vite.config.ts`と同じ規則。`"true"`のときだけ有効）。
 
 ## 16. privacyと診断
 
@@ -1541,6 +1554,29 @@ M4までの実装（2026-12-14に照合）: SDKのerrorから安定codeへの対
 - nickname、uid、Google accountの情報
 
 保持期間、削除処理、監視項目は[運用計画](./sharing-feature-operations.md)で確定する。
+
+M6の実装（2026-12-14。利用者が、作ると決めた）:
+
+- 共有の画面の一番下に「診断情報」の節がある。「診断情報を表示」を押したときに作り、文字として画面へ
+  表示する。「診断情報をコピー」を押したときだけ、clipboardへ写す。appは、診断情報をどこへも送らず、
+  保存もしない。
+- 値を組み立てる関数は`domain/diagnostics.ts`、画面の部品は`components/SharingDiagnosticsSection.tsx`に
+  ある。共有の部品を読み込めなかった画面と、共有用の保存領域を使えない画面にも、同じ節を出す。
+- 出す値は、次のとおりである。上の「含めてよい候補」の範囲に収まる。
+  - 作った時刻、appのbuild元のcommit（`VITE_APP_BUILD_ID`）、protocol version。
+  - 共有の部品の状態、保存領域の状態、tabの役割、接続の状態、loginの状態（`signed-in`などの状態の
+    名前だけ）。
+  - roomごとに、room IDの先頭6文字、役割（`host`／`member`）、結び付けの状態、同期の状態
+    （`live`など）、停止の理由の安定code、未確定・結果不明・送らない記録の件数、「要確認」の種類別の
+    件数、最後にserverが確定した時刻、無料枠の待ちの次の時刻、地図の問題の件数、routeの問題の有無、
+    端末に保存中の変更（outbox）の状態別の件数と、最も古いものの時刻。
+- 出さないもの: uid、nickname、event名、itemのIDと内容、operation ID、room IDの全体、招待、token。
+  地図とrouteの問題は、文面にevent名や地図名が入ることがあるので、件数と有無だけを出す。
+- room IDの先頭6文字は、同じ端末の中のroomを見分けるためのものである。room IDは秘密ではなく
+  （roomへ入るには、memberであることが要る）、先頭6文字からroomを開くことはできない。
+- 試験: `domain/diagnostics.test.ts`（`A-NFR-005`。出す値と、上の「出さないもの」が出力に無いこと）、
+  `SharingPanel.integration.test.tsx`（表示、コピー、コピーできないときの表示、保存領域を使えない
+  画面）。
 
 ### 16.1 privacy表示の文面
 

@@ -47,8 +47,10 @@ import {
   type SharingSession,
 } from "../hooks/useSharingSession";
 import type { RoomLinkRecord, SharingRuntimeState } from "../types";
+import { SharingServerError } from "../domain/serverErrors";
 import CreateRoomDialog from "./CreateRoomDialog";
 import { AttachRoomView } from "./JoinRoomDialog";
+import SharingPanel from "./SharingPanel";
 
 const EVENT = "夏の即売会";
 /** The event of the member's device that holds the same items. */
@@ -801,6 +803,71 @@ describe("the maps of a room that is taken in", () => {
     fireEvent.click(button);
     expect(question()).not.toBeNull();
     expect(member.attach).not.toHaveBeenCalled();
+  });
+
+  // 「置き換えて結び付ける」の後に結び付けが失敗しても、focusを画面の外（body）に残さない
+  // （実行計画5.7の「M5までから引き継ぐ確認」）。共有の画面全体で確かめる。
+  it("keeps the focus inside the sharing panel when attaching fails after the question, and lets the user try again", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, member } = await joinedRoom(world, [MAP1]);
+    member.attach.mockRejectedValueOnce(new SharingServerError("network"));
+    render(
+      <SharingPanel
+        eventLists={{ [LOCAL]: ITEMS }}
+        onClose={vi.fn()}
+        readEventMaps={localMaps([MAP1])}
+        dependencies={{
+          bridge: member.bridge,
+          client: member.client,
+          actions: member.actions,
+        }}
+      />,
+    );
+    const panel = screen.getByTestId("sharing-panel");
+    // The room the account joined is not linked on this device yet.
+    fireEvent.click(await within(panel).findByRole("button", { name: "開く" }));
+    fireEvent.click(
+      await within(panel).findByRole("button", { name: "この端末へ取り込む" }),
+    );
+    fireEvent.click(await trigger());
+    const confirm = within(
+      screen.getByRole("group", { name: "地図の置き換えの確認" }),
+    ).getByRole("button", { name: "置き換えて結び付ける" });
+    confirm.focus();
+    fireEvent.click(confirm);
+
+    // The failure is shown, and nothing was linked.
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "サーバーと通信できませんでした。",
+    );
+    expect(member.attach).toHaveBeenCalledTimes(1);
+    expect(member.links()).toEqual([]);
+    expect(question()).toBeNull();
+    // The button that had the focus is gone. The focus is on the panel's
+    // heading: inside the dialog, where Escape and Tab go on working.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+    expect(
+      within(panel).getByRole("heading", { level: 2, name: "共有" }),
+    ).toHaveFocus();
+
+    // The same button asks again, and the second try links the room.
+    const again = await trigger();
+    expect(again).toBeEnabled();
+    fireEvent.click(again);
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "地図の置き換えの確認" }),
+      ).getByRole("button", { name: "置き換えて結び付ける" }),
+    );
+    await waitFor(() =>
+      expect(member.links()).toEqual([
+        expect.objectContaining({ roomId, eventName: LOCAL, state: "linked" }),
+      ]),
+    );
+    expect(
+      await within(panel).findByTestId("sharing-room-detail"),
+    ).toBeVisible();
   });
 
   it.each([

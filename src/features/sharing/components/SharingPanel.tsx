@@ -19,6 +19,7 @@ import {
 import CreateRoomDialog from "./CreateRoomDialog";
 import { AttachRoomView, JoinRoomDialog } from "./JoinRoomDialog";
 import RoomDetail from "./RoomDetail";
+import SharingDiagnosticsSection from "./SharingDiagnosticsSection";
 import SignInPanel from "./SignInPanel";
 import {
   buttonClass,
@@ -422,6 +423,7 @@ function SharingPanelBody({
         <button type="button" className={buttonClass} onClick={session.restart}>
           もう一度読み込む
         </button>
+        <SharingDiagnosticsSection session={session} />
       </>
     );
   const reloadNeeded = bridge.staleEvents.size > 0;
@@ -445,6 +447,7 @@ function SharingPanelBody({
         >
           もう一度試す
         </button>
+        <SharingDiagnosticsSection session={session} />
       </>
     );
 
@@ -633,6 +636,7 @@ function SharingPanelBody({
       {owner && client.pendingInvite === null && (
         <InviteEntry onOpen={session.setPendingInvite} />
       )}
+      <SharingDiagnosticsSection session={session} />
     </>
   );
 }

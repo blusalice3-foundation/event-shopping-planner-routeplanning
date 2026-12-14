@@ -548,6 +548,7 @@ loginの後の画面の操作性の確認（2026-12-12。test用project、2回�
   `artifacts/sharing-m3-https-check-20261212/adguard-investigation.md`）。
 - 起動を止めた画面がloginの途中で出ると、Googleから受け取った`#id_token`がaddress barに残る。
   この点は、今は変えない（2026-12-12に利用者が決めた）。公開の準備（M6）で改めて決める。
+  → 2026-12-14に、起動を止めた画面で取り除く、と利用者が決め、M6で実装した（5.7の実施記録）。
 - branchは、pushしてある（PRは作っていない）。
 - screen readerでの音声の確認は、行っていない。2026-12-13の利用者の決定で、行わないことにした
   （検証計画13章）。
@@ -1446,6 +1447,134 @@ M5までから引き継ぐ確認（まだ確かめていないもの、直して
 - 期限切れroomの削除と、緊急停止の、consoleでの具体的な手順（運用計画2.3、11章）。
 - 診断の出力（`SHR-NFR-005`。作っていない）。作るかどうかを含めて、M6で決める。
 - `AGENTS.md`の「開発コマンドと構成」に、共有の試験の説明が無い点（9.4）。
+
+実施記録（2026-12-14。branch `claude/sharing-m6-release-prep-b5a71d`。開始点は`87ca1c4`）:
+
+この記録は、「進める順序」の1（承認が要らない作業）の分である。2と3（test用projectと実際の端末を
+使う作業）は、まだ行っていない。production用のprojectには、触れていない。
+
+利用者の決定（2026-12-14）:
+
+1. commitは、区切りごとに、このbranchへ行ってよい。pushとPRは、求められるまで行わない。
+2. 診断の出力（`SHR-NFR-005`）は、作る。
+3. `AGENTS.md`の「開発コマンドと構成」へ、共有の試験の説明を足す。
+4. 起動を止めた画面がloginの途中で出たときにaddress barへ残る`#id_token`は、起動を止めた画面で
+   取り除く（5.4の、2026-12-12の保留への答え）。
+5. Firebase CLIは、利用者がlogin済みである（`project-cli.mjs whoami`で、login中であることだけを
+   確かめた。deployは、していない）。
+6. test用projectの、この日の使用量は0である（利用者の報告。こちらでは確かめていない）。
+7. 実利用の確認に使えるGoogle accountは、3つである（1つは、大学が発行したaccount）。
+8. 性能の測定は、夜の間に流してよい。
+
+M5までを含むcommit（`87ca1c4`）での共通quality gate（7章）:
+
+- 場所は、`D:\`の直下の一時作業ツリー（`D:\esp-m6-check`。`87ca1c4`をcheckoutし、`npm ci`を行った。
+  未commitの変更は無い）。Node 24.19.0、npm 11.19.0。
+- `npm run quality:local`: 通過（文字コード1416 file、format、`verify:*`（`verify:audit`、
+  `verify:csp-policy`、`verify:architecture`、`verify:dependency-usage`、`verify:provider-policy`を
+  含む）、typecheck、lint、unit 4068件通過・skip 35件、integration 1563件通過・skip 88件、worker
+  307件通過、`test:foundation`、`test:api`）。
+- `npm run test:coverage`: 通過。
+- `npm run test:browser:functional`（共有OFFのbuild。4並列、再試行なし）: 624件通過、skip 54件、
+  失敗0件。
+- `npm run test:a11y`: 2件通過。
+- rules、emulatorを使う試験、共有のbrowser試験は、`87ca1c4`では実行していない。下の「変更後の
+  検査」で、M6の変更を含む作業ツリーに対して実行した。
+
+M6で足した試験:
+
+- 同時に走らせて競合させる試験（検証計画8.4）: `src/features/sharing/data/sharingRaces.emulator.test.ts`
+  （4件。`npm run test:sharing-client`へ足した）。終了とpurchase、招待の再発行と古い招待でのjoin、
+  退出と送信、removeと送信を、始める時刻の差を変えながら同時に走らせる。6回続けて実行して、
+  毎回4件とも通った。途中で見えた結果は、次のとおりである。
+  - 終了とpurchase: purchaseは、反映（その後、終了で消える）か、拒否（`not_authorized`）。
+  - 退出・removeとpurchase: 同じく、反映か拒否。反映は1回だけで、送り直しは拒否される。
+  - 再発行とjoin: joinは、成立か`invite_invalid`。**6回のうち5回で、hostの側の新しい招待の作成が
+    `not_authorized`で拒否された**（下の「利用者の判断を求める点」の1）。
+- `SHR-MAP-008`の、退出の後とremoveの後の分: `tests/sharing-browser/sharing-maps-routes.spec.ts`へ
+  2件。memberが受け取った地図、hall、日ごとの設定が、退出またはremoveの後も端末の保存領域に
+  残り、再読み込みの後も同じで、地図の画面で開ける。
+- 「置き換えて結び付ける」の後に結び付けが失敗した場合のfocus（引き継ぎの3つ目）:
+  `SharingMapDistribution.integration.test.tsx`へ1件。共有の画面全体（`SharingPanel`）で確かめた。
+  失敗の後、focusはpageの本体へ落ちず、共有の画面の見出し「共有」へ移る（画面の中身が入れ替わった
+  ときにfocusを見出しへ戻す、`SharingPanel`の既存の処理が働く）。errorは表示され、もう一度
+  結び付けられる。codeは変えていない。
+
+起動を止めた画面でのfragmentの除去（決定4）:
+
+- 起動を止めた画面（`src/pwa/recovery/recoveryRoot.ts`）は、表示のときに、addressのfragmentが
+  loginの戻り（`id_token`、`error`）または招待（`join`）であれば取り除く（pathとqueryは残す）。
+  共有を無効にしたbuildでは、addressを読まず、変えない。設計15章。
+- 取り除いたloginと招待は、引き継がない。appが起動した後に、利用者がやり直す。
+- 変えていない点: loginを始めたときの控えは、起動を止めた画面では消さない。`localStorage`の控え
+  （`state`、`nonce`、開始時刻。credentialは無い）は、次の起動で10分を過ぎていれば消え、次のloginで
+  上書きされる。招待を開いたままloginを始めた場合の、`sessionStorage`の招待の控えは、そのtabを
+  閉じるまで、または次にloginから戻るまで残る（次にloginから戻ったときに、その招待の参加の画面が
+  開く）。この動きは、browserでは確かめていない（codeを読んだだけである）。
+- 試験:
+  - unit: `launchFragment.test.ts`、`recoveryRoot.test.ts`。
+  - 起動を止める部分のbuildの試験: `scripts/build-pwa-recovery-agent.test.mjs`（共有の有無でbuildの
+    内容が変わり、定数の名前が出力に残らない）。
+  - 共有を有効にしたbuildのbrowser試験: `sharing-blocked-startup.spec.ts`（`tests/sharing-browser/`）。
+    識別fileの取得を止めて、起動を止めた画面を出す。loginの戻り、Googleが拒否した戻り、招待の
+    3つでfragmentが消え、その後は秘密なしでappが起動する。共有と関係の無いfragmentは残る。
+  - 共有を無効にしたbuildのbrowser試験: `recovery-launch-fragment.spec.ts`（`tests/browser/`）。
+    fragmentが残る。
+
+診断の出力（決定2。`SHR-NFR-005`）:
+
+- 共有の画面の一番下に「診断情報」の節を作った。利用者が押したときに作って表示し、押したときだけ
+  clipboardへ写す。どこへも送らない。出す値と、出さない値は、設計16章に書いた。
+- 実装で決めた点（設計16章の「含めてよい候補」の範囲の中で決めた）:
+  - 置き場所は、共有の画面の一番下とした。共有の部品を読み込めない画面と、共有用の保存領域を
+    使えない画面にも出す（こういうときに要るため）。
+  - room IDは、先頭6文字だけを出す。
+  - 地図とrouteの問題は、文面にevent名や地図名が入ることがあるので、件数と有無だけを出す。
+  - fileへの書き出しは作らず、画面の表示とclipboardだけにした。
+- 試験: `domain/diagnostics.test.ts`（7件）、`SharingPanel.integration.test.tsx`（4件）。
+
+READMEと`AGENTS.md`:
+
+- READMEの、cloud同期と共有が無いことを前提にした記述を改めた（保存先の説明、通信先の一覧、
+  「現行機能ではないもの」の行、困ったときの表）。「共有機能（既定では無効）」の節を足した。
+- `AGENTS.md`の「開発コマンドと構成」へ、共有の3つの試験の説明を足した（決定3）。
+
+変更後の検査（M6の変更を含む作業ツリー。commitの前。2026-12-14）:
+
+- `npm run test:encoding`（1422 file）、`npm run typecheck`、`npm run lint`: 通過。
+- `npm run format:check`: 追跡しているfileは、すべて通過。この作業ツリーでは、追跡していない
+  `.claude/launch.json`（手元の設定）だけが警告になる。
+- `npm run test:unit`: 4096件通過、skip 39件。`npm run test:integration`: 1568件通過、skip 88件。
+  `npm run test:worker`: 307件通過。
+- `npm run verify:architecture`、`verify:dependency-usage`、`verify:csp-policy`、
+  `verify:provider-policy`、`npm run test:foundation`（1569件）: 通過。
+- `npm run test:sharing-rules`: 201件通過。`npm run test:sharing-client`: 4 file、39件通過。
+  `npm run test:sharing-browser`: 21件通過（5 file）。
+- 共有を無効にしたbuildでの`recovery-launch-fragment.spec.ts`: 2件通過。このときのbuildは、
+  未commitの変更がある作業ツリーで作ったので、`build:release-a`の最後の検証（sourceがcleanで
+  あること）は通らない。cleanな作業ツリーでの実行は、下の「commitの後の検査」に書く。
+
+利用者の判断を求める点（M6の作業で見つけたもの。codeは変えていない）:
+
+1. 招待の再発行と、参加が重なったときの、hostの側の拒否。
+   - 起きること: hostが「招待を作り直す」を行うのと同じ瞬間に、だれかが古い招待で参加の書込を
+     すると、hostの側の新しい招待の作成が「この操作は許可されていません。」（`not_authorized`）で
+     終わることがある。emulatorでは、時刻をそろえると高い割合で起きた（6回のうち5回）。
+   - そのときの状態: 古い招待は、消えている（古い招待では、もう参加できない）。新しい招待は、
+     できていない。半端な文書は残らない。hostがもう一度「招待を作り直す」を行うと、作れる。
+   - 原因（emulatorでの観察）: 招待を作るrulesは、roomの文書を読む。その読取が、参加の書込と
+     重なると失敗し、serverは権限のerrorとして返す。itemの送信（`sharingSync.ts`の`sendFailed`）は、
+     同じ理由で2回まで送り直すが、room操作（`roomService.ts`の`issueInvite`）は送り直さない。
+   - 実際のprojectで同じことが起きるかは、確かめていない。
+   - 選択肢: (a) そのままにする（文面は実際と合わないが、やり直せば済む）。(b) 招待の作成だけ、
+     権限のerrorのときに1回から2回、送り直す（itemの送信と同じ考え方。rulesは変えない）。
+     (c) test用projectで再現するかを先に確かめてから決める。
+2. 実利用の確認の人数。計画は「実際の人数（最大5人）」での利用を求めているが、使えるGoogle
+   accountは3つで、1つは大学が発行したaccountである（組織の設定で、外部のappへのloginが
+   止められていることがある）。
+   - 選択肢: (a) 3つのaccount（3人分）で行い、5人の場合の数字は、emulatorの測定（運用計画8.6）と
+     3人の実測からの計算で示す。(b) 協力者のaccountを足して5人で行う。(c) 大学のaccountを
+     使わず、2つのaccountで行う。
 
 ## 6. 主な変更予定箇所
 

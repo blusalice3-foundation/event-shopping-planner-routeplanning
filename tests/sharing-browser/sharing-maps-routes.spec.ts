@@ -1,4 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { digestMap } from "../../src/features/sharing/domain/mapCodec";
 import { canonicalJson } from "../../src/features/sharing/domain/sharedMap";
 import type { DayMapData } from "../../src/types/map";
@@ -433,6 +439,154 @@ test("a device shows another member's route in that member's order, leaves its o
   await expect(host.page.getByTestId("sharing-route-view")).toHaveCount(0, {
     timeout: 30_000,
   });
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// SHR-MAP-008: what a device received stays in its own event after it is no
+// longer in the room. (The end of the room is in the first test.)
+
+/** The maps, halls and settings of maps the device has saved, as texts. */
+const MAP_STORES = [
+  "mapData",
+  "hallDefinitions",
+  "hallRouteSettings",
+  "eventConsistency",
+];
+const savedMapStores = (page: Page): Promise<string[]> =>
+  Promise.all(MAP_STORES.map((store) => savedText(page, store)));
+
+/**
+ * The host shares the event with its maps; the member, whose copy of the
+ * event has no map, joins and receives them. Both end with the event open.
+ */
+const memberReceivesTheMaps = async (browser: Browser) => {
+  const host = await newDevice(browser, "google-host");
+  const member = await newDevice(browser, "google-member");
+  const errors: string[] = [];
+  for (const device of [host, member])
+    device.page.on("pageerror", (error) => errors.push(error.message));
+
+  const invite = await hostSharesEventWithMaps(host.page);
+  await openApp(member.page);
+  await restoreEvent(member.page, EVENT, "item", true, false);
+  expect(await savedMaps(member.page)).toEqual({});
+  await openInviteAndSignIn(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  await member.page
+    .getByTestId("sharing-attach-room")
+    .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
+    .click();
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible();
+  await closePanel(member.page);
+  await openEvent(member.page);
+  await synced(host.page);
+  await synced(member.page);
+  await expect
+    .poll(async () => Object.keys(await savedMaps(member.page)).sort(), {
+      timeout: 30_000,
+    })
+    .toEqual([...MAPS].sort());
+  await expect
+    .poll(() => savedText(member.page, "hallDefinitions"), { timeout: 30_000 })
+    .toBe(await savedText(host.page, "hallDefinitions"));
+  await synced(member.page);
+  return { host, member, errors };
+};
+
+/** After a reload the device still holds `saved`, and shows the map. */
+const keepsTheMapsOverAReload = async (
+  page: Page,
+  saved: readonly string[],
+): Promise<void> => {
+  expect(await savedMapStores(page)).toEqual(saved);
+  await openApp(page);
+  await openEvent(page);
+  expect(await savedMapStores(page)).toEqual(saved);
+  await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await expect(mapSelect(page)).toHaveValue(MAPS[0]);
+  await page.locator("canvas").click({ position: { x: 42, y: 42 } });
+  await expect(
+    page.getByRole("dialog", { name: "東A-1のアイテム一覧" }),
+  ).toBeVisible();
+};
+
+test("a member that leaves the room keeps the maps and halls it received", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await memberReceivesTheMaps(browser);
+  const roomId = await roomIdOnServer();
+  const saved = await savedMapStores(member.page);
+  expect(saved[0]).toContain(MAPS[0]);
+
+  await openSharingOfOpenEvent(member.page);
+  const detail = member.page.getByTestId("sharing-room-detail");
+  await detail.getByRole("button", { name: "退出する" }).click();
+  await panelOf(member.page)
+    .getByRole("button", { name: "退出する", exact: true })
+    .last()
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await serverDocuments(`sharingRooms/${roomId}/members`)).length,
+      { timeout: 30_000 },
+    )
+    .toBe(1);
+  await expect(detail).toBeHidden({ timeout: 30_000 });
+  await closePanel(member.page);
+  await expect(strip(member.page)).toHaveCount(0);
+
+  await keepsTheMapsOverAReload(member.page, saved);
+  // The room goes on for the host, with its maps on the server.
+  expect(await serverDocuments(`sharingRooms/${roomId}/maps`)).toHaveLength(
+    MAPS.length,
+  );
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+test("a member the host takes out keeps the maps and halls it received", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await memberReceivesTheMaps(browser);
+  const roomId = await roomIdOnServer();
+  const saved = await savedMapStores(member.page);
+  expect(saved[0]).toContain(MAPS[0]);
+
+  await openSharingOfOpenEvent(host.page);
+  const detail = host.page.getByTestId("sharing-room-detail");
+  await detail
+    .getByRole("button", { name: `${MEMBER_NAME}さんを外す` })
+    .click();
+  await detail
+    .getByRole("group", { name: "参加者を外す確認" })
+    .getByRole("button", { name: "外す" })
+    .click();
+  await expect(detail.getByTestId("sharing-member-removed")).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (await serverDocuments(`sharingRooms/${roomId}/members`)).length,
+      { timeout: 30_000 },
+    )
+    .toBe(1);
+  await closePanel(host.page);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    { timeout: 90_000 },
+  );
+
+  await keepsTheMapsOverAReload(member.page, saved);
 
   expect(errors).toEqual([]);
   await host.context.close();

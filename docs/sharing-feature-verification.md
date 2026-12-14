@@ -1,6 +1,7 @@
 # 共有・連携機能 検証計画
 
-> 状態: Test plan（2026-12-10 改訂。M4までの実装と試験の状態は、2章に段階ごとに書いてある）
+> 状態: Test plan（2026-12-10 改訂。M4までの実装と試験の状態は、2章に段階ごとに書いてある。M6で
+> 足した試験と、gateの状態は、2026-12-14に書いた）
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -140,6 +141,9 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
 - M4bで、地図とrouteの試験（`src/features/sharing/data/sharingMapRouteSync.emulator.test.ts`）を同じ
   commandへ足した（3 fileになった）。地図の目録とpart、日ごとの設定、routeの読み書きと削除を、実際の
   rulesに対して動かす。
+- M6で、同時に走らせて競合させる試験（`src/features/sharing/data/sharingRaces.emulator.test.ts`）を
+  同じcommandへ足した（4 fileになった。8.4）。途中の結果（どちらが先に届いたか）は、
+  `--silent=false --reporter=verbose`を付けて実行すると、`[races]`で始まる行に出る。
 
 共有のbrowser試験（`npm run test:sharing-browser`。2026-12-12に追加）の動き方:
 
@@ -171,7 +175,8 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
 - 各試験の前に、emulatorのdataとaccountを消し、受付の設定（`sharingConfig/runtime`）を入れ直す。
 - 試験fileは、`sharing-rooms.spec.ts`（作成、招待、参加）、`sharing-sync.spec.ts`（同期。M4で追加）、
   `sharing-maps-routes.spec.ts`（地図とroute。M4bで追加）、`sharing-offline-lifecycle.spec.ts`
-  （offlineとlifecycle。M5で追加）である。端末を作る手順と、roomへ入る手順は、
+  （offlineとlifecycle。M5で追加）、`sharing-blocked-startup.spec.ts`（起動を止めた画面でのfragmentの
+  除去。M6で追加）である。端末を作る手順と、roomへ入る手順は、
   `sharingDevices.ts`にまとめた。地図とrouteの試験は、端末の保存領域（アプリのIndexedDB）と、
   emulatorの文書（管理用の読取）を直接読んで、内容を比べる。
 - offlineの試験は、「通信が切れた」を、その端末（browser context）からemulatorへのrequestを止めて
@@ -441,6 +446,22 @@ M3で、clientのroom操作の試験を足した（`roomService.test.ts`と、em
 - member退出とoutboxの送信の競合。
 - hostによるremove後、対象memberのread、writeが失効する。
 - 一括変更の1 transactionが、全件通るか全件通らないかのどちらかになる。
+
+M6の時点（2026-12-14）: 上のうち、順番に行う形の試験しか無かった4つを、2つの操作を同時に走らせる
+試験にした（`src/features/sharing/data/sharingRaces.emulator.test.ts`。`npm run test:sharing-client`）。
+どちらが先に届くかは決められないので、始める時刻の差を変えて繰り返し、起きてよい結果のどれかに
+なることと、どの結果でも半端な状態が残らないことを確かめる。
+
+- room終了とmemberのpurchase変更: purchaseは、反映されるか、拒否されるかのどちらかになる。終了の
+  後、roomのitemは残らない。
+- 招待の再発行と、古い招待でのjoin: joinは、全部済むか、何も残さないかのどちらかになる。古い招待は
+  残らない。emulatorでは、joinの書込と同時になったhostの再発行が、権限のerror（`not_authorized`）で
+  拒否されることがある（rulesの中のroomの読取が失敗する）。そのときも、古い招待は消えており、
+  もう一度行うと再発行できる。実際のprojectで同じことが起きるかは、確かめていない（実行計画5.7）。
+- memberの退出と送信、hostによるremoveと送信: purchaseは、高々1回だけ反映される。
+
+「同じitemへの同時purchase変更」「hostの内容変更とmemberのpurchase変更」「一括変更の1 transaction」は、
+M4の試験（`rules-items.test.mjs`、`sharingSync.emulator.test.ts`）のままである。
 
 ### 8.5 上限とrulesの制約
 
@@ -770,6 +791,8 @@ M5で試験していないもの:
 - Service Workerを通る動き（E2Eでは止めている。3章）。
 - 終了の後にXLSXへ出力する操作そのもの（案内の表示は試験した。出力は、既存の試験のままである）。
 - 退出とremoveの後に、受け取った地図が端末に残ること（`SHR-MAP-008`。終了の後の分は、M4bの試験にある）。
+  → M6で足した（`sharing-maps-routes.spec.ts`。退出の後と、removeの後。受け取った地図とhallが端末の
+  保存領域に残り、再読み込みの後も同じで、地図の画面で開ける）。
 - 共有中の性能（15章）。
 - 90秒ごとの確認で、実際の切断に気づくまでの時間（実機。計算では最長105秒ほど）。
 - 退出・終了の前の送信、送り切れなかった場合、「要確認」を先に示す段を、実際の同期と通した動き

@@ -149,6 +149,13 @@ export const buildIndependentOuterAgent = async ({
       "import.meta.env.PROD": "true",
       "import.meta.env.MODE": JSON.stringify("release-a"),
       "import.meta.env.SSR": "false",
+      // The same rule as the application's build (vite.config.ts): sharing is
+      // off unless the flag is exactly "true". The agent uses it only to take
+      // a sharing secret out of the address when startup stops
+      // (src/pwa/recovery/launchFragment.ts).
+      "import.meta.env.VITE_SHARING_ENABLED": JSON.stringify(
+        process.env.VITE_SHARING_ENABLED === "true" ? "true" : "false",
+      ),
     },
     plugins: [graphPlugin],
     build: {
