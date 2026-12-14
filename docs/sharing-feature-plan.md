@@ -1395,6 +1395,58 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
 - gate OFFへ戻したとき既存local運用が継続する。
 - production有効化の判断材料が実測値と再現可能な証跡で揃っている。
 
+着手の確認（2026-12-14。M5のcommit `11c3b22`。branch `claude/sharing-m5-offline-lifecycle-d26ae3`）:
+
+- M5の完了条件の4つには、それぞれ試験がある（5.6の表）。M5で利用者の判断を求めた点は、すべて
+  決まっている（5.6の「利用者の決定」）。決まっていない点は、残っていない。
+- M5のcommitは1つで、M4bの`c4bea7e`の上にある。作業ツリーに、未commitの変更は無い。rules、index、
+  `package.json`、lock fileは、M4bから変わっていない。差分に、keyや接続設定らしい文字列は無い。
+- commitの後に、M5を実装したsessionとは別のsessionで、次を実行して通った: `npm run typecheck`、
+  共有のunit（820件通過、skip 35件）、共有のintegration（235件通過）、`npm run test:encoding`
+  （1416 file）。lint、全体のunit・integration・worker、rules、emulatorを使う試験、共有のbrowser
+  試験は、commitの後には実行していない（commitの前の結果は、5.6の表にある）。
+- 以上から、M6へ進める。下の「M5までから引き継ぐ確認」は、M6の中で扱うもので、着手を止める理由
+  にはしない。
+- M5のbranchは、pushしていない（PRも作っていない）。
+
+進める順序（2026-12-14）:
+
+1. 利用者の承認が要らない作業（作業ツリーとemulatorだけで行える）を、先に行う。
+   - M5までを含むcommitでの共通quality gate（7章）。M5で実行していない、一般機能のbrowser試験
+     （`npm run test:browser:functional`）、a11y、coverageを含む。
+   - 共有OFFのbuildでの性能の手動測定（`npm run test:browser:short`。`D:\`の直下の、cleanな
+     作業ツリーで行う）。
+   - CSP、PWA cache、Service Worker更新、依存脆弱性の確認のうち、localのpreviewとemulatorで行える分。
+   - 5.6で足していない試験（検証計画8.4の、同時に走らせて競合させる試験と、`SHR-MAP-008`の試験）。
+   - READMEの記述の改め。
+2. 利用者の承認が要る作業は、1件ずつ、対象と内容を示し、承認を得てから行う。test用projectへの
+   rulesとindexのdeploy、実際のFirestoreへの書込と削除、Firebase CLIのlogin、FirebaseとGoogle Cloudの
+   consoleでの変更、Hostingのpreview channelの作成が、これに当たる。Google login、consoleでの操作、
+   実際の端末での操作は、利用者が行う。
+3. 2の承認の後に行うもの: test用projectでの、実際の人数と件数での利用と、無料枠の実測。共有中の
+   性能の測定。停止手順とrollbackのrehearsal。対象browserと実際の端末での確認（検証計画12章）。
+4. production用のprojectの準備、productionへのdeploy、productionのclient gateを開くことは、M6の
+   作業の中では行わない。M6は判断材料をそろえるところまでで、有効にするかどうかは、利用者が決める
+   （productionへのdeploy手順は、運用計画3章で「未整備」のままである）。
+
+M5までから引き継ぐ確認（まだ確かめていないもの、直していないもの）:
+
+- 共有を有効にしたbuildと、共有中の性能（5.4、5.5、5.5b、5.6）。M5の後の、共有OFFのbuildの性能も、
+  測っていない（性能未確認）。
+- M4bの後の性能の測定で2回起きた、起動の時間切れの原因（5.5b）。
+- `JoinRoomDialog.tsx`の、「置き換えて結び付ける」の後に結び付けが失敗した場合のfocus（5.6。試験も
+  修正も、していない）。
+- 起動を止めた画面がloginの途中で出たときに、`#id_token`がaddress barに残る点（5.4。公開の準備で
+  改めて決める、と2026-12-12に決めた）。
+- 実際の端末、実際の回線の切断、sleep、PWAのbackgroundからの復帰、実際のGoogle loginでの、M4bとM5の
+  動き（5.5b、5.6。emulatorだけで確かめた）。90秒ごとの確認で、切断に気づくまでの時間と、通信量
+  （5.6の決定1。計算だけである）。
+- 実際の大きさの地図と15万マスの地図での記録と配布、routeの計算のcacheへの影響（5.5b）。
+- read／write回数、時間、通信量の、test用projectでの実測と、仮置きの上限の確定（8.2）。
+- 期限切れroomの削除と、緊急停止の、consoleでの具体的な手順（運用計画2.3、11章）。
+- 診断の出力（`SHR-NFR-005`。作っていない）。作るかどうかを含めて、M6で決める。
+- `AGENTS.md`の「開発コマンドと構成」に、共有の試験の説明が無い点（9.4）。
+
 ## 6. 主な変更予定箇所
 
 | 現行path                                                                                   | 予定する変更                                                                  |
