@@ -105,6 +105,14 @@ M3の後の状態:
 | room操作（emulator）      | `npm run test:sharing-client`                                          | `NOT RUN` |
 | 共有のbrowser試験         | `npm run test:sharing-browser`                                         | `NOT RUN` |
 
+M6の時点（2026-12-14）: 表のcommandは、すべて実行して通った。type、lint、format、文字コード、unit／
+integration／worker、production build、CSP、依存、architecture、外部serviceの設定、一般機能のbrowser
+試験、accessibilityは、commit `2725f1a`の、未commitの変更が無い作業ツリーで実行した。rules、room操作、
+共有のbrowser試験は、同じ内容の、commitの前の作業ツリーで実行した。件数は、
+[実行計画](./sharing-feature-plan.md) 5.7の実施記録にある。これは開発中の確認である。表の「初期状態」は、
+release候補のcommitでの判定を書く欄なので、`NOT RUN`のままにしてある（release候補は、まだ決めて
+いない）。
+
 commandを足すときは、`package.json`、tool設定、本書を同じ変更で更新する。
 
 rulesの試験（`npm run test:sharing-rules`）の動き方:
@@ -213,6 +221,22 @@ M0でemulatorを使って確かめたrulesの下書きは、M2で、repository�
 | G6   | test用projectでの実利用、停止手順、rollback、無料枠の実測 | `NOT AVAILABLE` |
 
 G0から順に満たす。後続gateの一部が動いても、前段のdata lossやsecurity gateを省略しない。
+
+M6の時点の状態（2026-12-14。M6の「承認が要らない作業」が済んだところ）:
+
+release候補のcommitは、まだ決めていない。そのため、`PASS`と書いたgateは無い。実装と試験がそろった
+gateは、`NOT AVAILABLE`から`NOT RUN`へ改めた。右の欄は、開発中に確かめたことと、残っていることで
+ある（開発中の確認は、release gateの`PASS`には数えない）。
+
+| Gate | 状態      | 開発中に確かめたこと                                                                                                                                                         | 残っていること                                                                                                                                                                             |
+| ---- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G0   | `NOT RUN` | 要件、login方式、基盤は決まっている（実行計画8.1）                                                                                                                           | 上限値と無料枠の実測（実行計画8.2）。対応browserは「仮」のまま（12章）                                                                                                                     |
+| G1   | `NOT RUN` | unit、integration、一般機能のbrowser試験（共有OFF）が、`2725f1a`で通った。共有OFFのbuildの性能は、`2725f1a`で、各5回の測定が1回合格した（その前の1回は、起動の失敗で不合格） | release候補での判定                                                                                                                                                                        |
+| G2   | `NOT RUN` | rulesの試験（201件）が、emulatorで通った。同時に走らせる試験を足した（8.4）                                                                                                  | test用projectへrulesとindexをdeployして確かめること（rulesは、2026-12-12から変わっていない。test用projectのrulesは、確認のたびに全拒否へ戻してある）。8.4で見つけた点の判断（実行計画5.7） |
+| G3   | `NOT RUN` | 作成、参加、初期取得、同期が、emulatorとE2Eで通った。実際のGoogle loginとtest用projectでは、2026-12-12と2026-12-13に、当時のcommitで手動で通した                             | 今のcommitでの、実際のGoogle loginとtest用projectでの確認                                                                                                                                  |
+| G4   | `NOT RUN` | offline、複数tab、lifecycleが、unit、integration、emulator、E2Eで通った                                                                                                      | 実際の回線の切断、sleep、PWAの復帰、実際の端末                                                                                                                                             |
+| G5   | `NOT RUN` | accessibilityの自動検査、buildの出力の走査、CSPの検査、共有中のService Worker更新（emulator）                                                                                | 対象browserと実際の端末（12章）、実際の通信でのCSPとcache、共有中の性能                                                                                                                    |
+| G6   | `NOT RUN` | 手順は、運用計画にある（停止、rollback、期限切れroomの削除）。read／writeの回数は、emulatorで測った（運用計画8.6）                                                           | test用projectでの実利用、無料枠の実測、停止手順とrollbackのrehearsal。どれも、行っていない                                                                                                 |
 
 ## 5. 要件trace
 
@@ -845,6 +869,16 @@ M5で試験していないもの:
 
 Firefox、Safari、iPhone、iPadは実測なしに正式対応と記載しない。
 
+M6の時点（2026-12-14）: 対象browserと実際の端末での確認は、まだ行っていない（利用者の承認と操作が
+要る）。手元で行ったのは、次の2つだけである（Playwrightのchromiumとemulator。結果は、実行計画5.7の
+実施記録）。
+
+- 「Service Worker更新」「Firebaseの通信がcacheされない」のうち、共有中に、実際のService Workerを
+  通してappが更新された場合（`artifacts/sharing-m6-release-prep-20261214/pwa-update/`）。相手は
+  emulatorで、installしたPWAではない。
+- 「deep linkを開いた後にfragmentが不要な場所へ残らない」のうち、起動を止めた画面が出た場合
+  （`sharing-blocked-startup.spec.ts`）。
+
 ### 12.1 HTTPSの配信先でのloginの確認手順
 
 状態: 2026-12-12に、test用projectのFirebase Hostingのpreview channelで実施した（PCのChromeと、
@@ -1009,6 +1043,23 @@ M3の時点（2026-12-11）で、自動で確かめているもの:
 
 まだ確かめていないもの: 実際のbrowserでのconsoleとnetwork（HTTPSの配信先。12.1）、Cache Storage、
 Service WorkerがFirebaseの応答をcacheしないこと、buildの成果物の走査の自動化、XLSXと診断の出力。
+
+M6の時点（2026-12-14）で足したもの（結果は、実行計画5.7の実施記録）:
+
+- buildの出力の走査: `artifacts/sharing-m6-release-prep-20261214/bundle-scan/scan-dist.mjs`。秘密鍵、
+  service accountのkeyらしい文字列、emulatorへつなぐcodeとaddress、source mapが無いこと、共有を
+  無効にしたbuildにFirebaseのaddressとSDKが無いことを見る。手で実行する道具で、`quality`には
+  入れていない。
+- Cache Storage: 実際のService Workerを通した確認（同じ場所の`pwa-update/`）で、appのorigin以外の
+  応答がCache Storageに無いことを見る。相手はemulatorである。実際のFirebaseの応答では、まだ
+  確かめていない。
+- 診断の出力: 出す値と、出さない値を、unitで確かめる（`diagnostics.test.ts`。uid、nickname、event名、
+  itemのIDと内容、operation ID、room IDの全体が、出力に無い）。
+- 起動を止めた画面で、loginの戻りと招待のfragmentが、address barに残らない
+  （`sharing-blocked-startup.spec.ts`）。
+
+M6でも確かめていないもの: 実際のbrowserでのconsoleとnetwork、実際のFirebaseの応答とCache Storage、
+実際の接続設定で作ったbuildの走査、XLSXの出力。
 
 ## 15. performanceと上限
 

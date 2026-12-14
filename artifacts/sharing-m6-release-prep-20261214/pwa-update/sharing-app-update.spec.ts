@@ -179,6 +179,12 @@ const workerState = async () => {
   };
 };
 
+/** Runs in the page: the commit the page's index.html was built from. */
+const buildIdOfPage = (): string | null =>
+  document
+    .querySelector('meta[name="event-shopping-planner-build-id"]')
+    ?.getAttribute("content") ?? null;
+
 const integerOf = (value: unknown): number =>
   Number((value as { integerValue?: string } | undefined)?.integerValue);
 const textOf = (value: unknown): string =>
@@ -275,9 +281,10 @@ test("an update of the app keeps a change without an answer and a change that wa
   await expect
     .poll(async () => integerOf((await serverItem(roomId, "item-1")).rowVersion))
     .toBe(2);
-  // 2. A second purchase is recorded while the server is out of reach.
+  // 2. A second purchase is recorded while the server is out of reach. The
+  //    count of pending changes includes the one without an answer.
   await setStatus(member.page, "item-2", "未購入", "Postpone");
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1");
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "2");
   await expect
     .poll(async () => (await member.page.evaluate(storedOutbox)).length)
     .toBe(2);
@@ -308,7 +315,7 @@ test("an update of the app keeps a change without an answer and a change that wa
   await openEvent(member.page);
   await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
   await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1", {
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "2", {
     timeout: 30_000,
   });
   await expect(strip(member.page)).toHaveAttribute("data-sync-unknown", "1");
@@ -339,7 +346,7 @@ test("an update of the app keeps a change without an answer and a change that wa
   await openEvent(member.page);
   await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
   await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1", {
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "2", {
     timeout: 30_000,
   });
   await expect(strip(member.page)).toHaveAttribute("data-sync-unknown", "1");
@@ -382,9 +389,13 @@ test("an update of the app keeps a change without an answer and a change that wa
   note("member at the end", memberState);
   expect(hostState.foreignUrls).toEqual([]);
   expect(memberState.foreignUrls).toEqual([]);
-  expect(hostState.cacheNames).toEqual([
+  // The host's page is still the one build A served. Its browser may have
+  // found the new worker by itself; that one then waits beside the old one.
+  expect(hostState.cacheNames).toContainEqual(
     expect.stringContaining(`event-shopping-planner-precache-${shaA}-`),
-  ]);
+  );
+  expect(await host.page.evaluate(buildIdOfPage)).toBe(shaA);
+  expect(await member.page.evaluate(buildIdOfPage)).toBe(shaB);
 
   expect(errors).toEqual([]);
   await host.context.close();

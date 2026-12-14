@@ -1,0 +1,30 @@
+{
+  "label": "sharing-off-2725f1a",
+  "expectation": "sharing off",
+  "fileCount": 32,
+  "totalBytes": 6382828,
+  "sourceMapFiles": [],
+  "forbidden": {
+    "private key block": [],
+    "service account document": [],
+    "service account address": [],
+    "private_key field": [],
+    "emulator runtime chunk": [],
+    "Firestore emulator address": [],
+    "Authentication emulator address": [],
+    "emulator build constant": [],
+    "source map reference": []
+  },
+  "sharingAddresses": {
+    "Firestore address": [],
+    "Authentication address": [],
+    "token address": [],
+    "Firebase SDK marker": []
+  },
+  "noted": {
+    "Google login address": [
+      "assets/release-role.js"
+    ]
+  },
+  "passed": true
+}

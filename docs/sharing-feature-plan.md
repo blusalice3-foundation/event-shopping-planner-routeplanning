@@ -1,6 +1,6 @@
 # 共有・連携機能 新規実装プラン
 
-> 状態: M5まで実装済み（M6は未着手。5章の表）。2026-12-10 改訂。2026-12-14に、M4までの
+> 状態: M5まで実装済み（M6は進行中。5章の表と、5.7の実施記録）。2026-12-10 改訂。2026-12-14に、M4までの
 > 実装と文書を照合した（9章）。M5で利用者の判断を求めた5点は、同日に決まった（5.6）
 >
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
@@ -162,7 +162,7 @@ M3（2026-12-11）で、次が変わった（内容は5.4）。
 | M4  | 実装済み（確認の残りは5.5）  | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                       |
 | M4b | 実装済み（確認の残りは5.5b） | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                          |
 | M5  | 実装済み（確認の残りは5.6）  | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallbackを安全に扱う（PWA更新はM6。5.6の決定） |
-| M6  | 未着手                       | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する                 |
+| M6  | 進行中（5.7の実施記録）      | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する                 |
 
 最初のend-to-end sliceは、feature gate OFF回帰、login、URL／QR参加、初期取得、onlineでの購入状態の
 同期までとする。価格とremarksの同期、hostの商品内容編集は、この基本経路とrulesの試験が通った後に
@@ -1532,6 +1532,10 @@ M6で足した試験:
   - 地図とrouteの問題は、文面にevent名や地図名が入ることがあるので、件数と有無だけを出す。
   - fileへの書き出しは作らず、画面の表示とclipboardだけにした。
 - 試験: `domain/diagnostics.test.ts`（7件）、`SharingPanel.integration.test.tsx`（4件）。
+- 画面での確認（`2725f1a`の、共有を有効にしたbuildのpreview。作り物の接続設定で、loginしていない
+  状態）: 「診断情報を表示」を押すと、診断の文字が出て、focusがそこへ移った。版には、commitのSHAが
+  出た。幅375pxでも、横へはみ出さなかった。roomがある状態の表示は、画面では見ていない（integrationの
+  試験で確かめた）。
 
 READMEと`AGENTS.md`:
 
@@ -1554,6 +1558,117 @@ READMEと`AGENTS.md`:
   未commitの変更がある作業ツリーで作ったので、`build:release-a`の最後の検証（sourceがcleanで
   あること）は通らない。cleanな作業ツリーでの実行は、下の「commitの後の検査」に書く。
 
+commitの後の検査（commit `2725f1a`。`D:\esp-m6-check`へcheckoutした、未commitの変更が無い
+作業ツリー。2026-12-14）:
+
+- `npm run quality:local`: 通過（文字コード1422 file、unit 4096件通過・skip 39件、integration
+  1568件通過・skip 88件、worker 307件通過、`test:foundation` 1569件、ほか`87ca1c4`のときと同じ項目）。
+- `npm run test:coverage`: 通過。
+- `npm run test:browser:functional`（共有OFFのbuild。4並列、再試行なし）: 626件通過、skip 54件、
+  失敗0件（`87ca1c4`より2件多いのは、`recovery-launch-fragment.spec.ts`の2件である）。
+- `npm run test:a11y`: 2件通過。
+- rules、emulatorを使う試験、共有のbrowser試験は、commitの前の作業ツリーで実行した（上）。その後に
+  変えたのは、文書と、`artifacts/`の下の道具だけである。
+
+共有OFFのbuildでの性能の手動測定（commit `2725f1a`。`D:\esp-m6-check`。`npm run test:browser:short`。
+各5回、全群1並列、retry 0。2026-12-14）:
+
+- 失敗したrunは、失敗のまま記録する。成功した分だけを補ってはいない。不合格のrunを、合格へ
+  読み替えない。runの記録は、作業ツリーの`artifacts/dnd-selection-rendering/after/<run>`（git管理外）
+  に写した。
+
+| run                                                             | 結果   | 内容                                                                                                                          |
+| --------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `2026-12-14T13-24-30-105Z-b6735ce3-db82-42b9-aa65-b3e8e0848219` | 不合格 | 一般機能の部分で1件が失敗（625件通過、skip 54件）。runnerはそこで止まり、性能4群は実行されなかった（測定値は無い）            |
+| `2026-12-14T14-22-54-809Z-9e6c5a7c-e074-4c19-831e-185be739007d` | 合格   | 一般機能626件通過・失敗0件・skip 54件。`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過。4群とも証拠の検証が`passed` |
+
+- 合格したrunは、1回目とは別の、最初からやり直したrunである（1回目の通った分を使っていない）。
+  `samplingProfile`は`short`（各5回、`completionEligible: true`）、source stateは`clean`、全群1並列
+  だった。
+- 合格したrunの最も遅い値は、`shopping`が中央値44.6ms・95%点48.4ms（基準65／100ms）、`range`が
+  72.4ms・78.9ms、`drag`が73.7ms・94.8ms、`transfer`が109.0ms・119.1ms（3群の基準は160／160ms）
+  だった。`transfer`の保存の補助は60.6ms・75.0msだった。`shopping`の値は、2種類の時計（`summary`と
+  `uiSummary`）のうち、遅い方である。値は、runの記録のfileから、手元のscriptで読み出した。
+- これは、共有を無効にしたbuildの性能である。共有中の性能は、測っていない（性能未確認。承認の後の
+  作業）。各5回の記録どうしは、変更前後の比較には使わない。10回（`completion`）では測っていない。
+- 1回目の失敗は、`priority-manual-item-consistency.spec.ts`の1件（「reopens an empty event from
+  empty-backup」）で、試験の最初に開いたpageが、復旧の画面（診断code
+  `first-install-identity-unavailable`）になり、30秒の時間切れになった。M4bの後の測定で起きた
+  ものと、同じ種類である（5.5b）。同じ試験は、同じcommitの直前の`npm run test:browser:functional`
+  （上の「commitの後の検査」）では通っている。
+
+起動の時間切れの原因の診断（5.5bから引き継いだ確認。2026-12-14。診断であり、合格の証拠ではない）:
+
+- 原因は、特定できなかった。分かったことと、確かめていないことを分けて書く。
+- codeを読んで分かったこと: Service Workerがまだ無い最初の起動では、外側の起動部品
+  （`src/pwa/recovery/outerRecoveryAgent.ts`）が、`/release-identity.json`と、版ごとの同じ内容の
+  fileを、通信で1回ずつ取る。どちらかの通信が失敗すると、やり直さずに、復旧の画面（診断code
+  `first-install-identity-unavailable`）を出す。この通信には、時間切れの指定が無い。性能の試験と
+  一般機能の試験は、試験ごとに新しいbrowser contextで開くので、毎回この「最初の起動」になる。
+  つまり、試験の中の1回の通信の失敗が、そのまま試験の失敗になる。
+- 実行して確かめたこと（`artifacts/sharing-m6-release-prep-20261214/startup-timeout/`。結果は、同じ
+  場所の`result-2725f1a.json`。`2725f1a`の、共有を無効にしたbuild）:
+  - 新しいbrowser contextでの起動を、1並列で2000回繰り返した（`startup-loop.spec.ts`。Service
+    Workerを許し、installが済むのを待ってから閉じる）。2000回とも起動した。復旧の画面と、
+    「読み込み中...」のままの時間切れは、0回だった。起動までの時間は、中央値684ms、最大748ms、
+    `/release-identity.json`の応答は、中央値5ms、最大10msだった。
+  - 続けて、`npm run test:browser:functional`（4並列。今回の失敗と同じ条件）を1回流した。626件
+    通過、失敗0件だった（今回失敗した試験も通った）。
+  - その間、このPCのTCP接続の数を、2秒ごとに記録した（`sample-tcp.ps1`。読むだけで、設定は変えて
+    いない）。使用中の動的portは、どちらの間も最大1,930（このPCの動的portは16,384個）、TimeWaitの
+    接続は、最大1,549（起動の繰り返し）と1,751（一般機能の試験）だった。
+- 言えること: 起動を繰り返すだけ、または4並列で一般機能の試験を流すだけでは、動的portは尽きない。
+  以前の失敗で出ていた`ERR_NO_BUFFER_SPACE`を、「このPCのportが尽きた」で説明する見立ては、今回の
+  記録では裏付けられなかった（失敗が起きた回の記録ではないので、否定もできていない）。
+- 確かめていないこと: 失敗が起きた瞬間のTCPの状態と、失敗した通信のerror（失敗は、診断の間には
+  1回も起きなかった）。性能の測定そのものの間の記録（測定の条件を変えないため、測定の間は記録を
+  取っていない）。このPCで動いている、通信に割り込む種類の常駐program（広告を止めるprogramなど）の
+  影響（設定には触れていない）。製品の側で、最初の起動の通信をやり直すべきかどうか（実際の利用では、
+  最初の起動で通信が1回失敗すると、復旧の画面になる。そこから先の動きは、確かめていない。今回は、
+  codeを変えていない）。
+- 記録に使ったsamplerの、port別の列（4173番と4176番への接続の数）は、portの指定が数として渡らず、
+  0のままである。他の列は、正しく記録されている。
+
+CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで行える分。2026-12-14）:
+
+- Service Worker更新（共有中）: 実際のService Workerを通した確認を作り、3回実行して3回とも通った
+  （`artifacts/sharing-m6-release-prep-20261214/pwa-update/`。結果は、同じ場所の
+  `result-87ca1c4-to-2725f1a.json`）。古い版は`87ca1c4`、新しい版は`2725f1a`のbuildで、どちらも
+  共有を有効にしてemulatorへつないだ。確かめた内容:
+  - memberの端末が、結果不明の変更1件（serverへは届いたが、応答が届かなかった）と、未送信の変更
+    1件を持った状態で、配信先を新しい版へ切り替えた。
+  - 新しいService Workerは、installされて待機した。その間、古い版の画面はそのまま動き、2件の
+    変更を持ち続けた（outboxの内容は変わらない）。
+  - appを閉じて開き直すと、新しい版になった（古い版のprecacheは消え、新しい版のprecacheだけに
+    なった）。2件の変更は、同じoperation IDのまま残り、「同期済み」とは表示されなかった。
+  - serverへつながると、結果不明の変更は二重に反映されず（`rowVersion`は2のまま、
+    `lastOperationId`はそのoperation）、未送信の変更は1回だけ反映され、outboxは空になった。
+    「要確認」は出なかった。
+  - 古い版のままのhostと、新しい版のmemberの間で、その後の変更が届いた。
+  - どちらの端末のCache Storageにも、appのorigin以外の応答（emulatorの応答）は入っていなかった。
+  - 確かめていないこと: 実際の配信先（HTTPS）と実際のprojectでの更新、installしたPWAでの更新、
+    protocol versionが変わる更新（今回の2つの版は、同じprotocolである）、rulesが変わる更新。更新の
+    直後に、installingのworkerが一時的に見えた（最後には無い）。理由は、調べていない。
+- PWA cache: Service Worker（`src/sw.ts`）は、GET以外と、別originへのrequestを、cacheせずにそのまま
+  通す。上の確認で、Cache Storageに別originの応答が無いことを確かめた。実際のFirebaseの応答に
+  ついては、承認の後の確認で確かめる（検証計画12.1、14章）。
+- CSP: `npm run verify:csp-policy`と`cspPolicy.test.ts`は通った（`connect-src`は、設計7.5の3つと
+  `'self'`だけ）。一般機能のbrowser試験は、CSPを付けたpreviewで通った。共有を有効にしたbuildで、
+  実際の通信がCSPに止められないことは、実際のprojectが要るので、承認の後の確認で確かめる。
+- 依存脆弱性: `npm run verify:audit`、`verify:dependency-usage`は通った（`quality:local`の中）。
+  M6では、依存を足していない（`package.json`の変更は、`test:sharing-client`へ試験fileを足した
+  1行だけである）。
+- buildの出力の走査（検証計画14章。`artifacts/sharing-m6-release-prep-20261214/bundle-scan/`。
+  `2725f1a`のcleanな作業ツリーで作ったbuild）:
+  - 共有を無効にしたbuild（32 file）: 秘密鍵、service accountのkeyらしい文字列、emulatorへつなぐ
+    code、source map、Firebaseのaddress、Firebase SDKは、無い。Googleのlogin画面のaddressが、
+    定数として`assets/release-role.js`に1か所ある（`domain/signInHandoff.ts`の定数。共有の入口の
+    codeは、共有を無効にしたbuildにも入っているため。無効のbuildでは使われない）。
+  - 共有を有効にしたbuild（47 file。接続設定は作り物）: 秘密鍵、service accountのkeyらしい文字列、
+    emulatorへつなぐcodeとaddress、source mapは、無い。Firebaseのaddressは、
+    `assets/firebaseRuntime-*.js`だけにある。
+  - 実際の接続設定で作ったbuildは、走査していない。
+
 利用者の判断を求める点（M6の作業で見つけたもの。codeは変えていない）:
 
 1. 招待の再発行と、参加が重なったときの、hostの側の拒否。
@@ -1575,6 +1690,52 @@ READMEと`AGENTS.md`:
    - 選択肢: (a) 3つのaccount（3人分）で行い、5人の場合の数字は、emulatorの測定（運用計画8.6）と
      3人の実測からの計算で示す。(b) 協力者のaccountを足して5人で行う。(c) 大学のaccountを
      使わず、2つのaccountで行う。
+3. 最初の起動で、識別情報の通信が1回失敗すると、やり直さずに復旧の画面になる点（上の「起動の
+   時間切れの原因の診断」）。共有機能のcodeではなく、既存の起動の部品の動きである。試験が、まれに
+   これで失敗する（今回の性能の測定の1回目）。
+   - 選択肢: (a) そのままにする（失敗したrunは、最初からやり直す）。(b) 共有機能とは別の作業
+     として、最初の起動の通信を、短い間隔で数回やり直すようにする（起動の安全の検査は変えない）。
+     M6の作業の範囲の外なので、今回は、何も変えていない。
+
+引き継いだ確認（上の「M5までから引き継ぐ確認」）の、この記録の時点の状態:
+
+- 済んだもの: 共有OFFのbuildの性能（合格のrunが1つ。上）。`JoinRoomDialog.tsx`のfocus（M6で足した
+  試験）。起動を止めた画面の`#id_token`（決定4）。診断の出力（決定2）。`AGENTS.md`（決定3）。
+- 行ったが、答えが出ていないもの: 起動の時間切れの原因（未特定）。
+- 行っていないもの（承認の後の作業、または利用者の操作が要るもの）: 共有を有効にしたbuildと
+  共有中の性能。実際の端末、実際の回線の切断、sleep、PWAのbackgroundからの復帰、実際のGoogle
+  loginでの、M4bとM5の動き。実際の大きさの地図と15万マスの地図。test用projectでの実測と、仮置きの
+  上限の確定。期限切れroomの削除と、緊急停止の、consoleでの具体的な手順。
+
+確かめていないこと（この記録の時点）:
+
+- M6で足したcodeと試験を、実際のFirebase projectに対して動かすこと（すべて、emulatorと作り物の
+  接続設定だけで確かめた）。
+- rules、emulatorを使う試験、共有のbrowser試験を、commit `2725f1a`そのものの上で流し直すこと
+  （commitの前の、同じ内容の作業ツリーで流した）。
+- 共有中の性能（性能未確認）。10回（`completion`）の測定。
+- 対象browser（desktop Chrome、desktop Edge、Android Chrome、Androidのinstalled PWA）と、実際の端末。
+  今回のbrowserの確認は、すべてPlaywrightのchromiumである。
+- 実際の配信先（HTTPS）でのService Worker更新、installしたPWAでの更新、protocol versionやrulesが
+  変わる更新。
+- 起動を止めた画面が出たときに、session storageに残る招待と、local storageに残るloginの途中の
+  記録の扱い（上の「変えていない点」。codeを読んだだけである）。
+- 停止手順、rollback、期限切れroomの削除（どれも、実行していない）。
+
+次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。まだ、どれも
+行っていない）:
+
+1. test用projectへの、rulesとindexのdeploy（Firebase CLI。今のrulesは、確認のたびに全拒否へ戻して
+   あるはずだが、こちらでは確かめていない）。
+2. test用projectでの実利用と、無料枠の実測（実際のFirestoreへの書込と削除。loginと端末の操作は、
+   利用者が行う。人数は、上の判断2で決まる）。
+3. 共有中の性能の測定（共有を有効にしたbuild。相手をemulatorにするか、test用projectにするかも、
+   そのときに決める）。
+4. 停止手順とrollbackのrehearsal（test用projectで、全拒否のrulesへの切替と復帰、server gateの
+   開閉、gate OFFのbuildへ戻したときに既存の運用が続くこと）。
+5. 対象browserと実際の端末での確認（検証計画12章。HTTPSの配信先が要るので、Hostingのpreview
+   channelの作成を含む）。
+6. 確認の後の片付け（書いた文書の削除、rulesを全拒否へ戻す）。
 
 ## 6. 主な変更予定箇所
 

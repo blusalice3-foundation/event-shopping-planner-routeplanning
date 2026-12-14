@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-14",
+  "buildA": "87ca1c4bb94b9dd32bba82f092175ee6fca3c5fd (sharing on, emulators)",
+  "buildB": "2725f1ae358f0cfcdad58e9dde45e9c63d2e72b1 (sharing on, emulators)",
+  "environment": "Firestore and Authentication emulators; Playwright chromium; service worker allowed",
+  "runs": "3 runs after the spec was corrected; each passed (1 test)",
+  "status": "passed",
+  "lastRun": {
+    "host before the update": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-87ca1c4bb94b9dd32bba82f092175ee6fca3c5fd-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    },
+    "member before the update": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-87ca1c4bb94b9dd32bba82f092175ee6fca3c5fd-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    },
+    "outbox before the update": [
+      {
+        "id": "03a08dce-354c-4f2d-89a8-0c8120b41aba",
+        "state": "queued"
+      },
+      {
+        "id": "9482a031-f50d-4d2f-b2bf-aae72914c3a6",
+        "state": "outcome_unknown"
+      }
+    ],
+    "member while the new worker waits": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": "installed",
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-87ca1c4bb94b9dd32bba82f092175ee6fca3c5fd-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+        "event-shopping-planner-precache-2725f1ae358f0cfcdad58e9dde45e9c63d2e72b1-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 84
+    },
+    "member after the update": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": "installing",
+      "cacheNames": [
+        "event-shopping-planner-precache-2725f1ae358f0cfcdad58e9dde45e9c63d2e72b1-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    },
+    "host at the end": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": "installed",
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-87ca1c4bb94b9dd32bba82f092175ee6fca3c5fd-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+        "event-shopping-planner-precache-2725f1ae358f0cfcdad58e9dde45e9c63d2e72b1-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 84
+    },
+    "member at the end": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-2725f1ae358f0cfcdad58e9dde45e9c63d2e72b1-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    }
+  }
+}
