@@ -241,7 +241,9 @@ export const signIn = async (page: Page): Promise<void> => {
 /**
  * Restores a backup with one event, which the app then opens. With
  * `executeMode` the items are in the list where purchases are recorded; with
- * `withMap` the event has a map of its first day.
+ * `withMap` the event has a map of its first day. With `overExisting` the
+ * device already holds items under that name: the app shows what will be
+ * replaced and asks once more.
  */
 export const restoreEvent = async (
   page: Page,
@@ -249,6 +251,7 @@ export const restoreEvent = async (
   idPrefix: string,
   executeMode = false,
   withMap = false,
+  overExisting = false,
 ): Promise<void> => {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
@@ -265,6 +268,11 @@ export const restoreEvent = async (
   });
   await dialog.getByRole("radio", { name: /同名で置換/ }).check();
   await dialog.getByRole("button", { name: "置換して復元" }).click();
+  if (overExisting)
+    await page
+      .getByRole("dialog", { name: `「${eventName}」の復元内容を確認` })
+      .getByRole("button", { name: "確認して保存" })
+      .click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: eventName })).toBeVisible();
 };

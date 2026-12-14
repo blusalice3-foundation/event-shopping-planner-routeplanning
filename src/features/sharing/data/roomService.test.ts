@@ -176,14 +176,14 @@ describe("createRoom", () => {
       joinedRoomIds: ["a", "b"],
     });
     await expect(createRoom(host, request)).rejects.toMatchObject({
-      code: "quota_exceeded",
+      code: "room_limit",
     });
     world.users.set("host", {
       hostedRoomIds: [],
       joinedRoomIds: ["a", "b", "c", "d", "e"],
     });
     await expect(createRoom(host, request)).rejects.toMatchObject({
-      code: "quota_exceeded",
+      code: "room_limit",
     });
     expect(world.rooms.size).toBe(0);
   });
@@ -478,7 +478,7 @@ describe("previewInvite and joinRoom", () => {
     });
     await expect(
       joinRoom(contextOf("busy"), invite.inviteId, "いそがしい"),
-    ).rejects.toMatchObject({ code: "quota_exceeded" });
+    ).rejects.toMatchObject({ code: "room_limit" });
     world.failNext("joinRoom", new SharingServerError("network"));
     await expect(
       joinRoom(contextOf("guest"), invite.inviteId, "げすと"),

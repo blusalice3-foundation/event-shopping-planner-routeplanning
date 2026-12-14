@@ -180,6 +180,11 @@ export interface SyncDevice {
   editMany(patches: Readonly<Record<string, Partial<ShoppingItem>>>): void;
   add(item: ShoppingItem): void;
   remove(itemId: string): void;
+  /**
+   * The event is saved with other items in one step, as a restore from a
+   * backup does. Null: the event is gone from the device.
+   */
+  replace(items: readonly ShoppingItem[] | null): void;
   /** Every change the sync session brought into the event. */
   applied: ExternalItemChanges[];
   /** While true the application refuses changes from outside. */
@@ -267,6 +272,15 @@ export function createSyncDevice(
     add: (item) => commit([...device.items(), item]),
     remove: (itemId) =>
       commit(device.items().filter((item) => item.id !== itemId)),
+    replace(items) {
+      if (items) {
+        commit([...items]);
+        return;
+      }
+      const { [eventName]: _gone, ...rest } = lists;
+      lists = rest;
+      device.sync.notifyCommitted(lists);
+    },
     applied: [],
     refuseApply: false,
     stored: () => [...replicas.values()],

@@ -75,7 +75,7 @@
 | `SHR-ID-004` | 6.1      | `A-ID-004`: unit（`itemOps.regression.test.ts`）                                                                                                                                  | ―                                                    | M1                       | `NOT RUN`         |
 | `SHR-ID-005` | 6.1、9   | `A-ID-005`: unit（`roomLink.test.ts`、`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                            | ―                                                    | M1（参加の分はM3）       | `NOT RUN`         |
 | `SHR-ID-006` | 6.1      | `A-ID-006`: unit（`shareability.test.ts`）、integration（`SharingFlows.integration.test.tsx`。作成前の案内）                                                                      | `M-ID-006`: 作成の画面で案内を確かめる               | M1（案内の画面はM3）     | `NOT RUN`         |
-| `SHR-ID-007` | 6.1      | `A-ID-007`: unit、integration（`roomLink.test.ts`、`SharingPanel.integration.test.tsx`）                                                                                          | ―                                                    | M1                       | `NOT RUN`         |
+| `SHR-ID-007` | 6.1      | `A-ID-007`: unit、integration（`roomLink.test.ts`、`SharingPanel.integration.test.tsx`）、unit（`sharingSync.test.ts`）、E2E（`sharing-sync.spec.ts`）                            | ―                                                    | M1                       | `NOT RUN`         |
 
 ## 4. room作成
 

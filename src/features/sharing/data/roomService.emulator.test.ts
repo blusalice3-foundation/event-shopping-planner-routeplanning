@@ -467,7 +467,7 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
         items: items(1),
         nickname: "ほすと",
       }),
-    ).rejects.toMatchObject({ code: "quota_exceeded" });
+    ).rejects.toMatchObject({ code: "room_limit" });
 
     await setGate({ createEnabled: false });
     await expect(

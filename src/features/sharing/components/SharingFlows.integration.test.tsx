@@ -141,6 +141,9 @@ function fakeDevice(role: SharingTabRole = "owner") {
     links: () => runtime.links,
     runtime: () => runtime,
     publishSync,
+    /** The tab's role changes, as when another tab takes the lock. */
+    setLock: (lock: SharingRuntimeState["lock"]) =>
+      publish({ ...runtime, lock }),
   };
 }
 
@@ -291,6 +294,7 @@ describe("creating a room", () => {
         uid: "host",
         phase: "live",
         stopCode: null,
+        linkStop: null,
         pendingCount: 0,
         attention: [],
         members,
@@ -998,5 +1002,94 @@ describe("a room view without a login", () => {
     click("結び付けを外す");
     await waitFor(() => expect(view.device.links()).toEqual([]));
     expect(world.calls.length).toBe(calls);
+  });
+});
+
+// 2026-12-14の決定（実行計画9.3のNo. 9）：担当でないtabでは、共有ルームの画面は
+// 見られるが、この端末の結び付けは外せない。
+describe("a room view in a tab that is not in charge of sharing", () => {
+  const unlinkButton = () =>
+    screen.getByRole("button", { name: "この端末の結び付けを外す" });
+
+  it("opens from the event's entry, says which tab is in charge, and does not let the device forget the room", async () => {
+    const world = createFakeSharingWorld();
+    const view = renderPanel({
+      world,
+      uid: null,
+      role: "follower",
+      eventLists: { [EVENT]: items(1) },
+      intent: { eventName: EVENT },
+    });
+    await act(async () => {
+      await view.device.bridge.saveRoomLink({
+        roomId: "room-of-another-tab",
+        eventName: EVENT,
+        uid: "host",
+        role: "host",
+      });
+    });
+    const detail = await screen.findByTestId("sharing-room-detail");
+    expect(detail).toHaveTextContent(`「${EVENT}」の共有`);
+    expect(screen.getByTestId("sharing-room-other-tab")).toHaveTextContent(
+      "別のタブが共有を担当しています。",
+    );
+    // この理由が、ログインを求める文の代わりに出る。
+    expect(detail).not.toHaveTextContent("ログインしてください");
+    expect(unlinkButton()).toBeDisabled();
+    expect(unlinkButton()).toHaveAccessibleDescription(
+      /別のタブが共有を担当しています。/,
+    );
+    fireEvent.click(unlinkButton());
+    expect(screen.queryByRole("group", { name: "確認" })).toBeNull();
+    expect(view.device.bridge.removeRoom).not.toHaveBeenCalled();
+    expect(view.device.links()).toHaveLength(1);
+    expect(world.calls).toEqual([]);
+    // 画面から戻ることはできる。
+    click("戻る");
+    expect(await screen.findByText("共有中のイベント")).toBeVisible();
+  });
+
+  it("stops reading the server and withdraws an open question when the role moves to another tab, and works again when it returns", async () => {
+    const world = createFakeSharingWorld();
+    const view = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(1) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+    click("この端末の結び付けを外す");
+    expect(screen.getByRole("group", { name: "確認" })).toBeVisible();
+    const calls = world.calls.length;
+
+    // 別のtabが担当を取った（招待をそのtabで開いた、など）。loginは残っている。
+    act(() =>
+      view.device.setLock({
+        role: "follower",
+        takenOver: false,
+        movedAway: true,
+      }),
+    );
+    expect(screen.queryByRole("group", { name: "確認" })).toBeNull();
+    expect(screen.getByTestId("sharing-room-other-tab")).toHaveTextContent(
+      "別のタブが共有を担当しています。",
+    );
+    expect(unlinkButton()).toBeDisabled();
+    // サーバーから読んだ内容と、サーバーを変える操作は出さない。
+    expect(screen.queryByTestId("sharing-invite-url")).toBeNull();
+    expect(screen.queryByRole("button", { name: "共有を終了する" })).toBeNull();
+    expect(view.device.bridge.removeRoom).not.toHaveBeenCalled();
+    expect(view.device.links()).toHaveLength(1);
+    expect(world.calls.length).toBe(calls);
+
+    // 担当が戻ると、読み直して、操作できる。
+    act(() => view.device.setLock({ role: "owner", takenOver: true }));
+    await screen.findByTestId("sharing-invite-url");
+    expect(screen.queryByTestId("sharing-room-other-tab")).toBeNull();
+    expect(unlinkButton()).toBeEnabled();
+    // 取り下げた確認は、戻らない。
+    expect(screen.queryByRole("group", { name: "確認" })).toBeNull();
   });
 });

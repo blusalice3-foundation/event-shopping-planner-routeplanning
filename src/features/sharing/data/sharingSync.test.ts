@@ -17,6 +17,10 @@ import {
 } from "../../../test/sharingSyncHarness";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingServerError } from "../domain/serverErrors";
+import {
+  ROOM_IDENTITY_MISMATCH_TEXT,
+  describeRoomSync,
+} from "../domain/syncState";
 import { MEMBER_CONTENT_NOTICE, UNSHAREABLE_NOTICE } from "./sharingSync";
 
 const ITEMS: ShoppingItem[] = [
@@ -1053,6 +1057,298 @@ describe("the room and the account", () => {
     expect(touches()).toBe(1);
     await clock.settle(2 * 60_000);
     expect(touches()).toBe(2);
+  });
+
+  // 無料枠の超過（quota_exceeded）は10分おきに送り直す。account の room 数の上限
+  // （room_limit）は別の code で、この待ちに入らない。
+  it("waits ten minutes after the server reported that the free tier is used up", async () => {
+    const b = member();
+    await clock.settle();
+    world.failNext(
+      "commitItemOperations",
+      new SharingServerError("quota_exceeded"),
+    );
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(b.room()).toMatchObject({ phase: "reconnecting", pendingCount: 1 });
+    expect(commits("member")).toBe(1);
+
+    await clock.settle(10 * 60_000 - 1);
+    expect(commits("member")).toBe(1);
+    await clock.settle(1);
+    expect(commits("member")).toBe(2);
+    expect(serverFields(world, "a")?.purchaseStatus).toBe("Purchased");
+    expect(b.room()).toMatchObject({ phase: "live", pendingCount: 0 });
+  });
+
+  it("does not wait for the free tier when the account has too many rooms", async () => {
+    const b = member();
+    await clock.settle();
+    world.failNext(
+      "commitItemOperations",
+      new SharingServerError("room_limit"),
+    );
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(b.room()).toMatchObject({
+      phase: "stopped",
+      stopCode: "room_limit",
+    });
+
+    await clock.settle(10 * 60_000);
+    expect(commits("member")).toBe(1);
+    expect(b.room().phase).toBe("stopped");
+  });
+});
+
+// 設計5.1：結び付け先のeventが、roomのitemを1件も含まない場合は、送受信を止める。
+describe("an event that holds none of the room's items", () => {
+  const OTHER: ShoppingItem[] = [shoppingItem("x"), shoppingItem("y")];
+  const ids = (device: SyncDevice): string[] =>
+    device.items().map((item) => item.id);
+  const serverIds = (): string[] =>
+    [...(world.items.get(ROOM_ID)?.values() ?? [])].map(
+      (record) => `${record.itemId}${record.deleted ? " (deleted)" : ""}`,
+    );
+  const callsOf = (uid: string): string[] =>
+    world.calls.filter((call) => call.startsWith(`${uid} `));
+  const stoppedForItsEvent = {
+    phase: "stopped",
+    stopCode: null,
+    linkStop: "identity-mismatch",
+    attention: [],
+  };
+
+  it("does not ask the server when the session starts with such an event", async () => {
+    const a = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: OTHER,
+      replicas: replicasOf(ITEMS),
+    });
+    await clock.settle();
+
+    expect(a.room()).toMatchObject(stoppedForItsEvent);
+    expect(world.calls).toEqual([]);
+    expect(world.listenerCount()).toBe(0);
+    expect(describeRoomSync(a.room())).toMatchObject({
+      tone: "attention",
+      label: "共有停止中",
+      detail: expect.stringContaining(ROOM_IDENTITY_MISMATCH_TEXT),
+    });
+
+    // A change made on that event is not a change of the room.
+    a.add(shoppingItem("n"));
+    await clock.settle(10 * 60_000);
+    expect(world.calls).toEqual([]);
+    expect(serverIds()).toEqual(["a", "b", "c"]);
+    expect(ids(a)).toEqual(["x", "y", "n"]);
+  });
+
+  it("stops when the event is replaced while the room is followed", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    expect(world.listenerCount()).toBe(6);
+
+    a.replace(OTHER);
+    await clock.settle();
+
+    expect(a.room()).toMatchObject(stoppedForItsEvent);
+    // Nothing of the other event went out, and the room is as it was.
+    expect(commits("host")).toBe(0);
+    expect(serverIds()).toEqual(["a", "b", "c"]);
+    expect(ids(b)).toEqual(["a", "b", "c"]);
+    expect(b.sync.getState().notices).toEqual([]);
+    // Only the member's listeners are left.
+    expect(world.listenerCount()).toBe(3);
+
+    // Nothing arrives either, and nothing made after that is sent.
+    world.calls.length = 0;
+    b.edit("a", { purchaseStatus: "Purchased" });
+    a.add(shoppingItem("n"));
+    await clock.settle(10 * 60_000);
+    expect(ids(a)).toEqual(["x", "y", "n"]);
+    expect(a.applied).toEqual([]);
+    expect(callsOf("host")).toEqual([]);
+
+    // The user's "connect again" looks at the event first.
+    await a.sync.refresh(ROOM_ID);
+    await clock.settle();
+    expect(a.room()).toMatchObject(stoppedForItsEvent);
+    expect(callsOf("host")).toEqual([]);
+  });
+
+  it("starts anew when the event holds the room's items again, and asks before it sends what differs", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    a.replace(OTHER);
+    await clock.settle();
+    b.edit("b", { purchaseStatus: "Purchased" });
+    await clock.settle();
+
+    // The backup that is restored holds an older title of one item.
+    a.replace([ITEMS[0], ITEMS[1], { ...ITEMS[2], title: "復元した題名" }]);
+    await clock.settle();
+
+    expect(a.room()).toMatchObject({
+      phase: "live",
+      stopCode: null,
+      linkStop: null,
+    });
+    // What the member changed meanwhile has arrived.
+    expect(a.fields("b")?.purchaseStatus).toBe("Purchased");
+    // What differs on this device is shown, not sent.
+    expect(a.room().attention).toMatchObject([
+      { itemId: "c", kind: "held", canReapply: true },
+    ]);
+    expect(commits("host")).toBe(0);
+    expect(serverFields(world, "c")?.title).toBe(ITEMS[2].title);
+    expect(b.fields("c")?.title).toBe(ITEMS[2].title);
+  });
+
+  it("stops on a member's device as well, and brings nothing of the room into the other event", async () => {
+    const b = createSyncDevice(world, clock, {
+      uid: "member",
+      role: "member",
+      items: OTHER,
+      replicas: replicasOf(ITEMS),
+    });
+    const a = host();
+    await clock.settle();
+    a.add(shoppingItem("n"));
+    a.edit("a", { title: "新しい題名" });
+    await clock.settle();
+
+    expect(b.room()).toMatchObject(stoppedForItsEvent);
+    expect(callsOf("member")).toEqual([]);
+    expect(ids(b)).toEqual(["x", "y"]);
+    expect(b.applied).toEqual([]);
+    expect(b.sync.getState().notices).toEqual([]);
+  });
+
+  it("leaves a member's replaced event as it is", async () => {
+    const b = member();
+    await clock.settle();
+    b.replace(OTHER);
+    await clock.settle();
+
+    expect(b.room()).toMatchObject(stoppedForItsEvent);
+    expect(ids(b)).toEqual(["x", "y"]);
+    expect(b.applied).toEqual([]);
+    expect(commits("member")).toBe(0);
+    expect(world.listenerCount()).toBe(0);
+  });
+
+  it("decides with the server's items when the device stored none", async () => {
+    const a = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: OTHER,
+      replicas: [],
+    });
+    await clock.settle();
+
+    expect(a.room()).toMatchObject(stoppedForItsEvent);
+    expect(world.listenerCount()).toBe(0);
+    expect(commits("host")).toBe(0);
+    expect(a.applied).toEqual([]);
+    expect(ids(a)).toEqual(["x", "y"]);
+  });
+
+  it("stops at the start when the event is not on the device, and starts when it is there again", async () => {
+    const a = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+    });
+    a.replace(null);
+    await clock.settle();
+
+    expect(a.room()).toMatchObject({
+      phase: "stopped",
+      stopCode: null,
+      linkStop: "event-not-found",
+    });
+    expect(world.calls).toEqual([]);
+    expect(describeRoomSync(a.room()).detail).toContain(
+      "共有ルームと結び付いたイベントが見つかりません",
+    );
+
+    a.replace(ITEMS);
+    await clock.settle();
+    expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+  });
+
+  it("keeps following an event that holds one of the room's items", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+
+    // One commit that removes two items and adds another.
+    a.replace([ITEMS[0], shoppingItem("x")]);
+    await clock.settle();
+    expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+    expect(ids(b)).toEqual(["a", "x"]);
+
+    // The last item of the first registration goes; the one added since stays.
+    a.remove("a");
+    await clock.settle();
+    expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+    expect(b.room()).toMatchObject({ phase: "live", linkStop: null });
+    expect(ids(b)).toEqual(["x"]);
+  });
+
+  it("counts an item this device is still sending as the room's", async () => {
+    const a = host();
+    await clock.settle();
+    world.failNext("commitItemOperations", new SharingServerError("network"));
+    a.add(shoppingItem("n"));
+    await clock.settle();
+    expect(a.room().phase).toBe("reconnecting");
+
+    a.replace([shoppingItem("n")]);
+    await clock.settle(2_000);
+
+    expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+    expect(serverIds()).toEqual([
+      "a (deleted)",
+      "b (deleted)",
+      "c (deleted)",
+      "n",
+    ]);
+  });
+
+  // 規則のとおり、品目が無くなったeventも「1件も含まない」に当たる。
+  it("stops when the host deletes the last item, and does not send that deletion", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    a.remove("a");
+    a.remove("b");
+    await clock.settle();
+    expect(a.room().phase).toBe("live");
+    expect(ids(b)).toEqual(["c"]);
+
+    a.remove("c");
+    await clock.settle();
+
+    expect(a.room()).toMatchObject(stoppedForItsEvent);
+    expect(serverIds()).toEqual(["a (deleted)", "b (deleted)", "c"]);
+    expect(ids(b)).toEqual(["c"]);
+  });
+
+  it("fits any event while the room holds no item", async () => {
+    world.items.set(ROOM_ID, new Map());
+    const a = host([]);
+    await clock.settle();
+    expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+
+    a.add(shoppingItem("n"));
+    await clock.settle();
+    expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+    expect(serverIds()).toEqual(["n"]);
   });
 });
 

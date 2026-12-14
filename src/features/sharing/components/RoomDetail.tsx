@@ -33,6 +33,9 @@ const PHASE_TEXT: Readonly<Record<RoomPhase, string>> = {
   expired: "期限が切れています。",
 };
 
+/** Why a tab that is not in charge of sharing cannot change a room. */
+const OTHER_TAB_IN_CHARGE_TEXT = "別のタブが共有を担当しています。";
+
 type Confirm = "close" | "leave" | "unlink" | "replace-invite" | null;
 
 const CONFIRM_TEXT: Readonly<Record<Exclude<Confirm, null>, string>> = {
@@ -181,11 +184,21 @@ const RoomDetail: React.FC<{
   const action = useAsyncAction();
   const sectionRef = React.useRef<HTMLElement>(null);
   useReturnFocus(confirm, sectionRef);
-  const signedIn = session.client.auth.status === "signed-in";
+  // Another tab sends and receives for this device. This tab shows the room
+  // screen, but it neither reads the server nor changes what the device
+  // stores for the room: the tab in charge would not learn of it in time.
+  const otherTabInCharge = session.bridge.runtime?.lock.role === "follower";
+  const signedIn =
+    session.client.auth.status === "signed-in" && !otherTabInCharge;
   const { state, reload } = useLoaded(
     signedIn ? () => session.actions.loadRoom(roomId) : null,
     `${roomId}:${signedIn}`,
   );
+  // A question that was open when the role moved to another tab is withdrawn.
+  React.useEffect(() => {
+    if (otherTabInCharge) setConfirm(null);
+  }, [otherTabInCharge]);
+  const otherTabNoteId = React.useId();
   // What was read while logged in is not shown after a logout: the invite
   // link among it is a secret.
   const snapshot = signedIn && state.status === "ready" ? state.value : null;
@@ -241,10 +254,22 @@ const RoomDetail: React.FC<{
           この共有ルームは、まだこの端末のイベントに結び付いていません。
         </p>
       )}
-      {!signedIn && (
-        <p className={warningClass}>
-          サーバーの状態を確かめるには、ログインしてください。
+      {otherTabInCharge ? (
+        <p
+          id={otherTabNoteId}
+          role="status"
+          className={warningClass}
+          data-testid="sharing-room-other-tab"
+        >
+          {OTHER_TAB_IN_CHARGE_TEXT}
+          このタブでは、サーバーの状態の確認と、結び付けの解除はできません。担当のタブで行ってください。
         </p>
+      ) : (
+        !signedIn && (
+          <p className={warningClass}>
+            サーバーの状態を確かめるには、ログインしてください。
+          </p>
+        )
       )}
       {signedIn && state.status === "loading" && (
         <p role="status" className={noteClass}>
@@ -335,7 +360,7 @@ const RoomDetail: React.FC<{
         {progress}
       </p>
       <ErrorNote message={action.error} />
-      {confirm && confirm !== "replace-invite" ? (
+      {confirm && confirm !== "replace-invite" && !otherTabInCharge ? (
         <ConfirmGroup
           label="確認"
           text={CONFIRM_TEXT[confirm]}
@@ -391,7 +416,8 @@ const RoomDetail: React.FC<{
             <button
               type="button"
               className={buttonClass}
-              disabled={action.busy}
+              disabled={action.busy || otherTabInCharge}
+              aria-describedby={otherTabInCharge ? otherTabNoteId : undefined}
               data-confirm-trigger="unlink"
               onClick={() => setConfirm("unlink")}
             >

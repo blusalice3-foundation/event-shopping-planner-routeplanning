@@ -13,6 +13,7 @@ import {
   newDevice,
   openApp,
   openInviteAndSignIn,
+  panelOf,
   resetServer,
   restoreEvent,
 } from "./sharingDevices";
@@ -360,6 +361,104 @@ test("a question about a sold-out item closes when another member changes the st
   await host.context.close();
   await member.context.close();
 });
+
+// Design 5.1: an event that holds none of the room's items is not the room's.
+test("a host who restores other items over the shared event stops sharing it until the room's items are back", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  await synced(host.page);
+  await synced(member.page);
+
+  // The host restores a backup of the same name that holds other items.
+  await openApp(host.page);
+  await restoreEvent(host.page, EVENT, "other", true, false, true);
+  await expect(card(host.page, "other-1")).toBeVisible();
+  await expect(strip(host.page)).toHaveAttribute("data-sync-phase", "stopped");
+  await expect(strip(host.page)).toContainText("共有：共有停止中");
+  await expect(strip(host.page)).toContainText(
+    "共有していた品目が1件も含まれていないため、送受信を止めています",
+  );
+
+  // Nothing of it reaches the room: the member keeps the room's items, and
+  // what the member records does not change the host's other event.
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await synced(member.page);
+  await expect(card(member.page, "item-2")).toBeVisible();
+  await expect(card(member.page, "other-1")).toHaveCount(0);
+  await host.page.getByTestId("sharing-sync-refresh").click();
+  await expect(strip(host.page)).toHaveAttribute("data-sync-phase", "stopped");
+  await expect(statusButton(host.page, "other-1", "未購入")).toBeVisible();
+  await expect(card(host.page, "item-1")).toHaveCount(0);
+
+  // The room's items come back: sharing starts again by itself, and what the
+  // member recorded meanwhile arrives.
+  await openApp(host.page);
+  await restoreEvent(host.page, EVENT, "item", true, false, true);
+  await synced(host.page);
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+  await synced(member.page);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// A refusal at the entry that updates an event from a sheet is shown like the
+// refusals of the other entries.
+test("a member who starts an update of the shared event from a sheet is told why it does not start", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  await synced(host.page);
+  await synced(member.page);
+
+  const sourceUrl = (page: Page): Locator =>
+    page.getByRole("textbox", { name: "スプレッドシートURL", exact: true });
+  const startUpdate = async (page: Page): Promise<void> => {
+    await openApp(page);
+    await expect(page.getByTestId("sharing-account-row-rooms")).toHaveText(
+      `共有中: ${EVENT}`,
+    );
+    // The rule applies once this tab is in charge of sharing.
+    await page
+      .getByTestId("sharing-account-row")
+      .getByRole("button", { name: "共有を開く" })
+      .click();
+    await expect(panelOf(page)).toContainText(
+      "このタブが共有の送受信を担当します。",
+    );
+    await closePanel(page);
+    await page
+      .locator("li[data-menu-owner]")
+      .getByRole("button", { name: "メニュー", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: `${EVENT}の操作` })
+      .getByRole("button", { name: "🔄 アイテム更新", exact: true })
+      .click();
+  };
+
+  await startUpdate(member.page);
+  await refusalShown(member.page, MEMBER_CONTENT_REASON);
+  await expect(sourceUrl(member.page)).toHaveCount(0);
+  await expect(member.page.getByRole("dialog")).toHaveCount(0);
+
+  // On the host's device the update starts as before.
+  await startUpdate(host.page);
+  await expect(sourceUrl(host.page)).toBeVisible();
+  await expect(
+    host.page.getByTestId("item-entry-refusal-announcer"),
+  ).toBeEmpty();
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
 test("purchases recorded in focus mode and from the map reach the other device, and a member is stopped at the entry", async ({
   browser,
 }) => {

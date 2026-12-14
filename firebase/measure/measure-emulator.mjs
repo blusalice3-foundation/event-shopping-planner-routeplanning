@@ -7,6 +7,13 @@
 // "Rules lookups" are not measured: they are calculated from the number of
 // requests and the documents that the rules reference for each kind of request.
 //
+// The items are received as the app receives them (protocol 5.3,
+// src/features/sharing/data/firebaseSharingApi.ts `watchItems` and
+// sharingSync.ts `connect` and `verify`): a listener for the items changed
+// after the newest time the device holds, then one aggregation (the count and
+// the sum of `rowVersion`) that is compared with what the device holds. A
+// device that holds no time yet listens to all items.
+//
 //   npm run measure:sharing-emulator
 //
 // The result goes to the directory in ESP_SHARING_MEASURE_OUT
@@ -17,16 +24,18 @@ import path from "node:path";
 import process from "node:process";
 import {
   collection,
+  count,
   deleteDoc,
+  getAggregateFromServer,
   getCountFromServer,
   getDoc,
   getDocs,
   onSnapshot,
-  orderBy,
   query,
   runTransaction,
   serverTimestamp,
   setDoc,
+  sum,
   updateDoc,
   where,
   writeBatch,
@@ -375,20 +384,34 @@ const measureDay = async () => {
     }
   };
 
-  // What each person's device knows: the newest item time, the map versions.
+  // What each person's device holds: the version of every item it knows, the
+  // newest item time (null until a listener has delivered one), the map versions.
   const known = Object.fromEntries(
-    PEOPLE.map((uid) => [uid, { since: null, parts: {} }]),
+    PEOPLE.map((uid) => [
+      uid,
+      { since: null, versions: new Map(), fullReads: 0, parts: {} },
+    ]),
   );
   const routeVersions = Object.fromEntries(PEOPLE.map((uid) => [uid, 0]));
+  const itemsOfRoom = (db) => collection(db, `sharingRooms/${roomId}/items`);
+  const isLater = (a, b) =>
+    a.seconds > b.seconds ||
+    (a.seconds === b.seconds && a.nanoseconds > b.nanoseconds);
 
   /** One start of the app: a new connection, so every listener fetches anew. */
   const openSession = async (uid, watchedUid) => {
     const db = dbOf(env, uid);
     const stops = [];
     const state = known[uid];
-    const noteItemTime = (updatedAt) => {
-      if (state.since === null || updatedAt.toMillis() > state.since.toMillis())
-        state.since = updatedAt;
+    // Items a listener delivered: the device keeps the version and the time.
+    const noteItems = (documents) => {
+      for (const document of documents) {
+        const { rowVersion, updatedAt } = document.data();
+        if ((state.versions.get(document.id) ?? 0) <= rowVersion)
+          state.versions.set(document.id, rowVersion);
+        if (state.since === null || isLater(updatedAt, state.since))
+          state.since = updatedAt;
+      }
     };
     const started = (label, subscribe) =>
       new Promise((resolve, reject) => {
@@ -463,29 +486,45 @@ const measureDay = async () => {
       });
     };
 
+    // The room is read once before the listeners are attached.
+    await getDoc(roomRef(db, roomId));
+    tally.get(1, 0);
     await watchDocument("room", roomRef(db, roomId), 0);
     await watchQuery(
       "members",
       collection(db, `sharingRooms/${roomId}/members`),
     );
-    if (state.since === null) {
-      // The first load: every item once (protocol 5.3).
-      const all = await getDocs(collection(db, `sharingRooms/${roomId}/items`));
-      tally.get(all.size, 1);
-      for (const item of all.docs) noteItemTime(item.data().updatedAt);
-    }
+    // The items changed after the newest time the device holds. A device
+    // that holds no time yet (its records come from creating or joining the
+    // room, which keep no time) listens to all items.
     await watchQuery(
       "items",
-      query(
-        collection(db, `sharingRooms/${roomId}/items`),
-        where("updatedAt", ">=", state.since),
-        orderBy("updatedAt"),
-      ),
-      (documents) => {
-        for (const document of documents)
-          noteItemTime(document.data().updatedAt);
-      },
+      state.since === null
+        ? itemsOfRoom(db)
+        : query(itemsOfRoom(db), where("updatedAt", ">", state.since)),
+      noteItems,
     );
+    // After the listener's first result: the count and the sum of the
+    // versions, compared with what the device holds. One aggregation read
+    // for up to 1,000 index entries. All items are read when they differ.
+    const summary = (
+      await getAggregateFromServer(itemsOfRoom(db), {
+        count: count(),
+        versionSum: sum("rowVersion"),
+      })
+    ).data();
+    tally.get(1, 1);
+    let versionSum = 0;
+    for (const version of state.versions.values()) versionSum += version;
+    if (
+      summary.count !== state.versions.size ||
+      summary.versionSum !== versionSum
+    ) {
+      const all = await getDocs(itemsOfRoom(db));
+      tally.get(all.size, 1);
+      noteItems(all.docs);
+      state.fullReads += 1;
+    }
     await watchDocument("settings", layoutRef(db, roomId), 1);
     await watchQuery(
       "maps",
@@ -522,6 +561,27 @@ const measureDay = async () => {
     tally.get(1, 0);
     await joinRoom(db, uid, roomId, `invite-of-${roomId}-0123456789`);
     tally.request(4, 0, 6);
+  }
+
+  // -- what each device holds before its first start (the app's records from
+  // creating or joining the room: the versions, and no time of the server)
+  tally.phase("day: first load of 5 people");
+  // The host keeps what it registered.
+  for (let index = 0; index < ITEM_COUNT; index += 1)
+    known.host.versions.set(`item-${index}`, 1);
+  // A member reads the room it joined: the room, every item, the members.
+  for (const uid of PEOPLE.slice(1)) {
+    const db = dbOf(env, uid);
+    await getDoc(roomRef(db, roomId));
+    tally.get(1, 0);
+    const [items, members] = await Promise.all([
+      getDocs(itemsOfRoom(db)),
+      getDocs(collection(db, `sharingRooms/${roomId}/members`)),
+    ]);
+    tally.get(items.size, 1);
+    tally.get(members.size, 1);
+    for (const item of items.docs)
+      known[uid].versions.set(item.id, item.data().rowVersion);
   }
 
   // -- the day, in as many segments as there are sessions
@@ -728,6 +788,16 @@ const measureDay = async () => {
       milliseconds: registration.milliseconds,
     },
     cleanup: { deletes: deletions.length, milliseconds: cleanup.milliseconds },
+    itemReception: {
+      listener:
+        "items with updatedAt later than the newest time the device holds; all items while it holds no time",
+      check:
+        "one aggregation (count and sum of rowVersion) after the first result of each listener; all items are read when it differs from what the device holds",
+      // How often the check differed, so that all items were read again.
+      fullReadsAfterCheck: Object.fromEntries(
+        PEOPLE.map((uid) => [uid, known[uid].fullReads]),
+      ),
+    },
     phases: tally.phases,
     totals: { ...totals, reads, readsWithLookups },
     shareOfFreeTierPercent: {
@@ -739,6 +809,8 @@ const measureDay = async () => {
     notes: [
       "readsByGet and readsByListener count the documents that the server sent to the clients.",
       "rulesLookups is calculated: requests times the documents that the rules reference.",
+      "An aggregation is counted as one read (up to 1,000 index entries); the emulator does not report what a real project charges.",
+      "Not included: the small reads around a join (the gate, the room lists, the members for the colour) and the read of all items each time the room's screen is opened.",
       "A real project may count differently (for example a listener that resumes within 30 minutes).",
     ],
   };

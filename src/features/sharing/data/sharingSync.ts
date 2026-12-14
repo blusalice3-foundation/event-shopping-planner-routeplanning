@@ -29,6 +29,7 @@ import {
   type MemberDocument,
   type RoomDocument,
 } from "../domain/roomDocuments";
+import { resolveRoomLink, type RoomLinkStopCause } from "../domain/roomLink";
 import {
   isSharingServerError,
   type SharingServerErrorCode,
@@ -134,12 +135,20 @@ interface ItemSync {
 interface Room {
   roomId: string;
   eventName: string;
+  /** The room link this session was started from. */
+  link: RoomLinkRecord;
   uid: string;
   role: SharingRole;
   server: SharingServerApi;
   alive: boolean;
   phase: RoomSyncPhase;
   stopCode: SharingServerErrorCode | null;
+  /**
+   * Set while the room is stopped because the event is not the one the room
+   * was shared from. Such a room is not connected again as it is: when the
+   * event fits again, the session of the room starts anew.
+   */
+  linkStop: RoomLinkStopCause | null;
   /** The first comparison with the server and with the local event is done. */
   ready: boolean;
   items: Map<string, ItemSync>;
@@ -290,6 +299,7 @@ export function createSharingSync(
       uid: room.uid,
       phase: room.phase,
       stopCode: room.stopCode,
+      linkStop: room.linkStop,
       pendingCount,
       attention: [...room.attention.values()],
       members: room.members,
@@ -622,12 +632,75 @@ export function createSharingSync(
     generate(room, sync, base, local);
   };
 
+  // ── the event the room is linked to ───────────────────────────────────
+  /**
+   * Why the saved event cannot be the one the room was shared from; null
+   * when it can (design 5.1, the rule of `resolveRoomLink`). The room's
+   * items are those the server confirmed to this device, deleted ones
+   * included, and the items this session itself is adding to the room.
+   */
+  const linkStopOf = (
+    room: Room,
+    list: readonly ShoppingItem[] | null,
+  ): RoomLinkStopCause | null => {
+    const known: string[] = [];
+    let confirmed = false;
+    for (const sync of room.items.values())
+      if (sync.server) {
+        confirmed = true;
+        known.push(sync.itemId);
+      } else if (
+        sync.inflight?.kind === "create" ||
+        sync.queued.some((operation) => operation.kind === "create")
+      )
+        known.push(sync.itemId);
+    const resolution = resolveRoomLink(
+      room.link,
+      // A room the server holds no item of fits any event.
+      confirmed ? known : [],
+      list ? { [room.eventName]: list.map((item) => item.id) } : {},
+      [room.link],
+    );
+    return resolution.status === "stopped" ? resolution.cause : null;
+  };
+  /**
+   * Checks the saved event against the room's items. When they do not fit,
+   * sending and receiving stop here, before anything of that event is
+   * compared with the room, and false is returned.
+   */
+  const linkHolds = (
+    room: Room,
+    list: readonly ShoppingItem[] | null,
+  ): boolean => {
+    const cause = linkStopOf(room, list);
+    if (cause === null) {
+      room.linkStop = null;
+      return true;
+    }
+    room.linkStop = cause;
+    room.lastList = list;
+    // The open questions compare the room with an event that is not its own.
+    room.attention.clear();
+    stopRoom(room, null);
+    return false;
+  };
+
   /** Looks at the saved items of the room's event. */
   const scan = (room: Room, startup = false): boolean => {
     room.scanScheduled = false;
+    if (room.linkStop) return false;
     const list = application.readItems(room.eventName);
-    if (!list) return false;
+    if (!list) {
+      // At the start, a room whose event is not here stops. Later the room
+      // link follows a rename or a delete, and this session follows the link.
+      if (startup) linkHolds(room, null);
+      return false;
+    }
     if (list === room.lastList && !startup) return true;
+    // An event that was replaced as a whole (a restored backup, for example)
+    // is not compared with the room: its differences would be sent as
+    // changes of this device.
+    if (!linkHolds(room, list)) return false;
     const seen = new Map<string, ShoppingItem>();
     for (const item of list) {
       seen.set(item.id, item);
@@ -662,6 +735,8 @@ export function createSharingSync(
       else changes.updates.push({ itemId, fields: target });
     };
     reapplied.length = 0;
+    // Nothing of the room is written into an event that is not the room's.
+    if (room.linkStop) return null;
     for (const [itemId, target] of room.reapply) {
       // The device's change again, as a change of the local event: the next
       // look at the saved items sends it.
@@ -700,6 +775,10 @@ export function createSharingSync(
   };
   const runApply = async (room: Room): Promise<void> => {
     room.applyAgain = false;
+    if (room.linkStop) {
+      room.applyRunning = false;
+      return;
+    }
     const reapplied: string[] = [];
     let failed = false;
     try {
@@ -834,6 +913,8 @@ export function createSharingSync(
     }
   };
   const sendFailed = async (room: Room, error: unknown): Promise<void> => {
+    // A room that stopped while the request was on its way stays stopped.
+    if (room.phase === "stopped") return;
     let code = codeOf(error);
     if (
       code === "not_authorized" ||
@@ -1111,7 +1192,7 @@ export function createSharingSync(
   /** Compares with the server by count and sum of versions; reads all when they differ. */
   const verify = async (room: Room): Promise<void> => {
     const summary = await room.server.summarizeItems(room.roomId);
-    if (!room.alive) return;
+    if (!room.alive || room.linkStop) return;
     let count = 0;
     let versionSum = 0;
     for (const sync of room.items.values())
@@ -1121,18 +1202,16 @@ export function createSharingSync(
       }
     if (summary.count !== count || summary.versionSum !== versionSum) {
       const records = await room.server.listItems(room.roomId);
-      if (!room.alive) return;
+      if (!room.alive || room.linkStop) return;
       itemsArrived(room, records, true);
     }
     room.lastConfirmedAt = now();
     room.connectDelay = 0;
     room.listening = true;
     if (!room.ready) {
-      if (!scan(room, true)) {
-        // The event is not here (deleted in another way than through the app).
-        stopRoom(room, null);
-        return;
-      }
+      // The event is not here (deleted in another way than through the app),
+      // or it holds none of the items the server holds: the room has stopped.
+      if (!scan(room, true)) return;
       room.ready = true;
       for (const sync of room.items.values())
         reconcile(room, sync, localState(room.lastSeen.get(sync.itemId)));
@@ -1143,14 +1222,18 @@ export function createSharingSync(
   };
   async function connect(room: Room): Promise<void> {
     detach(room);
+    // Before the server is asked: the event must be the room's (design 5.1).
+    // A room that stopped for its event starts anew (`recheckLink`), not here.
+    if (room.linkStop) return;
+    if (!linkHolds(room, application.readItems(room.eventName))) return;
     let document: RoomDocument | null;
     try {
       document = await room.server.getRoom(room.roomId);
     } catch (error) {
-      await connectionFailed(room, error);
+      if (!room.linkStop) await connectionFailed(room, error);
       return;
     }
-    if (!room.alive) return;
+    if (!room.alive || room.linkStop) return;
     const stop = roomStopCode(document, room.uid, now());
     if (stop) {
       stopRoom(room, stop);
@@ -1212,12 +1295,14 @@ export function createSharingSync(
     const room: Room = {
       roomId: link.roomId,
       eventName: link.eventName,
+      link,
       uid: session.uid,
       role: link.role ?? "member",
       server: session.server,
       alive: true,
       phase: "starting",
       stopCode: null,
+      linkStop: null,
       ready: false,
       items: new Map(),
       active: new Set(),
@@ -1325,6 +1410,27 @@ export function createSharingSync(
       if (!rooms.has(link.roomId) && session) startRoom(link, session);
     publish();
   };
+  /**
+   * A room stopped for its event is looked at again when the saved items
+   * changed and when the user asks. When the event fits, the session of the
+   * room starts from the beginning: what differs from the server by then is
+   * a change from before the session, so the user is asked before it is sent.
+   */
+  const recheckLink = (room: Room): void => {
+    room.scanScheduled = false;
+    if (!room.linkStop) return;
+    const list = application.readItems(room.eventName);
+    const cause = linkStopOf(room, list);
+    room.lastList = list;
+    if (cause === null) {
+      endRoom(room);
+      follow();
+      return;
+    }
+    if (cause === room.linkStop) return;
+    room.linkStop = cause;
+    publish();
+  };
 
   const releaseRuntime = runtime.subscribe(() => follow());
   const releaseSession = dependencies.subscribeSession(() => follow());
@@ -1348,7 +1454,7 @@ export function createSharingSync(
     },
     notifyCommitted(eventLists) {
       for (const room of rooms.values()) {
-        if (!room.ready || room.scanScheduled) continue;
+        if ((!room.ready && !room.linkStop) || room.scanScheduled) continue;
         const list = Object.prototype.hasOwnProperty.call(
           eventLists,
           room.eventName,
@@ -1358,7 +1464,14 @@ export function createSharingSync(
         if (list === room.lastList) continue;
         // Looked at after the screen has been updated, not inside the save.
         room.scanScheduled = true;
-        later(room, () => scan(room), 0);
+        later(
+          room,
+          () => {
+            if (room.linkStop) recheckLink(room);
+            else scan(room);
+          },
+          0,
+        );
       }
     },
     resolveAttention(roomId, itemId, choice) {
@@ -1419,6 +1532,10 @@ export function createSharingSync(
     async refresh(roomId) {
       const room = rooms.get(roomId);
       if (!room) return;
+      if (room.linkStop) {
+        recheckLink(room);
+        return;
+      }
       if (room.phase === "stopped" || room.phase === "reconnecting") {
         room.connectDelay = 0;
         room.sendDelay = 0;

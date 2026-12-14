@@ -198,12 +198,12 @@ export async function createRoom(
   const lists = await context.server.getUserRoomLists(context.uid);
   if (lists.hostedRoomIds.length >= ROOM_SETTINGS.hostedRoomLimit)
     throw fail(
-      "quota_exceeded",
+      "room_limit",
       `同時に作成できる共有ルームは${ROOM_SETTINGS.hostedRoomLimit}つまでです。使い終わった共有ルームを終了してください。`,
     );
   if (lists.joinedRoomIds.length >= ROOM_SETTINGS.joinedRoomLimit)
     throw fail(
-      "quota_exceeded",
+      "room_limit",
       `同時に参加できる共有ルームは${ROOM_SETTINGS.joinedRoomLimit}つまでです。`,
     );
   const roomId = encodeBase64Url(context.random(15));
@@ -421,7 +421,7 @@ export async function joinRoom(
     );
   if (lists.joinedRoomIds.length >= ROOM_SETTINGS.joinedRoomLimit)
     throw fail(
-      "quota_exceeded",
+      "room_limit",
       `同時に参加できる共有ルームは${ROOM_SETTINGS.joinedRoomLimit}つまでです。使い終わった共有ルームから退出してください。`,
     );
   const color = colorFor(context.uid);

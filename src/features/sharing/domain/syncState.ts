@@ -6,6 +6,7 @@
 import type { PurchaseStatus, ShoppingItem } from "../../../types/item";
 import type { SharingRole } from "../types";
 import type { MemberDocument } from "./roomDocuments";
+import type { RoomLinkStopCause } from "./roomLink";
 import {
   sharingServerErrorText,
   type SharingServerErrorCode,
@@ -20,7 +21,7 @@ export type RoomSyncPhase =
   | "live"
   /** The server cannot be reached; the session keeps trying. */
   | "reconnecting"
-  /** The session ended (see `stopCode`). Nothing is sent or received. */
+  /** The session ended (see `stopCode` and `linkStop`). Nothing is sent or received. */
   | "stopped";
 
 export type SyncAttentionKind =
@@ -76,6 +77,11 @@ export interface RoomSyncView {
   uid: string;
   phase: RoomSyncPhase;
   stopCode: SharingServerErrorCode | null;
+  /**
+   * Stopped because the event on this device is not the one the room was
+   * shared from (design 5.1); null otherwise. The server was not asked.
+   */
+  linkStop: RoomLinkStopCause | null;
   /** Changes of this device the server has not confirmed. */
   pendingCount: number;
   attention: readonly SyncAttention[];
@@ -144,6 +150,10 @@ export const MEMBER_SEEN_RECENTLY_MS = 5 * 60_000;
 
 export type SyncStatusTone = "synced" | "working" | "offline" | "attention";
 
+/** Shown while a room is stopped because its event holds none of the room's items. */
+export const ROOM_IDENTITY_MISMATCH_TEXT =
+  "このイベントに、共有していた品目が1件も含まれていないため、送受信を止めています（別の内容へ置き換わった可能性があります）。共有していた品目を含む内容へ戻すと、内容を確かめてから再開します。";
+
 /** The one line a screen shows for a room, with a tone that is not colour alone. */
 export function describeRoomSync(view: RoomSyncView): {
   tone: SyncStatusTone;
@@ -157,7 +167,9 @@ export function describeRoomSync(view: RoomSyncView): {
       detail: `${
         view.stopCode
           ? sharingServerErrorText(view.stopCode)
-          : "この端末に、共有ルームと結び付いたイベントが見つかりません。"
+          : view.linkStop === "identity-mismatch"
+            ? ROOM_IDENTITY_MISMATCH_TEXT
+            : "この端末に、共有ルームと結び付いたイベントが見つかりません。"
       }この端末の変更は送られず、ほかの人の変更も届きません。`,
     };
   if (view.attention.length)

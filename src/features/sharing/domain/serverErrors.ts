@@ -14,6 +14,8 @@ export type SharingServerErrorCode =
   | "room_closed"
   | "room_expired"
   | "room_full"
+  /** The account holds as many rooms as it may (the client's own count). */
+  | "room_limit"
   | "invite_invalid"
   | "invite_expired"
   | "member_inactive"
@@ -37,6 +39,8 @@ const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
   room_expired: "この共有ルームは期限が切れています。",
   room_full:
     "人数が上限に達しているため、この共有ルームへ参加できません（作成した人が受付を止めている場合も、この表示になります）。",
+  room_limit:
+    "このアカウントで同時に使える共有ルームの数が、上限に達しています。使い終わった共有ルームを終了するか、退出してください。",
   invite_invalid:
     "この招待は無効です。URLが途中で切れていないか確かめるか、作成した人に新しい招待を頼んでください。",
   invite_expired:

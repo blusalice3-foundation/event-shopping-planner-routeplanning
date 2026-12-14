@@ -583,6 +583,32 @@ M4の時点（2026-12-12）:
   - 共有ルームの画面の参加者（`SharingFlows.integration.test.tsx`。1件）: 同期が受け取った一覧で、
     参加と退出が表示へ出る。一覧が届いていない間と、同期がroomを追っていないtabでは、画面を開いた
     ときに読んだ内容を表示する。この間、serverへは何も求めない。
+- 2026-12-14の決定による修正（[実装計画](./sharing-feature-plan.md) 9.3のNo. 1、9、10、12）の試験:
+  - 結び付け先のeventが、roomのitemを1件も含まない場合（設計5.1）:
+    - 同期のsession（`sharingSync.test.ts`。11件）: そのeventで始めると、serverへ何も問い合わせずに
+      止まり、その後の追加も送らない。追っている間にeventが置き換わると止まり、置き換えた内容は
+      1件も送られず、相手の変更も反映されない。「もう一度つなぐ」は、一致しない間は接続しない。
+      roomのitemを含む内容へ戻ると、最初から始め直し、違う内容は要確認に出て、送られない。memberの
+      端末でも止まり、roomの内容を別のeventへ入れない。memberが置き換えたeventは、そのまま残る。
+      端末にreplicaが無いときは、serverのitemで判定する。eventが無いときは接続の前に止まり、戻ると
+      始まる。roomのitemが1件でも残るevent、送っている途中の追加だけが重なるevent、itemが無い
+      roomは、止めない。hostが最後の1件を削除すると、その削除を送らずに止まる。
+    - 2つのbrowser（`sharing-sync.spec.ts`）: hostが、同じ名前で別の品目のbackupを復元すると、帯が
+      「共有停止中」と理由を表示する。memberの品目は変わらず、memberの記録はhostの別の品目へ
+      入らない。「もう一度つなぐ」を押しても止まったままである。元の品目のbackupを復元すると、
+      同期済みに戻り、その間のmemberの記録が届く。
+  - 担当でないtabのroomの画面（`SharingFlows.integration.test.tsx`。2件）: 理由が表示され、loginを
+    求める文は出ない。「この端末の結び付けを外す」は押せず、理由がその説明になる。serverへは何も
+    求めない。開いている間に担当が移ると、開いていた確認が閉じ、招待と終了の操作が消える。担当が
+    戻ると、読み直して、押せるようになる。
+  - 「表からのeventの更新」を断った理由（`sharing-sync.spec.ts`。2つのbrowser）: memberがevent一覧の
+    「アイテム更新」を押すと、理由が通知と読み上げ用の領域に出て、更新の画面は開かない。hostでは、
+    更新の画面が開く。
+  - room数の上限のcode（`roomService.test.ts`、`roomService.emulator.test.ts`、`sharingSync.test.ts`）:
+    作成と参加の上限は`room_limit`を返す。同期のsessionは、`quota_exceeded`では10分後に送り直し、
+    `room_limit`ではこの待ちに入らない。
+  - `sharing-sync.spec.ts`は5件、`sharingSync.test.ts`は63件、`SharingFlows.integration.test.tsx`は
+    28件になった。
 - 入口と入力の規則:
   - 規則（`itemEntryRules.test.ts`。12件）: host、member、役割が分からない端末の規則。文字数、
     数量、金額の、上限ちょうどと1つ超え。
@@ -857,8 +883,8 @@ Service WorkerがFirebaseの応答をcacheしないこと、buildの成果物の
 routeの送信の間隔を固定する。
 測定していない項目は「性能未確認」と書く。
 
-M2で、emulatorを使って次を測った（`npm run measure:sharing-emulator`。結果は
-[運用計画](./sharing-feature-operations.md) 8.6）。
+emulatorを使って次を測った（`npm run measure:sharing-emulator`。M2で測り、itemの受信の方式をM4までの
+実装へ合わせて、2026-12-14に測り直した。結果は[運用計画](./sharing-feature-operations.md) 8.6）。
 
 - 300商品の初期登録のwrite回数（312回）。
 - 5人、300商品、1日の想定利用での、read／write／delete回数と、無料枠に対する割合。
@@ -868,11 +894,12 @@ emulatorで測った時間は、実際の回線と端末の時間を表さない
 通信量は、まだ測っていない（性能未確認）。買い物操作の反応（性能4群）も、M2では測っていない。
 M2はclientの製品codeを変えていない。
 
-測定のscript（`firebase/measure/measure-emulator.mjs`）は、M2の時点の受信の方式を模している。M4で
-変えた受信の方式（監視の起点を「最大値より後」とし、件数と`rowVersion`の合計を照合する。protocol
-5.3）は、まだ反映していない。M4までの実装でのread／write回数は、測っていない（運用計画8.6）。
-結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定がなければ`artifacts/sharing-emulator-measurement`）へ
-出る。
+測定のscript（`firebase/measure/measure-emulator.mjs`）は、itemの受信を、M4までの実装の方式で行う
+（監視の起点は、端末が持つ最大値より後。listenerの最初の結果の後に、件数と`rowVersion`の合計を照合
+する。端末が時刻を持たない間は、全itemを監視する。protocol 5.3）。appの製品codeを呼ぶのではなく、
+同じ問い合わせを、scriptの中でSDKへ出す。集計の読取は、1回を1 readと数える（実際の請求の数は、
+emulatorでは分からない。M6で確かめる）。結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定が
+なければ`artifacts/sharing-emulator-measurement`）へ出る。
 
 ## 16. rollback／incident rehearsal
 

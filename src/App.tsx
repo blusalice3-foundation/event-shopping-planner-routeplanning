@@ -1483,13 +1483,14 @@ const App: React.FC = () => {
           ? sharedItemEntryRules(link.role).contentBlockedReason
           : null;
         if (reason !== null) {
-          overlayCommands.status.showSmartInsertToast(reason, "error");
+          // ほかの入口と同じ関数で出す（通知と、読み上げ用の領域）。
+          refuseItemEntryRef.current(reason);
           return;
         }
       }
       await updateEvent(eventName);
     },
-    [overlayCommands.status, sharingRuntimeState, updateEvent],
+    [sharingRuntimeState, updateEvent],
   );
   invalidateEventUpdateForEventRef.current = invalidateEventUpdateForEvent;
 
