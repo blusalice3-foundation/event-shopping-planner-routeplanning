@@ -1737,6 +1737,25 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
    channelの作成を含む）。
 6. 確認の後の片付け（書いた文書の削除、rulesを全拒否へ戻す）。
 
+承認の後に行った作業（「進める順序」の2と3。1件ずつ、承認を得てから行う）:
+
+1. test用projectへの、rulesとindexのdeploy（2026-12-15。利用者の承認: 同日）。
+   - 行ったこと: commit `4ce36d8`の`firebase/firestore.rules`と`firebase/firestore.indexes.json`を、
+     Firebase CLIで、test用projectへdeployした（`artifacts/sharing-m2-real-check-20261211/project-cli.mjs`
+     の`deploy-rules`。project IDは表示しない）。rulesとindex定義は、2026-12-12のcommit `72e2913`から
+     変わっていない（M4の実機確認で使ったものと同じである）。
+   - 結果: CLIは、rulesの構文の検査、rulesの反映、index定義の反映を、成功と表示した。index定義は、
+     deployの後にCLIで読み戻し、repositoryの定義と同じであること（複合indexは0、索引から外す指定は
+     6つ）を確かめた。
+   - 確かめていないこと: 反映されたrulesの内容の読み戻し（CLIに、読み戻すcommandが無い）。rulesが
+     実際に受け付ける／拒否すること（実際のFirestoreへの書込が要るので、次の作業で確かめる）。
+   - 今の状態: **test用projectのrulesは、全拒否ではなく、共有のrulesである**。dataは、書いても
+     消してもいない。serverの受付設定の文書（`sharingConfig/runtime`）は、以前の確認の片付けで
+     消してあるはずである（こちらでは確かめていない）。無い間は、roomの作成、参加、書込は、rulesに
+     拒否される。次の作業の前に、これまでと同じく、利用者がconsoleでこの文書を作り、3つのgateを
+     trueにする。
+   - 戻し方: `project-cli.mjs`の`deploy-deny-all`（全拒否のrulesをdeployする）。確認が済んだら戻す。
+
 ## 6. 主な変更予定箇所
 
 | 現行path                                                                                   | 予定する変更                                                                  |
