@@ -1,6 +1,6 @@
 # 共有・連携機能 検証計画
 
-> 状態: Test plan／機能未着手（2026-12-10 改訂）
+> 状態: Test plan（2026-12-10 改訂。M4までの実装と試験の状態は、2章に段階ごとに書いてある）
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -21,7 +21,7 @@
 
 ## 2. 現行baseline
 
-2026-12-10のsource確認の結果:
+2026-12-10のsource確認の結果（M1に着手する前の状態。その後の状態は、下に段階ごとに書く）:
 
 - 共有UI、Auth、Firestore接続、同期runtimeは未実装。
 - Firebaseの設定、rules、emulatorの構成、rules試験は存在しない。
@@ -158,6 +158,9 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
 - 試験の間、このPCの外への通信は、すべて止めている。
 - previewが付けるCSPは、emulatorのaddressを許可していないので、この試験ではCSPを外している。CSPは、
   一般機能のbrowser試験と、HTTPSの配信先での確認（12.1）で確かめる。
+- この試験では、Service Workerの登録を止めている（`playwright.sharing.config.ts`の
+  `serviceWorkers: "block"`）。PWAとService Workerを通る動き（offlineでの起動、更新）は、この試験では
+  確かめていない。
 - 各試験の前に、emulatorのdataとaccountを消し、受付の設定（`sharingConfig/runtime`）を入れ直す。
 - 試験fileは、`sharing-rooms.spec.ts`（作成、招待、参加）と、`sharing-sync.spec.ts`（同期。M4で追加）で
   ある。端末を作る手順と、roomへ入る手順は、`sharingDevices.ts`にまとめた。
@@ -864,6 +867,12 @@ M2で、emulatorを使って次を測った（`npm run measure:sharing-emulator`
 emulatorで測った時間は、実際の回線と端末の時間を表さない。時間、memory、IDB書込、端末での反応、
 通信量は、まだ測っていない（性能未確認）。買い物操作の反応（性能4群）も、M2では測っていない。
 M2はclientの製品codeを変えていない。
+
+測定のscript（`firebase/measure/measure-emulator.mjs`）は、M2の時点の受信の方式を模している。M4で
+変えた受信の方式（監視の起点を「最大値より後」とし、件数と`rowVersion`の合計を照合する。protocol
+5.3）は、まだ反映していない。M4までの実装でのread／write回数は、測っていない（運用計画8.6）。
+結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定がなければ`artifacts/sharing-emulator-measurement`）へ
+出る。
 
 ## 16. rollback／incident rehearsal
 

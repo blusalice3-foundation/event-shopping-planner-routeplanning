@@ -36,6 +36,9 @@
 - M2で追加したrulesの試験は、emulatorで通っている。これも開発中の確認であり、release gateの`PASS`には
   数えない。rulesの試験が確かめるのは、serverが受け付ける／拒否する内容である。同じ要件のclient側の
   動き（表示、再試行など）は、その行の他の種別の試験で確かめる。
+- M2で追加したemulatorでの測定（`npm run measure:sharing-emulator`）は、件数と、read／writeの回数を測る。
+  時間と、実際のFirestoreでの回数は、測っていない。このため`SHR-NFR-002`と`SHR-NFR-009`は、`NOT RUN`（一部）
+  とする。測定は、M4で変えた受信の方式を、まだ反映していない（運用計画8.6）。
 - M4で追加した試験（同期、競合、「誰が」の表示、通知）は、unit、integration、emulator、E2Eで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
@@ -243,14 +246,14 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 | 要件ID        | 期待結果   | 自動                                                                                         | 手動                                                                    | 段階       | 状態              |
 | ------------- | ---------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------- | ----------------- |
 | `SHR-NFR-001` | 3、6.3、15 | `A-NFR-001`: 検証計画3章のcommand（gate OFFのbuild）、性能4群の測定（手動で起動）            | `M-NFR-001`: gate OFFのbuildで既存の操作を行う                          | 各段階     | `NOT RUN`         |
-| `SHR-NFR-002` | 15         | `A-NFR-002`: 件数と時間の計測（emulator）                                                    | `M-NFR-002`: 低速なmobile回線で実測する（利用者）                       | M2、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-002` | 15         | `A-NFR-002`: 件数の計測（emulator。`measure-emulator.mjs`）。時間は未実装                    | `M-NFR-002`: 低速なmobile回線で実測する（利用者）                       | M2、M6     | `NOT RUN`（一部） |
 | `SHR-NFR-003` | 7、10      | `A-NFR-003`: integration（`sharingRepository.integration.test.ts`。replicaとoutboxの分はM5） | `M-NFR-003`: PWAをbackgroundから戻す（利用者）                          | M1、M5     | `NOT RUN`（一部） |
 | `SHR-NFR-004` | 10、16     | `A-NFR-004`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）、integration                 | `M-NFR-004`: 旧clientの停止をrehearsalする（利用者）                    | M2、M5、M6 | `NOT RUN`（一部） |
 | `SHR-NFR-005` | 14         | `A-NFR-005`: unit（診断へ出す値）                                                            | `M-NFR-005`: 診断の出力を確かめる                                       | M5、M6     | `NOT AVAILABLE`   |
 | `SHR-NFR-006` | 16         | ―                                                                                            | `M-NFR-006`: Firebase consoleと診断で、失敗率と消費を確かめる（利用者） | M6         | `NOT AVAILABLE`   |
 | `SHR-NFR-007` | 16         | `A-NFR-007`: integration（emulator。削除の再実行）                                           | `M-NFR-007`: 削除の実行、中断、再実行（利用者）                         | M5、M6     | `NOT AVAILABLE`   |
 | `SHR-NFR-008` | 12         | ―                                                                                            | `M-NFR-008`: 対象のbrowserと端末のそれぞれで確かめる（利用者）          | M6         | `NOT AVAILABLE`   |
-| `SHR-NFR-009` | 15         | `A-NFR-009`: read／write回数の計測（emulator）                                               | `M-NFR-009`: test用projectで実測する（利用者）                          | M2、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-009` | 15         | `A-NFR-009`: read／write回数の計測（emulator。`measure-emulator.mjs`）                       | `M-NFR-009`: test用projectで実測する（利用者）                          | M2、M6     | `NOT RUN`（一部） |
 | `SHR-NFR-010` | 15         | `A-NFR-010`: 性能4群の測定（共有中。手動で起動）                                             | ―                                                                       | M4、M6     | `NOT AVAILABLE`   |
 | `SHR-NFR-011` | 15         | `A-NFR-011`: `range`、`drag`、`transfer`の測定（共有中。手動で起動）                         | ―                                                                       | M4b、M6    | `NOT AVAILABLE`   |
 | `SHR-NFR-012` | 6.2b、15   | `A-NFR-012`: worker                                                                          | `M-NFR-012`: 地図の送受信の間の画面の反応を確かめる                     | M4b        | `NOT AVAILABLE`   |

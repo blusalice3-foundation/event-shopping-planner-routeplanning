@@ -1,6 +1,7 @@
 # 共有・連携機能 新規実装プラン
 
-> 状態: 未着手（2026-12-10 改訂）
+> 状態: M4まで実装済み（M4b、M5、M6は未着手。5章の表）。2026-12-10 改訂。2026-12-14に、M4までの
+> 実装と文書を照合した（9章）
 >
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
 >
@@ -149,7 +150,7 @@ M3（2026-12-11）で、次が変わった（内容は5.4）。
 
 ## 5. 実装milestone
 
-すべて未着手から開始する。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
+すべて未着手から開始した（進み具合は、下の表の「状態」にある）。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
 含めない。
 
 | ID  | 状態                        | 内容               | 主な完了条件                                                                     |
@@ -1054,13 +1055,13 @@ M4の時点で残っていること:
 | `src/features/sharing/`                                                                    | domain、Firebase adapter、bridge、sync、hooks、UI（新規）                     |
 | `firebase/`                                                                                | Firestore rules、index、emulatorの設定（新規）                                |
 | `src/app/commands/applicationMutationCoordinator.ts`                                       | 受信した変更を反映する専用の依頼。確定した変更の通知                          |
-| `src/app/commands/useShoppingItemMutationCommands.ts`                                      | 共有中の権限による入口の制御                                                  |
+| `src/app/ports/ItemEntryRulesPort.ts`、`src/app/state/itemEntryRules.ts`                   | 入力の規則を画面へ渡す境界（M4で新規）                                        |
 | `src/app/state/useApplicationSnapshot.ts`                                                  | sharing bridgeとの接続                                                        |
 | `src/App.tsx`                                                                              | 共有sessionの最小の接続。品目編集dialogの経路の扱い                           |
 | `src/components/EventListScreen.tsx`                                                       | login状態の1行、eventごとの「共有」、参加中のroom                             |
 | `src/features/app-shell/components/AppSideMenu.tsx`                                        | 開いているeventの「共有」                                                     |
 | `src/features/app-shell/components/AppHeaderShell.tsx`                                     | 共有中・offline・未送信状態                                                   |
-| `src/features/app-shell/components/AppOverlayLayer.tsx`                                    | 作成、参加、member、競合、終了dialog                                          |
+| `src/app/ports/ExternalItemChangePort.ts`、`src/app/state/externalItemChangeAdapter.ts`    | 受信した変更を反映する境界（M4で新規）                                        |
 | `src/features/consistency/domain/eventMutations.ts`                                        | renameとdeleteの確定をsharing bridgeへ知らせる接続                            |
 | `src/features/events/itemOps/crud.ts`                                                      | 手動の1件追加の発番を`crypto.randomUUID()`へ                                  |
 | `src/app/commands/useMapEditorCommands.ts`、`src/app/commands/useMapRouteCommands.ts`      | 共有中のmemberの入口の制御、hostの変更をsharing bridgeへ知らせる接続          |
@@ -1078,6 +1079,20 @@ M4の時点で残っていること:
 | `src/vite-env.d.ts`                                                                        | 注入する定数の型（M1で追加）                                                  |
 | `package.json`                                                                             | emulatorとrules試験のcommand                                                  |
 | `README.md`                                                                                | 共有機能の説明と、cloud同期がない前提の記述の修正（公開時）                   |
+
+2026-12-14に、M4までの実装と照合して、上の表を直した。
+
+- 当初の表にあった`src/app/commands/useShoppingItemMutationCommands.ts`（入口の制御）と
+  `src/features/app-shell/components/AppOverlayLayer.tsx`（作成、参加、競合、終了のdialog）は、
+  変更していない。入口の制御は、入力の規則（上の表）を読む各画面と、`src/App.tsx`にある。共有の
+  dialogは、`src/App.tsx`が置く共有の画面（`SharingPanel`）と、同期の帯にある。
+- 表に無かった変更: 品目を入力する画面（`src/components/`の`ShoppingItemCard.tsx`、
+  `ShoppingList.tsx`、`ItemEditDialog.tsx`、`LimitedPurchaseDialog.tsx`、`ImportScreen.tsx`、
+  `FocusMode.tsx`、`focus/FocusModeDialogs.tsx`、`focus/LimitedPurchaseMissingListView.tsx`、
+  `map/CellItemsPopup.tsx`）、`src/components/ItemEntryNotice.tsx`（新規）、
+  `src/hooks/usePostEventCheckStaleTargets.ts`、`src/features/app-shell/components/AppMainContent.tsx`、
+  `src/index.tsx`（起動時のfragmentの読み取り）、`src/sw.ts`（precacheの入れ直し）。
+- 地図とrouteの行（`useMapEditorCommands.ts`など）は、M4bの予定であり、まだ変更していない。
 
 既存IndexedDB（`src/persistence/`）のversionとstore、`EventMetadata`、XLSX、backupの形式は変更しない。
 Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ、`api/`と`config/provider-policy.json`が
@@ -1160,3 +1175,59 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 
 これらの変更がMVPのscope、data model、運用費用を大きく変える場合は、M1以降へ進む前に本書、
 要件、protocol、検証計画を更新する。
+
+## 9. M4までの実装と文書の照合（2026-12-14）
+
+M4までに実装した内容が文書へ記録されているかを確かめた。対象は、`main`からM4の先頭（commit
+`388b6ce`）までの差分である（`artifacts/`、`docs/`、`package-lock.json`を除いて171 file）。codeと文書を
+読んで比べた結果であり、appを動かして確かめたものではない。
+
+### 9.1 文書を直した点
+
+- 6つの文書の冒頭の状態（「未着手」）を、M4までの実装の状態へ直した。
+- 設計: fileの一覧に無かったfile、Firebase SDKをimportしてよいfileの数（4つ）、architectureの規則の
+  一覧、共有databaseのreplicaの形、実装の状態の名前、同期の細部、画面の細部（2.4、4章、5章、7章、
+  8章、10.3、11章、13章、14章）。
+- protocol: room IDとoperation IDの作り方、rulesが検査していて書いていなかった条件、終了の順序、
+  受信の方式の古い記述、errorの扱い（2章、3.2、3.5、3.6、3.7、5.4、5.7、6.1、6.3、8章）。
+- 検証計画、運用計画、要件trace matrix、README: 実装済みの試験を「将来」としていた記述、測定の
+  commandと出力先、共有のbrowser試験がService Workerを止めていること、測定が今の受信の方式を
+  反映していないこと。
+- 本書: 冒頭の状態、6章の表。
+
+### 9.2 実装が文書と違う点（未解決）
+
+codeを文書へ合わせるか、文書を実装へ合わせるかを、項目ごとに決める。決めるまで、文書の規則の文は
+変えていない（該当する節に、実装との差を注記してある）。
+
+| No. | 事項                                                  | 文書                                                                                  | M4までの実装                                                                                              |
+| --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1   | 結び付け先のeventが、roomのitemを1件も含まない場合    | 設計5.1: 送受信を止める。置き換え（復元）の後は、item IDを確かめてから再開する        | 共有の画面は「止めています」と表示するが、同期のsessionは追い続ける。item IDの確認は無い                  |
+| 2   | serverの受付設定（`sharingConfig/runtime`）を読む時点 | 設計2.4: 共有の入口を開いたとき                                                       | 作成、招待のpreviewと参加、書込が拒否された後だけ。参加済みのmemberの受信は、設定が閉じていても続く       |
+| 3   | 無料枠の超過の後の待ち                                | 設計10.3: 10分。protocol 8章: 翌日まで                                                | 送信は10分。受信のつなぎ直しは、2秒から60秒の間隔                                                         |
+| 4   | 再試行のjitter                                        | 設計11章: 使う                                                                        | 無い                                                                                                      |
+| 5   | 文字列のUnicode正規化と制御文字の除去                 | protocol 2章: clientで行う                                                            | 行っていない                                                                                              |
+| 6   | 期限の表示の、server時刻との差の補正                  | protocol 8章: 補正する                                                                | 端末の時計をそのまま使う                                                                                  |
+| 7   | 招待の操作                                            | `SHR-JOIN-001`: 表示、copy、失効、再発行。設計7.4: 一覧、削除、結果が不明な場合の確認 | 「作る」と「作り直す」だけ。失効だけの操作、一覧、結果の確認は無い                                        |
+| 8   | hostによるmemberのremove                              | protocol 4.2、5.7。設計8章                                                            | rulesだけにある。clientの操作と画面は無い。作るmilestoneも決めていない                                    |
+| 9   | 担当でないtabの、roomの画面                           | 設計11章: 共有中のeventは、読み取りだけ                                               | roomの画面を開けて、結び付けを外せる。loginを求める文が出るが、loginの操作は無い                          |
+| 10  | 「表からのeventの更新」を断った理由                   | 設計13章: 読み上げ用の領域へも入れる                                                  | アプリの通知だけに出る                                                                                    |
+| 11  | 「誰が」の印                                          | `SHR-UX-007`: memberのnicknameを表示する                                              | 色と頭文字を表示する。買い物listの行だけに出る。そのmemberが退出すると消える                              |
+| 12  | errorのcode                                           | protocol 8章の表                                                                      | room数の上限に`quota_exceeded`を使う。読めないroomは`member_inactive`。対応を決めていないerrorは`network` |
+| 13  | 終了の順序                                            | protocol 5.7: `closed`にしてから、招待を削除する                                      | 招待を先に削除する                                                                                        |
+| 14  | read／writeの測定                                     | 運用計画8.6の表                                                                       | 測定のscriptが、M4で変えた受信の方式を反映していない。M4までの実装の回数は、測っていない                  |
+| 15  | 入口の一覧の「取り込みの画面からの編集」              | 本書5.5                                                                               | その画面を編集のために開く経路が、製品のcodeに無い                                                        |
+
+1と9は、利用者のdataに関わる（結び付けを間違えたeventの変更が送られる、担当でないtabから結び付けを
+外せる）。先に決める。
+
+### 9.3 確かめていないこと、直していない文書
+
+- 動作。試験、build、emulatorは、この照合では実行していない。上の「M4までの実装」は、codeを読んだ
+  結果である。
+- test用projectの設定、GitHubのworkflowの実行結果、production用のproject。
+- 性能（性能未確認）。
+- `AGENTS.md`の「開発コマンドと構成」は、共有の試験（`tests/sharing-browser/`と
+  `playwright.sharing.config.ts`、`firebase/tests/`、emulatorを使う試験、4174番と8085番、JDK 21）に
+  触れていない。`AGENTS.md`は、この照合では変えていない。
+- `README.md`の利用者向けの説明は、共有が無い前提のままである（公開のときに直す。6章の表）。

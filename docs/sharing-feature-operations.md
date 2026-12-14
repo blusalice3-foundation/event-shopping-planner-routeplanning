@@ -1,9 +1,11 @@
 # 共有・連携機能 運用計画
 
-> 状態: Draft／未着手（2026-12-10 改訂）
+> 状態: Draft（2026-12-10 改訂。2026-12-14に、M4までの実装の状態を反映した）
 >
-> 本書は新規実装後の有効化、監視、停止、rollback、保持のrunbookである。現時点では共有機能、
-> Firebase project、rules、rules試験、共有のE2E試験は存在しない。
+> 本書は有効化、監視、停止、rollback、保持のrunbookである。M4までに、rules、index定義、rulesの試験、
+> room操作の試験、共有のbrowser試験を作り、test用のFirebase projectで確認した（6章、8.6）。
+> production用のprojectへのdeploy、有効化、公開は、まだ行っていない（M6）。本書の手順のうち、
+> 実行したと書いていないものは、実行していない。
 >
 > 2026-12-10の利用者決定（Firebaseのtest用とproduction用の2 project、無料plan、Cloud Functionsなし）を
 > 反映した。
@@ -228,14 +230,14 @@ rulesとclientを同時に非互換変更しない。rulesは少なくとも直�
 - `npm run measure:sharing-emulator`（emulatorでの件数とread／writeの測定）
 - `npm run test:sharing-client`（emulatorで、clientのroom操作を実際のrulesに対して動かす試験。
   JDK 21以上が要る。検証計画3章）
-- `npm run test:sharing-browser`（複数のbrowserで、loginから作成、招待、参加、取り込みまでを、
-  emulatorに対して動かす試験。JDK 21以上が要る。emulatorへつなぐbuildを作り、終わると`dist`を消す。
-  検証計画3章）
+- `npm run test:sharing-browser`（複数のbrowserで、loginから作成、招待、参加、取り込みまでと、
+  同期（M4で追加。購入の記録、商品内容、競合）を、emulatorに対して動かす試験。JDK 21以上が要る。
+  emulatorへつなぐbuildを作り、終わると`dist`を消す。検証計画3章、9章）
 
 将来追加するもの:
 
 - rulesとindexのdeploy
-- 同期（M4以降）の、複数browser context E2E
+- 地図とroute（M4b）、offlineとlifecycle（M5）の、複数browser context E2E
 - 期限切れroomの削除（運用者用のscript）
 
 追加後は`package.json`または再現可能なtool設定を正本とする。手作業だけの秘密値付きcommandを
@@ -345,6 +347,13 @@ M2でemulatorを使って測った値（`npm run measure:sharing-emulator`。5�
   開いている全員へ届く。間隔（`SHR-DEC-018`）を延ばすと、その分だけ減る。
 - 「5人の最初の取得」には、全件の取得（1人300件）のほかに、同じ時刻に登録された100件を
   listenerが受け取り直す分（1人100件）が入っている（protocol 6.3）。
+- この表は、M2の時点の受信の方式（全件の取得と、`updatedAt`が最大値以上のitemの監視）を測った値で
+  ある。M4で、監視の起点を「最大値より後」へ変え、件数と`rowVersion`の合計の照合を足した
+  （protocol 5.3）。測定のscript（`firebase/measure/measure-emulator.mjs`）は、この変更をまだ反映して
+  いない。M4までの実装での回数は、測っていない。受け取り直す分は減り、照合の読取が増える見込みで
+  ある。scriptを直して測り直すまで、上の値を、現行の実装の値として扱わない。
+- 測定の結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定がなければ
+  `artifacts/sharing-emulator-measurement`）へ出る。
 - emulatorの値である。実際のFirestoreでは、数え方が違うことがある（30分以内につなぎ直した
   listenerは、変わった文書だけを数える、など）。実際の値はM6で測る。
 - この想定では、1日に同じ規模のroomが4つまでなら、readが無料枠に収まる（rulesの参照を足した値で、

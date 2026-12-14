@@ -1,6 +1,6 @@
 # 共有・連携機能 要件
 
-> 状態: Draft／未着手（2026-12-10 改訂）
+> 状態: Draft（2026-12-10 改訂）。M4まで実装済み（2026-12-14時点。M4b、M5、M6は未着手）
 >
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
 >
@@ -17,7 +17,10 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 [検証計画](./sharing-feature-verification.md)を参照する。
 
 要件IDの状態は、文書が存在することではなく、現行treeの成果物と同じcommitで再実行できる
-試験によって判定する。現時点の要件状態はすべて未実装である。
+試験によって判定する。本書を作った時点（2026-12-10）の要件状態は、すべて未実装だった。M4までに
+実装した範囲は[新規実装プラン](./sharing-feature-plan.md) 5章、要件ごとの試験の有無は
+[要件trace matrix](./sharing-feature-trace-matrix.md)にある。実装が要件と違う点（`SHR-JOIN-001`、
+`SHR-UX-007`など）は、新規実装プラン9章にある（2026-12-14）。要件の文は、まだ変えていない。
 
 ## 2. 用語
 

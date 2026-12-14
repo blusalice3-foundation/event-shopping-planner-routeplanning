@@ -1,11 +1,13 @@
 # 共有・連携機能 Protocol
 
-> 状態: Draft／未着手（2026-12-10 全面改訂）
+> 状態: M4まで実装済み（2026-12-10 全面改訂。2026-12-14に、M4までの実装と照合した）
 >
 > 仮protocol version: `sharing-fs-v1`
 >
-> 本書は実装予定のserver／client契約である。Firestoreの文書、rules、Firebase projectが既に存在する
-> ことを示さない。文書構成と制限値はM0・M2の確認後に固定する。
+> 本書はserver／clientの契約である。rules（`firebase/firestore.rules`）とその試験、clientのroom操作と
+> 同期（購入の記録と商品内容）は、M4までに実装した。地図とrouteは、rulesだけがあり、clientは未着手で
+> ある（M4b）。outboxと4.3の状態は、まだない（M5）。production用のprojectへは、deployしていない。
+> 実装が本書と違う点は、該当する節と、[実行計画](./sharing-feature-plan.md) 9章に書いた。
 >
 > 2026-12-10の利用者決定により、基盤をSupabase（RPC／RLS）からFirebase（Authentication、Firestore、
 > Security Rules。Cloud Functionsなし）へ変更した。旧版のRPC、table、receiptの定義は破棄した。
@@ -36,6 +38,15 @@
 
 nickname、event label、商品文字列は、型と最大長をrulesで検査する。Unicode正規化と制御文字の除去は
 rulesでは行えないため、clientで行う（serverでは保証しない）。
+
+M4までの実装（2026-12-14に照合。上の表と違う点）:
+
+- room IDは、Firestoreの自動IDではない。clientがCSPRNGで作る15 byteの乱数を、base64urlにした20文字で
+  ある（`-`と`_`を含むことがある）。
+- operation IDは、同期ではUUIDである。roomの作成のときのitemの登録では、`create-`に乱数を続けた
+  19文字である（rulesの検査は8〜64文字で、どちらも通る）。
+- Unicode正規化と制御文字の除去は、clientで行っていない。nicknameは、前後の空白を除き、対にならない
+  surrogateを含むものを拒否するだけである。商品の文字列は、そのまま送る（実行計画9章）。
 
 現行のappには、商品の文字列、価格、event名の上限がない（数量だけ、画面と取り込みの一部が1〜20に
 限っている。XLSXとbackupは上限なしの正の整数を受け付ける）。共有では次の上限を設ける。上限を超える
@@ -102,6 +113,10 @@ read: login済みの利用者。
 制約（rulesで検査）:
 
 - 作成者は`hostUid`かつ`memberUids == [hostUid]`、`status == "initializing"`。
+  作成のときは、`itemCount == 0`、`mapIds`が空、`closedAt == null`、`createdAt`がserver時刻であることも
+  検査する。
+- `maxMembers`は2以上5以下で、作成後に変えられない。`protocolVersion`は1〜40文字である。
+- `closedAt`は、`closed`へ変える書込でserver時刻にする。それ以外ではnullのままにする。
 - `expiresAt`は`createdAt`より後で、`createdAt`から7日以内。
 - 作成後に`protocolVersion`、`hostUid`、`createdAt`、`expiresAt`の延長上限を超える変更をしない。
 - `expiresAt`を変えられるのは、期限が切れる前だけである。期限が切れたroomは、作成から7日以内でも
@@ -173,9 +188,13 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 - `limitedPurchasedQuantity`は、`purchaseStatus`が`LimitedPurchase`のときだけ、1以上`quantity`未満の
   整数。それ以外の状態ではnull（現行のappの規則と同じ）。
 - `purchaseStatus`は現行`PurchaseStatuses`の7値だけ。
+- `priorityLevel`は`none`、`priority`、`highest`の3値だけ。
 - `price`はnullまたは0以上の設定上限以下の数値。
 - 作成: hostだけ。roomが`initializing`または`open`のとき。`rowVersion == 1`。
+  `deleted == false`、`lastOperationKind == "create"`であること。`purchaseUpdatedByUid`はnullまたは本人、
+  `purchaseUpdatedAt`はnullまたはserver時刻であること。
 - 更新: `rowVersion`がちょうど1増え、`updatedByUid`が本人、`updatedAt`がserver時刻であること。
+  roomが`open`のときだけ通る（`initializing`の間は、更新できない）。削除済みのitemは、更新できない。
 - `lastOperationKind == "purchase"`の更新: active member全員。変更できるのは購入の記録の4 fieldと
   管理field（`rowVersion`、`updatedByUid`、`updatedAt`、`purchaseUpdatedByUid`、`purchaseUpdatedAt`、
   `lastOperationId`、`lastOperationKind`）だけ。`purchaseUpdatedByUid`は本人、`purchaseUpdatedAt`は
@@ -200,7 +219,9 @@ roomの状態によらない）。
   （参加previewに使う。room文書を非memberへ公開しないための写し）
 - `createdAt`、`expiresAt`: timestamp（roomの`expiresAt`以下）
 
-制約: 作成・削除は、対象roomのhostだけ。更新不可（再発行は削除と新規作成）。
+制約: 作成・削除は、対象roomのhostだけ。更新不可（再発行は削除と新規作成）。作成は、roomが`open`の
+ときだけ通る。招待IDは22〜64文字。`createdAt`はserver時刻、`expiresAt`はserver時刻より後で、roomの
+`expiresAt`以下。`maxMembers`は2以上5以下、`itemCount`は0以上300以下である。
 
 read: login済みの利用者が、文書IDを指定して1件ずつ取得する場合（`get`）。一覧取得（`list`）は、
 `hostUid`が本人である招待に限って許可する（hostが自分の招待を整理するため）。それ以外の一覧取得は
@@ -214,11 +235,16 @@ read: login済みの利用者が、文書IDを指定して1件ずつ取得する
 
 制約:
 
-- read、writeは本人だけ。
+- 取得（`get`）、作成、更新は本人だけ。一覧取得（`list`）と削除は、本人にも許可しない。
 - room作成は、同じ書込で`hostedRoomIds`と`joinedRoomIds`へそのroom IDを追加する場合だけ通る。
 - 参加は、同じ書込で`joinedRoomIds`へ追加する場合だけ通る。
 - `hostedRoomIds`からの削除は、対象roomが存在しないか`closed`か期限切れの場合だけ。
 - 1回の書込で追加・削除できるroom IDは1つ。
+- `joinedRoomIds`は、`hostedRoomIds`の全部を含む。同じroom IDを重ねて持てない。
+- 追加は、同じ書込の後に、自分がそのroomのhost（`hostedRoomIds`の場合）、またはmember
+  （`joinedRoomIds`の場合）であるときだけ通る。
+- `joinedRoomIds`からの削除は、対象roomが存在しないか`closed`か期限切れの場合、または、同じ書込の
+  後に自分がそのroomのmemberでない場合だけ通る。
 
 rulesは集合内の文書数を数えられない。人数とroom数の上限は、この配列の長さで検査する。
 
@@ -509,6 +535,9 @@ transactionで次を行う。
   ため）。clientは、拒否を受けたらitem文書を読み直し、手順2・3で結果を決める。
 - 一括の変更は、1 transactionに含める件数に上限を設ける（6.3）。上限を超える一括は、複数のtransactionに
   分け、対象別の結果を表示する。1 transactionの中では、全件が通るか全件が通らないかのどちらかになる。
+- M4までの実装（2026-12-14に照合）: transactionは、SDKに再試行させない（1回だけ試す）。1つの
+  transactionの中に、競合または無効の操作が1件でもあれば、何も書かない。競合した操作は利用者へ
+  示し、残りの操作は、次のtransactionで送り直す。
 - 履歴（誰がいつ何を変えたかの追記記録）は、`sharing-fs-v1`では持たない。item文書には最後の変更だけが
   残る。履歴を追加するかは、rulesの制約と無料枠を実測してから決める。
 
@@ -538,6 +567,11 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
   止まっても再開できる。room文書は`closed`のまま残す（memberが終了を表示できるようにするため）。
 - 期限切れ: rulesが`expiresAt`以降のitem、member、地図、日ごとの設定、routeへのread、writeを拒否する
   （hostによる後始末のreadとdeleteを除く）。clientは終了導線を表示する。
+  rulesは、このほかに、memberによる自分のrouteの削除（roomの状態を問わない。3.11）と、memberの退出
+  （`memberUids`からの削除と、自分のmember文書の削除）を、期限切れの後も通す（2026-12-14に照合）。
+- M4までの実装（2026-12-14に照合）: 終了では、clientは、招待を先に削除してから、room文書を`closed`へ
+  更新する（終わりかけのroomへ参加できないようにするため）。その後、itemとmemberを削除する。
+  hostによるremoveの操作は、clientにまだ無い（実行計画9章）。
 - 退出とremoveでは、対象memberのrouteを同じbatchで削除する。
 
 ### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
@@ -586,7 +620,8 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
 
 - login済み（`request.auth != null`）でないaccessを全拒否する。
 - 本書に列挙していない文書pathを全拒否する。
-- 各collectionで、`get`と`list`、`create`、`update`、`delete`を分けて書く。
+- 各collectionで、`get`と`list`、`create`、`update`、`delete`を分けて書く。条件が同じ操作は、1行に
+  まとめてある（`allow read`、`allow create, update`など。2026-12-14に照合）。
 - actorは`request.auth.uid`だけから決める。
 - writeは、書込後の文書のfield一覧（未知fieldの拒否）、型、範囲、変更してよいfieldの集合、
   状態遷移を検査する。
@@ -673,6 +708,8 @@ M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`fi
   監視は、最大値と同じ`updatedAt`のitemをすべて受け取り直す。100件ずつ登録した直後は、listenerを
   付けるたびに100件が届く（300件の全件取得とは別に）。`rowVersion`で重複を捨てるので結果は正しいが、
   readの回数に入る（運用計画8.6）。
+  これは、M2の時点の方式である。M4で、監視の起点を「最大値より後」へ変えたので、付け直しのたびに
+  100件が届くことは、なくなった（5.3）。運用計画8.6の測定値は、M2の方式の値である。
 
 実際のFirestoreで確認した内容（M2。2026-12-11。test用projectへ`firebase/firestore.rules`と
 `firebase/firestore.indexes.json`をdeployし、作り物のdataで確かめた。確認の内容と結果は
@@ -696,6 +733,8 @@ M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`fi
   2.4秒、900,000 byteのpartの取得は0.1秒だった。100件のtransactionは5.4秒かかった。この確認では、
   transactionの中で100件を1件ずつ順に読んでいる。一括の変更をclientで作るとき（M4）に、読み方と
   かかる時間を確かめる。
+  M4の実装では、transactionの中の最大100件を、並行に読む。かかる時間は、まだ測っていない
+  （2026-12-14に照合）。
 - 確認の後、書いた文書と`sharingConfig/runtime`を削除し、test用projectのrulesを全拒否へ戻した。
 
 実際のFirestoreで確かめていないもの:
@@ -760,6 +799,20 @@ type SharingError = {
 - 予期しないerrorの内部messageを利用者へそのまま表示しない。logにも招待秘密と業務payloadを記録しない。
 - 旧版の`rate_limited`、`idempotency_conflict`、`operation_in_progress`、`room_closing`、
   `invite_revoked`、`payload_too_large`は持たない（判定する主体がserverにないため）。
+
+M4までの実装での扱い（2026-12-14に照合。上の表と違う点。どちらへ合わせるかは、実行計画9章で決める）:
+
+- `quota_exceeded`を、accountごとのroom数の上限（作成2、参加を含めて5）を超えた場合にも使う。
+  room数の上限のためのcodeは、無い。
+- 無料枠の超過（`quota_exceeded`）で待つのは、送信では10分である。受信のつなぎ直しは、`network`と
+  同じ間隔（2秒から60秒）で行う。「翌日まで待つ」は、実装していない。
+- room文書を読めない場合（権限の拒否）は、`member_inactive`にする。`room_not_found`は、room文書が
+  無い場合だけである。
+- SDKが返したerrorのうち、対応を決めていないものは、`network`にする（間隔を延ばしながら、送り直し
+  続ける）。対応は`src/features/sharing/data/firebaseErrors.ts`にある（`aborted`と`already-exists`は
+  `revision_conflict`、`not-found`は`room_not_found`、`auth/too-many-requests`は`quota_exceeded`、
+  `auth/operation-not-allowed`は`sharing_disabled`、など）。
+- 期限の判定と表示は、端末の時計をそのまま使う。server時刻との差の補正は、していない。
 
 ## 9. retentionと削除
 

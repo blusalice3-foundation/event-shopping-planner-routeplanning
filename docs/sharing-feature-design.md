@@ -1,9 +1,12 @@
 # 共有・連携機能 設計
 
-> 状態: Draft／未着手（2026-12-10 改訂）
+> 状態: M4まで実装済み（M4b、M5、M6は未着手。2026-12-10 改訂。2026-12-14に、M4までの実装と
+> 照合した）
 >
-> 本書は`event-shopping-planner-routeplanning-1.9.6.7`へ新規実装するための設計案であり、
-> Firebase project、rules、共有runtimeが存在することを示さない。
+> 本書は`event-shopping-planner-routeplanning-1.9.6.7`の共有機能の設計である。各章の、日付と
+> milestoneを付けた段落（「M3で作った」「M4で決めた」など）が、実装した内容である。それ以外は設計で
+> あり、実装済みであることを示さない。実装が本書と違う点は、[実行計画](./sharing-feature-plan.md) 9章に
+> まとめた。共有は、feature flagを有効にしたbuildだけで動く。通常のrelease buildには入っていない。
 >
 > 2026-12-10の利用者決定により、基盤をFirebase（Authentication、Firestore、Security Rules。
 > Cloud Functionsなし）へ変更し、現行ソースの構成に合わせて全体を見直した。
@@ -79,6 +82,10 @@
 
 1と2を満たさない場合、Firebase SDKを読み込まない。3と4は、利用者が共有の入口を開いたときに初めて
 確認する（共有を使わない利用者の起動時に通信しない）。
+
+M4までの実装（2026-12-14に照合）: 3を読むのは、roomの作成、招待のpreviewと参加、書込がserverに
+拒否された後だけである。共有の入口を開いたときと、同期を始めるときには読まない。参加済みのmemberの
+受信は、3が閉じていても続く（書込は、rulesが止める）。扱いは実行計画9章で決める。
 
 使うのはFirebase AuthenticationとFirestoreだけとする。Cloud Functions、Realtime Database、Storage、
 Hosting、Analyticsは使わない。
@@ -270,6 +277,30 @@ src/features/consistency/domain/externalItemChanges.ts   受信した変更をlo
 src/test/      sharingSyncHarness.ts（試験用の端末と、試験が進める時計）
 ```
 
+上の一覧に無かったfile（2026-12-14に、実装と照合して足した）:
+
+```text
+src/features/sharing/
+  data/        firebaseEmulatorRuntime.ts（emulatorへつなぐruntime。VITE_SHARING_EMULATORのbuildだけが
+               含む）
+  domain/      itemEntryRules.ts（共有中のeventで、品目を入力する画面が従う規則）
+src/app/ports/ItemEntryRulesPort.ts   入力の規則を画面へ渡す境界
+src/app/state/itemEntryRules.ts
+src/components/ItemEntryNotice.tsx    断った理由の読み上げ用の領域と、欄の近くの理由の表示
+src/test/      sharingFixtures.ts、sharingFakeLockManager.ts（試験用の作り物）
+scripts/sharing/run-sharing-browser-tests.mjs    共有のbrowser試験の起動
+playwright.sharing.config.ts、tests/sharing-browser/    共有のbrowser試験
+.github/workflows/sharing-rules.yml   rulesとroom操作の試験のworkflow
+firebase/measure/measure-emulator.mjs  emulatorでの測定
+```
+
+共有の規則を読むようにした既存の画面（M4。fileの名前を本書に書いていなかった。動きは10.3）:
+`ShoppingItemCard.tsx`、`ShoppingList.tsx`、`ItemEditDialog.tsx`、`LimitedPurchaseDialog.tsx`、
+`ImportScreen.tsx`、`FocusMode.tsx`、`focus/FocusModeDialogs.tsx`、
+`focus/LimitedPurchaseMissingListView.tsx`、`map/CellItemsPopup.tsx`（どれも`src/components/`）。
+`src/features/app-shell/components/AppMainContent.tsx`は、event一覧の1行と、eventごとの「共有」を
+`EventListScreen`へ渡すだけである。
+
 `firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
 
 - Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
@@ -287,10 +318,14 @@ src/test/      sharingSyncHarness.ts（試験用の端末と、試験が進め�
 - `domain`: 純粋な型、validation、状態遷移、conflict判断。
 - `data`: IndexedDBとFirebaseのI/O。Firebase SDKをimportしてよいのはここだけとする。M1で、importして
   よいfileを`data/firebaseRuntime.ts`、`data/firebaseAuthApi.ts`、`data/firebaseSharingApi.ts`の3つに
-  限る規則を`config/architecture-policy.json`へ追加した。
+  限る規則を`config/architecture-policy.json`へ追加した。その後、emulatorへつなぐ
+  `data/firebaseEmulatorRuntime.ts`を足し、4つになった（計画5.4）。
 - `bridge`: 既存のcoordinatorとの接続。送信する変更の抽出と、受信した変更の反映。
-- `hooks`: lifecycle、listener、outbox sender。
-- `sharingRepository`: UIから見た唯一のdata access境界。
+- `hooks`: lifecycle、listener、outbox sender。M4までの実装では、hooksは画面の状態だけを持つ
+  （`useSharingBridgeState.ts`、`useSharingSession.ts`）。listenerと送信は、`data/sharingSync.ts`に
+  ある。outbox senderは、まだない（M5）。
+- `sharingRepository`: UIから見た唯一のdata access境界。M4までの実装では、`components`は`data`を
+  importせず（規則がある。下の表）、`components`と`hooks`は`sharingRepository`を直接は呼ばない。
 
 Firebase SDKを含む部分は、共有の入口を開いたときに初めて読み込む（起動時のbundleへ入れない）。
 
@@ -334,6 +369,22 @@ M4で、読み込みは次のようになった（2026-12-12）。
   取り除かれる（build時の定数で分けている。gateを閉じたbuildの出力に、印、同期の帯、同期のsessionの
   文字列と、Firebaseの通信先が無いことを確かめた）。
 
+共有のために`config/architecture-policy.json`へ足した規則は、次の10個である（2026-12-14に照合。
+`npm run verify:architecture`が検査する）。
+
+| 規則                                     | 内容                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `firebase-sdk-only-in-sharing-adapter`   | Firebase SDKをimportしてよいのは、`data`の4つのfileだけ                         |
+| `application-startup-no-firebase-sdk`    | 起動経路（静的import）から、その4つのfileへ到達しない                           |
+| `application-startup-no-sharing-runtime` | 起動経路から、`data/sharingRuntime.ts`へ到達しない                              |
+| `application-startup-no-sharing-screens` | 起動経路から、共有の画面、room操作、QRへ到達しない（1行、入口、状態、印は例外） |
+| `application-startup-no-sharing-sync`    | 起動経路から、同期のsessionへ到達しない                                         |
+| `service-worker-no-sharing`              | Service Workerから、共有moduleへ到達しない                                      |
+| `containment-entry-no-sharing`           | 起動を止める部分（`src/pwa/containment/`）から、共有moduleへ到達しない          |
+| `sharing-no-existing-persistence`        | 共有moduleは、既存の保存（`src/persistence/`など）をimportしない                |
+| `sharing-ui-no-data-adapter`             | 共有の画面（`components`）は、`data`をimportしない                              |
+| `sharing-no-local-storage`               | `localStorage`の名前を書けるのは、`data/signInHandoffStorage.ts`だけ            |
+
 ## 5. local data model
 
 ### 5.1 room link
@@ -365,6 +416,12 @@ M1の実装で決まった点（2026-12-10）:
   room linkが指している名前へrenameしたときに、そのroom linkをこの状態にする。
 - 送受信を止める場合は3つある。結び付け先のeventが削除された、結び付け先の名前のeventが無い、
   同じ名前のeventはあるがserver replicaのitemを1件も含まない、である。
+  - M4までの実装との差（2026-12-14に照合）: 3つ目は、共有の画面の表示だけにある
+    （`domain/roomLink.ts`の判定を、`hooks/useSharingSession.ts`が画面のために呼ぶ）。同期のsession
+    （`data/sharingSync.ts`）は、状態が`linked`のroomをすべて追い、この判定を見ない。その場合、
+    起動時の差は「要確認」へ入り、自動では送らない。その後に行った変更は、通常の送信の対象になる
+    （codeを読んだ結果で、動かして確かめてはいない）。上の規則の、置き換えの後のitem IDの確認も、
+    まだない。扱いは実行計画9章で決める。
 - renameとdeleteの保存と、room linkの付け替えは、別のdatabaseへの書込であり、1つのtransactionでは
   ない。既存databaseへの保存が確定した後に、room linkを付け替える。その間でappが止まった場合、
   room linkは古い名前を指したまま残り、次の起動で上の「item IDの一致で探して結び直す」手順に入る。
@@ -414,6 +471,19 @@ M4で、`sharingRoomState`へ、この端末の設定を1件だけ置いた（ke
 最大`updatedAt`、最終同期情報）は、まだ置いていない。このstoreをroomごとに読む処理を作るときは、
 このkeyを除く。読めない形の設定は、選んでいないものとして扱い、書き換えない（共有は使える）。
 
+M4で、`sharingReplicas`の1件の形が決まった（2026-12-14に照合して記載）。`schemaVersion`、`roomId`、
+`itemId`、`rowVersion`、`item`（共有field）のほかに、`deleted`（hostが削除したitem。serverのtombstoneと
+同じく、記録を残す）、`updatedAt`（serverの時刻。秒とnanosecond）、`purchaseUpdatedByUid`、
+`purchaseUpdatedAt`を持つ。M3が保存した記録には、`item`より後のfieldが無い。
+
+- 受信の起点（確定済みの最大`updatedAt`）は、`sharingRoomState`ではなく、このstoreの記録の`updatedAt`の
+  最大値から求める。
+- 作成と参加の直後に保存する記録には、`updatedAt`が無い。このため、その後の最初の同期は、起点なしで
+  全itemを受け取り直す（参加では、取得と合わせて、全itemを2回読む。read回数の見積もりに入れる）。
+- databaseを開く待ちは10秒までである。開けない場合、他のtabが古い版を開いたままの場合、知らない版
+  からの更新になる場合は、共有を使えない状態にする（既存のdataには触れない）。room linkまたは
+  replicaに読めない記録が1件でもあると、共有database全体を使えない状態として扱う。
+
 地図の本体は共有databaseへ二重に持たない。反映した地図は、既存databaseの地図として保存される。
 他のmemberのrouteは保存せず、見ている間だけmemoryに持つ。
 
@@ -450,6 +520,23 @@ outbox状態:
 
 `session.ready`はclient UIが操作可能であることを表し、`room.open`とは別の型とする。個別operationの
 同期完了は、outboxとserver replicaを別に確認して表示する。
+
+M4までの実装の状態（2026-12-14に照合）。上のsession状態の名前は、実装では使っていない。状態は、
+次のように分かれている。
+
+| 対象           | 値                                            | 場所                    |
+| -------------- | --------------------------------------------- | ----------------------- |
+| roomごとの同期 | `starting`、`live`、`reconnecting`、`stopped` | `domain/syncState.ts`   |
+| SDKの読み込み  | `idle`、`loading`、`ready`、`failed`          | `data/sharingClient.ts` |
+| login          | `unknown`、`signed-out`、`signed-in`          | `data/sharingClient.ts` |
+| 共有database   | `opening`、`ready`、`unavailable`             | `types.ts`              |
+| tabの役割      | `pending`、`owner`、`follower`、`unsupported` | `types.ts`              |
+
+- `stopped`の理由は`stopCode`に入る（protocol 8章のcode）。`stopCode`が`null`の場合は、結び付け先の
+  eventがこの端末に無いことを表す。
+- 要確認の種類は、`conflict`、`held`、`unshareable`、`failed`である。もう一度送れるのは、`conflict`と
+  `held`だけである。
+- outbox状態は、まだ使っていない（M5）。
 
 ## 6. server data model
 
@@ -605,6 +692,8 @@ HTTPSの配信先での確認（2026-12-12。test用projectのFirebase Hosting�
   - libraryは、roomの画面を開いたときに動的importで読み込む。起動経路から到達しない規則を、
     Firebase SDKと同じ形で`config/architecture-policy.json`へ追加する。依存の登録
     （`config/direct-dependency-usage.json`、`config/toolchain-versions.json`）も同じ変更で行う。
+    M3の実装では、`uqr`と`jsqr`を`config/direct-dependency-usage.json`へ登録した。
+    `config/toolchain-versions.json`の版の一覧には、入れていない（2026-12-14に照合）。
   - QRの内容がcopyできる招待URLと一致することの試験方法（試験だけで使う復号の部品を足すか、など）は、
     M3で決める。
   - M3で、`uqr` 0.1.3に固定した（依存なし、MIT）。誤り訂正の水準はMとし、周りに4マスの余白を置く。
@@ -632,6 +721,10 @@ MVP対象外とする。短いcodeは総当たりに弱く、serverでの回数�
 - 招待の作成結果が不明な場合、招待秘密がmemoryに残っていれば、同じIDの文書を取得して確認する。
   reloadで招待秘密を失った場合は、新しい招待を作り直す。hostは自分が作った招待を一覧でき、
   不要なものを削除できる。
+- M4までの実装（2026-12-14に照合）: roomの画面は、開いたときに自分の招待を読み、最初の1件を表示
+  する。操作は「招待を作る」と「招待を作り直す」（今までの招待を削除して、新しく作る）だけである。
+  招待を削除するだけの操作、複数の招待の一覧、作成結果が不明な場合の確認は、まだない
+  （実行計画9章）。
 
 ### 7.5 CSPへ追加する通信先
 
@@ -664,6 +757,10 @@ test用projectでの確認（2026-12-13）で確かめた。同じ`https://fires
 - active memberは購入の記録（4 field）だけを変更できる。
 - 退出、remove、期限切れ、closed後は、itemとmemberのread、writeを拒否する。
 - rulesは、writeのたびにroom状態、member資格、role、期限、gate、payloadの型と上限を検査する。
+
+M4までの実装（2026-12-14に照合）: hostによるmemberのremoveは、rulesでは許可しているが、clientの操作と
+画面は、まだない。member文書を削除するのは、本人の退出と、終了したroomの後始末だけである
+（実行計画9章）。
 
 serverでの回数制限はない。rulesで守れるのは、1件ごとの正しさと、配列の長さで表せる上限だけである。
 
@@ -787,6 +884,26 @@ M4の実装（2026-12-12）:
 - 通信の失敗の間は、商品内容の変更も、購入の記録と同じく、memoryの中で送信を待つ。offlineで
   queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、outboxと一緒にM5で作る
   （2026-12-13、利用者の決定）。
+- 2026-12-14に、M4までの実装と照合して、書いていなかった動きを足す。
+  - 1つのtransactionの中に、競合または無効の操作が1件でもあれば、何も書かない。競合した操作は
+    「要確認」へ入る。残りの操作（結果は`not-attempted`）は、送信待ちの先頭へ戻して、次の
+    transactionで送る。
+  - 書込は、すべて、SDKの再試行なしのtransaction（`maxAttempts: 1`）である。roomの作成、参加、退出、
+    itemの登録と削除、最終確認時刻の更新も同じである。読取は、serverからの取得だけを使う。1つの
+    transactionの中の最大100件は、並行に読む。
+  - 1回の操作が、商品内容と購入の記録の両方を変えた場合は、2つの操作に分け、続く2つのtransactionで
+    送る（itemごとに、送信中の操作は1つである）。2つの間は、原子的ではない。
+  - serverの文書（item、room、member）が、clientの知らない形だった場合は、そのroomの同期を
+    `protocol_mismatch`で止め、appの更新を求める文を表示する。
+  - roomを、端末に前からあるeventへ結び付けた場合（10.1の紐付け）は、起動時の規則が働く。端末の
+    値とserverの値が違うfield、端末だけにあるitem、roomだけにあるitemは、すべて「要確認」へ入る。
+    memberの端末では、商品内容の違いと、余分なitemは送り直せない。
+  - 役割の分からないroom link（`role`が空）のeventでは、内容の変更、追加、削除を止め、「この端末の
+    役割を確認できていません」と表示する。同期のsessionは、そのroomを追わない。
+  - 無料枠の超過で10分待つのは、送信だけである。受信のつなぎ直しは、通信の失敗と同じく、2秒から
+    60秒の間隔で行う（実行計画9章）。
+  - 最終確認時刻の更新は、同期が`live`で、画面が見えている間だけ行う。接続の目安は、最終確認時刻が
+    5分以内かどうかで決める（`MEMBER_SEEN_RECENTLY_MS`）。
 
 ### 10.4 競合
 
@@ -869,7 +986,7 @@ routeの計算のcacheは、memoryに4件だけである。他のmemberのroute�
 ## 11. offlineと複数tab
 
 - offline queueのallowlistは購入の記録（4 field）だけとする。
-- network errorはbackoffとjitterを使って再試行する。
+- network errorはbackoffとjitterを使って再試行する。M4までの実装には、jitterがない（2秒から倍にして、60秒まで。実行計画9章）。
 - Auth errorは、SDKのtoken更新後に同じoperationをやり直す。
 - room closed、member inactive、protocol mismatch、server write停止は`blocked`にする。
 - 応答を受ける前に接続が切れた場合は`outcome_unknown`とし、9章の手順のやり直しで解決する。
@@ -1034,11 +1151,39 @@ M4で作った画面（2026-12-12）:
 
 M4で作っていないもの: 地図に関する表示（M4b）。退出・終了・期限切れの後の画面の全体（M5）。
 
+2026-12-14に、M4までの実装と照合して、次を足す。
+
+- 上の表の最後の行（`AppOverlayLayer`）は、当初の予定である。実装では、`AppOverlayLayer`を変えて
+  いない。共有の画面（1つのdialog）は`App.tsx`が置き、要確認の一覧は同期の帯が開く。
+- event一覧の上部の1行は、共有中のeventの数ではなく、名前を並べる（「共有中: A、B」）。この行の
+  「Googleでログイン」は、共有の画面を開く。loginは、共有の画面の中で、16.1の文面を示した後の
+  buttonから始まる。
+- 「誰が」の印を描く部品は、買い物listの行（`ShoppingItemCard`）だけにある。地図のpopupには出ない。
+  印は、今のmemberの一覧にいるmemberだけに出る。購入の記録を最後に変えたmemberが退出すると、その
+  印は消える。nicknameは、印の補足と、読み上げ用の文にだけ入る（実行計画9章）。
+- 担当でないtab（lockを持たないtab）でも、eventの「共有」から、roomの画面を開ける（共有の画面の
+  一覧の「共有ルームを開く」は、担当のtabだけに出る）。そのtabのroomの画面は、「サーバーの状態を
+  確かめるには、ログインしてください。」と表示する。「この端末の結び付けを外す」は、そのtabでも
+  押せる（実行計画9章）。
+- 終了または期限切れのroomを開いたmemberには、退出のbuttonが「一覧から外す」になる。
+- 参加済みのaccountで招待を開くと、参加previewは「このアカウントは、この共有に既に参加しています。」
+  と表示し、buttonは「この端末へ取り込む」になる。
+- 作成の確認は、event名が100文字を超える場合と、商品数が上限を超える場合に、共有できないことを
+  表示する。共有できないitemは、最初の何件かを示し、残りは件数で示す。
+- 編集不可の通知は、3秒に1回までに抑える。読み上げ用の領域の文は、5秒後に消す。「通知を止める」を
+  選ぶと、すでに出ている、他のmemberの変更・参加・退出の通知も消える。
+- memberの端末の「表からのeventの更新」を断った理由は、アプリの通知には出るが、読み上げ用の領域へは
+  入れていない（実行計画9章）。
+
 ## 14. error model
 
 UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱う。rulesによる拒否は原因を区別できない
 形で届くため、clientが関連する文書を読んで原因を判定する。code、判定方法、retry可否、outbox状態は
 [protocol](./sharing-feature-protocol.md) 8章に定義する。
+
+M4までの実装（2026-12-14に照合）: SDKのerrorから安定codeへの対応は、`data/firebaseErrors.ts`にある。
+端末の中だけのerror code（共有databaseを開けない、など）は、`domain/errors.ts`にある。protocol 8章の
+表と違う扱いは、protocol 8章の末尾と、実行計画9章に書いた。
 
 ## 15. PWA、version、rollback
 
