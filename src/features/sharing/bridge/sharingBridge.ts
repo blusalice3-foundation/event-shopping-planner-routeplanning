@@ -113,6 +113,12 @@ export interface SharingBridge {
     replicas?: readonly ReplicaRecord[],
   ): Promise<RoomLinkRecord>;
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /**
+   * The stored changes of a room that the server has not confirmed, as they
+   * are in the sharing database (`summarizeOutbox` reads them). For the
+   * screens that ask before a room is left, ended or taken off this device.
+   */
+  listOutbox(roomId: string): Promise<readonly unknown[]>;
   refresh(): Promise<void>;
   /**
    * Makes this tab the one in charge of sharing, when another tab is. The
@@ -343,6 +349,8 @@ export function createSharingBridge(
       running().then((target) => target.saveRoomLink(link, replicas)),
     putReplicas: (records) =>
       running().then((target) => target.putReplicas(records)),
+    listOutbox: (roomId) =>
+      running().then((target) => target.listOutbox(roomId)),
     refresh: () => running().then((target) => target.refresh()),
     takeOverLock() {
       void runtime?.then(

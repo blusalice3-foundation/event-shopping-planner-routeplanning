@@ -1,0 +1,386 @@
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import {
+  EVENT,
+  MEMBER_NAME,
+  closePanel,
+  hostSharesEvent,
+  newDevice,
+  openApp,
+  openInviteAndSignIn,
+  openSharingOfOpenEvent,
+  panelOf,
+  resetServer,
+  restoreEvent,
+  serverDocuments,
+} from "./sharingDevices";
+
+// M5: what a device does while the server cannot be reached, after a reload,
+// and when a room ends for it. Two browsers against the Authentication and
+// Firestore emulators with the real rules. Run with
+// `npm run test:sharing-browser`.
+
+const card = (page: Page, itemId: string): Locator =>
+  page.locator(`[data-item-id="${itemId}"]`).first();
+const strip = (page: Page): Locator => page.getByTestId("sharing-sync-strip");
+const statusButton = (page: Page, itemId: string, label: string): Locator =>
+  card(page, itemId).getByRole("button", {
+    name: `Current status: ${label}. Click to change.`,
+    exact: true,
+  });
+const setStatus = async (
+  page: Page,
+  itemId: string,
+  from: string,
+  to: string,
+): Promise<void> => {
+  await statusButton(page, itemId, from).click();
+  await page.getByRole("radio", { name: `${to}に変更`, exact: true }).click();
+};
+const synced = (page: Page, timeout = 30_000) =>
+  expect(strip(page)).toHaveAttribute("data-sync-tone", "synced", { timeout });
+const openEvent = async (page: Page): Promise<void> => {
+  await page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name: EVENT })).toBeVisible();
+};
+
+// The emulators' addresses. With them cut off the page itself still loads:
+// the tests block the service worker, so a reload needs the preview server.
+const SERVER = /^http:\/\/127\.0\.0\.1:(8085|9099)\//;
+const cutServer = (context: BrowserContext): Promise<void> =>
+  context.route(SERVER, (route) => route.abort("internetdisconnected"));
+const restoreServer = (context: BrowserContext): Promise<void> =>
+  context.unroute(SERVER);
+
+/** Runs in the page: the operation IDs and states in the outbox store. */
+const storedOutbox = (): Promise<Array<{ id: string; state: string }>> =>
+  new Promise((resolve, reject) => {
+    const open = indexedDB.open("EventShoppingPlannerSharingDB");
+    open.onerror = () => reject(new Error("the sharing database did not open"));
+    open.onsuccess = () => {
+      const db = open.result;
+      const request = db
+        .transaction("sharingOutbox", "readonly")
+        .objectStore("sharingOutbox")
+        .getAll();
+      request.onerror = () => reject(new Error("the outbox was not read"));
+      request.onsuccess = () => {
+        const records = request.result as Array<{
+          operationId?: unknown;
+          state?: unknown;
+        }>;
+        db.close();
+        resolve(
+          records.map((record) => ({
+            id: String(record.operationId),
+            state: String(record.state),
+          })),
+        );
+      };
+    };
+  });
+
+const integerOf = (value: unknown): number =>
+  Number((value as { integerValue?: string } | undefined)?.integerValue);
+const textOf = (value: unknown): string =>
+  String((value as { stringValue?: string } | undefined)?.stringValue);
+const roomIdOnServer = async (): Promise<string> => {
+  const [room] = await serverDocuments("sharingRooms");
+  if (!room) throw new Error("no room on the server");
+  return room.id;
+};
+const serverItem = async (roomId: string, itemId: string) => {
+  const found = (await serverDocuments(`sharingRooms/${roomId}/items`)).find(
+    (document) => document.id === itemId,
+  );
+  if (!found) throw new Error(`no item ${itemId} on the server`);
+  return found.fields;
+};
+
+test.beforeEach(resetServer);
+
+/**
+ * Two devices that hold the same event: the host shares it, and the member
+ * joins the room and links it to its own copy. Both end with the event open.
+ */
+const shareBetweenTwoDevices = async (browser: Browser) => {
+  const host = await newDevice(browser, "google-host");
+  const member = await newDevice(browser, "google-member");
+  for (const device of [host, member])
+    await device.context.addInitScript(() =>
+      localStorage.setItem("purchaseStatusControlMode", "radial"),
+    );
+  const errors: string[] = [];
+  for (const device of [host, member])
+    device.page.on("pageerror", (error) => errors.push(error.message));
+
+  const invite = await hostSharesEvent(host.page, true);
+  await closePanel(host.page);
+  await openApp(member.page);
+  await restoreEvent(member.page, EVENT, "item", true);
+  await openInviteAndSignIn(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  await member.page
+    .getByTestId("sharing-attach-room")
+    .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
+    .click();
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible();
+  await closePanel(member.page);
+  await openEvent(member.page);
+  await synced(host.page);
+  await synced(member.page);
+  return { host, member, errors };
+};
+
+// Completion conditions of M5: the outbox survives a cut connection and a
+// reload, and nothing is applied twice.
+test("a purchase recorded while the server cannot be reached survives a reload and is applied once", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  const roomId = await roomIdOnServer();
+
+  // The browser reports that the connection is gone. Without any operation
+  // of the user, the line says that the server cannot be reached.
+  await member.context.setOffline(true);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "reconnecting",
+    { timeout: 30_000 },
+  );
+  await expect(strip(member.page)).toContainText("接続待ち");
+
+  // The member records a purchase. It stays on the device's screen, waits in
+  // the outbox, and is shown as not sent: neither as in sync nor as sent.
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1");
+  await expect(strip(member.page)).not.toContainText("同期済み");
+  await expect
+    .poll(async () => (await member.page.evaluate(storedOutbox)).length)
+    .toBe(1);
+  const [waiting] = await member.page.evaluate(storedOutbox);
+  expect(integerOf((await serverItem(roomId, "item-1")).rowVersion)).toBe(1);
+
+  // The page is loaded again while the server is still out of reach.
+  await cutServer(member.context);
+  await member.context.setOffline(false);
+  await openApp(member.page);
+  await openEvent(member.page);
+  await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1", {
+    timeout: 30_000,
+  });
+  await expect(strip(member.page)).not.toContainText("同期済み");
+  // The same operation is still waiting, under the same ID.
+  expect(
+    (await member.page.evaluate(storedOutbox)).map((record) => record.id),
+  ).toEqual([waiting?.id]);
+  // The event itself can be used meanwhile: another record is made.
+  await setStatus(member.page, "item-2", "未購入", "Postpone");
+  await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "2");
+  expect(integerOf((await serverItem(roomId, "item-1")).rowVersion)).toBe(1);
+
+  // The server is back. The user asks for a check instead of waiting for
+  // the next try.
+  await restoreServer(member.context);
+  await member.page.getByTestId("sharing-sync-refresh").click();
+  await synced(member.page, 90_000);
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await expect(statusButton(host.page, "item-2", "後回し")).toBeVisible();
+  await synced(host.page);
+
+  // Applied once, under the ID it waited with; nothing is left to send.
+  const first = await serverItem(roomId, "item-1");
+  expect(integerOf(first.rowVersion)).toBe(2);
+  expect(textOf(first.lastOperationId)).toBe(waiting?.id);
+  expect(integerOf((await serverItem(roomId, "item-2")).rowVersion)).toBe(2);
+  await expect
+    .poll(async () => (await member.page.evaluate(storedOutbox)).length)
+    .toBe(0);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// Plan 9.3 No. 7 and No. 8, and: nothing is sent after a room ended for the
+// device, while its own event stays usable.
+test("the host stops the invite and takes a member out; the member's device stops sending and keeps its event", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  const roomId = await roomIdOnServer();
+  expect(await serverDocuments("sharingInvites")).toHaveLength(1);
+
+  await openSharingOfOpenEvent(host.page);
+  const detail = host.page.getByTestId("sharing-room-detail");
+  await expect(detail.getByTestId("sharing-room-member")).toHaveCount(2);
+
+  // The invite is stopped: no new one is made.
+  await detail.getByRole("button", { name: "招待を止める" }).click();
+  const stopInvite = detail.getByRole("group", { name: "招待を止める確認" });
+  await expect(stopInvite).toContainText("新しい人は参加できなくなります");
+  await stopInvite.getByRole("button", { name: "止める" }).click();
+  await expect(detail.getByTestId("sharing-invite-none")).toBeVisible();
+  await expect
+    .poll(async () => (await serverDocuments("sharingInvites")).length)
+    .toBe(0);
+  // The focus is inside the dialog, not lost.
+  await expect(
+    panelOf(host.page).locator(":focus"),
+    "the focus stays in the panel",
+  ).toHaveCount(1);
+
+  // The member is taken out, after a confirmation.
+  await detail
+    .getByRole("button", { name: `${MEMBER_NAME}さんを外す` })
+    .click();
+  const remove = detail.getByRole("group", { name: "参加者を外す確認" });
+  await expect(remove).toContainText(
+    `「${MEMBER_NAME}」さんを、この共有から外します。`,
+  );
+  await remove.getByRole("button", { name: "外す" }).click();
+  const note = detail.getByTestId("sharing-member-removed");
+  await expect(note).toContainText("参加者を外しました。");
+  await expect(note).toContainText("「招待を作り直す」");
+  await expect(note).toBeFocused();
+  await expect(detail.getByTestId("sharing-room-member")).toHaveCount(1);
+  await expect
+    .poll(
+      async () =>
+        (await serverDocuments(`sharingRooms/${roomId}/members`)).length,
+    )
+    .toBe(1);
+  await closePanel(host.page);
+
+  // The member's device says why sharing stopped, and how to keep the event.
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    {
+      timeout: 90_000,
+    },
+  );
+  await expect(strip(member.page)).toContainText("共有停止中");
+  await expect(strip(member.page)).toContainText(
+    "この共有ルームのメンバーではなくなっています",
+  );
+  await expect(strip(member.page)).toContainText("「Excel形式で出力」");
+
+  // Its event is still its own to change; nothing of it reaches the room.
+  await setStatus(member.page, "item-2", "未購入", "Purchased");
+  await expect(statusButton(member.page, "item-2", "購入済")).toBeVisible();
+  await setStatus(host.page, "item-3", "未購入", "Postpone");
+  await synced(host.page);
+  await expect
+    .poll(async () =>
+      integerOf((await serverItem(roomId, "item-3")).rowVersion),
+    )
+    .toBe(2);
+  expect(integerOf((await serverItem(roomId, "item-2")).rowVersion)).toBe(1);
+  await expect(statusButton(host.page, "item-2", "未購入")).toBeVisible();
+  // Nor does the host's change reach the device that was taken out.
+  await expect(statusButton(member.page, "item-3", "未購入")).toBeVisible();
+  // After a reload the device still sends nothing.
+  await openApp(member.page);
+  await openEvent(member.page);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    {
+      timeout: 60_000,
+    },
+  );
+  await expect(statusButton(member.page, "item-2", "購入済")).toBeVisible();
+  expect(integerOf((await serverItem(roomId, "item-2")).rowVersion)).toBe(1);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// The user's decision of 2026-12-14 (plan 5.6): where the room can still
+// send, a device sends what it holds before it is taken off the room.
+test("a device that still holds an unsent purchase sends it before it is taken off the room", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  const roomId = await roomIdOnServer();
+
+  // The member's writes do not reach the server until the test lets them.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const WRITES = /^http:\/\/127\.0\.0\.1:8085\/.*:commit/;
+  await member.context.route(WRITES, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1");
+  await expect(strip(member.page)).toHaveAttribute("data-sync-phase", "live");
+
+  await openSharingOfOpenEvent(member.page);
+  const detail = member.page.getByTestId("sharing-room-detail");
+  await detail
+    .getByRole("button", { name: "この端末の結び付けを外す" })
+    .click();
+  const confirm = detail.getByRole("group", { name: "確認" });
+  // The request is out and has no answer yet: the record counts as one whose
+  // arrival is not known.
+  await expect(confirm).toContainText(
+    "送ったが、届いたかどうかを確かめられていない変更が1件あります。続けると、先にこれらをサーバーへ送ります。",
+  );
+  await expect(confirm).not.toContainText("サーバーへ送られません");
+  await confirm
+    .getByRole("button", { name: "結び付けを外す", exact: true })
+    .click();
+
+  // While the change is on its way, the room stays on the device.
+  await expect(detail).toContainText(
+    "送っていない変更を、サーバーへ送っています…",
+  );
+  expect(integerOf((await serverItem(roomId, "item-1")).rowVersion)).toBe(1);
+  expect(await member.page.evaluate(storedOutbox)).toHaveLength(1);
+  const [waiting] = await member.page.evaluate(storedOutbox);
+
+  release();
+  // The change arrives, once, and only then the device lets go of the room.
+  await expect(detail).toBeHidden({ timeout: 30_000 });
+  const item = await serverItem(roomId, "item-1");
+  expect(integerOf(item.rowVersion)).toBe(2);
+  expect(textOf(item.lastOperationId)).toBe(waiting?.id);
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await expect
+    .poll(async () => (await member.page.evaluate(storedOutbox)).length)
+    .toBe(0);
+  // Only this device let go: the account is still a member on the server.
+  expect(await serverDocuments(`sharingRooms/${roomId}/members`)).toHaveLength(
+    2,
+  );
+  // The event stays on the device, with the record.
+  await closePanel(member.page);
+  await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+
+  await member.context.unroute(WRITES);
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});

@@ -363,17 +363,21 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
       );
     },
 
-    commitItemOperations: (roomId, uid, operations) =>
-      run(() =>
-        runTransaction(
+    commitItemOperations: async (roomId, uid, operations) => {
+      // Until the reads are done nothing has been handed over for writing.
+      let reading = true;
+      try {
+        return await runTransaction(
           db,
           async (transaction) => {
+            reading = true;
             const references = operations.map((operation) =>
               doc(itemsOf(roomId), operation.itemId),
             );
             const snapshots = await Promise.all(
               references.map((reference) => transaction.get(reference)),
             );
+            reading = false;
             const current = snapshots.map((snapshot) =>
               snapshot.exists()
                 ? readItemRecord(snapshot.id, snapshot.data())
@@ -455,8 +459,13 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
             });
           },
           { maxAttempts: 1 },
-        ),
-      ),
+        );
+      } catch (error) {
+        const failure = toSharingServerError(error);
+        failure.notApplied = reading;
+        throw failure;
+      }
+    },
 
     watchRoom: (roomId, handlers) =>
       onSnapshot(
@@ -604,6 +613,18 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
         transaction.delete(memberRef(input.roomId, input.uid));
         transaction.delete(proofRef(input.roomId, input.uid));
         transaction.set(userRef(input.uid), listsData(input.lists));
+      }),
+
+    removeMember: (roomId, memberUid, routeDayIds) =>
+      write((transaction) => {
+        transaction.update(roomRef(roomId), {
+          memberUids: arrayRemove(memberUid),
+          updatedAt: serverTimestamp(),
+        });
+        for (const dayId of routeDayIds)
+          transaction.delete(routeRef(roomId, memberUid, dayId));
+        transaction.delete(memberRef(roomId, memberUid));
+        transaction.delete(proofRef(roomId, memberUid));
       }),
 
     listMaps: (roomId) =>

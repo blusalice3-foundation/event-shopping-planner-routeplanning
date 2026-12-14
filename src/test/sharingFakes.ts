@@ -144,6 +144,8 @@ export const fakeRoomActions = (
   loadRoom: vi.fn(unused("loadRoom")),
   loadInvite: vi.fn(unused("loadInvite")),
   replaceInvite: vi.fn(unused("replaceInvite")),
+  revokeInvite: vi.fn(unused("revokeInvite")),
+  removeMember: vi.fn(unused("removeMember")),
   previewInvite: vi.fn(unused("previewInvite")),
   joinRoom: vi.fn(unused("joinRoom")),
   attachRoom: vi.fn(unused("attachRoom")),

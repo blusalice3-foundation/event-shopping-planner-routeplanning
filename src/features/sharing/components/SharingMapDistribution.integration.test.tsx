@@ -203,6 +203,7 @@ function fakeDevice(
       return Promise.resolve(record);
     }),
     putReplicas: vi.fn(() => Promise.resolve()),
+    listOutbox: vi.fn(() => Promise.resolve([])),
     removeRoom: vi.fn(() => Promise.resolve()),
   };
   const real = createSharingRoomActions({

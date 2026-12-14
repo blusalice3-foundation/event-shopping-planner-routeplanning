@@ -26,6 +26,7 @@ import {
   listAccountRooms,
   listRoomInvites,
   previewInvite,
+  removeMember,
   resumeRoomCreation,
   revokeRoomInvites,
   type RoomMapUpload,
@@ -1503,6 +1504,136 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
     expect(world.users.get("host")).toEqual({
       hostedRoomIds: [],
       joinedRoomIds: [],
+    });
+  });
+
+  // M5：終了の削除は、どの段で止まっても、もう一度呼べば終わる。
+  it.each([
+    "deleteInvite",
+    "closeRoom",
+    "deleteItems",
+    "deleteMap",
+    "deleteLayout",
+    "deleteRoutes",
+    "deleteMembers",
+    "setUserRoomLists",
+  ] as const)(
+    "finishes an ending that stopped at %s when it is asked again",
+    async (method) => {
+      const { world, host, roomId } = await withRoutes();
+      await issueInvite(host, roomId);
+      world.failNext(method, new SharingServerError("network"));
+      await expect(closeRoom(host, roomId)).rejects.toMatchObject({
+        code: "network",
+      });
+
+      await closeRoom(host, roomId);
+      expect(world.rooms.get(roomId)?.status).toBe("closed");
+      expect(world.invites.size).toBe(0);
+      expect(world.items.get(roomId)?.size).toBe(0);
+      expect(world.maps.get(roomId)?.size).toBe(0);
+      expect(world.layouts.has(roomId)).toBe(false);
+      for (const uid of ["host", "guest", "other"])
+        expect(routeCount(world, roomId, uid)).toBe(0);
+      expect(world.members.get(roomId)?.size).toBe(0);
+      expect(world.users.get("host")).toEqual({
+        hostedRoomIds: [],
+        joinedRoomIds: [],
+      });
+      // Asked once more, it finds nothing left to do and fails at nothing.
+      await closeRoom(host, roomId);
+    },
+  );
+
+  // M5（plan 9.3 No. 8、protocol 5.7）：hostがmemberを外す。
+  describe("removeMember", () => {
+    it("takes the member, its routes and nobody else's out of the room in one write", async () => {
+      const { world, host, guest, roomId, day1 } = await withRoutes();
+      const invites = world.invites.size;
+
+      await removeMember(host, roomId, "guest");
+
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+      expect(world.members.get(roomId)?.has("guest")).toBe(false);
+      expect(routeCount(world, roomId, "guest")).toBe(0);
+      expect(routeCount(world, roomId, "other")).toBe(1);
+      expect(world.routes.get(roomId)?.get("host")?.get(day1)).toMatchObject({
+        itemIds: ["item-2", "item-0"],
+      });
+      // The routes are read first and go in the write that removes the member.
+      expect(methodsOf(world)).toEqual([
+        "getRoom",
+        "listRoutes",
+        "removeMember",
+      ]);
+      // The invite is left as it is: the host decides about it.
+      expect(world.invites.size).toBe(invites);
+      // The member reads nothing of the room any more.
+      await expect(guest.server.listItems(roomId)).rejects.toMatchObject({
+        code: "not_authorized",
+      });
+      await expect(fetchRoom(guest, roomId)).rejects.toMatchObject({
+        code: "member_inactive",
+      });
+      // The member's own list is corrected by the member, the next time.
+      expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([roomId]);
+      await leaveRoom(guest, roomId);
+      expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([]);
+    });
+
+    it("is not an error for a member that is no longer in the room, and writes nothing", async () => {
+      const { world, host, guest, roomId } = await withRoutes();
+      await leaveRoom(guest, roomId);
+      world.calls.length = 0;
+      await removeMember(host, roomId, "guest");
+      expect(callsOf(world, "removeMember")).toBe(0);
+    });
+
+    it("is the host's alone, and never takes the host out", async () => {
+      const { world, host, other, roomId } = await withRoutes();
+      await expect(removeMember(other, roomId, "guest")).rejects.toMatchObject({
+        code: "not_authorized",
+      });
+      await expect(removeMember(host, roomId, "host")).rejects.toMatchObject({
+        code: "host_must_close_room",
+      });
+      expect(world.rooms.get(roomId)?.memberUids).toEqual([
+        "host",
+        "guest",
+        "other",
+      ]);
+      expect(callsOf(world, "removeMember")).toBe(0);
+    });
+
+    it("passes a failure on, and leaves the member in", async () => {
+      const { world, host, roomId } = await withRoutes();
+      world.failNext("listRoutes", new SharingServerError("network"));
+      await expect(removeMember(host, roomId, "guest")).rejects.toMatchObject({
+        code: "network",
+      });
+      world.failNext("removeMember", new SharingServerError("network"));
+      await expect(removeMember(host, roomId, "guest")).rejects.toMatchObject({
+        code: "network",
+      });
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+      expect(routeCount(world, roomId, "guest")).toBe(2);
+    });
+
+    it("lets the member join again with the invite, which is why the host is told to replace it", async () => {
+      const { world, host, guest, roomId } = await withRoutes();
+      const invite = await issueInvite(host, roomId);
+      await removeMember(host, roomId, "guest");
+      await leaveRoom(guest, roomId);
+      await joinRoom(guest, invite.inviteId, "げすと");
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+
+      // With the invite stopped, the removed member stays out.
+      await removeMember(host, roomId, "guest");
+      await leaveRoom(guest, roomId);
+      await revokeRoomInvites(host, roomId);
+      await expect(
+        joinRoom(guest, invite.inviteId, "げすと"),
+      ).rejects.toMatchObject({ code: "invite_invalid" });
     });
   });
 });

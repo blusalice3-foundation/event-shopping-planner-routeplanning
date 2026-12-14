@@ -1,12 +1,14 @@
 # 共有・連携機能 Protocol
 
-> 状態: M4まで実装済み（2026-12-10 全面改訂。2026-12-14に、M4までの実装と照合した）
+> 状態: M5まで実装済み（2026-12-10 全面改訂。2026-12-14に、M4までの実装と照合し、M4bとM5の実装を
+> 記載した）
 >
 > 仮protocol version: `sharing-fs-v1`
 >
 > 本書はserver／clientの契約である。rules（`firebase/firestore.rules`）とその試験、clientのroom操作と
-> 同期（購入の記録と商品内容）は、M4までに実装した。地図とrouteは、rulesだけがあり、clientは未着手で
-> ある（M4b）。outboxと4.3の状態は、まだない（M5）。production用のprojectへは、deployしていない。
+> 同期（購入の記録と商品内容）は、M4までに実装した。地図とrouteのclientはM4bで、outboxと4.3の状態、
+> 招待の停止、memberのremoveはM5で実装した。M5では、rulesとindexを変えていない。production用の
+> projectへは、deployしていない。
 > 実装が本書と違う点は、該当する節と、[実行計画](./sharing-feature-plan.md) 9章に書いた。
 >
 > 2026-12-10の利用者決定により、基盤をSupabase（RPC／RLS）からFirebase（Authentication、Firestore、
@@ -467,14 +469,54 @@ queued → sending → confirmed
     operationで送る）。rulesも変えない。
 - `confirmed`と`discarded`はterminalとする。
 
+M5の実装（2026-12-14。上の図と違う点を含む）:
+
+- outboxへ保存するのは、購入の記録の操作だけである（`SHR-OFF-001`）。
+- 端末に保存する状態は、`queued`、`sending`、`outcome_unknown`、`blocked`の4つである。`confirmed`と
+  `discarded`は、記録を消すことで表す（terminalの記録は残さない）。
+- `conflict`と`failed`は、記録を消して、画面の「要確認」（memoryの中）へ移す。再読み込みをすると、
+  この「要確認」は消え、端末とserverの違いが残っていれば、未送信の端末変更（`held`）として、もう
+  一度出る。競合・無効という種類は、再読み込みの後は分からない（2026-12-14、利用者が、種類を保存
+  しないままとすると決めた。実行計画5.6）。
+- `outcome_unknown`にするのは、requestを出した後に、20秒応答が無い場合と、通信の失敗が返った場合で
+  ある。transactionの読取の段階で失敗した場合は、書込が起きていないので、`queued`のままにする。
+- `outcome_unknown`と、送っている途中で終わった`sending`は、次の機会に、同じoperation IDで送る。
+  6章の手順（itemの`lastOperationId`が同じなら成功、`rowVersion`が進んでいれば競合、同じなら書く）が、
+  結果を決める。
+- `blocked`から`queued`へ戻すのは、止まった理由が`not_authenticated`、`sharing_disabled`、
+  `room_initializing`の場合だけである。それ以外の理由の`blocked`は、送らない。次に同期を始めた
+  ときに、端末とserverの比較が済んでから消す（`discarded`）。その変更が端末に残っていれば、違いと
+  して「要確認」に出る。
+- 記録は、作ったaccountのuidを持つ。別のaccountの記録は、送らず、消さない（`SHR-DEC-033`）。
+
 ### 4.4 端末local fallback
 
 fallbackはserver roomの状態ではなくclient状態である。
 
 - onlineの一般memberは退出、hostはroom終了を試み、成功後にsenderを停止する。
-- offlineならsenderを即時停止し、既存outboxをblockedとしてlocalに隔離する。
+- offlineなら、送られない件数を示して確認し、senderを停止して、そのroomのoutboxを消す（2026-12-14の
+  決定で改めた。前は「blockedとしてlocalに隔離する」だった。下の「M5の実装」）。
 - 他memberやserver roomを一括fallbackさせない。
 - serverへ再接続しても自動復帰せず、旧roomへlocal変更を自動送信しない。
+
+M5の実装（2026-12-14。上と違う点を含む）:
+
+- 端末単位のfallbackは、roomの画面の「この端末の結び付けを外す」である。serverのroomとmemberの
+  資格は変えない。退出や終了が通信の失敗でできなかったときに、この操作を案内する。自動では
+  切り替えない。
+- 退出、結び付けの解除、hostの終了は、未送信の変更があってroomが送れる状態なら、先に送ってから
+  行う（2026-12-14、利用者の決定。実行計画5.6）。待つのは最長20秒で、送り切れなければ行わず、
+  利用者が「送らずに続ける」を選んだときだけ行う。待つ対象は、商品の変更だけである（地図・hall・
+  routeは待たない）。
+- roomが送れる状態で、「要確認」に変更が残っている間は、退出・解除・終了の確認の前に、先に確かめる
+  ことを示す。利用者が「確かめずに進む」を選んだときだけ、確認へ進む（同じ決定）。
+- roomが送れない状態（offline、終了、期限切れ、remove）では、件数を示して確認し、そのroomのoutboxを
+  消す。`blocked`として隔離して残すことは、しない（上の2番目の項を、この決定で改めた。room linkと
+  server replicaも消すので、記録を残しても、送る先も、比べる相手も無くなるため）。変更そのものは、
+  local eventに残る。
+- 終了、期限切れ、remove、roomが無い、protocolの不一致、で止まったroomでは、outboxを`blocked`として
+  残し、つなぎ直しも送信もしない。利用者が「もう一度つなぐ」を押した場合も、前の操作は送らず、
+  端末とserverの違いを「要確認」に示す。
 
 ## 5. 操作の手順
 
@@ -648,12 +690,22 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
   rulesは、このほかに、memberによる自分のrouteの削除（roomの状態を問わない。3.11）と、memberの退出
   （`memberUids`からの削除と、自分のmember文書の削除）を、期限切れの後も通す（2026-12-14に照合）。
 - M4までの実装（2026-12-14に照合）: 終了で削除するのは、招待、item、memberである（地図とrouteは
-  M4bで加える）。hostによるremoveの操作は、clientにまだ無い。M5で作る（実行計画9.3）。
+  M4bで加えた）。
 - 退出とremoveでは、対象memberのrouteを同じbatchで削除する。
 - M4bの実装（2026-12-14）: 退出では、自分のroute文書を一覧で読み、退出のbatchの中で削除する。
   終了では、itemの後に、地図（目録とpart）、日ごとの設定、全memberのrouteを削除してから、memberを
-  削除する。removeの操作はclientにまだ無いので、removeのときのrouteの削除も作っていない（M5で、
-  removeと一緒に作る。rulesは、hostによる削除を通す）。
+  削除する。
+- M5の実装（2026-12-14。実行計画9.3のNo. 8）: removeは、hostが、room文書を読み（自分がhostで、
+  対象が`memberUids`にいることを確かめる）、対象memberのroute文書を一覧で読んでから、1つの書込で、
+  `memberUids`から対象を削除し、対象のroute文書、member文書、join proofを削除する。対象がもう
+  memberでなければ、何も書かずに成功とする。host自身を対象にした場合は、`host_must_close_room`で
+  断る。対象の端末は、room文書を読めなくなり、`member_inactive`で止まる。rulesは変えていない
+  （hostによるこれらの削除は、M2とM4bのrulesが通す。roomの状態と権限は、rulesが書込のときに確かめる）。
+- M5の実装（招待の停止。実行計画9.3のNo. 7）: hostが、自分が作った招待の一覧を読み、そのroomの
+  招待文書を削除する（招待はroomに1つ。作り直すときと同じ処理で、新しい招待を作らないだけである）。
+  room文書は変えない。止めた後に参加を受け付けるには、招待を作り直す（5.2）。
+- 終了の削除が途中で止まった場合は、hostが終了をもう一度行うと、残りを削除する（M4bまでの実装の
+  とおり。M5で、止まる場所ごとの試験を足した）。
 
 ### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
 
@@ -912,8 +964,14 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
   `sharingUsers`の一覧を数えて返す。無料枠の超過（`quota_exceeded`）とは別のcodeであり、10分ごとの
   送り直しの対象にならない（2026-12-14決定。当初の実装は、この場合にも`quota_exceeded`を使って
   いた）。
-- 無料枠の超過（`quota_exceeded`）で待つのは、送信では10分である。受信のつなぎ直しは、M4までの
-  実装では、`network`と同じ間隔（2秒から60秒）で行う。受信も10分にそろえる（M5）。
+- 無料枠の超過（`quota_exceeded`）の後は、送信も、受信のつなぎ直しも、10分待つ（M5の実装。M4までは、
+  受信のつなぎ直しだけ、`network`と同じ間隔だった）。利用者が「再確認」を押した場合は、1回だけ試す。
+- `network`の送り直しの間隔（2秒から倍にして60秒まで）は、毎回±20%の範囲でずらす（M5の実装）。
+- `sharing_disabled`と`protocol_mismatch`は、同期を始めるときに`sharingConfig/runtime`を1回読んで
+  判定する（M5の実装。実行計画9.3のNo. 2）。文書が無い、`writesEnabled`が`true`でない場合は
+  `sharing_disabled`、`protocolVersion`が端末のものと違う場合は`protocol_mismatch`で、受信も始めない。
+  同期の途中では読み直さない（利用者が「もう一度つなぐ」を押したときに、読み直す）。
+- `not_authenticated`は、同じaccountでloginしている間は、3回まで試してから止める（M5の実装）。
 - room文書を読めない場合（権限の拒否）は、`member_inactive`にする。`room_not_found`は、room文書が
   無い場合だけである（表を実装へ合わせた）。
 - SDKが返したerrorのうち、対応を決めていないものは、`network`にする（間隔を延ばしながら、送り直し

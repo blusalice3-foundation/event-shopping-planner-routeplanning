@@ -1390,6 +1390,18 @@ describe("an event that holds none of the room's items", () => {
     await clock.settle(2_000);
 
     expect(a.room()).toMatchObject({ phase: "live", linkStop: null });
+    // The deletions were made while the server could not be reached: they
+    // wait for the host's word (SHR-OFF-001), and the event stays the room's.
+    expect(serverIds()).toEqual(["a", "b", "c", "n"]);
+    expect(a.room().attention.map((entry) => entry.kind)).toEqual([
+      "offline",
+      "offline",
+      "offline",
+    ]);
+    for (const itemId of ["a", "b", "c"])
+      a.sync.resolveAttention(ROOM_ID, itemId, "reapply");
+    await clock.settle();
+    expect(a.room().attention).toEqual([]);
     expect(serverIds()).toEqual([
       "a (deleted)",
       "b (deleted)",

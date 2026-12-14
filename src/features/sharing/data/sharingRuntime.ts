@@ -198,6 +198,12 @@ export function startSharingRuntime(
       withRepository((repository) => repository.listRouteStates(roomId)),
     storeRouteStates: (records) =>
       withRepository((repository) => repository.putRouteStates(records)),
+    listOutbox: (roomId) =>
+      withRepository((repository) => repository.listOutbox(roomId)),
+    storeOutbox: (records, removedOperationIds) =>
+      withRepository((repository) =>
+        repository.putOutbox(records, removedOperationIds),
+      ),
     readDeviceSettings: () =>
       withRepository((repository) => repository.readDeviceSettings()),
     storeDeviceSettings: (settings) =>

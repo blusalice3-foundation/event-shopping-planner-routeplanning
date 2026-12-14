@@ -56,8 +56,24 @@ export interface FakeSharingWorld {
   failNext(
     method: keyof SharingServerApi,
     error: unknown,
-    options?: { after?: boolean },
+    /**
+     * `sent`: the request left the device before it failed, and nothing of
+     * it took effect. Without it (and without `after`) the failure is met
+     * before anything is sent, as when the device is offline.
+     */
+    options?: { after?: boolean; sent?: boolean },
   ): void;
+  /**
+   * While set, no request reaches the server: every call rejects with what
+   * this returns, and takes no effect. The listeners are not touched (see
+   * `breakListeners`, `staleListeners`).
+   */
+  down: (() => unknown) | null;
+  /**
+   * The next call of `method` waits until the returned function is called,
+   * and then goes on as usual: an answer that takes its time.
+   */
+  holdNext(method: keyof SharingServerApi): () => void;
   /** What the listeners would hand over is kept back until released. */
   holdListeners(): void;
   /**
@@ -99,7 +115,11 @@ const copy = <T>(value: T): T => structuredClone(value);
 export function createFakeSharingWorld(
   now: () => number = Date.now,
 ): FakeSharingWorld {
-  const failures = new Map<string, { error: unknown; after: boolean }>();
+  const failures = new Map<
+    string,
+    { error: unknown; after: boolean; sent: boolean }
+  >();
+  const gates = new Map<string, Promise<void>>();
   const watchers = new Set<Watcher>();
   let held: Array<() => void> | null = null;
   let lastMicros = 0;
@@ -196,8 +216,23 @@ export function createFakeSharingWorld(
     layouts: new Map(),
     routes: new Map(),
     calls: [],
+    down: null,
     failNext(method, error, options = {}) {
-      failures.set(method, { error, after: options.after ?? false });
+      failures.set(method, {
+        error,
+        after: options.after ?? false,
+        sent: options.sent ?? false,
+      });
+    },
+    holdNext(method) {
+      let release = (): void => {};
+      gates.set(
+        method,
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      return release;
     },
     holdListeners() {
       held ??= [];
@@ -631,6 +666,23 @@ export function createFakeSharingWorld(
           emitShared("routes", input.roomId, uid);
           emitRoom(input.roomId);
         },
+        removeMember: async (roomId, memberUid, routeDayIds) => {
+          const room = hostOf(roomId);
+          // The host takes out another member, never itself. Taking out a
+          // member that has left already changes nothing and is not refused.
+          if (memberUid === uid) throw denied();
+          world.rooms.set(roomId, {
+            ...room,
+            memberUids: room.memberUids.filter(
+              (member) => member !== memberUid,
+            ),
+          });
+          membersOf(roomId).delete(memberUid);
+          const routes = world.routes.get(roomId)?.get(memberUid);
+          for (const dayId of routeDayIds) routes?.delete(dayId);
+          emitShared("routes", roomId, memberUid);
+          emitRoom(roomId);
+        },
 
         listMaps: async (roomId) => {
           readable(roomId);
@@ -854,9 +906,30 @@ export function createFakeSharingWorld(
         }
         recorded[name] = async (...args: unknown[]) => {
           world.calls.push(`${uid} ${name}`);
+          if (world.down) {
+            // Nothing reaches the server: no request takes effect.
+            const error = world.down();
+            if (error instanceof SharingServerError) error.notApplied = true;
+            throw error;
+          }
+          const gate = gates.get(name);
+          if (gate) {
+            gates.delete(name);
+            await gate;
+          }
           const failure = failures.get(name);
           if (failure) failures.delete(name);
-          if (failure && !failure.after) throw failure.error;
+          if (failure && !failure.after) {
+            // As the real client reports a failure met before it wrote (it
+            // reads first): nothing of the request took effect.
+            if (
+              name === "commitItemOperations" &&
+              !failure.sent &&
+              failure.error instanceof SharingServerError
+            )
+              failure.error.notApplied = true;
+            throw failure.error;
+          }
           const result: unknown = await (
             operation as (...values: unknown[]) => Promise<unknown>
           )(...args);

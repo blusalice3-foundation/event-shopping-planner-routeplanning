@@ -11,10 +11,11 @@ import {
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
 import type { MemberDocument } from "../domain/roomDocuments";
-import type {
-  PurchaseMark,
-  ReceivedRoute,
-  SharingSyncState,
+import {
+  roomCanSendNow,
+  type PurchaseMark,
+  type ReceivedRoute,
+  type SharingSyncState,
 } from "../domain/syncState";
 
 /*
@@ -166,6 +167,62 @@ export function useRoomMembers(
       .rooms.find((room) => room.roomId === roomId)?.members;
     // A room always has its host: an empty list has not arrived yet.
     return members && members.length > 0 ? members : null;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * How many changes of a followed room wait for the user's answer (0 while
+ * the tab does not follow the room).
+ */
+export function useRoomAttentionCount(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): number {
+  const read = (): number =>
+    source.getSyncState().rooms.find((room) => room.roomId === roomId)
+      ?.attention.length ?? 0;
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/** Whether this tab follows the room and the room is connected (or about to be). */
+export function useRoomCanSend(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): boolean {
+  const read = (): boolean =>
+    roomCanSendNow(
+      source.getSyncState().rooms.find((room) => room.roomId === roomId),
+    );
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * What becomes of the changes a followed room has not sent yet, when the
+ * user takes a way out of the room now:
+ *
+ * - `send-first`: the room is connected and holds unsent changes, so they
+ *   can be sent before the way out is taken;
+ * - `sent-later`: the room waits for the connection; the changes would be
+ *   sent by themselves if the user waited instead;
+ * - `not-sent`: the room has stopped or is not followed by this tab (or it
+ *   holds nothing to send).
+ */
+export type RoomUnsentFate = "send-first" | "sent-later" | "not-sent";
+
+export function useRoomUnsentFate(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): RoomUnsentFate {
+  const read = (): RoomUnsentFate => {
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId);
+    if (!view) return "not-sent";
+    if (view.phase === "reconnecting") return "sent-later";
+    return roomCanSendNow(view) && view.pendingCount > 0
+      ? "send-first"
+      : "not-sent";
   };
   return useSyncExternalStore(source.subscribeSync, read, read);
 }

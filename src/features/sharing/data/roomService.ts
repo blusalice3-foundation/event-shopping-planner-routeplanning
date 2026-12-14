@@ -692,6 +692,32 @@ export async function leaveRoom(
 }
 
 /**
+ * The host takes a member out of the room (protocol 5.7). The member's
+ * document, join proof and routes leave the server in the same write, so the
+ * member reads and writes nothing of the room from then on. A member that is
+ * no longer in the room is not an error: the wanted state is reached.
+ *
+ * The invite is not touched. A member that still has the invite URL can join
+ * again with it; the caller tells the host to make a new invite.
+ */
+export async function removeMember(
+  context: RoomServiceContext,
+  roomId: string,
+  memberUid: string,
+): Promise<void> {
+  const room = await requireRoom(context, roomId);
+  requireHost(context, room);
+  if (memberUid === context.uid) throw fail("host_must_close_room");
+  if (!room.memberUids.includes(memberUid)) return;
+  const routes = await context.server.listRoutes(roomId, memberUid);
+  await context.server.removeMember(
+    roomId,
+    memberUid,
+    routes.map((entry) => entry.dayId),
+  );
+}
+
+/**
  * The host ends the room and removes what it holds. Every step can be
  * repeated, so an ending that was interrupted is finished by calling this
  * again.

@@ -5,6 +5,7 @@ import { resolveRoomLink } from "../domain/roomLink";
 import {
   SHARING_DEVICE_SETTINGS_KEY,
   type MapStateRecord,
+  type OutboxRecord,
   type ReplicaRecord,
   type RouteStateRecord,
 } from "../types";
@@ -237,6 +238,101 @@ describe("room links", () => {
     ]);
     expect(await repository.listReplicaItemIds("room")).toEqual(["a:b"]);
     expect(await repository.listReplicaItemIds("room:a")).toEqual(["b"]);
+  });
+});
+
+// M5（design 10.2）：サーバーが確定していない購入の記録の変更。
+describe("the outbox", () => {
+  const outboxRecord = (
+    roomId: string,
+    operationId: string,
+    overrides: Partial<OutboxRecord> = {},
+  ): OutboxRecord => ({
+    schemaVersion: 1,
+    operationId,
+    roomId,
+    uid: "member",
+    itemId: "a",
+    kind: "purchase",
+    fields: {
+      purchaseStatus: "Purchased",
+      limitedPurchasedQuantity: null,
+      price: 500,
+      remarks: "",
+    },
+    expectedVersion: 1,
+    state: "queued",
+    blockedCode: null,
+    createdAt: 100,
+    attempts: 0,
+    lastAttemptAt: null,
+    ...overrides,
+  });
+
+  it("stores the records of a room and hands them back as they are", async () => {
+    const first = outboxRecord("room", "op-1");
+    const second = outboxRecord("room", "op-2", { itemId: "b" });
+    await repository.putOutbox([first, second, outboxRecord("other", "op-9")]);
+    expect(
+      [...(await repository.listOutbox("room"))].sort((a, b) =>
+        String((a as OutboxRecord).operationId).localeCompare(
+          (b as OutboxRecord).operationId,
+        ),
+      ),
+    ).toEqual([first, second]);
+    expect(await repository.listOutbox("none")).toEqual([]);
+  });
+
+  it("replaces a record by its operation ID, and removes the named ones in the same step", async () => {
+    await repository.putOutbox([
+      outboxRecord("room", "op-1"),
+      outboxRecord("room", "op-2"),
+    ]);
+    const sent = outboxRecord("room", "op-1", {
+      state: "outcome_unknown",
+      attempts: 1,
+      lastAttemptAt: 150,
+    });
+    await repository.putOutbox([sent], ["op-2", "op-unknown"]);
+    expect(await repository.listOutbox("room")).toEqual([sent]);
+    await repository.putOutbox([], ["op-1"]);
+    expect(await repository.listOutbox("room")).toEqual([]);
+  });
+
+  it("hands a record it does not know the shape of back untouched", async () => {
+    const strange = { operationId: "op-x", roomId: "room", schemaVersion: 7 };
+    await runSharingTransaction(
+      db,
+      [SHARING_STORES.outbox],
+      "readwrite",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.outbox).put(strange),
+        ),
+    );
+    expect(await repository.listOutbox("room")).toEqual([strange]);
+  });
+
+  // 結び付けを外すと、その共有の未送信の記録も端末から消える（他の共有のものは残る）。
+  it("goes with its room when the room is removed from the device", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveRoomLink({ roomId: "other", eventName: "別" });
+    await repository.putOutbox([
+      outboxRecord("room", "op-1"),
+      outboxRecord("other", "op-2"),
+    ]);
+    await repository.removeRoom("room");
+    expect(await repository.listOutbox("room")).toEqual([]);
+    expect(await repository.listOutbox("other")).toHaveLength(1);
+  });
+
+  it("survives the database being opened again", async () => {
+    const kept = outboxRecord("room", "op-1", { state: "sending" });
+    await repository.putOutbox([kept]);
+    db.close();
+    db = await openSharingDatabase();
+    repository = createSharingRepository(db, () => clock);
+    expect(await repository.listOutbox("room")).toEqual([kept]);
   });
 });
 

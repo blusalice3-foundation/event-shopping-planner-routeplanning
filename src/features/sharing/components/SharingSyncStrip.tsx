@@ -230,6 +230,7 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
       data-sync-tone={status.tone}
       data-sync-phase={view.phase}
       data-sync-pending={view.pendingCount}
+      data-sync-unknown={view.unknownCount}
       className={`border-b py-1 pl-5 pr-3 text-xs text-slate-900 ${TONE_CLASS[status.tone]}`}
       onFocusCapture={(event) => {
         focusedRef.current = {
@@ -295,8 +296,22 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
           </button>
         )}
       </div>
-      {(view.phase === "stopped" || view.phase === "reconnecting") && (
-        <p className="m-0 mt-1">{status.detail}</p>
+      {(view.phase === "stopped" ||
+        view.phase === "reconnecting" ||
+        view.unknownCount > 0) && (
+        <p className="m-0 mt-1" data-testid="sharing-sync-detail">
+          {status.detail}
+          {view.quotaRetryAt !== null &&
+            `次に試す時刻：${timeText(view.quotaRetryAt)}ごろ。`}
+        </p>
+      )}
+      {view.isolatedCount > 0 && (
+        <p className="m-0 mt-1" data-testid="sharing-sync-isolated">
+          <strong className="font-bold">注意：</strong>
+          この端末には、前に送れなかった購入の記録の変更が
+          {view.isolatedCount}
+          件残っています。自動では送りません。サーバーの内容と違うものは、サーバーの確認が済むと「要確認」に出ます。
+        </p>
       )}
       <SharedMapStatus view={view} />
       <div

@@ -81,6 +81,7 @@ function fakeBridge(initial: Partial<SharingBridgeState> = {}) {
       Promise.resolve(link(input.roomId, input.eventName)),
     ),
     putReplicas: vi.fn(() => Promise.resolve()),
+    listOutbox: vi.fn(() => Promise.resolve([])),
     refresh: vi.fn(() => Promise.resolve()),
     takeOverLock: vi.fn(),
   };

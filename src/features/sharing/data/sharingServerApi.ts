@@ -227,6 +227,17 @@ export interface SharingServerApi {
   /** The proof, the member list, the member document and the room lists. */
   joinRoom(input: JoinRoomInput): Promise<void>;
   leaveRoom(input: LeaveRoomInput): Promise<void>;
+  /**
+   * By the host: takes `memberUid` out of the member list and deletes that
+   * member's document, join proof and the named routes, in one write
+   * (protocol 5.7). The member can read and write nothing of the room after
+   * it.
+   */
+  removeMember(
+    roomId: string,
+    memberUid: string,
+    routeDayIds: readonly string[],
+  ): Promise<void>;
 
   // ---- maps, per-day settings and routes (protocol 3.8 to 3.11) ----------
   listMaps(roomId: string): Promise<MapCatalogEntry[]>;

@@ -46,8 +46,10 @@ import {
   createRoom,
   issueInvite,
   joinRoom,
+  removeMember,
   type RoomServiceContext,
 } from "./roomService";
+import type { OutboxRecord } from "../types";
 import type { SharingServerApi } from "./sharingServerApi";
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -638,6 +640,188 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
       expect(
         (await read(`sharingRooms/${roomId}/items/item-0`))?.rowVersion,
       ).toBe(1);
+    });
+  });
+
+  // M5：再読み込みの後に残ったoutboxを、同じoperation IDで続ける（protocol 4.3、5.4）。
+  describe("the outbox after a reload", () => {
+    const realClock = {
+      now: Date.now,
+      schedule(work: () => void, ms: number): () => void {
+        const timer = setTimeout(work, ms);
+        return () => clearTimeout(timer);
+      },
+    };
+    const world = { serverFor: serverOf };
+    const bought = {
+      purchaseStatus: "Purchased",
+      limitedPurchasedQuantity: null,
+      price: 700,
+      remarks: "",
+    } as const;
+    const stored = (
+      roomId: string,
+      state: OutboxRecord["state"],
+      blockedCode: string | null = null,
+    ): OutboxRecord => ({
+      schemaVersion: 1,
+      operationId: "kept-operation",
+      roomId,
+      uid: "member",
+      itemId: "item-0",
+      kind: "purchase",
+      fields: bought,
+      expectedVersion: 1,
+      state,
+      blockedCode,
+      createdAt: Date.now(),
+      attempts: state === "queued" ? 0 : 1,
+      lastAttemptAt: state === "queued" ? null : Date.now(),
+    });
+    /** The member's device after a reload: the change is on its screen. */
+    const reloaded = (
+      roomId: string,
+      source: ShoppingItem[],
+      record: OutboxRecord,
+    ): SyncDevice => {
+      const device = createSyncDevice(world, realClock, {
+        uid: "member",
+        role: "member",
+        items: source.map((item) =>
+          item.id === "item-0"
+            ? { ...item, purchaseStatus: "Purchased", price: 700 }
+            : item,
+        ),
+        replicas: replicasOf(source, roomId),
+        outbox: new Map([[record.operationId, record]]),
+        roomId,
+        eventName: EVENT,
+      });
+      stops.push(() => device.sync.stop());
+      return device;
+    };
+    const settled = (device: SyncDevice) =>
+      vi.waitFor(
+        () => {
+          expect(device.room().phase).toBe("live");
+          expect(device.room().pendingCount).toBe(0);
+          expect(device.outbox()).toEqual([]);
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+
+    it("sends a change that had not left the device, once, under its own ID", async () => {
+      const source = items(2);
+      const roomId = await openRoom(source);
+      const b = reloaded(roomId, source, stored(roomId, "queued"));
+      await settled(b);
+
+      expect(await read(`sharingRooms/${roomId}/items/item-0`)).toMatchObject({
+        purchaseStatus: "Purchased",
+        price: 700,
+        rowVersion: 2,
+        lastOperationId: "kept-operation",
+      });
+      expect(b.room().attention).toEqual([]);
+      expect(b.room().unknownCount).toBe(0);
+    });
+
+    // 完了条件：重複side effectが無い。
+    it("finds that a change without an answer had been applied, and applies it no second time", async () => {
+      const source = items(2);
+      const roomId = await openRoom(source);
+      // The request reached the server; its answer never reached the device.
+      await serverOf("member").commitItemOperations(roomId, "member", [
+        {
+          kind: "purchase",
+          operationId: "kept-operation",
+          itemId: "item-0",
+          expectedVersion: 1,
+          fields: bought,
+        },
+      ]);
+      const b = reloaded(roomId, source, stored(roomId, "outcome_unknown"));
+      await settled(b);
+
+      expect(await read(`sharingRooms/${roomId}/items/item-0`)).toMatchObject({
+        purchaseStatus: "Purchased",
+        rowVersion: 2,
+        lastOperationId: "kept-operation",
+      });
+      expect(b.room().attention).toEqual([]);
+      expect(b.fields("item-0")).toMatchObject(bought);
+    });
+
+    it("applies a change without an answer that had not reached the server", async () => {
+      const source = items(2);
+      const roomId = await openRoom(source);
+      const b = reloaded(roomId, source, stored(roomId, "sending"));
+      await settled(b);
+      expect(await read(`sharingRooms/${roomId}/items/item-0`)).toMatchObject({
+        purchaseStatus: "Purchased",
+        rowVersion: 2,
+        lastOperationId: "kept-operation",
+      });
+    });
+
+    // 完了条件：退出、終了、期限切れ後に、outboxを自動送信しない。
+    it("sends nothing for a member the host took out, and says why it stopped", async () => {
+      const source = items(2);
+      const roomId = await openRoom(source);
+      await removeMember(contextOf("host"), roomId, "member");
+      const b = reloaded(roomId, source, stored(roomId, "queued"));
+      await vi.waitFor(
+        () => {
+          expect(b.room().phase).toBe("stopped");
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      expect(["member_inactive", "not_authorized"]).toContain(
+        b.room().stopCode,
+      );
+      expect(await read(`sharingRooms/${roomId}/items/item-0`)).toMatchObject({
+        purchaseStatus: "None",
+        rowVersion: 1,
+      });
+      // The device's own event keeps the change.
+      expect(b.fields("item-0")?.purchaseStatus).toBe("Purchased");
+    });
+
+    // plan 9.3 No. 2。
+    it("reads the server's switch at the start, receives nothing while it is closed, and goes on when asked after it opened", async () => {
+      const source = items(2);
+      const roomId = await openRoom(source);
+      await setGate({ writesEnabled: false });
+      const b = reloaded(roomId, source, stored(roomId, "queued"));
+      await vi.waitFor(
+        () => {
+          expect(b.room()).toMatchObject({
+            phase: "stopped",
+            stopCode: "sharing_disabled",
+          });
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      // Another member's change does not arrive meanwhile.
+      await setGate();
+      await serverOf("host").commitItemOperations(roomId, "host", [
+        purchase(await recordOf(roomId, "item-1"), {
+          purchaseStatus: "SoldOut",
+        }),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(b.fields("item-1")?.purchaseStatus).toBe("None");
+      expect(b.outbox()).toEqual([
+        expect.objectContaining({ operationId: "kept-operation" }),
+      ]);
+
+      await b.sync.refresh(roomId);
+      await settled(b);
+      expect(b.fields("item-1")?.purchaseStatus).toBe("SoldOut");
+      expect(await read(`sharingRooms/${roomId}/items/item-0`)).toMatchObject({
+        purchaseStatus: "Purchased",
+        lastOperationId: "kept-operation",
+      });
     });
   });
 });

@@ -42,6 +42,7 @@ import {
   listAccountRooms,
   listRoomInvites,
   previewInvite,
+  removeMember,
   resumeRoomCreation,
   revokeRoomInvites,
   type FetchRoomOptions,
@@ -117,6 +118,16 @@ export interface SharingRoomActions {
   loadInvite(roomId: string): Promise<InviteDocument | null>;
   /** A new invite; every older invite of the room stops working. */
   replaceInvite(roomId: string): Promise<InviteDocument>;
+  /**
+   * Stops the room's invite without making a new one: nobody joins with the
+   * URL or the QR code any more. Who is in the room stays in it.
+   */
+  revokeInvite(roomId: string): Promise<void>;
+  /**
+   * The host takes a member out of the room. The member's routes leave the
+   * server with it. The invite stays as it is.
+   */
+  removeMember(roomId: string, memberUid: string): Promise<void>;
   previewInvite(inviteId: string): Promise<InvitePreview>;
   joinRoom(inviteId: string, nickname: string): Promise<JoinResult>;
   /** Links a room this account is in to a local event of this device. */
@@ -335,6 +346,12 @@ export function createSharingRoomActions(
       await revokeRoomInvites(ctx, roomId);
       return issueInvite(ctx, roomId);
     }),
+
+    revokeInvite: act((ctx, roomId) => revokeRoomInvites(ctx, roomId)),
+
+    removeMember: act((ctx, roomId, memberUid) =>
+      removeMember(ctx, roomId, memberUid),
+    ),
 
     previewInvite: act((ctx, inviteId) => previewInvite(ctx, inviteId)),
 

@@ -1,11 +1,20 @@
 import React from "react";
 import type { ShoppingItem } from "../../../types/item";
 import { buildInviteUrl } from "../domain/inviteLink";
+import type { OutboxSummary } from "../domain/outbox";
 import type { RoomPhase } from "../domain/roomDocuments";
-import { describeSharingFailure } from "../domain/serverErrors";
-import type { SharedEventSource } from "../domain/sharedMap";
 import {
+  describeSharingFailure,
+  isSharingServerError,
+} from "../domain/serverErrors";
+import type { SharedEventSource } from "../domain/sharedMap";
+import { waitForRoomSent, XLSX_EXPORT_GUIDE_TEXT } from "../domain/syncState";
+import {
+  useRoomAttentionCount,
+  useRoomCanSend,
   useRoomMembers,
+  useRoomUnsentFate,
+  type RoomUnsentFate,
   type SharingSession,
 } from "../hooks/useSharingSession";
 import type { RoomLinkRecord } from "../types";
@@ -37,9 +46,12 @@ const PHASE_TEXT: Readonly<Record<RoomPhase, string>> = {
 /** Why a tab that is not in charge of sharing cannot change a room. */
 const OTHER_TAB_IN_CHARGE_TEXT = "別のタブが共有を担当しています。";
 
-type Confirm = "close" | "leave" | "unlink" | "replace-invite" | null;
+type Confirm = "close" | "leave" | "unlink" | null;
+type InviteConfirm = "replace-invite" | "revoke-invite" | null;
 
-const CONFIRM_TEXT: Readonly<Record<Exclude<Confirm, null>, string>> = {
+const CONFIRM_TEXT: Readonly<
+  Record<Exclude<Confirm | InviteConfirm, null>, string>
+> = {
   close:
     "共有を終了します。サーバーの共有の内容は削除され、参加者は使えなくなります。この端末のイベントはそのまま残ります。よろしいですか？",
   leave:
@@ -48,7 +60,95 @@ const CONFIRM_TEXT: Readonly<Record<Exclude<Confirm, null>, string>> = {
     "この端末の結び付けだけを外します。サーバーの共有はそのまま残り、ログインすれば、もう一度この端末へ取り込めます。この端末のイベントはそのまま残ります。よろしいですか？",
   "replace-invite":
     "招待を作り直します。今までの招待のURLとQRコードは使えなくなります。よろしいですか？",
+  "revoke-invite":
+    "招待を止めます。今の招待のURLとQRコードは使えなくなり、新しい人は参加できなくなります。今の参加者は、そのまま共有を続けられます。よろしいですか？",
 };
+
+/** Shown after a member was taken out: the invite the member may still hold. */
+const REMOVED_MEMBER_TEXT =
+  "外した人が招待のURLやQRコードを持っていると、それを使ってもう一度参加できます。参加させない場合は、「招待を作り直す」（新しい招待を、参加してほしい人へ渡し直す）か、「招待を止める」を行ってください。";
+
+/** The way to stop sharing on this device when the server cannot be reached. */
+const offlineFallbackText = (kind: "close" | "leave"): string =>
+  `サーバーと通信できないため、${
+    kind === "close" ? "共有を終了" : "退出"
+  }できませんでした。通信できるようになってから、もう一度行ってください。この端末だけ先に共有をやめるには、「この端末の結び付けを外す」を使えます。その場合、サーバーの共有と、ほかの人の共有は、そのまま残ります${
+    kind === "close"
+      ? "（通信できるようになったら、ログインして、共有を終了してください）"
+      : ""
+  }。この端末のイベントは、そのまま使えます。${XLSX_EXPORT_GUIDE_TEXT}`;
+
+const NOT_SENT_TEXT =
+  "サーバーへ送られません（この端末のイベントには残ります）。";
+
+/**
+ * What the device holds for the room that the server has not confirmed, and
+ * what becomes of it when the user goes on (plan 5.6, the decision of
+ * 2026-12-14): where the room can send, the unsent changes are sent first.
+ * That holds for ending the room too: the members' devices keep what they
+ * received, so the host's last changes should reach them before the end.
+ * A change that waits for the user's answer, and a record this version
+ * cannot read, are never sent by going on.
+ */
+const unconfirmedText = (
+  outbox: OutboxSummary | null,
+  attentionCount: number,
+  fate: RoomUnsentFate,
+  kind: Exclude<Confirm, null>,
+): string => {
+  const unsent = outbox?.unsent ?? 0;
+  const unknown = outbox?.unknown ?? 0;
+  const unreadable = outbox?.unreadable ?? 0;
+  const waiting = [
+    ...(unsent > 0 ? [`まだ送っていない購入の記録の変更が${unsent}件`] : []),
+    ...(unknown > 0
+      ? [`送ったが、届いたかどうかを確かめられていない変更が${unknown}件`]
+      : []),
+  ];
+  const held = [
+    ...(attentionCount > 0 ? [`確認待ちの変更が${attentionCount}件`] : []),
+    ...(unreadable > 0
+      ? [`このアプリの版では読めない変更の記録が${unreadable}件`]
+      : []),
+  ];
+  if (fate !== "send-first") {
+    const all = [...waiting, ...held];
+    if (!all.length) return "";
+    return `この端末には、${all.join("、")}あります。続けると、これらは${NOT_SENT_TEXT}${
+      fate === "sent-later" && kind === "unlink" && waiting.length
+        ? "外さずに待てば、まだ送っていない購入の記録の変更は、通信が戻ったときに自動で送られます。"
+        : ""
+    }`;
+  }
+  return `${
+    waiting.length
+      ? `この端末には、${waiting.join("、")}あります。続けると、先にこれらをサーバーへ送ります。`
+      : "この端末には、まだ送っていない変更があります。続けると、先にこれをサーバーへ送ります。"
+  }${
+    held.length ? `${held.join("、")}あります。これらは${NOT_SENT_TEXT}` : ""
+  }`;
+};
+
+const ACTION_LABEL: Readonly<Record<Exclude<Confirm, null>, string>> = {
+  close: "終了する",
+  leave: "退出する",
+  unlink: "結び付けを外す",
+};
+
+/** Shown when the unsent changes could not be sent before a way out. */
+const unsentLeftText = (kind: Exclude<Confirm, null>): string =>
+  `送っていない変更を、サーバーへ送り切れませんでした。通信の状態と、同期の表示（「要確認」を含む）を確かめて、もう一度お試しください。送らずに${ACTION_LABEL[kind]}こともできます。その場合、送れなかった変更は${NOT_SENT_TEXT}`;
+
+/**
+ * Shown before the question itself, while the room is connected and changes
+ * wait for the user's answer (plan 5.6, the decision of 2026-12-14): they
+ * can still be answered and sent, and are not sent by going on.
+ */
+const attentionFirstText = (
+  kind: Exclude<Confirm, null>,
+  count: number,
+): string =>
+  `「要確認」に、確認待ちの変更が${count}件あります。${ACTION_LABEL[kind]}前に、確かめてください（「やめる」を押してこの画面を閉じ、イベントの画面の、同期の表示にある「要確認を開く」から確かめられます）。確かめずに${ACTION_LABEL[kind]}と、これらは${NOT_SENT_TEXT}`;
 
 function InviteSection({
   roomId,
@@ -57,7 +157,7 @@ function InviteSection({
   roomId: string;
   session: SharingSession;
 }) {
-  const [confirming, setConfirming] = React.useState(false);
+  const [confirming, setConfirming] = React.useState<InviteConfirm>(null);
   const [copied, setCopied] = React.useState(false);
   const action = useAsyncAction();
   const { state, reload } = useLoaded(
@@ -66,13 +166,24 @@ function InviteSection({
   );
   const fieldRef = React.useRef<HTMLInputElement>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
-  useReturnFocus(confirming ? "replace-invite" : null, containerRef);
+  useReturnFocus(confirming, containerRef);
+  // The invite is read again after it changed, and this part is drawn anew.
+  // The panel then puts the focus on its heading, as after any button that
+  // gives way to its result.
+  const changed = () => {
+    setConfirming(null);
+    setCopied(false);
+    reload();
+  };
   const replace = () =>
     action.run(async () => {
       await session.actions.replaceInvite(roomId);
-      setConfirming(false);
-      setCopied(false);
-      reload();
+      changed();
+    });
+  const revoke = () =>
+    action.run(async () => {
+      await session.actions.revokeInvite(roomId);
+      changed();
     });
   if (state.status === "loading")
     return (
@@ -138,27 +249,46 @@ function InviteSection({
           <InviteQr text={url} />
         </>
       ) : (
-        <p className={noteClass}>使える招待がありません。</p>
+        <p className={noteClass} data-testid="sharing-invite-none">
+          使える招待がありません。新しい人は参加できません。
+        </p>
       )}
       {confirming ? (
         <ConfirmGroup
-          label="招待の作り直しの確認"
-          text={CONFIRM_TEXT["replace-invite"]}
-          confirmLabel="作り直す"
+          label={
+            confirming === "revoke-invite"
+              ? "招待を止める確認"
+              : "招待の作り直しの確認"
+          }
+          text={CONFIRM_TEXT[confirming]}
+          confirmLabel={confirming === "revoke-invite" ? "止める" : "作り直す"}
           busy={action.busy}
-          onConfirm={replace}
-          onCancel={() => setConfirming(false)}
+          onConfirm={confirming === "revoke-invite" ? revoke : replace}
+          onCancel={() => setConfirming(null)}
         />
       ) : (
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={action.busy}
-          data-confirm-trigger="replace-invite"
-          onClick={url ? () => setConfirming(true) : replace}
-        >
-          {url ? "招待を作り直す" : "招待を作る"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={action.busy}
+            data-confirm-trigger="replace-invite"
+            onClick={url ? () => setConfirming("replace-invite") : replace}
+          >
+            {url ? "招待を作り直す" : "招待を作る"}
+          </button>
+          {url && (
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={action.busy}
+              data-confirm-trigger="revoke-invite"
+              onClick={() => setConfirming("revoke-invite")}
+            >
+              招待を止める
+            </button>
+          )}
+        </div>
       )}
       <ErrorNote message={action.error} />
     </div>
@@ -191,10 +321,63 @@ const RoomDetail: React.FC<{
   onAttach,
 }) => {
   const [confirm, setConfirm] = React.useState<Confirm>(null);
+  /** The member the host is asked about taking out. */
+  const [removing, setRemoving] = React.useState<string | null>(null);
+  const [removedNote, setRemovedNote] = React.useState(false);
+  const removedNoteRef = React.useRef<HTMLParagraphElement>(null);
+  const [fallback, setFallback] = React.useState<"close" | "leave" | null>(
+    null,
+  );
+  const [outbox, setOutbox] = React.useState<OutboxSummary | null>(null);
   const [progress, setProgress] = React.useState<string | null>(null);
   const action = useAsyncAction();
   const sectionRef = React.useRef<HTMLElement>(null);
-  useReturnFocus(confirm, sectionRef);
+  useReturnFocus(confirm ?? (removing && `remove:${removing}`), sectionRef);
+  // What the device still holds for the room is read when a way out is
+  // asked about, so the question can say what would not be sent.
+  const { outboxSummary } = session;
+  React.useEffect(() => {
+    setOutbox(null);
+    if (!confirm) return;
+    let live = true;
+    outboxSummary(roomId).then(
+      (summary) => {
+        if (live) setOutbox(summary);
+      },
+      // Without the count the question is asked as before.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [confirm, outboxSummary, roomId]);
+  const attentionCount = useRoomAttentionCount(roomId, session.syncSource);
+  const unsentFate = useRoomUnsentFate(roomId, session.syncSource);
+  /**
+   * The way out that was asked for and could not send the unsent changes
+   * first: the user may try again, or go on without sending.
+   */
+  const [unsentLeft, setUnsentLeft] = React.useState<Confirm>(null);
+  React.useEffect(() => {
+    if (confirm !== unsentLeft) setUnsentLeft(null);
+  }, [confirm, unsentLeft]);
+  /**
+   * The way out for which the user chose to go on without answering the
+   * changes that wait in the attention list.
+   */
+  const [attentionPassed, setAttentionPassed] = React.useState<Confirm>(null);
+  React.useEffect(() => {
+    if (confirm !== attentionPassed) setAttentionPassed(null);
+  }, [confirm, attentionPassed]);
+  const canSend = useRoomCanSend(roomId, session.syncSource);
+  // While the room is connected, the changes that wait for an answer are
+  // named first: the question itself comes after the user's "go on".
+  const attentionFirst =
+    confirm !== null &&
+    canSend &&
+    attentionCount > 0 &&
+    attentionPassed !== confirm &&
+    unsentLeft !== confirm;
   // Another tab sends and receives for this device. This tab shows the room
   // screen, but it neither reads the server nor changes what the device
   // stores for the room: the tab in charge would not learn of it in time.
@@ -211,7 +394,9 @@ const RoomDetail: React.FC<{
   );
   // A question that was open when the role moved to another tab is withdrawn.
   React.useEffect(() => {
-    if (otherTabInCharge) setConfirm(null);
+    if (!otherTabInCharge) return;
+    setConfirm(null);
+    setRemoving(null);
   }, [otherTabInCharge]);
   const otherTabNoteId = React.useId();
   // What was read while logged in is not shown after a logout: the invite
@@ -230,13 +415,67 @@ const RoomDetail: React.FC<{
     snapshot?.members && followedMembers
       ? followedMembers.length
       : (snapshot?.room.memberUids.length ?? 0);
-  const run = (kind: Exclude<Confirm, null | "replace-invite">) =>
+  const run = (kind: Exclude<Confirm, null>, withoutSending = false) =>
     action.run(async () => {
-      if (kind === "close") await session.actions.closeRoom(roomId);
-      else if (kind === "leave") await session.actions.leaveRoom(roomId);
-      else await session.actions.unlinkRoom(roomId);
+      setFallback(null);
+      // Every way out sends first what the room can send now (plan 5.6):
+      // afterwards it could not be sent, and the other devices keep what
+      // they received until then.
+      if (unsentFate === "send-first" && !withoutSending) {
+        setProgress("送っていない変更を、サーバーへ送っています…");
+        let sent: boolean;
+        try {
+          sent = await waitForRoomSent(session.syncSource, roomId);
+        } finally {
+          setProgress(null);
+        }
+        if (!sent) {
+          setUnsentLeft(kind);
+          return;
+        }
+      }
+      try {
+        if (kind === "close") await session.actions.closeRoom(roomId);
+        else if (kind === "leave") await session.actions.leaveRoom(roomId);
+        else await session.actions.unlinkRoom(roomId);
+      } catch (error) {
+        // The server cannot be reached: the way to stop on this device alone
+        // is named (protocol 4.4). Nothing is done without the user.
+        // The question is withdrawn, so that the button named is on screen.
+        if (
+          kind !== "unlink" &&
+          link &&
+          isSharingServerError(error, "network")
+        ) {
+          setFallback(kind);
+          setConfirm(null);
+        }
+        throw error;
+      }
       onBack();
     });
+  const ask = (kind: Exclude<Confirm, null>) => {
+    setRemoving(null);
+    setConfirm(kind);
+  };
+  const remove = (memberUid: string) =>
+    action.run(async () => {
+      await session.actions.removeMember(roomId, memberUid);
+      setRemoving(null);
+      setRemovedNote(true);
+      // A room this tab follows receives the new member list by itself.
+      if (!followedMembers) reload();
+    });
+  // The button that asked goes with the member: the focus goes to the note
+  // that says what to do about the invite. It goes there whatever holds it
+  // at that moment: the member list this tab follows loses the member a
+  // little before or after the server's answer, and the button that asked
+  // may be on screen again in between.
+  React.useLayoutEffect(() => {
+    if (removedNote) removedNoteRef.current?.focus();
+  }, [removedNote]);
+  const canRemove =
+    snapshot?.role === "host" && snapshot.phase === "open" && !otherTabInCharge;
   const resume = () => {
     if (!eventItems) return;
     action.run(async () => {
@@ -343,9 +582,40 @@ const RoomDetail: React.FC<{
                 className="my-1 list-disc pl-5 text-sm"
               >
                 {members.map((member) => (
-                  <li key={member.uid}>
+                  <li
+                    key={member.uid}
+                    className="my-1"
+                    data-testid="sharing-room-member"
+                  >
                     {member.nickname}
                     {member.role === "host" && "（共有を始めた人）"}
+                    {canRemove &&
+                      member.role !== "host" &&
+                      (removing === member.uid ? (
+                        <ConfirmGroup
+                          label="参加者を外す確認"
+                          text={`「${member.nickname}」さんを、この共有から外します。外した人には、共有の内容が届かなくなり、その人の端末のイベントはそのまま残ります。その人が共有していた回る順番は、サーバーから削除されます。よろしいですか？`}
+                          confirmLabel="外す"
+                          confirmClassName={dangerButtonClass}
+                          busy={action.busy}
+                          onConfirm={() => remove(member.uid)}
+                          onCancel={() => setRemoving(null)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className={`${buttonClass} ml-2`}
+                          disabled={action.busy || confirm !== null}
+                          aria-label={`${member.nickname}さんを外す`}
+                          data-confirm-trigger={`remove:${member.uid}`}
+                          onClick={() => {
+                            setRemovedNote(false);
+                            setRemoving(member.uid);
+                          }}
+                        >
+                          外す
+                        </button>
+                      ))}
                   </li>
                 ))}
               </ul>
@@ -380,27 +650,68 @@ const RoomDetail: React.FC<{
           )}
         </>
       )}
+      {/*
+        Outside the part that is drawn again when the room is read again: the
+        focus rests here after a member was taken out.
+      */}
+      {removedNote && (
+        <p
+          ref={removedNoteRef}
+          tabIndex={-1}
+          role="status"
+          className={warningClass}
+          data-testid="sharing-member-removed"
+        >
+          参加者を外しました。{REMOVED_MEMBER_TEXT}
+        </p>
+      )}
+      {link &&
+        (snapshot?.phase === "closed" || snapshot?.phase === "expired") && (
+          <p className={noteClass} data-testid="sharing-room-ended-guide">
+            この共有では、送受信を行いません。この端末のイベントは、そのまま見たり、変更したりできます。
+            {XLSX_EXPORT_GUIDE_TEXT}
+          </p>
+        )}
       {/* 先に置いておき、後から文を入れる（読み上げに確実に渡すため）。 */}
       <p role="status" className={progress ? noteClass : undefined}>
         {progress}
       </p>
       <ErrorNote message={action.error} />
-      {confirm && confirm !== "replace-invite" && !otherTabInCharge ? (
+      {fallback && link && (
+        <p className={warningClass} data-testid="sharing-offline-fallback">
+          {offlineFallbackText(fallback)}
+        </p>
+      )}
+      {confirm && !otherTabInCharge ? (
         <ConfirmGroup
           label="確認"
-          text={CONFIRM_TEXT[confirm]}
+          text={
+            attentionFirst
+              ? attentionFirstText(confirm, attentionCount)
+              : unsentLeft === confirm
+                ? unsentLeftText(confirm)
+                : `${unconfirmedText(outbox, attentionCount, unsentFate, confirm)}${CONFIRM_TEXT[confirm]}`
+          }
           confirmLabel={
-            confirm === "close"
-              ? "終了する"
-              : confirm === "leave"
-                ? "退出する"
-                : "結び付けを外す"
+            attentionFirst
+              ? "確かめずに進む"
+              : unsentLeft === confirm
+                ? `送らずに${ACTION_LABEL[confirm]}`
+                : ACTION_LABEL[confirm]
           }
           confirmClassName={
-            confirm === "unlink" ? primaryButtonClass : dangerButtonClass
+            attentionFirst
+              ? buttonClass
+              : confirm === "unlink" && unsentLeft !== "unlink"
+                ? primaryButtonClass
+                : dangerButtonClass
           }
           busy={action.busy}
-          onConfirm={() => run(confirm)}
+          onConfirm={() =>
+            attentionFirst
+              ? setAttentionPassed(confirm)
+              : run(confirm, unsentLeft === confirm)
+          }
           onCancel={() => setConfirm(null)}
         />
       ) : (
@@ -411,7 +722,7 @@ const RoomDetail: React.FC<{
               className={buttonClass}
               disabled={action.busy}
               data-confirm-trigger="close"
-              onClick={() => setConfirm("close")}
+              onClick={() => ask("close")}
             >
               共有を終了する
             </button>
@@ -422,7 +733,7 @@ const RoomDetail: React.FC<{
               className={buttonClass}
               disabled={action.busy}
               data-confirm-trigger="leave"
-              onClick={() => setConfirm("leave")}
+              onClick={() => ask("leave")}
             >
               {snapshot.phase === "open" ? "退出する" : "一覧から外す"}
             </button>
@@ -445,7 +756,7 @@ const RoomDetail: React.FC<{
               disabled={action.busy || otherTabInCharge}
               aria-describedby={otherTabInCharge ? otherTabNoteId : undefined}
               data-confirm-trigger="unlink"
-              onClick={() => setConfirm("unlink")}
+              onClick={() => ask("unlink")}
             >
               この端末の結び付けを外す
             </button>

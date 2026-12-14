@@ -58,6 +58,7 @@ import {
   issueInvite,
   joinRoom,
   leaveRoom,
+  removeMember,
   type RoomServiceContext,
 } from "./roomService";
 import { prepareSharedContent } from "./sharingRoomActions";
@@ -506,6 +507,65 @@ describe.skipIf(!emulatorHost)("maps and routes under the real rules", () => {
         0,
       );
       expect(await count(`sharingRooms/${roomId}/members/host/routes`)).toBe(1);
+    });
+
+    // M5（plan 9.3 No. 8、protocol 5.7）：hostがmemberを外すと、そのmemberのrouteも同じwriteで消える。
+    it("takes a member out with that member's routes in one write, and closes the room to the account", async () => {
+      const roomId = await openRoom(items(2), hostStores(), [
+        "member",
+        "other",
+      ]);
+      const dayId = await routeDayId(DAY);
+      for (const uid of ["member", "other", "host"])
+        await serverOf(uid).putRoute(roomId, uid, dayId, route(["item-0"]), 1);
+
+      // Only the host may, and never the host itself.
+      await expect(
+        removeMember(contextOf("other"), roomId, "member"),
+      ).rejects.toMatchObject({ code: "not_authorized" });
+      await expect(
+        removeMember(contextOf("host"), roomId, "host"),
+      ).rejects.toMatchObject({ code: "host_must_close_room" });
+
+      await removeMember(contextOf("host"), roomId, "member");
+
+      expect((await read(`sharingRooms/${roomId}`))?.memberUids).toEqual([
+        "host",
+        "other",
+      ]);
+      expect(await read(`sharingRooms/${roomId}/members/member`)).toBe(
+        undefined,
+      );
+      expect(await read(`sharingRooms/${roomId}/joinProofs/member`)).toBe(
+        undefined,
+      );
+      expect(await count(`sharingRooms/${roomId}/members/member/routes`)).toBe(
+        0,
+      );
+      expect(await count(`sharingRooms/${roomId}/members/other/routes`)).toBe(
+        1,
+      );
+      expect(await count(`sharingRooms/${roomId}/members/host/routes`)).toBe(1);
+      // The account reads nothing of the room any more.
+      await expect(serverOf("member").listItems(roomId)).rejects.toMatchObject({
+        code: "not_authorized",
+      });
+      await expect(
+        serverOf("member").putRoute(
+          roomId,
+          "member",
+          dayId,
+          route(["item-1"]),
+          1,
+        ),
+      ).rejects.toMatchObject({ code: "not_authorized" });
+      // Asked again, nothing is left to do.
+      await removeMember(contextOf("host"), roomId, "member");
+      // The account tidies its own list afterwards.
+      await leaveRoom(contextOf("member"), roomId);
+      expect((await read("sharingUsers/member"))?.joinedRoomIds ?? []).toEqual(
+        [],
+      );
     });
 
     it("deletes the maps, the settings and every route when the host ends the room", async () => {

@@ -81,6 +81,8 @@ M3の後の状態:
   ある。性能は測定していない。
 - M4b（地図とroute）の試験は、同じ4種類とworkerへ足した（6.2bの表）。rulesとその試験は、M2のままで
   ある。通った検査は、実行計画5.5bの実施結果にある。性能は測定していない。
+- M5（offlineとlifecycle）の試験は、同じ4種類へ足した（10章の「M5の時点」）。rulesとその試験は、
+  M2のままである。通った検査は、実行計画5.6の実施記録にある。性能は測定していない。
 
 ## 3. 現行command
 
@@ -168,9 +170,14 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
   確かめていない。
 - 各試験の前に、emulatorのdataとaccountを消し、受付の設定（`sharingConfig/runtime`）を入れ直す。
 - 試験fileは、`sharing-rooms.spec.ts`（作成、招待、参加）、`sharing-sync.spec.ts`（同期。M4で追加）、
-  `sharing-maps-routes.spec.ts`（地図とroute。M4bで追加）である。端末を作る手順と、roomへ入る手順は、
+  `sharing-maps-routes.spec.ts`（地図とroute。M4bで追加）、`sharing-offline-lifecycle.spec.ts`
+  （offlineとlifecycle。M5で追加）である。端末を作る手順と、roomへ入る手順は、
   `sharingDevices.ts`にまとめた。地図とrouteの試験は、端末の保存領域（アプリのIndexedDB）と、
   emulatorの文書（管理用の読取）を直接読んで、内容を比べる。
+- offlineの試験は、「通信が切れた」を、その端末（browser context）からemulatorへのrequestを止めて
+  模擬する（FirestoreとAuthenticationの2つのaddress）。Service Workerを止めているので、browserを
+  offlineにしたままでは再読み込みができないためである。再読み込みの間も、emulatorへのrequestは
+  止めたままにする。outboxは、共有databaseの`sharingOutbox`を直接読んで確かめる。
 - `quality`、`quality:local`、通常CI、rulesの試験のworkflowには含めていない。共有の画面、room操作、
   loginの往復、rulesを変えたときに、手元で実行する。JDKが要る（下）。
 
@@ -368,9 +375,12 @@ rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装し�
 
 - 8.3のうち、書込直後の応答喪失の模擬、作成の途中で止まったroomの再開（M3、M5）。rulesの試験では、
   同じoperation IDのやり直しと、他のmemberが進めた後のやり直しを、protocol 5.4のtransactionで
-  確かめている。
+  確かめている。応答喪失の後のやり直しは、M5で、clientの試験へ足した（10章の「M5の時点」。
+  emulatorでは、適用済みの操作と、未適用の操作を、再読み込みの後に同じoperation IDで送る）。
 - 8.4のうち、room終了とitem mutationの競合、招待の再発行とjoinの競合、member退出とoutboxの送信の
   競合（M4、M5）。rulesの試験では、終了後・再発行後・退出後の書込が拒否されることを確かめている。
+  M5では、removeされたmemberの端末が、残っていたoutboxを送らずに止まることを、emulatorとE2Eで
+  確かめた。同時に走らせて競合させる試験は、足していない。
 - 8.5のうち、test用projectで行う項目と、8.6（deploy）。これらは、確認用のpage
   （`artifacts/sharing-m2-real-check-20261211/`）を使って、手で1回行った（8.5、8.6の末尾）。
 
@@ -706,6 +716,64 @@ M4の時点（2026-12-12）:
 | server write gate OFF        | 自動retryを停止                        |
 | 無料枠の超過                 | 失敗を区別して表示し、local dataを保つ |
 | storage quota                | local dataを削除しない                 |
+
+M5の時点（2026-12-14）の試験。fileの場所は、書いていないものは`src/features/sharing/`の下である。
+
+| case                         | 試験                                                                                                                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 操作前offline                | `data/sharingSync.offline.test.ts`（outboxへ入るのは購入の記録だけ。つながっていない間の商品内容の変更は、自動では送らない）、`components/SharingSync.integration.test.tsx` |
+| offline中の実行列の変更      | `data/sharingMapRouteSync.test.ts`（再読み込みを挟む場合を含む）                                                                                                            |
+| offline中のhostの地図の変更  | `data/sharingMapRouteSync.test.ts`、`components/SharingMapStatus.integration.test.tsx`（M4b）                                                                               |
+| 地図の受信の途中で切断       | `data/sharingMapRouteSync.test.ts`（M4b。版の合わないpartを反映しない）。切断そのものの模擬は、まだない                                                                     |
+| 送信前切断                   | `data/sharingSync.offline.test.ts`、E2E（`sharing-offline-lifecycle.spec.ts`）                                                                                              |
+| 送信中切断                   | `data/sharingSync.offline.test.ts`（応答が無い、送った後の失敗、20秒のtimeout、遅れて届いた応答）、`data/sharingSync.emulator.test.ts`（適用済みと未適用）                  |
+| 書込成功、listener断         | `data/sharingSync.test.ts`（M4。応答で確定する）                                                                                                                            |
+| listenerだけ切断             | `data/sharingSync.test.ts`（M4）、`data/sharingSync.offline.test.ts`（無料枠の超過の後の10分待ち）                                                                          |
+| tab reload                   | `data/sharingSync.offline.test.ts`、`data/sharingSync.emulator.test.ts`、E2E（`sharing-offline-lifecycle.spec.ts`。つながらないままの再読み込みと、その後の購入の記録）     |
+| outbox保存前のtab終了        | `data/sharingSync.offline.test.ts`（outboxで説明が付かない違いを「要確認」に示す。outboxを書けない場合）                                                                    |
+| device sleep／PWA background | `data/sharingSync.offline.test.ts`（timerが遅れた後に画面へ戻る場合の模擬）。実際のsleepとPWAは、手動（12章）                                                               |
+| Auth tokenの期限切れ         | `data/sharingSync.offline.test.ts`（同じoperation IDでやり直す。3回断られたら止める）                                                                                       |
+| logout                       | `data/sharingSync.offline.test.ts`（端末に残し、同じaccountが戻ったら送る。別のaccountの記録は送らない）                                                                    |
+| room終了後                   | `data/sharingSync.offline.test.ts`（どれだけ待っても送らない。「もう一度つなぐ」では違いを先に示す）                                                                        |
+| member退出後                 | `data/sharingSync.offline.test.ts`、`data/sharingSync.emulator.test.ts`、E2E（`sharing-offline-lifecycle.spec.ts`。removeされた端末）                                       |
+| protocol mismatch            | `data/sharingSync.offline.test.ts`（止まる）。表示は`domain/syncState.test.ts`                                                                                              |
+| server write gate OFF        | `data/sharingSync.offline.test.ts`、`data/sharingSync.emulator.test.ts`（始めるときに1回読み、閉じていれば受信もしない。開いた後に続きから送る）                            |
+| 無料枠の超過                 | `data/sharingSync.offline.test.ts`、`domain/syncState.test.ts`、`components/SharingSync.integration.test.tsx`（「上限のため待機中」と「再確認」）                           |
+| storage quota                | `data/sharingSync.offline.test.ts`（outboxを書けない場合に、memoryの中で続ける）。local dataを消さないことは、7章の既存の試験                                               |
+
+ほかにM5で足した試験:
+
+- outboxの記録の読み取りと集計（`domain/outbox.test.ts`）、共有databaseへの保存（`data/sharingRepository.integration.test.ts`）。
+- 再試行の待ち時間の±20%（`data/sharingSync.offline.test.ts`、`data/sharingMapRouteSync.test.ts`）。
+- 切断に気づく合図（browserの`offline`と`online`、画面へ戻ったとき、最終確認時刻の更新の失敗。
+  `data/sharingSync.offline.test.ts`）。
+- 90秒ごとの確認（2026-12-14の決定。`data/sharingSync.offline.test.ts`。90秒に1回だけ読む。90秒と
+  15秒の内に気づく。画面を開いていない間、止まったroom、無料枠の超過の後の待ちの間は、読まない）。
+- 招待の停止とmemberのremove（`data/roomService.test.ts`、`data/sharingRoomActions.test.ts`、
+  `data/sharingMapRouteSync.emulator.test.ts`、`components/SharingFlows.integration.test.tsx`。画面は、
+  axeの検査を含む。E2Eは`sharing-offline-lifecycle.spec.ts`）。
+- 終了の削除を、止まった場所ごとにやり直す（`data/roomService.test.ts`）。
+- 退出、終了、結び付けの解除の確認に出す件数と、通信の失敗の後の案内
+  （`components/SharingFlows.integration.test.tsx`）。
+- 退出と結び付けの解除の前に、送れる場面では未送信を送ること（2026-12-14の決定）。待つ処理は
+  `domain/syncState.test.ts`（送り終わった、接続待ちになった、止まった、「要確認」になった、20秒の
+  時間切れ）。画面は`components/SharingFlows.integration.test.tsx`（送ってから外す。送り切れなければ
+  行わず、「送らずに…」を選べる。接続待ちと、終わったroomでは、待たずに確認する。hostの終了も
+  同じ。「要確認」が残っているときは、先にそれを示し、「確かめずに進む」の後に確認へ進む。接続待ちの
+  ときは、その段を挟まない）。E2Eは
+  `sharing-offline-lifecycle.spec.ts`（書込の応答を止めた端末で、結び付けを外す。応答が届くまで
+  外れず、変更は1回だけ適用される）。退出と、送り切れなかった場合のE2Eは、足していない。
+
+M5で試験していないもの:
+
+- 実際の回線の切断、実際のsleep、PWAのbackgroundからの復帰、実機（手動。12章）。
+- Service Workerを通る動き（E2Eでは止めている。3章）。
+- 終了の後にXLSXへ出力する操作そのもの（案内の表示は試験した。出力は、既存の試験のままである）。
+- 退出とremoveの後に、受け取った地図が端末に残ること（`SHR-MAP-008`。終了の後の分は、M4bの試験にある）。
+- 共有中の性能（15章）。
+- 90秒ごとの確認で、実際の切断に気づくまでの時間（実機。計算では最長105秒ほど）。
+- 退出・終了の前の送信、送り切れなかった場合、「要確認」を先に示す段を、実際の同期と通した動き
+  （E2Eは、結び付けの解除で送り切れた場合の1件だけである）。実機。
 
 ## 11. 複数tab
 

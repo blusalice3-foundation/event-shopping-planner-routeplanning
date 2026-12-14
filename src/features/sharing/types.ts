@@ -94,6 +94,48 @@ export interface RouteStateRecord {
 }
 
 /**
+ * Where a change of this device stands that the server has not confirmed
+ * (protocol 4.3). The states an operation ends in (`confirmed`, `conflict`,
+ * `failed`, `discarded`) are not stored: the record is deleted then.
+ */
+export type OutboxState =
+  /** Not sent yet. */
+  | "queued"
+  /** A request carrying it is on its way. */
+  | "sending"
+  /** Sent, and no answer came: the server may or may not hold it. */
+  | "outcome_unknown"
+  /** Not sent while the room is stopped (see `blockedCode`). */
+  | "blocked";
+
+/**
+ * One change of a purchase record this device made and the server has not
+ * confirmed (store `sharingOutbox`). Only purchase records are kept here
+ * (SHR-OFF-001). The operation is sent again with the same `operationId`
+ * and the same `fields`, by the account that made it and no other.
+ */
+export interface OutboxRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  operationId: string;
+  roomId: string;
+  /** The account that made the change. */
+  uid: string;
+  itemId: string;
+  kind: "purchase";
+  /** The four fields of the purchase record after the change. */
+  fields: unknown;
+  /** The `rowVersion` the change was made on. */
+  expectedVersion: number;
+  state: OutboxState;
+  /** Why it is blocked: an error code of the protocol, or "link". */
+  blockedCode: string | null;
+  createdAt: number;
+  /** How many requests have carried it. */
+  attempts: number;
+  lastAttemptAt: number | null;
+}
+
+/**
  * The key of this device's settings in the store `sharingRoomState`. A room
  * ID is a Firestore document ID, which cannot contain "/", so no room has it.
  */
@@ -189,6 +231,17 @@ export interface SharingRuntime {
   ): Promise<void>;
   listRouteStates(roomId: string): Promise<RouteStateRecord[]>;
   storeRouteStates(records: readonly RouteStateRecord[]): Promise<void>;
+  /**
+   * The changes of one room the server has not confirmed, as stored. A
+   * record this version cannot read is returned as it is: the caller leaves
+   * it alone and never sends it (see `readOutboxRecord`).
+   */
+  listOutbox(roomId: string): Promise<unknown[]>;
+  /** Stores `records` and deletes those of `removedOperationIds`, in one step. */
+  storeOutbox(
+    records: readonly OutboxRecord[],
+    removedOperationIds?: readonly string[],
+  ): Promise<void>;
   /** The settings of this device; the defaults when none were stored. */
   readDeviceSettings(): Promise<SharingDeviceSettings>;
   storeDeviceSettings(settings: SharingDeviceSettings): Promise<void>;

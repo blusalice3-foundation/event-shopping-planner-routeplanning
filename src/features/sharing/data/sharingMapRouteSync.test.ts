@@ -663,6 +663,134 @@ describe("sharing routes", () => {
   });
 });
 
+// M5 (plan 5.6): what was changed while the server could not be reached is
+// sent in its last state once it can be, also after the page was loaded again.
+describe("changes made while the device is offline", () => {
+  const routeOf = async (uid: string) =>
+    world.routes
+      .get(ROOM_ID)
+      ?.get(uid)
+      ?.get(await routeDayId(DAY));
+  const offline = (): void => {
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+  };
+  /** The same device after the page was loaded again. */
+  const reloaded = (before: SyncDevice, uid: string): SyncDevice => {
+    const source = before.source();
+    const options = {
+      uid,
+      role: uid === "host" ? ("host" as const) : ("member" as const),
+      items: before.items(),
+      replicas: before.stored(),
+      outbox: new Map(before.outboxStore),
+      sharedStates: {
+        maps: new Map(before.sharedStates.maps),
+        routes: new Map(before.sharedStates.routes),
+      },
+      shared: {
+        maps: { ...source.maps },
+        hallDefinitions: Object.fromEntries(
+          Object.entries(source.hallDefinitions).map(([key, halls]) => [
+            key,
+            [...halls],
+          ]),
+        ),
+        consistency: source.consistency,
+        executeModeItems: { ...source.executeModeItems },
+      },
+    };
+    before.sync.stop();
+    return createSyncDevice(world, clock, options);
+  };
+
+  it("sends the own route once, in its last state, when the server is back", async () => {
+    host();
+    const b = member("member", { executeModeItems: { [DAY]: ["c"] } });
+    await clock.settle();
+    const puts = (): number =>
+      world.routes.get(ROOM_ID)?.get("member") ? calls("member putRoute") : 0;
+    const before = puts();
+
+    offline();
+    for (const order of [["a"], ["a", "b"], ["b", "c", "a"]]) {
+      b.save((draft) => {
+        draft.executeModeItems[EVENT_NAME] = { [DAY]: order };
+      });
+      await clock.settle(60_000);
+    }
+    expect(b.room().routes?.unsent).toBe(true);
+    expect((await routeOf("member"))?.itemIds).toEqual(["c"]);
+
+    world.down = null;
+    b.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+    const route = await routeOf("member");
+    expect(route?.itemIds).toEqual(["b", "c", "a"]);
+    expect(route?.rowVersion).toBe(2);
+    expect(b.room().routes?.unsent).toBe(false);
+    // The tries that did not reach the server wrote nothing.
+    expect(puts()).toBeGreaterThan(before);
+  });
+
+  it("sends the own route after a reload that happened while offline", async () => {
+    host();
+    const first = member("member", { executeModeItems: { [DAY]: ["c"] } });
+    await clock.settle();
+    offline();
+    first.save((draft) => {
+      draft.executeModeItems[EVENT_NAME] = { [DAY]: ["b", "a"] };
+    });
+    await settleSend();
+    expect(first.routeStates()[0]).toMatchObject({ unsent: true });
+
+    const second = reloaded(first, "member");
+    await clock.settle(30_000);
+    expect((await routeOf("member"))?.itemIds).toEqual(["c"]);
+
+    world.down = null;
+    second.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+    expect((await routeOf("member"))?.itemIds).toEqual(["b", "a"]);
+    expect(second.room().routes?.unsent).toBe(false);
+    expect(second.routeStates()[0]).toMatchObject({ unsent: false });
+  });
+
+  it("sends the host's halls and map in their last state after a reload that happened while offline", async () => {
+    const first = host();
+    const b = member();
+    await clock.settle();
+    offline();
+    first.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "一")];
+    });
+    await settleSend();
+    first.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "二")];
+    });
+    await settleSend();
+    expect(first.room().maps?.unsent).toBe(true);
+    const writes = calls("host putMap");
+
+    const second = reloaded(first, "host");
+    await clock.settle(30_000);
+    expect(hallsOf(b).map((entry) => entry.name)).toEqual(["東", "西"]);
+
+    world.down = null;
+    world.announce(ROOM_ID);
+    second.hint("online");
+    b.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+    expect(second.room().maps?.unsent).toBe(false);
+    expect(hallsOf(b).map((entry) => entry.name)).toEqual(["二"]);
+    // One write carried the last state.
+    expect(calls("host putMap")).toBeGreaterThan(writes);
+    expect(serverMaps()[0]?.catalog.halls.map((entry) => entry.name)).toEqual([
+      "二",
+    ]);
+  });
+});
+
 describe("a device that shares its items only", () => {
   it("neither sends nor follows maps and routes", async () => {
     const a = createSyncDevice(world, clock, {

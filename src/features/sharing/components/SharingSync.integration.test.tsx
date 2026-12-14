@@ -184,6 +184,157 @@ describe("the line of the sync state", () => {
   });
 });
 
+// M5：届いたかどうか分からない変更、上限による待機、前の接続で送れなかった変更。
+describe("the line of the sync state while the outcome is not known", () => {
+  const network = () => new SharingServerError("network");
+
+  // 完了条件：outcome_unknownを、成功、通常pendingとして表示しない。
+  it("names a change that was sent and got no answer, and is in sync only after the server confirmed it", async () => {
+    renderStrip(b, "member");
+    world.failNext("commitItemOperations", network(), { after: true });
+    act(() => b.edit("a", { purchaseStatus: "Purchased" }));
+    await settle();
+
+    const strip = screen.getByTestId("sharing-sync-strip");
+    expect(strip).toHaveAttribute("data-sync-tone", "offline");
+    expect(strip).toHaveAttribute("data-sync-unknown", "1");
+    expect(strip).toHaveTextContent("接続待ち（結果不明 1件）");
+    expect(strip).not.toHaveTextContent("同期済み");
+    expect(strip).not.toHaveTextContent("未送信");
+    expect(screen.getByTestId("sharing-sync-detail")).toHaveTextContent(
+      "届いたかどうかを確かめられていない",
+    );
+    // The device's own screen keeps the change meanwhile.
+    expect(b.fields("a")?.purchaseStatus).toBe("Purchased");
+
+    await settle(2_000);
+    expect(screen.getByTestId("sharing-sync-strip")).toHaveAttribute(
+      "data-sync-tone",
+      "synced",
+    );
+    expect(screen.getByTestId("sharing-sync-strip")).toHaveAttribute(
+      "data-sync-unknown",
+      "0",
+    );
+    expect(screen.queryByTestId("sharing-sync-detail")).toBeNull();
+    expect(world.items.get(ROOM_ID)?.get("a")?.rowVersion).toBe(2);
+  });
+
+  // plan 9.3 No. 3。
+  it("says that the free quota ran out and when it tries next, and tries once when asked", async () => {
+    renderStrip(b, "member");
+    await act(async () => {
+      world.breakListeners(new SharingServerError("quota_exceeded"));
+    });
+    await settle();
+    const strip = screen.getByTestId("sharing-sync-strip");
+    expect(strip).toHaveAttribute("data-sync-tone", "offline");
+    expect(strip).toHaveTextContent("上限のため待機中");
+    const detail = screen.getByTestId("sharing-sync-detail");
+    expect(detail).toHaveTextContent("上限に達した");
+    expect(detail).toHaveTextContent(/次に試す時刻：\d{1,2}:\d{2}ごろ。/);
+
+    // Waiting does nothing for a long while; the user may ask for one try.
+    await settle(60_000);
+    expect(screen.getByTestId("sharing-sync-strip")).toHaveTextContent(
+      "上限のため待機中",
+    );
+    fireEvent.click(screen.getByTestId("sharing-sync-refresh"));
+    await settle();
+    expect(screen.getByTestId("sharing-sync-strip")).toHaveAttribute(
+      "data-sync-tone",
+      "synced",
+    );
+  });
+
+  it("says that changes an earlier connection could not send are still on the device, and sends none", async () => {
+    world.down = network;
+    const before = world.calls.filter((call) =>
+      call.endsWith(" commitItemOperations"),
+    ).length;
+    const c = createSyncDevice(world, clock, {
+      uid: "member",
+      role: "member",
+      items: [shoppingItem("a", { purchaseStatus: "Purchased" }), ITEMS[1]!],
+      outbox: new Map([
+        [
+          "old-op",
+          {
+            schemaVersion: 1,
+            operationId: "old-op",
+            roomId: ROOM_ID,
+            uid: "member",
+            itemId: "a",
+            kind: "purchase",
+            fields: {
+              purchaseStatus: "Purchased",
+              limitedPurchasedQuantity: null,
+              price: null,
+              remarks: "",
+            },
+            expectedVersion: 1,
+            state: "blocked",
+            blockedCode: "room_closed",
+            createdAt: 5,
+            attempts: 1,
+            lastAttemptAt: 6,
+          },
+        ],
+      ]),
+    });
+    renderStrip(c, "member");
+    await settle(5_000);
+    const note = screen.getByTestId("sharing-sync-isolated");
+    expect(note).toHaveTextContent(
+      "前に送れなかった購入の記録の変更が1件残っています。自動では送りません。",
+    );
+    expect(
+      world.calls.filter((call) => call.endsWith(" commitItemOperations")),
+    ).toHaveLength(before);
+    c.sync.stop();
+  });
+});
+
+// M5（SHR-OFF-001）：つながっていない間の、品目の内容の変更は、自動では送らない。
+describe("a change of the content the host made while the server could not be reached", () => {
+  it("is listed to decide, and is sent when the host says so", async () => {
+    renderStrip(a, "host");
+    world.failNext("getRoom", new SharingServerError("network"));
+    act(() => a.hint("offline"));
+    await settle();
+    expect(screen.getByTestId("sharing-sync-strip")).toHaveTextContent(
+      "接続待ち",
+    );
+
+    act(() => a.edit("a", { title: "新刊セット" }));
+    await settle(2_000);
+    const strip = screen.getByTestId("sharing-sync-strip");
+    expect(strip).toHaveAttribute("data-sync-tone", "attention");
+    expect(strip).toHaveTextContent("要確認 1件");
+    expect(serverFields(world, "a")?.title).toBe("新刊A");
+
+    fireEvent.click(screen.getByTestId("sharing-attention-open"));
+    const entry = within(
+      screen.getByRole("dialog", { name: "要確認の変更" }),
+    ).getByTestId("sharing-attention-item");
+    expect(entry).toHaveTextContent(
+      "サーバーとつながっていない間に行った、品目の内容の変更です",
+    );
+    expect(entry).toHaveTextContent("自動では送りません。");
+    fireEvent.click(
+      within(entry).getByRole("button", { name: "この端末の変更を送る" }),
+    );
+    await settle();
+    expect(serverFields(world, "a")?.title).toBe("新刊セット");
+    expect(b.fields("a")?.title).toBe("新刊セット");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("sharing-sync-strip")).toHaveAttribute(
+      "data-sync-tone",
+      "synced",
+    );
+  });
+});
+
 describe("a change that met another member's change", () => {
   it("shows both values and sends the device's change again when asked", async () => {
     renderStrip(b, "member");

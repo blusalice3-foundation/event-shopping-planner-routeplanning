@@ -14,6 +14,7 @@ import {
 } from "../features/consistency/domain/externalMapLayout";
 import {
   createSharingSync,
+  type ConnectivityHint,
   type SharingSync,
 } from "../features/sharing/data/sharingSync";
 import {
@@ -29,6 +30,7 @@ import {
 import type { RoomSyncView } from "../features/sharing/domain/syncState";
 import type {
   MapStateRecord,
+  OutboxRecord,
   ReplicaRecord,
   RoomLinkRecord,
   RouteStateRecord,
@@ -246,6 +248,12 @@ export interface SyncDevice {
   /** While true the application refuses changes from outside. */
   refuseApply: boolean;
   stored(): ReplicaRecord[];
+  /** The outbox store of the sharing database, as it is now. */
+  outbox(): OutboxRecord[];
+  /** The store itself, to hand to the device that stands for a reload. */
+  outboxStore: Map<string, unknown>;
+  /** What the browser tells about the connection and the screen. */
+  hint(hint: ConnectivityHint): void;
   room(): RoomSyncView;
   setSession(uid: string | null): void;
   setLinks(links: RoomLinkRecord[]): void;
@@ -267,6 +275,8 @@ export interface SyncDevice {
   refuseLayout: boolean;
   mapStates(): MapStateRecord[];
   routeStates(): RouteStateRecord[];
+  /** The stores themselves, to hand to the device that stands for a reload. */
+  sharedStates: SharedStateStores;
 }
 
 /** The maps, halls, per-day settings and execute lists of a device's event. */
@@ -280,6 +290,12 @@ export interface SharedStores {
   rotations?: Record<string, unknown>;
   /** Default: the codec that works in place, without a worker. */
   codec?: MapCodec;
+}
+
+/** The stores of the sharing database for maps and own routes. */
+export interface SharedStateStores {
+  maps: Map<string, MapStateRecord>;
+  routes: Map<string, RouteStateRecord>;
 }
 
 export interface SyncDeviceOptions {
@@ -297,6 +313,25 @@ export interface SyncDeviceOptions {
   signedIn?: boolean;
   /** What the sharing database holds as settings; default: none chosen. */
   settings?: DeviceSettingsStore;
+  /**
+   * The outbox store of the sharing database, by operation ID. Handed to a
+   * second device, it is the same database after a reload. Default: empty.
+   */
+  outbox?: Map<string, unknown>;
+  /** While true the outbox store refuses writes. */
+  refuseOutbox?: () => boolean;
+  /**
+   * What the sharing database holds about the maps and the own routes.
+   * Handed to a second device, it is the same database after a reload.
+   */
+  sharedStates?: SharedStateStores;
+  /**
+   * Where in its range (0 to 1) a wait before a retry falls. Default: the
+   * middle, so a wait is as long as its base.
+   */
+  random?: () => number;
+  /** Whether the app is on screen. Default: it is. */
+  visible?: () => boolean;
   /** Default: the room and the event of `seedRoom`. */
   roomId?: string;
   eventName?: string;
@@ -344,7 +379,13 @@ export function createSyncDevice(
   const runtimeListeners = new Set<(state: SharingRuntimeState) => void>();
   const sessionListeners = new Set<() => void>();
   let uid: string | null = options.signedIn === false ? null : options.uid;
+  // A device that stands for a reload goes on after the IDs its outbox
+  // already holds (the real IDs are random and never repeat).
   let operationCount = 0;
+  for (const operationId of options.outbox?.keys() ?? []) {
+    const stored = new RegExp(`^${options.uid}-op-(\\d+)$`).exec(operationId);
+    if (stored) operationCount = Math.max(operationCount, Number(stored[1]));
+  }
   const settings = options.settings ?? createDeviceSettingsStore();
   const stores = options.shared;
   const codec = stores?.codec ?? inPlaceMapCodec;
@@ -364,8 +405,12 @@ export function createSyncDevice(
     hallRouteSettings: {},
     eventConsistency: ofEvent(stores?.consistency),
   };
-  const mapStates = new Map<string, MapStateRecord>();
-  const routeStates = new Map<string, RouteStateRecord>();
+  const mapStates =
+    options.sharedStates?.maps ?? new Map<string, MapStateRecord>();
+  const routeStates =
+    options.sharedStates?.routes ?? new Map<string, RouteStateRecord>();
+  const outbox = options.outbox ?? new Map<string, unknown>();
+  const hintListeners = new Set<(hint: ConnectivityHint) => void>();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
     settings,
@@ -399,6 +444,11 @@ export function createSyncDevice(
     applied: [],
     refuseApply: false,
     stored: () => [...replicas.values()],
+    outbox: () => [...outbox.values()] as OutboxRecord[],
+    outboxStore: outbox,
+    hint(hint) {
+      for (const listener of [...hintListeners]) listener(hint);
+    },
     room() {
       const view = device.sync
         .getState()
@@ -436,6 +486,7 @@ export function createSyncDevice(
     refuseLayout: false,
     mapStates: () => [...mapStates.values()],
     routeStates: () => [...routeStates.values()],
+    sharedStates: { maps: mapStates, routes: routeStates },
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
@@ -484,6 +535,16 @@ export function createSyncDevice(
       storeReplicas: async (records) => {
         for (const record of records) replicas.set(record.itemId, record);
       },
+      listOutbox: async (room) =>
+        [...outbox.values()].filter(
+          (record) => (record as { roomId?: unknown }).roomId === room,
+        ),
+      storeOutbox: async (records, removed = []) => {
+        if (options.refuseOutbox?.()) throw new Error("refused");
+        for (const operationId of removed) outbox.delete(operationId);
+        for (const record of records)
+          outbox.set(record.operationId, structuredClone(record));
+      },
       readDeviceSettings: async () => ({ ...settings.stored }),
       storeDeviceSettings: async (next) => {
         if (settings.refuseStore) throw new Error("refused");
@@ -525,7 +586,12 @@ export function createSyncDevice(
     now: clock.now,
     newId: () => `${options.uid}-op-${++operationCount}`,
     schedule: clock.schedule,
-    visible: () => true,
+    visible: options.visible ?? (() => true),
+    random: options.random ?? (() => 0.5),
+    connectivity(listener) {
+      hintListeners.add(listener);
+      return () => hintListeners.delete(listener);
+    },
   });
   return device;
 }

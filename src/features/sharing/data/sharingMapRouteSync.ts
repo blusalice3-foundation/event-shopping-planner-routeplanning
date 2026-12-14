@@ -110,6 +110,11 @@ export interface MapRouteRoom {
   now: () => number;
   /** Runs `work` after `ms` unless the room has ended by then. */
   later: (work: () => void, ms: number) => void;
+  /**
+   * How long to wait before a failed exchange is tried again: `backoff`
+   * with its jitter, or the longer wait after the free quota ran out.
+   */
+  retryWait: (error: unknown, backoff: number) => number;
   publish: () => void;
   notify: (text: string, tone: SyncNotice["tone"]) => void;
   /** A listener ended: the room's connection decides what follows. */
@@ -462,13 +467,13 @@ export function createMapRouteSession(
       // A day the host has just named can now take this device's route.
       sendRoutesSoon(0);
     },
-    () => {
+    (error) => {
       if (mapView.working) setMaps({ working: false });
       receiveDelay = Math.min(
         RETRY_MAX_MS,
         receiveDelay ? receiveDelay * 2 : RETRY_FIRST_MS,
       );
-      room.later(receive, receiveDelay);
+      room.later(receive, room.retryWait(error, receiveDelay));
     },
   );
   const receiveSoon = settled(receive);
@@ -594,7 +599,7 @@ export function createMapRouteSession(
         RETRY_MAX_MS,
         sendDelay ? sendDelay * 2 : RETRY_FIRST_MS,
       );
-      room.later(send, sendDelay);
+      room.later(send, room.retryWait(error, sendDelay));
     },
     () => {
       // Not sent now. Whether the server holds something else is told from
@@ -754,13 +759,13 @@ export function createMapRouteSession(
       routeDelay = 0;
       setRoutes({ unsent, problem });
     },
-    () => {
+    (error) => {
       setRoutes({ unsent: true });
       routeDelay = Math.min(
         RETRY_MAX_MS,
         routeDelay ? routeDelay * 2 : RETRY_FIRST_MS,
       );
-      room.later(sendRoutes, routeDelay);
+      room.later(sendRoutes, room.retryWait(error, routeDelay));
     },
     () => {
       // Not sent now: the mark stays until the room is live again.

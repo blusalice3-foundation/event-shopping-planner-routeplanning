@@ -15,6 +15,7 @@ import {
   createSharingRoomActions,
   type SharingRoomActions,
 } from "../data/sharingRoomActions";
+import { summarizeOutbox, type OutboxSummary } from "../domain/outbox";
 import {
   resolveRoomLink,
   type LocalEventItemIds,
@@ -40,7 +41,11 @@ export type {
 export type { SharingClientState } from "../data/sharingClient";
 
 export {
+  useRoomAttentionCount,
+  useRoomCanSend,
   useRoomMembers,
+  useRoomUnsentFate,
+  type RoomUnsentFate,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -67,6 +72,11 @@ export interface SharingSession {
   setPendingInvite(secret: string | null): void;
   dismissNotices(): void;
   actions: SharingRoomActions;
+  /**
+   * What this device still holds for a room without the server's answer:
+   * read from the sharing database, so it is known without a session too.
+   */
+  outboxSummary(roomId: string): Promise<OutboxSummary>;
   /** The sync of the rooms this tab follows, for a part that reads it itself. */
   syncSource: SharingSyncSource;
 }
@@ -127,6 +137,12 @@ export function useSharingSession(
     [bridge, client, injectedActions],
   );
 
+  const outboxSummary = useCallback(
+    async (roomId: string) =>
+      summarizeOutbox(await bridge.listOutbox(roomId), roomId),
+    [bridge],
+  );
+
   return {
     bridge: state,
     resolutions,
@@ -142,6 +158,7 @@ export function useSharingSession(
     setPendingInvite: client.setPendingInvite,
     dismissNotices: client.dismissNotices,
     actions,
+    outboxSummary,
     syncSource: bridge,
   };
 }

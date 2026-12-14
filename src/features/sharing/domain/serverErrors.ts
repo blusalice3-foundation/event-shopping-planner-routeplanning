@@ -64,6 +64,13 @@ export const sharingServerErrorText = (code: SharingServerErrorCode): string =>
   DEFAULT_TEXT[code];
 
 export class SharingServerError extends Error {
+  /**
+   * Set by the sender of a write that failed before anything could have been
+   * written (while it was still reading). Without it, a write that failed
+   * for the network may or may not have reached the server.
+   */
+  notApplied = false;
+
   constructor(
     readonly code: SharingServerErrorCode,
     message: string = DEFAULT_TEXT[code],

@@ -14,6 +14,9 @@
  *   is what the sharing database stores.
  * - `inflight` and `queued`: the changes of this device the server has not
  *   answered. While there is one, a received change of that item waits.
+ *   Those of the purchase record are kept in the sharing database as well
+ *   (the outbox, design 10.2), so that a reload, a sleep or a new login
+ *   sends the same operation again, under the same ID.
  *
  * This file does not name the SDK. It is loaded when this tab is in charge
  * of a linked room and an account is signed in.
@@ -24,6 +27,13 @@ import type {
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
 import {
+  isResumableBlock,
+  isResumableStop,
+  operationOfRecord,
+  readOutboxRecord,
+  type ReadOutboxRecord,
+} from "../domain/outbox";
+import {
   ROOM_SETTINGS,
   SHARING_PROTOCOL_VERSION,
   type MemberDocument,
@@ -32,6 +42,7 @@ import {
 import { resolveRoomLink, type RoomLinkStopCause } from "../domain/roomLink";
 import {
   isSharingServerError,
+  SharingServerError,
   type SharingServerErrorCode,
 } from "../domain/serverErrors";
 import { SHARING_LIMITS } from "../domain/shareability";
@@ -86,12 +97,58 @@ export const MEMBER_CONTENT_NOTICE =
   "共有中のイベントでは、品目の内容の変更・追加・削除は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
 export const UNSHAREABLE_NOTICE =
   "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
+export const OFFLINE_CONTENT_NOTICE =
+  "サーバーとつながっていない間に行った、品目の内容の変更・追加・削除は、自動では送りません。つながってから、「要確認」で内容を確かめて送ってください。";
 
 const HEARTBEAT_MS = 2 * 60_000;
 const RETRY_FIRST_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
-const QUOTA_RETRY_MS = 10 * 60_000;
+export const QUOTA_RETRY_MS = 10 * 60_000;
+/** A retry waits its time give or take this share of it. */
+const RETRY_JITTER = 0.2;
+/** A send without an answer for this long counts as an answer that was lost. */
+export const SEND_TIMEOUT_MS = 20_000;
+/** A read that asks whether the server can be reached, and the heartbeat. */
+export const PROBE_TIMEOUT_MS = 15_000;
+/** Coming back to the app asks the server at most this often. */
+const PROBE_MIN_GAP_MS = 30_000;
+/**
+ * While the screen is open and the room is connected, the server is asked
+ * this often whether it can still be reached: one read of the room
+ * (2026-12-14, the user's decision; plan 5.6). A lost connection that the
+ * browser does not report is noticed within this time and the time a read
+ * may take.
+ */
+export const PROBE_INTERVAL_MS = 90_000;
+/** A refused login is tried again this often; the SDK renews it meanwhile. */
+const AUTH_RETRY_LIMIT = 3;
 const NOTICE_LIMIT = 20;
+
+/**
+ * What the browser says about the connection and the screen. A hint only:
+ * it starts a request, and the request's result decides (SHR-OFF-007).
+ */
+export type ConnectivityHint = "online" | "offline" | "visible";
+
+function browserConnectivity(
+  listener: (hint: ConnectivityHint) => void,
+): () => void {
+  if (typeof window === "undefined" || typeof document === "undefined")
+    return () => {};
+  const online = (): void => listener("online");
+  const offline = (): void => listener("offline");
+  const shown = (): void => {
+    if (document.visibilityState === "visible") listener("visible");
+  };
+  window.addEventListener("online", online);
+  window.addEventListener("offline", offline);
+  document.addEventListener("visibilitychange", shown);
+  return () => {
+    window.removeEventListener("online", online);
+    window.removeEventListener("offline", offline);
+    document.removeEventListener("visibilitychange", shown);
+  };
+}
 
 export interface SharingSyncDependencies {
   runtime: Pick<
@@ -100,6 +157,8 @@ export interface SharingSyncDependencies {
     | "subscribe"
     | "listReplicas"
     | "storeReplicas"
+    | "listOutbox"
+    | "storeOutbox"
     | "readDeviceSettings"
     | "storeDeviceSettings"
   >;
@@ -118,6 +177,10 @@ export interface SharingSyncDependencies {
   schedule?(work: () => void, ms: number): () => void;
   /** Whether the app is in front; the heartbeat runs only then. */
   visible?(): boolean;
+  /** A number from 0 up to 1, for the jitter of the retries. */
+  random?(): number;
+  /** Tells `listener` the browser's hints; returns the function that ends it. */
+  connectivity?(listener: (hint: ConnectivityHint) => void): () => void;
 }
 
 export type { SharingSync };
@@ -161,6 +224,13 @@ interface Room {
   linkStop: RoomLinkStopCause | null;
   /** The first comparison with the server and with the local event is done. */
   ready: boolean;
+  /**
+   * The local event has been compared with what this device knows of the
+   * room: at the start with the stored records and the outbox (design 10.2),
+   * otherwise with the first answer of the server. From then on the changes
+   * of this device are collected, also while the server is not yet reached.
+   */
+  scanned: boolean;
   items: Map<string, ItemSync>;
   /** Items with a change to send. */
   active: Set<string>;
@@ -194,7 +264,47 @@ interface Room {
   lastConfirmedAt: number | null;
   /** The maps and routes of the room; null where they are not shared. */
   shared: MapRouteSession | null;
+  /** The outbox as the sharing database holds it, by operation ID. */
+  outbox: Map<string, ReadOutboxRecord>;
+  /** The writes of the outbox, one after the other. */
+  outboxWork: Promise<void>;
+  outboxScheduled: boolean;
+  /**
+   * Records of an earlier session that are not sent again (the room had
+   * stopped for good). They stay until this session has compared the event
+   * with the server; what still differs is then shown to the user.
+   */
+  isolated: Set<string>;
+  /** Stored records this version cannot read. Never sent, never deleted. */
+  unreadableOutbox: number;
+  /**
+   * The operations a request has carried: `flying` while it is on its way,
+   * `unknown` once it ended without an answer.
+   */
+  sent: Map<string, "flying" | "unknown">;
+  tries: Map<
+    string,
+    { createdAt: number; attempts: number; lastAttemptAt: number | null }
+  >;
+  /**
+   * The room stopped for a reason after which nothing is sent again as it
+   * is. The session of the room starts anew when the user asks.
+   */
+  frozen: boolean;
+  /** The server's switch was read for this connection. */
+  gateChecked: boolean;
+  /** Until when the session waits because the free quota ran out. */
+  quotaUntil: number | null;
+  authRetries: number;
+  probing: boolean;
+  lastProbeAt: number;
+  cancelConnect: (() => void) | null;
+  cancelSend: (() => void) | null;
+  connectAttempt: number;
 }
+
+/** A request that got no answer in time. */
+const timedOut = (): SharingServerError => new SharingServerError("network");
 
 const sameState = (a: ItemState, b: ItemState): boolean =>
   a === null || b === null ? a === b : sharedItemFieldsEqual(a, b);
@@ -252,8 +362,17 @@ export function createSharingSync(
     (() =>
       typeof document === "undefined" ||
       document.visibilityState === "visible");
+  const random = dependencies.random ?? Math.random;
+  /** A retry's wait, give or take a fifth, so devices do not retry in step. */
+  const jittered = (ms: number): number =>
+    Math.round(ms * (1 - RETRY_JITTER + 2 * RETRY_JITTER * random()));
 
   const rooms = new Map<string, Room>();
+  /**
+   * The operations of rooms that stopped for good in this tab, by room: a
+   * session that follows such a room again does not send them.
+   */
+  const gaveUp = new Map<string, Set<string>>();
   /** The members whose routes the user looks at, by room. */
   const routeWatch = new Map<string, readonly string[]>();
   const listeners = new Set<() => void>();
@@ -302,9 +421,16 @@ export function createSharingSync(
       room.marksDirty = false;
     }
     let pendingCount = 0;
+    let unknownCount = 0;
     for (const itemId of room.active) {
       const sync = room.items.get(itemId);
-      if (sync) pendingCount += sync.queued.length + (sync.inflight ? 1 : 0);
+      if (!sync) continue;
+      pendingCount += sync.queued.length + (sync.inflight ? 1 : 0);
+      if (
+        sync.inflight &&
+        room.sent.get(sync.inflight.operationId) === "unknown"
+      )
+        unknownCount += 1;
     }
     return {
       roomId: room.roomId,
@@ -315,6 +441,9 @@ export function createSharingSync(
       stopCode: room.stopCode,
       linkStop: room.linkStop,
       pendingCount,
+      unknownCount,
+      isolatedCount: room.isolated.size + room.unreadableOutbox,
+      quotaRetryAt: room.phase === "reconnecting" ? room.quotaUntil : null,
       attention: [...room.attention.values()],
       members: room.members,
       marks: room.marks,
@@ -330,6 +459,8 @@ export function createSharingSync(
     queueMicrotask(() => {
       publishQueued = false;
       if (stopped) return;
+      // Whatever changed may have changed what the outbox has to hold.
+      for (const room of rooms.values()) scheduleOutbox(room);
       state = {
         rooms: [...rooms.values()].map(viewOf),
         notices,
@@ -359,15 +490,141 @@ export function createSharingSync(
     // The maps and routes that waited for the server are handled now.
     if (phase === "live" && room.ready) room.shared?.resume();
   };
-  const later = (room: Room, work: () => void, ms: number): void => {
+  const later = (room: Room, work: () => void, ms: number): (() => void) => {
     const cancel = schedule(() => {
       room.timers.delete(cancel);
       if (room.alive) work();
     }, ms);
     room.timers.add(cancel);
+    return () => {
+      room.timers.delete(cancel);
+      cancel();
+    };
   };
+  /**
+   * `work`, given up after `ms`: the returned promise then rejects as a
+   * failure of the network. An answer that still comes goes to `late`.
+   */
+  const withTimeout = <T>(
+    room: Room,
+    work: Promise<T>,
+    ms: number,
+    late?: (value: T) => void,
+  ): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      let over = false;
+      const cancel = later(
+        room,
+        () => {
+          over = true;
+          reject(timedOut());
+        },
+        ms,
+      );
+      work.then(
+        (value) => {
+          if (over) {
+            if (room.alive) late?.(value);
+            return;
+          }
+          cancel();
+          resolve(value);
+        },
+        (error: unknown) => {
+          if (over) return;
+          cancel();
+          reject(error);
+        },
+      );
+    });
 
   // ── the sharing database ──────────────────────────────────────────────
+  /** What the outbox has to hold now: the unconfirmed purchase changes. */
+  const outboxOf = (room: Room): Map<string, ReadOutboxRecord> => {
+    const wanted = new Map<string, ReadOutboxRecord>();
+    // Kept as they are until this session has compared the event.
+    for (const operationId of room.isolated) {
+      const record = room.outbox.get(operationId);
+      if (record) wanted.set(operationId, record);
+    }
+    const blocked = room.phase === "stopped";
+    for (const itemId of room.active) {
+      const sync = room.items.get(itemId);
+      if (!sync) continue;
+      const operations = sync.inflight
+        ? [sync.inflight, ...sync.queued]
+        : sync.queued;
+      for (const operation of operations) {
+        // Only the purchase record is kept for later (SHR-OFF-001).
+        if (operation.kind !== "purchase") continue;
+        const tries = room.tries.get(operation.operationId) ?? {
+          createdAt: now(),
+          attempts: 0,
+          lastAttemptAt: null,
+        };
+        room.tries.set(operation.operationId, tries);
+        const sent = room.sent.get(operation.operationId);
+        wanted.set(operation.operationId, {
+          schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+          operationId: operation.operationId,
+          roomId: room.roomId,
+          uid: room.uid,
+          itemId: operation.itemId,
+          kind: "purchase",
+          fields: operation.fields,
+          expectedVersion: operation.expectedVersion,
+          state: blocked
+            ? "blocked"
+            : sent === "flying"
+              ? "sending"
+              : sent === "unknown"
+                ? "outcome_unknown"
+                : "queued",
+          blockedCode: blocked ? (room.stopCode ?? "link") : null,
+          ...tries,
+        });
+      }
+    }
+    return wanted;
+  };
+  /** Brings the stored outbox in line; resolves when it has been written. */
+  const flushOutbox = (room: Room): Promise<void> => {
+    room.outboxScheduled = false;
+    const wanted = outboxOf(room);
+    const records: ReadOutboxRecord[] = [];
+    const removed: string[] = [];
+    for (const [operationId, record] of wanted) {
+      const stored = room.outbox.get(operationId);
+      if (
+        !stored ||
+        stored.state !== record.state ||
+        stored.blockedCode !== record.blockedCode ||
+        stored.expectedVersion !== record.expectedVersion ||
+        stored.attempts !== record.attempts
+      )
+        records.push(record);
+    }
+    for (const operationId of room.outbox.keys())
+      if (!wanted.has(operationId)) {
+        removed.push(operationId);
+        room.sent.delete(operationId);
+        room.tries.delete(operationId);
+      }
+    if (!records.length && !removed.length) return room.outboxWork;
+    room.outbox = wanted;
+    // A write that fails leaves the changes in this session's memory. After
+    // a restart they are found as a difference and shown to the user.
+    room.outboxWork = room.outboxWork
+      .then(() => runtime.storeOutbox(records, removed))
+      .catch(() => {});
+    return room.outboxWork;
+  };
+  function scheduleOutbox(room: Room): void {
+    if (room.outboxScheduled || !room.alive) return;
+    room.outboxScheduled = true;
+    later(room, () => void flushOutbox(room), 0);
+  }
+
   const flushStore = (room: Room): void => {
     room.storeScheduled = false;
     if (!room.toStore.size) return;
@@ -457,9 +714,13 @@ export function createSharingSync(
       serverChangedByUid: sync.server?.purchaseUpdatedByUid ?? null,
       changes: sendable,
       canReapply:
-        (kind === "conflict" || kind === "held") && sendable.length > 0,
+        (kind === "conflict" || kind === "held" || kind === "offline") &&
+        sendable.length > 0,
     });
   };
+  /** Attention kinds whose changes are told from `view` each time. */
+  const followsView = (kind: SyncAttentionKind | undefined): boolean =>
+    kind === "held" || kind === "offline";
   /** Nothing is sent for the item until the user has answered. */
   const hold = (
     room: Room,
@@ -563,6 +824,16 @@ export function createSharingSync(
       hold(room, sync, "unshareable", local, []);
       notify(UNSHAREABLE_NOTICE, "warning");
       return;
+    } else if (
+      room.phase !== "live" &&
+      changes.some((change) => change.kind !== "purchase")
+    ) {
+      // Only the purchase record waits for the server by itself
+      // (SHR-OFF-001). A change of the content made while the server cannot
+      // be reached is sent once the user has seen it next to the server's.
+      hold(room, sync, "offline", local, heldChanges(sync, local));
+      notify(OFFLINE_CONTENT_NOTICE, "warning");
+      return;
     }
     sync.queued = changes.map((change) => ({
       ...change,
@@ -608,8 +879,8 @@ export function createSharingSync(
         sync.held = false;
         room.attention.delete(itemId);
       } else {
-        if (attention?.kind === "held")
-          attend(room, sync, "held", local, heldChanges(sync, local));
+        if (attention && followsView(attention.kind))
+          attend(room, sync, attention.kind, local, heldChanges(sync, local));
         else if (attention)
           room.attention.set(itemId, {
             ...attention,
@@ -629,6 +900,19 @@ export function createSharingSync(
       return;
     }
     if (startup) {
+      if (sync.inflight || sync.queued.length) {
+        // The operations of the stored outbox account for what this device
+        // holds: they go on as they are, under their own IDs.
+        if (sameState(local, applyChanges(base, sync.queued))) {
+          room.active.add(itemId);
+          return;
+        }
+        // The outbox does not hold the device's last change (the tab ended
+        // before it was stored): nothing of it is sent before the user has
+        // seen both values.
+        sync.inflight = null;
+        dropQueued(room, sync);
+      }
       // The server already holds what this device holds: nothing to send.
       if (sameState(local, serverState(sync))) reconcile(room, sync, local);
       else {
@@ -720,6 +1004,13 @@ export function createSharingSync(
     // is not compared with the room: its differences would be sent as
     // changes of this device.
     if (!linkHolds(room, list)) return false;
+    if (room.frozen) {
+      // The room ended for this device: what changes here from now on is not
+      // collected for it. If the room is ever followed again, the session
+      // starts anew and shows what differs.
+      room.lastList = list;
+      return true;
+    }
     const seen = new Map<string, ShoppingItem>();
     for (const item of list) {
       seen.set(item.id, item);
@@ -853,6 +1144,8 @@ export function createSharingSync(
     const sync = room.items.get(result.itemId);
     const operation = sync?.inflight;
     if (!sync || operation?.operationId !== result.operationId) return;
+    // The server has answered for it: the outcome is known.
+    room.sent.delete(operation.operationId);
     if (result.outcome === "not-attempted") {
       sync.inflight = null;
       sync.queued.unshift(operation);
@@ -931,10 +1224,63 @@ export function createSharingSync(
       return code === "not_authorized" ? "member_inactive" : code;
     }
   };
-  const sendFailed = async (room: Room, error: unknown): Promise<void> => {
+  /** Waits, then sends again: the same operations, under the same IDs. */
+  const retrySend = (room: Room, quota: boolean): void => {
+    if (quota) room.quotaUntil = now() + QUOTA_RETRY_MS;
+    room.sendDelay = quota
+      ? QUOTA_RETRY_MS
+      : Math.min(
+          RETRY_MAX_MS,
+          room.sendDelay ? room.sendDelay * 2 : RETRY_FIRST_MS,
+        );
+    setPhase(room, "reconnecting");
+    room.cancelSend?.();
+    room.cancelSend = later(
+      room,
+      () => {
+        room.cancelSend = null;
+        void pump(room);
+      },
+      quota ? room.sendDelay : jittered(room.sendDelay),
+    );
+    publish();
+  };
+  /** Whether the account of the room is still the one logged in. */
+  const sameAccount = (room: Room): boolean =>
+    dependencies.session()?.uid === room.uid;
+  const sendFailed = async (
+    room: Room,
+    error: unknown,
+    operations: readonly ItemOperation[],
+    unknownBefore: ReadonlySet<string>,
+  ): Promise<void> => {
+    // A failure of the network after the request left: the server may hold
+    // the operations or not. Any other failure wrote nothing.
+    const lost = !isSharingServerError(error)
+      ? true
+      : error.code === "network" && !error.notApplied;
+    for (const { operationId } of operations) {
+      // An answer that came late has settled it meanwhile.
+      if (room.sent.get(operationId) !== "flying") continue;
+      if (lost || unknownBefore.has(operationId))
+        room.sent.set(operationId, "unknown");
+      else room.sent.delete(operationId);
+    }
+    publish();
     // A room that stopped while the request was on its way stays stopped.
     if (room.phase === "stopped") return;
     let code = codeOf(error);
+    if (
+      code === "not_authenticated" &&
+      sameAccount(room) &&
+      room.authRetries < AUTH_RETRY_LIMIT
+    ) {
+      // The SDK renews an expired login by itself: the same operations are
+      // sent again after it.
+      room.authRetries += 1;
+      retrySend(room, false);
+      return;
+    }
     if (
       code === "not_authorized" ||
       code === "revision_conflict" ||
@@ -975,15 +1321,7 @@ export function createSharingSync(
       code = cause;
     }
     if (code === "network" || code === "quota_exceeded") {
-      room.sendDelay =
-        code === "quota_exceeded"
-          ? QUOTA_RETRY_MS
-          : Math.min(
-              RETRY_MAX_MS,
-              room.sendDelay ? room.sendDelay * 2 : RETRY_FIRST_MS,
-            );
-      setPhase(room, "reconnecting");
-      later(room, () => void pump(room), room.sendDelay);
+      retrySend(room, code === "quota_exceeded");
       return;
     }
     stopRoom(room, code);
@@ -991,6 +1329,9 @@ export function createSharingSync(
   async function pump(room: Room): Promise<void> {
     if (room.sending || !room.ready || !room.alive || room.phase === "stopped")
       return;
+    // After the free quota ran out nothing is sent before the wait is over,
+    // whatever the user changes meanwhile; the timer of the wait sends it.
+    if (room.quotaUntil !== null && room.quotaUntil > now()) return;
     const operations: ItemOperation[] = [];
     const limit = room.solo ? 1 : ROOM_SETTINGS.itemBatchSize;
     for (const itemId of room.active) {
@@ -1012,30 +1353,82 @@ export function createSharingSync(
       if (operations.length >= limit) break;
     }
     if (!operations.length) {
+      // What waited for a retry was settled in another way (an answer that
+      // came late): with the listeners attached, nothing is waited for.
+      if (room.listening && room.phase === "reconnecting") {
+        room.cancelSend?.();
+        room.cancelSend = null;
+        room.sendDelay = 0;
+        room.quotaUntil = null;
+        setPhase(room, "live");
+      }
       finishBurst(room);
       publish();
       return;
     }
     room.sending = true;
+    const unknownBefore = new Set<string>();
+    const time = now();
+    for (const operation of operations) {
+      const { operationId } = operation;
+      if (room.sent.get(operationId) === "unknown")
+        unknownBefore.add(operationId);
+      room.sent.set(operationId, "flying");
+      if (operation.kind !== "purchase") continue;
+      const tries = room.tries.get(operationId);
+      room.tries.set(operationId, {
+        createdAt: tries?.createdAt ?? time,
+        attempts: (tries?.attempts ?? 0) + 1,
+        lastAttemptAt: time,
+      });
+    }
+    const landed = (operationId: string): void => {
+      if (room.sent.get(operationId) !== "flying") return;
+      if (unknownBefore.has(operationId)) room.sent.set(operationId, "unknown");
+      else room.sent.delete(operationId);
+    };
     publish();
+    // The outbox says "on its way" before the request leaves: a tab that
+    // ends now finds the operation again as one without an answer.
+    await flushOutbox(room);
+    if (!room.alive) return;
+    // The room may have stopped while the outbox was being written.
+    if ((room.phase as RoomSyncPhase) === "stopped") {
+      room.sending = false;
+      for (const operation of operations) landed(operation.operationId);
+      publish();
+      return;
+    }
     let results: ItemOperationResult[];
     try {
-      results = await room.server.commitItemOperations(
-        room.roomId,
-        room.uid,
-        operations,
+      results = await withTimeout(
+        room,
+        room.server.commitItemOperations(room.roomId, room.uid, operations),
+        SEND_TIMEOUT_MS,
+        (late) => {
+          // The answer came after all: it settles what it names.
+          for (const result of late) settle(room, result);
+          publish();
+          schedulePump(room);
+        },
       );
     } catch (error) {
       room.sending = false;
-      if (room.alive) await sendFailed(room, error);
+      if (room.alive) await sendFailed(room, error, operations, unknownBefore);
       return;
     }
     room.sending = false;
     if (!room.alive) return;
     room.denials = 0;
     room.sendDelay = 0;
+    room.authRetries = 0;
+    room.cancelSend?.();
+    room.cancelSend = null;
     for (const result of results) settle(room, result);
-    if (room.listening) setPhase(room, "live");
+    if (room.listening) {
+      room.quotaUntil = null;
+      setPhase(room, "live");
+    }
     publish();
     schedulePump(room);
   }
@@ -1126,9 +1519,9 @@ export function createSharingSync(
       if (sync.held && sameState(local, serverState(sync))) {
         sync.held = false;
         room.attention.delete(record.itemId);
-      } else if (sync.held && attention?.kind === "held")
+      } else if (sync.held && attention && followsView(attention.kind))
         // The fields that fit depend on what the server holds.
-        attend(room, sync, "held", local, heldChanges(sync, local));
+        attend(room, sync, attention.kind, local, heldChanges(sync, local));
       else if (attention)
         room.attention.set(record.itemId, {
           ...attention,
@@ -1166,22 +1559,49 @@ export function createSharingSync(
   const detach = (room: Room): void => {
     for (const release of room.detach.splice(0)) release();
   };
+  const cancelRetries = (room: Room): void => {
+    room.cancelConnect?.();
+    room.cancelConnect = null;
+    room.cancelSend?.();
+    room.cancelSend = null;
+  };
   function stopRoom(room: Room, code: SharingServerErrorCode | null): void {
     detach(room);
+    cancelRetries(room);
     room.stopCode = code;
     room.listening = false;
+    room.quotaUntil = null;
+    // After a stop that is not lifted by waiting, nothing this session holds
+    // is sent as it is (SHR-OFF-006): the outbox keeps it as blocked, and a
+    // session that follows the room again starts from the beginning.
+    if (!isResumableStop(code)) room.frozen = true;
     setPhase(room, "stopped");
     publish();
   }
-  const retryConnect = (room: Room): void => {
+  const retryConnect = (room: Room, quota: boolean): void => {
     detach(room);
     room.listening = false;
-    room.connectDelay = Math.min(
-      RETRY_MAX_MS,
-      room.connectDelay ? room.connectDelay * 2 : RETRY_FIRST_MS,
-    );
+    // Several listeners end together: one wait serves them all.
+    if (room.cancelConnect && !quota) return;
+    if (quota) room.quotaUntil = now() + QUOTA_RETRY_MS;
+    // After the free quota ran out, receiving waits as long as sending does.
+    room.connectDelay = quota
+      ? QUOTA_RETRY_MS
+      : Math.min(
+          RETRY_MAX_MS,
+          room.connectDelay ? room.connectDelay * 2 : RETRY_FIRST_MS,
+        );
     setPhase(room, "reconnecting");
-    later(room, () => void connect(room), room.connectDelay);
+    room.cancelConnect?.();
+    room.cancelConnect = later(
+      room,
+      () => {
+        room.cancelConnect = null;
+        void connect(room);
+      },
+      quota ? room.connectDelay : jittered(room.connectDelay),
+    );
+    publish();
   };
   const connectionFailed = async (
     room: Room,
@@ -1196,7 +1616,17 @@ export function createSharingSync(
       if (!room.alive) return;
       code = cause ?? "network";
     }
-    if (code === "network" || code === "quota_exceeded") retryConnect(room);
+    if (
+      code === "not_authenticated" &&
+      sameAccount(room) &&
+      room.authRetries < AUTH_RETRY_LIMIT
+    ) {
+      // The SDK renews an expired login by itself; tried again after it.
+      room.authRetries += 1;
+      code = "network";
+    }
+    if (code === "network" || code === "quota_exceeded")
+      retryConnect(room, code === "quota_exceeded");
     else stopRoom(room, code);
   };
   const latestTime = (room: Room): ServerTime | null => {
@@ -1226,33 +1656,85 @@ export function createSharingSync(
     }
     room.lastConfirmedAt = now();
     room.connectDelay = 0;
+    room.authRetries = 0;
     room.listening = true;
     if (!room.ready) {
-      // The event is not here (deleted in another way than through the app),
-      // or it holds none of the items the server holds: the room has stopped.
-      if (!scan(room, true)) return;
+      // Compared at the start with the stored records, before the server was
+      // reached.
+      const early = room.scanned;
+      if (!early) {
+        // The event is not here (deleted in another way than through the
+        // app), or it holds none of the items the server holds: the room has
+        // stopped.
+        if (!scan(room, true)) return;
+        room.scanned = true;
+      }
       room.ready = true;
-      for (const sync of room.items.values())
-        reconcile(room, sync, localState(room.lastSeen.get(sync.itemId)));
+      // What an earlier session left blocked for good is given up now: the
+      // event has just been compared with the server, and what still differs
+      // waits for the user's answer.
+      room.isolated.clear();
+      gaveUp.delete(room.roomId);
+      for (const sync of room.items.values()) {
+        const item = room.lastSeen.get(sync.itemId) ?? null;
+        const attention = room.attention.get(sync.itemId);
+        if (early && sync.held && attention?.kind === "held") {
+          // A question asked from the stored records: it is asked again of
+          // what the server holds now, which may have settled it.
+          sync.held = false;
+          room.attention.delete(sync.itemId);
+          evaluate(room, sync.itemId, item, true);
+          continue;
+        }
+        const local = localState(item);
+        if (early && sync.held && attention && followsView(attention.kind))
+          attend(room, sync, attention.kind, local, heldChanges(sync, local));
+        reconcile(room, sync, local);
+      }
     }
-    if (!room.sendDelay) setPhase(room, "live");
+    if (!room.sendDelay) {
+      room.quotaUntil = null;
+      setPhase(room, "live");
+    }
     publish();
     schedulePump(room);
   };
   async function connect(room: Room): Promise<void> {
     detach(room);
+    room.cancelConnect?.();
+    room.cancelConnect = null;
     // Before the server is asked: the event must be the room's (design 5.1).
     // A room that stopped for its event starts anew (`recheckLink`), not here.
-    if (room.linkStop) return;
+    // So does one that stopped for good (`refresh`).
+    if (room.linkStop || room.frozen) return;
     if (!linkHolds(room, application.readItems(room.eventName))) return;
+    // A later call takes over from one that is still waiting for the server.
+    const attempt = ++room.connectAttempt;
+    const current = (): boolean =>
+      room.alive && !room.linkStop && attempt === room.connectAttempt;
     let document: RoomDocument | null;
     try {
+      if (!room.gateChecked) {
+        // Once for each start of the sync: with the server's switch closed,
+        // nothing is received either, and the reason is shown.
+        const gate = await room.server.getRuntimeGate();
+        if (!current()) return;
+        if (!gate?.writesEnabled) {
+          stopRoom(room, "sharing_disabled");
+          return;
+        }
+        if (!gate.protocolVersions.includes(SHARING_PROTOCOL_VERSION)) {
+          stopRoom(room, "protocol_mismatch");
+          return;
+        }
+        room.gateChecked = true;
+      }
       document = await room.server.getRoom(room.roomId);
     } catch (error) {
-      if (!room.linkStop) await connectionFailed(room, error);
+      if (current()) await connectionFailed(room, error);
       return;
     }
-    if (!room.alive || room.linkStop) return;
+    if (!current()) return;
     const stop = roomStopCode(document, room.uid, now());
     if (stop) {
       stopRoom(room, stop);
@@ -1297,16 +1779,84 @@ export function createSharingSync(
     );
     if (room.shared) room.detach.push(room.shared.connect());
   }
+  /**
+   * A request made anyway (the heartbeat) or for this purpose (one read of
+   * the room) that did not reach the server: the room waits for the
+   * connection, and says so, without waiting for the listeners to notice.
+   */
+  const unreachable = (room: Room, error: unknown): void => {
+    if (!room.alive || room.phase !== "live") return;
+    if (codeOf(error) === "network") void connectionFailed(room, error);
+  };
   const heartbeat = (room: Room): void => {
     later(
       room,
       () => {
         if (room.phase === "live" && visible())
-          void room.server.touchMember(room.roomId, room.uid).catch(() => {});
+          void withTimeout(
+            room,
+            room.server.touchMember(room.roomId, room.uid),
+            PROBE_TIMEOUT_MS,
+          ).catch((error: unknown) => unreachable(room, error));
         heartbeat(room);
       },
       HEARTBEAT_MS,
     );
+  };
+  /** Asks the server whether it can be reached, with one read of the room. */
+  const probe = (room: Room): void => {
+    if (!room.alive || room.phase !== "live" || room.probing) return;
+    room.probing = true;
+    room.lastProbeAt = now();
+    void withTimeout(room, room.server.getRoom(room.roomId), PROBE_TIMEOUT_MS)
+      .then(
+        (document) => {
+          if (!room.alive || room.phase !== "live") return;
+          const code = roomStopCode(document, room.uid, now());
+          if (code) stopRoom(room, code);
+        },
+        (error: unknown) => {
+          // A refusal is the listeners' to explain; only the network counts.
+          unreachable(room, error);
+        },
+      )
+      .then(() => {
+        room.probing = false;
+      });
+  };
+  /** Asks every `PROBE_INTERVAL_MS`, while the screen is open. */
+  const watchConnection = (room: Room): void => {
+    later(
+      room,
+      () => {
+        if (visible()) probe(room);
+        watchConnection(room);
+      },
+      PROBE_INTERVAL_MS,
+    );
+  };
+  /** The server may be reachable again: the waiting is cut short. */
+  const retryNow = (room: Room): void => {
+    if (!room.alive || room.phase !== "reconnecting") return;
+    // The wait after the free quota ran out is not cut short.
+    if (room.quotaUntil !== null && room.quotaUntil > now()) return;
+    cancelRetries(room);
+    room.connectDelay = 0;
+    room.sendDelay = 0;
+    if (room.listening) void pump(room);
+    else void connect(room);
+  };
+  const hinted = (hint: ConnectivityHint): void => {
+    for (const room of [...rooms.values()]) {
+      if (hint === "offline") probe(room);
+      else if (room.phase === "reconnecting") retryNow(room);
+      else if (
+        hint === "visible" &&
+        now() - room.lastProbeAt >= PROBE_MIN_GAP_MS
+      )
+        // After a sleep the timers and the listeners may be behind.
+        probe(room);
+    }
   };
   const startRoom = (
     link: RoomLinkRecord,
@@ -1324,6 +1874,7 @@ export function createSharingSync(
       stopCode: null,
       linkStop: null,
       ready: false,
+      scanned: false,
       items: new Map(),
       active: new Set(),
       attention: new Map(),
@@ -1353,6 +1904,22 @@ export function createSharingSync(
       marksDirty: false,
       lastConfirmedAt: null,
       shared: null,
+      outbox: new Map(),
+      outboxWork: Promise.resolve(),
+      outboxScheduled: false,
+      isolated: new Set(),
+      unreadableOutbox: 0,
+      sent: new Map(),
+      tries: new Map(),
+      frozen: false,
+      gateChecked: false,
+      quotaUntil: null,
+      authRetries: 0,
+      probing: false,
+      lastProbeAt: 0,
+      cancelConnect: null,
+      cancelSend: null,
+      connectAttempt: 0,
     };
     if (dependencies.shared) {
       room.shared = createMapRouteSession(
@@ -1364,7 +1931,14 @@ export function createSharingSync(
           server: room.server,
           live: () => room.alive && room.ready && room.phase === "live",
           now,
-          later: (work, ms) => later(room, work, ms),
+          later: (work, ms) => void later(room, work, ms),
+          retryWait: (error, backoff) => {
+            if (!isSharingServerError(error, "quota_exceeded"))
+              return jittered(backoff);
+            room.quotaUntil = now() + QUOTA_RETRY_MS;
+            publish();
+            return QUOTA_RETRY_MS;
+          },
           publish,
           notify,
           listenerFailed: (error) => void connectionFailed(room, error),
@@ -1376,12 +1950,20 @@ export function createSharingSync(
     rooms.set(room.roomId, room);
     publish();
     void (async () => {
+      // Whether this device holds what it last knew of every item of the
+      // room: only then is the event compared before the server is reached.
+      let stored = 0;
+      let complete = true;
       try {
         for (const record of await runtime.listReplicas(room.roomId)) {
           const fields = parseSharedItemFields(record.item);
           // A record this version cannot read is not used; the item is read
           // from the server like one that was never stored.
-          if (!fields) continue;
+          if (!fields) {
+            complete = false;
+            continue;
+          }
+          stored += 1;
           const sync = itemOf(room, record.itemId);
           const deleted = record.deleted === true;
           sync.view = {
@@ -1405,14 +1987,82 @@ export function createSharingSync(
         }
       } catch {
         // Without the stored records everything is read from the server.
+        complete = false;
+      }
+      if (!room.alive) return;
+      try {
+        const restored: ReadOutboxRecord[] = [];
+        const stale: string[] = [];
+        for (const value of await runtime.listOutbox(room.roomId)) {
+          const record = readOutboxRecord(value, room.roomId);
+          // A record this version cannot read is left where it is, and
+          // nothing is sent from it.
+          if (!record) room.unreadableOutbox += 1;
+          // Another account's change is never sent by this one.
+          else if (record.uid !== room.uid) continue;
+          // From before this device took the room in (again): given up.
+          else if (record.createdAt < link.linkedAt)
+            stale.push(record.operationId);
+          else {
+            room.outbox.set(record.operationId, record);
+            // Blocked for good by an earlier session: not sent again.
+            if (
+              isResumableBlock(record) &&
+              !gaveUp.get(room.roomId)?.has(record.operationId)
+            )
+              restored.push(record);
+            else room.isolated.add(record.operationId);
+          }
+        }
+        if (stale.length) void runtime.storeOutbox([], stale).catch(() => {});
+        restored.sort((a, b) => a.createdAt - b.createdAt);
+        for (const record of restored) {
+          const sync = itemOf(room, record.itemId);
+          const operation = operationOfRecord(record);
+          room.tries.set(record.operationId, {
+            createdAt: record.createdAt,
+            attempts: record.attempts,
+            lastAttemptAt: record.lastAttemptAt,
+          });
+          // A request carried it and no answer is known: it is sent again as
+          // it is, and the read inside the transaction decides (protocol 7).
+          const carried =
+            record.state === "sending" ||
+            record.state === "outcome_unknown" ||
+            (record.state === "blocked" && record.attempts > 0);
+          if (carried && !sync.inflight && !sync.queued.length) {
+            sync.inflight = operation;
+            room.sent.set(record.operationId, "unknown");
+          } else sync.queued.push(operation);
+          room.active.add(record.itemId);
+        }
+      } catch {
+        // Without the outbox the unsent changes are found as differences,
+        // and shown to the user before anything is sent.
       }
       if (!room.alive) return;
       room.marksDirty = true;
+      // The event is compared with the stored records and the outbox now
+      // (design 10.2): what differs is shown, and what the user changes from
+      // here on is collected, whether or not the server can be reached.
+      if (complete && stored > 0 && scan(room, true)) room.scanned = true;
       heartbeat(room);
+      watchConnection(room);
       await connect(room);
     })();
   };
-  const endRoom = (room: Room): void => {
+  /**
+   * `keep`: the room link is still there (a logout, another tab in charge),
+   * so the outbox is brought up to date for the session that follows the
+   * room next. Without the link the stored records are gone with it.
+   */
+  const endRoom = (room: Room, keep = false): void => {
+    if (keep) {
+      // Whatever the database holds by the time the room is followed again,
+      // the operations of a room that stopped for good are not sent again.
+      if (room.frozen) gaveUp.set(room.roomId, new Set(outboxOf(room).keys()));
+      void flushOutbox(room);
+    }
     room.alive = false;
     detach(room);
     for (const cancel of [...room.timers]) cancel();
@@ -1421,7 +2071,7 @@ export function createSharingSync(
   };
 
   /** Starts and ends the sessions as the room links and the login change. */
-  const follow = (): void => {
+  const follow = (sessionChanged = false): void => {
     if (stopped) return;
     const session = dependencies.session();
     const current = runtime.getState();
@@ -1437,12 +2087,18 @@ export function createSharingSync(
     for (const room of [...rooms.values()]) {
       const link = wanted.get(room.roomId);
       if (!link || link.eventName !== room.eventName || link.role !== room.role)
-        endRoom(room);
+        endRoom(
+          room,
+          current.database === "ready" &&
+            current.links.some((entry) => entry.roomId === room.roomId),
+        );
       // A room this device is still setting up: looked at again when the
-      // stored records change (the setup stores them when it is done).
+      // stored records change (the setup stores them when it is done). A
+      // room that stopped for its login: looked at again when the login did.
       else if (
         room.phase === "stopped" &&
-        room.stopCode === "room_initializing"
+        (room.stopCode === "room_initializing" ||
+          (sessionChanged && room.stopCode === "not_authenticated"))
       )
         void connect(room);
     }
@@ -1473,7 +2129,10 @@ export function createSharingSync(
   };
 
   const releaseRuntime = runtime.subscribe(() => follow());
-  const releaseSession = dependencies.subscribeSession(() => follow());
+  const releaseSession = dependencies.subscribeSession(() => follow(true));
+  const releaseConnectivity = (
+    dependencies.connectivity ?? browserConnectivity
+  )(hinted);
   follow();
 
   // What the user chose on this device before. A choice made in this tab
@@ -1496,7 +2155,7 @@ export function createSharingSync(
       for (const room of rooms.values()) {
         // Only notes what changed; the sending is done later.
         if (room.ready && !room.linkStop) room.shared?.committed();
-        if ((!room.ready && !room.linkStop) || room.scanScheduled) continue;
+        if ((!room.scanned && !room.linkStop) || room.scanScheduled) continue;
         const list = Object.prototype.hasOwnProperty.call(
           eventLists,
           room.eventName,
@@ -1578,9 +2237,25 @@ export function createSharingSync(
         recheckLink(room);
         return;
       }
+      if (room.frozen) {
+        // The room had ended for this device. Its session starts from the
+        // beginning: what the device changed meanwhile is not sent as it
+        // is, but shown next to what the server holds (protocol 4.4).
+        endRoom(room, true);
+        follow();
+        return;
+      }
       if (room.phase === "stopped" || room.phase === "reconnecting") {
+        cancelRetries(room);
         room.connectDelay = 0;
         room.sendDelay = 0;
+        room.authRetries = 0;
+        // The user asked: one try is made now, also during the wait after
+        // the free quota ran out. If it fails the same way, the wait starts
+        // again.
+        room.quotaUntil = null;
+        // The server's switch is read again: the user asked.
+        if (room.phase === "stopped") room.gateChecked = false;
         await connect(room);
         void pump(room);
         return;
@@ -1601,7 +2276,8 @@ export function createSharingSync(
       stopped = true;
       releaseRuntime();
       releaseSession();
-      for (const room of [...rooms.values()]) endRoom(room);
+      releaseConnectivity();
+      for (const room of [...rooms.values()]) endRoom(room, true);
       listeners.clear();
     },
   };

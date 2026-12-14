@@ -11,6 +11,7 @@ import {
   type LocalEventIdentityChange,
   type MapStateRecord,
   type NewRoomLink,
+  type OutboxRecord,
   type ReplicaRecord,
   type RoomLinkRecord,
   type RouteStateRecord,
@@ -54,6 +55,15 @@ export interface SharingRepository {
   ): Promise<void>;
   listRouteStates(roomId: string): Promise<RouteStateRecord[]>;
   putRouteStates(records: readonly RouteStateRecord[]): Promise<void>;
+  /**
+   * The outbox of one room as stored. Nothing is left out and nothing is
+   * checked here: a record this version cannot read must stay where it is.
+   */
+  listOutbox(roomId: string): Promise<unknown[]>;
+  putOutbox(
+    records: readonly OutboxRecord[],
+    removedOperationIds?: readonly string[],
+  ): Promise<void>;
   /** The settings of this device; the defaults when none can be read. */
   readDeviceSettings(): Promise<SharingDeviceSettings>;
   /**
@@ -398,6 +408,33 @@ export function createSharingRepository(
         "readwrite",
         async (transaction) => {
           const store = transaction.objectStore(SHARING_STORES.routeState);
+          for (const record of records) await sharingRequest(store.put(record));
+        },
+      ),
+
+    listOutbox: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.outbox],
+        "readonly",
+        (transaction) =>
+          sharingRequest<unknown[]>(
+            transaction
+              .objectStore(SHARING_STORES.outbox)
+              .index(SHARING_ROOM_INDEX)
+              .getAll(roomId),
+          ),
+      ),
+
+    putOutbox: (records, removedOperationIds = []) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.outbox],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.outbox);
+          for (const operationId of removedOperationIds)
+            await sharingRequest(store.delete(operationId));
           for (const record of records) await sharingRequest(store.put(record));
         },
       ),

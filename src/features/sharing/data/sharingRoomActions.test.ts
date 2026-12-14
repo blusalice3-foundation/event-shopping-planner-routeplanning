@@ -311,6 +311,66 @@ describe("joining and taking a room in", () => {
   });
 });
 
+// M5（plan 9.3 No. 7、No. 8）。
+describe("stopping the invite and taking a member out", () => {
+  const withGuest = async () => {
+    const env = setup();
+    const created = await env.actions.createRoom({
+      eventName: "夏",
+      items: items(2),
+      nickname: "ほすと",
+    });
+    env.signInAs("guest");
+    await env.actions.joinRoom(created.invite.inviteId, "げすと");
+    env.signInAs("host");
+    return { ...env, created };
+  };
+
+  it("stops the invite without making a new one, and keeps the members and the link", async () => {
+    const { actions, world, links, created, signInAs } = await withGuest();
+    await actions.revokeInvite(created.roomId);
+
+    expect(world.invites.size).toBe(0);
+    expect(await actions.loadInvite(created.roomId)).toBeNull();
+    expect(world.rooms.get(created.roomId)?.memberUids).toEqual([
+      "host",
+      "guest",
+    ]);
+    expect(links.size).toBe(1);
+    // Nobody joins with the old URL any more.
+    signInAs("third");
+    await expect(
+      actions.previewInvite(created.invite.inviteId),
+    ).rejects.toMatchObject({ code: "invite_invalid" });
+    // Asked again, there is nothing to stop.
+    signInAs("host");
+    await actions.revokeInvite(created.roomId);
+  });
+
+  it("takes a member out on the server, and keeps the host's own link and the invite", async () => {
+    const { actions, world, links, created } = await withGuest();
+    await actions.removeMember(created.roomId, "guest");
+
+    expect(world.rooms.get(created.roomId)?.memberUids).toEqual(["host"]);
+    expect(world.members.get(created.roomId)?.has("guest")).toBe(false);
+    expect(links.size).toBe(1);
+    expect(world.invites.size).toBe(1);
+  });
+
+  it("does neither without a login", async () => {
+    const { actions, world, created, signInAs } = await withGuest();
+    signInAs(null);
+    const before = world.calls.length;
+    await expect(actions.revokeInvite(created.roomId)).rejects.toMatchObject({
+      code: "not_authenticated",
+    });
+    await expect(
+      actions.removeMember(created.roomId, "guest"),
+    ).rejects.toMatchObject({ code: "not_authenticated" });
+    expect(world.calls.length).toBe(before);
+  });
+});
+
 describe("ending and unlinking", () => {
   it("ends the room on the server and forgets it on the device", async () => {
     const { actions, world, links } = setup();

@@ -40,6 +40,8 @@ const KIND_TEXT: Readonly<Record<SyncAttentionKind, string>> = {
     "共有できる範囲（文字数、数量、金額、件数、役割）を超えているため、送っていません。値を直すか、サーバーの内容へ戻してください。",
   failed:
     "サーバーがこの変更を受け付けなかったため、サーバーの内容へ戻しました。",
+  offline:
+    "サーバーとつながっていない間に行った、品目の内容の変更です（追加・削除を含みます）。自動では送りません。サーバーとつながってから、内容を確かめて送ってください。",
 };
 
 const show = (
@@ -63,7 +65,8 @@ const show = (
 const wantedOf = (attention: SyncAttention): SharedItemFields | null =>
   attention.kind === "conflict" ||
   attention.kind === "failed" ||
-  (attention.kind === "held" && attention.canReapply)
+  ((attention.kind === "held" || attention.kind === "offline") &&
+    attention.canReapply)
     ? attention.changes.reduce<SharedItemFields | null>(
         (fields, change) => applyItemChange(fields, change),
         attention.server,
@@ -157,7 +160,9 @@ function AttentionCard({
             className={primaryButtonClass}
             onClick={() => onResolve(attention.itemId, "reapply")}
           >
-            この端末の変更をもう一度送る
+            {attention.kind === "offline"
+              ? "この端末の変更を送る"
+              : "この端末の変更をもう一度送る"}
           </button>
         )}
         <button

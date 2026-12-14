@@ -86,6 +86,8 @@ function fakeDevice(role: SharingTabRole = "owner") {
     sync = next;
     for (const listener of [...syncListeners]) listener();
   };
+  // The outbox store of the sharing database, as a test fills it.
+  let outbox: readonly unknown[] = [];
   const bridge: SharingBridge = {
     ...idleSharingSyncBridge,
     getSyncState: () => sync,
@@ -127,6 +129,7 @@ function fakeDevice(role: SharingTabRole = "owner") {
       return record;
     }),
     putReplicas: vi.fn(async (records) => putReplicas(records)),
+    listOutbox: vi.fn(async () => outbox),
     removeRoom: vi.fn(async (roomId) => {
       const { [roomId]: _dropped, ...rest } = runtime.replicaItemIds;
       publish({
@@ -141,6 +144,9 @@ function fakeDevice(role: SharingTabRole = "owner") {
     links: () => runtime.links,
     runtime: () => runtime,
     publishSync,
+    setOutbox(records: readonly unknown[]) {
+      outbox = records;
+    },
     /** The tab's role changes, as when another tab takes the lock. */
     setLock: (lock: SharingRuntimeState["lock"]) =>
       publish({ ...runtime, lock }),
@@ -300,6 +306,9 @@ describe("creating a room", () => {
         stopCode: null,
         linkStop: null,
         pendingCount: 0,
+        unknownCount: 0,
+        isolatedCount: 0,
+        quotaRetryAt: null,
         attention: [],
         members,
         marks: new Map(),
@@ -323,7 +332,8 @@ describe("creating a room", () => {
       ),
     );
     expect(detail).toHaveTextContent("2人（上限5人）");
-    expect(list()).toEqual(["げすと", "ほすと（共有を始めた人）"]);
+    // The host has a button to take the other member out.
+    expect(list()).toEqual(["げすと外す", "ほすと（共有を始めた人）"]);
     // The invite and the buttons of the screen stay as they were.
     expect(screen.getByTestId("sharing-invite-url")).toBeVisible();
 
@@ -805,6 +815,475 @@ describe("leaving a room on this device", () => {
     expect(world.users.get("guest")?.joinedRoomIds).toEqual([]);
   });
 
+  // M5（SHR-OFF-006、SHR-UX-001）：出る前に、送られない変更の件数を示す。
+  it("says before leaving how many changes the server has not confirmed", async () => {
+    const world = createFakeSharingWorld();
+    const { device, roomId } = await joinedDevice(world);
+    const stored = (operationId: string, state: string) => ({
+      schemaVersion: 1,
+      operationId,
+      roomId,
+      uid: "guest",
+      itemId: "item-0",
+      kind: "purchase",
+      fields: {
+        purchaseStatus: "Purchased",
+        limitedPurchasedQuantity: null,
+        price: 500,
+        remarks: "",
+      },
+      expectedVersion: 1,
+      state,
+      blockedCode: null,
+      createdAt: 5,
+      attempts: 1,
+      lastAttemptAt: 6,
+    });
+    device.setOutbox([
+      stored("op-1", "queued"),
+      stored("op-2", "queued"),
+      stored("op-3", "outcome_unknown"),
+    ]);
+
+    click("退出する");
+    const confirm = screen.getByRole("group", { name: "確認" });
+    await waitFor(() =>
+      expect(confirm).toHaveTextContent(
+        "まだ送っていない購入の記録の変更が2件、送ったが、届いたかどうかを確かめられていない変更が1件あります。",
+      ),
+    );
+    expect(confirm).toHaveTextContent(
+      "続けると、これらはサーバーへ送られません（この端末のイベントには残ります）。",
+    );
+    expect(confirm).toHaveTextContent("共有から退出します。");
+    fireEvent.click(within(confirm).getByRole("button", { name: "やめる" }));
+
+    // The same is said before the room is taken off this device alone.
+    click("この端末の結び付けを外す");
+    await waitFor(() =>
+      expect(screen.getByRole("group", { name: "確認" })).toHaveTextContent(
+        "まだ送っていない購入の記録の変更が2件",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+
+    // With nothing waiting, the question is as short as before.
+    device.setOutbox([]);
+    click("退出する");
+    await act(async () => {});
+    expect(screen.getByRole("group", { name: "確認" })).not.toHaveTextContent(
+      "この端末には",
+    );
+  });
+
+  // M5（protocol 4.4）：通信できないときは、この端末だけ共有をやめる方法を示す。勝手には行わない。
+  it("names the way to stop on this device alone when the server cannot be reached", async () => {
+    const world = createFakeSharingWorld();
+    const { device, roomId } = await joinedDevice(world);
+    world.down = () => new SharingServerError("network");
+    click("退出する");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "確認" })).getByRole("button", {
+        name: "退出する",
+      }),
+    );
+    const note = await screen.findByTestId("sharing-offline-fallback");
+    expect(note).toHaveTextContent(
+      "サーバーと通信できないため、退出できませんでした。",
+    );
+    expect(note).toHaveTextContent("「この端末の結び付けを外す」を使えます");
+    expect(note).toHaveTextContent("「Excel形式で出力」");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "サーバーと通信できませんでした。",
+    );
+    // Nothing was done by itself: the room is still linked, here and there.
+    expect(device.links()).toHaveLength(1);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+
+    // The way named works without the server.
+    click("この端末の結び付けを外す");
+    click("結び付けを外す");
+    await waitFor(() => expect(device.links()).toEqual([]));
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+  });
+
+  // 計画5.6（2026-12-14の決定）：送れる場面では、未送信を送ってから、外す・退出する。
+  describe("a way out while the device still holds unsent changes", () => {
+    const followed = (
+      roomId: string,
+      over: Partial<RoomSyncView> = {},
+    ): SharingSyncState => ({
+      ...EMPTY_SYNC_STATE,
+      rooms: [
+        {
+          roomId,
+          eventName: EVENT,
+          role: "member",
+          uid: "guest",
+          phase: "live",
+          stopCode: null,
+          linkStop: null,
+          pendingCount: 0,
+          unknownCount: 0,
+          isolatedCount: 0,
+          quotaRetryAt: null,
+          attention: [],
+          members: [],
+          marks: new Map(),
+          lastConfirmedAt: 1,
+          ...over,
+        },
+      ],
+    });
+    const queued = (roomId: string) => ({
+      schemaVersion: 1,
+      operationId: "op-1",
+      roomId,
+      uid: "guest",
+      itemId: "item-0",
+      kind: "purchase",
+      fields: {
+        purchaseStatus: "Purchased",
+        limitedPurchasedQuantity: null,
+        price: 500,
+        remarks: "",
+      },
+      expectedVersion: 1,
+      state: "queued",
+      blockedCode: null,
+      createdAt: 5,
+      attempts: 0,
+      lastAttemptAt: null,
+    });
+    const confirmGroup = () => screen.getByRole("group", { name: "確認" });
+
+    // 場面③：通信でき、roomも開いている。
+    it("sends them first when the room is connected, then takes the room off the device", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.setOutbox([queued(roomId)]);
+      act(() => device.publishSync(followed(roomId, { pendingCount: 1 })));
+
+      click("この端末の結び付けを外す");
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "まだ送っていない購入の記録の変更が1件あります。続けると、先にこれらをサーバーへ送ります。",
+        ),
+      );
+      expect(confirmGroup()).not.toHaveTextContent("サーバーへ送られません");
+      click("結び付けを外す");
+
+      // Nothing is taken off while the change is on its way.
+      await waitFor(() =>
+        expect(
+          screen.getByText("送っていない変更を、サーバーへ送っています…"),
+        ).toBeVisible(),
+      );
+      expect(device.links()).toHaveLength(1);
+      expect(device.bridge.removeRoom).not.toHaveBeenCalled();
+
+      act(() => device.publishSync(followed(roomId, { pendingCount: 0 })));
+      await waitFor(() => expect(device.links()).toEqual([]));
+      // The server's room is as it was: only this device let go of it.
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    });
+
+    it("leaves only after they were sent, and says so when they could not be", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.setOutbox([queued(roomId)]);
+      act(() => device.publishSync(followed(roomId, { pendingCount: 1 })));
+
+      click("退出する");
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "続けると、先にこれらをサーバーへ送ります。",
+        ),
+      );
+      fireEvent.click(
+        within(confirmGroup()).getByRole("button", { name: "退出する" }),
+      );
+      await screen.findByText("送っていない変更を、サーバーへ送っています…");
+
+      // The connection goes while the change is on its way.
+      act(() =>
+        device.publishSync(
+          followed(roomId, { pendingCount: 1, phase: "reconnecting" }),
+        ),
+      );
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "送っていない変更を、サーバーへ送り切れませんでした。",
+        ),
+      );
+      // The member has not left, here or on the server.
+      expect(device.links()).toHaveLength(1);
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+      expect(
+        screen.queryByText("送っていない変更を、サーバーへ送っています…"),
+      ).toBeNull();
+
+      // Going on without sending is the user's own choice.
+      act(() => device.publishSync(followed(roomId, { pendingCount: 1 })));
+      click("送らずに退出する");
+      await waitFor(() => expect(device.links()).toEqual([]));
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+    });
+
+    it("does not go on by itself when a change turned into a question meanwhile", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.setOutbox([queued(roomId)]);
+      act(() => device.publishSync(followed(roomId, { pendingCount: 1 })));
+      click("この端末の結び付けを外す");
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "先にこれらをサーバーへ送ります",
+        ),
+      );
+      click("結び付けを外す");
+      await screen.findByText("送っていない変更を、サーバーへ送っています…");
+
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            pendingCount: 0,
+            attention: [{ itemId: "item-0" } as RoomSyncView["attention"][0]],
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent("送り切れませんでした"),
+      );
+      expect(device.links()).toHaveLength(1);
+      expect(
+        screen.getByRole("button", { name: "送らずに結び付けを外す" }),
+      ).toBeVisible();
+      // Stepping back leaves everything as it was.
+      click("やめる");
+      expect(device.links()).toHaveLength(1);
+      expect(
+        screen.getByRole("button", { name: "この端末の結び付けを外す" }),
+      ).toBeVisible();
+    });
+
+    // 場面①：通信できない。送れないので、待てば自動で送られることを示して、確認のうえ外す。
+    it("says that waiting would send them, when the room waits for the connection", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.setOutbox([queued(roomId)]);
+      act(() =>
+        device.publishSync(
+          followed(roomId, { pendingCount: 1, phase: "reconnecting" }),
+        ),
+      );
+      click("この端末の結び付けを外す");
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "続けると、これらはサーバーへ送られません（この端末のイベントには残ります）。外さずに待てば、まだ送っていない購入の記録の変更は、通信が戻ったときに自動で送られます。",
+        ),
+      );
+      click("結び付けを外す");
+      await waitFor(() => expect(device.links()).toEqual([]));
+    });
+
+    // 場面②：roomがもう終わっている。送れないので、確認のうえ外す。
+    it("takes a room that has ended off the device without waiting", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.setOutbox([{ ...queued(roomId), state: "blocked" }]);
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            pendingCount: 1,
+            phase: "stopped",
+            stopCode: "room_closed",
+          }),
+        ),
+      );
+      click("この端末の結び付けを外す");
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "続けると、これらはサーバーへ送られません（この端末のイベントには残ります）。",
+        ),
+      );
+      expect(confirmGroup()).not.toHaveTextContent("外さずに待てば");
+      click("結び付けを外す");
+      await waitFor(() => expect(device.links()).toEqual([]));
+    });
+
+    // 「要確認」が残っている間は、先にそれを示す。確かめずに進むのは、利用者が選んだときだけ。
+    it("names the changes that wait for an answer first, and asks the question only after a go-on", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.setOutbox([queued(roomId)]);
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            pendingCount: 1,
+            attention: [{ itemId: "item-1" } as RoomSyncView["attention"][0]],
+          }),
+        ),
+      );
+      click("退出する");
+      expect(confirmGroup()).toHaveTextContent(
+        "「要確認」に、確認待ちの変更が1件あります。退出する前に、確かめてください",
+      );
+      expect(confirmGroup()).toHaveTextContent(
+        "確かめずに退出すると、これらはサーバーへ送られません（この端末のイベントには残ります）。",
+      );
+      // The question itself, and its button, are not on screen yet.
+      expect(confirmGroup()).not.toHaveTextContent("共有から退出します。");
+      expect(
+        within(confirmGroup()).queryByRole("button", { name: "退出する" }),
+      ).toBeNull();
+      // Stepping back does nothing, and the next time starts from the top.
+      click("やめる");
+      expect(device.links()).toHaveLength(1);
+      click("退出する");
+      expect(confirmGroup()).toHaveTextContent("確かめてください");
+
+      click("確かめずに進む");
+      expect(device.links()).toHaveLength(1);
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+      await waitFor(() =>
+        expect(confirmGroup()).toHaveTextContent(
+          "続けると、先にこれらをサーバーへ送ります。確認待ちの変更が1件あります。これらはサーバーへ送られません（この端末のイベントには残ります）。",
+        ),
+      );
+      expect(
+        within(confirmGroup()).getByRole("button", { name: "退出する" }),
+      ).toBeVisible();
+    });
+
+    it("goes straight to the question when the waiting changes cannot be answered and sent now", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            phase: "reconnecting",
+            attention: [{ itemId: "item-1" } as RoomSyncView["attention"][0]],
+          }),
+        ),
+      );
+      click("この端末の結び付けを外す");
+      expect(confirmGroup()).not.toHaveTextContent("確かめてください");
+      expect(confirmGroup()).toHaveTextContent(
+        "この端末には、確認待ちの変更が1件あります。続けると、これらはサーバーへ送られません（この端末のイベントには残ります）。",
+      );
+      expect(
+        screen.getByRole("button", { name: "結び付けを外す" }),
+      ).toBeVisible();
+    });
+
+    // hostの終了も同じ扱い：参加者の端末に残る内容へ、hostの最後の変更を届けてから終了する。
+    describe("the host ending the room", () => {
+      const hostDevice = async (world: FakeSharingWorld) => {
+        const view = renderPanel({
+          world,
+          uid: "host",
+          eventLists: { [EVENT]: items(3) },
+          intent: { eventName: EVENT },
+        });
+        type(/ニックネーム/, "ほすと");
+        click("共有を始める");
+        await screen.findByTestId("sharing-room-detail");
+        await screen.findByText("共有中です。");
+        const [link] = view.device.links();
+        return { ...view, roomId: link!.roomId };
+      };
+      const hosted = (roomId: string, over: Partial<RoomSyncView> = {}) =>
+        followed(roomId, { role: "host", uid: "host", ...over });
+
+      it("sends the unsent changes first, then ends the room", async () => {
+        const world = createFakeSharingWorld();
+        const { device, roomId } = await hostDevice(world);
+        device.setOutbox([{ ...queued(roomId), uid: "host" }]);
+        act(() => device.publishSync(hosted(roomId, { pendingCount: 1 })));
+
+        click("共有を終了する");
+        await waitFor(() =>
+          expect(confirmGroup()).toHaveTextContent(
+            "まだ送っていない購入の記録の変更が1件あります。続けると、先にこれらをサーバーへ送ります。共有を終了します。",
+          ),
+        );
+        click("終了する");
+        await screen.findByText("送っていない変更を、サーバーへ送っています…");
+        expect(world.rooms.get(roomId)?.status).toBe("open");
+
+        act(() => device.publishSync(hosted(roomId, { pendingCount: 0 })));
+        await waitFor(() =>
+          expect(world.rooms.get(roomId)?.status).toBe("closed"),
+        );
+      });
+
+      it("does not end the room when they could not be sent, unless the host says so", async () => {
+        const world = createFakeSharingWorld();
+        const { device, roomId } = await hostDevice(world);
+        act(() => device.publishSync(hosted(roomId, { pendingCount: 2 })));
+
+        click("共有を終了する");
+        // Changes of the items' content are not in the outbox: no count.
+        await waitFor(() =>
+          expect(confirmGroup()).toHaveTextContent(
+            "この端末には、まだ送っていない変更があります。続けると、先にこれをサーバーへ送ります。",
+          ),
+        );
+        click("終了する");
+        await screen.findByText("送っていない変更を、サーバーへ送っています…");
+        act(() =>
+          device.publishSync(
+            hosted(roomId, { pendingCount: 2, phase: "reconnecting" }),
+          ),
+        );
+        await waitFor(() =>
+          expect(confirmGroup()).toHaveTextContent(
+            "送っていない変更を、サーバーへ送り切れませんでした。",
+          ),
+        );
+        expect(confirmGroup()).toHaveTextContent(
+          "送らずに終了することもできます",
+        );
+        expect(world.rooms.get(roomId)?.status).toBe("open");
+
+        click("送らずに終了する");
+        await waitFor(() =>
+          expect(world.rooms.get(roomId)?.status).toBe("closed"),
+        );
+      });
+
+      it("names the changes that wait for an answer before the host ends the room", async () => {
+        const world = createFakeSharingWorld();
+        const { device, roomId } = await hostDevice(world);
+        act(() =>
+          device.publishSync(
+            hosted(roomId, {
+              attention: [
+                { itemId: "item-0" } as RoomSyncView["attention"][0],
+                { itemId: "item-1" } as RoomSyncView["attention"][0],
+              ],
+            }),
+          ),
+        );
+        click("共有を終了する");
+        expect(confirmGroup()).toHaveTextContent(
+          "「要確認」に、確認待ちの変更が2件あります。終了する前に、確かめてください",
+        );
+        expect(screen.queryByRole("button", { name: "終了する" })).toBeNull();
+        click("確かめずに進む");
+        await waitFor(() =>
+          expect(confirmGroup()).toHaveTextContent("共有を終了します。"),
+        );
+        expect(world.rooms.get(roomId)?.status).toBe("open");
+        click("終了する");
+        await waitFor(() =>
+          expect(world.rooms.get(roomId)?.status).toBe("closed"),
+        );
+      });
+    });
+  });
+
   it("shows a room that has expired, and why its state cannot be read without a login", async () => {
     const world = createFakeSharingWorld();
     const { roomId } = await joinedDevice(world);
@@ -820,6 +1299,177 @@ describe("leaving a room on this device", () => {
       ),
     );
     expect(screen.getByRole("button", { name: "一覧から外す" })).toBeVisible();
+    // The event stays usable, and the way to keep a copy of it is named.
+    expect(screen.getByTestId("sharing-room-ended-guide")).toHaveTextContent(
+      "この端末のイベントは、そのまま見たり、変更したりできます。",
+    );
+    expect(screen.getByTestId("sharing-room-ended-guide")).toHaveTextContent(
+      "「Excel形式で出力」",
+    );
+  });
+});
+
+// M5（plan 9.3 No. 7、No. 8）。
+describe("the host stops the invite and takes a member out", () => {
+  /** The host's room screen, with one more member in the room. */
+  const hostWithGuest = async (world: FakeSharingWorld) => {
+    const view = renderPanel({
+      world,
+      uid: "host",
+      eventLists: { [EVENT]: items(2) },
+      intent: { eventName: EVENT },
+    });
+    type(/ニックネーム/, "ほすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+    const [link] = view.device.links();
+    const roomId = link!.roomId;
+    const room = world.rooms.get(roomId)!;
+    world.rooms.set(roomId, {
+      ...room,
+      memberUids: [...room.memberUids, "guest"],
+    });
+    world.members.get(roomId)!.set("guest", {
+      uid: "guest",
+      nickname: "げすと",
+      color: "c2",
+      role: "member",
+      joinedAt: 2,
+    });
+    click("戻る");
+    click("共有ルームを開く");
+    await screen.findByText("げすと");
+    await screen.findByTestId("sharing-invite-url");
+    return { ...view, roomId };
+  };
+
+  it("stops the invite after a confirmation, without making a new one", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId } = await hostWithGuest(world);
+    click("招待を止める");
+    const confirm = screen.getByRole("group", { name: "招待を止める確認" });
+    expect(confirm).toHaveTextContent(
+      "新しい人は参加できなくなります。今の参加者は、そのまま共有を続けられます。",
+    );
+    fireEvent.click(within(confirm).getByRole("button", { name: "やめる" }));
+    expect(world.invites.size).toBe(1);
+    expect(screen.getByRole("button", { name: "招待を止める" })).toHaveFocus();
+
+    click("招待を止める");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "招待を止める確認" })).getByRole(
+        "button",
+        { name: "止める" },
+      ),
+    );
+    expect(await screen.findByTestId("sharing-invite-none")).toHaveTextContent(
+      "使える招待がありません。新しい人は参加できません。",
+    );
+    expect(world.invites.size).toBe(0);
+    expect(screen.queryByTestId("sharing-invite-url")).toBeNull();
+    expect(screen.queryByRole("button", { name: "招待を止める" })).toBeNull();
+    // The members stay, and a new invite can be made.
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    // As after any button that gives way to its result, the focus is on the
+    // panel's heading, inside the dialog.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "共有" })).toHaveFocus(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "招待を作る" }));
+    await screen.findByTestId("sharing-invite-url");
+    expect(world.invites.size).toBe(1);
+  });
+
+  it("takes a member out after a confirmation, and says what to do about the invite", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId } = await hostWithGuest(world);
+    // Only the other member has the button.
+    const own = screen
+      .getAllByTestId("sharing-room-member")
+      .find((entry) => entry.textContent?.includes("ほすと"));
+    expect(within(own!).queryByRole("button")).toBeNull();
+    const ask = screen.getByRole("button", { name: "げすとさんを外す" });
+    fireEvent.click(ask);
+    const confirm = screen.getByRole("group", { name: "参加者を外す確認" });
+    expect(confirm).toHaveTextContent(
+      "「げすと」さんを、この共有から外します。",
+    );
+    expect(confirm).toHaveTextContent(
+      "その人の端末のイベントはそのまま残ります。",
+    );
+    const cancel = within(confirm).getByRole("button", { name: "やめる" });
+    expect(cancel).toHaveFocus();
+    fireEvent.click(cancel);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    expect(
+      screen.getByRole("button", { name: "げすとさんを外す" }),
+    ).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "げすとさんを外す" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "参加者を外す確認" })).getByRole(
+        "button",
+        { name: "外す" },
+      ),
+    );
+    const note = await screen.findByTestId("sharing-member-removed");
+    expect(note).toHaveTextContent("参加者を外しました。");
+    expect(note).toHaveTextContent(
+      "招待のURLやQRコードを持っていると、それを使ってもう一度参加できます。",
+    );
+    expect(note).toHaveTextContent("「招待を作り直す」");
+    expect(note).toHaveTextContent("「招待を止める」");
+    await waitFor(() => expect(note).toHaveFocus());
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+    expect(world.members.get(roomId)?.has("guest")).toBe(false);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("sharing-room-member")).toHaveLength(1),
+    );
+    expect(screen.getByTestId("sharing-room-detail")).toHaveTextContent(
+      "1人（上限5人）",
+    );
+    // The invite is not touched by the removal itself.
+    expect(world.invites.size).toBe(1);
+  });
+
+  it("offers neither to a member", async () => {
+    const world = createFakeSharingWorld();
+    const { secret } = await hostedRoom(world);
+    renderPanel({ world, uid: "guest", invite: secret });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    await screen.findByText("共有中です。");
+    expect(screen.getAllByTestId("sharing-room-member")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /さんを外す$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "招待を止める" })).toBeNull();
+  });
+
+  it("has no violation while it asks about the invite and about a member", async () => {
+    const world = createFakeSharingWorld();
+    await hostWithGuest(world);
+    const violations = async () => {
+      const result = await axe.run(document.body, {
+        resultTypes: ["violations"],
+        rules: { "color-contrast": { enabled: false } },
+      });
+      return result.violations
+        .filter(({ impact }) =>
+          ["moderate", "serious", "critical"].includes(impact ?? ""),
+        )
+        .map(({ id, nodes }) => ({
+          id,
+          targets: nodes.map(({ target }) => target.join(" ")),
+        }));
+    };
+    click("招待を止める");
+    expect(await violations()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    fireEvent.click(screen.getByRole("button", { name: "げすとさんを外す" }));
+    expect(await violations()).toEqual([]);
   });
 });
 
