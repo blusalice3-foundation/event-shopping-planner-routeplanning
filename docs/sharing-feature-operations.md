@@ -85,6 +85,9 @@ projectではなく、このPCのemulatorへつなぐ。共有のbrowser試験�
 
 この文書は、運用者がFirebase consoleまたは管理toolで書き換える（clientからのwriteはrulesで拒否）。
 反映は、clientが次に書込を試みたときからである（rulesが書込のたびにこの文書を参照する）。
+参加済みのmemberの受信（read）は、gateを閉じても止まらない。readも止める場合は、2.3の緊急停止を
+使う。同期を始めるときにclientがこの文書を読み、閉じていれば受信も止める処理は、M5で作る
+（2026-12-14決定。実行計画9.3）。
 
 最初に置く値は`firebase/sharing-runtime.initial.json`にある（3つのgateがすべてOFF。受け付ける
 protocol versionは`sharing-fs-v1`）。rulesをdeployしたら、gateを開く前に、この値で文書を作る。
@@ -351,7 +354,8 @@ M2でemulatorを使って測った値（`npm run measure:sharing-emulator`。5�
   ある。M4で、監視の起点を「最大値より後」へ変え、件数と`rowVersion`の合計の照合を足した
   （protocol 5.3）。測定のscript（`firebase/measure/measure-emulator.mjs`）は、この変更をまだ反映して
   いない。M4までの実装での回数は、測っていない。受け取り直す分は減り、照合の読取が増える見込みで
-  ある。scriptを直して測り直すまで、上の値を、現行の実装の値として扱わない。
+  ある。scriptを直して測り直すまで、上の値を、現行の実装の値として扱わない。scriptの修正と、
+  emulatorでの測り直しは、M4bの前に行う（2026-12-14決定。実行計画9.3）。
 - 測定の結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定がなければ
   `artifacts/sharing-emulator-measurement`）へ出る。
 - emulatorの値である。実際のFirestoreでは、数え方が違うことがある（30分以内につなぎ直した

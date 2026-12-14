@@ -36,8 +36,9 @@
 | timestamp        | timestamp | server時刻                                                    |
 | protocol version | string    | room作成時に固定                                              |
 
-nickname、event label、商品文字列は、型と最大長をrulesで検査する。Unicode正規化と制御文字の除去は
-rulesでは行えないため、clientで行う（serverでは保証しない）。
+nickname、event label、商品文字列は、型と最大長をrulesで検査する。Unicode正規化と制御文字の除去は、
+rulesでもclientでも行わない（2026-12-14決定。商品の文字列を変えると、端末の元の値と食い違うため）。
+nicknameは、前後の空白を除き、対にならないsurrogateを含むものを拒否する。
 
 M4までの実装（2026-12-14に照合。上の表と違う点）:
 
@@ -45,8 +46,6 @@ M4までの実装（2026-12-14に照合。上の表と違う点）:
   ある（`-`と`_`を含むことがある）。
 - operation IDは、同期ではUUIDである。roomの作成のときのitemの登録では、`create-`に乱数を続けた
   19文字である（rulesの検査は8〜64文字で、どちらも通る）。
-- Unicode正規化と制御文字の除去は、clientで行っていない。nicknameは、前後の空白を除き、対にならない
-  surrogateを含むものを拒否するだけである。商品の文字列は、そのまま送る（実行計画9章）。
 
 現行のappには、商品の文字列、価格、event名の上限がない（数量だけ、画面と取り込みの一部が1〜20に
 限っている。XLSXとbackupは上限なしの正の整数を受け付ける）。共有では次の上限を設ける。上限を超える
@@ -562,16 +561,16 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
   `sharingUsers/{uid}`を更新。
 - remove（host）: batchで`memberUids`から対象を削除、対象のmember文書とjoin proofを削除。対象の
   `sharingUsers`は本人が次回に整理する。
-- 終了（host）: room文書を`closed`へ更新する。その後、招待、items、地図（目録とpart）、日ごとの設定、
+- 終了（host）: 招待を削除してから、room文書を`closed`へ更新する（終わりかけのroomへ参加できない
+  ようにするため。2026-12-14決定）。その後、items、地図（目録とpart）、日ごとの設定、
   全memberのroute、members、join proofsを順に削除し、自分の`sharingUsers`を更新する。削除は途中で
   止まっても再開できる。room文書は`closed`のまま残す（memberが終了を表示できるようにするため）。
 - 期限切れ: rulesが`expiresAt`以降のitem、member、地図、日ごとの設定、routeへのread、writeを拒否する
   （hostによる後始末のreadとdeleteを除く）。clientは終了導線を表示する。
   rulesは、このほかに、memberによる自分のrouteの削除（roomの状態を問わない。3.11）と、memberの退出
   （`memberUids`からの削除と、自分のmember文書の削除）を、期限切れの後も通す（2026-12-14に照合）。
-- M4までの実装（2026-12-14に照合）: 終了では、clientは、招待を先に削除してから、room文書を`closed`へ
-  更新する（終わりかけのroomへ参加できないようにするため）。その後、itemとmemberを削除する。
-  hostによるremoveの操作は、clientにまだ無い（実行計画9章）。
+- M4までの実装（2026-12-14に照合）: 終了で削除するのは、招待、item、memberである（地図とrouteは
+  M4bで加える）。hostによるremoveの操作は、clientにまだ無い。M5で作る（実行計画9.3）。
 - 退出とremoveでは、対象memberのrouteを同じbatchで削除する。
 
 ### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
@@ -780,39 +779,41 @@ type SharingError = {
 | `not_authenticated`    | Auth状態                                         | login後のみ    | blocked                       |
 | `sharing_disabled`     | `sharingConfig/runtime`                          | gate再開までno | blocked                       |
 | `protocol_mismatch`    | `sharingConfig/runtime`とroomの`protocolVersion` | update後のみ   | blocked                       |
-| `room_not_found`       | room文書がない、または読めない                   | no             | blocked                       |
+| `room_not_found`       | room文書がない                                   | no             | blocked                       |
 | `room_initializing`    | roomの`status`                                   | yes            | queued                        |
 | `room_closed`          | roomの`status`                                   | no             | blocked                       |
 | `room_expired`         | roomの`expiresAt`とserver時刻                    | no             | blocked                       |
 | `room_full`            | join拒否後、`maxMembers`と招待previewから推定    | no             | 対象外                        |
+| `room_limit`           | `sharingUsers`のroom数（clientで判定）           | no             | 対象外                        |
 | `invite_invalid`       | 招待文書がない                                   | no             | 対象外                        |
 | `invite_expired`       | 招待文書の`expiresAt`                            | no             | 対象外                        |
-| `member_inactive`      | roomの`memberUids`に自分がいない                 | no             | blocked                       |
+| `member_inactive`      | `memberUids`に自分がいない、room文書を読めない   | no             | blocked                       |
 | `not_authorized`       | 上のどれにも当たらない拒否                       | no             | blocked                       |
 | `revision_conflict`    | 5.4の手順3                                       | 利用者確認後   | conflict                      |
 | `invalid_request`      | clientのvalidation、または原因不明の拒否         | no             | failed                        |
-| `quota_exceeded`       | Firestoreのresource exhausted                    | 翌日まで待つ   | queued                        |
+| `quota_exceeded`       | Firestoreのresource exhausted                    | 10分ごとに試す | queued                        |
 | `network`              | 接続error、timeout                               | yes（backoff） | queued または outcome_unknown |
 | `host_must_close_room` | hostの退出操作（clientで判定）                   | no。終了導線へ | 対象外                        |
 
-- server時刻は、clientが書いた文書の`updatedAt`などから取得する。期限の表示はclient時刻との差を補正する。
+- 期限の表示は、端末の時計で計算する。server時刻との差は補正しない（2026-12-14決定。期限の判定
+  そのものは、rulesがserver時刻で行う）。
 - 予期しないerrorの内部messageを利用者へそのまま表示しない。logにも招待秘密と業務payloadを記録しない。
 - 旧版の`rate_limited`、`idempotency_conflict`、`operation_in_progress`、`room_closing`、
   `invite_revoked`、`payload_too_large`は持たない（判定する主体がserverにないため）。
 
-M4までの実装での扱い（2026-12-14に照合。上の表と違う点。どちらへ合わせるかは、実行計画9章で決める）:
+M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 
-- `quota_exceeded`を、accountごとのroom数の上限（作成2、参加を含めて5）を超えた場合にも使う。
-  room数の上限のためのcodeは、無い。
-- 無料枠の超過（`quota_exceeded`）で待つのは、送信では10分である。受信のつなぎ直しは、`network`と
-  同じ間隔（2秒から60秒）で行う。「翌日まで待つ」は、実装していない。
+- `room_limit`（accountごとのroom数の上限。作成2、参加を含めて5）は、M4までの実装にまだ無い。
+  実装は、この場合にも`quota_exceeded`を使っている。無料枠の超過と区別するため、`room_limit`へ
+  分ける（M4bの前に直す）。
+- 無料枠の超過（`quota_exceeded`）で待つのは、送信では10分である。受信のつなぎ直しは、M4までの
+  実装では、`network`と同じ間隔（2秒から60秒）で行う。受信も10分にそろえる（M5）。
 - room文書を読めない場合（権限の拒否）は、`member_inactive`にする。`room_not_found`は、room文書が
-  無い場合だけである。
+  無い場合だけである（表を実装へ合わせた）。
 - SDKが返したerrorのうち、対応を決めていないものは、`network`にする（間隔を延ばしながら、送り直し
   続ける）。対応は`src/features/sharing/data/firebaseErrors.ts`にある（`aborted`と`already-exists`は
   `revision_conflict`、`not-found`は`room_not_found`、`auth/too-many-requests`は`quota_exceeded`、
   `auth/operation-not-allowed`は`sharing_disabled`、など）。
-- 期限の判定と表示は、端末の時計をそのまま使う。server時刻との差の補正は、していない。
 
 ## 9. retentionと削除
 
