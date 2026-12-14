@@ -1785,8 +1785,8 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      操作が止まるおそれがあるため）。地図は、予定の2枚ではなく、4枚になった（作り物のbackupの
      作りによる。上限の中である）。
    - 確かめていないこと: 5人での動き。1日を通した利用での使用量（今回は12分で、見積もりで最も多い
-     最終確認時刻の更新を、ほとんど含まない）。deleteの内訳。consoleで、roomの文書が消えた
-     こと。招待の作り直しと停止、memberを外す操作、hostの品目の追加と削除、地図の入れ替え。
+     最終確認時刻の更新を、ほとんど含まない）。deleteの内訳。終了の直後に、
+     roomの文書が消えていたこと（consoleは、片付けの後に見た。次の項）。招待の作り直しと停止、memberを外す操作、hostの品目の追加と削除、地図の入れ替え。
      実際の端末（Android）、installしたPWA、HTTPSの配信先、回線の切断、sleep。無料枠の超過の動き。
      上の判断1（招待の作り直しと参加が重なったとき）は、今回の操作では試していない。
    - 今の状態: roomは、hostが終了した。**test用projectのrulesは、共有のrulesのままである**。
@@ -1801,8 +1801,9 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      接続設定で作った`dist`を消し、確認に使ったChromeのtabを閉じた。
    - 今の状態: **test用projectのrulesは、全拒否である**。serverの受付設定の文書も消したので、次に
      test用projectで確認するときは、rulesのdeployと、consoleでの受付設定の作成から、やり直す。
-   - 確かめていないこと: consoleで、文書が残っていないこと（こちらは、consoleを開いていない）。
-     全拒否のrulesが、実際に読み書きを拒否すること。
+   - 片付けの後の確認: 利用者が、consoleのFirestoreの「データ」で、コレクションが1つも残って
+     いないことを確かめた（2026-12-15）。
+   - 確かめていないこと: 全拒否のrulesが、実際に読み書きを拒否すること。
    - 残っているもの: 各browser（Chrome、Edge、Claudeのdesktop appの中のbrowser）の`localhost:4195`の
      保存領域にある、作り物のeventと、loginの状態（利用者の側で消す。消さなくても、実dataには
      影響しない）。Edgeの端末は、終了したroomとの結び付けを持ったままである。
