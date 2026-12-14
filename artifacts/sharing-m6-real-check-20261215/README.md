@@ -134,3 +134,13 @@ emulatorの測定（運用計画8.6）の、操作1回あたりの値を、今�
   ごとの文書（`sharingUsers`）が残っていることがある。全拒否へ戻すことと、残った文書の削除は、
   利用者の承認の後に行う。
 - 各browserの`localhost:4195`の保存領域（作り物のeventと、loginの状態）は、残っている。
+
+## 後始末（2026-12-15 01:55。利用者の承認の後）
+
+- test用projectのrulesを、全拒否へ戻した（`project-cli.mjs deploy-deny-all`。CLIは成功と表示）。
+- `sharingRooms`、`sharingInvites`、`sharingUsers`、`sharingConfig`を、CLIで再帰的に削除した（4つとも、
+  終了codeは0。消した件数は、表示されなかった）。
+- 手元の配信（4195番）を止め、test用projectの接続設定で作った`dist`を消し、確認に使ったChromeの
+  tabを閉じた。
+- 確かめていないこと: consoleで、文書が残っていないこと。全拒否のrulesが、実際に拒否すること。
+- 残っているもの: 各browserの`localhost:4195`の保存領域（作り物のeventと、loginの状態）。

@@ -1722,8 +1722,9 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
   記録の扱い（上の「変えていない点」。codeを読んだだけである）。
 - 停止手順、rollback、期限切れroomの削除（どれも、実行していない）。
 
-次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。1と2は、
-2026-12-15に行った。結果は、下の「承認の後に行った作業」にある。3から6は、まだ行っていない）:
+次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。1、2、6は、
+2026-12-15に行った。結果は、下の「承認の後に行った作業」にある。3、4、5は、まだ行っていない。
+行うときは、rulesのdeployと受付設定の作成を、もう一度行う）:
 
 1. test用projectへの、rulesとindexのdeploy（Firebase CLI。今のrulesは、確認のたびに全拒否へ戻して
    あるはずだが、こちらでは確かめていない）。
@@ -1790,7 +1791,20 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
    - 今の状態: roomは、hostが終了した。**test用projectのrulesは、共有のrulesのままである**。
      `sharingConfig/runtime`も残っている。accountごとの文書が残っていることがある。各browserの
      `localhost:4195`の保存領域（作り物のeventと、loginの状態）も残っている。片付け（下の6）は、
-     利用者の承認の後に行う。
+     利用者の承認の後に行う（同じ日に行った。次の項）。
+3. 確認の後の片付け（上の一覧の6。2026-12-15 01:55。利用者の承認: 同日）。
+   - 行ったこと: 先に、test用projectのrulesを全拒否へ戻した（`project-cli.mjs`の`deploy-deny-all`。
+     CLIは、構文の検査とrulesの反映を、成功と表示した）。次に、`sharingRooms`、`sharingInvites`、
+     `sharingUsers`、`sharingConfig`を、CLIで再帰的に削除した（`project-cli.mjs`の`delete`。4つとも、
+     終了codeは0。CLIは、消した件数を表示しなかった）。手元の配信（4195番）を止め、test用projectの
+     接続設定で作った`dist`を消し、確認に使ったChromeのtabを閉じた。
+   - 今の状態: **test用projectのrulesは、全拒否である**。serverの受付設定の文書も消したので、次に
+     test用projectで確認するときは、rulesのdeployと、consoleでの受付設定の作成から、やり直す。
+   - 確かめていないこと: consoleで、文書が残っていないこと（こちらは、consoleを開いていない）。
+     全拒否のrulesが、実際に読み書きを拒否すること。
+   - 残っているもの: 各browser（Chrome、Edge、Claudeのdesktop appの中のbrowser）の`localhost:4195`の
+     保存領域にある、作り物のeventと、loginの状態（利用者の側で消す。消さなくても、実dataには
+     影響しない）。Edgeの端末は、終了したroomとの結び付けを持ったままである。
 
 ## 6. 主な変更予定箇所
 
