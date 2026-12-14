@@ -1039,7 +1039,7 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
 | memberの端末で、地図、block、hallを変更できない                                    | `sharing-maps-routes.spec.ts`（取り込み、block定義、hall定義、地図の選択）、`ItemEditDialog.sharedHall.integration.test.tsx`、emulator（書込の拒否）   |
 | 2つ以上のbrowser contextで、同じ訪問順で表示される                                 | `sharing-maps-routes.spec.ts`（一覧の並びを、memberの端末の訪問先リストと比べる）                                                                      |
 | 他のmemberのrouteを見ても、実行列と保存内容が変わらない                            | `sharing-maps-routes.spec.ts`（`executeModeItems`、`eventLists`、`eventConsistency`の保存内容を前後で比べる）、`sharingMapRouteSync.test.ts`           |
-| 実行列の操作の性能                                                                 | 測っていない（性能未確認）                                                                                                                             |
+| 実行列の操作の性能                                                                 | 共有を無効にしたbuildで測った（下の「性能の測定」。3回のうち2回が不合格、1回が合格）。共有中の性能は、測っていない                                     |
 
 文書に無く、実装で決めた点（利用者の確認が要る。変える場合は、codeと文書を一緒に直す）:
 
@@ -1100,11 +1100,44 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
 
 確かめていないこと:
 
-- 性能4群（`shopping`、`range`、`drag`、`transfer`）は、測っていない。**性能未確認**である。実行列の
-  操作に関わるcode（`App.tsx`、`AppMainContent.tsx`、`MapView.tsx`）を変えた。共有していないbuildでは、
-  足した入口へ何も渡らない。通常の検査の通過は、性能の合格ではない。
-- clean working treeでの`build:release-a`の検証、一般機能のbrowser試験、a11y、coverageは、実行して
-  いない。
+- 共有を有効にしたbuildと、共有中の性能（完了条件の「共有中も基準を満たす」）は、測っていない
+  （M6で測る。5.5と同じ扱い）。下の測定は、共有を無効にしたbuildのものである。
+- a11yとcoverageは、実行していない。
+
+性能の測定（2026-12-14。commit `9063f2b`。利用者の指示で実行した）:
+
+- 条件は、5.5の測定と同じである。共有を無効にしたbuild（release-a）、`npm run test:browser:short`
+  （`short`、各5回、全144ケース、全群1並列、retry 0）、`D:\`の直下の一時作業ツリー（clean）。
+- 3回流した。1回目と2回目は**不合格**で、3回目が合格した。どれも独立したrunで、成功した分だけを
+  補ってはいない。不合格の2回を、合格へ読み替えない。
+
+| run                                                             | 結果   | 内容                                                                                                                          |
+| --------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `2026-12-14T04-36-54-019Z-d1776b71-2c42-4774-a0b9-71130e06254d` | 不合格 | 一般機能624、`shopping` 16、`range` 20、`drag` 8は通過。`transfer`は99件通過、1件が失敗                                       |
+| `2026-12-14T05-30-30-588Z-8bf6e3a0-556d-4e1b-839c-2d31bbf1e737` | 不合格 | 同上。`transfer`は99件通過、1件（1回目とは別の件）が失敗                                                                      |
+| `2026-12-14T06-55-19-334Z-8bb2b195-281f-4f99-b4f3-0910d2e0ec71` | 合格   | 一般機能624件通過・失敗0件・skip 54件。`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過。4群とも証拠の検証が`passed` |
+
+- 合格したrunの最も遅い値は、`shopping`が中央値43.3ms・95%点44.1ms（基準65／100ms）、`range`が
+  70.5ms・75.6ms、`drag`が64.3ms・80.2ms、`transfer`が98.3ms・100.7ms（3群の基準は160／160ms）
+  だった。`transfer`の保存の補助は51.2ms・55.9msだった。`shopping`の値は、2種類の時計（`summary`と
+  `uiSummary`）のうち、遅い方である。
+- 不合格の2件は、時間の基準を超えたのではない。どちらも`shopping-transfer-terminal.performance.spec.ts`
+  の1件（1回目は「terminal native same-column frame」の4回目の採取、2回目は「terminal touch cancel
+  response」の3回目の採取）で、測定の前の準備（新しいbrowser contextでアプリを開き、backupを復元する
+  ところ）で、アプリが15秒以内に起動しなかった。1回目は、復旧の画面（診断code
+  `first-install-identity-unavailable`。最初の起動で、release identityを通信で取れなかった）が出て
+  いた。2回目は、`index.html`の「読み込み中...」のままだった。その件は、採取が欠けた。
+- 原因は、特定していない。分かっていることは、次のとおりである。
+  - M4bは、起動の経路（`src/pwa`、`public`、`scripts`、`vite.config.ts`）を変えていない。失敗は、
+    Reactの画面が出る前（M4bで変えたcodeが動く前）に起きている。
+  - 同じ種類の失敗（試験の最初のpageの読み込みで止まる。`ERR_NO_BUFFER_SPACE`、「読み込み中...」の
+    まま時間切れ）は、M4bより前のcommitでも、このPCで起きている（5.5の2026-12-13の記録）。
+  - 診断として、同じbuildで、失敗したspecだけを4回（各12件）、`transfer`の群だけを1回（100件）流すと、
+    すべて通った。診断は、合格の証拠ではない。
+  - M4bが原因である証拠は見つかっていないが、PCの一時的な状態であると確かめてもいない。
+- 各5回の記録どうしは、変更前後の比較には使わない。10回（`completion`）では測っていない。
+- 3回のrunの記録は、作業ツリーの`artifacts/dnd-selection-rendering/after/<run>`（git管理外）に写した。
+  診断の記録は、`artifacts/dnd-selection-rendering/diagnostic/sharing-m4b-transfer-20261214/`にある。
 - 実際の端末、実際のGoogle login、test用projectでの確認は、行っていない（emulatorだけを使った）。
   画面確認用のevent data（実際の大きさの地図）での配布も、行っていない。
 - 狭い画面（幅360px）では、帯と一覧が画面の幅に収まることと、一覧を閉じると帯の操作へ届くことを、
