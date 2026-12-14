@@ -6,7 +6,11 @@
 import type { ShoppingItem } from "../../../types/item";
 import type { InviteDocument, UserRoomLists } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
-import type { ServerItem } from "../domain/sharedItem";
+import {
+  isServerTime,
+  type ServerItem,
+  type ServerItemRecord,
+} from "../domain/sharedItem";
 import type { RandomBytes } from "../domain/signInHandoff";
 import {
   SHARING_RECORD_SCHEMA_VERSION,
@@ -26,6 +30,7 @@ import {
   previewInvite,
   resumeRoomCreation,
   revokeRoomInvites,
+  type FetchRoomOptions,
   type InvitePreview,
   type JoinResult,
   type RoomServiceContext,
@@ -51,7 +56,11 @@ export interface SharingRoomActions {
     items: readonly ShoppingItem[],
     onProgress?: CreationProgress,
   ): Promise<void>;
-  loadRoom(roomId: string): Promise<RoomSnapshot>;
+  /**
+   * Reads the room. With `items: false` its items are not read: for a room
+   * this device has linked already, which is neither taken in nor attached.
+   */
+  loadRoom(roomId: string, options?: FetchRoomOptions): Promise<RoomSnapshot>;
   /** The room's usable invite, read from the server. Null when none. */
   loadInvite(roomId: string): Promise<InviteDocument | null>;
   /** A new invite; every older invite of the room stops working. */
@@ -88,9 +97,17 @@ export interface SharingRoomActionDependencies {
   random: RandomBytes;
 }
 
+/**
+ * The records a device stores when it links a room. Items read from the
+ * server (`ServerItemRecord`) keep the server's time, who recorded the
+ * purchase, and the deleted ones among them: the sync session then starts
+ * from that time and receives only what changed later. Items the host has
+ * just registered from its own event have no server time yet; the host's
+ * first session receives them once.
+ */
 const toReplicas = (
   roomId: string,
-  items: readonly ServerItem[],
+  items: readonly (ServerItem | ServerItemRecord)[],
 ): ReplicaRecord[] =>
   items.map((item) => ({
     schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
@@ -98,6 +115,14 @@ const toReplicas = (
     itemId: item.itemId,
     rowVersion: item.rowVersion,
     item: item.fields,
+    ...(item.deleted ? { deleted: true } : {}),
+    ...("updatedAt" in item && isServerTime(item.updatedAt)
+      ? {
+          updatedAt: item.updatedAt,
+          purchaseUpdatedByUid: item.purchaseUpdatedByUid,
+          purchaseUpdatedAt: item.purchaseUpdatedAt,
+        }
+      : {}),
   }));
 
 export function createSharingRoomActions(
@@ -174,7 +199,7 @@ export function createSharingRoomActions(
       await store.putReplicas(toReplicas(roomId, resumed.items));
     }),
 
-    loadRoom: act((ctx, roomId) => fetchRoom(ctx, roomId)),
+    loadRoom: act((ctx, roomId, options) => fetchRoom(ctx, roomId, options)),
 
     loadInvite: act(
       async (ctx, roomId) => (await listRoomInvites(ctx, roomId))[0] ?? null,
@@ -192,7 +217,7 @@ export function createSharingRoomActions(
     ),
 
     attachRoom: act(async (ctx, snapshot, eventName) => {
-      if (!snapshot.items)
+      if (!snapshot.items || !snapshot.records)
         throw new SharingServerError(
           snapshot.phase === "expired" ? "room_expired" : "room_closed",
         );
@@ -203,7 +228,9 @@ export function createSharingRoomActions(
           uid: ctx.uid,
           role: snapshot.role,
         },
-        toReplicas(snapshot.room.roomId, snapshot.items),
+        // The deleted items too: the session compares the count and the
+        // versions of all of them with the server before it trusts them.
+        toReplicas(snapshot.room.roomId, snapshot.records),
       );
     }),
 

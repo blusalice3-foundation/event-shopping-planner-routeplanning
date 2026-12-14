@@ -530,6 +530,60 @@ describe("fetchRoom", () => {
     });
   });
 
+  // 参加した端末が保存するもの：削除済みを含む全件と、サーバーの時刻（protocol 5.3）。
+  it("hands over every record with the server's time, the deleted ones too", async () => {
+    const { world, host, contextOf } = setup();
+    const { roomId, invite } = await openRoom(host);
+    const guest = contextOf("guest");
+    await joinRoom(guest, invite.inviteId, "げすと");
+    const deleted = {
+      ...world.items.get(roomId)!.get("item-1")!,
+      deleted: true,
+      rowVersion: 2,
+    };
+    world.items.get(roomId)!.set("item-1", deleted);
+
+    const snapshot = await fetchRoom(guest, roomId);
+    expect(snapshot.items?.map((item) => item.itemId)).toEqual([
+      "item-0",
+      "item-2",
+    ]);
+    expect(snapshot.records).toHaveLength(3);
+    expect(snapshot.records?.[1]).toEqual(deleted);
+    expect(snapshot.records?.every((record) => record.updatedAt !== null)).toBe(
+      true,
+    );
+  });
+
+  // 共有ルームの画面は品目を表示しないので、開くたびに全件を読むことはしない。
+  it("reads no item when the items are not asked for", async () => {
+    const { world, host, contextOf } = setup();
+    const { roomId, invite } = await openRoom(host);
+    const guest = contextOf("guest");
+    await joinRoom(guest, invite.inviteId, "げすと");
+    world.calls.length = 0;
+
+    expect(await fetchRoom(guest, roomId, { items: false })).toMatchObject({
+      phase: "open",
+      role: "member",
+      items: null,
+      records: null,
+      members: [{ uid: "host" }, { uid: "guest" }],
+    });
+    expect(await fetchRoom(host, roomId, { items: false })).toMatchObject({
+      role: "host",
+      items: null,
+      records: null,
+      members: [{ uid: "host" }, { uid: "guest" }],
+    });
+    expect(world.calls).toEqual([
+      "guest getRoom",
+      "guest listMembers",
+      "host getRoom",
+      "host listMembers",
+    ]);
+  });
+
   it("reports a room that does not exist and other failures as they are", async () => {
     const { host } = setup();
     const missing: RoomServiceContext = {

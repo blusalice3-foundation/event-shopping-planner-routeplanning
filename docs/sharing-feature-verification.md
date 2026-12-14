@@ -609,6 +609,21 @@ M4の時点（2026-12-12）:
     `room_limit`ではこの待ちに入らない。
   - `sharing-sync.spec.ts`は5件、`sharingSync.test.ts`は63件、`SharingFlows.integration.test.tsx`は
     28件になった。
+- 2026-12-14の決定による、読取を減らす変更（[実装計画](./sharing-feature-plan.md) 9.5、protocol 5.3）の
+  試験:
+  - 参加で保存するreplica（`sharingRoomActions.test.ts`。2件）: 取り込みで保存する記録が、serverの
+    時刻、購入の記録を最後に変えたmember、削除済みのitemを持つ。取り込みの画面に出るのは、いまある
+    itemだけである。itemを読まずに得たroomの内容では、取り込めない。
+  - roomの読取（`roomService.test.ts`。2件。emulatorの`roomService.emulator.test.ts`にも確認を足した）:
+    削除済みを含む全件を、serverの時刻と一緒に返す。itemを求めない読取は、room文書とmemberの一覧
+    だけを読む。
+  - 同期のsession（`sharingSync.test.ts`。1件）: 参加で保存した記録から始めた端末は、最初の同期で、
+    保存した時刻の最大値を起点にlistenerを付ける。全件を読み直さず、eventへ何も反映しない。削除済みの
+    itemは戻らない。その後の相手の変更は届く。
+  - 画面（`SharingFlows.integration.test.tsx`。1件を足し、2件に確認を足した）: 作成の後のroomの画面は、
+    itemを読まない。別の端末でroomを取り直すときと、参加のときに、itemを読むのは、取り込みの1回
+    だけである。
+  - `sharingSync.test.ts`は64件、`SharingFlows.integration.test.tsx`は29件になった。
 - 入口と入力の規則:
   - 規則（`itemEntryRules.test.ts`。12件）: host、member、役割が分からない端末の規則。文字数、
     数量、金額の、上限ちょうどと1つ超え。
@@ -884,7 +899,8 @@ routeの送信の間隔を固定する。
 測定していない項目は「性能未確認」と書く。
 
 emulatorを使って次を測った（`npm run measure:sharing-emulator`。M2で測り、itemの受信の方式をM4までの
-実装へ合わせて、2026-12-14に測り直した。結果は[運用計画](./sharing-feature-operations.md) 8.6）。
+実装へ合わせて、2026-12-14に測り直した。同じ日に、読取を減らす変更の後で、もう一度測り直した。
+結果は[運用計画](./sharing-feature-operations.md) 8.6）。
 
 - 300商品の初期登録のwrite回数（312回）。
 - 5人、300商品、1日の想定利用での、read／write／delete回数と、無料枠に対する割合。
@@ -894,9 +910,11 @@ emulatorで測った時間は、実際の回線と端末の時間を表さない
 通信量は、まだ測っていない（性能未確認）。買い物操作の反応（性能4群）も、M2では測っていない。
 M2はclientの製品codeを変えていない。
 
-測定のscript（`firebase/measure/measure-emulator.mjs`）は、itemの受信を、M4までの実装の方式で行う
+測定のscript（`firebase/measure/measure-emulator.mjs`）は、itemの受信を、現行の実装の方式で行う
 （監視の起点は、端末が持つ最大値より後。listenerの最初の結果の後に、件数と`rowVersion`の合計を照合
-する。端末が時刻を持たない間は、全itemを監視する。protocol 5.3）。appの製品codeを呼ぶのではなく、
+する。memberは、参加で読んだitemの時刻を持つ。hostは、最初にappを開くまで時刻を持たず、その間は
+全itemを監視する。protocol 5.3）。roomの画面を開くたびの読取（room文書とmemberの一覧。1人3回の
+想定）も数える。appの製品codeを呼ぶのではなく、
 同じ問い合わせを、scriptの中でSDKへ出す。集計の読取は、1回を1 readと数える（実際の請求の数は、
 emulatorでは分からない。M6で確かめる）。結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定が
 なければ`artifacts/sharing-emulator-measurement`）へ出る。

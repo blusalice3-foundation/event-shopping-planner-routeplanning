@@ -34,6 +34,7 @@ import {
   sharedItemFieldsEqual,
   toSharedItemFields,
   type ServerItem,
+  type ServerItemRecord,
 } from "../domain/sharedItem";
 import { encodeBase64Url, type RandomBytes } from "../domain/signInHandoff";
 import type { SharingRole } from "../types";
@@ -452,30 +453,51 @@ export interface RoomSnapshot {
   room: RoomDocument;
   phase: RoomPhase;
   role: SharingRole;
-  /** Null when the room's content cannot be read in this phase. */
+  /**
+   * The items the room holds now. Null when the room's content cannot be
+   * read in this phase, and when the items were not asked for.
+   */
   items: ServerItem[] | null;
+  /**
+   * Everything the server keeps of the room's items, the deleted ones
+   * included, with the server's times: what a device stores when it links
+   * the room, so its first sync session receives only what changed after
+   * this read (protocol 5.3). Null whenever `items` is.
+   */
+  records: ServerItemRecord[] | null;
   members: MemberDocument[] | null;
+}
+
+export interface FetchRoomOptions {
+  /**
+   * False for a room this device has linked already: it holds the items, and
+   * reading them again costs one read for each. Default true.
+   */
+  items?: boolean;
 }
 
 export async function fetchRoom(
   context: RoomServiceContext,
   roomId: string,
+  options: FetchRoomOptions = {},
 ): Promise<RoomSnapshot> {
   const room = await requireRoom(context, roomId);
   const phase = roomPhase(room, context.now());
   const role: SharingRole = room.hostUid === context.uid ? "host" : "member";
   // A member reads the content of an open room; the host reads it always.
   const readable = role === "host" || phase === "open";
-  if (!readable) return { room, phase, role, items: null, members: null };
-  const [items, members] = await Promise.all([
-    context.server.listItems(roomId),
+  if (!readable)
+    return { room, phase, role, items: null, records: null, members: null };
+  const [records, members] = await Promise.all([
+    options.items === false ? null : context.server.listItems(roomId),
     context.server.listMembers(roomId),
   ]);
   return {
     room,
     phase,
     role,
-    items: items.filter((item) => !item.deleted),
+    items: records && records.filter((item) => !item.deleted),
+    records,
     members,
   };
 }

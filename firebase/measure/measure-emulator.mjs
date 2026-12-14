@@ -12,7 +12,11 @@
 // sharingSync.ts `connect` and `verify`): a listener for the items changed
 // after the newest time the device holds, then one aggregation (the count and
 // the sum of `rowVersion`) that is compared with what the device holds. A
-// device that holds no time yet listens to all items.
+// device that holds no time yet listens to all items: that is the host before
+// its first start (it registered the items from its own event). A member
+// keeps the times of the items it read when it joined (sharingRoomActions.ts
+// `toReplicas`). The room's screen reads the room and its members, not the
+// items (roomService.ts `fetchRoom` with `items: false`).
 //
 //   npm run measure:sharing-emulator
 //
@@ -89,6 +93,7 @@ const DAY_PLAN = {
   routeUpdatesPerPerson: 40,
   mapReplacements: 2,
   mapPartBytes: 250_000,
+  roomScreenOpensPerPerson: 3, // the sharing room's screen (state, members, invite)
 };
 
 const sleep = (milliseconds) =>
@@ -397,22 +402,23 @@ const measureDay = async () => {
   const isLater = (a, b) =>
     a.seconds > b.seconds ||
     (a.seconds === b.seconds && a.nanoseconds > b.nanoseconds);
+  // Items the server handed over: the device keeps the version and the time.
+  const noteItemsOf = (state, documents) => {
+    for (const document of documents) {
+      const { rowVersion, updatedAt } = document.data();
+      if ((state.versions.get(document.id) ?? 0) <= rowVersion)
+        state.versions.set(document.id, rowVersion);
+      if (state.since === null || isLater(updatedAt, state.since))
+        state.since = updatedAt;
+    }
+  };
 
   /** One start of the app: a new connection, so every listener fetches anew. */
   const openSession = async (uid, watchedUid) => {
     const db = dbOf(env, uid);
     const stops = [];
     const state = known[uid];
-    // Items a listener delivered: the device keeps the version and the time.
-    const noteItems = (documents) => {
-      for (const document of documents) {
-        const { rowVersion, updatedAt } = document.data();
-        if ((state.versions.get(document.id) ?? 0) <= rowVersion)
-          state.versions.set(document.id, rowVersion);
-        if (state.since === null || isLater(updatedAt, state.since))
-          state.since = updatedAt;
-      }
-    };
+    const noteItems = (documents) => noteItemsOf(state, documents);
     const started = (label, subscribe) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(
@@ -495,8 +501,8 @@ const measureDay = async () => {
       collection(db, `sharingRooms/${roomId}/members`),
     );
     // The items changed after the newest time the device holds. A device
-    // that holds no time yet (its records come from creating or joining the
-    // room, which keep no time) listens to all items.
+    // that holds no time yet (the host before its first start: its records
+    // come from its own event) listens to all items.
     await watchQuery(
       "items",
       state.since === null
@@ -564,12 +570,13 @@ const measureDay = async () => {
   }
 
   // -- what each device holds before its first start (the app's records from
-  // creating or joining the room: the versions, and no time of the server)
+  // creating or joining the room)
   tally.phase("day: first load of 5 people");
-  // The host keeps what it registered.
+  // The host keeps what it registered: the versions, and no time of the server.
   for (let index = 0; index < ITEM_COUNT; index += 1)
     known.host.versions.set(`item-${index}`, 1);
-  // A member reads the room it joined: the room, every item, the members.
+  // A member reads the room it joined (the room, every item, the members) and
+  // keeps the version and the server's time of every item.
   for (const uid of PEOPLE.slice(1)) {
     const db = dbOf(env, uid);
     await getDoc(roomRef(db, roomId));
@@ -580,8 +587,7 @@ const measureDay = async () => {
     ]);
     tally.get(items.size, 1);
     tally.get(members.size, 1);
-    for (const item of items.docs)
-      known[uid].versions.set(item.id, item.data().rowVersion);
+    noteItemsOf(known[uid], items.docs);
   }
 
   // -- the day, in as many segments as there are sessions
@@ -725,6 +731,20 @@ const measureDay = async () => {
     for (const session of Object.values(sessions)) session.close();
   }
 
+  // -- the sharing room's screen: the room and its members, not the items
+  tally.phase("day: the room's screen is opened");
+  for (const uid of PEOPLE) {
+    const db = dbOf(env, uid);
+    for (let open = 0; open < DAY_PLAN.roomScreenOpensPerPerson; open += 1) {
+      await getDoc(roomRef(db, roomId));
+      tally.get(1, 0);
+      const members = await getDocs(
+        collection(db, `sharingRooms/${roomId}/members`),
+      );
+      tally.get(members.size, 1);
+    }
+  }
+
   // -- the end of the room (protocol 5.7)
   tally.phase("end: close and delete");
   const hostDb = dbOf(env, "host");
@@ -790,7 +810,7 @@ const measureDay = async () => {
     cleanup: { deletes: deletions.length, milliseconds: cleanup.milliseconds },
     itemReception: {
       listener:
-        "items with updatedAt later than the newest time the device holds; all items while it holds no time",
+        "items with updatedAt later than the newest time the device holds; all items while it holds no time (the host before its first start; a member keeps the times it read when it joined)",
       check:
         "one aggregation (count and sum of rowVersion) after the first result of each listener; all items are read when it differs from what the device holds",
       // How often the check differed, so that all items were read again.
@@ -810,7 +830,8 @@ const measureDay = async () => {
       "readsByGet and readsByListener count the documents that the server sent to the clients.",
       "rulesLookups is calculated: requests times the documents that the rules reference.",
       "An aggregation is counted as one read (up to 1,000 index entries); the emulator does not report what a real project charges.",
-      "Not included: the small reads around a join (the gate, the room lists, the members for the colour) and the read of all items each time the room's screen is opened.",
+      "The room's screen reads the room and its members each time it is opened, and no item.",
+      "Not included: the small reads around a join (the gate, the room lists, the members for the colour), the invite the host's room screen reads, and a room that is taken in on a second device.",
       "A real project may count differently (for example a listener that resumes within 30 minutes).",
     ],
   };

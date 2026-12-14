@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  countingRandom,
   createFakeSharingWorld,
   type FakeSharingWorld,
 } from "../../../test/sharingFakeServer";
 import { shoppingItem } from "../../../test/sharingFakes";
 import {
+  EVENT_NAME,
   ROOM_ID,
   createDeviceSettingsStore,
   createManualClock,
@@ -21,6 +23,8 @@ import {
   ROOM_IDENTITY_MISMATCH_TEXT,
   describeRoomSync,
 } from "../domain/syncState";
+import type { ReplicaRecord, RoomLinkRecord } from "../types";
+import { createSharingRoomActions } from "./sharingRoomActions";
 import { MEMBER_CONTENT_NOTICE, UNSHAREABLE_NOTICE } from "./sharingSync";
 
 const ITEMS: ShoppingItem[] = [
@@ -934,6 +938,80 @@ describe("after a restart", () => {
     expect(second.applied[0].updates.map((update) => update.itemId)).toEqual([
       "b",
     ]);
+  });
+
+  // 参加で保存した記録（サーバーの時刻と、削除済みの品目を持つ）から始める端末は、
+  // 最初の同期でも、参加の後に変わった分だけを受け取る。全件を読み直さない。
+  it("starts from the records of the join, and reads nothing of the room again", async () => {
+    const a = host();
+    await clock.settle();
+    a.remove("c");
+    await clock.settle(1_000);
+    expect(world.items.get(ROOM_ID)?.get("c")?.deleted).toBe(true);
+
+    // The join: the room is read once, and what was read is stored.
+    let joinedWith: ReplicaRecord[] = [];
+    const actions = createSharingRoomActions({
+      session: () => ({ uid: "member", server: world.serverFor("member") }),
+      store: {
+        links: () => [],
+        saveRoomLink: async (_link, records = []) => {
+          joinedWith = [...records];
+          return {} as RoomLinkRecord;
+        },
+        putReplicas: async () => {},
+        removeRoom: async () => {},
+      },
+      now: clock.now,
+      random: countingRandom(),
+    });
+    const snapshot = await actions.loadRoom(ROOM_ID);
+    await actions.attachRoom(snapshot, EVENT_NAME);
+    expect(joinedWith.map((record) => record.itemId)).toEqual(["a", "b", "c"]);
+    const newest = world.items.get(ROOM_ID)!.get("c")!.updatedAt;
+
+    world.calls.length = 0;
+    const cursors: unknown[] = [];
+    const b = createSyncDevice(
+      {
+        serverFor(uid) {
+          const server = world.serverFor(uid);
+          return {
+            ...server,
+            watchItems(roomId, after, handlers) {
+              cursors.push(after);
+              return server.watchItems(roomId, after, handlers);
+            },
+          };
+        },
+      },
+      clock,
+      {
+        uid: "member",
+        role: "member",
+        // The event the room was taken in as: the items the room holds now.
+        items: ITEMS.filter((item) => item.id !== "c"),
+        replicas: joinedWith,
+      },
+    );
+    await clock.settle();
+
+    expect(b.room().phase).toBe("live");
+    expect(b.room().attention).toEqual([]);
+    expect(cursors).toEqual([newest]);
+    expect(world.calls.filter((call) => call === "member listItems")).toEqual(
+      [],
+    );
+    expect(b.applied).toEqual([]);
+    expect(b.items().map((item) => item.id)).toEqual(["a", "b"]);
+
+    a.edit("b", { purchaseStatus: "Purchased" });
+    await clock.settle(1_000);
+    expect(b.fields("b")?.purchaseStatus).toBe("Purchased");
+    expect(b.applied).toHaveLength(1);
+    expect(world.calls.filter((call) => call === "member listItems")).toEqual(
+      [],
+    );
   });
 });
 

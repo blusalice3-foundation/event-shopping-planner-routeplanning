@@ -265,6 +265,10 @@ describe("creating a room", () => {
     // 秘密は、端末の記録にも、アドレスにも入らない。
     expect(JSON.stringify(device.runtime())).not.toContain(invite!.inviteId);
     expect(window.location.href).not.toContain(invite!.inviteId);
+    // 共有ルームの画面は品目を表示しないので、サーバーから品目を読まない。
+    expect(world.calls.filter((call) => call.endsWith(" listItems"))).toEqual(
+      [],
+    );
   });
 
   // 2026-12-13の決定：開いたままの画面でも、参加者の増減が分かる。
@@ -689,6 +693,10 @@ describe("a room on another device of the same account", () => {
     expect(
       screen.queryByRole("button", { name: "この端末の結び付けを外す" }),
     ).toBeNull();
+    // 共有ルームの画面は、品目を読まない。読むのは、取り込みの画面の1回だけ。
+    const itemReads = () =>
+      world.calls.filter((call) => call.endsWith(" listItems"));
+    expect(itemReads()).toEqual([]);
     click("この端末へ取り込む");
     await screen.findByTestId("sharing-attach-room");
     click(`新しいイベント「${EVENT}」として取り込む`);
@@ -696,6 +704,9 @@ describe("a room on another device of the same account", () => {
       expect(device.links()).toMatchObject([{ roomId, role: "host" }]),
     );
     expect(onCreateLocalEvent).toHaveBeenCalledOnce();
+    await screen.findByTestId("sharing-room-detail");
+    await screen.findByText("共有中です。");
+    expect(itemReads()).toEqual(["host listItems"]);
   });
 
   it("is not listed again once this device has it", async () => {
@@ -745,6 +756,15 @@ describe("leaving a room on this device", () => {
     await screen.findByText("共有中です。");
     return { ...view, roomId };
   };
+
+  // 参加した端末が品目を読むのは、取り込みの1回だけ。その後に出る共有ルームの画面は読まない。
+  it("reads the room's items once, when the room is taken in", async () => {
+    const world = createFakeSharingWorld();
+    await joinedDevice(world);
+    expect(world.calls.filter((call) => call === "guest listItems")).toEqual([
+      "guest listItems",
+    ]);
+  });
 
   // 結び付けの解除は、この端末の記録だけを消す。
   it("unlinks on this device only, after a confirmation", async () => {

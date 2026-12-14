@@ -190,8 +190,12 @@ const RoomDetail: React.FC<{
   const otherTabInCharge = session.bridge.runtime?.lock.role === "follower";
   const signedIn =
     session.client.auth.status === "signed-in" && !otherTabInCharge;
+  // This screen shows none of the room's items, so it does not read them:
+  // that would cost one read for each, every time the screen opens. A linked
+  // room has them on the device; a room that is not linked yet has them read
+  // by the screen that takes it in (`AttachRoomView`).
   const { state, reload } = useLoaded(
-    signedIn ? () => session.actions.loadRoom(roomId) : null,
+    signedIn ? () => session.actions.loadRoom(roomId, { items: false }) : null,
     `${roomId}:${signedIn}`,
   );
   // A question that was open when the role moved to another tab is withdrawn.
@@ -205,7 +209,7 @@ const RoomDetail: React.FC<{
   // The room is read once, when this screen opens. While this tab follows
   // the room, its sync session receives the member list as it changes; that
   // list is shown, so a member who joins or leaves appears without reading
-  // the room (and its items) again. A member list this device may not read
+  // the room again. A member list this device may not read
   // (`members` is null) stays hidden.
   const followedMembers = useRoomMembers(roomId, session.syncSource);
   const members = snapshot?.members
@@ -402,7 +406,8 @@ const RoomDetail: React.FC<{
               {snapshot.phase === "open" ? "退出する" : "一覧から外す"}
             </button>
           )}
-          {!link && onAttach && snapshot?.items && (
+          {/* The member list is read exactly when the items can be. */}
+          {!link && onAttach && snapshot?.members && (
             <button
               type="button"
               className={primaryButtonClass}

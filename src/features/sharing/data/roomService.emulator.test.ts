@@ -246,6 +246,21 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
     ]);
     // The two people are told apart by colour.
     expect(new Set(snapshot.members?.map((entry) => entry.color)).size).toBe(2);
+    // What a joining device stores: every record, with the server's time.
+    expect(snapshot.records).toHaveLength(3);
+    for (const record of snapshot.records ?? [])
+      expect(record.updatedAt).toEqual({
+        seconds: expect.any(Number),
+        nanoseconds: expect.any(Number),
+      });
+    // The room screen reads the room and its members, not the items.
+    expect(await fetchRoom(member, roomId, { items: false })).toMatchObject({
+      phase: "open",
+      role: "member",
+      items: null,
+      records: null,
+      members: [{}, {}],
+    });
 
     // The same account on another device: the server lists the room, and
     // opening the invite again does not join twice.

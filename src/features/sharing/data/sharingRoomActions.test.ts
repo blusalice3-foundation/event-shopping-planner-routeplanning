@@ -200,6 +200,74 @@ describe("joining and taking a room in", () => {
     ).toEqual(["item-0", "item-1", "item-2"]);
   });
 
+  // 参加で保存する記録は、サーバーの時刻と、削除済みの品目を持つ。最初の同期は、
+  // その時刻より後に変わった分だけを受け取る（protocol 5.3）。
+  it("stores the server's time of every item, and the deleted items too", async () => {
+    const { actions, created, world, replicas } = await joined();
+    const roomItems = world.items.get(created.roomId)!;
+    const removedAt = { seconds: 2_000, nanoseconds: 5 };
+    roomItems.set("item-1", {
+      ...roomItems.get("item-1")!,
+      deleted: true,
+      rowVersion: 2,
+      updatedAt: removedAt,
+    });
+    roomItems.set("item-2", {
+      ...roomItems.get("item-2")!,
+      rowVersion: 3,
+      purchaseUpdatedByUid: "host",
+      purchaseUpdatedAt: 1_500_000,
+    });
+    await actions.joinRoom(created.invite.inviteId, "げすと");
+
+    const snapshot = await actions.loadRoom(created.roomId);
+    // 取り込みの画面に出るのは、いまある品目だけ。
+    expect(snapshot.items?.map((item) => item.itemId)).toEqual([
+      "item-0",
+      "item-2",
+    ]);
+    await actions.attachRoom(snapshot, "夏の即売会（共有）");
+
+    const stored = replicas.get(created.roomId)!;
+    expect(stored.map((record) => record.itemId)).toEqual([
+      "item-0",
+      "item-1",
+      "item-2",
+    ]);
+    expect(stored[0]).toEqual({
+      schemaVersion: 1,
+      roomId: created.roomId,
+      itemId: "item-0",
+      rowVersion: 1,
+      item: roomItems.get("item-0")!.fields,
+      updatedAt: roomItems.get("item-0")!.updatedAt,
+      purchaseUpdatedByUid: null,
+      purchaseUpdatedAt: null,
+    });
+    expect(stored[1]).toMatchObject({
+      rowVersion: 2,
+      deleted: true,
+      updatedAt: removedAt,
+    });
+    expect(stored[2]).toMatchObject({
+      rowVersion: 3,
+      purchaseUpdatedByUid: "host",
+      purchaseUpdatedAt: 1_500_000,
+    });
+    expect(stored[2]).not.toHaveProperty("deleted");
+  });
+
+  it("does not attach a room that was read without its items", async () => {
+    const { actions, created, log } = await joined();
+    await actions.joinRoom(created.invite.inviteId, "げすと");
+    const snapshot = await actions.loadRoom(created.roomId, { items: false });
+    expect(snapshot).toMatchObject({ phase: "open", items: null });
+    await expect(actions.attachRoom(snapshot, "夏")).rejects.toBeInstanceOf(
+      SharingServerError,
+    );
+    expect(log).toEqual([]);
+  });
+
   it("does not attach a room whose content cannot be read", async () => {
     const { actions, created, world, log } = await joined();
     await actions.joinRoom(created.invite.inviteId, "げすと");
