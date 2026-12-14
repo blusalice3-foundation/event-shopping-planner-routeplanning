@@ -63,6 +63,12 @@
   `tests/browser/recovery-launch-fragment.spec.ts`）、取り込みが失敗した後のfocus
   （`SharingMapDistribution.integration.test.tsx`）。通った検査は、実行計画5.7の実施記録にある。
   これも開発中の確認であり、release gateの`PASS`には数えない。rulesは変えていない。
+- M6のtest用projectでの確認（2026-12-15。実行計画5.7の「承認の後に行った作業」の2）: 実際のGoogle
+  accountとtest用projectで、3人の作成、参加、取り込み、購入の記録、価格と数量の変更、routeの送信、
+  再読み込み、退出、終了を、commit `d4471f9`のbuildで1回通した。実際のFirestoreでの回数
+  （`SHR-NFR-009`）は、この12分の利用の合計（read 1,540、write 379）だけを読んだ。5人での利用、1日を
+  通した利用、時間（`SHR-NFR-002`）は、測っていない。これも開発中の確認であり、release候補のcommit
+  での判定ではないので、手動の行の状態は変えていない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、

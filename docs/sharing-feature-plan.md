@@ -1722,8 +1722,8 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
   記録の扱い（上の「変えていない点」。codeを読んだだけである）。
 - 停止手順、rollback、期限切れroomの削除（どれも、実行していない）。
 
-次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。まだ、どれも
-行っていない）:
+次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。1と2は、
+2026-12-15に行った。結果は、下の「承認の後に行った作業」にある。3から6は、まだ行っていない）:
 
 1. test用projectへの、rulesとindexのdeploy（Firebase CLI。今のrulesは、確認のたびに全拒否へ戻して
    あるはずだが、こちらでは確かめていない）。
@@ -1755,6 +1755,42 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      拒否される。次の作業の前に、これまでと同じく、利用者がconsoleでこの文書を作り、3つのgateを
      trueにする。
    - 戻し方: `project-cli.mjs`の`deploy-deny-all`（全拒否のrulesをdeployする）。確認が済んだら戻す。
+2. test用projectでの実利用と、無料枠の実測（2026-12-15 01:35〜01:47。利用者の承認: 同日。人数は、
+   上の判断2への回答で、3人にした）。記録は`artifacts/sharing-m6-real-check-20261215/README.md`。
+   - 条件: commit `d4471f9`（source clean）の、共有ON・test用projectの接続設定のbuildを、手元の
+     `http://localhost:4195`で配信した（HTTPSではない。deployはしていない）。buildの出力の走査
+     （`bundle-scan/scan-dist.mjs`）は通った（実際の接続設定のbuildでも、秘密鍵、emulatorへつなぐ
+     code、source mapは無い）。dataは、作り物のevent（300件、日が2つ、地図4枚）である。serverの
+     受付設定の文書は、利用者がconsoleで作った。hostはdesktop Chrome、member 1はdesktop Edge、
+     member 2はClaudeのdesktop appの中のbrowserである。loginとEdgeの操作は利用者が、ほかの操作は
+     Claudeが行った。
+   - 行ったこと: hostのroomの作成、2人の参加と取り込み、3人の購入の記録（10件、10件、6件）、member
+     の価格の変更4件、hostの購入予定数量の変更2件、memberの実行列への移動（routeの送信）、hostと
+     member 2の再読み込み、member 2の退出、hostのroomの終了。
+   - 結果: どの操作も、rulesに拒否されず、相手の画面へ届いた。再読み込みの後は「同期済み」へ戻り、
+     内容が一致した。退出と終了の後も、それぞれの端末のeventは残った。終了の後、member 1の画面は
+     「共有停止中」と、終了の説明を出した。不具合は、見つからなかった。
+   - 使用量（consoleの値。利用者が読んだ）: 確認の前は、read 0、write 0。終了の後は、read 1,540
+     （1日の無料枠50,000の3.1%）、write 379（20,000の1.9%）。deleteの値は、未確認である（利用者の
+     回答に無い。emulatorの測定では、300商品のroomの終了で320）。
+   - 見積もりとの照らし合わせ（計算。内訳は測っていない）: emulatorの測定の、操作1回あたりの値を
+     今回の操作の回数へ当てはめると、read約1,130、write約367になる。実測との差（read約410、write
+     約12）は、rulesが参照する文書のread（書込1回につき約1）と、最終確認時刻の更新を足すと、ほぼ
+     合う。実測は、見積もりの数え方と食い違わなかった。5人では行っていないので、5人・300商品・
+     1日の値は、運用計画8.6の見積もり（read 11,479＝23.0%、write 1,781＝8.9%、delete 320＝1.6%）を
+     判断の材料にする。
+   - 予定から変えた点: hostの品目の削除は、行っていない（browserの標準のdialogで、拡張機能経由の
+     操作が止まるおそれがあるため）。地図は、予定の2枚ではなく、4枚になった（作り物のbackupの
+     作りによる。上限の中である）。
+   - 確かめていないこと: 5人での動き。1日を通した利用での使用量（今回は12分で、見積もりで最も多い
+     最終確認時刻の更新を、ほとんど含まない）。deleteの実際の値。consoleで、roomの文書が消えた
+     こと。招待の作り直しと停止、memberを外す操作、hostの品目の追加と削除、地図の入れ替え。
+     実際の端末（Android）、installしたPWA、HTTPSの配信先、回線の切断、sleep。無料枠の超過の動き。
+     上の判断1（招待の作り直しと参加が重なったとき）は、今回の操作では試していない。
+   - 今の状態: roomは、hostが終了した。**test用projectのrulesは、共有のrulesのままである**。
+     `sharingConfig/runtime`も残っている。accountごとの文書が残っていることがある。各browserの
+     `localhost:4195`の保存領域（作り物のeventと、loginの状態）も残っている。片付け（下の6）は、
+     利用者の承認の後に行う。
 
 ## 6. 主な変更予定箇所
 

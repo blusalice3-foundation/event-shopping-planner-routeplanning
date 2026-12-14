@@ -386,7 +386,14 @@ emulatorを使って測った値（`npm run measure:sharing-emulator`。5人、3
 - 測定の結果は、`ESP_SHARING_MEASURE_OUT`のdirectory（指定がなければ
   `artifacts/sharing-emulator-measurement`）へ出る。
 - emulatorの値である。実際のFirestoreでは、数え方が違うことがある（30分以内につなぎ直した
-  listenerは、変わった文書だけを数える、など）。実際の値はM6で測る。
+  listenerは、変わった文書だけを数える、など）。
+- 実際のFirestoreでの値（M6。2026-12-15、test用project。記録は
+  `artifacts/sharing-m6-real-check-20261215/README.md`）: 3人、300商品、地図4枚で、作成から終了まで
+  12分の利用（購入の記録26回、価格の変更4回、数量の変更2回、routeの送信、再読み込み、退出、終了）を
+  行い、consoleの使用量は、read 1,540（無料枠の3.1%）、write 379（1.9%）だった。deleteの値は、
+  未確認である。上の表の、操作1回あたりの値を当てはめた計算（read約1,130、write約367）との差は、
+  rulesが参照する文書のread（書込1回につき約1）と、最終確認時刻の更新を足すと、ほぼ合う。5人での
+  利用と、1日を通した利用は、実際のFirestoreでは測っていない。
 - この想定では、1日に同じ規模のroomが4つまでなら、readが無料枠に収まる（rulesの参照を足した値で、
   4 roomは約45,900）。5つでは、約57,400になり、上限の50,000を超える。
 
