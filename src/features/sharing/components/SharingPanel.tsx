@@ -9,6 +9,7 @@ import {
   type RoomLinkResolution,
 } from "../domain/roomLink";
 import { describeSharingFailure } from "../domain/serverErrors";
+import type { SharedEventSource } from "../domain/sharedMap";
 import type { SharingPanelIntent } from "../types";
 import {
   useSharingSession,
@@ -47,6 +48,12 @@ export type SharingPanelProps = {
     name: string,
     items: ShoppingItem[],
   ) => Promise<string>;
+  /**
+   * The maps, halls and per-day settings of a local event as they are saved;
+   * null when there is no such event. Without it a room is created without
+   * maps, and joining does not ask about maps of the same name.
+   */
+  readonly readEventMaps?: (eventName: string) => SharedEventSource | null;
   readonly dependencies?: SharingSessionDependencies;
 };
 
@@ -356,12 +363,14 @@ function SharingPanelBody({
   events,
   intent,
   onCreateLocalEvent,
+  readEventMaps,
 }: {
   session: SharingSession;
   eventLists: SharingPanelProps["eventLists"];
   events: LocalEventItemIds;
   intent: SharingPanelIntent;
   onCreateLocalEvent: SharingPanelProps["onCreateLocalEvent"];
+  readEventMaps: SharingPanelProps["readEventMaps"];
 }) {
   const { bridge, client, connection } = session;
   const [view, setView] = React.useState<View>({ kind: "home" });
@@ -444,6 +453,7 @@ function SharingPanelBody({
       <CreateRoomDialog
         eventName={view.eventName}
         items={eventLists[view.eventName] ?? []}
+        mapSource={readEventMaps?.(view.eventName) ?? null}
         session={session}
         onCreated={(roomId) => setView({ kind: "room", roomId })}
         onCancel={home}
@@ -458,6 +468,7 @@ function SharingPanelBody({
         roomId={view.roomId}
         link={link}
         eventItems={items}
+        readEventMaps={readEventMaps}
         session={session}
         onBack={home}
         onAttach={() => setView({ kind: "attach", roomId: view.roomId })}
@@ -470,6 +481,7 @@ function SharingPanelBody({
         roomId={view.roomId}
         session={session}
         events={events}
+        readEventMaps={readEventMaps}
         onCreateLocalEvent={
           onCreateLocalEvent ??
           (() =>
@@ -635,6 +647,7 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
   onClose,
   intent = null,
   onCreateLocalEvent,
+  readEventMaps,
   dependencies,
 }) => {
   const events = React.useMemo<LocalEventItemIds>(
@@ -719,6 +732,7 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
             events={events}
             intent={intent}
             onCreateLocalEvent={onCreateLocalEvent}
+            readEventMaps={readEventMaps}
           />
         </div>
         <div className="mt-4 flex shrink-0 justify-end border-t border-slate-200 pt-4 dark:border-slate-700">

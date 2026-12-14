@@ -75,6 +75,11 @@ import {
   type SharingRuntime,
 } from "../types";
 import type { SharingClientSession } from "./sharingClient";
+import {
+  createMapRouteSession,
+  type MapRouteDependencies,
+  type MapRouteSession,
+} from "./sharingMapRouteSync";
 import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 export const MEMBER_CONTENT_NOTICE =
@@ -102,6 +107,11 @@ export interface SharingSyncDependencies {
   session(): SharingClientSession | null;
   subscribeSession(listener: () => void): () => void;
   application: ExternalItemChangePort;
+  /**
+   * What the sharing of maps, halls, per-day settings and routes needs.
+   * Without it a room shares its items only.
+   */
+  shared?: Omit<MapRouteDependencies, "newId">;
   now?(): number;
   newId?(): string;
   /** Runs `work` after `ms`; returns the function that cancels it. */
@@ -182,6 +192,8 @@ interface Room {
   marks: ReadonlyMap<string, PurchaseMark>;
   marksDirty: boolean;
   lastConfirmedAt: number | null;
+  /** The maps and routes of the room; null where they are not shared. */
+  shared: MapRouteSession | null;
 }
 
 const sameState = (a: ItemState, b: ItemState): boolean =>
@@ -242,6 +254,8 @@ export function createSharingSync(
       document.visibilityState === "visible");
 
   const rooms = new Map<string, Room>();
+  /** The members whose routes the user looks at, by room. */
+  const routeWatch = new Map<string, readonly string[]>();
   const listeners = new Set<() => void>();
   let notices: SyncNotice[] = [];
   let noticeSequence = 0;
@@ -305,6 +319,9 @@ export function createSharingSync(
       members: room.members,
       marks: room.marks,
       lastConfirmedAt: room.lastConfirmedAt,
+      ...(room.shared
+        ? { maps: room.shared.maps(), routes: room.shared.routes() }
+        : {}),
     };
   };
   const publish = (): void => {
@@ -339,6 +356,8 @@ export function createSharingSync(
     if (room.phase === phase) return;
     room.phase = phase;
     publish();
+    // The maps and routes that waited for the server are handled now.
+    if (phase === "live" && room.ready) room.shared?.resume();
   };
   const later = (room: Room, work: () => void, ms: number): void => {
     const cancel = schedule(() => {
@@ -1276,6 +1295,7 @@ export function createSharingSync(
         },
       }),
     );
+    if (room.shared) room.detach.push(room.shared.connect());
   }
   const heartbeat = (room: Room): void => {
     later(
@@ -1332,7 +1352,27 @@ export function createSharingSync(
       marks: new Map(),
       marksDirty: false,
       lastConfirmedAt: null,
+      shared: null,
     };
+    if (dependencies.shared) {
+      room.shared = createMapRouteSession(
+        {
+          roomId: room.roomId,
+          eventName: room.eventName,
+          uid: room.uid,
+          role: room.role,
+          server: room.server,
+          live: () => room.alive && room.ready && room.phase === "live",
+          now,
+          later: (work, ms) => later(room, work, ms),
+          publish,
+          notify,
+          listenerFailed: (error) => void connectionFailed(room, error),
+        },
+        { ...dependencies.shared, newId },
+      );
+      room.shared.watchRoutes(routeWatch.get(room.roomId) ?? []);
+    }
     rooms.set(room.roomId, room);
     publish();
     void (async () => {
@@ -1454,6 +1494,8 @@ export function createSharingSync(
     },
     notifyCommitted(eventLists) {
       for (const room of rooms.values()) {
+        // Only notes what changed; the sending is done later.
+        if (room.ready && !room.linkStop) room.shared?.committed();
         if ((!room.ready && !room.linkStop) || room.scanScheduled) continue;
         const list = Object.prototype.hasOwnProperty.call(
           eventLists,
@@ -1545,9 +1587,15 @@ export function createSharingSync(
       }
       try {
         await verify(room);
+        room.shared?.refresh();
       } catch (error) {
         await connectionFailed(room, error);
       }
+    },
+    watchRoutes(roomId, memberUids) {
+      if (memberUids.length) routeWatch.set(roomId, [...memberUids]);
+      else routeWatch.delete(roomId);
+      rooms.get(roomId)?.shared?.watchRoutes(memberUids);
     },
     stop() {
       stopped = true;

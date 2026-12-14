@@ -190,6 +190,14 @@ export function startSharingRuntime(
       }
       if (replicaItemIds !== state.replicaItemIds) set({ replicaItemIds });
     },
+    listMapStates: (roomId) =>
+      withRepository((repository) => repository.listMapStates(roomId)),
+    storeMapStates: (records, removed) =>
+      withRepository((repository) => repository.putMapStates(records, removed)),
+    listRouteStates: (roomId) =>
+      withRepository((repository) => repository.listRouteStates(roomId)),
+    storeRouteStates: (records) =>
+      withRepository((repository) => repository.putRouteStates(records)),
     readDeviceSettings: () =>
       withRepository((repository) => repository.readDeviceSettings()),
     storeDeviceSettings: (settings) =>

@@ -126,6 +126,13 @@ const shareBetweenTwoDevices = async (browser: Browser, withMap = false) => {
     .getByTestId("sharing-attach-room")
     .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
     .click();
+  // The member's copy holds maps of the same names as the room's: replacing
+  // them is asked first (M4b).
+  if (withMap)
+    await member.page
+      .getByTestId("sharing-attach-room")
+      .getByRole("button", { name: "置き換えて結び付ける" })
+      .click();
   await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible();
   await closePanel(member.page);
   await member.page

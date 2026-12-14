@@ -20,6 +20,7 @@ const room = (over: Record<string, unknown> = {}) => ({
   maxMembers: 5,
   acceptingMembers: true,
   itemCount: 3,
+  mapIds: [],
   createdAt: 1_000,
   expiresAt: 9_000,
   closedAt: null,

@@ -6,7 +6,11 @@ import {
   describeShareabilityIssue,
   isShareableEventLabel,
 } from "../domain/shareability";
-import type { SharingSession } from "../hooks/useSharingSession";
+import type { SharedEventSource } from "../domain/sharedMap";
+import type {
+  SharedContentPreparation,
+  SharingSession,
+} from "../hooks/useSharingSession";
 import { CREATE_ROOM_PRIVACY, ROOM_LIFETIME_HOURS } from "./privacyTexts";
 import {
   buttonClass,
@@ -18,6 +22,7 @@ import {
   primaryButtonClass,
   PrivacyNotice,
   useAsyncAction,
+  useLoaded,
   warningClass,
 } from "./sharingUi";
 
@@ -31,10 +36,15 @@ const SHOWN_ISSUES = 10;
 const CreateRoomDialog: React.FC<{
   eventName: string;
   items: readonly ShoppingItem[];
+  /**
+   * The maps, halls and per-day settings of the event as they are saved.
+   * Null: the event has none that this screen can read; only items go.
+   */
+  mapSource?: SharedEventSource | null;
   session: SharingSession;
   onCreated(roomId: string): void;
   onCancel(): void;
-}> = ({ eventName, items, session, onCreated, onCancel }) => {
+}> = ({ eventName, items, mapSource = null, session, onCreated, onCancel }) => {
   const [nickname, setNickname] = React.useState("");
   const [progress, setProgress] = React.useState<string | null>(null);
   const action = useAsyncAction();
@@ -42,6 +52,20 @@ const CreateRoomDialog: React.FC<{
     () => assessEventShareability(items),
     [items],
   );
+  // The maps are packed before anything is sent, so a map that a room cannot
+  // hold is shown here (SHR-MAP-005). The source is the one of the moment
+  // the screen opened.
+  const sourceRef = React.useRef(mapSource);
+  const packing = React.useRef<Promise<SharedContentPreparation | null>>(
+    Promise.resolve(null),
+  );
+  const { state: prepared } = useLoaded<SharedContentPreparation | null>(() => {
+    packing.current = sourceRef.current
+      ? session.actions.prepareSharedContent(sourceRef.current)
+      : Promise.resolve(null);
+    return packing.current;
+  }, eventName);
+  const preparation = prepared.status === "ready" ? prepared.value : null;
   const labelOk = isShareableEventLabel(eventName);
   const ready =
     shareability.shareable && labelOk && normalizeNickname(nickname) !== null;
@@ -49,10 +73,17 @@ const CreateRoomDialog: React.FC<{
     action.run(async () => {
       setProgress("共有ルームを作っています…");
       try {
+        // A press before the packing ended waits for it; a packing that
+        // failed leaves the room without maps, as the screen says.
+        const packed = await packing.current.catch(() => null);
         const created = await session.actions.createRoom(
-          { eventName, items, nickname },
-          (registered, total) =>
-            setProgress(`品目を登録しています… ${registered} / ${total}件`),
+          { eventName, items, nickname, shared: packed?.content },
+          (registered, total, maps) =>
+            setProgress(
+              maps
+                ? `地図を送っています… ${maps.sent} / ${maps.total}枚`
+                : `品目を登録しています… ${registered} / ${total}件`,
+            ),
         );
         onCreated(created.roomId);
       } finally {
@@ -110,6 +141,64 @@ const CreateRoomDialog: React.FC<{
           )}
         </div>
       )}
+      <section
+        aria-label="地図とホール"
+        className={cardClass}
+        data-testid="sharing-create-maps"
+      >
+        <p className="my-1 font-bold">地図とホール</p>
+        {prepared.status === "loading" && (
+          <p role="status" className="my-1">
+            地図を準備しています…
+          </p>
+        )}
+        {prepared.status === "failed" && (
+          <p role="alert" className="my-1">
+            地図を準備できませんでした。このまま始めると、地図なしで共有を始めます（品目の共有は行えます）。
+          </p>
+        )}
+        {prepared.status === "ready" &&
+          (preparation && preparation.maps.length > 0 ? (
+            <>
+              <p className="my-1">
+                次の地図と、そのブロックとホールの定義、日ごとの設定（使う地図、ホールへの割り当て）も、参加者全員へ配られます。
+              </p>
+              <ul className="my-1 list-disc pl-5">
+                {preparation.maps.map((map) => (
+                  <li key={map.mapKey}>
+                    {map.mapKey}（ホール{map.hallCount}件、約
+                    {Math.max(1, Math.round(map.compressedBytes / 1024))} KB）
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="my-1">
+              配る地図はありません。
+              {preparation &&
+                "日ごとの設定（簡易ホール、ホールへの割り当て）は、参加者全員へ配られます。"}
+            </p>
+          ))}
+        {preparation && preparation.excluded.length > 0 && (
+          <div role="alert" className="my-1">
+            <p className="my-1">
+              次の地図は配りません。このまま、これらの地図なしで共有を始められます。
+            </p>
+            <ul className="my-1 list-disc pl-5">
+              {preparation.excluded.map((entry) => (
+                <li key={entry.mapKey}>
+                  {entry.mapKey}: {entry.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {preparation?.notes.map((note) => (
+          <p key={note} role="alert" className="my-1">
+            {note}
+          </p>
+        ))}
+      </section>
       <PrivacyNotice text={CREATE_ROOM_PRIVACY} />
       <label className="my-2 block text-sm font-bold">
         ニックネーム（参加者に表示されます。{ROOM_SETTINGS.nicknameMaxLength}

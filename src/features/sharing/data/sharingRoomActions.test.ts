@@ -4,10 +4,23 @@ import {
   createFakeSharingWorld,
 } from "../../../test/sharingFakeServer";
 import { shoppingItem } from "../../../test/sharingFakes";
+import type { DayMapData, HallDefinition } from "../../../types/map";
+import {
+  inPlaceMapCodec,
+  MapCodecError,
+  packMap,
+  type MapCodec,
+} from "../domain/mapCodec";
 import { SharingServerError } from "../domain/serverErrors";
+import {
+  selectShareableMaps,
+  toSharedHalls,
+  type SharedEventSource,
+} from "../domain/sharedMap";
 import type { NewRoomLink, ReplicaRecord, RoomLinkRecord } from "../types";
 import {
   createSharingRoomActions,
+  prepareSharedContent,
   type SharingRoomStore,
 } from "./sharingRoomActions";
 
@@ -332,5 +345,399 @@ describe("ending and unlinking", () => {
     expect((await actions.listAccountRooms()).joinedRoomIds).toEqual([
       created.roomId,
     ]);
+  });
+});
+
+// ---- maps and per-day settings (M4b) -----------------------------------------
+
+const MAP1 = "1日目マップ";
+const MAP2 = "2日目マップ";
+const dayMap = (value: string): DayMapData => ({
+  maxRow: 1,
+  maxCol: 2,
+  blocks: [],
+  mergedCells: [],
+  cells: [1, 2].map((col) => ({
+    row: 1,
+    col,
+    value: `${value}${col}`,
+    backgroundColor: null,
+    borders: { top: null, right: null, bottom: null, left: null },
+  })),
+});
+const hall = (id: string, name: string): HallDefinition => ({
+  id,
+  name,
+  vertices: [],
+  blockNames: ["あ"],
+});
+const manyHalls = (count: number) =>
+  Array.from({ length: count }, (_, index) => hall(`h${index}`, `H${index}`));
+/** An event with one item on each of the first two days. */
+const eventSource = (
+  maps: Record<string, DayMapData>,
+  patch: Partial<SharedEventSource> = {},
+): SharedEventSource => ({
+  items: [
+    shoppingItem("item-0"),
+    shoppingItem("item-1", { eventDate: "2日目" }),
+  ],
+  maps,
+  hallDefinitions: {},
+  consistency: undefined,
+  executeModeItems: {},
+  ...patch,
+});
+/** The real codec, with the calls of `pack` recorded. */
+const recordingCodec = (
+  pack: MapCodec["pack"] = packMap,
+): MapCodec & { packed: DayMapData[] } => {
+  const packed: DayMapData[] = [];
+  return {
+    ...inPlaceMapCodec,
+    packed,
+    pack: (map) => {
+      packed.push(map);
+      return pack(map);
+    },
+  };
+};
+const NAME_REASON = "地図の名前が40文字を超えています";
+const HALLS_REASON =
+  "ホールの数（50件まで）または大きさが、共有できる範囲を超えています";
+const SIZE_REASON = "地図が大きすぎます（圧縮後で約3.6 MBまで）";
+const COUNT_REASON = "1つの共有で配れる地図は6枚までです";
+const skippedDayNote = (day: string) =>
+  `「${day}」は、共有できる日の数（10日）または名前の長さを超えるため、その日の設定と回る順番を共有しません。`;
+
+describe("prepareSharedContent", () => {
+  // 配る地図は、日が使う地図を先に、残りを名前の順に並べる。
+  it("packs the maps in the order a room takes them, with their halls and the settings of the days", async () => {
+    const maps = {
+      [MAP2]: dayMap("B"),
+      会場全体: dayMap("W"),
+      [MAP1]: dayMap("A"),
+      A案内: dayMap("I"),
+    };
+    const source = eventSource(maps, {
+      hallDefinitions: { [MAP1]: [hall("east", "東"), hall("west", "西")] },
+    });
+    const prepared = await prepareSharedContent(source, inPlaceMapCodec);
+
+    const order = [MAP1, MAP2, "A案内", "会場全体"];
+    expect(selectShareableMaps(source).mapKeys).toEqual(order);
+    expect(prepared.content.maps.map((map) => map.mapKey)).toEqual(order);
+    for (const map of prepared.content.maps) {
+      expect(map.packed).toEqual(
+        await packMap(maps[map.mapKey as keyof typeof maps]),
+      );
+      expect(map.halls).toEqual(
+        toSharedHalls(source.hallDefinitions[map.mapKey]),
+      );
+    }
+    expect(prepared.content.maps[0]?.halls.map((entry) => entry.id)).toEqual([
+      "east",
+      "west",
+    ]);
+    expect(prepared.maps).toEqual(
+      prepared.content.maps.map((map) => ({
+        mapKey: map.mapKey,
+        hallCount: map.halls.length,
+        compressedBytes: map.packed.compressedBytes,
+      })),
+    );
+    expect(prepared.maps.map((map) => map.hallCount)).toEqual([2, 0, 0, 0]);
+    expect(prepared.maps.every((map) => map.compressedBytes > 0)).toBe(true);
+    expect(prepared.excluded).toEqual([]);
+    expect(prepared.notes).toEqual([]);
+    expect(prepared.dayCount).toBe(2);
+    expect(prepared.content.layout).toEqual({
+      "1日目": { selectedMapKey: MAP1, simpleHalls: [], assignments: {} },
+      "2日目": { selectedMapKey: MAP2, simpleHalls: [], assignments: {} },
+    });
+  });
+
+  it("leaves out a map whose name is too long or whose halls are too many, and says why", async () => {
+    const longName = "あ".repeat(41);
+    const source = eventSource(
+      { [longName]: dayMap("L"), [MAP1]: dayMap("A"), [MAP2]: dayMap("B") },
+      { hallDefinitions: { [MAP1]: manyHalls(50), [MAP2]: manyHalls(51) } },
+    );
+    const codec = recordingCodec();
+    const prepared = await prepareSharedContent(source, codec);
+
+    expect(prepared.content.maps.map((map) => map.mapKey)).toEqual([MAP1]);
+    expect(prepared.maps).toMatchObject([{ mapKey: MAP1, hallCount: 50 }]);
+    expect(prepared.excluded).toEqual([
+      { mapKey: MAP2, reason: HALLS_REASON },
+      { mapKey: longName, reason: NAME_REASON },
+    ]);
+    // A map that is left out is not packed.
+    expect(codec.packed).toEqual([source.maps[MAP1]]);
+    // The day whose map is left out names no map.
+    expect(prepared.content.layout["2日目"]?.selectedMapKey).toBeNull();
+    expect(prepared.content.layout["1日目"]?.selectedMapKey).toBe(MAP1);
+    expect(prepared.dayCount).toBe(2);
+  });
+
+  it("leaves out the seventh map, after the maps the days use", async () => {
+    const maps: Record<string, DayMapData> = { [MAP1]: dayMap("A") };
+    for (let index = 1; index <= 6; index += 1)
+      maps[`地図${index}`] = dayMap(`M${index}`);
+    const codec = recordingCodec();
+    const prepared = await prepareSharedContent(eventSource(maps), codec);
+
+    expect(prepared.content.maps.map((map) => map.mapKey)).toEqual([
+      MAP1,
+      "地図1",
+      "地図2",
+      "地図3",
+      "地図4",
+      "地図5",
+    ]);
+    expect(prepared.excluded).toEqual([
+      { mapKey: "地図6", reason: COUNT_REASON },
+    ]);
+    expect(codec.packed).toHaveLength(6);
+    expect(codec.packed).not.toContain(maps["地図6"]);
+  });
+
+  it("leaves out only the map the codec finds too large", async () => {
+    const maps: Record<string, DayMapData> = {
+      [MAP1]: dayMap("A"),
+      [MAP2]: dayMap("B"),
+    };
+    for (let index = 1; index <= 5; index += 1)
+      maps[`地図${index}`] = dayMap(`M${index}`);
+    const codec = recordingCodec(async (map) => {
+      if (map === maps[MAP2]) throw new MapCodecError("too-large");
+      return packMap(map);
+    });
+    const prepared = await prepareSharedContent(eventSource(maps), codec);
+
+    expect(prepared.excluded).toEqual([{ mapKey: MAP2, reason: SIZE_REASON }]);
+    // It does not take one of the six places: the other six are all packed.
+    expect(prepared.content.maps.map((map) => map.mapKey)).toEqual([
+      MAP1,
+      "地図1",
+      "地図2",
+      "地図3",
+      "地図4",
+      "地図5",
+    ]);
+    expect(codec.packed).toHaveLength(7);
+    expect(prepared.content.layout["2日目"]?.selectedMapKey).toBeNull();
+    expect(prepared.content.layout["1日目"]?.selectedMapKey).toBe(MAP1);
+  });
+
+  it("gives the codec's own reason for another failure, and passes on what is not the codec's", async () => {
+    const maps = { [MAP1]: dayMap("A"), [MAP2]: dayMap("B") };
+    const unsupported = recordingCodec(async (map) => {
+      if (map === maps[MAP1]) throw new MapCodecError("unsupported");
+      return packMap(map);
+    });
+    const prepared = await prepareSharedContent(eventSource(maps), unsupported);
+    expect(prepared.excluded).toEqual([
+      {
+        mapKey: MAP1,
+        reason: "このブラウザでは、地図の圧縮と展開を行えません",
+      },
+    ]);
+    expect(prepared.content.maps.map((map) => map.mapKey)).toEqual([MAP2]);
+
+    const failure = new Error("worker lost");
+    await expect(
+      prepareSharedContent(
+        eventSource(maps),
+        recordingCodec(() => Promise.reject(failure)),
+      ),
+    ).rejects.toBe(failure);
+  });
+
+  it("counts the days it shares and notes the days it does not", async () => {
+    const days = Array.from(
+      { length: 12 },
+      (_, index) => `${String(index + 1).padStart(2, "0")}日目`,
+    );
+    const longDay = "い".repeat(41);
+    const source = eventSource(
+      {},
+      {
+        items: [...days, longDay].map((eventDate, index) =>
+          shoppingItem(`item-${index}`, { eventDate }),
+        ),
+      },
+    );
+    const prepared = await prepareSharedContent(source, inPlaceMapCodec);
+
+    expect(prepared.dayCount).toBe(10);
+    expect(Object.keys(prepared.content.layout)).toEqual(days.slice(0, 10));
+    expect(prepared.notes).toEqual([
+      skippedDayNote("11日目"),
+      skippedDayNote("12日目"),
+      skippedDayNote(longDay),
+    ]);
+    expect(prepared.content.maps).toEqual([]);
+    expect(prepared.excluded).toEqual([]);
+  });
+
+  it("notes simple halls that do not fit, before the days that are not shared", async () => {
+    const source = eventSource(
+      {},
+      {
+        hallDefinitions: {
+          "__mapless__:1日目": manyHalls(51),
+          "__mapless__:2日目": [hall("s-1", "簡易ホール")],
+        },
+      },
+    );
+    const prepared = await prepareSharedContent(source, inPlaceMapCodec);
+    expect(prepared.notes).toEqual([
+      "「1日目」の簡易ホールが、共有できる範囲を超えています。",
+    ]);
+    expect(prepared.dayCount).toBe(2);
+    expect(prepared.content.layout["1日目"]?.simpleHalls).toEqual([]);
+    expect(prepared.content.layout["2日目"]?.simpleHalls).toEqual([
+      { id: "s-1", name: "簡易ホール", vertices: [], blockNames: ["あ"] },
+    ]);
+  });
+});
+
+describe("creating a room with maps and per-day settings", () => {
+  const source = () =>
+    eventSource(
+      { [MAP1]: dayMap("A"), [MAP2]: dayMap("B") },
+      { hallDefinitions: { [MAP1]: [hall("east", "東")] } },
+    );
+  function setupWithCodec() {
+    const world = createFakeSharingWorld(() => 1_000_000);
+    const device = fakeStore();
+    const codec = recordingCodec();
+    const actions = createSharingRoomActions({
+      session: () => ({ uid: "host", server: world.serverFor("host") }),
+      store: device.store,
+      now: () => 1_000_000,
+      random: countingRandom(),
+      codec,
+    });
+    return { world, ...device, actions, codec };
+  }
+  const mapKeysOf = (
+    world: ReturnType<typeof createFakeSharingWorld>,
+    roomId: string,
+  ) =>
+    [...(world.maps.get(roomId)?.values() ?? [])]
+      .map((entry) => entry.catalog.mapKey)
+      .sort();
+
+  it("packs with the codec it was given, and sends nothing", async () => {
+    const { world, actions, codec } = setupWithCodec();
+    const event = source();
+    const prepared = await actions.prepareSharedContent(event);
+    expect(prepared).toEqual(
+      await prepareSharedContent(event, inPlaceMapCodec),
+    );
+    expect(codec.packed).toEqual([event.maps[MAP1], event.maps[MAP2]]);
+    expect(world.calls).toEqual([]);
+  });
+
+  // 作成の進み具合は、品目の次に地図を、3番目の引数で知らせる。
+  it("passes what is shared through, and reports the maps as the third argument of the progress", async () => {
+    const { world, actions, log } = setupWithCodec();
+    const event = source();
+    const prepared = await actions.prepareSharedContent(event);
+    const progress = vi.fn();
+    const created = await actions.createRoom(
+      {
+        eventName: "夏の即売会",
+        items: event.items,
+        nickname: "ほすと",
+        shared: prepared.content,
+      },
+      progress,
+    );
+
+    expect(progress.mock.calls).toEqual([
+      [2, 2],
+      [2, 2, { sent: 1, total: 2 }],
+      [2, 2, { sent: 2, total: 2 }],
+    ]);
+    expect(world.rooms.get(created.roomId)).toMatchObject({ status: "open" });
+    expect(world.rooms.get(created.roomId)?.mapIds).toHaveLength(2);
+    expect(mapKeysOf(world, created.roomId)).toEqual([MAP1, MAP2]);
+    expect(
+      [...(world.maps.get(created.roomId)?.values() ?? [])].find(
+        (entry) => entry.catalog.mapKey === MAP1,
+      )?.catalog,
+    ).toMatchObject({
+      contentHash: prepared.content.maps[0]?.packed.contentHash,
+      halls: [{ id: "east", name: "東", vertices: [], blockNames: ["あ"] }],
+    });
+    expect(world.layouts.get(created.roomId)).toEqual({
+      days: prepared.content.layout,
+      rowVersion: 1,
+    });
+    expect(log).toEqual([`link:${created.roomId}:0`, "replicas:2"]);
+    expect(world.invites.has(created.invite.inviteId)).toBe(true);
+  });
+
+  it("creates a room without maps when nothing is handed over, and reports no map", async () => {
+    const { world, actions } = setupWithCodec();
+    const progress = vi.fn();
+    const created = await actions.createRoom(
+      { eventName: "夏の即売会", items: items(2), nickname: "ほすと" },
+      progress,
+    );
+    expect(progress.mock.calls).toEqual([[2, 2]]);
+    expect(world.rooms.get(created.roomId)?.mapIds).toEqual([]);
+    expect(world.layouts.get(created.roomId)).toEqual({
+      days: {},
+      rowVersion: 1,
+    });
+  });
+
+  it("resumes with what is shared, and reports the maps in the same way", async () => {
+    const { world, actions, links, replicas } = setupWithCodec();
+    const event = source();
+    const prepared = await actions.prepareSharedContent(event);
+    // The first map arrived although its answer was lost.
+    world.failNext("putMap", new SharingServerError("network"), {
+      after: true,
+    });
+    await expect(
+      actions.createRoom({
+        eventName: "夏の即売会",
+        items: event.items,
+        nickname: "ほすと",
+        shared: prepared.content,
+      }),
+    ).rejects.toMatchObject({ code: "network" });
+    const roomId = [...links.values()][0]!.roomId;
+    expect(world.rooms.get(roomId)?.status).toBe("initializing");
+    expect(mapKeysOf(world, roomId)).toEqual([MAP1]);
+    const sentBefore = world.calls.filter((call) =>
+      call.endsWith(" putMap"),
+    ).length;
+
+    const progress = vi.fn();
+    await actions.resumeCreation(
+      roomId,
+      event.items,
+      progress,
+      prepared.content,
+    );
+    // The items were all registered: only the maps are reported.
+    expect(progress.mock.calls).toEqual([
+      [2, 2, { sent: 1, total: 2 }],
+      [2, 2, { sent: 2, total: 2 }],
+    ]);
+    expect(
+      world.calls.filter((call) => call.endsWith(" putMap")).length -
+        sentBefore,
+    ).toBe(1);
+    expect(world.rooms.get(roomId)?.status).toBe("open");
+    expect(mapKeysOf(world, roomId)).toEqual([MAP1, MAP2]);
+    expect(world.rooms.get(roomId)?.mapIds).toHaveLength(2);
+    expect(replicas.get(roomId)).toHaveLength(2);
   });
 });

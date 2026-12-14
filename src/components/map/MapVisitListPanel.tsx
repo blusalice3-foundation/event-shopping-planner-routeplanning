@@ -15,6 +15,8 @@ interface MapVisitListPanelProps {
   executeModeItemIds: string[];
   blocks: BlockDefinition[];
   onJumpToCell: (row: number, col: number) => void;
+  /** 見出し。回る順番が誰のものかを示すときに渡す（既定は「訪問先リスト」）。 */
+  heading?: string;
 }
 
 interface VisitCellInfo {
@@ -34,7 +36,13 @@ const MapVisitListPanel: React.FC<MapVisitListPanelProps> = ({
   executeModeItemIds,
   blocks,
   onJumpToCell,
+  heading = "訪問先リスト",
 }) => {
+  // 開いたときに、閉じるボタンへ focus を移す（keyboard で読んで閉じられるようにする）。
+  const closeRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (isOpen) closeRef.current?.focus();
+  }, [isOpen]);
   // 訪問先のセル情報を計算
   const visitCells: VisitCellInfo[] = React.useMemo(() => {
     if (!isOpen) return [];
@@ -88,15 +96,22 @@ const MapVisitListPanel: React.FC<MapVisitListPanelProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed right-0 top-0 h-full w-80 bg-white dark:bg-slate-800 shadow-xl z-40 flex flex-col">
+    <aside
+      aria-label={heading}
+      data-testid="map-visit-list"
+      className="fixed right-0 top-0 h-full w-80 max-w-full bg-white dark:bg-slate-800 shadow-xl z-40 flex flex-col"
+    >
       {/* ヘッダー */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-700">
-        <h3 className="font-semibold text-slate-900 dark:text-white">
-          訪問先リスト
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+        <h3 className="min-w-0 break-words font-semibold text-slate-900 dark:text-white">
+          {heading}
         </h3>
         <button
+          ref={closeRef}
+          type="button"
+          aria-label={`${heading}を閉じる`}
           onClick={onClose}
-          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+          className="shrink-0 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
         >
           <svg
             className="w-5 h-5"
@@ -171,7 +186,7 @@ const MapVisitListPanel: React.FC<MapVisitListPanelProps> = ({
           合計 {visitCells.length} 箇所
         </p>
       </div>
-    </div>
+    </aside>
   );
 };
 

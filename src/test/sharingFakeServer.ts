@@ -11,9 +11,18 @@ import {
   type ServerItemRecord,
   type ServerTime,
 } from "../features/sharing/domain/sharedItem";
+import {
+  MAP_LIMITS,
+  type LayoutDocument,
+  type MapCatalog,
+  type MapPart,
+  type RouteDocument,
+} from "../features/sharing/domain/sharedMap";
 import { decideItemOperation } from "../features/sharing/domain/syncOperations";
 import type {
   ItemOperationResult,
+  MapCatalogEntry,
+  RouteEntry,
   SharingServerApi,
   WatchHandlers,
 } from "../features/sharing/data/sharingServerApi";
@@ -32,6 +41,11 @@ export interface FakeSharingWorld {
   items: Map<string, Map<string, ServerItemRecord>>;
   invites: Map<string, InviteDocument>;
   users: Map<string, UserRoomLists>;
+  /** Room ID to map ID to the catalog and its parts. */
+  maps: Map<string, Map<string, FakeMap>>;
+  layouts: Map<string, LayoutDocument>;
+  /** Room ID to member to day ID to the route. */
+  routes: Map<string, Map<string, Map<string, RouteDocument>>>;
   /** Every call, in order: `uid method`. */
   calls: string[];
   serverFor(uid: string): SharingServerApi;
@@ -63,15 +77,24 @@ export interface FakeSharingWorld {
   announce(roomId: string): void;
 }
 
+export interface FakeMap {
+  catalog: MapCatalog;
+  parts: Map<number, MapPart>;
+}
+
 const denied = () => new SharingServerError("not_authorized");
 
 interface Watcher {
-  kind: "items" | "room" | "members";
+  kind: "items" | "room" | "members" | "maps" | "layout" | "routes";
   roomId: string;
   uid: string;
   after: ServerTime | null;
+  /** For `routes`: the member whose routes are watched. */
+  memberUid?: string;
   handlers: WatchHandlers<never>;
 }
+
+const copy = <T>(value: T): T => structuredClone(value);
 
 export function createFakeSharingWorld(
   now: () => number = Date.now,
@@ -118,6 +141,30 @@ export function createFakeSharingWorld(
           records.map((record) => ({ ...record })),
         );
   };
+  const catalogsOf = (roomId: string): MapCatalogEntry[] =>
+    [...(world.maps.get(roomId)?.values() ?? [])].map((entry) => ({
+      mapId: entry.catalog.mapId,
+      catalog: copy(entry.catalog),
+    }));
+  const routeEntries = (roomId: string, memberUid: string): RouteEntry[] =>
+    [...(world.routes.get(roomId)?.get(memberUid) ?? [])].map(
+      ([dayId, route]) => ({ dayId, route: copy(route) }),
+    );
+  /** After a change of maps, the layout or routes: tell who watches them. */
+  const emitShared = (
+    kind: "maps" | "layout" | "routes",
+    roomId: string,
+    memberUid?: string,
+  ): void => {
+    for (const watcher of [...watchers]) {
+      if (watcher.kind !== kind || watcher.roomId !== roomId) continue;
+      if (kind === "maps") send(watcher, catalogsOf(roomId));
+      else if (kind === "layout")
+        send(watcher, copy(world.layouts.get(roomId) ?? null));
+      else if (watcher.memberUid === memberUid)
+        send(watcher, routeEntries(roomId, memberUid ?? ""));
+    }
+  };
   /** After a change of the room or its members: tell, or end, each listener. */
   const emitRoom = (roomId: string): void => {
     for (const watcher of [...watchers]) {
@@ -145,6 +192,9 @@ export function createFakeSharingWorld(
     items: new Map(),
     invites: new Map(),
     users: new Map(),
+    maps: new Map(),
+    layouts: new Map(),
+    routes: new Map(),
     calls: [],
     failNext(method, error, options = {}) {
       failures.set(method, { error, after: options.after ?? false });
@@ -170,7 +220,19 @@ export function createFakeSharingWorld(
           });
     },
     listenerCount: () => watchers.size,
-    announce: emitRoom,
+    announce(roomId) {
+      emitRoom(roomId);
+      emitShared("maps", roomId);
+      emitShared("layout", roomId);
+      for (const memberUid of new Set(
+        [...watchers].flatMap((watcher) =>
+          watcher.kind === "routes" && watcher.memberUid !== undefined
+            ? [watcher.memberUid]
+            : [],
+        ),
+      ))
+        emitShared("routes", roomId, memberUid);
+    },
     serverFor(uid) {
       const listsOf = (owner: string): UserRoomLists =>
         world.users.get(owner) ?? { hostedRoomIds: [], joinedRoomIds: [] };
@@ -205,14 +267,36 @@ export function createFakeSharingWorld(
         world.members.set(roomId, map);
         return map;
       };
+      const mapsOf = (roomId: string) => {
+        const map = world.maps.get(roomId) ?? new Map<string, FakeMap>();
+        world.maps.set(roomId, map);
+        return map;
+      };
+      const routesOf = (roomId: string, memberUid: string) => {
+        const room =
+          world.routes.get(roomId) ??
+          new Map<string, Map<string, RouteDocument>>();
+        world.routes.set(roomId, room);
+        const map = room.get(memberUid) ?? new Map<string, RouteDocument>();
+        room.set(memberUid, map);
+        return map;
+      };
       const watch = (
         kind: Watcher["kind"],
         roomId: string,
         after: ServerTime | null,
         handlers: WatchHandlers<never>,
         first: () => unknown,
+        memberUid?: string,
       ): (() => void) => {
-        const watcher: Watcher = { kind, roomId, uid, after, handlers };
+        const watcher: Watcher = {
+          kind,
+          roomId,
+          uid,
+          after,
+          handlers,
+          memberUid,
+        };
         const failure = failures.get(`watch:${kind}`);
         if (failure) {
           failures.delete(`watch:${kind}`);
@@ -264,6 +348,7 @@ export function createFakeSharingWorld(
             maxMembers: input.maxMembers,
             acceptingMembers: true,
             itemCount: 0,
+            mapIds: [],
             createdAt: now(),
             expiresAt: input.expiresAt,
             closedAt: null,
@@ -540,8 +625,212 @@ export function createFakeSharingWorld(
             memberUids: room.memberUids.filter((member) => member !== uid),
           });
           membersOf(input.roomId).delete(uid);
+          const routes = world.routes.get(input.roomId)?.get(uid);
+          for (const dayId of input.routeDayIds ?? []) routes?.delete(dayId);
           world.users.set(uid, input.lists);
+          emitShared("routes", input.roomId, uid);
           emitRoom(input.roomId);
+        },
+
+        listMaps: async (roomId) => {
+          readable(roomId);
+          return catalogsOf(roomId);
+        },
+        watchMaps: (roomId, handlers) =>
+          watch(
+            "maps",
+            roomId,
+            null,
+            handlers as unknown as WatchHandlers<never>,
+            () => {
+              readable(roomId);
+              return catalogsOf(roomId);
+            },
+          ),
+        getMapParts: async (roomId, mapId, partCount) => {
+          readable(roomId);
+          const parts = world.maps.get(roomId)?.get(mapId)?.parts;
+          return [...(parts?.values() ?? [])]
+            .filter((part) => part.partIndex < partCount)
+            .map((part) => ({ ...part, data: part.data.slice() }));
+        },
+        putMap: async (roomId, author, map) => {
+          const room = hostOf(roomId);
+          const maps = mapsOf(roomId);
+          const current = maps.get(map.mapId);
+          const sameBody =
+            current !== undefined &&
+            map.contentVersion === current.catalog.contentVersion;
+          if (
+            author !== uid ||
+            ended(room) ||
+            !world.gate?.writesEnabled ||
+            map.mapKey.length < 1 ||
+            map.mapKey.length > MAP_LIMITS.mapKeyMax ||
+            !/^[0-9a-f]{64}$/u.test(map.contentHash) ||
+            map.partCount < 1 ||
+            map.partCount > MAP_LIMITS.partsPerMap ||
+            map.compressedBytes < 1 ||
+            map.compressedBytes > map.partCount * MAP_LIMITS.partBytes ||
+            map.expandedBytes < 1 ||
+            map.expandedBytes > MAP_LIMITS.expandedBytes ||
+            map.halls.length > MAP_LIMITS.hallsPerMap ||
+            (map.parts ?? []).length > map.partCount ||
+            (map.parts ?? []).some(
+              (part) =>
+                part.byteLength < 1 || part.byteLength > MAP_LIMITS.partBytes,
+            ) ||
+            // A new catalog joins the room's list in the same write.
+            (current
+              ? map.add ||
+                map.rowVersion !== current.catalog.rowVersion + 1 ||
+                (sameBody
+                  ? map.contentHash !== current.catalog.contentHash ||
+                    map.partCount !== current.catalog.partCount ||
+                    map.compressedBytes !== current.catalog.compressedBytes ||
+                    map.expandedBytes !== current.catalog.expandedBytes
+                  : map.contentVersion !== current.catalog.contentVersion + 1)
+              : !map.add ||
+                map.rowVersion !== 1 ||
+                map.contentVersion !== 1 ||
+                room.mapIds.length >= MAP_LIMITS.mapsPerRoom)
+          )
+            throw denied();
+          const parts = current?.parts ?? new Map<number, MapPart>();
+          map.parts?.forEach((data, partIndex) =>
+            parts.set(partIndex, {
+              partIndex,
+              contentVersion: map.contentVersion,
+              data: data.slice(),
+            }),
+          );
+          for (const index of map.surplusParts) parts.delete(index);
+          maps.set(map.mapId, {
+            catalog: {
+              mapId: map.mapId,
+              mapKey: map.mapKey,
+              contentVersion: map.contentVersion,
+              contentHash: map.contentHash,
+              partCount: map.partCount,
+              compressedBytes: map.compressedBytes,
+              expandedBytes: map.expandedBytes,
+              halls: copy([...map.halls]),
+              rowVersion: map.rowVersion,
+            },
+            parts,
+          });
+          if (map.add) {
+            world.rooms.set(roomId, {
+              ...room,
+              mapIds: [...room.mapIds, map.mapId],
+            });
+            emitRoom(roomId);
+          }
+          emitShared("maps", roomId);
+        },
+        deleteMap: async (roomId, mapId, detach) => {
+          const room = hostOf(roomId);
+          if (
+            detach ? !world.gate?.writesEnabled && !ended(room) : !ended(room)
+          )
+            throw denied();
+          mapsOf(roomId).delete(mapId);
+          if (detach && room.mapIds.includes(mapId)) {
+            world.rooms.set(roomId, {
+              ...room,
+              mapIds: room.mapIds.filter((entry) => entry !== mapId),
+            });
+            emitRoom(roomId);
+          }
+          emitShared("maps", roomId);
+        },
+        getLayout: async (roomId) => {
+          readable(roomId);
+          return copy(world.layouts.get(roomId) ?? null);
+        },
+        watchLayout: (roomId, handlers) =>
+          watch(
+            "layout",
+            roomId,
+            null,
+            handlers as unknown as WatchHandlers<never>,
+            () => {
+              readable(roomId);
+              return copy(world.layouts.get(roomId) ?? null);
+            },
+          ),
+        putLayout: async (roomId, author, days, rowVersion) => {
+          const room = hostOf(roomId);
+          const current = world.layouts.get(roomId);
+          if (
+            author !== uid ||
+            ended(room) ||
+            !world.gate?.writesEnabled ||
+            Object.keys(days).length > MAP_LIMITS.layoutDays ||
+            Object.keys(days).some(
+              (day) => day.length < 1 || day.length > MAP_LIMITS.dayKeyMax,
+            ) ||
+            rowVersion !== (current ? current.rowVersion + 1 : 1)
+          )
+            throw denied();
+          world.layouts.set(roomId, { days: copy(days), rowVersion });
+          emitShared("layout", roomId);
+        },
+        deleteLayout: async (roomId) => {
+          if (!ended(hostOf(roomId))) throw denied();
+          world.layouts.delete(roomId);
+        },
+        listRoutes: async (roomId, memberUid) => {
+          readable(roomId);
+          return routeEntries(roomId, memberUid);
+        },
+        watchRoutes: (roomId, memberUid, handlers) =>
+          watch(
+            "routes",
+            roomId,
+            null,
+            handlers as unknown as WatchHandlers<never>,
+            () => {
+              readable(roomId);
+              return routeEntries(roomId, memberUid);
+            },
+            memberUid,
+          ),
+        putRoute: async (roomId, author, dayId, route, rowVersion) => {
+          const room = readable(roomId);
+          const routes = routesOf(roomId, author);
+          const current = routes.get(dayId);
+          const days = world.layouts.get(roomId)?.days;
+          if (
+            author !== uid ||
+            room.status !== "open" ||
+            !live(room) ||
+            !world.gate?.writesEnabled ||
+            route.dayKey.length < 1 ||
+            route.dayKey.length > MAP_LIMITS.dayKeyMax ||
+            route.itemIds.length > MAP_LIMITS.routeItemIds ||
+            route.hallOrder.length > MAP_LIMITS.routeHallOrder ||
+            route.hallVisitLists.length > MAP_LIMITS.routeHallVisitLists ||
+            // The day must be one the host's settings name.
+            !days ||
+            !Object.prototype.hasOwnProperty.call(days, route.dayKey) ||
+            rowVersion !== (current ? current.rowVersion + 1 : 1)
+          )
+            throw denied();
+          routes.set(dayId, {
+            ...copy(route),
+            rowVersion,
+            updatedAt: stamp().millis,
+          });
+          emitShared("routes", roomId, author);
+        },
+        deleteRoutes: async (roomId, memberUid, dayIds) => {
+          // A member deletes its own routes even after it lost the room.
+          if (memberUid !== uid && world.rooms.get(roomId)?.hostUid !== uid)
+            throw denied();
+          const routes = world.routes.get(roomId)?.get(memberUid);
+          for (const dayId of dayIds) routes?.delete(dayId);
+          emitShared("routes", roomId, memberUid);
         },
       };
 

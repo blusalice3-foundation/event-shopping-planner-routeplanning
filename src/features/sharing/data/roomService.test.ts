@@ -5,8 +5,17 @@ import {
   type FakeSharingWorld,
 } from "../../../test/sharingFakeServer";
 import { shoppingItem } from "../../../test/sharingFakes";
+import type { DayMapData, HallDefinition } from "../../../types/map";
+import { packMap } from "../domain/mapCodec";
+import { mapBodyWrite } from "../domain/mapWrites";
 import { ROOM_SETTINGS } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
+import {
+  routeDayId,
+  toSharedHalls,
+  type SharedLayoutDays,
+  type SharedRoute,
+} from "../domain/sharedMap";
 import {
   closeRoom,
   createRoom,
@@ -19,7 +28,9 @@ import {
   previewInvite,
   resumeRoomCreation,
   revokeRoomInvites,
+  type RoomMapUpload,
   type RoomServiceContext,
+  type RoomSharedContent,
 } from "./roomService";
 
 const items = (count: number) =>
@@ -683,5 +694,815 @@ describe("leaveRoom and closeRoom", () => {
     await closeRoom(host, roomId);
     expect(world.rooms.get(roomId)?.status).toBe("closed");
     expect(world.users.get("host")?.hostedRoomIds).toEqual([]);
+  });
+});
+
+// ---- maps, per-day settings and routes (M4b) ---------------------------------
+
+const MAP1 = "1日目マップ";
+const MAP2 = "2日目マップ";
+const MAPS_MISMATCH =
+  "サーバーに登録された地図が、このイベントの地図と一致しません。共有ルームは公開していません。";
+const MAPS_TOO_MANY =
+  "共有できる範囲を超える地図があるため、共有を始められません。";
+
+const dayMap = (value: string): DayMapData => ({
+  maxRow: 1,
+  maxCol: 2,
+  blocks: [],
+  mergedCells: [],
+  cells: [1, 2].map((col) => ({
+    row: 1,
+    col,
+    value: `${value}${col}`,
+    backgroundColor: null,
+    borders: { top: null, right: null, bottom: null, left: null },
+  })),
+});
+const hall = (id: string, name: string): HallDefinition => ({
+  id,
+  name,
+  vertices: [],
+  blockNames: ["A"],
+});
+const upload = async (
+  mapKey: string,
+  value: string,
+  halls: HallDefinition[] = [],
+): Promise<RoomMapUpload> => ({
+  mapKey,
+  halls: toSharedHalls(halls) ?? [],
+  packed: await packMap(dayMap(value)),
+});
+const LAYOUT: SharedLayoutDays = {
+  "1日目": {
+    selectedMapKey: MAP1,
+    simpleHalls: [],
+    assignments: { "item-0": { kind: "map", mapKey: MAP1, hallId: "east" } },
+  },
+  "2日目": {
+    selectedMapKey: null,
+    simpleHalls: [
+      { id: "s-1", name: "簡易ホール", vertices: [], blockNames: ["A"] },
+    ],
+    assignments: {},
+  },
+};
+const sharedContent = async (): Promise<RoomSharedContent> => ({
+  maps: [
+    await upload(MAP1, "A", [hall("east", "東")]),
+    await upload(MAP2, "B"),
+  ],
+  layout: LAYOUT,
+});
+const heldMaps = (world: FakeSharingWorld, roomId: string) => [
+  ...(world.maps.get(roomId)?.values() ?? []),
+];
+const heldMap = (world: FakeSharingWorld, roomId: string, mapKey: string) =>
+  heldMaps(world, roomId).find((entry) => entry.catalog.mapKey === mapKey);
+const methodsOf = (world: FakeSharingWorld) =>
+  world.calls.map((call) => call.split(" ")[1]);
+const route = (dayKey: string, itemIds: string[]): SharedRoute => ({
+  dayKey,
+  itemIds,
+  hallOrder: [{ hall: null, priority: "none" }],
+  hallVisitLists: [{ group: { hall: null, priority: "none" }, itemIds }],
+});
+const routeCount = (world: FakeSharingWorld, roomId: string, uid: string) =>
+  world.routes.get(roomId)?.get(uid)?.size ?? 0;
+
+describe("createRoom with maps and per-day settings", () => {
+  // 地図と日ごとの設定を登録し、照合が済むまで公開しない（protocol 5.1）。
+  it("sends the maps and the settings, verifies them, and only then opens the room", async () => {
+    const { world, host } = setup();
+    const shared = await sharedContent();
+    const seen: string[] = [];
+    const created = await createRoom(
+      host,
+      { eventLabel: "夏の即売会", items: items(3), nickname: "ほすと", shared },
+      {
+        onProgress: (registered, total) =>
+          seen.push(`items:${registered}/${total}`),
+        onMapProgress: (sent, total) =>
+          seen.push(
+            `maps:${sent}/${total}:${[...world.rooms.values()][0]?.status}`,
+          ),
+      },
+    );
+    expect(seen).toEqual([
+      "items:3/3",
+      "maps:1/2:initializing",
+      "maps:2/2:initializing",
+    ]);
+
+    const room = world.rooms.get(created.roomId)!;
+    expect(room).toMatchObject({ status: "open", itemCount: 3 });
+    expect(room.mapIds).toHaveLength(2);
+    expect(new Set(room.mapIds).size).toBe(2);
+    expect(
+      heldMaps(world, created.roomId)
+        .map((entry) => entry.catalog.mapId)
+        .sort(),
+    ).toEqual([...room.mapIds].sort());
+    for (const map of shared.maps) {
+      const held = heldMap(world, created.roomId, map.mapKey);
+      expect(held?.catalog).toMatchObject({
+        mapKey: map.mapKey,
+        contentVersion: 1,
+        contentHash: map.packed.contentHash,
+        partCount: map.packed.parts.length,
+        compressedBytes: map.packed.compressedBytes,
+        expandedBytes: map.packed.expandedBytes,
+        halls: map.halls,
+        rowVersion: 1,
+      });
+      expect(
+        [...(held?.parts.values() ?? [])].map((part) => [
+          part.partIndex,
+          part.contentVersion,
+          [...part.data],
+        ]),
+      ).toEqual(map.packed.parts.map((data, index) => [index, 1, [...data]]));
+    }
+    expect(heldMap(world, created.roomId, MAP1)?.catalog.halls).toEqual([
+      { id: "east", name: "東", vertices: [], blockNames: ["A"] },
+    ]);
+    expect(world.layouts.get(created.roomId)).toEqual({
+      days: LAYOUT,
+      rowVersion: 1,
+    });
+
+    // Items, then the settings and the maps, then the check, then the opening.
+    const calls = methodsOf(world);
+    expect(callsOf(world, "putMap")).toBe(2);
+    expect(callsOf(world, "putLayout")).toBe(1);
+    expect(calls.indexOf("countItems")).toBeLessThan(
+      calls.indexOf("putLayout"),
+    );
+    expect(calls.indexOf("countItems")).toBeLessThan(calls.indexOf("putMap"));
+    expect(calls.indexOf("putLayout")).toBeLessThan(calls.indexOf("openRoom"));
+    expect(calls.lastIndexOf("putMap")).toBeLessThan(
+      calls.lastIndexOf("listMaps"),
+    );
+    expect(calls.lastIndexOf("listMaps")).toBeLessThan(
+      calls.indexOf("openRoom"),
+    );
+  });
+
+  it("writes settings that name no day, and no map, when nothing is shared", async () => {
+    const { world, host } = setup();
+    const mapProgress = vi.fn();
+    const created = await createRoom(
+      host,
+      { eventLabel: "夏の即売会", items: items(2), nickname: "ほすと" },
+      { onMapProgress: mapProgress },
+    );
+    expect(world.layouts.get(created.roomId)).toEqual({
+      days: {},
+      rowVersion: 1,
+    });
+    expect(world.rooms.get(created.roomId)).toMatchObject({
+      status: "open",
+      mapIds: [],
+    });
+    expect(heldMaps(world, created.roomId)).toEqual([]);
+    expect(callsOf(world, "putMap")).toBe(0);
+    expect(mapProgress).not.toHaveBeenCalled();
+    const calls = methodsOf(world);
+    expect(calls.indexOf("putLayout")).toBeLessThan(calls.indexOf("openRoom"));
+  });
+
+  // 照合が合わない間は、共有ルームを公開しない。
+  it.each([
+    {
+      name: "another hash",
+      tamper: (world: FakeSharingWorld, roomId: string, mapId: string) => {
+        const entry = world.maps.get(roomId)!.get(mapId)!;
+        entry.catalog = { ...entry.catalog, contentHash: "0".repeat(64) };
+      },
+    },
+    {
+      name: "another number of parts",
+      tamper: (world: FakeSharingWorld, roomId: string, mapId: string) => {
+        const entry = world.maps.get(roomId)!.get(mapId)!;
+        entry.catalog = { ...entry.catalog, partCount: 2 };
+      },
+    },
+    {
+      name: "no catalog at all",
+      tamper: (world: FakeSharingWorld, roomId: string, mapId: string) => {
+        world.maps.get(roomId)!.delete(mapId);
+      },
+    },
+  ])(
+    "does not open the room when the server ends up with $name for a map",
+    async ({ tamper }) => {
+      const { world, host } = setup();
+      const server = world.serverFor("host");
+      const tampering: RoomServiceContext = {
+        ...host,
+        server: {
+          ...server,
+          putMap: async (roomId, uid, map) => {
+            await server.putMap(roomId, uid, map);
+            // Changed on the server between the write and the check.
+            if (map.mapKey === MAP2) tamper(world, roomId, map.mapId);
+          },
+        },
+      };
+      await expect(
+        createRoom(tampering, {
+          eventLabel: "夏の即売会",
+          items: items(3),
+          nickname: "ほすと",
+          shared: await sharedContent(),
+        }),
+      ).rejects.toMatchObject({
+        code: "invalid_request",
+        message: MAPS_MISMATCH,
+      });
+      const [room] = [...world.rooms.values()];
+      expect(room?.status).toBe("initializing");
+      expect(callsOf(world, "openRoom")).toBe(0);
+    },
+  );
+
+  it("does not open the room when the server holds a map that was not sent", async () => {
+    const { world, host } = setup();
+    const server = world.serverFor("host");
+    const stray = await upload("迷子の地図", "Z");
+    let added = false;
+    const racing: RoomServiceContext = {
+      ...host,
+      server: {
+        ...server,
+        putMap: async (roomId, uid, map) => {
+          await server.putMap(roomId, uid, map);
+          if (added) return;
+          added = true;
+          await server.putMap(
+            roomId,
+            uid,
+            mapBodyWrite(null, stray.mapKey, [], stray.packed, () => "stray"),
+          );
+        },
+      },
+    };
+    await expect(
+      createRoom(racing, {
+        eventLabel: "夏の即売会",
+        items: items(1),
+        nickname: "ほすと",
+        shared: { maps: [await upload(MAP1, "A")], layout: {} },
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: MAPS_MISMATCH,
+    });
+    expect([...world.rooms.values()][0]?.status).toBe("initializing");
+  });
+
+  it("sends nothing when the maps or the days are more than a room holds", async () => {
+    const { world, host } = setup();
+    const request = { eventLabel: "夏", items: items(1), nickname: "ほすと" };
+    const one = await upload(MAP1, "A");
+    const refused = { code: "invalid_request", message: MAPS_TOO_MANY };
+    const day = { selectedMapKey: null, simpleHalls: [], assignments: {} };
+
+    // Seven maps.
+    await expect(
+      createRoom(host, {
+        ...request,
+        shared: {
+          maps: Array.from({ length: 7 }, (_, index) => ({
+            ...one,
+            mapKey: `地図${index + 1}`,
+          })),
+          layout: {},
+        },
+      }),
+    ).rejects.toMatchObject(refused);
+    // One name twice.
+    await expect(
+      createRoom(host, {
+        ...request,
+        shared: { maps: [one, one], layout: {} },
+      }),
+    ).rejects.toMatchObject(refused);
+    // A body of no part, and of five.
+    for (const parts of [
+      [],
+      Array.from({ length: 5 }, () => one.packed.parts[0]!),
+    ])
+      await expect(
+        createRoom(host, {
+          ...request,
+          shared: {
+            maps: [{ ...one, packed: { ...one.packed, parts } }],
+            layout: {},
+          },
+        }),
+      ).rejects.toMatchObject(refused);
+    // Eleven days.
+    await expect(
+      createRoom(host, {
+        ...request,
+        shared: {
+          maps: [],
+          layout: Object.fromEntries(
+            Array.from({ length: 11 }, (_, index) => [`${index + 1}日目`, day]),
+          ),
+        },
+      }),
+    ).rejects.toMatchObject(refused);
+    expect(world.calls).toEqual([]);
+
+    // Six maps and ten days are taken.
+    const created = await createRoom(host, {
+      ...request,
+      shared: {
+        maps: await Promise.all(
+          Array.from({ length: 6 }, (_, index) =>
+            upload(`地図${index + 1}`, `M${index}`),
+          ),
+        ),
+        layout: Object.fromEntries(
+          Array.from({ length: 10 }, (_, index) => [`${index + 1}日目`, day]),
+        ),
+      },
+    });
+    expect(world.rooms.get(created.roomId)?.mapIds).toHaveLength(6);
+    expect(world.rooms.get(created.roomId)?.status).toBe("open");
+  });
+});
+
+describe("resumeRoomCreation with maps and per-day settings", () => {
+  /** A creation that stopped at `method`, whose own effect still arrived. */
+  const interruptedAt = async (
+    method: "putMap" | "openRoom" | "putLayout",
+    shared: RoomSharedContent,
+    after = true,
+  ) => {
+    const env = setup();
+    env.world.failNext(method, new SharingServerError("network"), { after });
+    let roomId = "";
+    await expect(
+      createRoom(
+        env.host,
+        { eventLabel: "夏", items: items(3), nickname: "ほすと", shared },
+        {
+          onRoomCreated: async (id) => {
+            roomId = id;
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "network" });
+    expect(env.world.rooms.get(roomId)?.status).toBe("initializing");
+    return { ...env, roomId };
+  };
+
+  // 途中で止まった作成は、残りの地図だけを送って再開できる。登録済みの地図は送り直さない。
+  it("sends the maps that are missing and does not send a map twice", async () => {
+    const shared: RoomSharedContent = {
+      maps: [
+        await upload(MAP1, "A", [hall("east", "東")]),
+        await upload(MAP2, "B"),
+        await upload("会場全体", "C"),
+      ],
+      layout: LAYOUT,
+    };
+    // The first map arrived although its answer was lost.
+    const { world, host, roomId } = await interruptedAt("putMap", shared);
+    expect(
+      heldMaps(world, roomId).map((entry) => entry.catalog.mapKey),
+    ).toEqual([MAP1]);
+    const [firstId] = world.rooms.get(roomId)!.mapIds;
+    const before = {
+      putMap: callsOf(world, "putMap"),
+      putLayout: callsOf(world, "putLayout"),
+      createItems: callsOf(world, "createItems"),
+    };
+
+    const mapProgress = vi.fn();
+    const resumed = await resumeRoomCreation(
+      host,
+      roomId,
+      items(3),
+      { onMapProgress: mapProgress },
+      shared,
+    );
+    expect(callsOf(world, "putMap") - before.putMap).toBe(2);
+    expect(callsOf(world, "putLayout")).toBe(before.putLayout);
+    expect(callsOf(world, "createItems")).toBe(before.createItems);
+    expect(callsOf(world, "deleteMap")).toBe(0);
+    expect(mapProgress.mock.calls).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+
+    const room = world.rooms.get(roomId)!;
+    expect(room).toMatchObject({ status: "open", itemCount: 3 });
+    expect(room.mapIds).toHaveLength(3);
+    expect(new Set(room.mapIds).size).toBe(3);
+    expect(room.mapIds[0]).toBe(firstId);
+    expect(
+      heldMaps(world, roomId)
+        .map((entry) => entry.catalog.mapKey)
+        .sort(),
+    ).toEqual([MAP1, MAP2, "会場全体"].sort());
+    // The map that was already there is as the first write left it.
+    expect(heldMap(world, roomId, MAP1)?.catalog).toMatchObject({
+      mapId: firstId,
+      contentVersion: 1,
+      rowVersion: 1,
+      contentHash: shared.maps[0]!.packed.contentHash,
+    });
+    expect(world.layouts.get(roomId)).toEqual({ days: LAYOUT, rowVersion: 1 });
+    expect(resumed.items).toHaveLength(3);
+  });
+
+  it("writes the settings when the creation stopped before them", async () => {
+    const shared = await sharedContent();
+    const { world, host, roomId } = await interruptedAt(
+      "putLayout",
+      shared,
+      false,
+    );
+    expect(world.layouts.has(roomId)).toBe(false);
+    expect(heldMaps(world, roomId)).toEqual([]);
+
+    await resumeRoomCreation(host, roomId, items(3), {}, shared);
+    expect(world.layouts.get(roomId)).toEqual({ days: LAYOUT, rowVersion: 1 });
+    expect(world.rooms.get(roomId)).toMatchObject({ status: "open" });
+    expect(world.rooms.get(roomId)?.mapIds).toHaveLength(2);
+  });
+
+  // 別の地図で作りかけた共有ルームに残った地図は、消してから公開する。
+  it("deletes catalogs that are not shared any more and brings the others in line", async () => {
+    const first: RoomSharedContent = {
+      maps: [
+        await upload(MAP1, "A", [hall("east", "東")]),
+        await upload(MAP2, "B"),
+        await upload("旧マップ", "C"),
+      ],
+      layout: LAYOUT,
+    };
+    // Everything arrived; only the opening did not happen.
+    const { world, host, roomId } = await interruptedAt(
+      "openRoom",
+      first,
+      false,
+    );
+    expect(heldMaps(world, roomId)).toHaveLength(3);
+    const strayId = heldMap(world, roomId, "旧マップ")!.catalog.mapId;
+    const keptIds = [MAP1, MAP2].map(
+      (mapKey) => heldMap(world, roomId, mapKey)!.catalog.mapId,
+    );
+    const before = callsOf(world, "putMap");
+
+    // The event changed meanwhile: new halls, a new body, one map fewer.
+    const nextLayout: SharedLayoutDays = {
+      "1日目": { selectedMapKey: MAP1, simpleHalls: [], assignments: {} },
+    };
+    const next: RoomSharedContent = {
+      maps: [
+        await upload(MAP1, "A", [hall("east", "東"), hall("west", "西")]),
+        await upload(MAP2, "B2"),
+      ],
+      layout: nextLayout,
+    };
+    const mapProgress = vi.fn();
+    await resumeRoomCreation(
+      host,
+      roomId,
+      items(3),
+      { onMapProgress: mapProgress },
+      next,
+    );
+
+    expect(callsOf(world, "deleteMap")).toBe(1);
+    expect(callsOf(world, "putMap") - before).toBe(2);
+    expect(heldMap(world, roomId, "旧マップ")).toBeUndefined();
+    const room = world.rooms.get(roomId)!;
+    expect(room.status).toBe("open");
+    expect(room.mapIds).not.toContain(strayId);
+    expect([...room.mapIds].sort()).toEqual([...keptIds].sort());
+    // Only the halls changed: the body is kept.
+    expect(heldMap(world, roomId, MAP1)?.catalog).toMatchObject({
+      mapId: keptIds[0],
+      contentVersion: 1,
+      rowVersion: 2,
+      contentHash: first.maps[0]!.packed.contentHash,
+      halls: next.maps[0]!.halls,
+    });
+    // Another body: a new content version under the same ID.
+    expect(heldMap(world, roomId, MAP2)?.catalog).toMatchObject({
+      mapId: keptIds[1],
+      contentVersion: 2,
+      rowVersion: 2,
+      contentHash: next.maps[1]!.packed.contentHash,
+      partCount: next.maps[1]!.packed.parts.length,
+    });
+    expect(
+      [...(heldMap(world, roomId, MAP2)?.parts.values() ?? [])].map((part) => [
+        part.contentVersion,
+        [...part.data],
+      ]),
+    ).toEqual(next.maps[1]!.packed.parts.map((data) => [2, [...data]]));
+    expect(world.layouts.get(roomId)).toEqual({
+      days: nextLayout,
+      rowVersion: 2,
+    });
+    expect(mapProgress.mock.calls).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+    // The stray map is deleted before the check, the check before the opening.
+    const calls = methodsOf(world);
+    expect(calls.lastIndexOf("deleteMap")).toBeLessThan(
+      calls.lastIndexOf("listMaps"),
+    );
+    expect(calls.lastIndexOf("listMaps")).toBeLessThan(
+      calls.lastIndexOf("openRoom"),
+    );
+  });
+
+  it("does not open the room when a map on the server is still not the event's", async () => {
+    const shared = await sharedContent();
+    const { world, host, roomId } = await interruptedAt(
+      "openRoom",
+      shared,
+      false,
+    );
+    const server = world.serverFor("host");
+    const lossy: RoomServiceContext = {
+      ...host,
+      server: {
+        ...server,
+        // The second read of the catalogs misses one.
+        listMaps: async (id) => {
+          const maps = await server.listMaps(id);
+          return callsOf(world, "listMaps") > 1 ? maps.slice(1) : maps;
+        },
+      },
+    };
+    world.calls.length = 0;
+    await expect(
+      resumeRoomCreation(lossy, roomId, items(3), {}, shared),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: MAPS_MISMATCH,
+    });
+    expect(world.rooms.get(roomId)?.status).toBe("initializing");
+    expect(callsOf(world, "openRoom")).toBe(0);
+  });
+
+  it("sends nothing when the maps are more than a room holds", async () => {
+    const { world, host, roomId } = await interruptedAt(
+      "openRoom",
+      await sharedContent(),
+      false,
+    );
+    const one = await upload(MAP1, "A");
+    world.calls.length = 0;
+    await expect(
+      resumeRoomCreation(
+        host,
+        roomId,
+        items(3),
+        {},
+        {
+          maps: [one, one],
+          layout: {},
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: MAPS_TOO_MANY,
+    });
+    expect(world.calls).toEqual([]);
+  });
+});
+
+describe("fetchRoom and the names of the room's maps", () => {
+  const withMaps = async () => {
+    const env = setup();
+    const created = await createRoom(env.host, {
+      eventLabel: "夏の即売会",
+      items: items(3),
+      nickname: "ほすと",
+      shared: await sharedContent(),
+    });
+    const invite = await issueInvite(env.host, created.roomId);
+    const guest = env.contextOf("guest");
+    await joinRoom(guest, invite.inviteId, "げすと");
+    return { ...env, roomId: created.roomId, guest };
+  };
+
+  // 結び付ける前に、端末のどの地図が置き換わるかを示すために読む。
+  it("lists them when the items are read", async () => {
+    const { host, guest, roomId } = await withMaps();
+    expect((await fetchRoom(guest, roomId)).mapKeys).toEqual([MAP1, MAP2]);
+    expect((await fetchRoom(host, roomId)).mapKeys).toEqual([MAP1, MAP2]);
+  });
+
+  it("gives null, and reads no catalog, when the items are not asked for", async () => {
+    const { world, guest, roomId } = await withMaps();
+    world.calls.length = 0;
+    const snapshot = await fetchRoom(guest, roomId, { items: false });
+    expect(snapshot.mapKeys).toBeNull();
+    expect(snapshot.items).toBeNull();
+    expect(world.calls).toEqual(["guest getRoom", "guest listMembers"]);
+  });
+
+  it("gives an empty list, and reads no catalog, for a room without maps", async () => {
+    const { world, host } = setup();
+    const { roomId } = await openRoom(host);
+    world.calls.length = 0;
+    expect((await fetchRoom(host, roomId)).mapKeys).toEqual([]);
+    expect(callsOf(world, "listMaps")).toBe(0);
+  });
+
+  it("leaves out a catalog that cannot be read, and gives null when the content cannot be read", async () => {
+    const { clock, host, guest, roomId } = await withMaps();
+    const partly: RoomServiceContext = {
+      ...host,
+      server: {
+        ...host.server,
+        listMaps: async (id) => {
+          const [first, ...rest] = await host.server.listMaps(id);
+          return [{ mapId: first!.mapId, catalog: null }, ...rest];
+        },
+      },
+    };
+    expect((await fetchRoom(partly, roomId)).mapKeys).toEqual([MAP2]);
+    clock.now += ROOM_SETTINGS.lifetimeMs;
+    expect(await fetchRoom(guest, roomId)).toMatchObject({
+      phase: "expired",
+      items: null,
+      mapKeys: null,
+    });
+  });
+});
+
+describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
+  /** An open room with maps, two members besides the host, and their routes. */
+  const withRoutes = async () => {
+    const env = setup();
+    const created = await createRoom(env.host, {
+      eventLabel: "夏の即売会",
+      items: items(3),
+      nickname: "ほすと",
+      shared: await sharedContent(),
+    });
+    const roomId = created.roomId;
+    const invite = await issueInvite(env.host, roomId);
+    const guest = env.contextOf("guest");
+    const other = env.contextOf("other");
+    await joinRoom(guest, invite.inviteId, "げすと");
+    await joinRoom(other, invite.inviteId, "べつ");
+    const day1 = await routeDayId("1日目");
+    const day2 = await routeDayId("2日目");
+    await guest.server.putRoute(
+      roomId,
+      "guest",
+      day1,
+      route("1日目", ["item-0"]),
+      1,
+    );
+    await guest.server.putRoute(roomId, "guest", day2, route("2日目", []), 1);
+    await other.server.putRoute(
+      roomId,
+      "other",
+      day1,
+      route("1日目", ["item-1"]),
+      1,
+    );
+    await env.host.server.putRoute(
+      roomId,
+      "host",
+      day1,
+      route("1日目", ["item-2", "item-0"]),
+      1,
+    );
+    env.world.calls.length = 0;
+    return { ...env, roomId, guest, other, day1, day2 };
+  };
+
+  // 退出するメンバーの回る順番は、退出と同時にサーバーから消す（SHR-ROUTE-008）。
+  it("takes the leaving member's own routes off the server, and nobody else's", async () => {
+    const { world, guest, roomId, day1 } = await withRoutes();
+    expect(routeCount(world, roomId, "guest")).toBe(2);
+
+    await leaveRoom(guest, roomId);
+    expect(routeCount(world, roomId, "guest")).toBe(0);
+    expect(routeCount(world, roomId, "other")).toBe(1);
+    expect(routeCount(world, roomId, "host")).toBe(1);
+    expect(world.routes.get(roomId)?.get("host")?.get(day1)).toMatchObject({
+      dayKey: "1日目",
+      itemIds: ["item-2", "item-0"],
+    });
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    // Read first, then deleted in the write that leaves the room.
+    expect(world.calls.indexOf("guest listRoutes")).toBeGreaterThanOrEqual(0);
+    expect(world.calls.indexOf("guest listRoutes")).toBeLessThan(
+      world.calls.indexOf("guest leaveRoom"),
+    );
+    expect(callsOf(world, "deleteRoutes")).toBe(0);
+    // The maps and the settings stay with the room.
+    expect(heldMaps(world, roomId)).toHaveLength(2);
+    expect(world.layouts.has(roomId)).toBe(true);
+  });
+
+  it("still leaves a room whose routes it can no longer list", async () => {
+    const { world, guest, roomId } = await withRoutes();
+    await world.serverFor("host").closeRoom(roomId);
+    await leaveRoom(guest, roomId);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([]);
+  });
+
+  it("passes a failure of reading the routes on, and does not leave", async () => {
+    const { world, guest, roomId } = await withRoutes();
+    world.failNext("listRoutes", new SharingServerError("network"));
+    await expect(leaveRoom(guest, roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+    expect(routeCount(world, roomId, "guest")).toBe(2);
+  });
+
+  // 終了は、地図（部品を含む）・日ごとの設定・全員の回る順番を消してから、メンバーを消す（protocol 5.7）。
+  it("ends a room: the maps with their parts, the settings and every member's routes go before the members", async () => {
+    const { world, host, roomId } = await withRoutes();
+    expect(heldMaps(world, roomId).every((entry) => entry.parts.size > 0)).toBe(
+      true,
+    );
+
+    await closeRoom(host, roomId);
+    expect(world.rooms.get(roomId)?.status).toBe("closed");
+    expect(world.maps.get(roomId)?.size).toBe(0);
+    expect(world.layouts.has(roomId)).toBe(false);
+    for (const uid of ["host", "guest", "other"])
+      expect(routeCount(world, roomId, uid)).toBe(0);
+    expect(world.members.get(roomId)?.size).toBe(0);
+    expect(world.items.get(roomId)?.size).toBe(0);
+
+    expect(callsOf(world, "deleteMap")).toBe(2);
+    expect(callsOf(world, "deleteLayout")).toBe(1);
+    expect(callsOf(world, "deleteRoutes")).toBe(3);
+    const calls = methodsOf(world);
+    expect(calls.indexOf("closeRoom")).toBeLessThan(calls.indexOf("deleteMap"));
+    for (const method of ["deleteMap", "deleteLayout", "deleteRoutes"])
+      expect(calls.lastIndexOf(method)).toBeLessThan(
+        calls.indexOf("deleteMembers"),
+      );
+  });
+
+  it("deletes a catalog the room's list does not name, and asks for no route a member does not have", async () => {
+    const { world, host, roomId, guest, day1, day2 } = await withRoutes();
+    const stray = await upload("迷子の地図", "Z");
+    await host.server.putMap(
+      roomId,
+      "host",
+      mapBodyWrite(null, stray.mapKey, [], stray.packed, () => "stray"),
+    );
+    const room = world.rooms.get(roomId)!;
+    world.rooms.set(roomId, {
+      ...room,
+      mapIds: room.mapIds.filter((mapId) => mapId !== "stray"),
+    });
+    await guest.server.deleteRoutes(roomId, "guest", [day1, day2]);
+    world.calls.length = 0;
+
+    await closeRoom(host, roomId);
+    expect(world.maps.get(roomId)?.size).toBe(0);
+    expect(callsOf(world, "deleteMap")).toBe(3);
+    // Only the host and the other member still had routes.
+    expect(callsOf(world, "deleteRoutes")).toBe(2);
+  });
+
+  it("finishes an ending that stopped between the maps and the members", async () => {
+    const { world, host, roomId } = await withRoutes();
+    world.failNext("deleteLayout", new SharingServerError("network"));
+    await expect(closeRoom(host, roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(world.rooms.get(roomId)?.status).toBe("closed");
+    expect(world.maps.get(roomId)?.size).toBe(0);
+    expect(world.layouts.has(roomId)).toBe(true);
+    expect(world.members.get(roomId)?.size).toBe(3);
+    expect(routeCount(world, roomId, "guest")).toBe(2);
+
+    await closeRoom(host, roomId);
+    expect(world.layouts.has(roomId)).toBe(false);
+    for (const uid of ["host", "guest", "other"])
+      expect(routeCount(world, roomId, uid)).toBe(0);
+    expect(world.members.get(roomId)?.size).toBe(0);
+    expect(world.users.get("host")).toEqual({
+      hostedRoomIds: [],
+      joinedRoomIds: [],
+    });
   });
 });

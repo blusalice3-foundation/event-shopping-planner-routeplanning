@@ -61,6 +61,39 @@ export interface ReplicaRecord {
 }
 
 /**
+ * What this device did with one map of a room (store `sharingMapState`):
+ * the version of the body a member last put into its event (for the host:
+ * last sent), or the version it refused, so that a refused body is not
+ * fetched again and again.
+ */
+export interface MapStateRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  mapId: string;
+  mapKey: string;
+  contentVersion: number;
+  contentHash: string;
+  state: "applied" | "rejected";
+  /** Why the body was refused (a `MapCodecFailure`). */
+  failure?: string;
+}
+
+/**
+ * This account's route of one day as the server last took it (store
+ * `sharingRouteState`): its version, its content as ordered JSON, and
+ * whether the device holds a newer one that has not been sent.
+ */
+export interface RouteStateRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  dayKey: string;
+  /** 0: the server holds no route of the day. */
+  rowVersion: number;
+  sent: string | null;
+  unsent: boolean;
+}
+
+/**
  * The key of this device's settings in the store `sharingRoomState`. A room
  * ID is a Firestore document ID, which cannot contain "/", so no room has it.
  */
@@ -148,6 +181,14 @@ export interface SharingRuntime {
    * tab in charge follows a room, and it does so many times a minute.
    */
   storeReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /** What this device recorded about the maps and its routes of one room. */
+  listMapStates(roomId: string): Promise<MapStateRecord[]>;
+  storeMapStates(
+    records: readonly MapStateRecord[],
+    removedMapIds?: readonly { roomId: string; mapId: string }[],
+  ): Promise<void>;
+  listRouteStates(roomId: string): Promise<RouteStateRecord[]>;
+  storeRouteStates(records: readonly RouteStateRecord[]): Promise<void>;
   /** The settings of this device; the defaults when none were stored. */
   readDeviceSettings(): Promise<SharingDeviceSettings>;
   storeDeviceSettings(settings: SharingDeviceSettings): Promise<void>;

@@ -153,16 +153,16 @@ M3（2026-12-11）で、次が変わった（内容は5.4）。
 すべて未着手から開始した（進み具合は、下の表の「状態」にある）。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
 含めない。
 
-| ID  | 状態                        | 内容               | 主な完了条件                                                                     |
-| --- | --------------------------- | ------------------ | -------------------------------------------------------------------------------- |
-| M0  | 完了                        | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
-| M1  | 完了                        | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
-| M2  | 完了                        | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
-| M3  | 実装済み（確認の残りは5.4） | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
-| M4  | 実装済み（確認の残りは5.5） | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
-| M4b | 未着手                      | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
-| M5  | 未着手                      | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
-| M6  | 未着手                      | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
+| ID  | 状態                         | 内容               | 主な完了条件                                                                     |
+| --- | ---------------------------- | ------------------ | -------------------------------------------------------------------------------- |
+| M0  | 完了                         | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する    |
+| M1  | 完了                         | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く    |
+| M2  | 完了                         | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる |
+| M3  | 実装済み（確認の残りは5.4）  | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く               |
+| M4  | 実装済み（確認の残りは5.5）  | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                   |
+| M4b | 実装済み（確認の残りは5.5b） | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                      |
+| M5  | 未着手                       | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う              |
+| M6  | 未着手                       | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する             |
 
 最初のend-to-end sliceは、feature gate OFF回帰、login、URL／QR参加、初期取得、onlineでの購入状態の
 同期までとする。価格とremarksの同期、hostの商品内容編集は、この基本経路とrulesの試験が通った後に
@@ -1015,6 +1015,101 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
 - 他のmemberのrouteを見ても、自分の実行列と保存内容が変わらない。
 - 実行列の操作の性能が、共有中も基準を満たす（手動測定。測るまでは性能未確認）。
 
+実施記録（2026-12-14。commitの前の作業ツリー。起点は`f892311`）:
+
+作ったもの（fileの一覧は設計4章、動きは設計10.6・10.7・13章、文書の形はprotocol 3.8〜3.11・5.1・
+5.7〜5.9）:
+
+- 地図: 詰める・圧縮・切り分け・展開・検査のworker、作成の手順の日ごとの設定と地図の送信と照合、
+  作成の前の「配る地図」「配らない地図と理由」の表示、取り込みのときの置き換えの確認、専用の依頼に
+  よる反映、hostの変更をまとめて送る処理、memberの受信、memberの入口の停止。
+- route: 送る値の確定（実行列の並び、hallの順番、hallごとの訪問順）、まとめて最後の状態だけを送る
+  処理、地図の画面のmemberの選択と一覧、memberのUIDの集合で指定する監視（画面が指定するのは選んだ
+  1人）、退出と終了でのserverからの削除。
+- `firebase/firestore.rules`とindexは、変えていない（M2で作ったrulesが、protocolの定義どおりで
+  あることを、emulatorの試験で確かめた）。追加した依存はない。
+
+完了条件ごとの確認:
+
+| 完了条件                                                                           | 確かめた試験                                                                                                                                           |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 地図とhallが同じ内容（hashが一致）、hallのIDが一致                                 | `sharingMapRouteSync.test.ts`、`sharingMapRouteSync.emulator.test.ts`、`sharing-maps-routes.spec.ts`                                                   |
+| 壊れた地図、上限を超える地図、版の合わないpartを反映しない。購入の記録の共有が続く | `mapCodec.test.ts`、`sharingMapRouteSync.test.ts`、`sharingMapRouteSync.emulator.test.ts`（壊れたpart）                                                |
+| hostの変更がmemberへ届く。表示位置と回転が保たれる                                 | `externalMapLayoutAdapter.test.ts`、`sharingMapRouteSync.test.ts`、`sharingMapRouteSync.emulator.test.ts`、`sharing-maps-routes.spec.ts`（地図の選択） |
+| memberの端末で、地図、block、hallを変更できない                                    | `sharing-maps-routes.spec.ts`（取り込み、block定義、hall定義、地図の選択）、`ItemEditDialog.sharedHall.integration.test.tsx`、emulator（書込の拒否）   |
+| 2つ以上のbrowser contextで、同じ訪問順で表示される                                 | `sharing-maps-routes.spec.ts`（一覧の並びを、memberの端末の訪問先リストと比べる）                                                                      |
+| 他のmemberのrouteを見ても、実行列と保存内容が変わらない                            | `sharing-maps-routes.spec.ts`（`executeModeItems`、`eventLists`、`eventConsistency`の保存内容を前後で比べる）、`sharingMapRouteSync.test.ts`           |
+| 実行列の操作の性能                                                                 | 測っていない（性能未確認）                                                                                                                             |
+
+文書に無く、実装で決めた点（利用者の確認が要る。変える場合は、codeと文書を一緒に直す）:
+
+1. hallの形と、clientの上限（protocol 3.8。hall 50件、頂点200点、名前100文字など）。
+2. 日ごとの設定の中身（protocol 3.10）。対象の日は名前の順に10日まで。11日目以降と、名前が40文字を
+   超える日は配らず、その日のrouteも送れない。
+3. routeの文書の中身（protocol 3.11）。経路の設定（始点など）は、今の計算が使っていないので送らない。
+   実行列が空で、まだ送っていない日は、文書を作らない。
+4. 配る地図の選び方（日が使っている地図を先に、残りを名前の順に、6枚まで）と、配らない場合
+   （名前が40文字を超える、hallが範囲に収まらない、圧縮後に上限を超える、7枚目以降）。
+5. hostが消した地図は、roomから外れるが、memberの端末には残る。
+6. まとめる間隔は、地図もrouteも、最後の変更から3秒（`SHR-DEC-031`は「数秒」）。
+7. 参加の手順の中では地図を受け取らず、取り込みの後に同期が受け取る。置き換えの確認は、結び付ける
+   先のeventに同じ名前の地図がある場合だけ出す。
+8. `SHR-ROUTE-002`の「一覧」は、地図の横に出す、表示のみの訪問先の一覧とした（既存の部品
+   `MapVisitListPanel`。これまで、開く入口が無かった）。memberを選んでいる間は、headerの
+   「訪問リスト」もこの一覧を開き、自分の訪問先リストは開かない。
+9. memberを選んでいる間、地図からの実行列の変更とhallの順番の変更は行わない（理由を示す）。受け取る
+   前と、そのmemberが共有していない日は、routeを描かない。
+10. memberの入口で止めたのは、地図の取り込み、block定義・hall定義・簡易hallの編集、その日に使う
+    地図の選択、品目の編集dialogのhallの選択である。日の統合と、旧形式の解決のdialogは止めていない。
+    保存の時点の検査は足していない（入口を通らない変更は、同期がhostの内容へ戻す）。
+11. 同期の帯の1行目は、地図や回る順番に未送信や問題がある間、「同期済み」と出さない（設計13章の
+    文言）。
+12. 目録、日ごとの設定、routeの文書の最上位にある、知らないfieldは、読み飛ばす（拒否しない）。
+    その下の値（hall、日、hallの参照）は、知らないfieldがあれば読めないものとして扱う。
+13. 日ごとの設定の文書が読めない形の場合、hostの端末は、その文書を書き直さずに止める。
+
+文書と違う点、作っていないもの:
+
+- removeのときのrouteの削除（実施項目）は、作っていない。hostがmemberを外す操作が、clientにまだ
+  無いためである（9.3のNo. 8。M5）。退出と終了での削除は作った。
+- 「地図の受信の進み具合」は、参加の画面ではなく、同期の帯に出る（上の7）。
+- 設計10.7の「routeの計算のcacheへの影響を測る」は、測っていない。
+- 検証計画6.2bのうち、実際の大きさの地図と15万マスの地図での記録、マス目の範囲が変わった場合の
+  表示位置は、試験していない（検証計画6.2bの末尾）。
+- 6章の表にあった`useMapEditorCommands.ts`、`useMapRouteCommands.ts`、`mapDataPersistence.ts`は、
+  変更していない（6章の末尾）。
+
+実行した検査（2026-12-14。この作業ツリーで実行した）:
+
+| 検査                           | 結果                                                                               |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `npm run typecheck`            | 通過                                                                               |
+| `npm run lint`                 | 通過（warning 0件）                                                                |
+| `npm run format:check`         | repositoryのfileは通過。git管理外の`.claude/launch.json`だけがwarnで、exit 1になる |
+| `npm run test:encoding`        | 通過（1413 file）。未追跡のfileは、BOM、改行、文字化けを別に確かめた               |
+| `npm run verify:architecture`  | 通過（458 file、例外0件）                                                          |
+| `npm run test:unit`            | 3950件通過（skip 29件）                                                            |
+| `npm run test:integration`     | 1538件通過（skip 88件）                                                            |
+| `npm run test:worker`          | 307件通過                                                                          |
+| `npm run test:sharing-rules`   | 通過（rulesは変えていない）                                                        |
+| `npm run test:sharing-client`  | 29件通過（3 file。うち地図とrouteは10件）                                          |
+| `npm run test:sharing-browser` | 12件通過（3 file。うち地図とrouteは2件）                                           |
+
+`sharing-sync.spec.ts`の準備の手順へ、地図の置き換えの確認の操作を足した（地図を持つ2台の試験が、
+足した確認で止まったため。製品の動きは、上の7のとおりである）。
+
+確かめていないこと:
+
+- 性能4群（`shopping`、`range`、`drag`、`transfer`）は、測っていない。**性能未確認**である。実行列の
+  操作に関わるcode（`App.tsx`、`AppMainContent.tsx`、`MapView.tsx`）を変えた。共有していないbuildでは、
+  足した入口へ何も渡らない。通常の検査の通過は、性能の合格ではない。
+- clean working treeでの`build:release-a`の検証、一般機能のbrowser試験、a11y、coverageは、実行して
+  いない。
+- 実際の端末、実際のGoogle login、test用projectでの確認は、行っていない（emulatorだけを使った）。
+  画面確認用のevent data（実際の大きさの地図）での配布も、行っていない。
+- 狭い画面（幅360px）では、帯と一覧が画面の幅に収まることと、一覧を閉じると帯の操作へ届くことを、
+  browserの試験で確かめた。画面を目で見る確認は、行っていない。
+
 ### 5.6 M5 — offline・lifecycle
 
 実施項目:
@@ -1108,6 +1203,24 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
   `src/hooks/usePostEventCheckStaleTargets.ts`、`src/features/app-shell/components/AppMainContent.tsx`、
   `src/index.tsx`（起動時のfragmentの読み取り）、`src/sw.ts`（precacheの入れ直し）。
 - 地図とrouteの行（`useMapEditorCommands.ts`など）は、M4bの予定であり、まだ変更していない。
+
+2026-12-14に、M4bの実装と照合して、次を足す。
+
+- `src/app/commands/useMapEditorCommands.ts`、`src/app/commands/useMapRouteCommands.ts`、
+  `src/utils/mapDataPersistence.ts`、`src/features/map/routing/`は、変更していない。memberの入口は
+  `src/App.tsx`（地図の取り込み、編集の画面を開く入口、その日に使う地図の選択）と、入力の規則
+  （`ItemEntryRulesPort`。品目の編集dialogのhallの選択）で止めた。hostの変更は、入口ごとに知らせる
+  接続を作らず、保存が終わった後の通知（M4の`notifyCommitted`と同じ場所）で、保存内容が変わったか
+  どうかを見て拾う。地図の詰めた形は、既存の保存の処理（`src/persistence/internal/persistenceCore`）の
+  ものを使った。
+- 新しい境界: `src/app/ports/ExternalMapLayoutPort.ts`と`src/app/state/externalMapLayoutAdapter.ts`
+  （受け取った地図、hall、日ごとの設定の反映）、`src/app/ports/RouteViewPort.ts`（自分のものでない
+  routeを地図の画面へ渡す）。反映の計画は`src/features/consistency/domain/externalMapLayout.ts`にある。
+- 他のmemberのrouteの表示では、`src/components/map/MapView.tsx`の計算は変えず、
+  `src/features/app-shell/components/AppMainContent.tsx`が、`MapView`へ渡す実行列、hallの順番、訪問順を
+  差し替える。`MapView.tsx`と`src/components/map/MapVisitListPanel.tsx`へは、表示のみの一覧を外から
+  開く入口を足した。
+- 追加した依存はない。`firebase/`（rules、index）は変えていない。
 
 既存IndexedDB（`src/persistence/`）のversionとstore、`EventMetadata`、XLSX、backupの形式は変更しない。
 Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ、`api/`と`config/provider-policy.json`が

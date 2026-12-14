@@ -2,7 +2,12 @@
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveRoomLink } from "../domain/roomLink";
-import { SHARING_DEVICE_SETTINGS_KEY, type ReplicaRecord } from "../types";
+import {
+  SHARING_DEVICE_SETTINGS_KEY,
+  type MapStateRecord,
+  type ReplicaRecord,
+  type RouteStateRecord,
+} from "../types";
 import {
   SHARING_STORES,
   openSharingDatabase,
@@ -348,6 +353,135 @@ describe("the settings of the device", () => {
     await repository.saveDeviceSettings({ noticesMuted: true });
     expect(await readRaw()).toEqual([unknown]);
     expect(await repository.listRoomLinks()).toEqual([]);
+  });
+});
+
+describe("what a device keeps about the maps and routes of a room", () => {
+  const mapState = (
+    roomId: string,
+    mapId: string,
+    over: Partial<MapStateRecord> = {},
+  ): MapStateRecord => ({
+    schemaVersion: 1,
+    roomId,
+    mapId,
+    mapKey: `${mapId}マップ`,
+    contentVersion: 1,
+    contentHash: "a".repeat(64),
+    state: "applied",
+    ...over,
+  });
+  const routeState = (
+    roomId: string,
+    dayKey: string,
+    over: Partial<RouteStateRecord> = {},
+  ): RouteStateRecord => ({
+    schemaVersion: 1,
+    roomId,
+    dayKey,
+    rowVersion: 1,
+    sent: '{"dayKey":"1日目"}',
+    unsent: false,
+    ...over,
+  });
+
+  it("stores the state of each map by room, replaces it and removes it", async () => {
+    await repository.putMapStates([
+      mapState("room", "map-1"),
+      mapState("room", "map-2"),
+      mapState("other", "map-1"),
+    ]);
+    expect(
+      (await repository.listMapStates("room")).map((record) => record.mapId),
+    ).toEqual(["map-1", "map-2"]);
+
+    const refused = mapState("room", "map-1", {
+      contentVersion: 2,
+      state: "rejected",
+      failure: "corrupt",
+    });
+    await repository.putMapStates(
+      [refused],
+      [
+        { roomId: "room", mapId: "map-2" },
+        { roomId: "room", mapId: "absent" },
+      ],
+    );
+    expect(await repository.listMapStates("room")).toEqual([refused]);
+    expect(await repository.listMapStates("other")).toEqual([
+      mapState("other", "map-1"),
+    ]);
+  });
+
+  it("stores the state of the route of each day by room, and replaces it", async () => {
+    await repository.putRouteStates([
+      routeState("room", "1日目"),
+      routeState("room", "2日目", { rowVersion: 0, sent: null, unsent: true }),
+      routeState("other", "1日目"),
+    ]);
+    const next = routeState("room", "1日目", { rowVersion: 2, unsent: true });
+    await repository.putRouteStates([next]);
+    expect(await repository.listRouteStates("room")).toEqual([
+      next,
+      routeState("room", "2日目", { rowVersion: 0, sent: null, unsent: true }),
+    ]);
+    expect(await repository.listRouteStates("other")).toHaveLength(1);
+  });
+
+  // 認識できない記録は使わない。その地図や route は、server と比べ直される。
+  it("leaves out a record this version cannot read", async () => {
+    await repository.putMapStates([mapState("room", "map-1")]);
+    await repository.putRouteStates([routeState("room", "1日目")]);
+    await runSharingTransaction(
+      db,
+      [SHARING_STORES.mapState, SHARING_STORES.routeState],
+      "readwrite",
+      async (transaction) => {
+        await sharingRequest(
+          transaction.objectStore(SHARING_STORES.mapState).put({
+            ...mapState("room", "map-2"),
+            schemaVersion: 2,
+          }),
+        );
+        await sharingRequest(
+          transaction.objectStore(SHARING_STORES.mapState).put({
+            ...mapState("room", "map-3"),
+            state: "pending",
+          }),
+        );
+        await sharingRequest(
+          transaction.objectStore(SHARING_STORES.routeState).put({
+            ...routeState("room", "2日目"),
+            rowVersion: -1,
+          }),
+        );
+      },
+    );
+    expect(
+      (await repository.listMapStates("room")).map((record) => record.mapId),
+    ).toEqual(["map-1"]);
+    expect(
+      (await repository.listRouteStates("room")).map((record) => record.dayKey),
+    ).toEqual(["1日目"]);
+  });
+
+  // 退出・終了・結び付けの解除で、その room の記録を端末から消す。
+  it("removes them with the room, and keeps those of another room", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveRoomLink({ roomId: "other", eventName: "別" });
+    await repository.putMapStates([
+      mapState("room", "map-1"),
+      mapState("other", "map-1"),
+    ]);
+    await repository.putRouteStates([
+      routeState("room", "1日目"),
+      routeState("other", "1日目"),
+    ]);
+    await repository.removeRoom("room");
+    expect(await repository.listMapStates("room")).toEqual([]);
+    expect(await repository.listRouteStates("room")).toEqual([]);
+    expect(await countAll(SHARING_STORES.mapState)).toBe(1);
+    expect(await countAll(SHARING_STORES.routeState)).toBe(1);
   });
 });
 

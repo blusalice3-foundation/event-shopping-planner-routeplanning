@@ -2,10 +2,24 @@ import type {
   ExternalItemChangePort,
   ExternalItemChanges,
 } from "../app/ports/ExternalItemChangePort";
+import type {
+  ExternalEventMapSource,
+  ExternalMapLayoutChanges,
+  ExternalMapLayoutPort,
+} from "../app/ports/ExternalMapLayoutPort";
+import type { PersistenceSnapshot } from "../app/ports/PersistenceCommandPort";
+import {
+  planExternalMapLayout,
+  readExternalEventMapSource,
+} from "../features/consistency/domain/externalMapLayout";
 import {
   createSharingSync,
   type SharingSync,
 } from "../features/sharing/data/sharingSync";
+import {
+  inPlaceMapCodec,
+  type MapCodec,
+} from "../features/sharing/domain/mapCodec";
 import { MEMBER_COLORS } from "../features/sharing/domain/roomDocuments";
 import {
   toSharedItemFields,
@@ -14,13 +28,18 @@ import {
 } from "../features/sharing/domain/sharedItem";
 import type { RoomSyncView } from "../features/sharing/domain/syncState";
 import type {
+  MapStateRecord,
   ReplicaRecord,
   RoomLinkRecord,
+  RouteStateRecord,
   SharingDeviceSettings,
   SharingRole,
   SharingRuntimeState,
 } from "../features/sharing/types";
+import type { EventConsistencyV1 } from "../types/consistency";
 import type { ShoppingItem } from "../types/item";
+import type { DayMapData, HallDefinition } from "../types/map";
+import { reuseEqualReferences } from "../utils/semanticEquality";
 import type { FakeSharingWorld } from "./sharingFakeServer";
 
 /** Timers the test moves. Nothing runs by the clock of the machine. */
@@ -30,8 +49,23 @@ export function createManualClock(start = 1_800_000_000_000) {
   const turn = async (): Promise<void> => {
     for (let index = 0; index < 30; index += 1) await Promise.resolve();
   };
+  // Work the machine does outside the timers (hashing, compressing).
+  const real = new Set<Promise<unknown>>();
   return {
     now: () => time,
+    /**
+     * `settle` waits for `work` as well: it takes no time on this clock, but
+     * it does not end within the turns `settle` gives.
+     */
+    track<T>(work: Promise<T>): Promise<T> {
+      const done = work.then(
+        () => {},
+        () => {},
+      );
+      real.add(done);
+      void done.then(() => real.delete(done));
+      return work;
+    },
     schedule(work: () => void, ms: number): () => void {
       const task = { at: time + ms, work };
       tasks.push(task);
@@ -44,6 +78,10 @@ export function createManualClock(start = 1_800_000_000_000) {
       const target = time + ms;
       for (let round = 0; round < 2000; round += 1) {
         await turn();
+        if (real.size) {
+          await Promise.all([...real]);
+          continue;
+        }
         const due = tasks
           .filter((task) => task.at <= target)
           .sort((a, b) => a.at - b.at)[0];
@@ -58,6 +96,23 @@ export function createManualClock(start = 1_800_000_000_000) {
   };
 }
 export type ManualClock = ReturnType<typeof createManualClock>;
+
+/**
+ * Makes `clock.settle` wait for every hash the machine calculates (the ID of
+ * a route's day is one). Returns the function that undoes it.
+ */
+export function trackDigests(clock: ManualClock): () => void {
+  const subtle = globalThis.crypto.subtle;
+  const digest = subtle.digest.bind(subtle);
+  Object.defineProperty(subtle, "digest", {
+    configurable: true,
+    value: (...parameters: Parameters<SubtleCrypto["digest"]>) =>
+      clock.track(digest(...parameters)),
+  });
+  return () => {
+    delete (subtle as { digest?: unknown }).digest;
+  };
+}
 
 export const ROOM_ID = "room-1";
 export const EVENT_NAME = "即売会";
@@ -79,6 +134,7 @@ export function seedRoom(
     maxMembers: 4,
     acceptingMembers: true,
     itemCount: items.length,
+    mapIds: [],
     createdAt: now,
     expiresAt: now + 3 * 24 * 60 * 60_000,
     closedAt: null,
@@ -195,12 +251,47 @@ export interface SyncDevice {
   setLinks(links: RoomLinkRecord[]): void;
   /** The tab's role changes, as when another tab takes the lock. */
   setLock(lock: SharingRuntimeState["lock"]): void;
+  /** Everything the application has saved on this device. */
+  snapshot(): PersistenceSnapshot;
+  /** The maps, halls, settings and execute lists of the event. */
+  source(): ExternalEventMapSource;
+  /**
+   * A change of maps, halls, settings or execute lists the user made on
+   * this device, already saved. What it leaves equal keeps its identity, as
+   * the application's own save does.
+   */
+  save(change: (draft: PersistenceSnapshot) => void): void;
+  /** Every set of maps, halls and settings the sync session brought in. */
+  layouts: ExternalMapLayoutChanges[];
+  /** While true the application refuses maps and settings from outside. */
+  refuseLayout: boolean;
+  mapStates(): MapStateRecord[];
+  routeStates(): RouteStateRecord[];
+}
+
+/** The maps, halls, per-day settings and execute lists of a device's event. */
+export interface SharedStores {
+  maps?: Record<string, DayMapData>;
+  hallDefinitions?: Record<string, HallDefinition[]>;
+  consistency?: EventConsistencyV1;
+  executeModeItems?: Record<string, string[]>;
+  /** Where each map is shown on this device, by map name. */
+  viewports?: Record<string, unknown>;
+  rotations?: Record<string, unknown>;
+  /** Default: the codec that works in place, without a worker. */
+  codec?: MapCodec;
 }
 
 export interface SyncDeviceOptions {
   uid: string;
   role: SharingRole;
   items: readonly ShoppingItem[];
+  /**
+   * With it the device shares maps, halls, per-day settings and routes, and
+   * takes received ones in through the application's own plan. Without it
+   * the device shares its items only.
+   */
+  shared?: SharedStores;
   /** What the sharing database holds; default: the records of `items`. */
   replicas?: ReplicaRecord[];
   signedIn?: boolean;
@@ -214,9 +305,13 @@ export interface SyncDeviceOptions {
 /** One device: its saved event, its sharing database and its sync session. */
 export function createSyncDevice(
   world: Pick<FakeSharingWorld, "serverFor">,
-  clock: Pick<ManualClock, "now" | "schedule">,
+  clock: Pick<ManualClock, "now" | "schedule"> &
+    Partial<Pick<ManualClock, "track">>,
   options: SyncDeviceOptions,
 ): SyncDevice {
+  // A clock of the machine needs no telling what the machine is doing.
+  const track = <T>(work: Promise<T>): Promise<T> =>
+    clock.track ? clock.track(work) : work;
   const roomId = options.roomId ?? ROOM_ID;
   const eventName = options.eventName ?? EVENT_NAME;
   let lists: Record<string, readonly ShoppingItem[]> = {
@@ -251,6 +346,26 @@ export function createSyncDevice(
   let uid: string | null = options.signedIn === false ? null : options.uid;
   let operationCount = 0;
   const settings = options.settings ?? createDeviceSettingsStore();
+  const stores = options.shared;
+  const codec = stores?.codec ?? inPlaceMapCodec;
+  const ofEvent = <T>(value: T | undefined): Record<string, T> =>
+    value === undefined ? {} : { [eventName]: value };
+  // Everything but the items, which `lists` holds.
+  let saved: PersistenceSnapshot = {
+    eventLists: {},
+    eventMetadata: {},
+    executeModeItems: ofEvent(stores?.executeModeItems),
+    dayModes: {},
+    mapData: ofEvent(stores?.maps),
+    mapRotationSettings: ofEvent(stores?.rotations),
+    mapViewportSettings: ofEvent(stores?.viewports),
+    routeSettings: {},
+    hallDefinitions: ofEvent(stores?.hallDefinitions),
+    hallRouteSettings: {},
+    eventConsistency: ofEvent(stores?.consistency),
+  };
+  const mapStates = new Map<string, MapStateRecord>();
+  const routeStates = new Map<string, RouteStateRecord>();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
     settings,
@@ -303,10 +418,49 @@ export function createSyncDevice(
       state = { ...state, lock };
       for (const listener of [...runtimeListeners]) listener(state);
     },
+    snapshot: () => ({
+      ...saved,
+      eventLists: lists as Record<string, unknown[]>,
+    }),
+    source() {
+      const source = readExternalEventMapSource(device.snapshot(), eventName);
+      if (!source) throw new Error("the event is gone");
+      return source;
+    },
+    save(change) {
+      const draft = structuredClone(device.snapshot());
+      change(draft);
+      adopt(draft);
+    },
+    layouts: [],
+    refuseLayout: false,
+    mapStates: () => [...mapStates.values()],
+    routeStates: () => [...routeStates.values()],
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
     device.sync.notifyCommitted(lists);
+  };
+  /** A saved state replaces the present one; equal parts keep their identity. */
+  function adopt(next: PersistenceSnapshot): void {
+    const merged = reuseEqualReferences(device.snapshot(), next);
+    saved = merged;
+    lists = merged.eventLists as Record<string, readonly ShoppingItem[]>;
+    device.sync.notifyCommitted(lists);
+  }
+  const mapApplication: ExternalMapLayoutPort = {
+    readEventMaps: (name) =>
+      readExternalEventMapSource(device.snapshot(), name),
+    async applyMapLayout(name, compute) {
+      if (device.refuseLayout) throw new Error("refused");
+      const draft = structuredClone(device.snapshot());
+      const current = readExternalEventMapSource(draft, name);
+      const changes = current ? compute(current) : null;
+      if (!changes) return;
+      device.layouts.push(changes);
+      const plan = planExternalMapLayout(draft, name, changes);
+      if (!plan.skipCommit) adopt(plan.snapshot);
+    },
   };
   const application: ExternalItemChangePort = {
     readItems: (eventName) => lists[eventName] ?? null,
@@ -343,6 +497,31 @@ export function createSyncDevice(
       return () => sessionListeners.delete(listener);
     },
     application,
+    ...(stores
+      ? {
+          shared: {
+            application: mapApplication,
+            codec: {
+              digest: (map) => track(codec.digest(map)),
+              pack: (map) => track(codec.pack(map)),
+              unpack: (claim, parts) => track(codec.unpack(claim, parts)),
+            },
+            store: {
+              listMapStates: async () => [...mapStates.values()],
+              storeMapStates: async (records, removed = []) => {
+                for (const record of records)
+                  mapStates.set(record.mapId, record);
+                for (const { mapId } of removed) mapStates.delete(mapId);
+              },
+              listRouteStates: async () => [...routeStates.values()],
+              storeRouteStates: async (records) => {
+                for (const record of records)
+                  routeStates.set(record.dayKey, record);
+              },
+            },
+          },
+        }
+      : {}),
     now: clock.now,
     newId: () => `${options.uid}-op-${++operationCount}`,
     schedule: clock.schedule,

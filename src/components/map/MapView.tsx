@@ -193,6 +193,12 @@ interface MapViewProps {
   initialViewport?: MapViewportState;
   onViewportChange?: (viewport: MapViewportState) => void;
   numberCellOutlineStyle?: import("../../types/map").NumberCellOutlineStyle;
+  /**
+   * 描いている回る順番の一覧（表示のみ）を開く。値は一覧の見出しで、null なら開かない。
+   * 共有で、他の参加者の回る順番を表示している間に使う。
+   */
+  visitListHeading?: string | null;
+  onVisitListClose?: () => void;
 }
 
 const MapView: React.FC<MapViewProps> = ({
@@ -240,6 +246,8 @@ const MapView: React.FC<MapViewProps> = ({
   initialViewport,
   onViewportChange,
   numberCellOutlineStyle = "rounded",
+  visitListHeading = null,
+  onVisitListClose,
 }) => {
   const { begin, isCurrent, isVisible, transfer, invalidate } =
     useMapPopupSession(operationScope);
@@ -1821,11 +1829,29 @@ const MapView: React.FC<MapViewProps> = ({
     ],
   );
 
-  const handleJumpToCell = useCallback((_row: number, _col: number) => {
-    void _row;
-    void _col;
+  // 表示のみの一覧（visitListHeading）で選んだ訪問先。地図の上で強調する。
+  const [listHighlightedCell, setListHighlightedCell] = useState<{
+    row: number;
+    col: number;
+  } | null>(null);
+  const shownVisitListOpen = visitListHeading !== null;
+  useEffect(() => {
+    if (!shownVisitListOpen) setListHighlightedCell(null);
+  }, [shownVisitListOpen]);
+  const handleJumpToCell = useCallback(
+    (row: number, col: number) => {
+      if (shownVisitListOpen) {
+        setListHighlightedCell({ row, col });
+        return;
+      }
+      setIsVisitListOpen(false);
+    },
+    [shownVisitListOpen],
+  );
+  const handleVisitListClose = useCallback(() => {
     setIsVisitListOpen(false);
-  }, []);
+    onVisitListClose?.();
+  }, [onVisitListClose]);
 
   const insertPendingItemsAfterAnchor = useCallback(
     (itemIds: string[], anchorItemId: string): boolean => {
@@ -2232,7 +2258,9 @@ const MapView: React.FC<MapViewProps> = ({
           }
           vertexSelectionMode={vertexSelectionMode}
           cellSelectionMode={cellSelectionMode}
-          highlightedCell={highlightedCell}
+          highlightedCell={
+            highlightedCell ?? (shownVisitListOpen ? listHighlightedCell : null)
+          }
           onZoomChange={setZoomLevel}
           rotationAngle={rotationAngle}
           onRotationAngleChange={onRotationAngleChange}
@@ -2286,8 +2314,9 @@ const MapView: React.FC<MapViewProps> = ({
         )}
       {/* Visit list panel */}
       <MapVisitListPanel
-        isOpen={isVisitListOpen}
-        onClose={() => setIsVisitListOpen(false)}
+        isOpen={isVisitListOpen || shownVisitListOpen}
+        onClose={handleVisitListClose}
+        heading={visitListHeading ?? undefined}
         items={filteredItems}
         executeModeItemIds={displayRouteVisitItemIds}
         blocks={filteredMapData.blocks}

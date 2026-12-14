@@ -4,8 +4,22 @@
  * if the app stops in between.
  */
 import type { ShoppingItem } from "../../../types/item";
+import { ownValue } from "../../../utils/ownRecord";
+import {
+  isMapCodecError,
+  MAP_CODEC_FAILURE_TEXT,
+  type MapCodec,
+} from "../domain/mapCodec";
 import type { InviteDocument, UserRoomLists } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
+import {
+  buildSharedLayout,
+  MAP_LIMITS,
+  MAP_SHARE_PROBLEM_TEXT,
+  selectShareableMaps,
+  toSharedHalls,
+  type SharedEventSource,
+} from "../domain/sharedMap";
 import {
   isServerTime,
   type ServerItem,
@@ -33,20 +47,57 @@ import {
   type FetchRoomOptions,
   type InvitePreview,
   type JoinResult,
+  type RoomMapUpload,
   type RoomServiceContext,
+  type RoomSharedContent,
   type RoomSnapshot,
 } from "./roomService";
+import { sharedMapCodec } from "./mapCodecClient";
 import type { SharingClientSession } from "./sharingClient";
 
-export type CreationProgress = (registered: number, total: number) => void;
+/**
+ * How far a creation is: the items registered, then the maps sent. `maps`
+ * is absent while the items are being registered.
+ */
+export type CreationProgress = (
+  registered: number,
+  total: number,
+  maps?: { sent: number; total: number },
+) => void;
+
+/**
+ * The maps, halls and per-day settings of an event, packed for a room
+ * (SHR-MAP-005, SHR-MAP-009): what will be distributed, and what is left out
+ * and why. Made before the room is created, so the host sees both first.
+ */
+export interface SharedContentPreparation {
+  /** Handed to `createRoom` and `resumeCreation` as it is. */
+  content: RoomSharedContent;
+  maps: ReadonlyArray<{
+    mapKey: string;
+    hallCount: number;
+    compressedBytes: number;
+  }>;
+  /** Maps that are not distributed, each with the reason as a sentence. */
+  excluded: ReadonlyArray<{ mapKey: string; reason: string }>;
+  /** What else is not distributed (days beyond the limit, simple halls). */
+  notes: readonly string[];
+  /** The days whose settings are distributed. */
+  dayCount: number;
+}
 
 export interface SharingRoomActions {
+  /** Packs the maps of an event; nothing is sent. */
+  prepareSharedContent(
+    source: SharedEventSource,
+  ): Promise<SharedContentPreparation>;
   /** Creates the room from a local event, opens it and makes an invite. */
   createRoom(
     input: {
       eventName: string;
       items: readonly ShoppingItem[];
       nickname: string;
+      shared?: RoomSharedContent;
     },
     onProgress?: CreationProgress,
   ): Promise<{ roomId: string; invite: InviteDocument }>;
@@ -55,6 +106,7 @@ export interface SharingRoomActions {
     roomId: string,
     items: readonly ShoppingItem[],
     onProgress?: CreationProgress,
+    shared?: RoomSharedContent,
   ): Promise<void>;
   /**
    * Reads the room. With `items: false` its items are not read: for a room
@@ -95,6 +147,63 @@ export interface SharingRoomActionDependencies {
   store: SharingRoomStore;
   now(): number;
   random: RandomBytes;
+  /** Packs the maps; default: the worker of this tab. */
+  codec?: MapCodec;
+}
+
+/** Packs the maps of an event in the order a room takes them. */
+export async function prepareSharedContent(
+  source: SharedEventSource,
+  codec: MapCodec,
+): Promise<SharedContentPreparation> {
+  const selection = selectShareableMaps(source);
+  const excluded = selection.excluded.map((entry) => ({
+    mapKey: entry.mapKey,
+    reason: MAP_SHARE_PROBLEM_TEXT[entry.problem],
+  }));
+  const maps: RoomMapUpload[] = [];
+  for (const mapKey of selection.mapKeys) {
+    const map = ownValue(source.maps, mapKey);
+    const halls = toSharedHalls(ownValue(source.hallDefinitions, mapKey));
+    if (!map || !halls) continue;
+    if (maps.length >= MAP_LIMITS.mapsPerRoom) {
+      excluded.push({ mapKey, reason: MAP_SHARE_PROBLEM_TEXT.count });
+      continue;
+    }
+    try {
+      maps.push({ mapKey, halls, packed: await codec.pack(map) });
+    } catch (error) {
+      if (!isMapCodecError(error)) throw error;
+      excluded.push({
+        mapKey,
+        reason:
+          error.failure === "too-large"
+            ? MAP_SHARE_PROBLEM_TEXT.size
+            : MAP_CODEC_FAILURE_TEXT[error.failure],
+      });
+    }
+  }
+  const layout = buildSharedLayout(
+    source,
+    new Set(maps.map((map) => map.mapKey)),
+  );
+  return {
+    content: { maps, layout: layout.days },
+    maps: maps.map((map) => ({
+      mapKey: map.mapKey,
+      hallCount: map.halls.length,
+      compressedBytes: map.packed.compressedBytes,
+    })),
+    excluded,
+    notes: [
+      ...(layout.problem ? [layout.problem] : []),
+      ...layout.skippedDays.map(
+        (day) =>
+          `「${day}」は、共有できる日の数（${MAP_LIMITS.layoutDays}日）または名前の長さを超えるため、その日の設定と回る順番を共有しません。`,
+      ),
+    ],
+    dayCount: Object.keys(layout.days).length,
+  };
 }
 
 /**
@@ -153,6 +262,9 @@ export function createSharingRoomActions(
       work(context(), ...args);
 
   return {
+    prepareSharedContent: (source) =>
+      prepareSharedContent(source, dependencies.codec ?? sharedMapCodec()),
+
     createRoom: act(async (ctx, input, onProgress) => {
       if (
         store
@@ -172,6 +284,7 @@ export function createSharingRoomActions(
           eventLabel: input.eventName,
           items: input.items,
           nickname: input.nickname,
+          shared: input.shared,
         },
         {
           // Recorded before the items go out: if the app stops here, the
@@ -185,6 +298,11 @@ export function createSharingRoomActions(
             });
           },
           onProgress,
+          onMapProgress: (sent, total) =>
+            onProgress?.(input.items.length, input.items.length, {
+              sent,
+              total,
+            }),
         },
       );
       await store.putReplicas(toReplicas(created.roomId, created.items));
@@ -192,10 +310,18 @@ export function createSharingRoomActions(
       return { roomId: created.roomId, invite };
     }),
 
-    resumeCreation: act(async (ctx, roomId, items, onProgress) => {
-      const resumed = await resumeRoomCreation(ctx, roomId, items, {
-        onProgress,
-      });
+    resumeCreation: act(async (ctx, roomId, items, onProgress, shared) => {
+      const resumed = await resumeRoomCreation(
+        ctx,
+        roomId,
+        items,
+        {
+          onProgress,
+          onMapProgress: (sent, total) =>
+            onProgress?.(items.length, items.length, { sent, total }),
+        },
+        shared,
+      );
       await store.putReplicas(toReplicas(roomId, resumed.items));
     }),
 

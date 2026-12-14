@@ -75,6 +75,8 @@ export const itemEntryRefusals = {
 export interface ItemEntryGate {
   /** Why the content of the item cannot be changed here, or null. */
   readonly contentBlockedReason: string | null;
+  /** Why the hall of the item cannot be chosen here, or null. */
+  readonly mapLayoutBlockedReason: string | null;
   /** The reason of the last refused entry; cleared by the next one taken. */
   readonly notice: string | null;
   acceptText(field: ItemEntryTextField, value: string): boolean;
@@ -149,6 +151,7 @@ export function useItemEntryGate(): ItemEntryGate {
   return useMemo(
     () => ({
       contentBlockedReason: rules?.contentBlockedReason ?? null,
+      mapLayoutBlockedReason: rules?.mapLayoutBlockedReason ?? null,
       notice: rules ? notice : null,
       acceptText: (field, value) =>
         !rules || settle(rules.textRefusal(field, value)),

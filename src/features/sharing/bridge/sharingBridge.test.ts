@@ -58,6 +58,10 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     storeReplicas: vi.fn(() => Promise.resolve()),
     readDeviceSettings: vi.fn(() => Promise.resolve({ noticesMuted: false })),
     storeDeviceSettings: vi.fn(() => Promise.resolve()),
+    listMapStates: vi.fn(() => Promise.resolve([])),
+    storeMapStates: vi.fn(() => Promise.resolve()),
+    listRouteStates: vi.fn(() => Promise.resolve([])),
+    storeRouteStates: vi.fn(() => Promise.resolve()),
     applyEventIdentityChange: (change) => {
       changes.push(change);
       return Promise.resolve();
@@ -432,6 +436,7 @@ describe("the sync session", () => {
       dismissNotice: vi.fn(),
       setNoticesMuted: vi.fn(),
       refresh: vi.fn(() => Promise.resolve()),
+      watchRoutes: vi.fn(),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };
@@ -533,6 +538,37 @@ describe("the sync session", () => {
     listener.mockClear();
     session.emit();
     expect(listener).toHaveBeenCalledOnce();
+  });
+
+  // 他の member の route を見る選択は、同期の本体が無い間も覚えておく。
+  it("remembers whose routes are looked at until the session is loaded, and forwards later choices", async () => {
+    const { bridge, session, importSync } = setup("owner", [shared("host")]);
+    bridge.start();
+    await settle();
+    bridge.watchRoutes("room", ["uid-b"]);
+    bridge.watchRoutes("other", ["uid-c"]);
+    // Ended before the session exists: not handed over.
+    bridge.watchRoutes("other", []);
+    expect(importSync).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    await settle();
+    expect(session.sync.watchRoutes).toHaveBeenCalledExactlyOnceWith("room", [
+      "uid-b",
+    ]);
+
+    bridge.watchRoutes("room", ["uid-c"]);
+    bridge.watchRoutes("room", []);
+    expect(vi.mocked(session.sync.watchRoutes).mock.calls.slice(1)).toEqual([
+      ["room", ["uid-c"]],
+      ["room", []],
+    ]);
+  });
+
+  it("follows no routes in a build without sharing", () => {
+    const bridge = createSharingBridge(flagOff, null, null);
+    expect(() => bridge.watchRoutes("room", ["uid-b"])).not.toThrow();
+    expect(bridge.getSyncState()).toBe(EMPTY_SYNC_STATE);
   });
 
   it("stops when the application is taken away", async () => {

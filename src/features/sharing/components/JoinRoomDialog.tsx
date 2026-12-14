@@ -1,5 +1,6 @@
 import React from "react";
 import type { ShoppingItem } from "../../../types/item";
+import { ownValue } from "../../../utils/ownRecord";
 import {
   findAttachCandidates,
   uniqueEventName,
@@ -8,6 +9,7 @@ import { normalizeNickname, ROOM_SETTINGS } from "../domain/roomDocuments";
 import type { LocalEventItemIds } from "../domain/roomLink";
 import { describeSharingFailure } from "../domain/serverErrors";
 import { toLocalItem } from "../domain/sharedItem";
+import type { SharedEventSource } from "../domain/sharedMap";
 import type { SharingSession } from "../hooks/useSharingSession";
 import {
   formatDateTime,
@@ -17,6 +19,7 @@ import {
 import {
   buttonClass,
   cardClass,
+  ConfirmGroup,
   ErrorNote,
   headingClass,
   inputClass,
@@ -25,6 +28,7 @@ import {
   PrivacyNotice,
   useAsyncAction,
   useLoaded,
+  useReturnFocus,
   warningClass,
 } from "./sharingUi";
 
@@ -157,11 +161,32 @@ export const AttachRoomView: React.FC<{
   roomId: string;
   session: SharingSession;
   events: LocalEventItemIds;
+  /** Reads the maps of a local event, to name those a room would replace. */
+  readEventMaps?: (eventName: string) => SharedEventSource | null;
   onCreateLocalEvent(name: string, items: ShoppingItem[]): Promise<string>;
   onDone(): void;
   onCancel(): void;
-}> = ({ roomId, session, events, onCreateLocalEvent, onDone, onCancel }) => {
+}> = ({
+  roomId,
+  session,
+  events,
+  readEventMaps,
+  onCreateLocalEvent,
+  onDone,
+  onCancel,
+}) => {
   const action = useAsyncAction();
+  // The event whose maps of the same name the room's maps would replace,
+  // while the user is asked about it (SHR-MAP-003).
+  const [replacing, setReplacing] = React.useState<{
+    eventName: string;
+    mapKeys: readonly string[];
+  } | null>(null);
+  const sectionRef = React.useRef<HTMLElement>(null);
+  useReturnFocus(
+    replacing ? `replace-maps:${replacing.eventName}` : null,
+    sectionRef,
+  );
   const { state, reload } = useLoaded(
     () => session.actions.loadRoom(roomId),
     roomId,
@@ -213,11 +238,22 @@ export const AttachRoomView: React.FC<{
   );
   const names = Object.keys(events);
   const newName = uniqueEventName(snapshot.room.eventLabel, names);
+  const roomMapKeys = snapshot.mapKeys ?? [];
   const attach = (eventName: string) =>
     action.run(async () => {
+      setReplacing(null);
       await session.actions.attachRoom(snapshot, eventName);
       onDone();
     });
+  /** Asks first when the event has maps the room's maps would replace. */
+  const chooseEvent = (eventName: string) => {
+    const local = readEventMaps?.(eventName)?.maps ?? {};
+    const mapKeys = roomMapKeys.filter(
+      (mapKey) => ownValue(local, mapKey) !== undefined,
+    );
+    if (mapKeys.length) setReplacing({ eventName, mapKeys });
+    else attach(eventName);
+  };
   const takeIn = () =>
     action.run(async () => {
       const created = await onCreateLocalEvent(
@@ -228,13 +264,33 @@ export const AttachRoomView: React.FC<{
       onDone();
     });
   return (
-    <section aria-label="共有の取り込み" data-testid="sharing-attach-room">
+    <section
+      ref={sectionRef}
+      aria-label="共有の取り込み"
+      data-testid="sharing-attach-room"
+    >
       <h3 className={headingClass}>
         「{snapshot.room.eventLabel}」をこの端末へ取り込む
       </h3>
       <p className={noteClass}>
         共有の品目は{roomItems.length.toLocaleString("ja-JP")}件です。
       </p>
+      {roomMapKeys.length > 0 && (
+        <p className={noteClass} data-testid="sharing-attach-maps">
+          共有の地図は{roomMapKeys.length}枚です（{roomMapKeys.join("、")}
+          ）。取り込みの後に、地図、ホール、日ごとの設定を受け取ります。
+        </p>
+      )}
+      {replacing && (
+        <ConfirmGroup
+          label="地図の置き換えの確認"
+          text={`「${replacing.eventName}」には、共有の地図と同じ名前の地図があります（${replacing.mapKeys.join("、")}）。結び付けると、これらの地図と、そのブロックとホールの定義は、共有の内容に置き換わります。元には戻せません。`}
+          confirmLabel="置き換えて結び付ける"
+          busy={action.busy}
+          onConfirm={() => attach(replacing.eventName)}
+          onCancel={() => setReplacing(null)}
+        />
+      )}
       {candidates.length > 0 && (
         <>
           <p className={noteClass}>
@@ -250,8 +306,9 @@ export const AttachRoomView: React.FC<{
                 <button
                   type="button"
                   className={buttonClass}
-                  disabled={action.busy}
-                  onClick={() => attach(candidate.eventName)}
+                  disabled={action.busy || replacing !== null}
+                  data-confirm-trigger={`replace-maps:${candidate.eventName}`}
+                  onClick={() => chooseEvent(candidate.eventName)}
                 >
                   「{candidate.eventName}」へ結び付ける
                 </button>

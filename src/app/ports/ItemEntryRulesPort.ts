@@ -22,6 +22,11 @@ export interface ItemEntryRules {
   readonly addBlockedReason: string | null;
   /** Why this device may not delete an item, or null. */
   readonly deleteBlockedReason: string | null;
+  /**
+   * Why this device may not change the maps of the event (import, blocks,
+   * halls, the map of a day) or the hall chosen for an item, or null.
+   */
+  readonly mapLayoutBlockedReason: string | null;
   /** Why the text cannot be the value of the field, or null. */
   textRefusal(field: ItemEntryTextField, value: string): string | null;
   /** Why the number cannot be the planned quantity, or null. */

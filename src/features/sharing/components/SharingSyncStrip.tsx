@@ -84,6 +84,56 @@ function Members({ view }: { view: RoomSyncView }) {
   );
 }
 
+/**
+ * The maps, halls, per-day settings and routes of the room: what is being
+ * sent or received, what waits, and what could not be handled. Nothing is
+ * shown while all of it is in order.
+ */
+function SharedMapStatus({ view }: { view: RoomSyncView }) {
+  const { maps, routes } = view;
+  if (!maps && !routes) return null;
+  const host = view.role === "host";
+  const lines: string[] = [];
+  if (maps?.working)
+    lines.push(
+      `地図を${host ? "送って" : "受け取って"}います…${
+        maps.total > 0 ? ` ${maps.done} / ${maps.total}枚` : ""
+      }`,
+    );
+  else if (maps?.unsent)
+    lines.push(
+      "未送信：地図、ブロック、ホール、日ごとの設定の変更が、まだ他の参加者へ届いていません。通信が戻ると送ります。",
+    );
+  if (routes?.unsent)
+    lines.push(
+      "未送信：あなたの回る順番の変更が、まだ他の参加者へ届いていません。",
+    );
+  const problems = [
+    ...(maps?.problems ?? []),
+    ...(routes?.problem ? [routes.problem] : []),
+  ];
+  if (!lines.length && !problems.length) return null;
+  return (
+    <div data-testid="sharing-map-status" className="mt-1">
+      {lines.length > 0 && (
+        <p role="status" className="m-0">
+          {lines.join(" ")}
+        </p>
+      )}
+      {problems.length > 0 && (
+        <ul className="m-0 list-none p-0" aria-label="地図と回る順番の問題">
+          {problems.map((problem) => (
+            <li key={problem} className="my-0.5">
+              <strong className="font-bold">注意：</strong>
+              {problem}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export type SharingSyncStripProps = {
   /** The link of the event on the screen. This tab is in charge of it. */
   readonly link: RoomLinkRecord;
@@ -248,6 +298,7 @@ const SharingSyncStrip: React.FC<SharingSyncStripProps> = ({
       {(view.phase === "stopped" || view.phase === "reconnecting") && (
         <p className="m-0 mt-1">{status.detail}</p>
       )}
+      <SharedMapStatus view={view} />
       <div
         ref={noticesRef}
         aria-live="polite"

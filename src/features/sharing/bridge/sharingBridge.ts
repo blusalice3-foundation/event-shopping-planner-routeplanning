@@ -3,6 +3,7 @@ import type {
   EventIdentityChange,
 } from "../../../app/ports/EventEditGuardPort";
 import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
+import type { ExternalMapLayoutPort } from "../../../app/ports/ExternalMapLayoutPort";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
@@ -59,11 +60,19 @@ export interface SharingRuntimeModule {
   startSharingRuntime(): SharingRuntime;
 }
 
+/**
+ * How the sync session reaches the application: the items of an event, and
+ * (for the sharing of maps and routes) its maps, halls and per-day settings.
+ * Without the second half a room shares its items only.
+ */
+export type SharingApplicationPort = ExternalItemChangePort &
+  Partial<ExternalMapLayoutPort>;
+
 /** The sync session's code, loaded when this tab follows a room. */
 export interface SharingSyncModule {
   startSharingSync(
     runtime: SharingRuntime,
-    application: ExternalItemChangePort,
+    application: SharingApplicationPort,
   ): SharingSync;
 }
 
@@ -115,7 +124,7 @@ export interface SharingBridge {
    * event. Without it no room is followed. Returns the function that takes
    * it away again.
    */
-  attachApplication(port: ExternalItemChangePort): () => void;
+  attachApplication(port: SharingApplicationPort): () => void;
   /**
    * The application saved a change. Returns at once: with no room followed
    * it does nothing, and otherwise the session looks at the items later.
@@ -132,6 +141,11 @@ export interface SharingBridge {
   dismissNotice(id: number): void;
   setNoticesMuted(muted: boolean): void;
   refreshRoom(roomId: string): Promise<void>;
+  /**
+   * The members of a room whose routes are followed from now on; an empty
+   * list ends it. Remembered while the sync session is not loaded.
+   */
+  watchRoutes(roomId: string, memberUids: readonly string[]): void;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
@@ -150,7 +164,9 @@ export function createSharingBridge(
   // An edit of their items is checked one by one (see `editGuard`).
   let roles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
   let checked: ReadonlySet<string> = NO_EVENTS;
-  let application: ExternalItemChangePort | null = null;
+  let application: SharingApplicationPort | null = null;
+  // The members whose routes the user looks at, by room.
+  const routeWatch = new Map<string, readonly string[]>();
   let started: SharingRuntime | null = null;
   let sync: SharingSync | null = null;
   let syncLoading = false;
@@ -180,6 +196,8 @@ export function createSharingBridge(
           return;
         }
         sync = module.startSharingSync(runtimeAtStart, applicationAtStart);
+        for (const [roomId, memberUids] of routeWatch)
+          sync.watchRoutes(roomId, memberUids);
         releaseSync = sync.subscribe(publishSync);
         publishSync();
       },
@@ -364,6 +382,12 @@ export function createSharingBridge(
       sync?.setNoticesMuted(muted);
     },
     refreshRoom: (roomId) => sync?.refresh(roomId) ?? Promise.resolve(),
+    watchRoutes(roomId, memberUids) {
+      if (!open) return;
+      if (memberUids.length) routeWatch.set(roomId, [...memberUids]);
+      else routeWatch.delete(roomId);
+      sync?.watchRoutes(roomId, memberUids);
+    },
   };
 }
 

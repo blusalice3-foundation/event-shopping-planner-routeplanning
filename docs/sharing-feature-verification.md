@@ -79,6 +79,8 @@ M3の後の状態:
   測定していない。
 - M4（同期）の試験は、同じ4種類へ足した（9章の「M4の時点」）。通った検査は、実行計画5.5の実装結果に
   ある。性能は測定していない。
+- M4b（地図とroute）の試験は、同じ4種類とworkerへ足した（6.2bの表）。rulesとその試験は、M2のままで
+  ある。通った検査は、実行計画5.5bの実施結果にある。性能は測定していない。
 
 ## 3. 現行command
 
@@ -133,6 +135,9 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
   itemのlistener、transaction、集計の読取を、実際のrulesに対して動かす。同期のsessionを2つ作り、
   収束することも確かめる。2つのfileは、同じemulatorのdataを試験ごとに消すので、1 fileずつ順に
   実行する（`--no-file-parallelism`）。
+- M4bで、地図とrouteの試験（`src/features/sharing/data/sharingMapRouteSync.emulator.test.ts`）を同じ
+  commandへ足した（3 fileになった）。地図の目録とpart、日ごとの設定、routeの読み書きと削除を、実際の
+  rulesに対して動かす。
 
 共有のbrowser試験（`npm run test:sharing-browser`。2026-12-12に追加）の動き方:
 
@@ -162,8 +167,10 @@ room操作の試験（`npm run test:sharing-client`。M3で追加）の動き方
   `serviceWorkers: "block"`）。PWAとService Workerを通る動き（offlineでの起動、更新）は、この試験では
   確かめていない。
 - 各試験の前に、emulatorのdataとaccountを消し、受付の設定（`sharingConfig/runtime`）を入れ直す。
-- 試験fileは、`sharing-rooms.spec.ts`（作成、招待、参加）と、`sharing-sync.spec.ts`（同期。M4で追加）で
-  ある。端末を作る手順と、roomへ入る手順は、`sharingDevices.ts`にまとめた。
+- 試験fileは、`sharing-rooms.spec.ts`（作成、招待、参加）、`sharing-sync.spec.ts`（同期。M4で追加）、
+  `sharing-maps-routes.spec.ts`（地図とroute。M4bで追加）である。端末を作る手順と、roomへ入る手順は、
+  `sharingDevices.ts`にまとめた。地図とrouteの試験は、端末の保存領域（アプリのIndexedDB）と、
+  emulatorの文書（管理用の読取）を直接読んで、内容を比べる。
 - `quality`、`quality:local`、通常CI、rulesの試験のworkflowには含めていない。共有の画面、room操作、
   loginの往復、rulesを変えたときに、手元で実行する。JDKが要る（下）。
 
@@ -274,6 +281,41 @@ route:
 - 他のmemberの回る順番から、そのmemberの端末と同じ訪問順が得られる（同じ地図とitemの場合）。
 - 場所を決められないitemと、削除されたitemを、欠けているものとして扱う。
 - 他のmemberのrouteを受け取っても、端末の実行列と`eventConsistency`が変わらない。
+
+M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-feature-plan.md) 5.5bにある）:
+
+| 種別        | file                                                            | 確かめること                                                                                                                         |
+| ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| unit        | `domain/sharedMap.test.ts`                                      | 受け取った目録、hall、日ごとの設定、routeの検査。端末の形との変換。上限                                                              |
+| unit        | `domain/mapCodec.test.ts`                                       | 詰める、圧縮、切り分け、展開。hash。partの欠け、順番、版、hash、大きさ、形式の各場合に反映しない                                     |
+| unit        | `domain/mapWrites.test.ts`                                      | serverの内容と端末の内容を比べて、書くものを決める（本体の入れ替え、hallだけ、追加、削除、枚数の上限）                               |
+| unit        | `domain/routeView.test.ts`                                      | 受け取ったrouteから、地図の画面へ渡す回る順番を作る。場所を決められないitemを数える                                                  |
+| unit        | `domain/syncState.test.ts`                                      | 地図や回る順番が未送信、または問題がある間、帯が「同期済み」と出さない                                                               |
+| unit        | `data/mapCodecClient.test.ts`                                   | workerの呼び出し、失敗の種類、workerが使えない場合                                                                                   |
+| worker      | `worker/mapCodecProtocol.worker.test.ts`                        | workerとのやり取りの形。不正な地図を、種類の分かる失敗として返す                                                                     |
+| unit        | `features/consistency/domain/externalMapLayout.test.ts`         | 反映の計画。hallのIDを保つ。本人の回る順番に参照先のないhallを残さない。同じ内容を保存し直さない                                     |
+| unit        | `app/state/externalMapLayoutAdapter.test.ts`                    | 反映の依頼が、地図の再取り込みを通らず、表示位置と回転の保存内容に触れない                                                           |
+| unit        | `data/roomService.test.ts`、`data/sharingRoomActions.test.ts`   | 作成の手順の地図と日ごとの設定、照合、再開。退出と終了でのrouteと地図の削除                                                          |
+| unit        | `data/sharingMapRouteSync.test.ts`                              | 送受信の全体（作り物のserver）。壊れた地図、版の合わないpart、上限、未送信、まとめて送る、routeの監視                                |
+| integration | `data/sharingRepository.integration.test.ts`                    | `sharingMapState`と`sharingRouteState`の保存、読めない記録、roomと一緒に消えること                                                   |
+| integration | `components/SharingMapDistribution.integration.test.tsx`        | 作成の画面の地図の一覧と配らない理由、取り込みの画面の置き換えの確認                                                                 |
+| integration | `components/SharingMapStatus.integration.test.tsx`              | 同期の帯の、地図と回る順番の進み具合、未送信、問題の表示                                                                             |
+| integration | `components/SharingRouteViewBar.integration.test.tsx`           | memberの選択、監視するのが選んだ1人だけであること、表示の文、一覧の開閉、focus、axe                                                  |
+| integration | `src/components/map/MapVisitListPanel.integration.test.tsx`     | 表示のみの一覧の見出しと、閉じるbutton                                                                                               |
+| integration | `src/components/ItemEditDialog.sharedHall.integration.test.tsx` | memberの端末で、品目の編集dialogのhallの選択が止まること                                                                             |
+| unit        | `domain/itemEntryRules.test.ts`、`bridge/sharingBridge.test.ts` | memberの入口の規則。監視するmemberの指定が、同期の読み込みの前後で伝わること                                                         |
+| emulator    | `data/sharingMapRouteSync.emulator.test.ts`                     | 実際のrulesに対する文書の読み書き（2つに分かれる地図、memberの書込の拒否、routeの版、退出と終了の削除）                              |
+| E2E         | `tests/sharing-browser/sharing-maps-routes.spec.ts`             | 2つのbrowser。配布とhash、入口の停止、hostの選択の反映、置き換えの確認、routeの閲覧と一覧（幅360pxで画面に収まること）、退出での削除 |
+
+fileの場所は、書いていないものは`src/features/sharing/`の下である。
+
+上の箇条のうち、M4bで試験していないもの:
+
+- 実際の大きさの地図（既存のfixture）と、大きい地図（15万マス）での、圧縮後の大きさと分割数の記録。
+  試験は、小さい地図と、圧縮しにくい内容で2つに分かれる地図（emulator）で行った。
+- マス目の範囲が変わった場合に表示位置を直すこと。反映の処理は、表示位置と回転の保存内容に触れない
+  （範囲が変わった場合の扱いは、既存の地図の画面の処理のままである）。
+- 共有中の性能（15章）。
 
 ### 6.3 feature gate
 

@@ -66,6 +66,9 @@ import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
 import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
+import { createExternalMapLayoutPort } from "./app/state/externalMapLayoutAdapter";
+import type { ExternalRouteView } from "./app/ports/RouteViewPort";
+import { readExternalEventMapSource } from "./features/consistency/domain/externalMapLayout";
 import SharingAccountRow from "./features/sharing/components/SharingAccountRow";
 import type { SharingPanelIntent } from "./features/sharing/types";
 import SharingStatus from "./features/sharing/components/SharingStatus";
@@ -181,6 +184,12 @@ const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
 const SharingSyncStrip = SHARING_UI_ENABLED
   ? lazy(() => import("./features/sharing/components/SharingSyncStrip"))
   : null;
+// 回る順番を表示する人の選択は、共有中のイベントの地図を開いたときに読み込む。
+const SharingRouteViewBar = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingRouteViewBar"))
+  : null;
+const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
+  Object.freeze({});
 
 // 共有との接続。機能フラグがOFFの版では、どちらも何もしない。
 const sharingApplicationOptions = {
@@ -224,6 +233,10 @@ const App: React.FC = () => {
   useSharingStartup(openSharingPanel);
   const sharedEventReadOnly =
     activeEventName !== null && sharingState.blockedEvents.has(activeEventName);
+  // 地図の画面で、自分の回る順番の代わりに表示している、他の参加者の回る順番
+  // （表示だけ。この端末の実行リストへは書き込まない）。
+  const [externalRouteView, setExternalRouteView] =
+    useState<ExternalRouteView | null>(null);
   // このタブが同期を担当している、表示中のイベントの共有ルーム。
   const sharingRuntimeState = sharingState.runtime;
   const followedRoomLink =
@@ -441,6 +454,19 @@ const App: React.FC = () => {
     if (SHARING_UI_ENABLED) itemEntryRefusals.announce(reason);
   };
   useSharingEditBlockedNotice(showSharingRefusal);
+  const refuseRouteViewChangeRef = useRef(showSharingRefusal);
+  refuseRouteViewChangeRef.current = showSharingRefusal;
+  const mainExternalRouteView = useMemo(
+    () =>
+      externalRouteView
+        ? {
+            view: externalRouteView,
+            onRefused: (reason: string) =>
+              refuseRouteViewChangeRef.current(reason),
+          }
+        : null,
+    [externalRouteView],
+  );
   // 共有中のイベントで、品目を入力・変更する画面が従う規則（通常は null）。
   // 役割が変わらない限り同じ値なので、行は描き直されない。
   const refuseItemEntryRef = useRef<(reason: string) => void>(() => {});
@@ -472,6 +498,34 @@ const App: React.FC = () => {
       return true;
     },
     [itemEntryScope],
+  );
+  /**
+   * 共有中のイベントで、地図・ブロック・ホール・使う地図・ホールへの割り当てを変えられない
+   * 端末なら、理由を表示して true を返す（SHR-MAP-002）。イベント名を省くと、開いている
+   * イベントについて答える。
+   */
+  const refuseMapLayoutChange = useCallback(
+    (eventName?: string): boolean => {
+      if (!SHARING_UI_ENABLED) return false;
+      let reason: string | null = null;
+      if (eventName === undefined || eventName === activeEventName)
+        reason = itemEntryScope?.rules.mapLayoutBlockedReason ?? null;
+      else if (
+        sharingRuntimeState?.database === "ready" &&
+        sharingRuntimeState.lock.role === "owner"
+      ) {
+        const link = sharingRuntimeState.links.find(
+          (candidate) =>
+            candidate.state === "linked" && candidate.eventName === eventName,
+        );
+        if (link)
+          reason = sharedItemEntryRules(link.role).mapLayoutBlockedReason;
+      }
+      if (reason === null) return false;
+      refuseItemEntryRef.current(reason);
+      return true;
+    },
+    [activeEventName, itemEntryScope, sharingRuntimeState],
   );
   const sharingEntry = useMemo(
     () =>
@@ -669,13 +723,24 @@ const App: React.FC = () => {
   const { rawRef: applicationRawRef, requestExternal } = application;
   useEffect(() => {
     if (!isInitialized) return undefined;
-    return sharingBridge.attachApplication(
-      createExternalItemChangePort(
+    // 品目の経路と、地図・ホール・日ごとの設定の経路を、1つにして渡す。
+    return sharingBridge.attachApplication({
+      ...createExternalItemChangePort(
         () => applicationRawRef.current,
         requestExternal,
       ),
-    );
+      ...createExternalMapLayoutPort(
+        () => applicationRawRef.current,
+        requestExternal,
+      ),
+    });
   }, [isInitialized, applicationRawRef, requestExternal]);
+  // 共有の画面が、イベントの地図・ホール・日ごとの設定を読むための入口。
+  const readSharingEventMaps = useCallback(
+    (eventName: string) =>
+      readExternalEventMapSource(applicationRawRef.current, eventName),
+    [applicationRawRef],
+  );
 
   const commitApplicationSnapshotPatch = application.commitPatch;
   // 共有ルームの品目を、新しいイベントとしてこの端末へ保存する。同じ名前のイベントへは
@@ -1497,7 +1562,7 @@ const App: React.FC = () => {
   const {
     requestPending: mapImportRequestPending,
     canCancel: canCancelMapImport,
-    requestFileSelection: handleImportMapData,
+    requestFileSelection: requestMapFileSelection,
     selectCapturedFile: selectCapturedMapFile,
     prepareImport: handleMapImportConfirm,
     confirmReimport: handleMapReimportConfirm,
@@ -1565,6 +1630,14 @@ const App: React.FC = () => {
       onCommittedFailure: application.stopWrites,
     },
   });
+  // 共有中のイベントの地図は、共有を作成した人の端末だけが取り込める。
+  const handleImportMapData = useCallback<typeof requestMapFileSelection>(
+    (eventName) => {
+      if (refuseMapLayoutChange(eventName)) return;
+      requestMapFileSelection(eventName);
+    },
+    [refuseMapLayoutChange, requestMapFileSelection],
+  );
 
   const {
     isEditorWritePending,
@@ -1693,6 +1766,8 @@ const App: React.FC = () => {
         (editorKind !== "simple-hall-definition" && !currentMapTabName)
       )
         return;
+      // 共有中のイベントのブロックとホールは、共有を作成した人の端末だけが編集できる。
+      if (refuseMapLayoutChange()) return;
       const session: MapEditorSession = Object.freeze({
         sessionId: crypto.randomUUID(),
         eventName: activeEventName,
@@ -1717,6 +1792,7 @@ const App: React.FC = () => {
       currentMapTabName,
       application,
       overlayCommands.mapEditor,
+      refuseMapLayoutChange,
     ],
   );
   const currentMapExecuteItemIds = useMemo(() => {
@@ -1786,6 +1862,15 @@ const App: React.FC = () => {
       },
     },
   });
+  // 他の参加者の回る順番へ切り替えたときに、自分の訪問先リストが開いていれば閉じる
+  // （保存していない並べ替えがあれば、閉じる前の確認が出る）。地図の線と一覧が、
+  // 別の人のものにならないようにするためである。
+  const closeOwnVisitListRef = useRef(handleVisitListClose);
+  closeOwnVisitListRef.current = handleVisitListClose;
+  const showsExternalRoute = externalRouteView !== null;
+  useEffect(() => {
+    if (showsExternalRoute) closeOwnVisitListRef.current();
+  }, [showsExternalRoute]);
 
   const requestVisitListTabChange = useCallback(
     (tab: ActiveTab, after?: () => void) => {
@@ -2544,6 +2629,7 @@ const App: React.FC = () => {
             eventLists={eventLists}
             intent={sharingIntent}
             onCreateLocalEvent={handleCreateEventFromSharing}
+            readEventMaps={readSharingEventMaps}
             onClose={() => setSharingPanelOpen(false)}
           />
         </Suspense>
@@ -2672,6 +2758,8 @@ const App: React.FC = () => {
               onChange={(event) => {
                 const key = event.target.value;
                 if (!key) return;
+                // 共有中のイベントで使う地図は、共有を作成した人の端末だけが選べる。
+                if (refuseMapLayoutChange()) return;
                 requestVisitListTabChange(activeTab, () => {
                   void application
                     .request({
@@ -2750,6 +2838,27 @@ const App: React.FC = () => {
                       onOpenSharing={() =>
                         openSharingPanel(followedRoomLink.eventName)
                       }
+                    />
+                  </Suspense>
+                )}
+              {followedRoomLink !== null &&
+                !sharedEventReadOnly &&
+                activeEventName !== null &&
+                isMapTab &&
+                SharingRouteViewBar && (
+                  <Suspense fallback={null}>
+                    <SharingRouteViewBar
+                      roomId={followedRoomLink.roomId}
+                      selfUid={followedRoomLink.uid}
+                      eventName={activeEventName}
+                      day={activeEventDate}
+                      items={items}
+                      mapData={currentMapData}
+                      hallDefinitions={
+                        recordEntry(hallDefinitions, activeEventName) ??
+                        NO_EVENT_HALLS
+                      }
+                      onChange={setExternalRouteView}
                     />
                   </Suspense>
                 )}
@@ -2854,12 +2963,26 @@ const App: React.FC = () => {
             getHallTotalItemCount,
             handleMapTabRotationAngleChange,
             onImportMap: handleImportMapData,
-            openVisitListPanel,
+            openVisitListPanel: (mapTab) => {
+              // 他の参加者の回る順番を表示している間は、その順番の一覧（表示のみ）を開く。
+              // 自分の訪問先リスト（並べ替えができる）は開かない。
+              if (externalRouteView) {
+                externalRouteView.list.onOpenChange(true);
+                return;
+              }
+              openVisitListPanel(mapTab);
+            },
             setBlockDefinitionMode: (open) => {
               if (open) openMapEditor("block-definition");
             },
             setGlobalHallOrderPanelOpen: (open) => {
-              if (open) overlayCommands.mapEditor.openGlobalHallOrder();
+              if (!open) return;
+              // 他の参加者の回る順番を表示している間は、自分のホールの順番を変えない。
+              if (externalRouteView) {
+                showSharingRefusal(externalRouteView.refusal);
+                return;
+              }
+              overlayCommands.mapEditor.openGlobalHallOrder();
             },
             setHallDefinitionMode: (open) => {
               if (open) openMapEditor("hall-definition");
@@ -2985,6 +3108,7 @@ const App: React.FC = () => {
         <AppMainContent
           onPlacementRejected={showPlacementRejection}
           eventListSharing={eventListSharing}
+          externalRouteView={mainExternalRouteView}
           eventGeneration={
             activeEventName
               ? application.coordinator.generation(activeEventName)
@@ -3229,6 +3353,13 @@ const App: React.FC = () => {
             handleUpdateHallOrderForPriorityChangeFromEdit,
             saveItemEdit: async (baseline, edited, selection) => {
               if (!activeEventName) return;
+              // 共有中のイベントのホールへの割り当ては、共有を作成した人の端末だけが
+              // 変えられる（編集の画面でも選べなくしてある）。
+              const hallRefusal =
+                selection.kind === "unchanged"
+                  ? null
+                  : (itemEntryScope?.rules.mapLayoutBlockedReason ?? null);
+              if (hallRefusal !== null) throw new Error(hallRefusal);
               await application.request({
                 events: [activeEventName],
                 retainOnConflict:

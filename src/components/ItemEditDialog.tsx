@@ -141,6 +141,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
   // 開いているイベントの入力の規則（共有中のイベントで、変更できる欄と値の上限を決める）。
   const entryGate = useItemEntryGate();
   const contentLocked = entryGate.contentBlockedReason !== null;
+  const hallLocked = entryGate.mapLayoutBlockedReason !== null;
   const eventDateInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setEventDateError(false);
@@ -656,6 +657,10 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <select
                 id={fieldIds.manualHall}
                 value={form.manualHallId}
+                disabled={hallLocked}
+                aria-describedby={
+                  hallLocked ? `${fieldIds.manualHall}-locked` : undefined
+                }
                 onChange={(e) => {
                   const hall = decodeHallRef(e.target.value);
                   setSelectionIntent(
@@ -677,9 +682,18 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-                候補列を含む共有先すべてに選択・解除を適用します
-              </p>
+              {hallLocked ? (
+                <p
+                  id={`${fieldIds.manualHall}-locked`}
+                  className="text-xs text-slate-600 dark:text-slate-300 mt-1.5"
+                >
+                  {entryGate.mapLayoutBlockedReason}
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                  候補列を含む共有先すべてに選択・解除を適用します
+                </p>
+              )}
             </div>
           )}
           {onPriorityChange && (

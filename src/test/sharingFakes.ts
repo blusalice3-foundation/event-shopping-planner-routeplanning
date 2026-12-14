@@ -129,6 +129,16 @@ const unused = (name: string) => () =>
 export const fakeRoomActions = (
   overrides: Partial<SharingRoomActions> = {},
 ): SharingRoomActions => ({
+  // An event without maps: nothing but the (empty) per-day settings to send.
+  prepareSharedContent: vi.fn(() =>
+    Promise.resolve({
+      content: { maps: [], layout: {} },
+      maps: [],
+      excluded: [],
+      notes: [],
+      dayCount: 0,
+    }),
+  ),
   createRoom: vi.fn(unused("createRoom")),
   resumeCreation: vi.fn(unused("resumeCreation")),
   loadRoom: vi.fn(unused("loadRoom")),

@@ -20,6 +20,15 @@ import type {
   ServerTime,
   SharedItemFields,
 } from "../domain/sharedItem";
+import type { MapWrite } from "../domain/mapWrites";
+import type {
+  LayoutDocument,
+  MapCatalog,
+  MapPart,
+  RouteDocument,
+  SharedLayoutDays,
+  SharedRoute,
+} from "../domain/sharedMap";
 import type { ItemOperation } from "../domain/syncOperations";
 
 /** The signed-in account. The app holds no name or address of it. */
@@ -79,6 +88,23 @@ export interface LeaveRoomInput {
   roomId: string;
   uid: string;
   lists: UserRoomLists;
+  /** The member's route documents; they go in the same write (protocol 5.7). */
+  routeDayIds?: readonly string[];
+}
+
+/** A catalog document; `catalog` null when it is not in the known shape. */
+export interface MapCatalogEntry {
+  mapId: string;
+  catalog: MapCatalog | null;
+}
+
+/** The per-day settings; "unreadable" when not in the known shape. */
+export type LayoutRead = LayoutDocument | "unreadable" | null;
+
+/** A route document; `route` null when it is not in the known shape. */
+export interface RouteEntry {
+  dayId: string;
+  route: RouteDocument | null;
 }
 
 /** Where a listener hands over what the server confirmed, and its end. */
@@ -201,4 +227,60 @@ export interface SharingServerApi {
   /** The proof, the member list, the member document and the room lists. */
   joinRoom(input: JoinRoomInput): Promise<void>;
   leaveRoom(input: LeaveRoomInput): Promise<void>;
+
+  // ---- maps, per-day settings and routes (protocol 3.8 to 3.11) ----------
+  listMaps(roomId: string): Promise<MapCatalogEntry[]>;
+  /** Every catalog of the room, again after each change of one of them. */
+  watchMaps(
+    roomId: string,
+    handlers: WatchHandlers<MapCatalogEntry[]>,
+  ): () => void;
+  /** The parts `0` to `partCount - 1` that exist. Never listened to. */
+  getMapParts(
+    roomId: string,
+    mapId: string,
+    partCount: number,
+  ): Promise<MapPart[]>;
+  /** One write; it fails as a whole (protocol 5.8). */
+  putMap(roomId: string, uid: string, map: MapWrite): Promise<void>;
+  /**
+   * The catalog and every part. `detach` also takes the map out of the
+   * room's list, as the rules ask while the room is in use; after the room
+   * has ended the documents are deleted without it.
+   */
+  deleteMap(roomId: string, mapId: string, detach: boolean): Promise<void>;
+
+  getLayout(roomId: string): Promise<LayoutRead>;
+  watchLayout(roomId: string, handlers: WatchHandlers<LayoutRead>): () => void;
+  /** `rowVersion` 1 creates the document; a later one must follow the server's. */
+  putLayout(
+    roomId: string,
+    uid: string,
+    days: SharedLayoutDays,
+    rowVersion: number,
+  ): Promise<void>;
+  /** After the room has ended. */
+  deleteLayout(roomId: string): Promise<void>;
+
+  listRoutes(roomId: string, memberUid: string): Promise<RouteEntry[]>;
+  /** Every route of one member, again after each change of one of them. */
+  watchRoutes(
+    roomId: string,
+    memberUid: string,
+    handlers: WatchHandlers<RouteEntry[]>,
+  ): () => void;
+  /** The account's own route of one day (`dayId`: see `routeDayId`). */
+  putRoute(
+    roomId: string,
+    uid: string,
+    dayId: string,
+    route: SharedRoute,
+    rowVersion: number,
+  ): Promise<void>;
+  /** By the member, or by the host. */
+  deleteRoutes(
+    roomId: string,
+    memberUid: string,
+    dayIds: readonly string[],
+  ): Promise<void>;
 }

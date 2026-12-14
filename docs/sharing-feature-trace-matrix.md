@@ -1,7 +1,7 @@
 # 共有・連携機能 要件trace matrix
 
 > 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
-> 反映した（2026-12-12）
+> 反映した（2026-12-12）。M4bで追加した試験を反映した（2026-12-14）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -21,7 +21,8 @@
     （`npm run test:sharing-client`。M3で追加）
   - E2E: 複数のbrowser contextを使うbrowser試験（`tests/sharing-browser/`。
     `npm run test:sharing-browser`。M3の作成、招待、参加、取り込みの分を、2026-12-12に追加した。
-    同期の分（`sharing-sync.spec.ts`）を、M4で追加した。地図、route、offline、lifecycleの分は、まだない）
+    同期の分（`sharing-sync.spec.ts`）を、M4で追加した。地図とrouteの分
+    （`sharing-maps-routes.spec.ts`）を、M4bで追加した。offline、lifecycleの分は、まだない）
   - 既にある試験は、file名を書く。
 - 「手動」は、人が画面や端末で確かめる確認である。「（利用者）」と書いたものは、実際のGoogle account、
   実機、test用projectのどれかが要り、利用者が行う。それ以外は、実装者がpreviewで行う。
@@ -41,6 +42,11 @@
   とする。測定は、M4で変えた受信の方式を、まだ反映していない（運用計画8.6）。
 - M4で追加した試験（同期、競合、「誰が」の表示、通知）は、unit、integration、emulator、E2Eで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。
+- M4bで追加した試験（地図・hall・日ごとの設定の配布と反映、memberの入口、routeの送信と閲覧、退出と
+  終了でのrouteの削除）は、unit、worker、integration、emulator、E2Eで通っている。これも開発中の確認で
+  あり、release gateの`PASS`には数えない。rulesは変えていない（M2の`rules-maps-routes.test.mjs`の
+  まま）。共有中の性能は、測っていない。removeのときのrouteの削除、実際の大きさの地図での確認、実機
+  での確認は、まだない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
@@ -191,52 +197,52 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 
 ## 11. 地図とhallの共有
 
-| 要件ID        | 期待結果  | 自動                                                                                               | 手動                                                | 段階    | 状態              |
-| ------------- | --------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ------- | ----------------- |
-| `SHR-MAP-001` | 6.2b、9   | `A-MAP-001`: unit、worker、E2E                                                                     | `M-MAP-001`: 実際の地図で配布と反映を確かめる       | M4b     | `NOT AVAILABLE`   |
-| `SHR-MAP-002` | 8.1、9    | `A-MAP-002`: rules（`rules-maps-routes.test.mjs`）、integration                                    | ―                                                   | M2、M4b | `NOT RUN`（一部） |
-| `SHR-MAP-003` | 9         | `A-MAP-003`: E2E                                                                                   | `M-MAP-003`: 置き換えの確認を操作する               | M4b     | `NOT AVAILABLE`   |
-| `SHR-MAP-004` | 6.2b      | `A-MAP-004`: unit、worker                                                                          | ―                                                   | M4b     | `NOT AVAILABLE`   |
-| `SHR-MAP-005` | 6.2b、8.5 | `A-MAP-005`: unit、worker、rules（`rules-maps-routes.test.mjs`）                                   | ―                                                   | M2、M4b | `NOT RUN`（一部） |
-| `SHR-MAP-006` | 6.2b、9   | `A-MAP-006`: unit、E2E                                                                             | `M-MAP-006`: 表示位置と回転が保たれることを確かめる | M4b     | `NOT AVAILABLE`   |
-| `SHR-MAP-007` | 9         | `A-MAP-007`: E2E                                                                                   | ―                                                   | M4b     | `NOT AVAILABLE`   |
-| `SHR-MAP-008` | 9         | `A-MAP-008`: E2E                                                                                   | ―                                                   | M4b、M5 | `NOT AVAILABLE`   |
-| `SHR-MAP-009` | 9、13     | `A-MAP-009`: integration（`SharingFlows.integration.test.tsx`。作成の画面の文面。地図の送信はM4b） | `M-MAP-009`: 作成の画面の表示を確かめる             | M3、M4b | `NOT RUN`（一部） |
-| `SHR-MAP-010` | 10、15    | `A-MAP-010`: worker、integration                                                                   | `M-MAP-010`: 進み具合の表示と、その間の画面の反応   | M4b     | `NOT AVAILABLE`   |
+| 要件ID        | 期待結果  | 自動                                                                                                                                                                                                                                                                           | 手動                                                | 段階    | 状態              |
+| ------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- | ------- | ----------------- |
+| `SHR-MAP-001` | 6.2b、9   | `A-MAP-001`: unit（`sharedMap.test.ts`、`mapCodec.test.ts`、`mapWrites.test.ts`、`roomService.test.ts`、`sharingMapRouteSync.test.ts`）、worker（`mapCodecProtocol.worker.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`） | `M-MAP-001`: 実際の地図で配布と反映を確かめる       | M4b     | `NOT RUN`         |
+| `SHR-MAP-002` | 8.1、9    | `A-MAP-002`: rules（`rules-maps-routes.test.mjs`）、unit（`itemEntryRules.test.ts`）、integration（`ItemEditDialog.sharedHall.integration.test.tsx`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`）                                | ―                                                   | M2、M4b | `NOT RUN`         |
+| `SHR-MAP-003` | 9         | `A-MAP-003`: integration（`SharingMapDistribution.integration.test.tsx`）、E2E（`sharing-maps-routes.spec.ts`）                                                                                                                                                                | `M-MAP-003`: 置き換えの確認を操作する               | M4b     | `NOT RUN`         |
+| `SHR-MAP-004` | 6.2b      | `A-MAP-004`: unit（`mapCodec.test.ts`、`sharedMap.test.ts`、`sharingMapRouteSync.test.ts`）、worker（`mapCodecProtocol.worker.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`）                                                                                   | ―                                                   | M4b     | `NOT RUN`         |
+| `SHR-MAP-005` | 6.2b、8.5 | `A-MAP-005`: unit（`mapCodec.test.ts`、`mapWrites.test.ts`、`roomService.test.ts`）、integration（`SharingMapDistribution.integration.test.tsx`）、rules（`rules-maps-routes.test.mjs`）、emulator（`sharingMapRouteSync.emulator.test.ts`。2つに分かれる地図）                | ―                                                   | M2、M4b | `NOT RUN`         |
+| `SHR-MAP-006` | 6.2b、9   | `A-MAP-006`: unit（`externalMapLayout.test.ts`、`externalMapLayoutAdapter.test.ts`、`sharingMapRouteSync.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`。hostの地図の選択が届く分）                                        | `M-MAP-006`: 表示位置と回転が保たれることを確かめる | M4b     | `NOT RUN`         |
+| `SHR-MAP-007` | 9         | `A-MAP-007`: unit（`sharedMap.test.ts`、`roomService.test.ts`）、E2E（`sharing-rooms.spec.ts`、`sharing-sync.spec.ts`。地図を持たないevent。地図なしの日のE2Eはない）                                                                                                          | ―                                                   | M4b     | `NOT RUN`（一部） |
+| `SHR-MAP-008` | 9         | `A-MAP-008`: E2E（`sharing-maps-routes.spec.ts`。終了の後。退出とremoveの後の分はM5）                                                                                                                                                                                          | ―                                                   | M4b、M5 | `NOT RUN`（一部） |
+| `SHR-MAP-009` | 9、13     | `A-MAP-009`: integration（`SharingFlows.integration.test.tsx`、`SharingMapDistribution.integration.test.tsx`）、E2E（`sharing-maps-routes.spec.ts`）                                                                                                                           | `M-MAP-009`: 作成の画面の表示を確かめる             | M3、M4b | `NOT RUN`         |
+| `SHR-MAP-010` | 10、15    | `A-MAP-010`: worker（`mapCodecProtocol.worker.test.ts`）、unit（`mapCodecClient.test.ts`、`sharingMapRouteSync.test.ts`、`syncState.test.ts`）、integration（`SharingMapStatus.integration.test.tsx`、`SharingMapDistribution.integration.test.tsx`）                          | `M-MAP-010`: 進み具合の表示と、その間の画面の反応   | M4b     | `NOT RUN`         |
 
 ## 12. memberごとのroute
 
-| 要件ID          | 期待結果  | 自動                                                       | 手動                                                       | 段階    | 状態              |
-| --------------- | --------- | ---------------------------------------------------------- | ---------------------------------------------------------- | ------- | ----------------- |
-| `SHR-ROUTE-001` | 6.2b、8.1 | `A-ROUTE-001`: unit、rules（`rules-maps-routes.test.mjs`） | ―                                                          | M2、M4b | `NOT RUN`（一部） |
-| `SHR-ROUTE-002` | 6.2b、9   | `A-ROUTE-002`: unit、E2E                                   | `M-ROUTE-002`: 他のmemberのrouteを地図と一覧で見る         | M4b     | `NOT AVAILABLE`   |
-| `SHR-ROUTE-003` | 6.1、6.2b | `A-ROUTE-003`: unit（payload）                             | ―                                                          | M4b     | `NOT AVAILABLE`   |
-| `SHR-ROUTE-004` | 6.2b、15  | `A-ROUTE-004`: unit                                        | `M-ROUTE-004`: 性能の手動測定（`A-NFR-011`と同じ記録）     | M4b     | `NOT AVAILABLE`   |
-| `SHR-ROUTE-005` | 10        | `A-ROUTE-005`: integration                                 | ―                                                          | M5      | `NOT AVAILABLE`   |
-| `SHR-ROUTE-006` | 9、13     | `A-ROUTE-006`: integration                                 | `M-ROUTE-006`: 最終更新時刻の表示を確かめる                | M4b     | `NOT AVAILABLE`   |
-| `SHR-ROUTE-007` | 6.2b      | `A-ROUTE-007`: unit                                        | ―                                                          | M4b     | `NOT AVAILABLE`   |
-| `SHR-ROUTE-008` | 9         | `A-ROUTE-008`: E2E                                         | ―                                                          | M4b、M5 | `NOT AVAILABLE`   |
-| `SHR-ROUTE-009` | 13        | `A-ROUTE-009`: integration                                 | `M-ROUTE-009`: 色以外とscreen readerで分かることを確かめる | M4b     | `NOT AVAILABLE`   |
+| 要件ID          | 期待結果  | 自動                                                                                                                                                                                                                                                                     | 手動                                                   | 段階    | 状態              |
+| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------- | ----------------- |
+| `SHR-ROUTE-001` | 6.2b、8.1 | `A-ROUTE-001`: unit（`sharedMap.test.ts`、`sharingMapRouteSync.test.ts`）、rules（`rules-maps-routes.test.mjs`）、emulator（`sharingMapRouteSync.emulator.test.ts`）                                                                                                     | ―                                                      | M2、M4b | `NOT RUN`         |
+| `SHR-ROUTE-002` | 6.2b、9   | `A-ROUTE-002`: unit（`routeView.test.ts`、`sharingMapRouteSync.test.ts`）、integration（`SharingRouteViewBar.integration.test.tsx`、`MapVisitListPanel.integration.test.tsx`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`） | `M-ROUTE-002`: 他のmemberのrouteを地図と一覧で見る     | M4b     | `NOT RUN`         |
+| `SHR-ROUTE-003` | 6.1、6.2b | `A-ROUTE-003`: unit（`sharedMap.test.ts`。payload）                                                                                                                                                                                                                      | ―                                                      | M4b     | `NOT RUN`         |
+| `SHR-ROUTE-004` | 6.2b、15  | `A-ROUTE-004`: unit（`sharingMapRouteSync.test.ts`）                                                                                                                                                                                                                     | `M-ROUTE-004`: 性能の手動測定（`A-NFR-011`と同じ記録） | M4b     | `NOT RUN`         |
+| `SHR-ROUTE-005` | 10        | `A-ROUTE-005`: unit（`sharingMapRouteSync.test.ts`。切れている間の未送信の印と、戻った後の送信）、integration（M5）                                                                                                                                                      | ―                                                      | M4b、M5 | `NOT RUN`（一部） |
+| `SHR-ROUTE-006` | 9、13     | `A-ROUTE-006`: integration（`SharingRouteViewBar.integration.test.tsx`）、E2E（`sharing-maps-routes.spec.ts`）                                                                                                                                                           | `M-ROUTE-006`: 最終更新時刻の表示を確かめる            | M4b     | `NOT RUN`         |
+| `SHR-ROUTE-007` | 6.2b      | `A-ROUTE-007`: unit（`routeView.test.ts`）、integration（`SharingRouteViewBar.integration.test.tsx`）                                                                                                                                                                    | ―                                                      | M4b     | `NOT RUN`         |
+| `SHR-ROUTE-008` | 9         | `A-ROUTE-008`: unit（`roomService.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`。退出と終了）、E2E（`sharing-maps-routes.spec.ts`。退出）。removeの分はM5                                                                                                 | ―                                                      | M4b、M5 | `NOT RUN`（一部） |
+| `SHR-ROUTE-009` | 13        | `A-ROUTE-009`: integration（`SharingRouteViewBar.integration.test.tsx`）                                                                                                                                                                                                 | `M-ROUTE-009`: 色以外の表現で分かることを確かめる      | M4b     | `NOT RUN`         |
 
 ## 13. Securityとprivacy
 
-| 要件ID        | 期待結果 | 自動                                                                                                                                  | 手動                                                    | 段階   | 状態              |
-| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------ | ----------------- |
-| `SHR-SEC-001` | 14       | `A-SEC-001`: buildの成果物の走査                                                                                                      | `M-SEC-001`: buildの成果物と注入した定数を確かめる      | M3、M6 | `NOT AVAILABLE`   |
-| `SHR-SEC-002` | 14       | `A-SEC-002`: buildの成果物とrepositoryの走査                                                                                          | ―                                                       | M6     | `NOT AVAILABLE`   |
-| `SHR-SEC-003` | 8.1      | `A-SEC-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`）                                        | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-004` | 8.1      | `A-SEC-004`: rules（`rules-rooms.test.mjs`）                                                                                          | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-005` | 8.1      | `A-SEC-005`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）          | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-006` | 8.1      | `A-SEC-006`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）          | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-007` | 8.1、8.5 | `A-SEC-007`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）                                                                  | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-008` | 14       | `A-SEC-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`serverErrors.test.ts`）、E2E（consoleの監視）                   | `M-SEC-008`: devtoolsでconsoleとnetworkを確かめる       | M3、M6 | `NOT RUN`（一部） |
-| `SHR-SEC-009` | 14       | `A-SEC-009`: `verify:csp-policy`、`verify:provider-policy`                                                                            | `M-SEC-009`: 実際の通信先を確かめる（利用者。実機）     | M3     | `NOT RUN`         |
-| `SHR-SEC-010` | 12、14   | `A-SEC-010`: Service Workerのcacheの設定の検査                                                                                        | `M-SEC-010`: Cache Storageを確かめる                    | M3、M6 | `NOT AVAILABLE`   |
-| `SHR-SEC-011` | 6.3、14  | `A-SEC-011`: unit（`sharingClient.test.ts`、`signInHandoffStorage.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E | `M-SEC-011`: logoutの後の保存場所を確かめる             | M3     | `NOT RUN`（一部） |
-| `SHR-SEC-012` | 8.1、14  | `A-SEC-012`: unit（`sharedItem.test.ts`、`roomDocuments.test.ts`。payload）、rules（`rules-members.test.mjs`）                        | `M-SEC-012`: Firebase consoleで文書を確かめる（利用者） | M2、M3 | `NOT RUN`         |
-| `SHR-SEC-013` | 8.2      | `A-SEC-013`: rules（`rules-members.test.mjs`）                                                                                        | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-014` | 8.1      | `A-SEC-014`: rules（`rules-maps-routes.test.mjs`）                                                                                    | ―                                                       | M2     | `NOT RUN`         |
-| `SHR-SEC-015` | 6.2b     | `A-SEC-015`: unit、worker                                                                                                             | ―                                                       | M4b    | `NOT AVAILABLE`   |
+| 要件ID        | 期待結果 | 自動                                                                                                                                                                                                              | 手動                                                    | 段階   | 状態              |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------ | ----------------- |
+| `SHR-SEC-001` | 14       | `A-SEC-001`: buildの成果物の走査                                                                                                                                                                                  | `M-SEC-001`: buildの成果物と注入した定数を確かめる      | M3、M6 | `NOT AVAILABLE`   |
+| `SHR-SEC-002` | 14       | `A-SEC-002`: buildの成果物とrepositoryの走査                                                                                                                                                                      | ―                                                       | M6     | `NOT AVAILABLE`   |
+| `SHR-SEC-003` | 8.1      | `A-SEC-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`）                                                                                                                    | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-004` | 8.1      | `A-SEC-004`: rules（`rules-rooms.test.mjs`）                                                                                                                                                                      | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-005` | 8.1      | `A-SEC-005`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                      | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-006` | 8.1      | `A-SEC-006`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                      | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-007` | 8.1、8.5 | `A-SEC-007`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）                                                                                                                                              | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-008` | 14       | `A-SEC-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`serverErrors.test.ts`）、E2E（consoleの監視）                                                                                               | `M-SEC-008`: devtoolsでconsoleとnetworkを確かめる       | M3、M6 | `NOT RUN`（一部） |
+| `SHR-SEC-009` | 14       | `A-SEC-009`: `verify:csp-policy`、`verify:provider-policy`                                                                                                                                                        | `M-SEC-009`: 実際の通信先を確かめる（利用者。実機）     | M3     | `NOT RUN`         |
+| `SHR-SEC-010` | 12、14   | `A-SEC-010`: Service Workerのcacheの設定の検査                                                                                                                                                                    | `M-SEC-010`: Cache Storageを確かめる                    | M3、M6 | `NOT AVAILABLE`   |
+| `SHR-SEC-011` | 6.3、14  | `A-SEC-011`: unit（`sharingClient.test.ts`、`signInHandoffStorage.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                             | `M-SEC-011`: logoutの後の保存場所を確かめる             | M3     | `NOT RUN`（一部） |
+| `SHR-SEC-012` | 8.1、14  | `A-SEC-012`: unit（`sharedItem.test.ts`、`roomDocuments.test.ts`。payload）、rules（`rules-members.test.mjs`）                                                                                                    | `M-SEC-012`: Firebase consoleで文書を確かめる（利用者） | M2、M3 | `NOT RUN`         |
+| `SHR-SEC-013` | 8.2      | `A-SEC-013`: rules（`rules-members.test.mjs`）                                                                                                                                                                    | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-014` | 8.1      | `A-SEC-014`: rules（`rules-maps-routes.test.mjs`）                                                                                                                                                                | ―                                                       | M2     | `NOT RUN`         |
+| `SHR-SEC-015` | 6.2b     | `A-SEC-015`: unit（`sharedMap.test.ts`、`mapCodec.test.ts`、`routeView.test.ts`、`sharingMapRouteSync.test.ts`）、worker（`mapCodecProtocol.worker.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`） | ―                                                       | M4b    | `NOT RUN`         |
 
 ## 14. 非機能
 
@@ -256,4 +262,4 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 | `SHR-NFR-009` | 15         | `A-NFR-009`: read／write回数の計測（emulator。`measure-emulator.mjs`）                       | `M-NFR-009`: test用projectで実測する（利用者）                          | M2、M6     | `NOT RUN`（一部） |
 | `SHR-NFR-010` | 15         | `A-NFR-010`: 性能4群の測定（共有中。手動で起動）                                             | ―                                                                       | M4、M6     | `NOT AVAILABLE`   |
 | `SHR-NFR-011` | 15         | `A-NFR-011`: `range`、`drag`、`transfer`の測定（共有中。手動で起動）                         | ―                                                                       | M4b、M6    | `NOT AVAILABLE`   |
-| `SHR-NFR-012` | 6.2b、15   | `A-NFR-012`: worker                                                                          | `M-NFR-012`: 地図の送受信の間の画面の反応を確かめる                     | M4b        | `NOT AVAILABLE`   |
+| `SHR-NFR-012` | 6.2b、15   | `A-NFR-012`: worker（`mapCodecProtocol.worker.test.ts`）、unit（`mapCodecClient.test.ts`）   | `M-NFR-012`: 地図の送受信の間の画面の反応を確かめる                     | M4b        | `NOT RUN`         |

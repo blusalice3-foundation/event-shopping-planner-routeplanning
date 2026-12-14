@@ -3,6 +3,7 @@ import type { ShoppingItem } from "../../../types/item";
 import { buildInviteUrl } from "../domain/inviteLink";
 import type { RoomPhase } from "../domain/roomDocuments";
 import { describeSharingFailure } from "../domain/serverErrors";
+import type { SharedEventSource } from "../domain/sharedMap";
 import {
   useRoomMembers,
   type SharingSession,
@@ -174,11 +175,21 @@ const RoomDetail: React.FC<{
   link: RoomLinkRecord | null;
   /** The items of the linked event, when the link still points at one. */
   eventItems: readonly ShoppingItem[] | null;
+  /** Reads the maps of a local event, for a creation that is resumed. */
+  readEventMaps?: (eventName: string) => SharedEventSource | null;
   session: SharingSession;
   onBack(): void;
   /** Starts taking the room in on this device. */
   onAttach?(): void;
-}> = ({ roomId, link, eventItems, session, onBack, onAttach }) => {
+}> = ({
+  roomId,
+  link,
+  eventItems,
+  readEventMaps,
+  session,
+  onBack,
+  onAttach,
+}) => {
   const [confirm, setConfirm] = React.useState<Confirm>(null);
   const [progress, setProgress] = React.useState<string | null>(null);
   const action = useAsyncAction();
@@ -231,11 +242,21 @@ const RoomDetail: React.FC<{
     action.run(async () => {
       setProgress("作成を再開しています…");
       try {
+        // The maps are packed again from what the device holds now.
+        const source = link ? (readEventMaps?.(link.eventName) ?? null) : null;
+        const prepared = source
+          ? await session.actions.prepareSharedContent(source)
+          : null;
         await session.actions.resumeCreation(
           roomId,
           eventItems,
-          (registered, total) =>
-            setProgress(`品目を登録しています… ${registered} / ${total}件`),
+          (registered, total, maps) =>
+            setProgress(
+              maps
+                ? `地図を送っています… ${maps.sent} / ${maps.total}枚`
+                : `品目を登録しています… ${registered} / ${total}件`,
+            ),
+          prepared?.content,
         );
         reload();
       } finally {

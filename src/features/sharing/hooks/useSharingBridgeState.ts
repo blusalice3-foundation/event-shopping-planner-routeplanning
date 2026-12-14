@@ -11,7 +11,11 @@ import {
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
 import type { MemberDocument } from "../domain/roomDocuments";
-import type { PurchaseMark, SharingSyncState } from "../domain/syncState";
+import type {
+  PurchaseMark,
+  ReceivedRoute,
+  SharingSyncState,
+} from "../domain/syncState";
 
 /*
  * The hooks the application shell uses at startup. They reach nothing that
@@ -163,6 +167,26 @@ export function useRoomMembers(
     // A room always has its host: an empty list has not arrived yet.
     return members && members.length > 0 ? members : null;
   };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * The routes of one member of a followed room, as the sync session receives
+ * them. Undefined while the member is not followed, null until the server
+ * has answered. The value is the same array until a route changes.
+ */
+export function useWatchedRoutes(
+  roomId: string,
+  memberUid: string | null,
+  source: SharingSyncSource = sharingBridge,
+): readonly ReceivedRoute[] | null | undefined {
+  const read = (): readonly ReceivedRoute[] | null | undefined =>
+    memberUid === null
+      ? undefined
+      : source
+          .getSyncState()
+          .rooms.find((room) => room.roomId === roomId)
+          ?.routes?.watched.get(memberUid);
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 

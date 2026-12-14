@@ -33,7 +33,10 @@ export type {
   JoinResult,
   RoomSnapshot,
 } from "../data/roomService";
-export type { SharingRoomActions } from "../data/sharingRoomActions";
+export type {
+  SharedContentPreparation,
+  SharingRoomActions,
+} from "../data/sharingRoomActions";
 export type { SharingClientState } from "../data/sharingClient";
 
 export {

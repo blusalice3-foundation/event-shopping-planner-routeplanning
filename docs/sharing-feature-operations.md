@@ -234,13 +234,13 @@ rulesとclientを同時に非互換変更しない。rulesは少なくとも直�
 - `npm run test:sharing-client`（emulatorで、clientのroom操作を実際のrulesに対して動かす試験。
   JDK 21以上が要る。検証計画3章）
 - `npm run test:sharing-browser`（複数のbrowserで、loginから作成、招待、参加、取り込みまでと、
-  同期（M4で追加。購入の記録、商品内容、競合）を、emulatorに対して動かす試験。JDK 21以上が要る。
-  emulatorへつなぐbuildを作り、終わると`dist`を消す。検証計画3章、9章）
+  同期（M4で追加。購入の記録、商品内容、競合）、地図とroute（M4bで追加）を、emulatorに対して動かす
+  試験。JDK 21以上が要る。emulatorへつなぐbuildを作り、終わると`dist`を消す。検証計画3章、9章）
 
 将来追加するもの:
 
 - rulesとindexのdeploy
-- 地図とroute（M4b）、offlineとlifecycle（M5）の、複数browser context E2E
+- offlineとlifecycle（M5）の、複数browser context E2E
 - 期限切れroomの削除（運用者用のscript）
 
 追加後は`package.json`または再現可能なtool設定を正本とする。手作業だけの秘密値付きcommandを

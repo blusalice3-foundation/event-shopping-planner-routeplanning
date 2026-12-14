@@ -8,6 +8,15 @@
  */
 import type { ShoppingItem } from "../../../types/item";
 import { createInviteSecret } from "../domain/inviteLink";
+import type { PackedMap } from "../domain/mapCodec";
+import { mapBodyWrite, mapHallsWrite, sameHalls } from "../domain/mapWrites";
+import {
+  canonicalJson,
+  MAP_LIMITS,
+  type MapCatalog,
+  type SharedHall,
+  type SharedLayoutDays,
+} from "../domain/sharedMap";
 import {
   MEMBER_COLORS,
   ROOM_SETTINGS,
@@ -97,11 +106,26 @@ const requireHost = (context: RoomServiceContext, room: RoomDocument): void => {
 
 // ---- creating a room (5.1) -------------------------------------------------
 
+/** A map of the event, packed and ready to be sent. */
+export interface RoomMapUpload {
+  mapKey: string;
+  halls: readonly SharedHall[];
+  packed: PackedMap;
+}
+
+/** What the host distributes besides the items (protocol 3.8 to 3.10). */
+export interface RoomSharedContent {
+  maps: readonly RoomMapUpload[];
+  layout: SharedLayoutDays;
+}
+
 export interface CreateRoomRequest {
   /** Shown to the people who are invited. */
   eventLabel: string;
   items: readonly ShoppingItem[];
   nickname: string;
+  /** Absent: no map, and per-day settings that name no day. */
+  shared?: RoomSharedContent;
 }
 
 export interface CreationHooks {
@@ -111,6 +135,8 @@ export interface CreationHooks {
    */
   onRoomCreated?(roomId: string): Promise<void>;
   onProgress?(registered: number, total: number): void;
+  /** Maps the server holds as they must be, of those to send. */
+  onMapProgress?(sent: number, total: number): void;
 }
 
 export interface RoomCreation {
@@ -163,11 +189,78 @@ async function registerItems(
   }
 }
 
-/** The room opens only after the server holds exactly the expected items. */
+const MAPS_MISMATCH =
+  "サーバーに登録された地図が、このイベントの地図と一致しません。共有ルームは公開していません。";
+
+/**
+ * Writes the per-day settings and the maps (protocol 5.1, step 4), then
+ * reads the catalogs again and compares their number and hashes (step 5).
+ * Every write can be repeated: what the server already holds as it must be
+ * is left alone, so an interrupted creation goes on from where it stopped.
+ */
+async function sendSharedContent(
+  context: RoomServiceContext,
+  roomId: string,
+  shared: RoomSharedContent,
+  hooks: CreationHooks,
+): Promise<void> {
+  const { server, uid } = context;
+  const layout = await server.getLayout(roomId);
+  if (layout === "unreadable") throw fail("protocol_mismatch");
+  if (!layout) await server.putLayout(roomId, uid, shared.layout, 1);
+  else if (canonicalJson(layout.days) !== canonicalJson(shared.layout))
+    await server.putLayout(roomId, uid, shared.layout, layout.rowVersion + 1);
+
+  const wanted = new Map(shared.maps.map((map) => [map.mapKey, map]));
+  const held = new Map<string, MapCatalog>();
+  for (const entry of await server.listMaps(roomId)) {
+    // Left by a creation that was interrupted with other maps.
+    if (!entry.catalog || !wanted.has(entry.catalog.mapKey))
+      await server.deleteMap(roomId, entry.mapId, true);
+    else held.set(entry.catalog.mapKey, entry.catalog);
+  }
+  let sent = 0;
+  for (const map of shared.maps) {
+    const current = held.get(map.mapKey) ?? null;
+    if (!current || current.contentHash !== map.packed.contentHash)
+      await server.putMap(
+        roomId,
+        uid,
+        mapBodyWrite(current, map.mapKey, map.halls, map.packed, () =>
+          encodeBase64Url(context.random(15)),
+        ),
+      );
+    else if (!sameHalls(current.halls, map.halls))
+      await server.putMap(roomId, uid, mapHallsWrite(current, map.halls));
+    sent += 1;
+    hooks.onMapProgress?.(sent, shared.maps.length);
+  }
+
+  const after = await server.listMaps(roomId);
+  if (after.length !== shared.maps.length)
+    throw fail("invalid_request", MAPS_MISMATCH);
+  for (const entry of after) {
+    const map = entry.catalog && wanted.get(entry.catalog.mapKey);
+    if (
+      !entry.catalog ||
+      !map ||
+      entry.catalog.contentHash !== map.packed.contentHash ||
+      entry.catalog.partCount !== map.packed.parts.length
+    )
+      throw fail("invalid_request", MAPS_MISMATCH);
+  }
+}
+
+/**
+ * The room opens only after the server holds exactly the expected items,
+ * and the per-day settings and maps of the event.
+ */
 async function openAfterCount(
   context: RoomServiceContext,
   roomId: string,
   expected: number,
+  shared: RoomSharedContent,
+  hooks: CreationHooks,
 ): Promise<void> {
   const count = await context.server.countItems(roomId);
   if (count !== expected)
@@ -175,7 +268,27 @@ async function openAfterCount(
       "invalid_request",
       `サーバーに登録された品目の数（${count}件）が、このイベントの品目の数（${expected}件）と一致しません。共有ルームは公開していません。`,
     );
+  await sendSharedContent(context, roomId, shared, hooks);
   await context.server.openRoom(roomId, expected);
+}
+
+const NOTHING_SHARED: RoomSharedContent = { maps: [], layout: {} };
+
+function assertSharedContent(shared: RoomSharedContent): void {
+  if (
+    shared.maps.length > MAP_LIMITS.mapsPerRoom ||
+    new Set(shared.maps.map((map) => map.mapKey)).size !== shared.maps.length ||
+    shared.maps.some(
+      (map) =>
+        map.packed.parts.length < 1 ||
+        map.packed.parts.length > MAP_LIMITS.partsPerMap,
+    ) ||
+    Object.keys(shared.layout).length > MAP_LIMITS.layoutDays
+  )
+    throw fail(
+      "invalid_request",
+      "共有できる範囲を超える地図があるため、共有を始められません。",
+    );
 }
 
 export async function createRoom(
@@ -195,6 +308,9 @@ export async function createRoom(
       "イベント名が長すぎるため、共有を始められません。",
     );
   assertShareable(request.items);
+  const shared = request.shared ?? NOTHING_SHARED;
+  // Before anything is written: a map that does not fit stops the creation.
+  assertSharedContent(shared);
   await requireGate(context, "createEnabled");
   const lists = await context.server.getUserRoomLists(context.uid);
   if (lists.hostedRoomIds.length >= ROOM_SETTINGS.hostedRoomLimit)
@@ -224,7 +340,7 @@ export async function createRoom(
   await hooks.onRoomCreated?.(roomId);
   const total = request.items.length;
   await registerItems(context, roomId, request.items, 0, total, hooks);
-  await openAfterCount(context, roomId, total);
+  await openAfterCount(context, roomId, total, shared, hooks);
   return { roomId, items: asServerItems(request.items) };
 }
 
@@ -238,7 +354,9 @@ export async function resumeRoomCreation(
   roomId: string,
   items: readonly ShoppingItem[],
   hooks: CreationHooks = {},
+  shared: RoomSharedContent = NOTHING_SHARED,
 ): Promise<RoomCreation> {
+  assertSharedContent(shared);
   const room = await requireRoom(context, roomId);
   requireHost(context, room);
   const phase = roomPhase(room, context.now());
@@ -266,7 +384,7 @@ export async function resumeRoomCreation(
   const missing = items.filter((item) => !done.has(item.id));
   const total = items.length;
   await registerItems(context, roomId, missing, done.size, total, hooks);
-  await openAfterCount(context, roomId, total);
+  await openAfterCount(context, roomId, total, shared, hooks);
   return { roomId, items: asServerItems(items) };
 }
 
@@ -466,6 +584,11 @@ export interface RoomSnapshot {
    */
   records: ServerItemRecord[] | null;
   members: MemberDocument[] | null;
+  /**
+   * The names of the maps the room distributes. Null whenever `items` is:
+   * they are read to tell which maps of the device a link would replace.
+   */
+  mapKeys: string[] | null;
 }
 
 export interface FetchRoomOptions {
@@ -487,10 +610,20 @@ export async function fetchRoom(
   // A member reads the content of an open room; the host reads it always.
   const readable = role === "host" || phase === "open";
   if (!readable)
-    return { room, phase, role, items: null, records: null, members: null };
-  const [records, members] = await Promise.all([
-    options.items === false ? null : context.server.listItems(roomId),
+    return {
+      room,
+      phase,
+      role,
+      items: null,
+      records: null,
+      members: null,
+      mapKeys: null,
+    };
+  const withItems = options.items !== false;
+  const [records, members, maps] = await Promise.all([
+    withItems ? context.server.listItems(roomId) : null,
     context.server.listMembers(roomId),
+    withItems && room.mapIds.length ? context.server.listMaps(roomId) : null,
   ]);
   return {
     room,
@@ -499,6 +632,11 @@ export async function fetchRoom(
     items: records && records.filter((item) => !item.deleted),
     records,
     members,
+    mapKeys: withItems
+      ? (maps ?? []).flatMap((entry) =>
+          entry.catalog ? [entry.catalog.mapKey] : [],
+        )
+      : null,
   };
 }
 
@@ -530,7 +668,22 @@ export async function leaveRoom(
   }
   if (room && room.hostUid === context.uid) throw fail("host_must_close_room");
   if (room?.memberUids.includes(context.uid)) {
-    await context.server.leaveRoom({ roomId, uid: context.uid, lists: next });
+    // The member's routes leave the server with the member (SHR-ROUTE-008).
+    // An ended room cannot be listed; the host removes them when it ends it.
+    let routeDayIds: string[] = [];
+    try {
+      routeDayIds = (await context.server.listRoutes(roomId, context.uid)).map(
+        (entry) => entry.dayId,
+      );
+    } catch (error) {
+      if (!isSharingServerError(error, "not_authorized")) throw error;
+    }
+    await context.server.leaveRoom({
+      roomId,
+      uid: context.uid,
+      lists: next,
+      routeDayIds,
+    });
     return;
   }
   // Removed by the host, or the room is gone: only the list is corrected.
@@ -558,6 +711,24 @@ export async function closeRoom(
       roomId,
       batch.map((item) => item.itemId),
     );
+  // The maps with their parts, the per-day settings and every member's
+  // routes (protocol 5.7). The room is closed: nobody writes them any more.
+  const mapIds = new Set([
+    ...room.mapIds,
+    ...(await context.server.listMaps(roomId)).map((entry) => entry.mapId),
+  ]);
+  for (const mapId of mapIds)
+    await context.server.deleteMap(roomId, mapId, false);
+  await context.server.deleteLayout(roomId);
+  for (const memberUid of room.memberUids) {
+    const routes = await context.server.listRoutes(roomId, memberUid);
+    if (routes.length)
+      await context.server.deleteRoutes(
+        roomId,
+        memberUid,
+        routes.map((entry) => entry.dayId),
+      );
+  }
   await context.server.deleteMembers(roomId, room.memberUids);
   const lists = await context.server.getUserRoomLists(context.uid);
   if (

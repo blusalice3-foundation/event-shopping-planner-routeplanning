@@ -1,7 +1,7 @@
 # 共有・連携機能 設計
 
-> 状態: M4まで実装済み（M4b、M5、M6は未着手。2026-12-10 改訂。2026-12-14に、M4までの実装と
-> 照合した）
+> 状態: M4bまで実装済み（M5、M6は未着手。2026-12-10 改訂。2026-12-14に、M4までの実装と
+> 照合し、M4bの実装を記載した）
 >
 > 本書は`event-shopping-planner-routeplanning-1.9.6.7`の共有機能の設計である。各章の、日付と
 > milestoneを付けた段落（「M3で作った」「M4で決めた」など）が、実装した内容である。それ以外は設計で
@@ -303,6 +303,36 @@ firebase/measure/measure-emulator.mjs  emulatorでの測定
 `src/features/app-shell/components/AppMainContent.tsx`は、event一覧の1行と、eventごとの「共有」を
 `EventListScreen`へ渡すだけである。
 
+M4bで作ったのは、次の部分である（2026-12-14）。
+
+```text
+src/features/sharing/
+  components/  SharingRouteViewBar.tsx（地図の画面の、回る順番を表示する人の選択）
+  domain/      sharedMap.ts（roomが持つ地図・hall・日ごとの設定・routeの形、受け取った値の検査、
+               端末の形との変換）、mapCodec.ts（詰める、圧縮、切り分け、展開、検査、hash）、
+               mapWrites.ts（serverの内容と端末の内容を比べて、書くものを決める）、routeView.ts
+               （受け取ったrouteを、地図の画面へ渡す形にする）
+  worker/      mapCodec.worker.ts、mapCodecProtocol.ts（workerとのやり取りの形）
+  data/        mapCodecClient.ts（workerの呼び出し）、sharingMapRouteSync.ts（同期のsessionのうち、
+               地図・hall・日ごとの設定の送受信と、routeの送信と監視）
+src/app/ports/ExternalMapLayoutPort.ts   受け取った地図・hall・日ごとの設定を反映する境界
+src/app/ports/RouteViewPort.ts           自分のものでないrouteを地図の画面へ渡す境界
+src/app/state/externalMapLayoutAdapter.ts
+src/features/consistency/domain/externalMapLayout.ts   反映の計画（地図の再取り込みとは別の処理）
+tests/sharing-browser/sharing-maps-routes.spec.ts      地図とrouteのbrowser試験
+```
+
+M4bで変えた既存のfile: `App.tsx`（入口を止める判定、帯の配置、routeの差し替え）、
+`features/app-shell/components/AppMainContent.tsx`（`MapView`へ渡す回る順番の差し替え）、
+`components/map/MapView.tsx`と`components/map/MapVisitListPanel.tsx`（表示のみの一覧を、外から
+開けるようにした。共有していないときの動きは変えていない）、`components/ItemEditDialog.tsx`
+（hallの選択を止める）、`app/ports/ItemEntryRulesPort.ts`と`app/state/itemEntryRules.ts`。
+共有の中では、作成・参加・終了・退出の手順（`data/roomService.ts`、`data/sharingRoomActions.ts`）、
+serverとの境界（`data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`）、保存領域
+（`data/sharingRepository.ts`）、同期（`data/sharingSync.ts`、`data/sharingSyncStart.ts`）、画面
+（`CreateRoomDialog.tsx`、`JoinRoomDialog.tsx`、`RoomDetail.tsx`、`SharingPanel.tsx`、
+`SharingSyncStrip.tsx`）を変えた。
+
 `firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
 
 - Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
@@ -509,6 +539,21 @@ M4で、`sharingReplicas`の1件の形が決まった（2026-12-14に照合し�
 
 地図の本体は共有databaseへ二重に持たない。反映した地図は、既存databaseの地図として保存される。
 他のmemberのrouteは保存せず、見ている間だけmemoryに持つ。
+
+M4bで、`sharingMapState`と`sharingRouteState`の1件の形が決まった（2026-12-14。databaseのversionと
+storeの構成は変えていない）。
+
+- `sharingMapState`: `schemaVersion`、`roomId`、`mapId`、`mapKey`、`contentVersion`、`contentHash`、
+  `state`（`applied`: 反映した。`rejected`: 検査に通らず、反映していない）、`failure`（通らなかった
+  理由の種類）。memberの端末だけが書く。`rejected`の記録は、同じ版の本体をもう一度取得しないために
+  使う。「サーバーと照合する」を選ぶと、`rejected`の記録を無いものとして取得し直す。hostの端末は、
+  このstoreを使わない（送る前に、serverの目録と端末の内容を比べるため、最後に送った版を覚える必要が
+  ない）。
+- `sharingRouteState`: `schemaVersion`、`roomId`、`dayKey`、`rowVersion`（serverが持つ版。無ければ0）、
+  `sent`（最後に送った内容を、keyを並べ替えたJSONにしたもの）、`unsent`（端末の内容が、送った内容と
+  違う）。
+- どちらも、読めない形の記録は、無いものとして扱う（手がかりにすぎないため。地図は取得し直し、
+  routeはserverの文書を読んで版を合わせる）。roomの結び付けを消すときに、そのroomの記録を消す。
 
 禁止事項:
 
@@ -982,6 +1027,37 @@ M4の実装（2026-12-12）:
 memberの端末では、共有中のeventの、block定義とhall定義の編集、地図の再取り込み、地図の選択の変更、
 hallへの手動割り当てを、操作の入口で止める（`SHR-MAP-002`）。
 
+M4bで作ったもの（2026-12-14）:
+
+- 詰める、圧縮する、切り分ける、つなげる、展開する、検査する処理は、`domain/mapCodec.ts`にあり、
+  専用のworker（`worker/mapCodec.worker.ts`）で動く。workerとのやり取りは`data/mapCodecClient.ts`が
+  行う。圧縮と展開は、browserの`CompressionStream`と`DecompressionStream`（gzip）で、依存は足して
+  いない。展開は、読みながら大きさを数え、上限（64 MiB）を超えた時点で打ち切る。詰めた形と、その
+  検査は、既存の地図の保存の処理（`persistence/internal/persistenceCore`）のものを使う。
+- hashは、本体のJSONを、objectのkeyを並べ替えた形にして計算する（protocol 3.8）。memberの端末は、
+  端末の地図のhashが目録と同じなら、本体を取得しない。
+- 反映は、coordinatorへの専用の依頼（`ExternalMapLayoutPort`、`externalMapLayoutAdapter`）で行う。
+  依頼の中身を決めるのは`features/consistency/domain/externalMapLayout.ts`である。地図とhall定義を
+  置き換え、日ごとの設定のうちhostが管理する部分（使う地図、簡易hall、割り当て）を置き換え、本人の
+  hallの順番と訪問順は、既存の整合の処理で組み直す。地図の再取り込みの処理は通らない。表示位置と
+  回転の保存内容には触れない。端末に無いhallへの割り当ては捨てる（同じ内容を保存し直さないため）。
+  結果が今の保存内容と同じなら、保存しない。
+- 参照先のないhallが本人の回る順番に残らないことは、`externalMapLayout.test.ts`で試験した。
+- 送信と受信は、同期のsessionの一部（`data/sharingMapRouteSync.ts`）である。hostは、保存が終わる
+  たびに、地図、hall定義、日ごとの設定、品目が変わったかを、保存内容のobjectが同じかどうかで見る
+  （中身の比較は、変わっていたときだけ行う）。変わっていたら、3秒待ってから送る。
+- 参加の手順では、地図を受け取らない。取り込み（eventとの結び付け）が終わった後に、同期のsessionが
+  受け取る。取り込みの画面に、共有の地図の枚数と名前を示す。結び付ける先のeventに、同じ名前の地図が
+  ある場合だけ、置き換えの確認を出す（新しいeventとして取り込む場合は、出さない）。受信の進み具合は、
+  同期の帯に出る。
+- memberの端末で止めた入口: 地図の取り込み、block定義・hall定義・簡易hallの編集、その日に使う地図の
+  選択、品目の編集dialogのhallの選択（保存の時点でも、割り当ての変更を外す）。理由を、アプリの通知と
+  読み上げ用の領域で示す。日の統合と、旧形式の解決のdialogは、止めていない。入口を通らない経路で
+  地図やhallが変わった場合は、保存の時点では止めず、同期がhostの内容へ戻す（protocol 5.8）。
+- hostの端末に無くなった地図は、roomから外れる。memberの端末の地図は消さない。
+- 配布しない地図（名前が長い、hallが範囲に収まらない、大きい、7枚目以降）と、配れない日（11日目
+  以降、名前が長い）は、hostの端末の同期の帯に、理由と一緒に出る。
+
 ### 10.7 routeの共有
 
 送信（本人）:
@@ -1005,6 +1081,36 @@ hallへの手動割り当てを、操作の入口で止める（`SHR-MAP-002`）
 
 routeの計算のcacheは、memoryに4件だけである。他のmemberのrouteを見ることで自分のrouteの再計算が
 増えないかを、M4bで測る。
+
+M4bで作ったもの（2026-12-14）:
+
+- 送る値は、実行列の並び、hallの順番、hallごとの訪問順である（protocol 3.11）。端末の形
+  （`executeModeItems`と、`eventConsistency`のその日の文脈）との変換は`domain/sharedMap.ts`、受け取った
+  routeを地図の画面へ渡す形にする変換は`domain/routeView.ts`にある。
+- 送信は、保存が終わるたびに、実行列と日ごとの設定が変わったかを見て、変わっていたら3秒待ってから、
+  日ごとに今の内容を作り、最後に送った内容と違う日だけを送る。操作の反応の中では、何も計算しない
+  （保存内容のobjectが同じかどうかを見るだけである）。
+- 閲覧の入口は、地図の画面の上の帯（`SharingRouteViewBar`）である。自分以外のmemberがいるときだけ
+  出る。memberを選ぶと、そのmemberのrouteを監視し、その日のrouteを、既存のrouteの計算へ、自分の
+  順番の代わりに渡す（`RouteViewPort`。`AppMainContent`が、`MapView`へ渡す実行列、hallの順番、
+  訪問順を差し替える）。端末の実行列と`eventConsistency`は読まず、書かない。
+- 選んでいる間、帯は、破線の枠と、【○○さんの回る順番を表示中。あなたの回る順番ではありません】の
+  文で、自分のrouteでないことを示す（`SHR-ROUTE-009`）。件数、最後の更新の時刻、「その後の変更が、
+  まだ届いていないことがあります」、場所を決められないitemの件数を示す（`SHR-ROUTE-006`、
+  `SHR-ROUTE-007`）。
+- 一覧（`SHR-ROUTE-002`）: 帯の「一覧で見る」で、そのmemberの訪問先を、回る順番のとおりに並べた一覧
+  （表示のみ。`MapVisitListPanel`）を地図の横に出す。見出しに、誰の回る順番かを入れる。一覧の行を
+  選ぶと、地図の上でその場所を強調する。選んでいる間は、headerの「訪問リスト」も、自分の訪問先
+  リスト（並べ替えができる）ではなく、この一覧を開く。自分の訪問先リストを開いたままmemberを選ぶと、
+  自分の訪問先リストを閉じる（保存していない並べ替えがあれば、閉じる前の確認が出る）。
+- 選んでいる間、地図からの実行列の変更（追加、削除、並べ替え）、hallの順番の変更は行わず、理由を
+  示す。受け取る前と、そのmemberがその日のrouteを共有していない間は、routeを描かない（自分のrouteを、
+  その人のものとして見せないため）。
+- 選んだmemberが退出すると、自分のrouteの表示へ戻る。帯の中のbuttonが消えるときは、focusを、帯の
+  選択の欄へ移す。
+- 退出では自分のrouteを、終了では全員のrouteを、serverから削除する（protocol 5.7）。removeの操作が
+  まだ無いので、removeのときの削除は作っていない。
+- routeの計算のcacheへの影響は、測っていない（性能は未確認。実行計画5.5b）。
 
 ## 11. offlineと複数tab
 
@@ -1174,6 +1280,22 @@ M4で作った画面（2026-12-12）:
   通知が無くても消さない。
 
 M4で作っていないもの: 地図に関する表示（M4b）。退出・終了・期限切れの後の画面の全体（M5）。
+
+M4bで作った画面（2026-12-14）:
+
+- 作成の確認: 「地図とホール」の欄。配る地図（名前、hallの件数、圧縮後のおよその大きさ）と、配らない
+  地図とその理由を、作成の前に示す（`SHR-MAP-005`、`SHR-MAP-009`）。地図の準備（圧縮）が終わる前に
+  「共有を始める」を押した場合は、準備を待ってから作る。準備に失敗した場合は、地図なしで始めることを
+  示す。作成の進み具合に、地図の枚数を加えた。
+- 取り込み（参加の後）: 共有の地図の枚数と名前。結び付ける先のeventに同じ名前の地図がある場合の、
+  置き換えの確認（`SHR-MAP-003`）。
+- 同期の帯: 地図の送受信の進み具合（枚数）、未送信（地図・block・hall・日ごとの設定、自分の回る順番）、
+  送れない・取り込めないものの説明を、帯の下の行に出す。帯の1行目は、購入の記録が同期済みでも、
+  地図や回る順番に未送信や問題がある間は「同期済み」と出さない（「地図を送信中」「地図を受信中」
+  「未送信あり」「地図・回る順番を確認」）。購入の記録の状態（共有停止中、要確認、接続待ち、確認中、
+  送信中）を先に示す。
+- 地図の画面の帯と一覧: 10.7のとおり。
+- memberの端末の入口: 10.6のとおり。
 
 2026-12-14に、M4までの実装と照合して、次を足す。
 

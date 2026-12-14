@@ -29,6 +29,9 @@ export const ROOM_SETTINGS = {
 
 export type RoomStatus = "initializing" | "open" | "closed";
 
+/** Maps of one room (SHR-DEC-029); the same number as in the rules. */
+const ROOM_MAP_ID_LIMIT = 6;
+
 export interface RoomDocument {
   roomId: string;
   protocolVersion: string;
@@ -39,6 +42,8 @@ export interface RoomDocument {
   maxMembers: number;
   acceptingMembers: boolean;
   itemCount: number;
+  /** The IDs of the map catalogs the room holds (protocol 3.2, 3.8). */
+  mapIds: string[];
   createdAt: number;
   expiresAt: number;
   closedAt: number | null;
@@ -109,8 +114,10 @@ export function parseRoomDocument(
 ): RoomDocument | null {
   if (!isRaw(value)) return null;
   const { protocolVersion, eventLabel, hostUid, status, memberUids } = value;
-  const { maxMembers, acceptingMembers, itemCount } = value;
+  const { maxMembers, acceptingMembers, itemCount, mapIds } = value;
   const { createdAt, expiresAt, closedAt } = value;
+  if (!isIdList(mapIds, ROOM_MAP_ID_LIMIT)) return null;
+  if (mapIds.some((mapId) => mapId.length > 64)) return null;
   if (!isText(protocolVersion, 1, 40)) return null;
   if (!isText(eventLabel, 1, SHARING_LIMITS.eventLabelMax)) return null;
   if (!isText(hostUid, 1, 128)) return null;
@@ -133,6 +140,7 @@ export function parseRoomDocument(
     maxMembers,
     acceptingMembers,
     itemCount,
+    mapIds: [...mapIds],
     createdAt,
     expiresAt,
     closedAt,

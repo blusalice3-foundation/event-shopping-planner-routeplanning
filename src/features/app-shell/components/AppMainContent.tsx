@@ -2,6 +2,7 @@ import {
   ShoppingDragColumnSurface,
   ShoppingDragProvider,
 } from "../../shopping-list/drag/ShoppingDragWorkspace";
+import type { ExternalRouteView } from "../../../app/ports/RouteViewPort";
 import type { BulkImportResult } from "../../../types/import";
 import React, { Suspense } from "react";
 import EventListScreen from "../../../components/EventListScreen";
@@ -425,6 +426,14 @@ export type AppMainContentProps = {
     readonly row: React.ReactNode;
     readonly onShare: (eventName: string) => void;
   } | null;
+  /**
+   * 地図の画面で、この端末の回る順番の代わりに描く回る順番（共有：他の参加者のもの）。
+   * 表示している間、地図からの実行リストと回る順番の変更は行わず、理由を `onRefused` へ渡す。
+   */
+  readonly externalRouteView?: {
+    readonly view: ExternalRouteView;
+    readonly onRefused: (reason: string) => void;
+  } | null;
 };
 
 const AppMainContent: React.FC<AppMainContentProps> = ({
@@ -433,6 +442,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   eventGeneration = 0,
   onPlacementRejected,
   eventListSharing = null,
+  externalRouteView = null,
 }) => {
   const {
     navigation: {
@@ -595,6 +605,72 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
     () => (activeEventDate ? getHallOrderForDate(activeEventDate) : []),
     [activeEventDate, getHallOrderForDate],
   );
+  // 他の参加者の回る順番を表示している間は、その順番を経路の計算へ渡し、地図からの
+  // 実行リストと回る順番の変更を止める（この端末の実行リストへは書き込まない）。
+  const shownRoute =
+    externalRouteView &&
+    externalRouteView.view.eventName === activeEventName &&
+    externalRouteView.view.day === activeEventDate
+      ? externalRouteView
+      : null;
+  const refuseRouteChange = React.useCallback(() => {
+    if (shownRoute) shownRoute.onRefused(shownRoute.view.refusal);
+  }, [shownRoute]);
+  const shownRouteListChange = shownRoute?.view.list.onOpenChange;
+  const closeShownRouteList = React.useCallback(() => {
+    shownRouteListChange?.(false);
+  }, [shownRouteListChange]);
+  const refuseRouteChangeAtPosition = React.useCallback(() => {
+    refuseRouteChange();
+    return false;
+  }, [refuseRouteChange]);
+  const mapRouteProps: Pick<
+    MapViewProps,
+    | "executeModeItemIds"
+    | "routeHallOrder"
+    | "hallRouteSettings"
+    | "onAddToExecuteList"
+    | "onAddToExecuteListAtPosition"
+    | "onRemoveFromExecuteList"
+    | "onBatchAddToExecuteList"
+    | "onBatchAddToExecuteListAtPosition"
+    | "onBatchRemoveFromExecuteList"
+    | "onMoveToFirst"
+    | "onMoveToLast"
+    | "onUpdateHallRouteSettings"
+    | "onReorderExecuteList"
+  > = shownRoute
+    ? {
+        executeModeItemIds: shownRoute.view.executeItemIds,
+        routeHallOrder: shownRoute.view.hallRouteSettings.hallOrder,
+        hallRouteSettings: shownRoute.view.hallRouteSettings,
+        onAddToExecuteList: refuseRouteChange,
+        onAddToExecuteListAtPosition: refuseRouteChangeAtPosition,
+        onRemoveFromExecuteList: refuseRouteChange,
+        onBatchAddToExecuteList: refuseRouteChange,
+        onBatchAddToExecuteListAtPosition: refuseRouteChangeAtPosition,
+        onBatchRemoveFromExecuteList: refuseRouteChange,
+        onMoveToFirst: refuseRouteChange,
+        onMoveToLast: refuseRouteChange,
+        onUpdateHallRouteSettings: refuseRouteChange,
+        onReorderExecuteList: refuseRouteChange,
+      }
+    : {
+        executeModeItemIds: currentMapExecuteItemIds,
+        routeHallOrder: currentMapRouteHallOrder,
+        hallRouteSettings: currentHallRouteSettings,
+        onAddToExecuteList: handleAddToExecuteListFromMap,
+        onAddToExecuteListAtPosition: handleAddToExecuteListFromMapAtPosition,
+        onRemoveFromExecuteList: handleRemoveFromExecuteListFromMap,
+        onBatchAddToExecuteList: handleBatchAddToExecuteListFromMap,
+        onBatchAddToExecuteListAtPosition:
+          handleBatchAddToExecuteListFromMapAtPosition,
+        onBatchRemoveFromExecuteList: handleBatchRemoveFromExecuteListFromMap,
+        onMoveToFirst: handleMoveToFirstFromMap,
+        onMoveToLast: handleMoveToLastFromMap,
+        onUpdateHallRouteSettings: handleUpdateHallRouteSettings,
+        onReorderExecuteList: handleReorderExecuteListByHallOrder,
+      };
 
   // 編集モードの「全て折りたたむ／全て展開」の表示。表示しているスペースがすべて畳まれているときだけ
   // 「全て展開」にする。キーは、それぞれの列の一覧と同じ作り方・同じホール・マップで求める。
@@ -680,18 +756,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           ])}
           eventDate={activeEventDate}
           items={items}
-          executeModeItemIds={currentMapExecuteItemIds}
-          routeHallOrder={currentMapRouteHallOrder}
-          onAddToExecuteList={handleAddToExecuteListFromMap}
-          onAddToExecuteListAtPosition={handleAddToExecuteListFromMapAtPosition}
-          onRemoveFromExecuteList={handleRemoveFromExecuteListFromMap}
-          onBatchAddToExecuteList={handleBatchAddToExecuteListFromMap}
-          onBatchAddToExecuteListAtPosition={
-            handleBatchAddToExecuteListFromMapAtPosition
-          }
-          onBatchRemoveFromExecuteList={handleBatchRemoveFromExecuteListFromMap}
-          onMoveToFirst={handleMoveToFirstFromMap}
-          onMoveToLast={handleMoveToLastFromMap}
+          {...mapRouteProps}
           onUpdateItem={handleUpdateItem}
           onUpdateItemPriority={handleUpdateItemPriorityFromEdit}
           onUpdateHallOrderForPriorityChange={
@@ -702,9 +767,6 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onAddNewItem={handleAddNewItemFromMap}
           onAddItem={handleAddItemFromFocusMode}
           halls={currentHalls}
-          hallRouteSettings={currentHallRouteSettings}
-          onUpdateHallRouteSettings={handleUpdateHallRouteSettings}
-          onReorderExecuteList={handleReorderExecuteListByHallOrder}
           vertexSelectionMode={vertexSelectionMode}
           cellSelectionMode={cellSelectionMode}
           highlightedCell={visitListPanelOpen ? highlightedMapCell : null}
@@ -723,6 +785,10 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           initialViewport={currentMapTabViewport}
           onViewportChange={handleMapViewportChange}
           numberCellOutlineStyle={numberCellOutlineStyle}
+          visitListHeading={
+            shownRoute?.view.list.open ? shownRoute.view.list.heading : null
+          }
+          onVisitListClose={closeShownRouteList}
         />
       )}
       {activeEventName && mainContentVisible && !isMapTab && (

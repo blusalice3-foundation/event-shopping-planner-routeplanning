@@ -46,22 +46,29 @@ const priceRefusal = (value: number): string | null =>
 
 const limits = { textRefusal, quantityRefusal, priceRefusal };
 
+/** SHR-MAP-002: shown where a member's device stops a change of a map. */
+export const MEMBER_MAP_LAYOUT_REASON =
+  "共有中のイベントでは、地図の取り込み、ブロックとホールの編集、使う地図の選択、ホールへの割り当ての変更は、共有を作成した人だけができます。";
+
 const HOST_RULES: ItemEntryRules = Object.freeze({
   contentBlockedReason: null,
   addBlockedReason: null,
   deleteBlockedReason: null,
+  mapLayoutBlockedReason: null,
   ...limits,
 });
 const MEMBER_RULES: ItemEntryRules = Object.freeze({
   contentBlockedReason: MEMBER_CONTENT_REASON,
   addBlockedReason: MEMBER_ADD_REASON,
   deleteBlockedReason: MEMBER_DELETE_REASON,
+  mapLayoutBlockedReason: MEMBER_MAP_LAYOUT_REASON,
   ...limits,
 });
 const UNKNOWN_ROLE_RULES: ItemEntryRules = Object.freeze({
   contentBlockedReason: UNKNOWN_ROLE_REASON,
   addBlockedReason: UNKNOWN_ROLE_REASON,
   deleteBlockedReason: UNKNOWN_ROLE_REASON,
+  mapLayoutBlockedReason: UNKNOWN_ROLE_REASON,
   ...limits,
 });
 

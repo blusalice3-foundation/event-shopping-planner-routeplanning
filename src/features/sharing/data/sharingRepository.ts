@@ -9,9 +9,11 @@ import {
   SHARING_RECORD_SCHEMA_VERSION,
   type DeviceSettingsRecord,
   type LocalEventIdentityChange,
+  type MapStateRecord,
   type NewRoomLink,
   type ReplicaRecord,
   type RoomLinkRecord,
+  type RouteStateRecord,
   type SharingDeviceSettings,
 } from "../types";
 import {
@@ -44,6 +46,14 @@ export interface SharingRepository {
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
   listReplicaItemIds(roomId: string): Promise<string[]>;
   listReplicas(roomId: string): Promise<ReplicaRecord[]>;
+  /** Records this version cannot read are left out: they are only hints. */
+  listMapStates(roomId: string): Promise<MapStateRecord[]>;
+  putMapStates(
+    records: readonly MapStateRecord[],
+    removed?: readonly { roomId: string; mapId: string }[],
+  ): Promise<void>;
+  listRouteStates(roomId: string): Promise<RouteStateRecord[]>;
+  putRouteStates(records: readonly RouteStateRecord[]): Promise<void>;
   /** The settings of this device; the defaults when none can be read. */
   readDeviceSettings(): Promise<SharingDeviceSettings>;
   /**
@@ -75,6 +85,42 @@ const isReplicaRecord = (value: unknown, roomId: string): boolean => {
     typeof record.rowVersion === "number" &&
     Number.isInteger(record.rowVersion) &&
     record.rowVersion >= 1
+  );
+};
+
+const isVersion = (value: unknown, min: number): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= min;
+
+const isMapStateRecord = (
+  value: unknown,
+  roomId: string,
+): value is MapStateRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<MapStateRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === roomId &&
+    typeof record.mapId === "string" &&
+    typeof record.mapKey === "string" &&
+    isVersion(record.contentVersion, 1) &&
+    typeof record.contentHash === "string" &&
+    (record.state === "applied" || record.state === "rejected")
+  );
+};
+
+const isRouteStateRecord = (
+  value: unknown,
+  roomId: string,
+): value is RouteStateRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<RouteStateRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === roomId &&
+    typeof record.dayKey === "string" &&
+    isVersion(record.rowVersion, 0) &&
+    (record.sent === null || typeof record.sent === "string") &&
+    typeof record.unsent === "boolean"
   );
 };
 
@@ -293,6 +339,66 @@ export function createSharingRepository(
             if (!isReplicaRecord(value, roomId)) throw unknownRecord();
             return value as ReplicaRecord;
           });
+        },
+      ),
+
+    listMapStates: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.mapState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown[] = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.mapState)
+              .index(SHARING_ROOM_INDEX)
+              .getAll(roomId),
+          );
+          return stored.filter((value): value is MapStateRecord =>
+            isMapStateRecord(value, roomId),
+          );
+        },
+      ),
+
+    putMapStates: (records, removed = []) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.mapState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.mapState);
+          for (const key of removed)
+            await sharingRequest(store.delete([key.roomId, key.mapId]));
+          for (const record of records) await sharingRequest(store.put(record));
+        },
+      ),
+
+    listRouteStates: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.routeState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown[] = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.routeState)
+              .index(SHARING_ROOM_INDEX)
+              .getAll(roomId),
+          );
+          return stored.filter((value): value is RouteStateRecord =>
+            isRouteStateRecord(value, roomId),
+          );
+        },
+      ),
+
+    putRouteStates: (records) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.routeState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.routeState);
+          for (const record of records) await sharingRequest(store.put(record));
         },
       ),
 

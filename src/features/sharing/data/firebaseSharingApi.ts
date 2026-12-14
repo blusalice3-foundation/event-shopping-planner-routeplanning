@@ -7,6 +7,7 @@
  * and being applied later, after the user was told it failed.
  */
 import {
+  Bytes,
   Timestamp,
   arrayRemove,
   arrayUnion,
@@ -24,7 +25,9 @@ import {
   sum,
   where,
   type DocumentData,
+  type DocumentSnapshot,
   type Firestore,
+  type QueryDocumentSnapshot,
   type Transaction,
 } from "firebase/firestore";
 import {
@@ -43,9 +46,23 @@ import {
   type ServerItemOperationKind,
   type ServerItemRecord,
 } from "../domain/sharedItem";
+import {
+  MAP_ENCODING,
+  MAP_LIMITS,
+  parseLayoutDocument,
+  parseMapCatalog,
+  parseRouteDocument,
+  type MapPart,
+} from "../domain/sharedMap";
 import { decideItemOperation } from "../domain/syncOperations";
 import { toSharingServerError } from "./firebaseErrors";
-import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
+import type {
+  ItemOperationResult,
+  LayoutRead,
+  MapCatalogEntry,
+  RouteEntry,
+  SharingServerApi,
+} from "./sharingServerApi";
 
 /** Timestamps become milliseconds; everything else is passed through. */
 const plain = (data: DocumentData | undefined): unknown =>
@@ -115,6 +132,28 @@ function readItemRecord(itemId: string, data: DocumentData): ServerItemRecord {
   };
 }
 
+const readCatalog = (entry: QueryDocumentSnapshot): MapCatalogEntry => ({
+  mapId: entry.id,
+  catalog: parseMapCatalog(entry.id, entry.data()),
+});
+
+const readLayout = (snapshot: DocumentSnapshot): LayoutRead =>
+  snapshot.exists()
+    ? (parseLayoutDocument(snapshot.data()) ?? "unreadable")
+    : null;
+
+const readRoute = (entry: QueryDocumentSnapshot): RouteEntry => {
+  const data = entry.data();
+  const updatedAt: unknown = data.updatedAt;
+  return {
+    dayId: entry.id,
+    route: parseRouteDocument(
+      data,
+      updatedAt instanceof Timestamp ? updatedAt.toMillis() : null,
+    ),
+  };
+};
+
 const run = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
     return await work();
@@ -131,6 +170,17 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
     doc(db, "sharingRooms", roomId, "joinProofs", uid);
   const itemsOf = (roomId: string) =>
     collection(db, "sharingRooms", roomId, "items");
+  const mapsOf = (roomId: string) =>
+    collection(db, "sharingRooms", roomId, "maps");
+  const mapRef = (roomId: string, mapId: string) => doc(mapsOf(roomId), mapId);
+  const partRef = (roomId: string, mapId: string, index: number) =>
+    doc(db, "sharingRooms", roomId, "maps", mapId, "parts", String(index));
+  const layoutRef = (roomId: string) =>
+    doc(db, "sharingRooms", roomId, "layout", "current");
+  const routesOf = (roomId: string, uid: string) =>
+    collection(db, "sharingRooms", roomId, "members", uid, "routes");
+  const routeRef = (roomId: string, uid: string, dayId: string) =>
+    doc(routesOf(roomId, uid), dayId);
   const inviteRef = (inviteId: string) => doc(db, "sharingInvites", inviteId);
   const userRef = (uid: string) => doc(db, "sharingUsers", uid);
   const write = (work: (transaction: Transaction) => void): Promise<void> =>
@@ -549,9 +599,153 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
           memberUids: arrayRemove(input.uid),
           updatedAt: serverTimestamp(),
         });
+        for (const dayId of input.routeDayIds ?? [])
+          transaction.delete(routeRef(input.roomId, input.uid, dayId));
         transaction.delete(memberRef(input.roomId, input.uid));
         transaction.delete(proofRef(input.roomId, input.uid));
         transaction.set(userRef(input.uid), listsData(input.lists));
+      }),
+
+    listMaps: (roomId) =>
+      run(async () =>
+        (await getDocsFromServer(mapsOf(roomId))).docs.map(readCatalog),
+      ),
+
+    watchMaps: (roomId, handlers) =>
+      onSnapshot(
+        mapsOf(roomId),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          handlers.next(snapshot.docs.map(readCatalog));
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    getMapParts: (roomId, mapId, partCount) =>
+      run(async () => {
+        const snapshots = await Promise.all(
+          Array.from({ length: partCount }, (_, index) =>
+            getDocFromServer(partRef(roomId, mapId, index)),
+          ),
+        );
+        const parts: MapPart[] = [];
+        snapshots.forEach((snapshot, partIndex) => {
+          const data = snapshot.data();
+          if (!data) return;
+          const contentVersion: unknown = data.contentVersion;
+          const bytes: unknown = data.data;
+          // A part in another shape counts as missing: the map is not used.
+          if (typeof contentVersion !== "number" || !(bytes instanceof Bytes))
+            return;
+          parts.push({ partIndex, contentVersion, data: bytes.toUint8Array() });
+        });
+        return parts;
+      }),
+
+    putMap: (roomId, uid, map) =>
+      write((transaction) => {
+        transaction.set(mapRef(roomId, map.mapId), {
+          mapKey: map.mapKey,
+          contentVersion: map.contentVersion,
+          contentHash: map.contentHash,
+          encoding: MAP_ENCODING,
+          partCount: map.partCount,
+          compressedBytes: map.compressedBytes,
+          expandedBytes: map.expandedBytes,
+          halls: map.halls.map((hall) => ({ ...hall })),
+          rowVersion: map.rowVersion,
+          updatedByUid: uid,
+          updatedAt: serverTimestamp(),
+        });
+        map.parts?.forEach((part, index) =>
+          transaction.set(partRef(roomId, map.mapId, index), {
+            contentVersion: map.contentVersion,
+            data: Bytes.fromUint8Array(part),
+          }),
+        );
+        for (const index of map.surplusParts)
+          transaction.delete(partRef(roomId, map.mapId, index));
+        if (map.add)
+          transaction.update(roomRef(roomId), {
+            mapIds: arrayUnion(map.mapId),
+            updatedAt: serverTimestamp(),
+          });
+      }),
+
+    deleteMap: (roomId, mapId, detach) =>
+      write((transaction) => {
+        if (detach)
+          transaction.update(roomRef(roomId), {
+            mapIds: arrayRemove(mapId),
+            updatedAt: serverTimestamp(),
+          });
+        transaction.delete(mapRef(roomId, mapId));
+        for (let index = 0; index < MAP_LIMITS.partsPerMap; index += 1)
+          transaction.delete(partRef(roomId, mapId, index));
+      }),
+
+    getLayout: (roomId) =>
+      run(async () => readLayout(await getDocFromServer(layoutRef(roomId)))),
+
+    watchLayout: (roomId, handlers) =>
+      onSnapshot(
+        layoutRef(roomId),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          handlers.next(readLayout(snapshot));
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    putLayout: (roomId, uid, days, rowVersion) =>
+      write((transaction) =>
+        transaction.set(layoutRef(roomId), {
+          days,
+          rowVersion,
+          updatedByUid: uid,
+          updatedAt: serverTimestamp(),
+        }),
+      ),
+
+    deleteLayout: (roomId) =>
+      write((transaction) => transaction.delete(layoutRef(roomId))),
+
+    listRoutes: (roomId, memberUid) =>
+      run(async () =>
+        (await getDocsFromServer(routesOf(roomId, memberUid))).docs.map(
+          readRoute,
+        ),
+      ),
+
+    watchRoutes: (roomId, memberUid, handlers) =>
+      onSnapshot(
+        routesOf(roomId, memberUid),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          handlers.next(snapshot.docs.map(readRoute));
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    putRoute: (roomId, uid, dayId, route, rowVersion) =>
+      write((transaction) =>
+        transaction.set(routeRef(roomId, uid, dayId), {
+          dayKey: route.dayKey,
+          itemIds: [...route.itemIds],
+          hallOrder: route.hallOrder,
+          hallVisitLists: route.hallVisitLists,
+          rowVersion,
+          updatedAt: serverTimestamp(),
+        }),
+      ),
+
+    deleteRoutes: (roomId, memberUid, dayIds) =>
+      write((transaction) => {
+        for (const dayId of dayIds)
+          transaction.delete(routeRef(roomId, memberUid, dayId));
       }),
   };
 }

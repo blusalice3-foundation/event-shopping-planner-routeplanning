@@ -12,6 +12,7 @@ import {
   type SharingServerErrorCode,
 } from "./serverErrors";
 import type { SharedItemFields } from "./sharedItem";
+import type { SharedRoute } from "./sharedMap";
 import type { ItemFieldChange } from "./syncOperations";
 
 export type RoomSyncPhase =
@@ -70,6 +71,39 @@ export interface PurchaseMark {
   self: boolean;
 }
 
+/** A member's route of one day as the room holds it. */
+export interface ReceivedRoute extends SharedRoute {
+  /** When the server took it (milliseconds); null when not known. */
+  updatedAt: number | null;
+}
+
+/** The distribution of maps, halls and per-day settings of one room. */
+export interface RoomMapShareView {
+  /** A send (host) or a receive (member) is running. */
+  working: boolean;
+  /** Maps handled in the run, of those it has to handle. */
+  done: number;
+  total: number;
+  /** Host: changes of maps, halls or settings that are not on the server. */
+  unsent: boolean;
+  /** What could not be sent, or could not be put into the event. */
+  problems: readonly string[];
+  /** The server has answered and everything usable has been handled. */
+  settled: boolean;
+}
+
+/** The sharing of routes of one room. */
+export interface RoomRouteShareView {
+  /** A route of this device differs from what the server holds. */
+  unsent: boolean;
+  problem: string | null;
+  /**
+   * The members whose routes are followed, with what the server holds of
+   * each. Null: the server has not answered yet.
+   */
+  watched: ReadonlyMap<string, readonly ReceivedRoute[] | null>;
+}
+
 export interface RoomSyncView {
   roomId: string;
   eventName: string;
@@ -90,6 +124,9 @@ export interface RoomSyncView {
   marks: ReadonlyMap<string, PurchaseMark>;
   /** When the server last confirmed that this device is up to date. */
   lastConfirmedAt: number | null;
+  /** Absent where the session does not share maps and routes. */
+  maps?: RoomMapShareView;
+  routes?: RoomRouteShareView;
 }
 
 export interface SharingSyncState {
@@ -131,6 +168,12 @@ export interface SharingSync {
    * again when they differ, and starts a stopped room again.
    */
   refresh(roomId: string): Promise<void>;
+  /**
+   * The members of a room whose routes are followed from now on (protocol
+   * 5.9). An empty list ends the following. The account's own routes are
+   * never followed.
+   */
+  watchRoutes(roomId: string, memberUids: readonly string[]): void;
   stop(): void;
 }
 
@@ -199,6 +242,33 @@ export function describeRoomSync(view: RoomSyncView): {
       tone: "working",
       label: `送信中 ${view.pendingCount}件`,
       detail: "この端末の変更を送っています。",
+    };
+  // The purchase records are in order. The maps, halls, per-day settings and
+  // routes are told apart, so that "同期済み" is never shown over something
+  // that is not on the server or not in this event (SHR-SYNC-008).
+  const { maps, routes } = view;
+  if (maps?.problems.length || routes?.problem)
+    return {
+      tone: "attention",
+      label: "地図・回る順番を確認",
+      detail:
+        "地図や回る順番に、送れないもの、または取り込めないものがあります。下の説明を確かめてください。購入の記録の共有は続いています。",
+    };
+  if (maps?.working)
+    return {
+      tone: "working",
+      label: view.role === "host" ? "地図を送信中" : "地図を受信中",
+      detail:
+        view.role === "host"
+          ? "地図、ホール、日ごとの設定を送っています。"
+          : "地図、ホール、日ごとの設定を受け取っています。",
+    };
+  if (maps?.unsent || routes?.unsent)
+    return {
+      tone: "working",
+      label: "未送信あり",
+      detail:
+        "地図や回る順番の変更に、まだサーバーへ送っていないものがあります。購入の記録は、サーバーが確定した内容と一致しています。",
     };
   return {
     tone: "synced",

@@ -57,6 +57,7 @@ const backup = (
   idPrefix: string,
   executeMode: boolean,
   withMap = false,
+  executeOrder: readonly number[] = [1, 2, 3],
 ) => ({
   kind: "event-shopping-planner-backup",
   version: 1,
@@ -83,7 +84,7 @@ const backup = (
     executeModeItems: executeMode
       ? {
           [eventName]: {
-            "1日目": [1, 2, 3].map((index) => `${idPrefix}-${index}`),
+            "1日目": executeOrder.map((index) => `${idPrefix}-${index}`),
           },
         }
       : {},
@@ -99,7 +100,7 @@ const backup = (
             hallVisitLists: [
               {
                 hallId: "hall",
-                itemIds: [1, 2, 3].map((index) => `${idPrefix}-${index}`),
+                itemIds: executeOrder.map((index) => `${idPrefix}-${index}`),
               },
             ],
           }),
@@ -158,6 +159,70 @@ export const resetServer = async (): Promise<void> => {
     },
   );
 };
+
+/**
+ * The documents of a collection as the server holds them, read past the
+ * rules: each with its ID and its fields in Firestore's own notation.
+ */
+export const serverDocuments = async (
+  collectionPath: string,
+): Promise<Array<{ id: string; fields: Record<string, unknown> }>> => {
+  const response = await fetch(
+    `${FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collectionPath}?pageSize=300`,
+    { headers: { authorization: "Bearer owner" } },
+  );
+  if (!response.ok)
+    throw new Error(
+      `GET ${collectionPath} answered ${response.status}: ${await response.text()}`,
+    );
+  const body = (await response.json()) as {
+    documents?: Array<{ name: string; fields?: Record<string, unknown> }>;
+  };
+  return (body.documents ?? []).map((document) => ({
+    id: document.name.slice(document.name.lastIndexOf("/") + 1),
+    fields: document.fields ?? {},
+  }));
+};
+
+/**
+ * What the application has saved in one of its stores, without its own
+ * bookkeeping: `[key, value]` pairs in the order of the keys. A store that
+ * keeps one record for each day or map gives the path of each record (the
+ * event's name, then the day or the map's name) as the key.
+ */
+export const savedInStore = (
+  page: Page,
+  storeName: string,
+): Promise<Array<[string, unknown]>> =>
+  page.evaluate(async (name) => {
+    const settled = <T>(request: IDBRequest<T>): Promise<T> =>
+      new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const database = await settled(indexedDB.open("EventShoppingPlannerDB"));
+    try {
+      const store = database.transaction(name).objectStore(name);
+      const keys = await settled(store.getAllKeys());
+      const values = await settled(store.getAll());
+      const recordPrefix = "__esp_internal__:day-record:v1:";
+      return keys.flatMap((key, index): Array<[string, unknown]> => {
+        const text = String(key);
+        const value = values[index] as { kind?: unknown; value?: unknown };
+        if (text.startsWith(recordPrefix))
+          return [[text.slice(recordPrefix.length), value.value]];
+        // The app's own records, and the head that counts the records.
+        if (
+          text.startsWith("__esp_internal__:") ||
+          value?.kind === "event-shopping-planner-day-records"
+        )
+          return [];
+        return [[text, value]];
+      });
+    } finally {
+      database.close();
+    }
+  }, storeName);
 
 /**
  * One device: its own storage, and a Google account. Google's login page is
@@ -243,7 +308,8 @@ export const signIn = async (page: Page): Promise<void> => {
  * `executeMode` the items are in the list where purchases are recorded; with
  * `withMap` the event has a map of its first day. With `overExisting` the
  * device already holds items under that name: the app shows what will be
- * replaced and asks once more.
+ * replaced and asks once more. `executeOrder` is the order of the items in
+ * the list where purchases are recorded (the order the device visits them).
  */
 export const restoreEvent = async (
   page: Page,
@@ -252,6 +318,7 @@ export const restoreEvent = async (
   executeMode = false,
   withMap = false,
   overExisting = false,
+  executeOrder: readonly number[] = [1, 2, 3],
 ): Promise<void> => {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
@@ -259,7 +326,9 @@ export const restoreEvent = async (
       name: "sharing-browser-test-backup.json",
       mimeType: "application/json",
       buffer: Buffer.from(
-        JSON.stringify(backup(eventName, idPrefix, executeMode, withMap)),
+        JSON.stringify(
+          backup(eventName, idPrefix, executeMode, withMap, executeOrder),
+        ),
         "utf8",
       ),
     });

@@ -6,6 +6,7 @@ import {
   UNKNOWN_ROLE_REASON,
 } from "./itemChangeGuard";
 import {
+  MEMBER_MAP_LAYOUT_REASON,
   SHARED_PRICE_LIMIT_REASON,
   SHARED_QUANTITY_LIMIT_REASON,
   sharedItemEntryRules,
@@ -33,6 +34,27 @@ describe("sharedItemEntryRules", () => {
     expect(rules.contentBlockedReason).toBe(UNKNOWN_ROLE_REASON);
     expect(rules.addBlockedReason).toBe(UNKNOWN_ROLE_REASON);
     expect(rules.deleteBlockedReason).toBe(UNKNOWN_ROLE_REASON);
+  });
+
+  // SHR-MAP-002: only the host changes maps, halls and the hall of an item.
+  it("leaves the maps and halls to the host", () => {
+    expect(sharedItemEntryRules("host").mapLayoutBlockedReason).toBeNull();
+  });
+
+  it("stops a member before a change of a map or a hall, with its own reason", () => {
+    expect(sharedItemEntryRules("member").mapLayoutBlockedReason).toBe(
+      MEMBER_MAP_LAYOUT_REASON,
+    );
+    expect(MEMBER_MAP_LAYOUT_REASON).toBe(
+      "共有中のイベントでは、地図の取り込み、ブロックとホールの編集、使う地図の選択、ホールへの割り当ての変更は、共有を作成した人だけができます。",
+    );
+    expect(MEMBER_MAP_LAYOUT_REASON).not.toBe(MEMBER_CONTENT_REASON);
+  });
+
+  it("stops a change of a map or a hall while the role is not known", () => {
+    expect(sharedItemEntryRules(null).mapLayoutBlockedReason).toBe(
+      UNKNOWN_ROLE_REASON,
+    );
   });
 
   it("returns the same object for the same role", () => {
