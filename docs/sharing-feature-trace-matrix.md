@@ -38,7 +38,8 @@
     例外は`SHR-FLG-004`で、手動の確認も`19abf29`のbuildで行ったので、付けた（下の「G1の残りの手動の
     確認」）。2026-12-16に、同じ理由で、`SHR-FLG-003`、`SHR-JOIN-001`、`SHR-LIFE-002`、`SHR-LIFE-007`、
     `SHR-UX-009`にも付けた（下の「G3〜G6の、test用projectでの確認」。環境は、test用project、実際の
-    Google login、desktop Chrome、desktop Edge、Android）。
+    Google login、desktop Chrome、desktop Edge、Android）。同じ日に、`SHR-NFR-001`にも付けた（下の
+    「性能の測定の2回目」。利用者の決定による）。
   - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
   - `NOT AVAILABLE`: 実装または試験の基盤が、まだない。
 - M1で追加した試験は、commit `b4088bb`で通っている。これは開発中の確認であり、release gateの`PASS`には
@@ -203,6 +204,11 @@
   （`M-NFR-001`。2026-12-15）も、`19abf29`で行ったことになるが、1回目の失敗の扱いが決まっていないので、
   `NOT RUN`のままにした（G1の扱いと一緒に決める）。`SHR-NFR-010`、`SHR-NFR-011`、`SHR-ROUTE-004`
   （共有中の性能）は、測っていない（性能未確認）。
+  - 決定（2026-12-16、利用者。2回目の結果を見たうえで）: 検証計画4章のG1を、`PASS`へ戻す。1回目の
+    失敗の記録は、残す。これに合わせて、`SHR-NFR-001`を`PASS`へ変えた（検証計画3章のcommandと、性能
+    4群の各5回の測定が、`19abf29`で通り、`M-NFR-001`も、`19abf29`のbuildで行った）。測ったのは、共有
+    OFFのbuildである。`SHR-LOC-001`は、`NOT RUN`（一部）のままである（「一部」の区分は、見直して
+    いない）。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
@@ -407,7 +413,7 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 
 | 要件ID        | 期待結果   | 自動                                                                                                                                                                                                                                  | 手動                                                                    | 段階       | 状態              |
 | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------- | ----------------- |
-| `SHR-NFR-001` | 3、6.3、15 | `A-NFR-001`: 検証計画3章のcommand（gate OFFのbuild）、性能4群の測定（手動で起動）                                                                                                                                                     | `M-NFR-001`: gate OFFのbuildで既存の操作を行う                          | 各段階     | `NOT RUN`         |
+| `SHR-NFR-001` | 3、6.3、15 | `A-NFR-001`: 検証計画3章のcommand（gate OFFのbuild）、性能4群の測定（手動で起動）                                                                                                                                                     | `M-NFR-001`: gate OFFのbuildで既存の操作を行う                          | 各段階     | `PASS`            |
 | `SHR-NFR-002` | 15         | `A-NFR-002`: 件数の計測（emulator。`measure-emulator.mjs`）。時間は未実装                                                                                                                                                             | `M-NFR-002`: 低速なmobile回線で実測する（利用者）                       | M2、M6     | `NOT RUN`（一部） |
 | `SHR-NFR-003` | 7、10      | `A-NFR-003`: integration（`sharingRepository.integration.test.ts`。replicaとoutbox。databaseを開き直した後も残る）、unit（`sharingSync.offline.test.ts`）、E2E（`sharing-offline-lifecycle.spec.ts`。再読み込みの後）                 | `M-NFR-003`: PWAをbackgroundから戻す（利用者）                          | M1、M5     | `NOT RUN`         |
 | `SHR-NFR-004` | 10、16     | `A-NFR-004`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）、unit（`sharingSync.offline.test.ts`。同期を始めるときに、server gateとprotocol versionを確かめる）、emulator（`sharingSync.emulator.test.ts`。gateが閉じているとき） | `M-NFR-004`: 旧clientの停止をrehearsalする（利用者）                    | M2、M5、M6 | `NOT RUN`（一部） |
