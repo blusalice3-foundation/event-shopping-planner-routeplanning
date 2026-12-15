@@ -76,7 +76,19 @@ function hostingConfig() {
       public: "dist",
       ignore: ["**/.*"],
       headers: [
-        { source: "**", headers: headersOf("/(.*)") },
+        {
+          source: "**",
+          headers: [
+            ...headersOf("/(.*)"),
+            // M6 (stop rehearsal, 2026-12-15): Firebase Hosting answers with
+            // max-age=3600 by default. A browser then hands a new service
+            // worker the index.html of the build before, out of its HTTP
+            // cache, and the app stops at "active-worker-identity-mismatch".
+            // The real delivery sets no Cache-Control for the page, and its
+            // host is expected to have the page checked again each time.
+            { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
+          ],
+        },
         { source: "/sw.js", headers: headersOf("/sw.js") },
         { source: "/release-identity.json", headers: headersOf("/release-identity.json") },
       ],
