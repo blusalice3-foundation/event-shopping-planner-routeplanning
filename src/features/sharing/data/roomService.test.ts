@@ -340,6 +340,76 @@ describe("invites", () => {
     });
   });
 
+  // 検証計画8.4：参加の書込と重なって拒否された招待の作成は、roomを読み直して1回だけ送り直す。
+  it("sends a refused invite once more, after reading the room again", async () => {
+    const { world, host } = setup();
+    const { roomId } = await openRoom(host);
+    const sentBefore = callsOf(world, "createInvite");
+    const readsBefore = callsOf(world, "getRoom");
+    world.failNext("createInvite", new SharingServerError("not_authorized"));
+    const invite = await issueInvite(host, roomId);
+    expect(callsOf(world, "createInvite") - sentBefore).toBe(2);
+    expect(callsOf(world, "getRoom") - readsBefore).toBe(2);
+    expect(
+      (await listRoomInvites(host, roomId)).map((entry) => entry.inviteId),
+    ).toContain(invite.inviteId);
+  });
+
+  it("tells the host when the invite is refused a second time", async () => {
+    const { host } = setup();
+    const { roomId } = await openRoom(host);
+    const createInvite = vi.fn(() =>
+      Promise.reject(new SharingServerError("not_authorized")),
+    );
+    const refusing: RoomServiceContext = {
+      ...host,
+      server: new Proxy(host.server, {
+        get: (target, property) =>
+          property === "createInvite"
+            ? createInvite
+            : Reflect.get(target, property),
+      }),
+    };
+    await expect(issueInvite(refusing, roomId)).rejects.toMatchObject({
+      code: "not_authorized",
+    });
+    expect(createInvite).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not send a refused invite again for a room that has ended meanwhile, or after another failure", async () => {
+    const { world, host } = setup();
+    const { roomId } = await openRoom(host);
+    const createInvite = vi.fn(() => {
+      world.rooms.set(roomId, {
+        ...world.rooms.get(roomId)!,
+        status: "closed",
+      });
+      return Promise.reject(new SharingServerError("not_authorized"));
+    });
+    const ending: RoomServiceContext = {
+      ...host,
+      server: new Proxy(host.server, {
+        get: (target, property) =>
+          property === "createInvite"
+            ? createInvite
+            : Reflect.get(target, property),
+      }),
+    };
+    await expect(issueInvite(ending, roomId)).rejects.toMatchObject({
+      code: "room_closed",
+    });
+    expect(createInvite).toHaveBeenCalledTimes(1);
+
+    const other = setup();
+    const opened = await openRoom(other.host);
+    const sentBefore = callsOf(other.world, "createInvite");
+    other.world.failNext("createInvite", new SharingServerError("network"));
+    await expect(issueInvite(other.host, opened.roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(callsOf(other.world, "createInvite") - sentBefore).toBe(1);
+  });
+
   // 招待のURLは端末へ保存しない。ホストはサーバーから読み直す。
   it("are found again from the server, newest first, and can be revoked", async () => {
     const { clock, host } = setup();

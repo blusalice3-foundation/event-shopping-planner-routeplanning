@@ -411,17 +411,34 @@ export async function listRoomInvites(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** A new invite for an open room. It ends with the room. */
-export async function issueInvite(
+/** The host's open room, or the reason no invite can be made for it. */
+async function requireRoomForInvite(
   context: RoomServiceContext,
   roomId: string,
-): Promise<InviteDocument> {
+): Promise<RoomDocument> {
   const room = await requireRoom(context, roomId);
   requireHost(context, room);
   const phase = roomPhase(room, context.now());
   if (phase === "initializing") throw fail("room_initializing");
   if (phase === "closed") throw fail("room_closed");
   if (phase === "expired") throw fail("room_expired");
+  return room;
+}
+
+/**
+ * A new invite for an open room. It ends with the room.
+ *
+ * The rule of a new invite reads the room. A join that writes the room at the
+ * same moment can make that read fail, and the server then answers with a
+ * refusal that names no reason (検証計画8.4). So a refused invite is sent
+ * once more, after the room is read again: when the room no longer allows an
+ * invite, the caller is told that reason instead.
+ */
+export async function issueInvite(
+  context: RoomServiceContext,
+  roomId: string,
+): Promise<InviteDocument> {
+  const room = await requireRoomForInvite(context, roomId);
   const inviteId = createInviteSecret(context.random);
   const invite = {
     inviteId,
@@ -433,7 +450,13 @@ export async function issueInvite(
     maxMembers: room.maxMembers,
     expiresAt: room.expiresAt,
   };
-  await context.server.createInvite(invite);
+  try {
+    await context.server.createInvite(invite);
+  } catch (error) {
+    if (!isSharingServerError(error, "not_authorized")) throw error;
+    await requireRoomForInvite(context, roomId);
+    await context.server.createInvite(invite);
+  }
   return { ...invite, createdAt: context.now() };
 }
 

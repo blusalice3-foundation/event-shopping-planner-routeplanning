@@ -256,9 +256,11 @@ describe.skipIf(!emulatorHost)(
         // the emulator that read fails when the join's write to the room
         // lands at the same moment (the server then reports a refusal; the
         // sender of item operations sends again for the same reason,
-        // sharingSync.ts). The host is told, nothing is half done, and making
-        // the invite again works. Whether a real project answers the same way
-        // is not known from here.
+        // sharingSync.ts). `issueInvite` reads the room again and sends the
+        // invite once more, so the host normally gets the new invite. When
+        // the second try is refused too, the host is told, nothing is half
+        // done, and making the invite again works. Whether a real project
+        // answers the same way is not known from here.
         const hostRefusal = refusalOf(replaced);
         hostOutcomes.add(hostRefusal ?? "made");
         let fresh: InviteDocument;
