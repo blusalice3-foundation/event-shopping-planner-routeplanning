@@ -786,7 +786,11 @@ test("a failed long-press save keeps the current day and persisted modes", async
   });
   await page.getByRole("button", { name: /^2日目/ }).hover();
   await page.mouse.down();
-  await expect(page.getByRole("alert")).toContainText("長押し保存失敗の検証");
+  // A build with sharing has one more alert region on this screen (the
+  // announcer of ItemEntryNotice), so the failure's alert is found by its text.
+  await expect(
+    page.getByRole("alert").filter({ hasText: "長押し保存失敗の検証" }),
+  ).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('[data-item-id="1"]')).toBeVisible();
   await expect(page.locator('[data-item-id="2"]')).toHaveCount(0);
