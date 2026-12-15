@@ -449,9 +449,9 @@ describe("Service Worker precache restore", () => {
     initial: Array<[string, string]> = [],
   ) => {
     const stored = new Map<string, string>(initial);
-    const addAll = vi.fn(async (urls: string[]) => {
+    const addAll = vi.fn(async (requests: Request[]) => {
       const bodies = await Promise.all(
-        urls.map(async (url) => {
+        requests.map(async ({ url }) => {
           const response = await network(url);
           if (!response.ok) throw new TypeError("Request failed.");
           return [url, await response.text()] as const;
@@ -482,7 +482,16 @@ describe("Service Worker precache restore", () => {
     });
 
     expect(addAll).toHaveBeenCalledOnce();
-    expect(addAll).toHaveBeenCalledWith([shellUrl, identityUrl]);
+    // The refill is the install request: past the browser HTTP cache.
+    expect(
+      (addAll.mock.calls[0]?.[0] ?? []).map(({ cache, url }) => ({
+        cache,
+        url,
+      })),
+    ).toEqual([
+      { cache: "reload", url: shellUrl },
+      { cache: "reload", url: identityUrl },
+    ]);
     expect(stored.get(shellUrl)).toBe("network shell");
     expect(postResponse).toHaveBeenCalledOnce();
     expect(postResponse).toHaveBeenCalledWith(
@@ -637,6 +646,77 @@ describe("Service Worker precache restore", () => {
         canonicalIdentityBytes: identityBytes,
       }),
     );
+  });
+});
+
+describe("Service Worker precache install", () => {
+  const dispatchInstall = (listener: EventListener): Promise<unknown> => {
+    let installTask: Promise<unknown> | undefined;
+    const event = {
+      waitUntil(promise: Promise<unknown>) {
+        installTask = promise;
+      },
+    } as unknown as WorkerExtendableEvent;
+
+    listener(event);
+    if (!installTask) {
+      throw new Error("Service Worker did not extend the install event.");
+    }
+    return installTask;
+  };
+
+  it("fetches every precache entry past the browser HTTP cache", async () => {
+    const addAll = vi.fn(async (_requests: RequestInfo[]) => undefined);
+    const open = vi.fn(async () => ({ addAll }));
+    vi.stubGlobal("caches", { open });
+    const listeners = await bootWorkerListeners([]);
+    const installListener = listeners.get("install");
+    if (!installListener) {
+      throw new Error("Service Worker install listener is missing.");
+    }
+
+    await expect(dispatchInstall(installListener)).resolves.toBeUndefined();
+
+    expect(open).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledWith(
+      `event-shopping-planner-precache-${"1".repeat(40)}-${"2".repeat(64)}`,
+    );
+    expect(addAll).toHaveBeenCalledOnce();
+    const requests = addAll.mock.calls[0]?.[0] ?? [];
+    expect(requests.every((request) => request instanceof Request)).toBe(true);
+    expect(
+      (requests as Request[]).map(({ cache, method, url }) => ({
+        cache,
+        method,
+        url,
+      })),
+    ).toEqual([
+      {
+        cache: "reload",
+        method: "GET",
+        url: "https://planner.test/index.html",
+      },
+      {
+        cache: "reload",
+        method: "GET",
+        url: `https://planner.test/release-identity.${"1".repeat(40)}.${"2".repeat(64)}.json`,
+      },
+    ]);
+  });
+
+  it("fails the install when a precache entry cannot be fetched", async () => {
+    const fetchError = new TypeError("Failed to fetch");
+    const addAll = vi.fn(async () => {
+      throw fetchError;
+    });
+    vi.stubGlobal("caches", { open: vi.fn(async () => ({ addAll })) });
+    const listeners = await bootWorkerListeners([]);
+    const installListener = listeners.get("install");
+    if (!installListener) {
+      throw new Error("Service Worker install listener is missing.");
+    }
+
+    await expect(dispatchInstall(installListener)).rejects.toBe(fetchError);
   });
 });
 

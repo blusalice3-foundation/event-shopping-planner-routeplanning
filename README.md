@@ -698,7 +698,7 @@ npm run dev
 
 依存関係を`npm ci`で導入した後、`npm run quality`を実行してください。CIはこれに加えて、使い捨てDBの試験、QAビルド、Release Aビルド、ブラウザ・アクセシビリティ試験なども実行します。ESLintはerrorとwarningのどちらも0件を必須にします。`npm run lint:fix`は自動修正できる違反だけを変更するため、実行後に差分を確認し、残った違反は手動で修正してください。
 
-本番ビルドは `dist` に出力されます。PWAを有効にするにはHTTPSで配信し、アプリはドメインのルートへ配置してください。`vercel.json` にはSPA用フォールバック、セキュリティヘッダー、および生成物 `/sw.js` 向けの再検証ヘッダーがあります。配布時は実レスポンスでも `Cache-Control: public, max-age=0, must-revalidate` が適用されることを確認してください。
+本番ビルドは `dist` に出力されます。PWAを有効にするにはHTTPSで配信し、アプリはドメインのルートへ配置してください。`vercel.json` にはSPA用フォールバック、セキュリティヘッダー、および生成物 `/sw.js` 向けの再検証ヘッダーがあります。配布時は実レスポンスでも `Cache-Control: public, max-age=0, must-revalidate` が適用されることを確認してください。Service Workerは、インストール時にprecacheの全ファイルを、ブラウザのHTTPキャッシュを使わずに配信元から取得します（`cache: "reload"`）。配信先が `index.html` などをキャッシュさせるヘッダー（例：`max-age=3600`）で返していても、更新後のprecacheへ1つ前のビルドのファイルは混ざりません。その代わり、更新のたびにprecache全体を取得し直します。
 
 `npm run test:release-a-browser`を実行する前に、`npm run build:release-a`と`npm run preview -- -- --host 127.0.0.1 --port 4173 --strictPort`を実行してください。この試験は一時Chrome profileだけを使用し、通常tab、second tab、同一profileのstandalone app-window相当、install可能性、active Service Workerの実ソースhashとoffline build identity、offline reload、online復帰、およびsyntheticな旧原本への物理削除呼出しが0件であることを確認します。結果名は`PREFLIGHT_PASS`であり、desktop/Androidの実installed PWA試験やHTTPS canary観測の代替ではありません。
 
