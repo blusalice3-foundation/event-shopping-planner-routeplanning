@@ -336,7 +336,7 @@ G0は、文書の確定のgateなので、対象は、確定を記録したcommi
 | ------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | G0     | `PASS`    | 未決だった6件が確定した（利用者の決定）。測っていないものは、15章の「上限の確定」に書いた                                                                                                                       |
 | G1     | `PASS`    | 自動の検査は、`19abf29`で通っている。残っていた手動の確認（`M-FLG-001`、`M-LOC-001`）も、`19abf29`のbuildで行い、期待どおりだった。見つけた点は、直さずに記録する（利用者の決定。下の「G1の残りの手動の確認」） |
-| G2〜G6 | `NOT RUN` | 上の「release候補のbuildでの短い確認の後の判定」のとおり（どのgateも、内容の一部しか、release候補で実行していない）                                                                                             |
+| G2〜G6 | `NOT RUN` | 上の「release候補のbuildでの短い確認の後の判定」と、下の「G2〜G6の、手元だけでできる確認」のとおり（どのgateも、内容の一部しか、release候補で実行していない）                                                   |
 
 G1の残りの手動の確認（2026-12-15。上の表の根拠。記録は`artifacts/sharing-m6-g1-manual-20261215/README.md`、
 実行計画5.7）:
@@ -369,6 +369,31 @@ G1の残りの手動の確認（2026-12-15。上の表の根拠。記録は`arti
   確認が、手元の配信と開発機のChrome、アプリ内ブラウザである。更新の案内が出ている間に、古いService
   Workerの下で新しいbuildの画面が動く状態は、手元の数回で見ただけで、実際の配信先、Edge、Android、
   roomに参加した後では、見ていない。共有OFFのbuildの性能は、測っていない（性能未確認。G5の内容）。
+
+G2〜G6の、手元だけでできる確認（2026-12-15。上の表の根拠。記録は
+`artifacts/sharing-m6-g2-g6-local-20261215/README.md`、実行計画5.7）:
+
+- 対象と環境: commit `19abf29`の、emulator用の設定のbuild（共有ON。未commitの変更が無い一時作業ツリーで
+  作った）。Firebaseのemulator、Playwrightのchromium、手元の`vite preview`。作り物のdata。test用projectと、
+  実際のFirestoreには、触れていない。Google loginは、行っていない（emulatorのloginである）。実際の端末、
+  Edge、Androidでは、見ていない。
+- 行ったのは、G2〜G6の残りのうち、利用者の承認と操作が要らないものだけである。どれも期待どおりで、
+  失敗は無かった。どのgateも、残りの一部だけなので、状態は、`NOT RUN`のままである。
+
+| Gate | 状態      | 手元の確認で、通ったもの（emulatorとchromium）                                                                                                                                                    | release候補で実行していないもの（この確認の後）                                                                                                                                                                 |
+| ---- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G2   | `NOT RUN` | 83件の照合の、emulatorの側（許可46、拒否37。想定と違うものは0件）                                                                                                                                 | 実際のFirestoreで、拒否されるべき操作が、1つずつ拒否されること（83件の、実際のFirestoreの側）                                                                                                                   |
+| G3   | `NOT RUN` | （手元の確認は、無い。自動試験の分は、上の表）                                                                                                                                                    | 5人での確認。実際のGoogle loginとtest用projectでの、memberを外す操作、招待の作り直しと停止、価格と数量とroute、hostの品目の追加と削除、地図の入れ替え                                                           |
+| G4   | `NOT RUN` | 1つの端末の2つのtab（担当でないtabの編集不可と理由、入力の拒否、担当のtabを閉じた後の引き継ぎ、再読み込みの後の同期）。気づいた点が1つある（下）                                                  | 機内モード、別のappからの復帰、installした画面、端末のsleep、長い時間の切断。実際の端末での複数tab（installした画面とtabの組み合わせを含む）                                                                    |
+| G5   | `NOT RUN` | 共有中の、実際のService Workerを通した更新（3回）。狭い幅（320pxと375px。共有の画面の25の場面）。keyboardだけでの、login、作成、招待、退出、終了と、focusの位置。同期の状態が、語と記号で出ること | 12章の項目を、対象のbrowserと端末で（logoutと再login、QR、installした画面、縦横、background、offline、cache clear、端末での狭い幅とkeyboard）。地図とrouteの画面の、狭い幅とkeyboard。性能（性能未確認）        |
+| G6   | `NOT RUN` | 終了の後の、memberの端末（停止の表示と案内、eventの変更、XLSXへの出力。16章の「explicit fallbackとXLSX退避」のうち、emulatorで見られる分）                                                        | 受付設定の切替、共有OFFのbuildの配信と戻し。5人、1日を通した利用、無料枠の実測。16章の、行っていない項目（rulesの修正のdeployと戻し、listener断からの収束、期限切れroomの削除、無料枠の超過の表示と回復、など） |
+
+- 気づいた点（利用者の判断を待つ。11章の末尾に、詳しく書いた）: 担当でないtabが、古い表示のまま担当を
+  引き継ぐと、再読み込みの前に、担当だったtabの変更が、「前回この端末で行い、まだ送っていない変更」
+  として「要確認」に出る。何も選ばなければ、serverへは送られない。再読み込みすると、消える。
+  「この端末の変更をもう一度送る」を選んだ場合は、試していない。codeも、仕様も、変えていない。
+- 行っていないもの: 上の表の右の欄。性能（性能未確認）。
+- 判定: G2〜G6は、`NOT RUN`のままにする。`FAIL`とは、書かない（期待した結果に反したものは、無い）。
 
 ## 5. 要件trace
 
@@ -985,6 +1010,29 @@ M5で試験していないもの:
 - 再読み込みが必要なtabでは、共有の画面で結び直しを示さない。
 - 安全なexclusive lockを利用できない場合は共有sessionを開始しない。
 
+2026-12-15の、release候補のbuildでの確認（commit `19abf29`のemulator用のbuild。emulatorとPlaywrightの
+chromium。1つのbrowserの中の2つのtab。実際の端末では、見ていない。記録は、
+`artifacts/sharing-m6-g2-g6-local-20261215/README.md`）:
+
+- 上の項目のうち、見て、期待どおりだったもの: 2つのtabが同じroomを開く。送受信を行うtabが1つだけで
+  ある。lockを持たないtabでは、共有中のeventが編集不可で、理由が表示される。拒否された入力が、行の
+  表示に残らない。拒否された入力で、serverの品目が変わらない。送受信を行うtabを閉じた後に、別のtabが
+  引き継ぎ、共有の画面が、担当が移ったことと、再読み込みを示す。再読み込みの後は、同期済みになり、
+  その後の入力がserverへ届く。
+- 気づいた点（利用者の判断を待つ。実行計画5.7に、選択肢を書いた）: lockを持たないtabは、lockを持つ
+  tabの変更を表示しない。その古い表示のままlockを引き継ぐと、再読み込みの前に、同期の表示が
+  「要確認 1件」になり、lockを持っていたtabが変えた品目が、「前回この端末で行い、まだ送っていない
+  変更」として出る（「この端末の変更」の欄は、引き継いだtabの古い表示の値である）。
+  - 何も選ばなければ、serverへは、何も送られなかった。再読み込みすると、要確認は消えた。
+  - 「この端末の変更をもう一度送る」を選んだ場合は、試していない。codeを読んだ限りでは、古い値が
+    送られ、lockを持っていたtabの変更が、取り消される。
+  - eventの画面には、再読み込みを求める表示は、出なかった（共有の画面の中にだけ、出る）。
+  - 「別tabが安全に引き継ぐ」を満たすと見るかどうかは、利用者の判断を待つ。
+- 見ていないもの: stale lockの回収。同じentryの並行送信がないこと。他のeventの編集。表示の状態の変更。
+  renameとdeleteの後の表示。共有databaseを読めない間。lockを利用できない場合（これらは、自動試験に
+  ある。`19abf29`で通っている）。installした画面とtabの組み合わせ。lockを持つtabに未送信の変更が
+  残ったまま閉じた場合。
+
 ## 12. browser／PWA
 
 正式matrix（2026-12-15に、利用者の決定で確定した。それまでは、仮のmatrixだった。iOSは、対象外のまま）:
@@ -1052,6 +1100,19 @@ M6の時点（2026-12-14）: 対象browserと実際の端末での確認は、�
   offline、cache clear、narrow viewport）。
 - Claudeのdesktop appの中のbrowserは、Service Workerを登録できず、appが起動しなかった。対象の
   browserではない。
+
+2026-12-15の、release候補のbuildでの、手元の確認（commit `19abf29`のemulator用のbuild。emulatorと
+Playwrightのchromium。対象のbrowserと端末での確認ではない。記録は、
+`artifacts/sharing-m6-g2-g6-local-20261215/README.md`）:
+
+- 上の項目のうち、見たもの: 「Service Worker更新」「Firebaseの通信がcacheされない」のうち、共有中に、
+  実際のService Workerを通してappが更新された場合（`19abf29`から`a9719a0`へ。3回実行して、3回通過。
+  cacheに、ほかの配信元のURLは、入っていなかった）。「narrow viewport」のうち、共有の画面の、幅320pxと
+  375pxでの表示（25の場面。横scrollと、はみ出す要素は、0件）。「touchとkeyboard」のうち、keyboard
+  だけでの、login、作成、招待、退出、終了（13章）。
+- 見ていないもの: 対象のbrowserと端末での、上の項目の全部（logoutと再login、QR、installした画面、
+  touch、縦横、background、offline、cache clear、端末の幅での表示）。desktopのbrowserの窓を狭めた表示
+  （見たのは、Playwrightのviewportである）。
 
 ### 12.1 HTTPSの配信先でのloginの確認手順
 
@@ -1144,6 +1205,25 @@ WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 
 自動toolの結果があってもkeyboardの実確認を省略しない。screen readerの実確認は、行わない
 （2026-12-13の決定）。
+
+2026-12-15の、release候補のbuildでの確認（commit `19abf29`のemulator用のbuild。emulatorとPlaywrightの
+chromium。scriptがkeyを押し、focusの位置と画面を記録した。人が端末で操作した確認ではない。記録は、
+`artifacts/sharing-m6-g2-g6-local-20261215/README.md`）:
+
+- 上の項目のうち、見て、期待どおりだったもの:
+  - 共有の入口から、login、create、leave、closeまで、keyboardだけで操作できる（Tab、Enter、Space、
+    Esc）。joinをkeyboardだけで行う確認は、既存の試験（`sharing-rooms.spec.ts`）にある。
+  - dialogの初期focus（見出し）、trap（Tabで外へ出ない）、Esc、close後のfocus復帰（開いたbuttonへ
+    戻る）。確認では、何も変えない答え（「やめる」）へfocusが置かれ、やめた後は、確認を出したbuttonへ
+    戻る。loginの往復の直後にEscで閉じたときは、focusは、pageになる（戻る先のbuttonが無い）。
+  - 状態を色だけで表現しない（同期の表示が、語と記号で出る。同期済み、接続待ちと未送信の件数、
+    要確認の件数、共有停止中）。
+  - QRと同値のURLをtextで利用できる（招待のURLの欄と「URLをコピー」）。
+  - 狭い画面（幅320pxと375px）での表示。touch target（主な操作の部品は、高さ44px以上。同期の表示の
+    中の「要確認を開く」だけ、90×32）。
+- 見ていないもの: 変更したmemberの表示、routeを見るmemberの選択、取り込みと地図の画面の、keyboardでの
+  操作と狭い幅。live regionの通知。contrast、reduced motion。通知がfocusを奪わないこと。結果不明と、
+  上限のための待機の表示。Edgeと、実際の端末。
 
 ### 13.1 M3の画面のscreen readerでの確認
 
@@ -1335,6 +1415,18 @@ build。製品のcodeは、release候補の`19abf29`と同じ。記録は、
   端末に残り、戻した後に「もう一度つなぐ」で送られた）。buildの置き換え（2回）。
 - 行っていないもの: server通常write gate OFF、join／create gate OFF、client gate OFF版deployと
   戻し（`2361f33`のbuildでのrehearsalのまま）。上の「行っていないもの」の全部。
+
+2026-12-15の、release候補のbuildでの、手元の確認（commit `19abf29`のemulator用のbuild。emulatorと
+Playwrightのchromium。test用projectではない。記録は、
+`artifacts/sharing-m6-g2-g6-local-20261215/README.md`）:
+
+- 行ったもの: 「explicit fallbackとXLSX退避」のうち、hostが共有を終了した後の、memberの端末。端末は、
+  自分で気づいて、「共有停止中」と、eventをそのまま使えること、一覧から外す方法、「Excel形式で出力」で
+  残せることを出した。その後、eventを変更でき、event一覧のメニューから、XLSXを出力できた。
+- 行っていないもの: 出力したXLSXの中身の確認（大きさだけを見た）。実際の端末でのfileの保存。外された
+  memberと、全拒否の間の、XLSXへの出力。上の「行っていないもの」の残り（rulesの修正のdeployと戻し、
+  listener断からの収束、rulesの逸脱時の封じ込め、期限切れroomの定期削除、無料枠の超過時の表示と回復、
+  所要時間の計測）。
 
 ## 17. release不可条件
 

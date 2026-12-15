@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-15",
+  "buildA": "19abf293344bd348372fdcbb6f04ad00a0d11854 (sharing on, emulators)",
+  "buildB": "a9719a0db408c2f76476d0d2b6d73ba9465fab11 (sharing on, emulators)",
+  "spec": "artifacts/sharing-m6-release-prep-20261214/pwa-update (unchanged), run in a temporary work tree at 19abf29",
+  "environment": "Firestore and Authentication emulators; Playwright chromium; service worker allowed",
+  "runs": [
+    {
+      "run": 1,
+      "expected": 1,
+      "unexpected": 0,
+      "flaky": 0,
+      "seconds": 16.9
+    },
+    {
+      "run": 2,
+      "expected": 1,
+      "unexpected": 0,
+      "flaky": 0,
+      "seconds": 15.7
+    },
+    {
+      "run": 3,
+      "expected": 1,
+      "unexpected": 0,
+      "flaky": 0,
+      "seconds": 15.7
+    }
+  ],
+  "status": "passed",
+  "lastRun": {
+    "host before the update": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-19abf293344bd348372fdcbb6f04ad00a0d11854-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    },
+    "member before the update": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-19abf293344bd348372fdcbb6f04ad00a0d11854-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    },
+    "outbox before the update": [
+      {
+        "id": "1707eda2-231d-4234-bcab-a9b645c340df",
+        "state": "outcome_unknown"
+      },
+      {
+        "id": "54d3b7bd-9fbe-44a8-9f3d-8c39a3493597",
+        "state": "queued"
+      }
+    ],
+    "member while the new worker waits": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": "installed",
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-19abf293344bd348372fdcbb6f04ad00a0d11854-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+        "event-shopping-planner-precache-a9719a0db408c2f76476d0d2b6d73ba9465fab11-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 84
+    },
+    "member after the update": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": "installing",
+      "cacheNames": [
+        "event-shopping-planner-precache-a9719a0db408c2f76476d0d2b6d73ba9465fab11-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    },
+    "host at the end": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": "installed",
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-19abf293344bd348372fdcbb6f04ad00a0d11854-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+        "event-shopping-planner-precache-a9719a0db408c2f76476d0d2b6d73ba9465fab11-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 84
+    },
+    "member at the end": {
+      "controlled": true,
+      "active": "activated",
+      "waiting": null,
+      "installing": null,
+      "cacheNames": [
+        "event-shopping-planner-precache-a9719a0db408c2f76476d0d2b6d73ba9465fab11-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "foreignUrls": [],
+      "cachedCount": 42
+    }
+  }
+}

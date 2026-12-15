@@ -1,0 +1,1015 @@
+{
+  "date": "2026-12-15",
+  "build": "19abf293344bd348372fdcbb6f04ad00a0d11854 (sharing on, emulators)",
+  "environment": "Firestore and Authentication emulators; Playwright chromium; service worker blocked; one worker; no retries",
+  "runs": [
+    {
+      "run": 1,
+      "passed": 1,
+      "failed": 3,
+      "note": "narrow widths passed; the other three failed by mistakes of the script (see README)"
+    },
+    {
+      "run": 2,
+      "passed": 4,
+      "failed": 0,
+      "minutes": 1.1
+    }
+  ],
+  "status": "passed (run 2)",
+  "narrowWidths": {
+    "captures": 50,
+    "capturesWithSidewaysScroll": 0,
+    "capturesWithElementsOutside": 0,
+    "capturesWithoutTheirScope": 0,
+    "targets": [
+      {
+        "name": "Googleでログイン",
+        "size": "320x568",
+        "width": 149,
+        "height": 44
+      },
+      {
+        "name": "Googleでログイン",
+        "size": "375x812",
+        "width": 149,
+        "height": 44
+      },
+      {
+        "name": "共有を始める",
+        "size": "320x568",
+        "width": 116,
+        "height": 44
+      },
+      {
+        "name": "共有を始める",
+        "size": "375x812",
+        "width": 116,
+        "height": 44
+      },
+      {
+        "name": "招待のQRコード",
+        "size": "320x568",
+        "width": 224,
+        "height": 224
+      },
+      {
+        "name": "招待のQRコード",
+        "size": "375x812",
+        "width": 224,
+        "height": 224
+      },
+      {
+        "name": "共有を終了する",
+        "size": "320x568",
+        "width": 130,
+        "height": 44
+      },
+      {
+        "name": "共有を終了する",
+        "size": "375x812",
+        "width": 130,
+        "height": 44
+      },
+      {
+        "name": "作り直す",
+        "size": "320x568",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "作り直す",
+        "size": "375x812",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "参加する",
+        "size": "320x568",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "参加する",
+        "size": "375x812",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "置き換えて結び付ける",
+        "size": "320x568",
+        "width": 172,
+        "height": 44
+      },
+      {
+        "name": "置き換えて結び付ける",
+        "size": "375x812",
+        "width": 172,
+        "height": 44
+      },
+      {
+        "name": "退出する",
+        "size": "320x568",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "退出する",
+        "size": "375x812",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "要確認を開く",
+        "size": "320x568",
+        "width": 90,
+        "height": 32
+      },
+      {
+        "name": "要確認を開く",
+        "size": "375x812",
+        "width": 90,
+        "height": 32
+      },
+      {
+        "name": "この端末の変更をもう一度送る",
+        "size": "320x568",
+        "width": 222,
+        "height": 56
+      },
+      {
+        "name": "この端末の変更をもう一度送る",
+        "size": "375x812",
+        "width": 228,
+        "height": 44
+      },
+      {
+        "name": "外す",
+        "size": "320x568",
+        "width": 60,
+        "height": 44
+      },
+      {
+        "name": "外す",
+        "size": "375x812",
+        "width": 60,
+        "height": 44
+      },
+      {
+        "name": "終了する",
+        "size": "320x568",
+        "width": 88,
+        "height": 44
+      },
+      {
+        "name": "終了する",
+        "size": "375x812",
+        "width": 88,
+        "height": 44
+      }
+    ]
+  },
+  "observationsOfRun2": [
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "01-host-before-login",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "01-host-before-login",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target Googleでログイン",
+      "size": "320x568",
+      "width": 149,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target Googleでログイン",
+      "size": "375x812",
+      "width": 149,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "02-host-after-login",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "02-host-after-login",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "03-host-create",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "03-host-create",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 共有を始める",
+      "size": "320x568",
+      "width": 116,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 共有を始める",
+      "size": "375x812",
+      "width": 116,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "04-host-create-bottom",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "04-host-create-bottom",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "05-host-room-top",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "05-host-room-top",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 招待のQRコード",
+      "size": "320x568",
+      "width": 224,
+      "height": 224
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 招待のQRコード",
+      "size": "375x812",
+      "width": 224,
+      "height": 224
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "06-host-room-qr",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "06-host-room-qr",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 共有を終了する",
+      "size": "320x568",
+      "width": 130,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 共有を終了する",
+      "size": "375x812",
+      "width": 130,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "07-host-room-bottom",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "07-host-room-bottom",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 作り直す",
+      "size": "320x568",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 作り直す",
+      "size": "375x812",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "08-host-invite-again-confirm",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "08-host-invite-again-confirm",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "09-host-event-synced",
+      "size": "320x568",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "09-host-event-synced",
+      "size": "375x812",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "10-member-join-preview",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "10-member-join-preview",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 参加する",
+      "size": "320x568",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 参加する",
+      "size": "375x812",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "11-member-attach",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "11-member-attach",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 置き換えて結び付ける",
+      "size": "320x568",
+      "width": 172,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 置き換えて結び付ける",
+      "size": "375x812",
+      "width": 172,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "12-member-attach-replace-maps",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "12-member-attach-replace-maps",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "13-member-room",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "13-member-room",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 退出する",
+      "size": "320x568",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 退出する",
+      "size": "375x812",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "14-member-leave-confirm",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "14-member-leave-confirm",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "strip synced",
+      "text": "✓ 共有：同期済み\n。サーバーが確定した内容と一致しています。\n\nほ\nほすとさん（最近アプリを開いています）\n自\n自分（最近アプリを開いています）\nサーバー確認 23:28\n再確認\nほすとさんが「サークル1 / 新刊1」を「購入済」にしました。\n閉じる\n（ほすとさんが「サークル1 / 新刊1」を「購入済」にしました。）\nほかの人の変更・参加・退出の通知を止める"
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "15-member-event-received",
+      "size": "320x568",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "15-member-event-received",
+      "size": "375x812",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "strip cut off with one change not sent",
+      "text": "× 共有：接続待ち（未送信 1件）\n。サーバーと通信できていません。つながると自動で続きを行います。\n\nほ\nほすとさん（最近アプリを開いています）\n自\n自分（最近アプリを開いています）\nサーバー確認 23:28\n再確認\n\nサーバーと通信できていません。つながると自動で続きを行います。\n\nほすとさんが「サークル1 / 新刊1」を「購入済」にしました。\n閉じる\n（ほすとさんが「サークル1 / 新刊1」を「購入済」にしました。）\nほかの人の変更・参加・退出の通知を止める"
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "16-member-event-cut-off",
+      "size": "320x568",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "16-member-event-cut-off",
+      "size": "375x812",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "strip with a change to look at",
+      "text": "！ 共有：要確認 1件\n。ほかの人の変更と重なった変更などがあります。内容を確かめてください。\n\nほ\nほすとさん（最近アプリを開いています）\n自\n自分（最近アプリを開いています）\nサーバー確認 23:29\n要確認を開く\n再確認\nほすとさんが「サークル1 / 新刊1」を「購入済」にしました。\n閉じる\n（ほすとさんが「サークル1 / 新刊1」を「購入済」にしました。）\nほすとさんが「サークル2 / 新刊2」を「欠席」にしました。\n閉じる\n（ほすとさんが「サークル2 / 新刊2」を「欠席」にしました。）\n通知をすべて閉じる\nほかの人の変更・参加・退出の通知を止める"
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "17-member-event-attention",
+      "size": "320x568",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "17-member-event-attention",
+      "size": "375x812",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 要確認を開く",
+      "size": "320x568",
+      "width": 90,
+      "height": 32
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 要確認を開く",
+      "size": "375x812",
+      "width": 90,
+      "height": 32
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "18-member-attention",
+      "size": "320x568",
+      "scope": "sharing-attention-dialog",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "18-member-attention",
+      "size": "375x812",
+      "scope": "sharing-attention-dialog",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target この端末の変更をもう一度送る",
+      "size": "320x568",
+      "width": 222,
+      "height": 56
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target この端末の変更をもう一度送る",
+      "size": "375x812",
+      "width": 228,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "19-host-room-two-members",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "19-host-room-two-members",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 外す",
+      "size": "320x568",
+      "width": 60,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 外す",
+      "size": "375x812",
+      "width": 60,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "20-host-remove-confirm",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "20-host-remove-confirm",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "21-host-member-removed",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "21-host-member-removed",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "strip stopped after the member was taken out",
+      "text": "！ 共有：共有停止中\n。この共有ルームのメンバーではなくなっています（退出したか、作成した人が外しました）。この端末の変更は送られず、ほかの人の変更も届きません。この端末のイベントは、そのまま見たり、変更したりできます。「共有を開く」から、この共有を一覧から外せます。内容を別に残すには、イベント一覧の、イベントのメニューにある「Excel形式で出力」を使えます。\n\nほ\nほすとさん（最近アプリを開いています）\n自\n自分（最近アプリを開いています）\nサーバー確認 23:29\nもう一度つなぐ\n共有を開く\n\nこの共有ルームのメンバーではなくなっています（退出したか、作成した人が外しました）。この端末の変更は送られず、ほかの人の変更も届きません。この端末のイベントは、そのまま見たり、変更したりできます。「共有を開く」から、この共有を一覧から外せます。内容を別に残すには、イベント一覧の、イベントのメニューにある「Excel形式で出力」を使えます。\n\nほすとさんが「サークル1 / 新刊1」を「購入済」にしました。\n閉じる\n（ほすとさんが「サークル1 / 新刊1」を「購入済」にしました。）\nほすとさんが「サークル2 / 新刊2」を「欠席」にしました。\n閉じる\n（ほすとさんが「サークル2 / 新刊2」を「欠席」にしました。）\n通知をすべて閉じる\nほかの人の変更・参加・退出の通知を止める"
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "22-member-event-stopped",
+      "size": "320x568",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "22-member-event-stopped",
+      "size": "375x812",
+      "scope": "sharing-sync-strip",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "23-member-room-taken-out",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "23-member-room-taken-out",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 終了する",
+      "size": "320x568",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "target 終了する",
+      "size": "375x812",
+      "width": 88,
+      "height": 44
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "24-host-close-confirm",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "24-host-close-confirm",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "25-host-after-close",
+      "size": "320x568",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "narrow widths: every screen of sharing f",
+      "step": "25-host-after-close",
+      "size": "375x812",
+      "scope": "sharing-panel",
+      "scopeFound": true,
+      "sideways": 0,
+      "outside": []
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 共有を開く",
+      "presses": 4
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus when the dialog opens",
+      "focus": "h2 \"共有\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to Googleでログイン",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus after the login",
+      "focus": "h2 \"共有\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus after Esc",
+      "focus": "(the page)"
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 共有を開く（ログインの後）",
+      "presses": 5
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus after Esc (opened by a button of this page)",
+      "focus": "button \"共有を開く\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to メインメニュー",
+      "presses": 3
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 共有（メニュー）",
+      "presses": 4
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to ニックネーム",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 共有を始める",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus after the creation",
+      "focus": "h2 \"共有\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to URLをコピー",
+      "presses": 2
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 招待を作り直す",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus in 招待の作り直しの確認",
+      "focus": "button \"やめる\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to やめる",
+      "presses": 0
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus after 招待の作り直しの確認",
+      "focus": "button \"招待を作り直す\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 招待を止める",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus in 招待を止める確認",
+      "focus": "button \"やめる\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to やめる",
+      "presses": 0
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "focus after 招待を止める確認",
+      "focus": "button \"招待を止める\""
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 退出する",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 退出する（確認）",
+      "presses": 2
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "after leaving by the keyboard",
+      "focus": "h2 \"共有\"",
+      "focusInPanel": true,
+      "panel": "共有\n\nこのタブが共有の送受信を担当します。\n\nログイン中です（Google アカウントの名前とメールアドレスは、このアプリへ渡されないため表示されません）。\n\nログアウト\n共有中のイベント\n\n共有中のイベントはありません。\n\nイベントの共有を始める\n共有試験イベント\n共有を始める\n招待を受け取った場合\n\n招待のURLを開くか、QRコードを読み取ると、参加の画面が開きます。インストールしたアプリで開けないときは、ここへURLを貼り付けてください。\n\n招待のURL\n招待を開く\n診断情報\n\n共有がうまく動かないときに、状態を確かめるための情報です。版、状態、件数、時刻、エラーの種類だけを表示します"
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 共有を終了する",
+      "presses": 1
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "Tab to 終了する（確認）",
+      "presses": 6
+    },
+    {
+      "test": "the keyboard alone: login, creation, the",
+      "step": "after closing by the keyboard",
+      "focus": "h2 \"共有\"",
+      "focusInPanel": true
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab: the notice on the event",
+      "text": "別のタブで共有中：このタブでは「共有試験イベント」を編集できません。表示が古い可能性があります。 最新の内容は、共有を担当しているタブで確認するか、このタブを再読み込みしてください。"
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab: an entry",
+      "radioShown": true,
+      "refusal": "このイベントは別のタブで共有中のため、このタブでは編集できません。",
+      "statusUnchanged": true
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab: the dialog",
+      "text": "共有\n「共有試験イベント」の共有\n\n別のタブが共有を担当しています。このタブでは、サーバーの状態の確認と、結び付けの解除はできません。担当のタブで行ってください。\n\nこの端末の結び付けを外す\n戻る\n閉じる"
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab: shows the first tab's change",
+      "secondSawIt": false
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab after the first was closed: the event, before a reload",
+      "tone": "attention",
+      "phase": "live",
+      "strip": "！ 共有：要確認 1件\n。ほかの人の変更と重なった変更などがあります。内容を確かめてください。\n\n自\n自分（最近アプリを開いています）\nサーバー確認 23:29\n要確認を開く\n再確認",
+      "readOnlyNotice": "(not shown)",
+      "reloadNotice": "(not shown)",
+      "item1": "未購入",
+      "item2": "未購入",
+      "serverRowVersionOfItem2": 2
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab after the first was closed: what it asks about",
+      "text": "要確認の変更（1件）\nサークル2 / 新刊2\n\n前回この端末で行い、まだ送っていない変更です。その間にサーバーの内容が変わっている場合があります。\n\n項目\tこの端末の変更\tサーバーが確定した内容\n購入の状態\t未購入\t購入済\n\nサーバーの購入記録を最後に変えた人：自分\n\nこの端末の変更をもう一度送る\nサーバーの内容にする（この端末の変更を捨てる）\n閉じる"
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab after the first was closed: the dialog",
+      "text": "共有\n\nこのタブが共有の送受信を担当します。担当が別のタブから移りました。共有中のイベントの表示が古い場合は、再読み込みしてください。\n\nログイン中です（Google アカウントの名前とメールアドレスは、このアプリへ渡されないため表示されません）。\n\nログアウト\n共有中のイベント\n共有試験イベント\n共有中\n共有ルームを開く\n\n参加中の共有ルームを確かめています…\n\nイベントの共有を始める\n\n共有を始められるイベントがありません。\n\n招待を受け取った場合\n\n招待のURLを開くか、QRコードを読み取ると、参加の画面が開きます。インストールしたアプリで開けないときは、ここへURLを貼り付けてください。\n\n招待のURL\n招待を開く\n診断情報\n\n共有がうまく動かないときに、状態を確かめるための情報です。版、状態、件数、時刻、エラーの種類だけを表示します。アカウントの情報、ニックネーム、イベントや品目の内容、招待のURLは含みません。表示するだけで、どこへも送りません。\n\n診断情報を表示\n閉じる"
+    },
+    {
+      "test": "two tabs of one device: one sends and re",
+      "step": "second tab after a reload",
+      "tone": "synced",
+      "strip": "✓ 共有：同期済み\n。サーバーが確定した内容と一致しています。\n\n自\n自分（最近アプリを開いています）\nサーバー確認 23:29\n再確認",
+      "item1": "未購入",
+      "item2": "購入済",
+      "serverRowVersionOfItem2": 2
+    },
+    {
+      "test": "after the room is closed, the member's d",
+      "step": "member's line after the room was closed",
+      "secondsUntilShown": 0,
+      "text": "！ 共有：共有停止中\n。この共有ルームは終了しています。この端末の変更は送られず、ほかの人の変更も届きません。この端末のイベントは、そのまま見たり、変更したりできます。「共有を開く」から、この共有を一覧から外せます。内容を別に残すには、イベント一覧の、イベントのメニューにある「Excel形式で出力」を使えます。\n\nほ\nほすとさん（最近アプリを開いています）\n自\n自分（最近アプリを開いています）\nサーバー確認 23:29\nもう一度つなぐ\n共有を開く\n\nこの共有ルームは終了しています。この端末の変更は送られず、ほかの人の変更も届きません。この端末のイベントは、そのまま見たり、変更したりできます。「共有を開く」から、この共有を一覧から外せます。内容を別に残すには、イベント一覧の、イベントのメニューにある「Excel形式で出力」を使えます。"
+    },
+    {
+      "test": "after the room is closed, the member's d",
+      "step": "the sheet written after the room was closed",
+      "name": "xxxxxxxx_2026-12-15T1429_full.xlsx",
+      "bytes": 11127
+    }
+  ]
+}

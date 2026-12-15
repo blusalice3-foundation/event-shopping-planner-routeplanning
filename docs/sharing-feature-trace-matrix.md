@@ -119,6 +119,24 @@
   - `SHR-NFR-001`は、`NOT RUN`のままにした。既存の操作は行ったが、性能4群は、`19abf29`では測っていない
     （性能未確認）。
   - EdgeとAndroidでは、行っていない。
+- G2〜G6の残りのうち、手元だけでできる確認（2026-12-15。上の確認の後）: `19abf29`の、emulator用の
+  buildを、emulatorとPlaywrightのchromiumで動かし、確認用のscriptで、次の手動の確認の一部を行った
+  （記録は`artifacts/sharing-m6-g2-g6-local-20261215/README.md`、検証計画4章、実行計画5.7）。どれも、
+  期待どおりだった。
+  - `M-OFF-005`（2つのtab）: 編集不可と理由、入力の拒否、引き継ぎ、再読み込みの後の同期。古い表示の
+    まま引き継いだtabに「要確認」が出る点に気づいた（利用者の判断を待つ）。
+  - `M-UX-001`（色以外での区別）: 同期済み、接続待ち、要確認、共有停止中の表示。結果不明と、上限の
+    ための待機は、見ていない。
+  - `M-UX-003`（keyboardでdialogを操作する）と、`M-UX-006`のうちkeyboardと狭幅: login、作成、招待、
+    退出、終了。幅320pxと375px。縦横、reduced motion、地図とrouteの画面は、見ていない。
+  - `M-LIFE-008`（終了の後にXLSXへ出力する）: memberの端末で、出力できた。中身は、見ていない。
+  - `M-LIFE-002`（退出する）と`M-LIFE-006`（fallbackの手順）は、上の中で、退出と、終了の後の案内を
+    通った。
+  - 状態は、どの行も変えていない。行ったのは、それぞれの行の手動の確認の一部で、相手はemulator、
+    操作はscriptである（人が、実際のaccountと端末で行った確認ではない）。`SHR-UX-003`と`SHR-UX-006`は、
+    共有の画面を対象にした`test:a11y`の試験が無いので、`NOT AVAILABLE`のままである。
+  - rulesの83件の照合の、emulatorの側と、共有中のService Workerの更新の試験も、`19abf29`で実行し、
+    通った。どちらも、この表の自動試験の行には無い確認である。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
