@@ -14,6 +14,7 @@ import {
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  countingRandom,
   createFakeSharingWorld,
   type FakeSharingWorld,
 } from "../../../test/sharingFakeServer";
@@ -24,6 +25,7 @@ import type {
   SharingBridge,
   SharingBridgeState,
 } from "../bridge/sharingBridge";
+import { removeMember } from "../data/roomService";
 import { parseInviteText } from "../domain/inviteLink";
 import { ROOM_SETTINGS, type MemberDocument } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
@@ -1306,6 +1308,78 @@ describe("leaving a room on this device", () => {
     expect(screen.getByTestId("sharing-room-ended-guide")).toHaveTextContent(
       "「Excel形式で出力」",
     );
+  });
+
+  // 2026-12-15（M6の端末での確認で見つかった）：hostに外された人は、共有ルームを読めない。
+  // それでも、自分の一覧からは外せる。招待を開けば、一覧に残ったままでも、参加し直せる。
+  describe("after the host took the member out", () => {
+    /** The guest joined on a device that is gone, and the host took it out. */
+    const removedGuest = async (world: FakeSharingWorld) => {
+      const { roomId, secret } = await hostedRoom(world);
+      const joined = renderPanel({ world, uid: "guest", invite: secret });
+      await screen.findByTestId("sharing-join-preview");
+      type(/ニックネーム/, "げすと");
+      click("参加する");
+      await screen.findByTestId("sharing-attach-room");
+      joined.unmount();
+      await removeMember(
+        {
+          server: world.serverFor("host"),
+          uid: "host",
+          now: Date.now,
+          random: countingRandom(),
+        },
+        roomId,
+        "guest",
+      );
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+      expect(world.users.get("guest")?.joinedRoomIds).toEqual([roomId]);
+      return { roomId, secret };
+    };
+
+    it("offers to drop the room from the account's list, and corrects only the list", async () => {
+      const world = createFakeSharingWorld();
+      const { roomId } = await removedGuest(world);
+      renderPanel({ world, uid: "guest" });
+      await screen.findByTestId("sharing-account-room");
+      click("開く");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "この共有ルームのメンバーではなくなっています",
+      );
+      expect(screen.getByTestId("sharing-room-not-in-room")).toHaveTextContent(
+        "一覧から消すには、「一覧から外す」を押してください。",
+      );
+      const before = world.calls.length;
+      click("一覧から外す");
+      expect(screen.getByRole("group", { name: "確認" })).toHaveTextContent(
+        "この共有ルームを、このアカウントの共有ルームの一覧から外します。",
+      );
+      click("一覧から外す");
+      await waitFor(() =>
+        expect(world.users.get("guest")?.joinedRoomIds).toEqual([]),
+      );
+      // Nothing of the room is written: the account is not in it.
+      expect(
+        world.calls.slice(before).filter((call) => call === "guest leaveRoom"),
+      ).toEqual([]);
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+      await waitFor(() =>
+        expect(screen.queryByTestId("sharing-account-room")).toBeNull(),
+      );
+    });
+
+    it("asks for a nickname and joins again when the invite is opened, with the room still in the list", async () => {
+      const world = createFakeSharingWorld();
+      const { roomId, secret } = await removedGuest(world);
+      renderPanel({ world, uid: "guest", invite: secret });
+      const preview = await screen.findByTestId("sharing-join-preview");
+      expect(preview).not.toHaveTextContent("既に参加しています");
+      type(/ニックネーム/, "げすと");
+      click("参加する");
+      await screen.findByTestId("sharing-attach-room");
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+      expect(world.users.get("guest")?.joinedRoomIds).toEqual([roomId]);
+    });
   });
 });
 

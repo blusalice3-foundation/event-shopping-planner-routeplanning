@@ -34,6 +34,7 @@ import {
   listAccountRooms,
   listRoomInvites,
   previewInvite,
+  removeMember,
   resumeRoomCreation,
   revokeRoomInvites,
   type RoomServiceContext,
@@ -391,6 +392,45 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
       status: "open",
       itemCount: 230,
     });
+  });
+
+  // 2026-12-15（M6の端末での確認で見つかった）：外された人の一覧には、共有ルームが残る。
+  // 一覧を先に直さなくても、招待を開けば、参加し直せる。一覧だけを直すこともできる。
+  it("lets a member the host took out join again with the room still in its list, or drop it from the list", async () => {
+    const host = contextOf("host");
+    const { roomId, invite } = await openRoomOf(host);
+    const guest = contextOf("guest");
+    await joinRoom(guest, invite.inviteId, "げすと");
+
+    await removeMember(host, roomId, "guest");
+    expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([roomId]);
+    await expect(fetchRoom(guest, roomId)).rejects.toMatchObject({
+      code: "member_inactive",
+    });
+
+    // The list is not proof of being in the room.
+    expect((await previewInvite(guest, invite.inviteId)).alreadyMember).toBe(
+      false,
+    );
+    expect(await joinRoom(guest, invite.inviteId, "げすと")).toEqual({
+      roomId,
+      role: "member",
+    });
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual([
+      "host",
+      "guest",
+    ]);
+    expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([roomId]);
+    expect((await previewInvite(guest, invite.inviteId)).alreadyMember).toBe(
+      true,
+    );
+    expect((await fetchRoom(guest, roomId)).role).toBe("member");
+
+    // Taken out again: the account corrects its list, and nothing else.
+    await removeMember(host, roomId, "guest");
+    await leaveRoom(guest, roomId);
+    expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([]);
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual(["host"]);
   });
 
   it("lets a member leave, keeps the host in, and ends the room with its content", async () => {

@@ -64,6 +64,17 @@ const CONFIRM_TEXT: Readonly<
     "招待を止めます。今の招待のURLとQRコードは使えなくなり、新しい人は参加できなくなります。今の参加者は、そのまま共有を続けられます。よろしいですか？",
 };
 
+/**
+ * For a room this account is no longer in (the host took it out, or the room
+ * is gone): the room cannot be read, and what is left is the entry in the
+ * account's list. Only the list is corrected (protocol 5.7).
+ */
+const DROP_FROM_LIST_LABEL = "一覧から外す";
+const DROP_FROM_LIST_TEXT =
+  "この共有ルームを、このアカウントの共有ルームの一覧から外します。この端末のイベントはそのまま残ります。よろしいですか？";
+const NOT_IN_ROOM_GUIDE_TEXT =
+  "一覧から消すには、「一覧から外す」を押してください。もう一度参加するには、作成した人から招待を受け取って開いてください。";
+
 /** Shown after a member was taken out: the invite the member may still hold. */
 const REMOVED_MEMBER_TEXT =
   "外した人が招待のURLやQRコードを持っていると、それを使ってもう一度参加できます。参加させない場合は、「招待を作り直す」（新しい招待を、参加してほしい人へ渡し直す）か、「招待を止める」を行ってください。";
@@ -402,6 +413,13 @@ const RoomDetail: React.FC<{
   // What was read while logged in is not shown after a logout: the invite
   // link among it is a secret.
   const snapshot = signedIn && state.status === "ready" ? state.value : null;
+  // The account is no longer in the room: the room cannot be read, so none
+  // of the ways out that need what was read is offered. The entry in the
+  // account's list can still be dropped.
+  const notInRoom =
+    signedIn &&
+    state.status === "failed" &&
+    isSharingServerError(state.error, "member_inactive");
   // The room is read once, when this screen opens. While this tab follows
   // the room, its sync session receives the member list as it changes; that
   // list is shown, so a member who joins or leaves appears without reading
@@ -543,6 +561,11 @@ const RoomDetail: React.FC<{
       {signedIn && state.status === "failed" && (
         <>
           <ErrorNote message={describeSharingFailure(state.error)} />
+          {notInRoom && (
+            <p className={noteClass} data-testid="sharing-room-not-in-room">
+              {NOT_IN_ROOM_GUIDE_TEXT}
+            </p>
+          )}
           <button type="button" className={buttonClass} onClick={reload}>
             もう一度確かめる
           </button>
@@ -690,14 +713,20 @@ const RoomDetail: React.FC<{
               ? attentionFirstText(confirm, attentionCount)
               : unsentLeft === confirm
                 ? unsentLeftText(confirm)
-                : `${unconfirmedText(outbox, attentionCount, unsentFate, confirm)}${CONFIRM_TEXT[confirm]}`
+                : `${unconfirmedText(outbox, attentionCount, unsentFate, confirm)}${
+                    confirm === "leave" && notInRoom
+                      ? DROP_FROM_LIST_TEXT
+                      : CONFIRM_TEXT[confirm]
+                  }`
           }
           confirmLabel={
             attentionFirst
               ? "確かめずに進む"
               : unsentLeft === confirm
                 ? `送らずに${ACTION_LABEL[confirm]}`
-                : ACTION_LABEL[confirm]
+                : confirm === "leave" && notInRoom
+                  ? DROP_FROM_LIST_LABEL
+                  : ACTION_LABEL[confirm]
           }
           confirmClassName={
             attentionFirst
@@ -735,7 +764,18 @@ const RoomDetail: React.FC<{
               data-confirm-trigger="leave"
               onClick={() => ask("leave")}
             >
-              {snapshot.phase === "open" ? "退出する" : "一覧から外す"}
+              {snapshot.phase === "open" ? "退出する" : DROP_FROM_LIST_LABEL}
+            </button>
+          )}
+          {notInRoom && (
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={action.busy}
+              data-confirm-trigger="leave"
+              onClick={() => ask("leave")}
+            >
+              {DROP_FROM_LIST_LABEL}
             </button>
           )}
           {/* The member list is read exactly when the items can be. */}

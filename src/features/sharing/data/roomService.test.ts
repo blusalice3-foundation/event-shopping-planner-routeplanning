@@ -1705,5 +1705,61 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
         joinRoom(guest, invite.inviteId, "げすと"),
       ).rejects.toMatchObject({ code: "invite_invalid" });
     });
+
+    // 2026-12-15（M6の端末での確認で見つかった）：外された人の一覧には、共有ルームが残っている。
+    // その一覧だけで「参加済み」と決めると、招待を開いても参加し直せない。
+    it("lets the member join again while the room is still in its own list", async () => {
+      const { world, host, guest, roomId } = await withRoutes();
+      const invite = await issueInvite(host, roomId);
+      await removeMember(host, roomId, "guest");
+      expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([roomId]);
+
+      // The list is not proof: the room says the account is not in it.
+      expect((await previewInvite(guest, invite.inviteId)).alreadyMember).toBe(
+        false,
+      );
+      const before = callsOf(world, "joinRoom");
+      expect(await joinRoom(guest, invite.inviteId, "げすと")).toEqual({
+        roomId,
+        role: "member",
+      });
+      expect(callsOf(world, "joinRoom")).toBe(before + 1);
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+      // The room is listed once, as before.
+      expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([roomId]);
+      expect((await previewInvite(guest, invite.inviteId)).alreadyMember).toBe(
+        true,
+      );
+    });
+
+    it("does not count the room it is listed in against the limit of rooms when it joins again", async () => {
+      const { world, host, guest, roomId } = await withRoutes();
+      const invite = await issueInvite(host, roomId);
+      await removeMember(host, roomId, "guest");
+      // The list is full, with the room in it.
+      const others = Array.from(
+        { length: ROOM_SETTINGS.joinedRoomLimit - 1 },
+        (_, index) => `other-room-${index}`,
+      );
+      world.users.set("guest", {
+        hostedRoomIds: [],
+        joinedRoomIds: [roomId, ...others],
+      });
+      await joinRoom(guest, invite.inviteId, "げすと");
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+      expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([
+        roomId,
+        ...others,
+      ]);
+    });
+
+    it("passes on a failure to read the room when the invite is opened", async () => {
+      const { world, host, guest, roomId } = await withRoutes();
+      const invite = await issueInvite(host, roomId);
+      world.failNext("getRoom", new SharingServerError("network"));
+      await expect(previewInvite(guest, invite.inviteId)).rejects.toMatchObject(
+        { code: "network" },
+      );
+    });
   });
 });

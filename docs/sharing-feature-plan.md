@@ -1928,6 +1928,38 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
 
 3. 最初の起動の通信（上の「利用者の判断を求める点」の3の決定）: M6とは別のsessionの作業にした。
    このbranchのcodeは、変えていない。
+4. hostに外されたmemberが、参加し直せず、一覧からも外せない不具合の修正（2026-12-15。対象browserと
+   実際の端末での確認の途中で、利用者が見つけた。直すことは、同日に利用者が決めた）。
+   - 起きていたこと（test用project、commit `2c2501d`のbuild、desktop Edge）: hostがmemberを外した後、
+     そのmemberが、作り直した招待を開くと、「このアカウントは、この共有に既に参加しています」と出て、
+     参加の入力欄が出なかった。roomの画面を開いても、「この共有ルームのメンバーではなくなって
+     います」と、「もう一度確かめる」「戻る」しか出なかった。hostの画面では、人数は減っていた。
+   - 原因（codeを読んだ）: 招待を開いたときの「参加済み」の判定が、account自身の一覧
+     （`sharingUsers`の`joinedRoomIds`）だけを見ていた。外された人の一覧は、本人が直すまで残る。
+     その一覧を直す操作（「一覧から外す」）は、room文書を読めたときにしか出ず、外された人は
+     room文書を読めない。このため、外された人は、参加し直すことも、一覧からroomを消すことも
+     できなかった（一覧の枠は5つ）。これまでの試験は、外された後に、一覧を直す処理を直接呼んで
+     いたので、この順を通っていなかった。前日の3人の実利用では、memberを外す操作を試していない。
+   - 変えたもの: `roomService.ts`の`previewInvite`と`joinRoom`（一覧にroomがあるときは、room文書を
+     読んで、memberかどうかを確かめる。memberでなければ、通常の参加へ進む。一覧にroomを重ねて
+     足さず、room数の上限にも数えない）。`RoomDetail.tsx`（room文書を`member_inactive`で読めなかった
+     ときに、案内の文と「一覧から外す」を出す。押すと、自分の一覧からroomを外し、この端末の
+     結び付けを消す）。rulesは、変えていない。protocol 5.2と5.7へ書いた。
+   - 読取の回数: 既に参加しているaccountが招待を開いたとき、room文書の読取が1回増える（ほかの場合は、
+     変わらない）。運用計画8.6の見積もりには、入れていない（1回の操作につき1回で、無料枠の見積もりに
+     影響する大きさではない）。
+   - 試験: unit 3件（`roomService.test.ts`。一覧に残ったままの参加し直し、room数の上限に数えない
+     こと、room文書の読取の失敗を返すこと）、画面のintegration 2件
+     （`SharingFlows.integration.test.tsx`。「一覧から外す」が一覧だけを直すこと、招待を開くと参加の
+     入力欄が出て参加し直せること）、emulator 1件（`roomService.emulator.test.ts`。実際のrulesで、
+     一覧に残ったままの参加し直しと、一覧だけの修正が通ること）を足した。
+   - 実行した検査（commitの前の作業ツリー）: `npm run typecheck`、`npm run lint`、
+     `npm run format:check`、共有のunit 833件（skip 40件は、emulatorが要る試験）、共有のintegration
+     242件、`npm run test:sharing-client` 40件、`npm run test:sharing-browser` 21件。どれも通った。
+     rulesは変えていないので、`npm run test:sharing-rules`は、流していない。
+   - 確かめていないこと: browserの画面でのこの順（E2Eの試験は、足していない）。実際のprojectでの
+     動き（直したbuildを置き直した後に、端末で確かめる）。性能（性能未確認。変えたのは、共有の画面と
+     参加の処理だけで、買い物listの部品は変えていない）。
 
 ## 6. 主な変更予定箇所
 

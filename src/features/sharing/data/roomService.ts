@@ -487,9 +487,27 @@ export async function previewInvite(
   if (!invite) throw fail("invite_invalid");
   if (invite.expiresAt <= context.now()) throw fail("invite_expired");
   const lists = await context.server.getUserRoomLists(context.uid);
-  const alreadyMember = lists.joinedRoomIds.includes(invite.roomId);
+  // The account's own list is not proof: a member the host took out keeps
+  // the room in its list until it corrects the list itself (protocol 5.7).
+  // The room says who is in it, and only a member can read the room.
+  const alreadyMember =
+    lists.joinedRoomIds.includes(invite.roomId) &&
+    (await isMemberOnServer(context, invite.roomId));
   if (!alreadyMember) await requireGate(context, "joinEnabled");
   return { invite, alreadyMember, lists };
+}
+
+async function isMemberOnServer(
+  context: RoomServiceContext,
+  roomId: string,
+): Promise<boolean> {
+  try {
+    const room = await context.server.getRoom(roomId);
+    return room?.memberUids.includes(context.uid) ?? false;
+  } catch (error) {
+    if (isSharingServerError(error, "not_authorized")) return false;
+    throw error;
+  }
 }
 
 const colorFor = (uid: string): MemberColor => {
@@ -561,7 +579,10 @@ export async function joinRoom(
       "invalid_request",
       `表示名は1〜${ROOM_SETTINGS.nicknameMaxLength}文字で入力してください。`,
     );
-  if (lists.joinedRoomIds.length >= ROOM_SETTINGS.joinedRoomLimit)
+  // A member that was taken out still has the room in its list: joining
+  // again takes no new place in the list, and the room is not listed twice.
+  const listed = lists.joinedRoomIds.includes(invite.roomId);
+  if (!listed && lists.joinedRoomIds.length >= ROOM_SETTINGS.joinedRoomLimit)
     throw fail(
       "room_limit",
       `同時に参加できる共有ルームは${ROOM_SETTINGS.joinedRoomLimit}つまでです。使い終わった共有ルームから退出してください。`,
@@ -576,7 +597,9 @@ export async function joinRoom(
       color,
       lists: {
         hostedRoomIds: lists.hostedRoomIds,
-        joinedRoomIds: [...lists.joinedRoomIds, invite.roomId],
+        joinedRoomIds: listed
+          ? [...lists.joinedRoomIds]
+          : [...lists.joinedRoomIds, invite.roomId],
       },
     });
   } catch (error) {
