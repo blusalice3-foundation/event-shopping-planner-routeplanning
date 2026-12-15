@@ -191,6 +191,12 @@
     性能未確認）。低速な回線での実測（`M-NFR-002`）。devtoolsでの確認（`M-JOIN-002`、`M-JOIN-008`、
     `M-SEC-008`〜`M-SEC-011`）。consoleで文書の内容を確かめる確認（`M-SEC-012`）。診断の出力
     （`M-NFR-005`）。
+- 性能の測定の1回目（2026-12-16）: `19abf29`の共有OFFのbuildで、`npm run test:browser:short`を実行した。
+  一般機能のbrowser試験（`SHR-LOC-001`と`SHR-NFR-001`の自動の一部）が、3件失敗し（起動の待ちの時間切れ。
+  開発機の全体が遅くなっていた1分ほどの間に起きた）、性能4群は、実行されなかった（記録は
+  `artifacts/sharing-m6-performance-20261216/README.md`、検証計画4章）。`SHR-LOC-001`は`NOT RUN`（一部）、
+  `SHR-NFR-001`は`NOT RUN`のままである（どちらも、もともと`PASS`ではない）。性能は、未確認のままである。
+  検証計画4章のG1は、`FAIL`と書いた（扱いは、利用者の判断を待つ）。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、

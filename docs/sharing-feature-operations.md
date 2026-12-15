@@ -568,15 +568,43 @@ M5の実装（2026-12-14。上と違う点を含む。詳しくは設計10.2と1
 後始末の手順:
 
 - hostがroomを終了すると、hostのclientがitem、地図（目録とpart）、日ごとの設定、全memberのroute、
-  member、join proof、招待を削除する。
+  member、join proof、招待を削除する。roomの文書そのものは、`closed`の状態で、server上に残る（rulesは、
+  roomの文書の削除を、clientに許していない）。
 - 途中で止まった削除と、hostが終了しないまま期限切れになったroomは、server上に残る。
-- 運用者は月1回、期限切れのroomと、それに属するitem、地図、日ごとの設定、route、member、join proof、
-  招待を、Firebase consoleから
-  手で削除する（`SHR-DEC-008`。2026-12-10決定）。consoleでの具体的な手順は、M6でtest用projectを
-  使って確かめて記録する。
+- 運用者は月1回、期限切れのroomと、`closed`のroomの文書と、それに属するitem、地図、日ごとの設定、route、
+  member、join proof、招待を、Firebase consoleから
+  手で削除する（`SHR-DEC-008`。2026-12-10決定）。consoleでの具体的な手順は、下の「consoleでの削除の
+  手順」のとおりである（2026-12-16に、test用projectで、1回行って確かめた）。
 - 期限による自動削除の機能は、無料planでは使えない（課金の有効化が要る）。
 - 件数が増えて手作業で追いつかなくなった場合は、運用者のPCで管理者の権限を使う削除scriptへ切り替える
   （credentialはrepositoryへ置かない）。切り替えるときは本書を改める。
+
+consoleでの削除の手順（Firebase consoleのFirestoreの画面。2026-12-16に、test用projectで、期限切れの
+roomを1つと、`closed`のroomを1つ消して確かめた。記録は、
+`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）:
+
+1. `sharingRooms`を開き、消すroomの文書を選ぶ。`status`が`closed`であるか、`expiresAt`が過去の日時で
+   あることを確かめる。`open`で期限内のroomは、消さない。
+2. その文書の`status`と、`hostUid`（roomを作ったaccount）と、文書のID（roomのID）を控える。
+3. 文書のメニューの「ドキュメントを削除」で消す。確認の画面に、下の階層のdataも消える、と出る。下の
+   階層（item、地図、日ごとの設定、route、member、join proof）も、一緒に消える。
+4. `sharingInvites`に、`roomId`がそのroomのIDである文書が残っていれば、消す。
+5. 2で控えた`status`が`closed`でなかった場合（hostが終了しないまま、期限切れになったroom）は、
+   `sharingUsers`の、2で控えた`hostUid`の文書を開き、`hostedRoomIds`と`joinedRoomIds`の両方から、
+   そのroomのIDを除く。hostが終了したroom（`closed`）では、終了のときに、appが除いているので、
+   要らない。
+6. 参加しただけのaccountの文書は、直さなくてよい。その人は、appの「一覧から外す」で、自分で外せる。
+
+- 5を行わないと、roomを作ったaccountは、appの「一覧から外す」で、そのroomを外せない（「この操作は
+  許可されていません。」と出る。appは、roomの文書が無いとき、`joinedRoomIds`からだけ除こうとし、
+  rulesは、`joinedRoomIds`が`hostedRoomIds`をすべて含むことを求める）。その人の画面には、「この共有
+  ルームのメンバーではなくなっています（退出したか、作成した人が外しました）。」と出るが、この場合の
+  事実とは合わない。同時に作成できるroomは2つまでで、`hostedRoomIds`の件数で数えるので、5を行わないと、
+  その分の枠が戻らないとみられる（動かしては、確かめていない）。直さずに、この手順で対処する
+  （2026-12-16、利用者の決定。実行計画5.7）。
+- 今回の手間は、roomの文書2つで、数クリックだった。確かめていないこと: roomが多いときの手間。削除の
+  件数が、1日のdeleteの無料枠に与える影響。途中で止めた場合と、やり直した場合。5で、`hostUid`から
+  文書を引く手順（今回は、`hostedRoomIds`が空でない文書を探して、直した）。
 
 削除の要件:
 

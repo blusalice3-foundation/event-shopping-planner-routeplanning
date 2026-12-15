@@ -1,0 +1,133 @@
+total results 682 stats {"startTime":"2026-12-15T18:01:33.027Z","duration":959561.8150000001,"expected":625,"skipped":54,"unexpected":3,"flaky":0}
+03:04:57 -> 03:05:00 w2 passed     3349ms priority-cell-popup-edit.spec.ts | holding the child edit button does not trigger the row long-press menu
+03:04:58 -> 03:05:00 w1 passed     1436ms priority-dialog-interaction.spec.ts | keyboard day changes discard popup input while retaining the map canva
+03:04:58 -> 03:05:02 w0 passed     3614ms priority-event-overlay.spec.ts | rename cancellation and unchanged-name submission close without changi
+03:04:59 -> 03:05:01 w3 passed     1972ms cross-feature-consistency.spec.ts | visit reorder merge abort preserves the previous data and can be retri
+03:05:00 -> 03:05:05 w1 passed     5301ms priority-manual-item-consistency.spec.ts | reopens an empty event from empty-backup, preserves settings, adds a c
+03:05:00 -> 03:05:04 w2 passed     3870ms priority-cell-popup-edit.spec.ts | row long press still opens the legacy entry and then the real limited 
+03:05:01 -> 03:05:02 w3 passed     1803ms cross-feature-consistency.spec.ts | visit reorder renews duplicate-day review after the saved modes change
+03:05:02 -> 03:05:06 w0 passed     3462ms priority-event-overlay.spec.ts | export cancellation and close icon reopen without downloading, then th
+03:05:02 -> 03:05:04 w3 passed     1846ms cross-feature-consistency.spec.ts | legacy shared-map empty visits are retained for review after restore a
+03:05:04 -> 03:05:06 w3 passed     2019ms cross-feature-consistency.spec.ts | legacy mixed hall order keeps the saved simple sequence in the editor 
+03:05:04 -> 03:05:05 w2 passed     1152ms priority-cell-popup-edit.spec.ts | ordinary row mouse clicks still remove and add visits without changing
+03:05:05 -> 03:05:11 w1 passed     5451ms priority-manual-item-consistency.spec.ts | reopens an empty event from delete-last, preserves settings, adds a co
+03:05:05 -> 03:05:08 w2 passed     2540ms priority-cell-popup-edit.spec.ts | touch tap opens the real limited editor without changing or saving vis
+03:05:06 -> 03:05:10 w0 passed     3920ms priority-preference-consistency.spec.ts | localStorage quota failures preserve the app, current settings, item p
+03:05:06 -> 03:05:09 w3 passed     2453ms cross-feature-consistency.spec.ts | stale block edit never recreates maps removed by another tab's replace
+03:05:08 -> 03:05:11 w2 passed     3211ms pwa-update-http-cache.spec.ts | starts the updated release when the host lets the browser cache index.
+03:05:09 -> 03:05:11 w3 passed     2435ms cross-feature-consistency.spec.ts | stale block edit never recreates maps removed by another tab's replace
+03:05:10 -> 03:05:11 w0 passed      999ms priority-preference-consistency.spec.ts | unavailable localStorage read retains a visible app and backup failure
+03:05:11 -> 03:05:14 w1 passed     3682ms priority-manual-item-consistency.spec.ts | reopens an empty event from settings-only, preserves settings, adds a 
+03:05:11 -> 03:05:12 w0 passed     1518ms priority-preference-consistency.spec.ts | unavailable localStorage getter retains a visible app and backup failu
+03:05:11 -> 03:05:14 w3 passed     2504ms cross-feature-consistency.spec.ts | stale block edit never recreates maps removed by another tab's replace
+03:05:11 -> 03:05:13 w2 passed     2208ms recovery-launch-fragment.spec.ts | without sharing, the screen that stops startup leaves the return of a 
+03:05:12 -> 03:05:17 w0 passed     4956ms restore-committed-ui-failure.spec.ts | a real XLSX restore stops every later write after its committed comple
+03:05:13 -> 03:05:16 w2 passed     2176ms recovery-launch-fragment.spec.ts | without sharing, the screen that stops startup leaves an invite in the
+03:05:14 -> 03:05:16 w3 passed     2436ms cross-feature-consistency.spec.ts | stale block edit never recreates maps removed by another tab's replace
+03:05:14 -> 03:05:18 w1 passed     3638ms retained-viewport.spec.ts | retained viewport preserves offscreen navigation, native values and sa
+03:05:16 -> 03:05:17 w2 passed     1551ms search-display-order.spec.ts | search next walks the execution column, then the candidate column (spa
+03:05:16 -> 03:05:18 w3 passed     1923ms cross-feature-consistency.spec.ts | ordinary reorder reviews mode-only duplicate dates and handles cancel 
+03:05:17 -> 03:05:19 w2 passed     1804ms search-display-order.spec.ts | search next walks the execution column, then the candidate column (spa
+03:05:17 -> 03:05:21 w0 passed     3115ms sheet-field-sync.spec.ts | updates unlocked fields, preserves on-site edits after the purchase bu
+03:05:18 -> 03:05:22 w1 passed     4318ms retained-viewport.spec.ts | retained viewport preserves offscreen navigation, native values and sa
+03:05:18 -> 03:05:21 w3 passed     3016ms cross-feature-consistency.spec.ts | ordinary reorder reviews mode-only duplicate dates and handles save at
+03:05:20 -> 03:05:22 w2 passed     2007ms sheet-import-optional-url.spec.ts | items-only 150: ordinary exclusions survive the real event-list review
+03:05:21 -> 03:05:23 w0 passed     1888ms shopping-item-rendering.spec.ts | native card choices keep their values and save across day changes: pc
+03:05:21 -> 03:05:23 w3 passed     1950ms cross-feature-consistency.spec.ts | ordinary reorder reviews mode-only duplicate dates and handles abort a
+03:05:22 -> 03:05:24 w2 passed     2191ms sheet-import-optional-url.spec.ts | source-switch 150: ordinary exclusions survive the real event-list rev
+03:05:22 -> 03:05:25 w1 passed     2778ms retained-viewport.spec.ts | a large single space defers cards inside the group
+03:05:23 -> 03:05:25 w0 passed     2245ms shopping-item-rendering.spec.ts | native card choices keep their values and save across day changes: sma
+03:05:23 -> 03:05:26 w3 passed     3040ms cross-feature-consistency.spec.ts | ordinary item edit reviews mode-only duplicate dates and handles cance
+03:05:24 -> 03:05:26 w2 passed     2197ms sheet-import-optional-url.spec.ts | items-only 500: ordinary exclusions survive the real event-list review
+03:05:25 -> 03:05:27 w0 passed     1995ms shopping-placement-rules.spec.ts | book order preserves the raw visit slot, then another-space drop moves
+03:05:25 -> 03:05:28 w1 passed     3094ms retained-viewport.spec.ts | focus map remains correct after quantity, purchase and visibility chan
+03:05:26 -> 03:05:30 w3 passed     3785ms cross-feature-consistency.spec.ts | ordinary item edit reviews mode-only duplicate dates and handles save 
+03:05:26 -> 03:05:28 w2 passed     2258ms sheet-import-optional-url.spec.ts | source-switch 500: ordinary exclusions survive the real event-list rev
+03:05:27 -> 03:05:29 w0 passed     2296ms shopping-placement-rules.spec.ts | guidance requires a valid drop and mixed hall or priority selections a
+03:05:28 -> 03:05:30 w1 passed     2362ms retained-viewport.spec.ts | keyboard focus reaches the native controls of a pending PC row
+03:05:28 -> 03:05:31 w2 passed     2212ms sheet-import-optional-url.spec.ts | new URL import excludes incomplete rows, saves no-URL items and keeps 
+03:05:29 -> 03:05:31 w0 passed     2113ms shopping-placement-rules.spec.ts | book order preserves the raw visit slot, then another-space drop moves
+03:05:30 -> 03:05:33 w3 passed     3433ms cross-feature-consistency.spec.ts | ordinary item edit reviews mode-only duplicate dates and handles abort
+03:05:31 -> 03:05:33 w1 passed     2841ms retained-viewport.spec.ts | focus mode defers a large visit with the map shown and hidden
+03:05:31 -> 03:05:33 w2 passed     2617ms sheet-import-optional-url.spec.ts | seven-column repaste keeps blank-row URLs aligned through save and rel
+03:05:31 -> 03:05:34 w0 passed     2957ms shopping-placement-rules.spec.ts | guidance requires a valid drop and mixed hall or priority selections a
+03:05:33 -> 03:05:35 w2 passed     1750ms sheet-import-optional-url.spec.ts | edit: adds a no-URL item and persists it across reload
+03:05:33 -> 03:05:37 w3 passed     4060ms cross-feature-consistency.spec.ts | map reimport skips impact review and preserves another selected map da
+03:05:33 -> 03:05:37 w1 passed     4051ms retained-viewport.spec.ts | focus retains an edited offscreen item until the dialog closes
+03:05:34 -> 03:05:38 w0 passed     3321ms shopping-placement-rules.spec.ts | book order preserves the raw visit slot, then another-space drop moves
+03:05:35 -> 03:05:37 w2 passed     1483ms sheet-import-optional-url.spec.ts | execute: adds a no-URL item and persists it across reload
+03:05:37 -> 03:05:38 w2 passed     1236ms sheet-import-optional-url.spec.ts | focus: adds a no-URL item and persists it across reload
+03:05:37 -> 03:05:41 w3 passed     3129ms cross-feature-consistency.spec.ts | ordinary item edit carries its chosen simple hall through a selectable
+03:05:37 -> 03:05:42 w1 passed     4376ms shopping-space-addition.spec.ts | space + priority inheritance and mixed choice retain input and durable
+03:05:38 -> 03:05:41 w0 passed     3789ms shopping-placement-rules.spec.ts | guidance requires a valid drop and mixed hall or priority selections a
+03:05:38 -> 03:05:40 w2 passed     1974ms sheet-import-optional-url.spec.ts | map cell: adds a no-URL item with its selected location and persists i
+03:05:40 -> 03:05:43 w2 passed     3242ms sheet-import-optional-url.spec.ts | removes an existing URL through the guarded editor and persists its ab
+03:05:41 -> 03:05:44 w3 passed     3158ms cross-feature-consistency.spec.ts | ordinary mode change saves its confirmed default mode after a day merg
+03:05:41 -> 03:05:45 w0 passed     3759ms shopping-placement-rules.spec.ts | book order preserves the raw visit slot, then another-space drop moves
+03:05:42 -> 03:05:47 w1 passed     5067ms shopping-space-addition.spec.ts | space + priority inheritance and mixed choice retain input and durable
+03:05:43 -> 03:05:47 w2 passed     4145ms sheet-import-optional-url.spec.ts | items-only 150: ordinary exclusions survive the real event-list review
+03:05:44 -> 03:05:47 w3 passed     3123ms cross-feature-consistency.spec.ts | ordinary mode change saves its confirmed edit mode after a day merge a
+03:05:45 -> 03:05:52 w0 failed     7077ms shopping-placement-rules.spec.ts | guidance requires a valid drop and mixed hall or priority selections a
+03:05:47 -> 03:05:57 w3 passed    10370ms cross-feature-consistency.spec.ts | ordinary mode change saves its confirmed execute mode after a day merg
+03:05:47 -> 03:05:57 w1 passed    10242ms shopping-space-addition.spec.ts | space + retries the generated item once with the final input and prior
+03:05:47 -> 03:05:57 w2 passed     9869ms sheet-import-optional-url.spec.ts | source-switch 150: ordinary exclusions survive the real event-list rev
+03:05:57 -> 03:06:03 w1 failed     5544ms shopping-space-addition.spec.ts | space + retries the generated item once with the final input and prior
+03:05:58 -> 03:06:07 w3 passed     9361ms cross-feature-consistency.spec.ts | ordinary mode change saves its confirmed focus mode after a day merge 
+03:05:58 -> 03:06:06 w2 passed     8040ms sheet-import-optional-url.spec.ts | items-only 500: ordinary exclusions survive the real event-list review
+03:06:06 -> 03:06:14 w2 passed     8350ms sheet-import-optional-url.spec.ts | source-switch 500: ordinary exclusions survive the real event-list rev
+03:06:07 -> 03:06:14 w3 passed     6726ms cross-feature-consistency.spec.ts | a focused standalone merge shows its saved mode and handles save witho
+03:06:14 -> 03:06:18 w3 passed     4219ms cross-feature-consistency.spec.ts | a focused standalone merge shows its saved mode and handles cancel wit
+03:06:14 -> 03:06:24 w2 passed     9981ms sheet-import-optional-url.spec.ts | new URL import excludes incomplete rows, saves no-URL items and keeps 
+03:06:14 -> 03:06:21 w4 failed     6662ms shopping-placement-rules.spec.ts | fragmented visits keep list, map visit list and navigator order withou
+03:06:18 -> 03:06:25 w3 passed     6888ms cross-feature-consistency.spec.ts | a focused standalone merge shows its saved mode and handles abort with
+03:06:20 -> 03:06:21 w5 passed      826ms shopping-transfer-oracle.spec.ts | reverse same-visit order keeps the stored slots and the displayed visi
+03:06:21 -> 03:06:21 w5 passed        2ms shopping-transfer-oracle.spec.ts | reverse multiple merge keeps each moved member in its stored slot
+03:06:21 -> 03:06:21 w5 passed        2ms shopping-transfer-oracle.spec.ts | reverse mixed transfer keeps the stored order while numeric display in
+03:06:21 -> 03:06:21 w5 passed        1ms shopping-transfer-oracle.spec.ts | reverse offscreen destination keeps moved members in their stored slot
+03:06:21 -> 03:06:21 w5 passed        3ms shopping-transfer-oracle.spec.ts | collapsed candidate header drop also keeps the stored slots
+03:06:21 -> 03:06:21 w5 passed        2ms shopping-transfer-oracle.spec.ts | reverse stored-slot oracle preserves another day's item slots and exec
+03:06:21 -> 03:06:21 w5 passed        5ms shopping-transfer-oracle.spec.ts | candidate default order is stable Japanese numeric block/number order
+03:06:21 -> 03:06:21 w5 passed       19ms shopping-transfer-oracle.spec.ts | reverse oracle rejects missing, duplicate, and nonexecution members
+03:06:21 -> 03:06:21 w5 passed        4ms shopping-transfer-oracle.spec.ts | mixed fixture retains raw requested order and distinct candidate displ
+03:06:21 -> 03:06:21 w5 passed        4ms shopping-transfer-oracle.spec.ts | forward multiple/range oracle freezes complete source and anchor order
+03:06:21 -> 03:06:21 w5 passed       12ms shopping-transfer-oracle.spec.ts | forward complete order verifier rejects the review's c2/c3 swap despit
+03:06:21 -> 03:06:21 w5 passed        3ms shopping-transfer-oracle.spec.ts | forward merges append at every existing raw visit tail and position ne
+03:06:21 -> 03:06:21 w5 passed        3ms shopping-transfer-oracle.spec.ts | forward collapsed lower-half header inserts new visits after its compl
+03:06:21 -> 03:06:21 w5 passed        2ms shopping-transfer-oracle.spec.ts | forward oracle preserves other-day slots and existing execution order 
+03:06:21 -> 03:06:21 w5 passed        2ms shopping-transfer-oracle.spec.ts | forward visit identity keeps priority and day boundaries separate
+03:06:21 -> 03:06:21 w5 passed        4ms shopping-transfer-oracle.spec.ts | forward oracle rejects duplicate, missing, and already-executing input
+03:06:21 -> 03:06:22 w5 passed      481ms shopping-transfer-oracle.spec.ts | includes deferred rows before a retained focused offscreen control
+03:06:22 -> 03:06:23 w5 passed      319ms shopping-transfer-oracle.spec.ts | rejects swapped mounted card identities while logical row keys stay co
+03:06:23 -> 03:06:23 w5 passed      641ms shopping-transfer-oracle.spec.ts | rejects a cloned mounted card inside the same unchanged logical row
+03:06:24 -> 03:06:24 w5 passed      828ms shopping-transfer-oracle.spec.ts | rejects reordered logical rows even when mounted controls look unchang
+03:06:24 -> 03:06:30 w2 passed     5751ms sheet-import-optional-url.spec.ts | seven-column repaste keeps blank-row URLs aligned through save and rel
+03:06:24 -> 03:06:25 w5 passed      240ms shopping-transfer-oracle.spec.ts | rejects missing logical rows even when mounted controls look unchanged
+03:06:25 -> 03:06:25 w5 passed      350ms shopping-transfer-oracle.spec.ts | rejects duplicate logical rows even when mounted controls look unchang
+03:06:25 -> 03:06:32 w3 passed     7493ms cross-feature-consistency.spec.ts | a day-tab long press can confirm focus mode through a day merge and re
+03:06:25 -> 03:06:37 w6 passed    11696ms shopping-placement-rules.spec.ts | space header arrows follow displayed adjacency: interleaved hall up
+03:06:25 -> 03:06:26 w5 passed      519ms shopping-transfer-response-endpoint.spec.ts | multi-card response waits for every pre-input required destination car
+03:06:26 -> 03:06:26 w5 passed      394ms shopping-transfer-response-endpoint.spec.ts | multi-card response rejects a secondary-card permutation
+03:06:26 -> 03:06:27 w5 passed      469ms shopping-transfer-response-endpoint.spec.ts | an explicit pre-input offscreen exemption does not wait for the absent
+03:06:27 -> 03:06:28 w5 passed      744ms shopping-transfer-response-endpoint.spec.ts | a required destination card must have its input controls
+03:06:28 -> 03:06:28 w5 passed      362ms shopping-transfer-response-endpoint.spec.ts | an exempt card still needs controls if it mounts
+03:06:28 -> 03:06:29 w5 passed      979ms shopping-transfer-response-endpoint.spec.ts | the measured predicate needs neither layout reads nor a full DOM scan
+03:06:29 -> 03:06:40 w5 passed    11090ms single-item-circle-required.spec.ts | single-item circle requirement handles native invalid and whitespace w
+03:06:30 -> 03:06:44 w2 passed    14336ms sheet-import-optional-url.spec.ts | edit: adds a no-URL item and persists it across reload
+03:06:32 -> 03:06:46 w3 passed    13587ms cross-feature-consistency.spec.ts | item move renews approval after another tab changes its hidden source 
+03:06:37 -> 03:06:48 w6 passed    10760ms shopping-placement-rules.spec.ts | space header arrows follow displayed adjacency: interleaved hall down
+03:06:41 -> 03:06:47 w5 passed     6249ms space-collapse-all.spec.ts | edit mode collapses every displayed heading in both columns
+03:06:44 -> 03:06:48 w2 passed     4227ms sheet-import-optional-url.spec.ts | execute: adds a no-URL item and persists it across reload
+03:06:46 -> 03:06:54 w3 passed     7600ms cross-feature-consistency.spec.ts | item move renews approval after another tab changes its hidden source 
+03:06:47 -> 03:06:52 w5 passed     4593ms space-collapse-all.spec.ts | edit mode keeps hidden spaces collapsed after the block filter is clea
+03:06:48 -> 03:06:54 w6 passed     5835ms shopping-placement-rules.spec.ts | space header arrows follow displayed adjacency: interleaved priority u
+03:06:49 -> 03:06:53 w2 passed     4993ms sheet-import-optional-url.spec.ts | focus: adds a no-URL item and persists it across reload
+03:06:52 -> 03:06:54 w5 passed     2761ms space-collapse-all.spec.ts | execute mode collapses every displayed heading
+03:06:54 -> 03:06:57 w2 passed     3003ms sheet-import-optional-url.spec.ts | map cell: adds a no-URL item with its selected location and persists i
+03:06:54 -> 03:06:57 w3 passed     3277ms cross-feature-consistency.spec.ts | another-tab equal replacement expires the old visit cancel and reopens
+03:06:54 -> 03:06:58 w6 passed     3847ms shopping-placement-rules.spec.ts | space header arrows follow displayed adjacency: interleaved priority d
+03:06:56 -> 03:06:59 w5 passed     3001ms user-operation-final-contracts.spec.ts | OP01 identical same-key map reimport completes and rejects old block c
+03:06:57 -> 03:07:00 w2 passed     3165ms sheet-import-optional-url.spec.ts | removes an existing URL through the guarded editor and persists its ab
+03:06:57 -> 03:07:00 w3 passed     2267ms cross-feature-consistency.spec.ts | another-tab equal replacement expires the old visit undo and reopens f
+03:06:58 -> 03:07:01 w6 passed     3059ms shopping-placement-rules.spec.ts | space header arrows follow displayed adjacency: contiguous control up
+03:06:59 -> 03:07:02 w5 passed     3052ms user-operation-final-contracts.spec.ts | OP01 identical same-key map reimport completes and rejects old hall ca
+{"passed":625,"skipped":54,"failed":3}
