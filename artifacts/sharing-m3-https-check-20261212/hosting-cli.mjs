@@ -5,7 +5,7 @@
 //
 //   node artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs config
 //   node artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs status
-//   node artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs deploy <directory that holds dist>
+//   node artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs deploy <directory that holds dist> [--sharing-off] [--host-default-cache]
 //   node artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs delete
 //
 // The project ID is read from the settings file outside the repository and is
@@ -64,7 +64,7 @@ function firebase(args, { cwd = root, print = true } = {}) {
  * (vercel.json), and the same fallback to index.html. `/api` does not exist on
  * this host, so the address CSP reports go to answers 404.
  */
-function hostingConfig() {
+function hostingConfig({ hostDefaultCache = false } = {}) {
   const vercel = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8"));
   const headersOf = (source) => {
     const entry = vercel.headers.find((candidate) => candidate.source === source);
@@ -86,7 +86,14 @@ function hostingConfig() {
             // cache, and the app stops at "active-worker-identity-mismatch".
             // The real delivery sets no Cache-Control for the page, and its
             // host is expected to have the page checked again each time.
-            { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
+            //
+            // `--host-default-cache` leaves this header out, so the host
+            // answers with max-age=3600 again: the condition in which the
+            // failure happened, used to check the fix of the service worker
+            // (it fetches its precache past the HTTP cache) on a real host.
+            ...(hostDefaultCache
+              ? []
+              : [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }]),
           ],
         },
         { source: "/sw.js", headers: headersOf("/sw.js") },
@@ -129,6 +136,7 @@ if (command === "config") {
   // M6 (stop rehearsal): `--sharing-off` puts a build with the client gate off
   // on the channel, and refuses a build that has sharing on.
   const sharingOff = process.argv.slice(4).includes("--sharing-off");
+  const hostDefaultCache = process.argv.slice(4).includes("--host-default-cache");
   const hasSharing = chunks.some((name) => name.startsWith("firebaseRuntime"));
   if (sharingOff && hasSharing) throw new Error("the build has sharing on");
   if (!sharingOff && !hasSharing)
@@ -136,7 +144,11 @@ if (command === "config") {
   if (chunks.some((name) => name.startsWith("firebaseEmulatorRuntime")))
     throw new Error("the build connects to the emulators");
   const config = join(buildRoot, "firebase.hosting.json");
-  writeFileSync(config, `${JSON.stringify(hostingConfig(), null, 2)}\n`, "utf8");
+  writeFileSync(
+    config,
+    `${JSON.stringify(hostingConfig({ hostDefaultCache }), null, 2)}\n`,
+    "utf8",
+  );
   const result = firebase(
     ["hosting:channel:deploy", CHANNEL, "--expires", EXPIRES, "--config", config, "--json"],
     { cwd: buildRoot, print: false },
@@ -170,7 +182,7 @@ if (command === "config") {
   ]).status;
 } else {
   process.stderr.write(
-    "usage: hosting-cli.mjs config | status | deploy <directory that holds dist> [--sharing-off] | delete\n",
+    "usage: hosting-cli.mjs config | status | deploy <directory that holds dist> [--sharing-off] [--host-default-cache] | delete\n",
   );
 }
 process.exit(status);
