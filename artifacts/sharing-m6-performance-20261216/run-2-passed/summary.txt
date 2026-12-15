@@ -1,0 +1,16 @@
+# verification per group
+shopping: status=passed errors=0 cases=16 criteria=shopping-operations-150-500-65-100-2026-10-25 thresholds=65/100 minimumCount=5 reportSha256=891871a02e7abd228ced082fc26a93043571453401178a603cc481d10eac96cf
+range: status=passed errors=0 cases=20 criteria=dnd-selection-rendering-160-160-2026-10-28 thresholds=160/160 minimumCount=5 reportSha256=7e243c442a03fdddc53f0c9dac5b0b2e1243daf0f4594d82309140adc0eff9a0
+drag: status=passed errors=0 cases=8 criteria=dnd-selection-rendering-160-160-2026-10-28 thresholds=160/160 minimumCount=5 reportSha256=78ea0a536c8b460446cdf4df6c7b61470f3155b30e7dfa373f530ccca98466f5
+transfer: status=passed errors=0 cases=100 criteria=dnd-selection-rendering-160-160-2026-10-28 thresholds=160/160 minimumCount=5 reportSha256=64721dc1331cb949344c1a12bc2493ad8331086ee11fbe68dc4724ffd5f048ac
+
+# console summary lines
+start: 2026-12-16 03:22:32  head=19abf29  run=2
+  54 skipped
+  628 passed (13.4m)
+  16 passed (8.0m)
+  20 passed (15.7m)
+  8 passed (1.3m)
+  100 passed (18.0m)
+PASSED browser evidence: <worktree>\artifacts\dnd-selection-rendering\after\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d
+exit: 0  end: 2026-12-16 04:20:51

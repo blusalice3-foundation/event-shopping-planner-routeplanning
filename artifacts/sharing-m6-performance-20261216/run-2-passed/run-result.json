@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "acceptanceCriteriaByGroup": {
+    "shopping": {
+      "acceptanceScope": "shopping-operations",
+      "acceptanceCriteriaId": "shopping-operations-150-500-65-100-2026-10-25",
+      "acceptanceCriteriaDate": "2026-10-25",
+      "acceptanceThresholds": {
+        "minimumCount": 5,
+        "medianMs": 65,
+        "p95Ms": 100
+      },
+      "samplingPolicyId": "performance-samples-2026-10-26",
+      "samplingProfile": {
+        "id": "short",
+        "sampleCount": 5,
+        "policyDate": "2026-12-08",
+        "completionEligible": true
+      }
+    },
+    "range": {
+      "acceptanceScope": "dnd-selection-rendering",
+      "acceptanceCriteriaId": "dnd-selection-rendering-160-160-2026-10-28",
+      "acceptanceCriteriaDate": "2026-10-28",
+      "acceptanceThresholds": {
+        "minimumCount": 5,
+        "medianMs": 160,
+        "p95Ms": 160
+      },
+      "samplingPolicyId": "performance-samples-2026-10-26",
+      "samplingProfile": {
+        "id": "short",
+        "sampleCount": 5,
+        "policyDate": "2026-12-08",
+        "completionEligible": true
+      }
+    },
+    "drag": {
+      "acceptanceScope": "dnd-selection-rendering",
+      "acceptanceCriteriaId": "dnd-selection-rendering-160-160-2026-10-28",
+      "acceptanceCriteriaDate": "2026-10-28",
+      "acceptanceThresholds": {
+        "minimumCount": 5,
+        "medianMs": 160,
+        "p95Ms": 160
+      },
+      "samplingPolicyId": "performance-samples-2026-10-26",
+      "samplingProfile": {
+        "id": "short",
+        "sampleCount": 5,
+        "policyDate": "2026-12-08",
+        "completionEligible": true
+      }
+    },
+    "transfer": {
+      "acceptanceScope": "dnd-selection-rendering",
+      "acceptanceCriteriaId": "dnd-selection-rendering-160-160-2026-10-28",
+      "acceptanceCriteriaDate": "2026-10-28",
+      "acceptanceThresholds": {
+        "minimumCount": 5,
+        "medianMs": 160,
+        "p95Ms": 160
+      },
+      "samplingPolicyId": "performance-samples-2026-10-26",
+      "samplingProfile": {
+        "id": "short",
+        "sampleCount": 5,
+        "policyDate": "2026-12-08",
+        "completionEligible": true
+      }
+    }
+  },
+  "samplingPolicyId": "performance-samples-2026-10-26",
+  "samplingProfile": {
+    "id": "short",
+    "sampleCount": 5,
+    "policyDate": "2026-12-08",
+    "completionEligible": true
+  },
+  "phase": "after",
+  "runId": "2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d",
+  "runRoot": "D:\\esp-m6-tp\\artifacts\\dnd-selection-rendering\\after\\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d",
+  "startedAt": "2026-12-15T18:24:01.320Z",
+  "status": "passed",
+  "preflight": {
+    "status": "passed",
+    "rejected": [],
+    "samplingPolicyId": "performance-samples-2026-10-26",
+    "samplingProfile": {
+      "id": "short",
+      "sampleCount": 5,
+      "policyDate": "2026-12-08",
+      "completionEligible": true
+    },
+    "exitCode": 0
+  },
+  "groups": [
+    {
+      "group": "functional",
+      "status": "passed",
+      "exitCode": 0,
+      "evidenceStatus": "not-applicable",
+      "evidenceExitCode": null,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "D:\\esp-m6-tp\\node_modules\\@playwright\\test\\cli.js",
+        "test",
+        "--grep-invert",
+        "@shopping-performance|@shopping-large-list-diagnostic",
+        "--workers=4",
+        "--output",
+        "D:\\esp-m6-tp\\artifacts\\dnd-selection-rendering\\after\\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d\\functional\\test-results",
+        "--reporter=line,html,json"
+      ],
+      "startedAt": "2026-12-15T18:24:02.342Z",
+      "signal": null,
+      "finishedAt": "2026-12-15T18:37:32.779Z"
+    },
+    {
+      "group": "shopping",
+      "status": "passed",
+      "exitCode": 0,
+      "evidenceStatus": "passed",
+      "evidenceExitCode": 0,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "C:\\Users\\blu\\AppData\\Local\\nvm\\v24.19.0\\node_modules\\npm\\bin\\npm-cli.js",
+        "run",
+        "test:shopping-performance:run",
+        "--",
+        "--workers=1",
+        "--retries=0",
+        "--output",
+        "D:\\esp-m6-tp\\artifacts\\dnd-selection-rendering\\after\\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d\\shopping\\test-results",
+        "--reporter=line,html,json"
+      ],
+      "startedAt": "2026-12-15T18:37:32.781Z",
+      "signal": null,
+      "finishedAt": "2026-12-15T18:45:36.563Z"
+    },
+    {
+      "group": "range",
+      "status": "passed",
+      "exitCode": 0,
+      "evidenceStatus": "passed",
+      "evidenceExitCode": 0,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "C:\\Users\\blu\\AppData\\Local\\nvm\\v24.19.0\\node_modules\\npm\\bin\\npm-cli.js",
+        "run",
+        "test:range-selection-performance:run",
+        "--",
+        "--workers=1",
+        "--retries=0",
+        "--output",
+        "D:\\esp-m6-tp\\artifacts\\dnd-selection-rendering\\after\\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d\\range\\test-results",
+        "--reporter=line,html,json"
+      ],
+      "startedAt": "2026-12-15T18:45:36.566Z",
+      "signal": null,
+      "finishedAt": "2026-12-15T19:01:21.150Z"
+    },
+    {
+      "group": "drag",
+      "status": "passed",
+      "exitCode": 0,
+      "evidenceStatus": "passed",
+      "evidenceExitCode": 0,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "C:\\Users\\blu\\AppData\\Local\\nvm\\v24.19.0\\node_modules\\npm\\bin\\npm-cli.js",
+        "run",
+        "test:shopping-drag-performance:run",
+        "--",
+        "--workers=1",
+        "--retries=0",
+        "--output",
+        "D:\\esp-m6-tp\\artifacts\\dnd-selection-rendering\\after\\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d\\drag\\test-results",
+        "--reporter=line,html,json"
+      ],
+      "startedAt": "2026-12-15T19:01:21.152Z",
+      "signal": null,
+      "finishedAt": "2026-12-15T19:02:39.209Z"
+    },
+    {
+      "group": "transfer",
+      "status": "passed",
+      "exitCode": 0,
+      "evidenceStatus": "passed",
+      "evidenceExitCode": 0,
+      "command": [
+        "C:\\nvm4w\\nodejs\\node.exe",
+        "C:\\Users\\blu\\AppData\\Local\\nvm\\v24.19.0\\node_modules\\npm\\bin\\npm-cli.js",
+        "run",
+        "test:shopping-transfer-rendering-performance:run",
+        "--",
+        "--workers=1",
+        "--retries=0",
+        "--output",
+        "D:\\esp-m6-tp\\artifacts\\dnd-selection-rendering\\after\\2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d\\transfer\\test-results",
+        "--reporter=line,html,json"
+      ],
+      "startedAt": "2026-12-15T19:02:39.217Z",
+      "signal": null,
+      "finishedAt": "2026-12-15T19:20:51.850Z"
+    }
+  ],
+  "productCommit": "19abf293344bd348372fdcbb6f04ad00a0d11854",
+  "sourceState": "clean",
+  "sourceDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "instrumentVersion": "shopping-rendering-v4",
+  "instrumentPatch": {
+    "sha256": "2b65f72594d0da99a2ca2b764b6ece6cb5578a9107cd06d0e203ec2175d3c84a",
+    "files": {
+      "tests/browser/responsive-performance.spec.ts": "ba639d90e6a70601df12b55f8e0c078aadeaf1484c29131459d6f0846b7173c8",
+      "tests/browser/edit-execute-range-selection.spec.ts": "ae67516b71167986d59743d8eeb5831da4e5ebb990e1742b2013194795c253c5",
+      "tests/browser/shopping-cross-column-drag.spec.ts": "31c09620ec4727f74dcb27c7c0738221caa161486923e8ead7591a3f59de94ff",
+      "tests/browser/shopping-transfer-rendering.performance.spec.ts": "dc47719a2ba06b498680772ca91b4451d3bd613db552fdf804be2ca06a999546",
+      "tests/browser/shopping-transfer-accepted.performance.spec.ts": "94c05afc75695414c67b70f5b63ad3db3ff1ce46f2feae8784bd80f1c6a04322",
+      "tests/browser/shopping-transfer-terminal.performance.spec.ts": "91b878bdea73b18ff45ca5267468578d3538515be496f5f6326872fdf032d53c",
+      "tests/browser/performance-summary.ts": "bd94cce5eb6a4c08febc909c21c99ca27878faaf03edfc7b6782557c55c3109d",
+      "tests/browser/shopping-performance-evidence.ts": "13c296733c4961e7857bae080e2a603bdfd26e29ec527bfaaad4a20daf183be6",
+      "tests/browser/shopping-operation-sampling.ts": "dee476bbfcc4eef547708784ce8b6a488272cf6246350822945debca91208bd8",
+      "tests/browser/range-selection-dom-snapshot.ts": "dc7d13b5a8579e25f65eb2033bf347c6ab553b75abf9b990ddf8d213c13c33a1",
+      "tests/browser/evidence-file-writes.ts": "6466e6eeb64967516191920f0c53cc0962af11825255b319139fb97acf504ad1",
+      "tests/browser/shopping-transfer-measurement.ts": "458d30edc9896e0b2287343de553f3d16cebf05d14e698b128c86df4c170a59e",
+      "scripts/verify-shopping-performance-evidence.mjs": "b936c4278e14e6805a7cfc37d848be42ed7f4ab2588fbffdeefc448c401db261",
+      "scripts/baseline-frame-performance-observations.mjs": "b4753819408b76ce2c7e59f0c022252daf09cd016855987fcc94c735fd9ec444",
+      "scripts/baseline-shopping-performance-observations.mjs": "72a3ae8cb6cea3dface64dff17411ca43d10bbd8985d10c13aa61cbb3b65f252",
+      "scripts/run-shopping-browser-evidence.mjs": "f336390a62d0f2da11acd73faa9ea6922f8eb4c69e9293dfa4296c3b785e0774",
+      "playwright.config.ts": "d39a29c856ebf275a8fb208bab7bbce1e5c53d9c5111ed0b37c52e01a1399d1d",
+      "scripts/lib/performance-browser-launch.mjs": "cd920ee9c4e76fb6a852fa724921b8c05b69c72af0696172152b27eec097d09f",
+      "scripts/lib/performance-browser-launch.d.mts": "3b077cff1031b99fc4ee81c8dcf02aa8c550f04bdd1b45abb37de0aa9f5eb60d",
+      "scripts/lib/performance-worker-policy.mjs": "9c862dc6d1ba4748c72912dfe5cef9dc8af3434520d38a42476a4fcd0f52c889",
+      "scripts/shopping-performance-evidence-contract.mjs": "47f4f3c45cb24f5499202aed4fe051c282615e18cf52576d809dbe81b50ebce9",
+      "scripts/shopping-performance-sampling-profiles.mjs": "f56ad42735696faff42c256bd4c821bd0c29d99709ecd1ad60902e664d3bb08a",
+      "scripts/performance-quick-check-metadata.mjs": "7014439fd538126770884e48e73cc6b3d00e01d498d6a542a81eb8ee2be13810",
+      "tests/browser/shopping-transfer-diagnostics.spec.ts": "a931aa96be7f05f6569c67d1178c13320a6e4f9bbe0d610d8059d8d734a0dde8",
+      "tests/browser/shopping-transfer-diagnostics.ts": "61b79b0471d4eeb38067e3a41404b77ba381e88869fda020e1226491889a2f4e",
+      "tests/browser/shopping-transfer-frame-observation.ts": "03fd3b18ca7e6e2041afd013b38475fe6152d976036b57ad1724d87fc3a7c030",
+      "tests/browser/shopping-transfer-move-correlation.ts": "80dc44bea8d54fafd946fa1bd71e7265c712998028c2e2e994293fa6e1ebf0b0",
+      "tests/browser/shopping-transfer-oracle.spec.ts": "03cdc29589b1b390b862b26855ad989e9a922f5b1ead98f0117d6a7a8f97b9b6",
+      "tests/browser/shopping-transfer-persisted-store.ts": "f8b632ade9d48878a009a26334460581bbc5842e4e262847aa105d078b2442eb",
+      "tests/browser/shopping-transfer-response-endpoint.spec.ts": "86122237b6e9efc69bf331ac9ed0c9d0e576bb26192bc486fb9fca61ff5983f7",
+      "tests/browser/shopping-transfer-scenarios.ts": "e6a41de5f42fd2e4e4cd272b16194e262c074c9cfdbc2363d98096097e7f8806",
+      "tests/browser/shopping-transfer-terminal-measurement.ts": "1015a753876d14fcf55f57d3fd8c76eb0eedcf3b713cadedd5af23982df55c2e",
+      "tests/browser/shopping-transfer-terminal-observation.ts": "44cbc1fa456b2698263b549dce10ed6a012b4286c4b7d4e570c281bfd9de9ed1"
+    }
+  },
+  "fixtureSources": {
+    "sha256": "3dd1045f8d101187eb7d3c75cb3f1a848c56ae5bab6dcfaa1c1f98eb2cccf962",
+    "files": {
+      "tests/browser/responsive-performance.spec.ts": "ba639d90e6a70601df12b55f8e0c078aadeaf1484c29131459d6f0846b7173c8",
+      "tests/browser/edit-execute-range-selection.spec.ts": "ae67516b71167986d59743d8eeb5831da4e5ebb990e1742b2013194795c253c5",
+      "tests/browser/shopping-cross-column-drag.spec.ts": "31c09620ec4727f74dcb27c7c0738221caa161486923e8ead7591a3f59de94ff",
+      "tests/browser/shopping-transfer-rendering.performance.spec.ts": "dc47719a2ba06b498680772ca91b4451d3bd613db552fdf804be2ca06a999546",
+      "tests/browser/shopping-transfer-accepted.performance.spec.ts": "94c05afc75695414c67b70f5b63ad3db3ff1ce46f2feae8784bd80f1c6a04322",
+      "tests/browser/shopping-transfer-terminal.performance.spec.ts": "91b878bdea73b18ff45ca5267468578d3538515be496f5f6326872fdf032d53c",
+      "tests/browser/shopping-operation-sampling.ts": "dee476bbfcc4eef547708784ce8b6a488272cf6246350822945debca91208bd8",
+      "tests/browser/shopping-transfer-diagnostics.spec.ts": "a931aa96be7f05f6569c67d1178c13320a6e4f9bbe0d610d8059d8d734a0dde8",
+      "tests/browser/shopping-transfer-diagnostics.ts": "61b79b0471d4eeb38067e3a41404b77ba381e88869fda020e1226491889a2f4e",
+      "tests/browser/shopping-transfer-frame-observation.ts": "03fd3b18ca7e6e2041afd013b38475fe6152d976036b57ad1724d87fc3a7c030",
+      "tests/browser/shopping-transfer-measurement.ts": "458d30edc9896e0b2287343de553f3d16cebf05d14e698b128c86df4c170a59e",
+      "tests/browser/shopping-transfer-move-correlation.ts": "80dc44bea8d54fafd946fa1bd71e7265c712998028c2e2e994293fa6e1ebf0b0",
+      "tests/browser/shopping-transfer-oracle.spec.ts": "03cdc29589b1b390b862b26855ad989e9a922f5b1ead98f0117d6a7a8f97b9b6",
+      "tests/browser/shopping-transfer-persisted-store.ts": "f8b632ade9d48878a009a26334460581bbc5842e4e262847aa105d078b2442eb",
+      "tests/browser/shopping-transfer-response-endpoint.spec.ts": "86122237b6e9efc69bf331ac9ed0c9d0e576bb26192bc486fb9fca61ff5983f7",
+      "tests/browser/shopping-transfer-scenarios.ts": "e6a41de5f42fd2e4e4cd272b16194e262c074c9cfdbc2363d98096097e7f8806",
+      "tests/browser/shopping-transfer-terminal-measurement.ts": "1015a753876d14fcf55f57d3fd8c76eb0eedcf3b713cadedd5af23982df55c2e",
+      "tests/browser/shopping-transfer-terminal-observation.ts": "44cbc1fa456b2698263b549dce10ed6a012b4286c4b7d4e570c281bfd9de9ed1"
+    }
+  },
+  "releaseCapability": {
+    "buildId": "19abf293344bd348372fdcbb6f04ad00a0d11854",
+    "buildMode": "release-a",
+    "kind": "event-shopping-planner-release-capabilities",
+    "legacyLocalStorageCleanup": "forced-off",
+    "releaseChannel": "release-a",
+    "sourceSha": "19abf293344bd348372fdcbb6f04ad00a0d11854",
+    "sourceState": "clean",
+    "version": 1
+  },
+  "releaseCapabilityRaw": "{\"buildId\":\"19abf293344bd348372fdcbb6f04ad00a0d11854\",\"buildMode\":\"release-a\",\"kind\":\"event-shopping-planner-release-capabilities\",\"legacyLocalStorageCleanup\":\"forced-off\",\"releaseChannel\":\"release-a\",\"sourceSha\":\"19abf293344bd348372fdcbb6f04ad00a0d11854\",\"sourceState\":\"clean\",\"version\":1}",
+  "servedReleaseCapabilityRaw": null,
+  "servedReleaseCapabilitySha256": null,
+  "releaseCapabilitySha256": "2302b7262fa84f098b246f8140c9bd1db2810f0cdd3f0f53aee1a86aed5fe7ff",
+  "environment": {
+    "platform": "win32",
+    "osRelease": "10.0.26300",
+    "osVersion": "Windows 11 Pro",
+    "arch": "x64",
+    "node": "v24.19.0",
+    "ci": null,
+    "baseURL": "http://127.0.0.1:4173",
+    "previewSource": "playwright-webServer",
+    "browserVersion": "151.0.7922.34",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.7922.34 Safari/537.36",
+    "viewport": {
+      "width": 1280,
+      "height": 720
+    },
+    "devicePixelRatio": 1,
+    "browserChannel": "bundled-chromium",
+    "headed": false,
+    "gpuRequested": false,
+    "browserLaunchArgs": [],
+    "build": "npm run build:release-a",
+    "workerCount": 1,
+    "workerCountByGroup": {
+      "shopping": 1,
+      "range": 1,
+      "drag": 1,
+      "transfer": 1
+    },
+    "githubRunId": null,
+    "githubRunAttempt": null
+  },
+  "finishedAt": "2026-12-15T19:20:51.851Z"
+}

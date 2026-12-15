@@ -39,5 +39,43 @@
   - `tests-0305-0307.txt`: 03:05〜03:07に動いていた試験の、開始、終了、worker、結果、所要時間
     （`report-window.cjs`で、`report.json`から作った。skipの行は除いた）。
   - `loading-screen-at-failure.png`: 失敗した試験の1つの、失敗の時点の画面。
-  - 元の`report.json`（19 MB）、HTMLのreport、動画は、写していない（一時作業ツリーにある。片付けで
-    消える）。
+  - 元のrunの全体（`report.json`、HTMLのreport、動画。42 MB）は、この作業ツリーの
+    `artifacts/dnd-selection-rendering/after/<run ID>/`に、そのまま写してある（gitの管理の外）。
+
+## 2回目（03:22:32〜04:20:51）: 全部通過（各5回の測定の合格）
+
+- run ID: `2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d`
+- 条件: 1回目と同じ（同じ作業ツリー、同じcommit、同じcommand。変えたものは無い）。始める前に、CPUの
+  使用率が2〜4%で、4173番が空いていることを見た。測定の間、このsessionは、文書の編集（1か所）だけを
+  行い、commandは実行していない。
+- 結果（runnerの出力と、`run-result.json`）: `status`は`passed`。source stateは`clean`。profileは
+  `short`（各5回、`completionEligible: true`）。性能4群は、どれも1並列・再試行なし。
+  - 一般機能のbrowser試験: 628件通過、54件skip、失敗0件（13.4分）。
+  - `shopping`: 16ケース通過。証拠の検証は`passed`（errors 0）。
+  - `range`: 20ケース通過。証拠の検証は`passed`。
+  - `drag`: 8ケース通過。証拠の検証は`passed`。
+  - `transfer`: 100ケース通過。証拠の検証は`passed`。
+- 最も遅い値（`slowest.cjs`で、各群の`report.json`の中の記録から読み出した。合否は、runnerの検証に
+  よる。この表は、読み出しただけのものである）:
+
+| 群         | 基準（中央値／95%点） | 最も遅い中央値 | 最も遅い95%点 | 備考                                                       |
+| ---------- | --------------------- | -------------- | ------------- | ---------------------------------------------------------- |
+| `shopping` | 65.0／100ms           | 49.0ms         | 53.5ms        | 6操作。2種類の時計（`summary`と`uiSummary`）のうち、遅い方 |
+| `range`    | 160.0／160.0ms        | 76.9ms         | 84.5ms        | 4操作                                                      |
+| `drag`     | 160.0／160.0ms        | 75.7ms         | 99.8ms        | 8種類の記録                                                |
+| `transfer` | 160.0／160.0ms        | 116.6ms        | 127.8ms       | 主指標（response、nextPending、nextApplied、frame）のうち  |
+
+- `transfer`の保存の補助は、最も遅い中央値が51.1ms、95%点が53.2msだった。`shopping`の保存の時間
+  （操作の反応とは別の指標）は、最も遅い中央値が210.7ms、95%点が559.1msだった。
+- これは、共有OFFのbuildの、各5回の測定の合格である。次のものは、測っていない（性能未確認）:
+  共有を有効にしたbuild（`19abf29`では、測っていない）。roomに入った状態（どのcommitでも、測って
+  いない）。10回（`completion`）での測定。各5回の記録は、変更前後の比較には使わない。
+- 1回目の失敗（起動の待ちの時間切れ、3件）は、2回目では、起きなかった。1回目の記録は、そのまま残す
+  （2回目の通過で、1回目の失敗を取り消さない）。G1の状態の扱いは、利用者の判断を待つ。
+- file（`run-2-passed/`）:
+  - `run-result.json`、`preflight-result.json`: runnerが書いたもの（そのまま）。
+  - `summary.txt`: 群ごとの検証の状態、基準、ケースの数、`report.json`のhashと、commandの出力の集計の行。
+  - `slowest-values.txt`、`slowest.cjs`: 上の表の読み出しと、その出力。
+  - `drag-evidence-verification.json`: `drag`の検証の記録（小さいので、そのまま写した）。
+  - 元のrunの全体（1.4 GB、3,351 file）は、この作業ツリーの
+    `artifacts/dnd-selection-rendering/after/<run ID>/`に、そのまま写してある（gitの管理の外）。

@@ -197,6 +197,12 @@
   `artifacts/sharing-m6-performance-20261216/README.md`、検証計画4章）。`SHR-LOC-001`は`NOT RUN`（一部）、
   `SHR-NFR-001`は`NOT RUN`のままである（どちらも、もともと`PASS`ではない）。性能は、未確認のままである。
   検証計画4章のG1は、`FAIL`と書いた（扱いは、利用者の判断を待つ）。
+- 性能の測定の2回目（2026-12-16）: 同じ条件でやり直し、全部通過した（一般機能のbrowser試験は628件。
+  性能4群は、全144ケース・各5回で、証拠の検証は4群とも`passed`）。`19abf29`の共有OFFのbuildは、各5回の
+  測定に合格した。`SHR-NFR-001`は、自動の検査（検証計画3章のcommandと、性能4群）も、手動の確認
+  （`M-NFR-001`。2026-12-15）も、`19abf29`で行ったことになるが、1回目の失敗の扱いが決まっていないので、
+  `NOT RUN`のままにした（G1の扱いと一緒に決める）。`SHR-NFR-010`、`SHR-NFR-011`、`SHR-ROUTE-004`
+  （共有中の性能）は、測っていない（性能未確認）。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
