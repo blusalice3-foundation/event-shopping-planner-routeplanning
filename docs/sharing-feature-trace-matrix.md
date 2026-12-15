@@ -69,6 +69,13 @@
   （`SHR-NFR-009`）は、この12分の利用の合計（read 1,540、write 379）だけを読んだ。5人での利用、1日を
   通した利用、時間（`SHR-NFR-002`）は、測っていない。これも開発中の確認であり、release候補のcommit
   での判定ではないので、手動の行の状態は変えていない。
+- M6の、対象browserと実際の端末での確認と、停止手順のrehearsal（2026-12-15。実行計画5.7の「承認の
+  後に行った作業」の6と7）: test用projectのHTTPSの配信先で、desktop Chrome、desktop Edge、Android
+  Chrome、Androidのinstallした画面を、検証計画12章の項目で見た。3人のroomで、server gateの開閉
+  （`M-FLG-003`）、全拒否のrulesへの切替と復帰、共有OFFのbuildの配信と、共有ONのbuildへの戻し
+  （`M-NFR-004`）を行った。buildは、commit `2c2501d`と`2361f33`である。hostに外されたmemberが
+  参加し直せない不具合を1件見つけ、`2361f33`で直した。これも開発中の確認であり、release候補の
+  commitでの判定ではないので、手動の行の状態は変えていない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
