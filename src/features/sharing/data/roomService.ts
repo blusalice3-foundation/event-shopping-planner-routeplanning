@@ -77,11 +77,28 @@ async function requireGate(
   context: RoomServiceContext,
   operation: "createEnabled" | "joinEnabled",
 ): Promise<void> {
-  const gate = await context.server.getRuntimeGate();
+  const gate = await context.server.getRuntimeGate().catch((error) => {
+    // Every account that is logged in may read the gate: a refusal means
+    // the server lets nothing through (the rules that deny everything).
+    throw isSharingServerError(error, "not_authorized")
+      ? fail("sharing_disabled")
+      : error;
+  });
   if (!gate || !gate[operation]) throw fail("sharing_disabled");
   if (!gate.protocolVersions.includes(SHARING_PROTOCOL_VERSION))
     throw fail("protocol_mismatch");
 }
+
+/**
+ * Whether the server lets nothing through: the gate, which every account
+ * that is logged in may read, is refused too. Anything else that goes wrong
+ * with the read says nothing about it.
+ */
+const serverDeniesAll = (context: RoomServiceContext): Promise<boolean> =>
+  context.server.getRuntimeGate().then(
+    () => false,
+    (error) => isSharingServerError(error, "not_authorized"),
+  );
 
 async function requireRoom(
   context: RoomServiceContext,
@@ -91,9 +108,14 @@ async function requireRoom(
   try {
     room = await context.server.getRoom(roomId);
   } catch (error) {
-    // A room this account is not in cannot be read at all.
+    // A room this account is not in cannot be read at all. Neither can any
+    // room while the server lets nothing through: the gate tells them apart.
     if (isSharingServerError(error, "not_authorized"))
-      throw fail("member_inactive");
+      throw fail(
+        (await serverDeniesAll(context))
+          ? "sharing_disabled"
+          : "member_inactive",
+      );
     throw error;
   }
   if (!room) throw fail("room_not_found");
@@ -483,7 +505,15 @@ export async function previewInvite(
   context: RoomServiceContext,
   inviteId: string,
 ): Promise<InvitePreview> {
-  const invite = await context.server.getInvite(inviteId);
+  const invite = await context.server
+    .getInvite(inviteId)
+    .catch(async (error) => {
+      // While the server lets nothing through, the reason shown is that one.
+      throw isSharingServerError(error, "not_authorized") &&
+        (await serverDeniesAll(context))
+        ? fail("sharing_disabled")
+        : error;
+    });
   if (!invite) throw fail("invite_invalid");
   if (invite.expiresAt <= context.now()) throw fail("invite_expired");
   const lists = await context.server.getUserRoomLists(context.uid);

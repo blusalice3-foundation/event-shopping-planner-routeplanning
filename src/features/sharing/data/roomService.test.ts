@@ -486,6 +486,49 @@ describe("previewInvite and joinRoom", () => {
     expect((await fetchRoom(secondDevice, roomId)).items).toHaveLength(3);
   });
 
+  // 全拒否のrulesの間（緊急停止）は、「メンバーではなくなっています」ではなく、受付の停止として伝える。
+  it("reports the operator's stop while the server lets nothing through", async () => {
+    const { world, host, contextOf } = setup();
+    const { roomId, invite } = await openRoom(host);
+    const guest = contextOf("guest");
+    await joinRoom(guest, invite.inviteId, "げすと");
+
+    world.down = () => new SharingServerError("not_authorized");
+    const stopped = { code: "sharing_disabled" };
+    // A member, and the host too, cannot read the room: it is not over for
+    // them, so the way to drop it from the list is not what they are shown.
+    await expect(fetchRoom(guest, roomId)).rejects.toMatchObject(stopped);
+    await expect(fetchRoom(host, roomId)).rejects.toMatchObject(stopped);
+    await expect(
+      previewInvite(contextOf("other"), invite.inviteId),
+    ).rejects.toMatchObject(stopped);
+    await expect(
+      createRoom(contextOf("other"), {
+        eventLabel: "冬",
+        items: items(1),
+        nickname: "べつ",
+      }),
+    ).rejects.toMatchObject(stopped);
+
+    // With the rules back, an account that is not in the room is told so.
+    world.down = null;
+    await expect(
+      fetchRoom(contextOf("stranger"), roomId),
+    ).rejects.toMatchObject({ code: "member_inactive" });
+    expect((await fetchRoom(guest, roomId)).role).toBe("member");
+  });
+
+  it("keeps a failure to reach the server apart from a stop", async () => {
+    const { world, host, contextOf } = setup();
+    const { roomId } = await openRoom(host);
+    // The room is refused, and the gate cannot be read for another reason:
+    // nothing says that the server lets nothing through.
+    world.failNext("getRuntimeGate", new SharingServerError("network"));
+    await expect(
+      fetchRoom(contextOf("stranger"), roomId),
+    ).rejects.toMatchObject({ code: "member_inactive" });
+  });
+
   // 完了条件：招待の無効・期限切れ・満員・受付停止を区別して表示できる。
   it("tells an invalid, an expired, a full and a stopped invite apart", async () => {
     const { clock, world, host, contextOf } = setup();

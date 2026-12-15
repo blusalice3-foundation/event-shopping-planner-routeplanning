@@ -1210,7 +1210,15 @@ export function createSharingSync(
     room: Room,
   ): Promise<SharingServerErrorCode | null> => {
     try {
-      const gate = await room.server.getRuntimeGate();
+      // The rules let every account that is logged in read the switch. A
+      // refusal here means the server lets nothing through (the rules that
+      // deny everything, deployed for a stop): the room is not over for this
+      // member, and it is named as the operator's stop.
+      const gate = await room.server.getRuntimeGate().catch((error) => {
+        throw codeOf(error) === "not_authorized"
+          ? new SharingServerError("sharing_disabled")
+          : error;
+      });
       if (!gate?.writesEnabled) return "sharing_disabled";
       if (!gate.protocolVersions.includes(SHARING_PROTOCOL_VERSION))
         return "protocol_mismatch";

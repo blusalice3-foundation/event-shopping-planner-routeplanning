@@ -771,6 +771,42 @@ describe("the server's switch (plan 9.3 No. 2)", () => {
     expect(b.outbox()).toEqual([]);
   });
 
+  it("names the operator's stop while the server lets nothing through, and goes on after it", async () => {
+    const b = device("member");
+    await clock.settle();
+
+    // The rules that deny everything: no read, no write, no listener. The
+    // switch itself cannot be read either.
+    const refused = (): SharingServerError =>
+      new SharingServerError("not_authorized");
+    world.down = refused;
+    world.breakListeners(refused());
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(5_000);
+    expect(b.room()).toMatchObject({
+      phase: "stopped",
+      stopCode: "sharing_disabled",
+      pendingCount: 1,
+    });
+    // Not the text for a member who was taken out, and no advice to drop
+    // the room from the account's list.
+    const shown = describeRoomSync(b.room()).detail;
+    expect(shown).toContain("運用側で止めています");
+    expect(shown).not.toContain("メンバーではなくなっています");
+    expect(shown).not.toContain("一覧から外せます");
+
+    // The rules of the sharing are back: the same operation is sent.
+    world.down = null;
+    await b.sync.refresh(ROOM_ID);
+    await clock.settle();
+    expect(b.room()).toMatchObject({ phase: "live", pendingCount: 0 });
+    expect(serverItem("a")).toMatchObject({
+      rowVersion: 2,
+      lastOperationId: "member-op-1",
+    });
+    expect(b.outbox()).toEqual([]);
+  });
+
   it("goes on after a reload with what a closed switch kept back", async () => {
     const first = device("member");
     await clock.settle();

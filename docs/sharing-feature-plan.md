@@ -1714,6 +1714,7 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
    - 選択肢: (a) 受付設定の文書の読取が権限で拒否されたときは、理由を「共有の受付を、運用側で止めて
      います」（`sharing_disabled`）にする（clientだけの変更。rulesは変えない）。(b) そのままにして、
      運用計画へ、「全拒否の間は、この表示になる。一覧から外さずに待つよう、参加者へ伝える」と書く。
+   - 決定（2026-12-15、利用者）: (a)。行った変更は、下の「利用者の決定の後に行った変更」の5にある。
 5. 受付やrulesを戻した後の再開（同じrehearsalで見つけた）。
    - 起きること: 通常の書込の受付を戻した後、端末は、再読み込みをするまで「同期済み」へ戻らなかった
      （利用者の報告。再読み込みをしないまま待った場合は、確かめていない）。全拒否のrulesを戻した
@@ -1723,6 +1724,8 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
    - 選択肢: (a) そのままにして、運用計画の再開の手順へ、「参加者に、『もう一度つなぐ』か再読み込みを
      頼む」と書く。(b) 受付の停止で止まった端末が、一定の間隔（たとえば10分ごと）で、自動で
      確かめ直すようにする（clientの変更。readが増える）。
+   - 決定（2026-12-15、利用者）: (a)。codeは変えない。運用計画7.1へ書いた。protocol 8章も、同期の
+     途中では受付設定を読み直さず、「もう一度つなぐ」で読み直す、としている。
 6. 配信先が`index.html`をcacheさせると、更新の後にappが起動しない点（同じrehearsalで見つけた）。
    - 起きたこと: Firebase Hostingのpreview channelは、指定が無いと、`index.html`を
      `Cache-Control: max-age=3600`で配信する。1時間以内に2回buildを置き換えたとき、新しいService Worker
@@ -1737,6 +1740,10 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      `Cache-Control`」を足す。Service Workerが、自分のcacheへ入れるfileを、HTTPのcacheを通さずに取る
      ようにする修正は、共有機能とは別の作業にする。(b) このbranchで、Service Workerを直す（既存の
      更新の動きが変わるので、一般機能の試験をやり直す）。
+   - 決定（2026-12-15、利用者）: (a)。このbranchのcodeは、変えていない。Service Workerの修正
+     （`src/sw.ts`の`cache.addAll`が、URLの文字列をそのまま渡していて、HTTPのcacheが使われる）は、
+     別のsessionの作業として提案した（始めるかどうかは、利用者が決める）。公開前に確かめる項目は、
+     運用計画7.1と、検証計画4章のG5の欄に書いた。
 
 引き継いだ確認（上の「M5までから引き継ぐ確認」）の、この記録の時点の状態:
 
@@ -2068,6 +2075,34 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      行った作業」の6。利用者の報告）。
    - 確かめていないこと: 自動の試験での、browserの画面のこの順（E2Eの試験は、足していない）。性能
      （性能未確認。変えたのは、共有の画面と参加の処理だけで、買い物listの部品は変えていない）。
+5. 全拒否のrulesの間の表示の修正（2026-12-15。上の「利用者の判断を求める点」の4の決定）。
+   - 変えたもの: `sharingSync.ts`の`findStopCause`（受付設定の文書の読取が権限で拒否されたときは、
+     `sharing_disabled`にする。room文書だけが拒否されたときは、これまでどおり`member_inactive`）。
+     `roomService.ts`の`requireGate`（同じ）、`requireRoom`（room文書を権限で拒否されたとき、受付設定の
+     文書を読んで、それも拒否されるなら`sharing_disabled`にする。通信の失敗などで読めなかった場合は、
+     これまでどおり`member_inactive`）、`previewInvite`（招待の読取が拒否されたときも、同じ）。rulesは、
+     変えていない。protocol 8章へ書いた。
+   - 変わる動き: 全拒否の間、同期の表示は「共有停止中。共有の受付を、運用側で止めています。…」に
+     なり、一覧から外す操作を案内しない。roomの画面も、同じ文面と「もう一度確かめる」になり、
+     「一覧から外す」は出ない。止めている間の変更は、`sharing_disabled`で止まったときと同じ扱いに
+     なる（端末に残り、「もう一度つなぐ」の後に、同じ変更が送られる。直す前は、「要確認」として
+     出ていた）。
+   - 読取の回数: room文書を権限で拒否されたとき（外されたmemberが、roomの画面を開いたときなど）に、
+     受付設定の文書の読取が1回増える。
+   - 試験: unit 3件（`sharingSync.offline.test.ts`の1件: 全拒否の間は`sharing_disabled`で止まり、
+     戻した後に同じ変更が送られること。`roomService.test.ts`の2件: 全拒否の間は、roomの読取、招待の
+     読取、作成が`sharing_disabled`になり、戻した後は、roomにいないaccountが`member_inactive`になる
+     こと。受付設定の読取が通信で失敗した場合は、`member_inactive`のままであること）、画面の
+     integration 1件（`SharingFlows.integration.test.tsx`: 全拒否の間、roomの画面に「一覧から外す」が
+     出ないこと）。作り物のserverの「何も通さない」状態（`world.down`）で確かめた。
+   - 実行した検査（commitの前の作業ツリー）: `npm run typecheck`、`npm run lint`、
+     `npm run format:check`、共有のunit 836件（skip 40件は、emulatorが要る試験）、共有のintegration
+     243件、`npm run test:sharing-client` 40件、`npm run test:sharing-browser` 21件。どれも通った。
+     rulesは変えていないので、`npm run test:sharing-rules`は、流していない。
+   - 確かめていないこと: 実際のFirestoreの全拒否のrulesでの、直した後の表示（直す前の表示は、
+     rehearsalで見た。受付設定の読取は`getDocFromServer`で、cacheを使わないことを、codeで確かめた）。
+     emulatorでの、全拒否のrulesとの組み合わせ（emulatorの試験は、rulesを入れ替えない）。足した試験が、
+     直す前のcodeで失敗すること。性能（性能未確認。変えたのは、止まった理由を調べる処理だけである）。
 
 ## 6. 主な変更予定箇所
 

@@ -992,6 +992,13 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 - `not_authenticated`は、同じaccountでloginしている間は、3回まで試してから止める（M5の実装）。
 - room文書を読めない場合（権限の拒否）は、`member_inactive`にする。`room_not_found`は、room文書が
   無い場合だけである（表を実装へ合わせた）。
+- ただし、`sharingConfig/runtime`の読取まで権限で拒否される場合は、`sharing_disabled`にする（M6の
+  実装。2026-12-15）。rulesは、この文書を、loginしていれば読めるようにしている。読めないのは、
+  全拒否のrules（緊急停止）がdeployされている間である。この間は、だれもroomから外れていないので、
+  「メンバーではなくなっています」と、一覧から外す操作を、案内しない。同期（`findStopCause`）、
+  roomの画面の読取（`requireRoom`）、作成と参加の受付の確認（`requireGate`）、招待の読取
+  （`previewInvite`）が、この判定を使う。room文書を権限で拒否されたときに、`sharingConfig/runtime`の
+  読取が1回増える。
 - SDKが返したerrorのうち、対応を決めていないものは、`network`にする（間隔を延ばしながら、送り直し
   続ける）。対応は`src/features/sharing/data/firebaseErrors.ts`にある（`aborted`と`already-exists`は
   `revision_conflict`、`not-found`は`room_not_found`、`auth/too-many-requests`は`quota_exceeded`、

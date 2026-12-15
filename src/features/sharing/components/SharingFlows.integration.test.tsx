@@ -1380,6 +1380,29 @@ describe("leaving a room on this device", () => {
       expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
       expect(world.users.get("guest")?.joinedRoomIds).toEqual([roomId]);
     });
+
+    // 全拒否のrulesの間（緊急停止）は、memberのままなので、「一覧から外す」を案内しない。
+    it("does not offer to drop the room while the server lets nothing through", async () => {
+      const world = createFakeSharingWorld();
+      const { roomId, secret } = await hostedRoom(world);
+      const joined = renderPanel({ world, uid: "guest", invite: secret });
+      await screen.findByTestId("sharing-join-preview");
+      type(/ニックネーム/, "げすと");
+      click("参加する");
+      await screen.findByTestId("sharing-attach-room");
+      joined.unmount();
+
+      renderPanel({ world, uid: "guest" });
+      await screen.findByTestId("sharing-account-room");
+      world.down = () => new SharingServerError("not_authorized");
+      click("開く");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "共有の受付を、運用側で止めています",
+      );
+      expect(screen.queryByTestId("sharing-room-not-in-room")).toBeNull();
+      expect(screen.queryByRole("button", { name: "一覧から外す" })).toBeNull();
+      expect(world.users.get("guest")?.joinedRoomIds).toEqual([roomId]);
+    });
   });
 });
 
