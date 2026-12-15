@@ -1826,6 +1826,23 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      消してもいない。serverの受付設定の文書（`sharingConfig/runtime`）は、片付けで消してあるので、
      利用者がconsoleで作るまで、roomの作成、参加、書込は、rulesに拒否される。
    - 戻し方: `project-cli.mjs`の`deploy-deny-all`。確認が済んだら戻す。
+5. Hostingのpreview channelの作成（2026-12-15 11:34。利用者の承認: 同日。上の一覧の5の確認のため）。
+   - 配信したもの: commit `2c2501d`を、この作業ツリーで、共有を有効にして、test用projectの接続設定で
+     buildした出力（`npm run build:release-a`。source clean）。出力を走査し、source map、秘密鍵の印、
+     emulatorのhostが無いことを確かめた。
+   - 行ったこと: `artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs`の`deploy`で、test用projectの
+     Hostingに、preview channel（名前は`m3-login-check`。2026-12-22に自動的に消える）を作り、buildを
+     置いた。Hostingの本番のchannel（`live`）と、Firestoreには、触れていない。URLは、repositoryの
+     外のfileへ書いた（project IDを含むので、ここへは書かない）。前回のchannelは消してあったので、
+     URLは新しい。
+   - 確かめたこと: channelの一覧に、`m3-login-check`と`live`がある。配信先の`/`、
+     `/release-identity.json`、`/sw.js`、`/manifest.webmanifest`が200を返し、CSPのheaderが付いている。
+     `/release-identity.json`のbuild IDは、`2c2501d`である。
+   - scriptが作業ツリーへ残した2つ（`firebase.hosting.json`と`.firebase/`）は、消した。
+   - 確かめていないこと: browserで開いたときの動き、login（利用者が、Google Cloud consoleで、戻り先の
+     URLを登録した後に確かめる）。
+   - 戻し方: scriptの`delete`でchannelを消す。登録した戻り先のURLを、Google側のclientから消す
+     （利用者）。
 
 利用者の決定の後に行った変更（2026-12-15）:
 
