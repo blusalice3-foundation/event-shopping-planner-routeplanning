@@ -1728,8 +1728,9 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
 - 停止手順、rollback、期限切れroomの削除（どれも、実行していない）。
 
 次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。1、2、6は、
-2026-12-15に行った。結果は、下の「承認の後に行った作業」にある。3、4、5は、まだ行っていない。
-行うときは、rulesのdeployと受付設定の作成を、もう一度行う）:
+2026-12-15に行った。結果は、下の「承認の後に行った作業」にある。3は、利用者の決定で測り方を変えて
+行った（下の「利用者の決定の後に行った変更」の2。roomに入った状態は、測っていない）。4と5は、
+まだ行っていない。そのためのrulesのdeploy（2回目）は、2026-12-15に行った）:
 
 1. test用projectへの、rulesとindexのdeploy（Firebase CLI。今のrulesは、確認のたびに全拒否へ戻して
    あるはずだが、こちらでは確かめていない）。
@@ -1812,6 +1813,19 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
    - 残っているもの: 各browser（Chrome、Edge、Claudeのdesktop appの中のbrowser）の`localhost:4195`の
      保存領域にある、作り物のeventと、loginの状態（利用者の側で消す。消さなくても、実dataには
      影響しない）。Edgeの端末は、終了したroomとの結び付けを持ったままである。
+4. test用projectへの、rulesとindexのdeploy（2回目。2026-12-15 11:31。利用者の承認: 同日。上の一覧の
+   4と5の確認のため）。
+   - 行ったこと: commit `83d1f4e`の`firebase/firestore.rules`と`firebase/firestore.indexes.json`を、
+     1回目と同じ方法（`project-cli.mjs`の`deploy-rules`）で、test用projectへdeployした。2つのfileは、
+     1回目にdeployしたもの（commit `4ce36d8`）と同じである。
+   - 結果: CLIは、rulesの構文の検査、rulesの反映、index定義の反映を、成功と表示した。index定義は、
+     deployの後にCLIで読み戻し、repositoryの定義と同じであること（複合indexは0、索引から外す指定は
+     6つ）を確かめた。
+   - 確かめていないこと: 反映されたrulesの内容の読み戻し。rulesが実際に受け付ける／拒否すること。
+   - 今の状態: **test用projectのrulesは、全拒否ではなく、共有のrulesである**。dataは、書いても
+     消してもいない。serverの受付設定の文書（`sharingConfig/runtime`）は、片付けで消してあるので、
+     利用者がconsoleで作るまで、roomの作成、参加、書込は、rulesに拒否される。
+   - 戻し方: `project-cli.mjs`の`deploy-deny-all`。確認が済んだら戻す。
 
 利用者の決定の後に行った変更（2026-12-15）:
 
