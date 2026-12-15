@@ -121,7 +121,7 @@ G3と同じroom、同じ3台である。AndroidとEdgeの操作と、その画�
 | 端末のsleep（Android）                    | 画面を消して2〜3分置き、その間に、Edgeで9件目を購入済にする。画面を点ける                               | 期待どおり。hostでは、9件目がmem1の印                                                  |
 | 縦画面と横画面（Android）                 | 横向きにして、縦へ戻す                                                                                  | 期待どおり（同期の帯と一覧が崩れない）                                                 |
 | installした画面と、Chromeのtab（Android） | installし、tabを開いたまま、installした画面を開く。tabを閉じる。installした画面で、10件目を購入済にする | 期待どおり（tabがある間は編集できず、閉じると引き継ぐ）。hostでは、10件目がmem2の印    |
-| 長めの切断（Android）                     | 機内モードをONにして10分以上置き、その間に、Edgeで11件目を購入済にする。OFFに戻す                       | 期待どおり。置いた分数は、聞いていない。hostでは、11件目がmem1の印                     |
+| 長めの切断（Android）                     | 機内モードをONにして10分以上置き、その間に、Edgeで11件目を購入済にする。OFFに戻す                       | 期待どおり。置いたのは10分（利用者の回答）。hostでは、11件目がmem1の印                 |
 | logoutと再login（Edge）                   | 共有の画面でlogoutし、もう一度loginする                                                                 | 期待どおり（roomが「共有中」へ戻り、同期済み）                                         |
 | keyboard（Edge）                          | Tab、Enter、Escだけで、共有の画面を開いて閉じる                                                         | 期待どおり（focusの位置が見える）                                                      |
 | 狭い幅（Edge）                            | 窓の幅を、スマートフォンほどに狭める。共有の画面、地図の画面、回る順番の表示                            | 期待どおり（横にはみ出さない）                                                         |
@@ -131,7 +131,10 @@ G3と同じroom、同じ3台である。AndroidとEdgeの操作と、その画�
   11件目までが購入済で、印は上の表のとおり。最後の通知は、10件目（mem2）と11件目（mem1）である。
 - 16章の「listener断からの収束」は、上の、機内モードと、長めの切断で見た（切断の間に、両方の側で
   変更し、戻した後に、どちらも届いた）。
-- QRからの参加は、G3の参加のときに、Androidで行うよう頼んだ。QRで開いたかどうかは、聞いていない。
+- QRからの参加: G3の参加のときに、Androidは、hostの画面のQRを読み取って参加した（利用者の回答）。
+- 共有OFFのbuild（G6で使う）: `19abf29`を、同じ一時作業ツリーで、共有の設定なしで作った
+  （`npm run build:release-a`はexit 0、source clean、32 file）。共有のchunkと、emulatorへつなぐchunkは、
+  無い。`scan-dist.mjs`での走査は、通った。01:35の時点で、配信は、していない。
 - 行っていないもの: 端末（Android）でのkeyboardの操作。Service Workerの更新（このroomでは、まだ）。
   desktopのChromeでの、logoutと再login、cacheの消去。性能（性能未確認）。
 
