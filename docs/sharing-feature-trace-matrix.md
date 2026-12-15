@@ -138,6 +138,10 @@
     共有の画面を対象にした`test:a11y`の試験が無いので、`NOT AVAILABLE`のままである。
   - rulesの83件の照合の、emulatorの側と、共有中のService Workerの更新の試験も、`19abf29`で実行し、
     通った。どちらも、この表の自動試験の行には無い確認である。
+- G2の、実際のFirestoreでの照合（2026-12-16）: `19abf29`のrulesをtest用projectへdeployし、同じ83件を、
+  実際のFirestoreで実行した。83件すべてが、emulatorと同じ結果だった（検証計画4章と8.5、
+  `artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）。検証計画4章のG2は、`PASS`になった。
+  この表には、この照合だけを手動の確認とする行が無いので、行の状態は、変えていない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、

@@ -1,0 +1,88 @@
+A: gates closed
+  ok  emulator ALLOWED (create false, join false, writes false), test project ALLOWED (create false, join false, writes false) 215 ms  read the runtime document
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 149 ms  write the runtime document from a client
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 274 ms  create a room while the create gate is closed
+B: host, first half
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 222 ms  create a room with another account as its host
+  ok  emulator ALLOWED, test project ALLOWED 202 ms  create the room, the host member, the room lists
+  ok  emulator ALLOWED, test project ALLOWED 37 ms  read the room as its host
+  ok  emulator ALLOWED, test project ALLOWED 656 ms  register items 0 to 99 in one batch
+  ok  emulator ALLOWED, test project ALLOWED 579 ms  register items 100 to 199 in one batch
+  ok  emulator ALLOWED, test project ALLOWED 604 ms  register items 200 to 299 in one batch
+  ok  emulator ALLOWED, test project ALLOWED 1676 ms  register 300 more items in one batch
+  ok  emulator ALLOWED (600), test project ALLOWED (600) 356 ms  count the items
+  ok  emulator ALLOWED, test project ALLOWED 50 ms  item with 200 hiragana in one field
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 64 ms  item with 201 hiragana in one field
+  ok  emulator ALLOWED, test project ALLOWED 239 ms  item with 100 emoji (200 UTF-16 units) in one field
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 71 ms  item with 101 emoji (202 UTF-16 units) in one field
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 123 ms  item with 150 emoji (300 UTF-16 units) in one field
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 119 ms  item with an unknown field
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 127 ms  item with a quantity of 1000
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 136 ms  item in limited purchase without the bought quantity
+  ok  emulator ALLOWED, test project ALLOWED 119 ms  write the per-day settings
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 67 ms  per-day settings with 11 days
+  ok  emulator ALLOWED, test project ALLOWED 2010 ms  add a map with 4 parts of 900,000 bytes in one batch
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 395 ms  write a part of 900,001 bytes
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 133 ms  write a part whose version differs from the catalog's
+  ok  emulator ALLOWED, test project ALLOWED 129 ms  add map-2 (6 maps at most)
+  ok  emulator ALLOWED, test project ALLOWED 75 ms  add map-3 (6 maps at most)
+  ok  emulator ALLOWED, test project ALLOWED 76 ms  add map-4 (6 maps at most)
+  ok  emulator ALLOWED, test project ALLOWED 66 ms  add map-5 (6 maps at most)
+  ok  emulator ALLOWED, test project ALLOWED 84 ms  add map-6 (6 maps at most)
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 66 ms  add a 7th map
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 149 ms  write a catalog that the room's map list does not have
+  ok  emulator ALLOWED, test project ALLOWED 140 ms  open the room
+  ok  emulator ALLOWED, test project ALLOWED 57 ms  create the invite
+  ok  emulator ALLOWED, test project ALLOWED 73 ms  write the own route under the lower-case hash of its day
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 61 ms  write a route under the upper-case hash
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 99 ms  write a route under the hash of another day
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 107 ms  write a route for a day that the settings do not have
+  ok  emulator ALLOWED, test project ALLOWED 121 ms  update the own route (row version 2)
+  ok  emulator ALLOWED, test project ALLOWED 229 ms  record a purchase in a transaction
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 55 ms  record a purchase from a stale row version
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 126 ms  record a purchase with another account as the writer
+  ok  emulator ALLOWED, test project ALLOWED 5360 ms  record purchases of 100 items in one transaction
+  ok  emulator ALLOWED, test project ALLOWED 130 ms  edit the content of an item as the host
+  ok  emulator ALLOWED, test project ALLOWED 53 ms  delete an item as a tombstone
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 76 ms  record a purchase on the deleted item
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 49 ms  read a path that the rules do not list
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 55 ms  list every room
+C: member
+  ok  emulator ALLOWED, test project ALLOWED 83 ms  read the invite by its ID
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 75 ms  read the room before joining
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 35 ms  read an item before joining
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 187 ms  join with an invite ID that does not exist
+  ok  emulator ALLOWED, test project ALLOWED 180 ms  join with the invite
+  ok  emulator ALLOWED, test project ALLOWED 54 ms  read the room as a member
+  ok  emulator ALLOWED (2), test project ALLOWED (2) 83 ms  read the member list
+  ok  emulator ALLOWED (5), test project ALLOWED (5) 78 ms  read 5 items
+  ok  emulator ALLOWED, test project ALLOWED 81 ms  read the own join proof
+  ok  emulator ALLOWED, test project ALLOWED 160 ms  record a purchase as a member
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 49 ms  edit the content of an item as a member
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 129 ms  create an item as a member
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 113 ms  write a map catalog as a member
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 95 ms  write a map part as a member
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 111 ms  write the per-day settings as a member
+  ok  emulator ALLOWED, test project ALLOWED 36 ms  read a map catalog
+  ok  emulator ALLOWED (900000), test project ALLOWED (900000) 86 ms  read a map part of 900,000 bytes
+  ok  emulator ALLOWED, test project ALLOWED 124 ms  write the own route as a member
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 35 ms  write the host's route as a member
+  ok  emulator ALLOWED, test project ALLOWED 53 ms  read the host's route
+  ok  emulator ALLOWED, test project ALLOWED 105 ms  update the own last-seen time
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 44 ms  change the own role to host
+  ok  emulator ALLOWED, test project ALLOWED 153 ms  leave, with the own route deleted in the same batch
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 37 ms  read an item after leaving
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 40 ms  write the own route after leaving
+D: host, second half and clean-up
+  ok  emulator ALLOWED (1), test project ALLOWED (1) 326 ms  read the member list as the host
+  ok  emulator ALLOWED, test project ALLOWED 171 ms  close the room
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 83 ms  record a purchase after the room closed
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 133 ms  register an item after the room closed
+  ok  emulator REJECTED, test project REJECTED [permission-denied] 127 ms  open the room again
+  ok  emulator ALLOWED, test project ALLOWED 172 ms  delete the invite
+  ok  emulator ALLOWED (610), test project ALLOWED (610) 3080 ms  delete the items in batches of 100 (610 documents)
+  ok  emulator ALLOWED, test project ALLOWED 113 ms  delete the maps, their parts and the per-day settings
+  ok  emulator ALLOWED, test project ALLOWED 76 ms  delete the routes, the member documents and the join proofs
+  ok  emulator ALLOWED, test project ALLOWED 93 ms  take the closed room out of the host's room lists
+  ok  emulator ALLOWED (0), test project ALLOWED (0) 74 ms  count the items after the clean-up
+compared 83, different 0, without a result 0; on the test project: allowed 46, rejected 37

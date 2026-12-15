@@ -2484,6 +2484,31 @@ G2〜G6の残りのうち、手元だけでできる確認（2026-12-15。G1の�
 この決定の時点で、test用projectへの操作は、まだ、1つも承認されていない。操作ごとに、承認を得てから行う。
 1と2で「行っていない」と書くものが残るので、G3とG6は、今回の確認が済んでも、`PASS`にはならない。
 
+G2〜G6の残りの、test用projectでの確認（2026-12-15〜。進行中。記録は
+`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）:
+
+1. rulesとindexのdeploy（2026-12-15 23:54。承認は「deployしてよい」）: `19abf29`と同じrulesとindexを、
+   test用projectへdeployした。成功。
+2. G2の、実際のFirestoreでの83件の照合（2026-12-16 00:01〜00:09。承認は「実行してよい」）: 確認用のpageを
+   開発機のChromeで開き、hostと2人目のaccountで、段階A〜Dを実行した。83件すべてが、`19abf29`での
+   emulatorの結果と同じだった（許可46、拒否37）。確認が書いた作り物の文書は、段階Dで消した。
+   - loginと、受付設定の文書（`sharingConfig/runtime`）の作成と、gateの切替は、利用者が行った。pageの
+     操作は、Claudeが行った。
+   - 準備の中で行ったこと: `http://localhost:4195`に、以前の確認（`d4471f9`のbuild）のappのService Workerが
+     残っていて、確認用のpageの代わりにappが表示されたので、その登録を外した（そのaddressのappのdataと
+     cacheは、消していない）。pageの配信は、backgroundのcommandで行い、終わった後に止めた
+     （`.claude/launch.json`は、このsessionからは編集できなかった。変えていない）。
+   - G2の判定: `PASS`（検証計画4章）。G2の内容は、すべて、release候補`19abf29`で実行し、通った。
+     期限切れ、同時の参加、remove、招待の再発行、大きいbatchは、実際のFirestoreでは行っていない
+     （emulatorの試験にある）。
+3. 配信するbuild（手元の準備。test用projectへの操作ではない）: `19abf29`を、未commitの変更が無い一時作業
+   ツリーで、共有ON、test用projectの接続設定で作った（`npm run build:release-a`。build IDは`19abf29`、
+   source clean）。`scan-dist.mjs`での走査は、通った（秘密鍵、emulatorのaddress、source mapは無い）。
+   配信先へは、まだ置いていない。
+
+この時点で、test用projectのrulesは、release候補のrulesで、受付設定の3つのgateは、開いている。確認が
+終わったら、全拒否へ戻し、文書を消す（承認が要る）。
+
 ## 6. 主な変更予定箇所
 
 | 現行path                                                                                   | 予定する変更                                                                  |

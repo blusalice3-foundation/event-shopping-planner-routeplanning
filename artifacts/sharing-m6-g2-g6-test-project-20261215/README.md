@@ -15,11 +15,44 @@ release候補のcommit `19abf29`について、gate G2〜G6の残りのうち、
 
 時刻は、日本時間である。
 
-| 日時             | 操作                                                         | 承認（利用者の言葉） | 結果                                                   |
-| ---------------- | ------------------------------------------------------------ | -------------------- | ------------------------------------------------------ |
-| 2026-12-15 23:54 | Claude: test用projectへ、`19abf29`と同じrulesとindexをdeploy | 「deployしてよい」   | 成功（rulesのcompileが通り、indexとrulesが反映された） |
+| 日時             | 操作                                                                                          | 承認（利用者の言葉） | 結果                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------ |
+| 2026-12-15 23:54 | Claude: test用projectへ、`19abf29`と同じrulesとindexをdeploy                                  | 「deployしてよい」   | 成功（rulesのcompileが通り、indexとrulesが反映された） |
+| 2026-12-16 00:00 | 利用者: consoleで、受付設定の文書を作る（3つのgateは`false`）。Chromeで、hostのaccountでlogin | ―                    | 利用者:「両方済んだ」。pageは「ログイン中」            |
+| 2026-12-16 00:01 | Claude: 83件の段階A（受付を閉じた状態）                                                       | 「実行してよい」     | 3件すべて想定どおり                                    |
+| 2026-12-16 00:02 | 利用者: 3つのgateを`true`にする。Claude: 段階B（hostの操作）                                  | ―                    | 利用者:「trueにした」。44件すべて想定どおり            |
+| 2026-12-16 00:04 | 利用者: 2人目のaccountでlogin。Claude: 段階C（member）                                        | ―                    | 利用者:「loginした」。25件すべて想定どおり             |
+| 2026-12-16 00:08 | 利用者: hostのaccountでlogin。Claude: 段階D（終了と、書いた文書の削除）                       | ―                    | 利用者:「hostでloginした」。11件すべて想定どおり       |
+| 2026-12-16 00:09 | Claude: 結果をPCへ送り、emulatorの結果と比べる                                                | ―                    | 83件を比べて、違うものは0件                            |
+
+## G2: 実際のFirestoreでの、83件の照合
+
+- 方法: `artifacts/sharing-m2-real-check-20261211/`のpage（`19abf29`と同じ内容）を、開発機のChrome 159で
+  開き、段階A〜Dを実行した。結果を、`19abf29`でのemulatorの結果
+  （`../sharing-m6-g2-g6-local-20261215/rules-cases/results-emulator-19abf29.json`）と、1件ずつ比べた
+  （`rules-cases/compare.mjs`。元の`compare.mjs`と同じ比べ方で、emulatorの結果のfileを引数にしたもの）。
+- 結果: 83件すべてが同じだった（許可46件、拒否37件）。拒否は、どれも`permission-denied`だった。
+  - 段階A（受付を閉じた状態）3件、B（host）44件、C（2人目のaccount）25件、D（終了と後始末）11件。
+  - 段階Dは、作り物の品目610件、地図、日ごとの設定、route、member、join proof、招待を消し、品目が
+    0件であることを数えた。
+- file: `rules-cases/results-test-project-19abf29.json`（pageが送った結果。mail address、名前、ID、
+  token、projectの名前は、含まない）、`rules-cases/compare-19abf29.txt`（比べた出力）。
+- 含まれないもの: 期限切れ、同時の参加、hostによるremove、招待の再発行、400件・500件のbatch、
+  200件・300件のtransaction（emulatorの試験にある）。
+- 準備の中で行ったこと: `http://localhost:4195`に、以前の確認（`d4471f9`のbuild）のappのService Workerが
+  残っていて、pageの代わりにappが表示された。その登録を外した（そのaddressのappのdataとcacheは、
+  消していない）。pageの配信は、backgroundのcommandで行い、終わった後に止めた。確認の後、pageから
+  logoutし、tabを閉じた。
+- test用projectに残っているもの（片付けのときに消す）: 受付設定の文書（3つのgateは`true`）。終了した
+  確認用のroomの文書と、accountごとの文書が残っているかどうかは、見ていない。
+
+## 配信するbuild（手元の準備）
+
+- commit `19abf29`を、未commitの変更が無い一時作業ツリーで、共有ON、test用projectの接続設定で作った
+  （`npm run build:release-a`。build IDは`19abf29`、source clean、47 file）。
+- `artifacts/sharing-m6-release-prep-20261214/bundle-scan/scan-dist.mjs`での走査は、通った（秘密鍵、
+  service accountの情報、emulatorのaddress、source mapは、無い）。
 
 ## まだ行っていないもの
 
-この表より後の、すべて（配信先の作成とbuildの配置、G2の83件、G3、G4、G5、G6、16章の3件、片付け、
-性能の測定）。
+配信先の作成とbuildの配置、G3、G4、G5、G6、16章の3件、片付け、性能の測定。
