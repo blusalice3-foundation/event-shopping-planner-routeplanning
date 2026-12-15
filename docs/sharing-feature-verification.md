@@ -112,7 +112,10 @@ integration／worker、production build、CSP、依存、architecture、外部se
 [実行計画](./sharing-feature-plan.md) 5.7の実施記録にある。これは開発中の確認である。表の「初期状態」は、
 release候補のcommitでの判定を書く欄なので、`NOT RUN`のままにしてある。
 
-release候補（commit `d983eb8`。2026-12-15）: 未commitの変更が無い作業ツリーで、`npm run quality:local`
+release候補は、その後、commit `19abf29`に改めた（4章）。`19abf29`では、下の`d983eb8`と同じcommandを
+実行し、`npm run test:browser:functional`を含めて、すべて1回で通った。
+
+最初のrelease候補（commit `d983eb8`。2026-12-15）: 未commitの変更が無い作業ツリーで、`npm run quality:local`
 （type、lint、format、文字コード、unit／integration／worker、production build、CSP、依存、architecture、
 外部serviceの設定を含む）、`npm run test:coverage`、`npm run test:sharing-rules`、
 `npm run test:sharing-client`、`npm run test:a11y`、`npm run test:sharing-browser`が通った。
@@ -268,6 +271,31 @@ test用projectでの確認に使ったbuild（`2361f33`）から、release候補
 止まった理由を調べる処理（`sharingSync.ts`と`roomService.ts`。全拒否の間の表示の修正）だけである。
 1章の決まり（古いcommitの`PASS`を流用しない）に従い、手動の確認の結果は、release候補の`PASS`には
 数えていない。数えるかどうか、release候補のbuildで手動の確認をやり直すかどうかは、利用者の判断である。
+
+release候補を改めた後の判定（2026-12-15。利用者の決定で、起動の修正とService Workerの修正を取り込み、
+release候補を、commit `19abf29`に改めた。上の`d983eb8`の表は、当時の判定として残す。環境と、状態の
+付け方は、上と同じ。記録は、実行計画5.7の「2つの修正の取り込みと、新しいrelease候補」）:
+
+`19abf29`では、実行した検査は、すべて1回で通った（`npm run quality:local`、`npm run test:coverage`、
+`npm run test:sharing-rules`、`npm run test:sharing-client`、`npm run test:browser:functional`、
+`npm run test:a11y`、`npm run test:sharing-browser`）。その前の候補`a27c8a9`（2つの修正をmergeした
+commit）は、`quality:local`の中の依存の検査が失敗し、不合格だった。`19abf29`は、その原因（取り込んだ
+試験の1行）を直したcommitである。`PASS`と書いたgateは、無い。`FAIL`と書いたgateも、無い。
+
+| Gate | 状態      | `19abf29`で実行して、通ったもの                                                                                                                                                                                                 | `19abf29`で実行していないもの                                                                                                                                                                                                                                                                                                                           |
+| ---- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G0   | `NOT RUN` | （文書の確定なので、実行するものは無い）                                                                                                                                                                                        | 上限値と、対応browserの確定（利用者の判断）                                                                                                                                                                                                                                                                                                             |
+| G1   | `NOT RUN` | `npm run quality:local`（unit 4,113件、integration 1,571件、worker 309件。room link、共有database、gate OFFの試験を含む）。`npm run test:coverage`。一般機能のbrowser試験（共有OFFのbuild。628件通過、skip 54件、失敗0件。1回） | 手動の確認（trace matrixの`M-FLG-001`、`M-LOC-001`。gate OFFとONのbuildでの、既存の操作とXLSXの出し入れ）。共有OFFのbuildで、共有の表示と通信が無いことは、`0b6cb97`のbuildで見た（rehearsalのR4）が、`19abf29`のbuildでは見ていない。起動の修正の後、起動の失敗は出ていないが、流したのは`a27c8a9`と`19abf29`の各1回で、出なくなったことの証明ではない |
+| G2   | `NOT RUN` | rulesの試験201件（emulator）。emulatorにつなぐclientの試験40件                                                                                                                                                                  | 実際のFirestoreで、拒否されるべき操作が拒否されること                                                                                                                                                                                                                                                                                                   |
+| G3   | `NOT RUN` | 作成、参加、初期取得、同期のunit、integration、emulatorの試験と、共有のbrowser試験21件（emulator）                                                                                                                              | 実際のGoogle loginとtest用projectでの確認（`2361f33`までのbuildで行った）。5人での確認                                                                                                                                                                                                                                                                  |
+| G4   | `NOT RUN` | offline、複数tab、lifecycleのunit、integration、emulatorの試験と、共有のbrowser試験                                                                                                                                             | 実際の端末での確認（`2361f33`までのbuildで行った）。端末のsleep、長い時間の切断                                                                                                                                                                                                                                                                         |
+| G5   | `NOT RUN` | `npm run test:a11y` 2件。共有のbrowser試験の中のaxeの検査。buildの出力の検証とCSPの検査。HTTP cacheが古いfileを持つ状態でのService Workerの更新の試験（`pwa-update-http-cache.spec.ts`。一般機能のbrowser試験の中）             | 対象browserと実際の端末での確認（`2361f33`までのbuildで行った）。実際の配信先での、Service Workerの更新（修正の後は、見ていない）。実際の接続設定で作った`19abf29`のbuildの走査。性能（性能未確認。`2725f1a`と`ec50cd5`の各5回の合格は、流用しない。起動の処理とService Workerのinstallを変えた後は、測っていない）                                     |
+| G6   | `NOT RUN` | （自動試験の対象ではない）                                                                                                                                                                                                      | test用projectでの実利用、停止手順、rollback、無料枠の実測（`2361f33`までのbuildで行った）。全拒否の間の表示を直した後の、実際のprojectでの確認。16章の、行っていない項目                                                                                                                                                                                |
+
+test用projectでの確認に使ったbuild（`2361f33`）から、`19abf29`までに変わった製品のcodeは、3つである:
+止まった理由を調べる処理（全拒否の間の表示）、最初の起動の通信のやり直し
+（`src/pwa/recovery/outerRecoveryAgent.ts`）、Service Workerのinstallの取り方（`src/sw.ts`）。後の2つは、
+共有を使わない利用にも関わる。手動の確認を、`19abf29`のbuildでやり直すかどうかは、利用者の判断である。
 
 ## 5. 要件trace
 

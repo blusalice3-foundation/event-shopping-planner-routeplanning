@@ -2156,6 +2156,68 @@ release候補のcommitと、その上での検査（2026-12-15）:
      差分（止まった理由を調べる処理だけ）を確かめたうえで、受け入れる。
   3. G0の、上限値と対応browserの確定。
 
+決定（2026-12-15、利用者）: 上の1は、(a)「修正を入れて流し直す」。2と3は、まだ決まっていない。
+
+2つの修正の取り込みと、新しいrelease候補（2026-12-15）:
+
+- このbranchへ、次の2つのbranchをmergeした（どちらも、mainから切ったbranchで、別のsessionが作った。
+  mergeの前に、製品のcodeの差分を読んだ。pushはしていない）。
+  - `fix/first-install-identity-fetch-retry`（commit `bd571fe`）: 最初の起動の、release identityの
+    通信が終わらなかったとき（通信の失敗、5xx、15秒の時間切れ、本文を読めない）に、300msと
+    1,000msの後の2回まで、やり直す。届いた応答の判定（4xx、形の崩れ、内容の不一致）は、1回の
+    ままで、起動の安全の検査は変えていない。変わるのは、`src/pwa/recovery/outerRecoveryAgent.ts`と、
+    その試験、`tests/browser/csp-full-flows.spec.ts`である。merge commitは`a28f38e`。
+  - `fix/sw-precache-bypass-http-cache`（commit `a6f0bbe`）: Service Workerのinstallが、precacheの
+    fileを、browserのHTTP cacheを使わずに取る（`cache: "reload"`）。上の「利用者の判断を求める点」の
+    6（rehearsalのR4で起きた`active-worker-identity-mismatch`）の修正である。変わるのは、`src/sw.ts`、
+    `src/sw.worker.test.ts`、`README.md`と、新しい試験`tests/browser/pwa-update-http-cache.spec.ts`で
+    ある。merge commitは`a27c8a9`。
+- mergeの競合: `src/sw.worker.test.ts`の1か所。両方のbranchが、同じ場所に試験の組を足していた。両方を
+  残した。このbranchの「消されたprecacheの入れ直し」（M6で足した）は、installと同じ処理を通るので、
+  入れ直しも`cache: "reload"`で取るようになった。その試験4件は、URLの文字列ではなくrequestを受ける
+  形へ直し、`cache: "reload"`であることを確かめるようにした。製品のcodeは、mergeの結果のままで、
+  手では変えていない。
+- 新しいrelease候補は、commit `a27c8a9`にした。`d983eb8`での判定（上）は、そのまま残す。
+- `a27c8a9`での検査（一時作業ツリー`D:\esp-m6-check`。未commitの変更は無い）: `npm run quality:local`が
+  **失敗した**。`verify:dependency-usage`が、取り込んだ試験`tests/browser/pwa-update-http-cache.spec.ts`の
+  `new URL("../../dist/", import.meta.url)`を、解決できない依存と判定した（こちらで見たのは、
+  `dist`が無い作業ツリーでの失敗である。修正を作ったsessionの報告では、`dist`があっても失敗し、
+  そのsessionは、この検査を流していなかった。commit `19abf29`のmessageの「`dist`をbuildした
+  ときだけ解決できる」は、確かめていない推測で、正しくない）。`quality:local`は、そこで止まったので、その後ろのtype、lint、unit、integration、
+  workerなどは、この実行では走っていない。同じ`a27c8a9`で、`npm run test:coverage`（5,993件通過）、
+  `test:sharing-rules` 201件、`test:sharing-client` 40件、`test:browser:functional`（628件通過、skip
+  54件、失敗0件）、`test:a11y` 2件、`test:sharing-browser` 21件は、通った。`a27c8a9`は、release
+  候補として不合格である。
+- 直し: commit `19abf29`で、その試験の1行を変え、`dist`の場所を、fileの場所からのpathとして求める
+  ようにした（製品のcodeは、変えていない）。`dist`が無い作業ツリーで、`verify:dependency-usage`が
+  通ることを確かめた。release候補は、`19abf29`に改めた。
+- `19abf29`での検査（同じ一時作業ツリー。`dist`を消してから流した。未commitの変更は無い。logは、
+  `artifacts/sharing-m6-release-prep-20261214/logs/candidate-19abf29-*.log`）。どれも、1回で通った。
+
+| 検査                                                      | 結果                                                                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `npm run quality:local`                                   | 通過（unit 4,113件通過・skip 40件、integration 1,571件通過・skip 88件、worker 309件通過、ほか） |
+| `npm run test:coverage`                                   | 通過                                                                                            |
+| `npm run test:sharing-rules`                              | 201件通過、失敗0件（emulator）                                                                  |
+| `npm run test:sharing-client`                             | 40件通過（emulator）                                                                            |
+| `npm run test:browser:functional`（共有OFFのbuild）       | 通過。682件のうち、628件通過、skip 54件、失敗0件（4並列、再試行なし、13.0分）                   |
+| `npm run test:a11y`                                       | 2件通過                                                                                         |
+| `npm run test:sharing-browser`（共有ONのbuildとemulator） | 21件通過                                                                                        |
+
+- gateの判定（検証計画4章の「release候補を改めた後の判定」）: `19abf29`では、`FAIL`のgateは無い。
+  `PASS`のgateも無い。G0〜G6は、`NOT RUN`である（自動試験の分は、通った。手動の確認は、`19abf29`の
+  buildでは行っていない）。
+- `19abf29`で行っていないもの: 性能の測定（性能未確認。起動の処理と、Service Workerのinstallを
+  変えた後は、測っていない）。`npm run test:release-a-browser`（Service Workerの修正を作ったsessionは、
+  自分のbranchで流した、と報告している。こちらでは流していない）。test用projectでの手動の確認と、
+  停止手順のrehearsal。実際の配信先での、Service Workerの更新。実際の接続設定で作ったbuildの走査。
+- 起動の失敗（`first-install-identity-unavailable`）は、修正を取り込んだ後の2回（`a27c8a9`と
+  `19abf29`の、一般機能のbrowser試験）では、出ていない。もともと、まれに起きる失敗なので、2回で
+  出なかったことは、直ったことの証明ではない。失敗した通信の原因は、分かっていない（修正は、
+  1回の失敗で起動が止まらないようにするものである）。
+- 残っている、利用者の判断: 上の2（手動の確認を、release候補のbuildでやり直すか）と、3（G0の、
+  上限値と対応browserの確定）。
+
 ## 6. 主な変更予定箇所
 
 | 現行path                                                                                   | 予定する変更                                                                  |

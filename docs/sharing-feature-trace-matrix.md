@@ -32,7 +32,7 @@
   その段階の実装者とする。
 - 「状態」は、検証計画1章の判定語で書く。
   - `NOT RUN`: 試験があり、実行できる。release候補のcommitでは、まだ判定していない。
-  - `PASS`: release候補のcommit（`d983eb8`）で、その行の試験をすべて実行し、通った（2026-12-15。
+  - `PASS`: release候補のcommit（`d983eb8`と、改めた後の`19abf29`）で、その行の試験をすべて実行し、通った（2026-12-15。
     環境は、開発機のunit／integration／worker、Firebaseのemulator、emulatorにつないだChromium）。
     自動試験だけで確かめる行（「手動」が「―」の行）に限って付けた。下の「release候補での判定」。
   - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
@@ -93,6 +93,12 @@
   - 既存の機能のbrowser試験（共有OFFのbuild。`SHR-LOC-001`の自動の一部）は、3回流した。1回目は
     portの取り合いで実行できず、2回目は1件が失敗し、3回目は通った（実行計画5.7）。`SHR-LOC-001`は、
     手動の確認がある行なので、状態は変えていない。
+- release候補を改めた後（2026-12-15）: 利用者の決定で、起動の修正とService Workerの修正を取り込み、
+  release候補を、commit `19abf29`に改めた（実行計画5.7）。`19abf29`でも、同じ検査（unit、
+  integration、worker、rulesの試験201件、emulatorにつなぐclientの試験40件、共有のbrowser試験21件）を
+  実行し、どれも通った。`PASS`の50行は、`19abf29`でも通っているので、そのままにした。既存の機能の
+  browser試験（`SHR-LOC-001`の自動の一部）は、`19abf29`では、1回で通った（628件）。手動の確認が
+  ある行は、変えていない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
