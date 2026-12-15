@@ -35,6 +35,8 @@
   - `PASS`: release候補のcommit（`d983eb8`と、改めた後の`19abf29`）で、その行の試験をすべて実行し、通った（2026-12-15。
     環境は、開発機のunit／integration／worker、Firebaseのemulator、emulatorにつないだChromium）。
     自動試験だけで確かめる行（「手動」が「―」の行）に限って付けた。下の「release候補での判定」。
+    例外は`SHR-FLG-004`で、手動の確認も`19abf29`のbuildで行ったので、付けた（下の「G1の残りの手動の
+    確認」）。
   - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
   - `NOT AVAILABLE`: 実装または試験の基盤が、まだない。
 - M1で追加した試験は、commit `b4088bb`で通っている。これは開発中の確認であり、release gateの`PASS`には
@@ -103,7 +105,19 @@
   3人で短く確かめた（作成、参加、取り込み、購入の記録の同期、2回の更新、全拒否の間の表示と再開、
   退出、終了。どれも期待どおり。検証計画4章と、`artifacts/sharing-m6-recheck-20261215/README.md`）。
   手動の確認がある行は、その行の手動の確認の一部だけを行ったものなので、状態は変えていない
-  （`NOT RUN`、または`NOT RUN`（一部）のまま）。`M-FLG-001`と`M-LOC-001`は、行っていない。
+  （`NOT RUN`、または`NOT RUN`（一部）のまま）。`M-FLG-001`と`M-LOC-001`は、この時点では、行っていない。
+- G1の残りの手動の確認（2026-12-15。上の短い確認の後）: `19abf29`の、共有OFFのbuildと共有ONのbuildを、
+  手元で動かして、`M-FLG-001`、`M-FLG-004`、`M-LOC-001`、`M-NFR-001`を行った（開発機のChrome。作り物の
+  data。loginと、共有の画面を開く操作は、行っていない。記録は
+  `artifacts/sharing-m6-g1-manual-20261215/README.md`、検証計画4章、実行計画5.7）。どれも、期待どおり
+  だった。
+  - `SHR-FLG-004`は、自動試験も、手動の確認も、`19abf29`で行って通ったので、`PASS`へ変えた。
+  - `SHR-FLG-001`と`SHR-LOC-001`は、`NOT RUN`（一部）のままにした。手動の確認は行ったが、同じcommitの
+    共有OFFのbuildと共有ONのbuildが、Service Workerのcacheを共有する点を見つけ、その扱いが決まって
+    いない（利用者の判断待ち。実行計画5.7）。
+  - `SHR-NFR-001`は、`NOT RUN`のままにした。既存の操作は行ったが、性能4群は、`19abf29`では測っていない
+    （性能未確認）。
+  - EdgeとAndroidでは、行っていない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
@@ -125,7 +139,7 @@
 | `SHR-FLG-001` | 6.3      | `A-FLG-001`: unit、integration（`featureGate.test.ts`、`sharingBridge.test.ts`、`sharingSdkLoader.test.ts`、`AppSideMenu.integration.test.tsx`）           | `M-FLG-001`: gate OFFのbuildで、入口が出ず、通信がないことを確かめる | M1（Auth、listener、送信の分はM3〜M5） | `NOT RUN`（一部） |
 | `SHR-FLG-002` | 6.3      | `A-FLG-002`: unit（`featureGate.test.ts`、`sharingBridge.test.ts`）                                                                                        | ―                                                                    | M1                                     | `PASS`            |
 | `SHR-FLG-003` | 8.1、8.6 | `A-FLG-003`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）                                                                                            | `M-FLG-003`: test用projectでgateを切り替える（利用者。16章）         | M2（手動はM6）                         | `NOT RUN`         |
-| `SHR-FLG-004` | 6.3、12  | `A-FLG-004`: unit、integration（`sharingClient.test.ts`、`SharingEntry.integration.test.tsx`。共有を開かない操作で、SDKを読み込まず、loginの画面が出ない） | `M-FLG-004`: gate ONのbuildを、共有を開かずに使う                    | M3                                     | `NOT RUN`         |
+| `SHR-FLG-004` | 6.3、12  | `A-FLG-004`: unit、integration（`sharingClient.test.ts`、`SharingEntry.integration.test.tsx`。共有を開かない操作で、SDKを読み込まず、loginの画面が出ない） | `M-FLG-004`: gate ONのbuildを、共有を開かずに使う                    | M3                                     | `PASS`            |
 | `SHR-LOC-001` | 6.3、7   | `A-LOC-001`: 既存のunit／integration／worker／browser試験、`useApplicationSnapshot.sharedEventTabs.integration.test.tsx`、`sharingDb.integration.test.ts`  | `M-LOC-001`: gate OFFとONのbuildで、既存の操作とXLSXの出し入れを行う | M1（共有中の分はM4）                   | `NOT RUN`（一部） |
 
 ## 3. 識別子とroom link
