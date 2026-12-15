@@ -297,6 +297,26 @@ test用projectでの確認に使ったbuild（`2361f33`）から、`19abf29`ま�
 （`src/pwa/recovery/outerRecoveryAgent.ts`）、Service Workerのinstallの取り方（`src/sw.ts`）。後の2つは、
 共有を使わない利用にも関わる。手動の確認を、`19abf29`のbuildでやり直すかどうかは、利用者の判断である。
 
+release候補のbuildでの短い確認の後の判定（2026-12-15。利用者の決定で、`19abf29`のbuildを、test用projectと
+HTTPSの配信先で、3人で短く確かめた。上の2つの表は、当時の判定として残す。状態の付け方は、上と同じ。
+記録は、`artifacts/sharing-m6-recheck-20261215/README.md`と、実行計画5.7の「release候補のbuildでの、
+短い確認」）:
+
+確認は、どれも期待どおりで、失敗は無かった。ただし、どのgateも、内容の一部だけを確かめたものなので、
+`PASS`と書いたgateは、無い。`FAIL`と書いたgateも、無い。hostのdesktop Chromeは、Claudeが操作して
+見た。desktop EdgeとAndroidのChromeは、利用者の報告である。全拒否の間の表示は、`a9719a0`のbuild
+（更新を確かめるための、番号だけが違うbuild。製品のcodeは、`19abf29`と同じ）で見た。
+
+| Gate | 状態      | 短い確認で、通ったもの（自動試験の分は、上の表）                                                                                                                                                                      | release候補で実行していないもの                                                                                                                                          |
+| ---- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G0   | `NOT RUN` | （文書の確定なので、実行するものは無い）                                                                                                                                                                              | 上限値と、対応browserの確定（利用者の判断）                                                                                                                              |
+| G1   | `NOT RUN` | 2回の更新と、開き直しの後に、appが起動した（3台）。起動の失敗は、出ていない                                                                                                                                           | 手動の確認（`M-FLG-001`、`M-LOC-001`）。共有OFFのbuildの確認。共有OFFのbuildの性能（性能未確認）                                                                         |
+| G2   | `NOT RUN` | 実際のFirestoreで、作成、参加、購入の記録、退出、終了が受け付けられた。全拒否のrulesの間は、送受信が止まった                                                                                                          | 実際のFirestoreで、拒否されるべき操作が、1つずつ拒否されること                                                                                                           |
+| G3   | `NOT RUN` | 実際のGoogle loginとtest用projectで、3人の作成、招待からの参加、取り込み、同期、退出、終了                                                                                                                            | 5人での確認。memberを外す操作、招待の作り直しと停止、価格と数量とroute、hostの品目の追加と削除、地図の入れ替え                                                           |
+| G4   | `NOT RUN` | 止めている間の変更が端末に残り、再開の後に送られた（3台）。更新と開き直しの後も、loginと「共有中」が残った（3台）                                                                                                     | 機内モード、別のappからの復帰、installした画面、端末のsleep、長い時間の切断、複数tab（実際の端末では、`2361f33`までのbuildで見た）                                       |
+| G5   | `NOT RUN` | 実際の配信先（`index.html`が`max-age=3600`）での、1時間以内の2回のService Workerの更新（Chromeは、cacheの中身まで見た。EdgeとAndroidは、起動したことの報告）。実際の接続設定で作った`19abf29`と`a9719a0`のbuildの走査 | 12章の項目の全部（狭い幅、keyboard、cache clearなど。`2361f33`までのbuildで見た）。性能（性能未確認。起動の処理とService Workerのinstallを変えた後は、測っていない）     |
+| G6   | `NOT RUN` | test用projectでの、3人・約20分の利用。全拒否のrulesへの切替と復帰（表示を直した後の確認を含む）。終了の後のmemberの表示。片付け                                                                                       | 受付設定の切替、共有OFFのbuildの配信と戻し（`2361f33`のbuildで行った）。5人、1日を通した利用、無料枠の実測（今回の分の使用量は、聞いていない）。16章の、行っていない項目 |
+
 ## 5. 要件trace
 
 | 要件領域          | 主な要件ID                 | 自動試験                              | 手動試験                        |
@@ -961,6 +981,19 @@ M6の時点（2026-12-14）: 対象browserと実際の端末での確認は、�
   `index.html`をcacheさせると、更新の後に起動しない点（配信の設定で避けた。実行計画5.7の判断6）。
   installした画面は、同じ端末のChromeのtabを閉じるまで同期しない（送受信の担当は、端末の中で1つ）。
 
+2026-12-15の、release候補のbuildでの短い確認（commit `19abf29`と、番号だけが違う`a9719a0`のbuild。
+記録は、`artifacts/sharing-m6-recheck-20261215/README.md`）:
+
+- 対象: desktop Chrome（Claudeが操作した）、desktop Edge、AndroidのChrome（利用者の報告）。
+- 上の項目のうち、見たもの: login。create、join。Service Worker更新（3つの端末で、2回。配信先が
+  `index.html`を`max-age=3600`で返す状態で、10分後と、その9分後に置き換えた）。Chromeでは、2回とも、
+  新しいService Workerのcacheの中の`index.html`が、新しいbuildのものだった。3つの端末とも、更新の後に
+  起動した。
+- 見ていないもの: 上の項目の残り（logoutと再login、QR、installした画面、keyboard、縦横、background、
+  offline、cache clear、narrow viewport）。
+- Claudeのdesktop appの中のbrowserは、Service Workerを登録できず、appが起動しなかった。対象の
+  browserではない。
+
 ### 12.1 HTTPSの配信先でのloginの確認手順
 
 状態: 2026-12-12に、test用projectのFirebase Hostingのpreview channelで実施した（PCのChromeと、
@@ -1223,6 +1256,17 @@ emulatorでは分からない。M6で確かめる）。結果は、`ESP_SHARING_
 - 行っていないもの: rulesの修正のdeployと、直前のrulesへの戻し。listener断からの収束。rulesの
   逸脱時の封じ込め。explicit fallbackとXLSX退避。期限切れroomの定期削除。無料枠の超過時の表示と
   回復。所要時間の計測。
+
+2026-12-15の、release候補のbuildでの短い確認（test用project、3人のroom。全拒否の間は、`a9719a0`の
+build。製品のcodeは、release候補の`19abf29`と同じ。記録は、
+`artifacts/sharing-m6-recheck-20261215/README.md`）:
+
+- 行ったもの: 全拒否のrulesへの切替と復帰。全拒否の間、3つの端末は「共有の受付を、運用側で止めて
+  います」と表示し、一覧から外す案内は出なかった（rehearsalで見つけた表示を直した後の確認。hostは
+  Claudeが見た。ほかの2つは、利用者の報告）。outboxを残したままの停止（止めている間の変更が、3つの
+  端末に残り、戻した後に「もう一度つなぐ」で送られた）。buildの置き換え（2回）。
+- 行っていないもの: server通常write gate OFF、join／create gate OFF、client gate OFF版deployと
+  戻し（`2361f33`のbuildでのrehearsalのまま）。上の「行っていないもの」の全部。
 
 ## 17. release不可条件
 

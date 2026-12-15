@@ -2218,6 +2218,52 @@ release候補のcommitと、その上での検査（2026-12-15）:
 - 残っている、利用者の判断: 上の2（手動の確認を、release候補のbuildでやり直すか）と、3（G0の、
   上限値と対応browserの確定）。
 
+決定（2026-12-15、利用者）: 上の2は、(a)「短い確認をやり直す」。
+
+release候補のbuildでの、短い確認（2026-12-15 17:17〜18:00。test用project。記録は、
+`artifacts/sharing-m6-recheck-20261215/README.md`）:
+
+- 承認（利用者。その都度）: rulesとindexのdeployと、Hostingのpreview channelの作成。roomの作成。
+  buildの置き換え（2回）。全拒否のrulesへの切替と復帰。終了。片付け。
+- build: commit `19abf29`（release候補）と、commit `a9719a0`（更新を確かめるための、番号だけが違う
+  build。`19abf29`との差分は、配信用のscript 1 fileで、製品のcodeは同じ）。どちらも、source clean、
+  共有ON、test用projectの接続設定で作り、出力の走査が通った（実際の接続設定で作ったbuildの走査は、
+  これで行った）。
+- 配信: 配信用のscriptへ`--host-default-cache`を足し（commit `a9719a0`）、`index.html`が
+  `Cache-Control: max-age=3600`で返る状態にした。判断6の不具合（rehearsalのR4）が起きた条件と同じである。
+- 端末: desktop Chrome（host。Claudeが操作した）、desktop Edge（member）、AndroidのChrome（member）。
+  EdgeとAndroidは、利用者が操作し、結果は、利用者の報告である。
+- 結果（どれも、期待どおり。失敗は無い）:
+  1. 3人での、作成、招待からの参加、取り込み、購入の記録の同期（3台で1件ずつ）、退出、終了。終了の
+     後、hostとEdgeのeventは、端末に残った。
+  2. buildの置き換えと更新を、2回（`19abf29`→`a9719a0`→`19abf29`。最初に開いてから10分後と、その
+     9分後）。hostのChromeでは、2回とも、新しいService Workerのcacheの中の`index.html`が、新しい
+     buildのもので、更新の後にappが起動し、loginと「共有中」が残った。EdgeとAndroidも、2回とも
+     更新できた（利用者の報告）。
+  3. 全拒否のrulesの間、hostは「共有の受付を、運用側で止めています」と表示し、memberではなくなった
+     という文面と、一覧から外す案内は、出なかった（判断4の修正の確認。このときのbuildは`a9719a0`）。
+     EdgeとAndroidも、期待どおりだった（利用者の報告）。止めている間の変更（3台で1件ずつ）は、端末に
+     残った。
+  4. rulesを戻した後、hostは、自動では再開せず（判断5のとおり）、「もう一度つなぐ」で「同期済み」に
+     なり、止めている間の変更が送られた。EdgeとAndroidの分も、hostへ届いた。「要確認」は、出ていない。
+  5. 終了の後のEdge（前回は「不明」）: 「この共有ルームは終了しています」と、一覧から外す案内が出た
+     （利用者が、画像で示した）。
+- 行っていないもの: 検証計画12章の項目の全部（狭い幅、keyboard、機内モード、installした画面、
+  サイトデータを消した後の復帰）。受付設定の切替と、共有OFFのbuildの配信と戻し。memberを外す操作、
+  招待の作り直し、価格と数量とroute。5人での確認、1日を通した利用、端末のsleep。gate OFFとONの
+  buildでの、既存の操作とXLSXの出し入れ（`M-FLG-001`、`M-LOC-001`）。性能の測定（性能未確認）。
+- このappの中のbrowser（Claudeのdesktop appのbrowser pane）は、Service Workerを登録できず、appが
+  起動しなかったので、3台目には使えなかった。対象のbrowserではないので、製品の不具合としては
+  扱っていない。原因は、調べていない。
+- 片付け（17:59〜18:00。利用者の承認）: rulesを全拒否へ戻し、`sharingRooms`、`sharingInvites`、
+  `sharingUsers`、`sharingConfig`の文書をCLIで削除し、preview channelを削除した（channelの一覧は、
+  `live`だけ）。手元のbuildと、URLを書いたfileと、一時作業ツリーも消した。この確認の分の使用量は、
+  聞いていない。
+- gateの判定（検証計画4章の「release候補のbuildでの短い確認の後の判定」）: `PASS`のgateは、無い。
+  `FAIL`のgateも、無い。G0〜G6は、`NOT RUN`のままである（どのgateも、内容の一部しか、release候補で
+  実行していない）。
+- 残っている、利用者の判断: 3（G0の、上限値と対応browserの確定）。
+
 ## 6. 主な変更予定箇所
 
 | 現行path                                                                                   | 予定する変更                                                                  |

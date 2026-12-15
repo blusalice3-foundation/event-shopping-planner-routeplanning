@@ -99,6 +99,11 @@
   実行し、どれも通った。`PASS`の50行は、`19abf29`でも通っているので、そのままにした。既存の機能の
   browser試験（`SHR-LOC-001`の自動の一部）は、`19abf29`では、1回で通った（628件）。手動の確認が
   ある行は、変えていない。
+- release候補のbuildでの短い確認（2026-12-15）: `19abf29`のbuildを、test用projectとHTTPSの配信先で、
+  3人で短く確かめた（作成、参加、取り込み、購入の記録の同期、2回の更新、全拒否の間の表示と再開、
+  退出、終了。どれも期待どおり。検証計画4章と、`artifacts/sharing-m6-recheck-20261215/README.md`）。
+  手動の確認がある行は、その行の手動の確認の一部だけを行ったものなので、状態は変えていない
+  （`NOT RUN`、または`NOT RUN`（一部）のまま）。`M-FLG-001`と`M-LOC-001`は、行っていない。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
