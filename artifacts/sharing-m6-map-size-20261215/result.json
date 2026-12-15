@@ -1,0 +1,114 @@
+{
+  "node": "v24.19.0",
+  "limits": {
+    "mapsPerRoom": 6,
+    "partBytes": 900000,
+    "partsPerMap": 4,
+    "compressedMax": 3600000,
+    "expandedBytes": 67108864
+  },
+  "fixture": {
+    "cells": 36385,
+    "maxRow": 240,
+    "maxCol": 329,
+    "blocks": 115,
+    "mergedCells": 200
+  },
+  "rows": [
+    {
+      "name": "real map (fixture, one day)",
+      "cells": 36385,
+      "blocks": 115,
+      "expandedBytes": 3283776,
+      "compressedBytes": 201065,
+      "parts": 1,
+      "shareOfLimit": "5.6%",
+      "packMs": 292,
+      "unpackMs": 121,
+      "sameAfterRoundTrip": true,
+      "refused": null
+    },
+    {
+      "name": "real map repeated to 150,000 cells",
+      "cells": 150000,
+      "blocks": 460,
+      "expandedBytes": 13527219,
+      "compressedBytes": 816681,
+      "parts": 1,
+      "shareOfLimit": "22.7%",
+      "packMs": 1050,
+      "unpackMs": 468,
+      "sameAfterRoundTrip": true,
+      "refused": null
+    },
+    {
+      "name": "150,000 blank cells",
+      "cells": 150000,
+      "blocks": 0,
+      "expandedBytes": 67,
+      "compressedBytes": 69,
+      "parts": 1,
+      "shareOfLimit": "0.0%",
+      "packMs": 376,
+      "unpackMs": 1,
+      "sameAfterRoundTrip": true,
+      "refused": null
+    },
+    {
+      "name": "150,000 cells, each filled (number, color, borders)",
+      "cells": 150000,
+      "blocks": 0,
+      "expandedBytes": 39145743,
+      "compressedBytes": 818426,
+      "parts": 1,
+      "shareOfLimit": "22.7%",
+      "packMs": 1805,
+      "unpackMs": 1079,
+      "sameAfterRoundTrip": true,
+      "refused": null
+    },
+    {
+      "name": "150,000 cells, all different",
+      "cells": 150000,
+      "blocks": 0,
+      "expandedBytes": null,
+      "compressedBytes": null,
+      "parts": null,
+      "shareOfLimit": null,
+      "packMs": null,
+      "unpackMs": null,
+      "sameAfterRoundTrip": null,
+      "refused": "too-large",
+      "refusedExpandedBytes": 40096991,
+      "refusedCompressedBytes": 6158278
+    },
+    {
+      "name": "real map repeated 16 times",
+      "cells": 582160,
+      "blocks": 1840,
+      "expandedBytes": 53188542,
+      "compressedBytes": 3195205,
+      "parts": 4,
+      "shareOfLimit": "88.8%",
+      "packMs": 4852,
+      "unpackMs": 1864,
+      "sameAfterRoundTrip": true,
+      "refused": null
+    },
+    {
+      "name": "real map repeated 32 times",
+      "cells": 1164320,
+      "blocks": 3680,
+      "expandedBytes": null,
+      "compressedBytes": null,
+      "parts": null,
+      "shareOfLimit": null,
+      "packMs": null,
+      "unpackMs": null,
+      "sameAfterRoundTrip": null,
+      "refused": "too-large",
+      "refusedExpandedBytes": 106570942,
+      "refusedCompressedBytes": 6395184
+    }
+  ]
+}
