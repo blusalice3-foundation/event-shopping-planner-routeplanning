@@ -1841,6 +1841,60 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
    - 決定（利用者）: 共有を有効にしたbuild（roomには入らない）で、既存の全144ケースを、各5回
      （`short`）で測る。roomに入った状態での測定は、行わない。共有中（roomに入った状態）の性能は、
      **性能未確認**のままである。
+   - buildの条件: `VITE_SHARING_ENABLED=true`と、作り物の接続設定（実在しないproject）。
+     `VITE_SHARING_EMULATOR`は付けない（付けると、release用のbuildの検査が拒否する）。loginして
+     いないので、Firestoreへはつながらない。buildの出力に、共有のprotocolの文字列（`sharing-fs-v1`）が
+     あることを確かめた。
+   - 測定の前に、一般機能のbrowser試験を、このbuildで流した（commit `26bc824`。4並列）: 623件通過、
+     3件失敗、skip 54件。失敗は、どれも試験の側の前提によるもので、製品のcodeは変えていない。
+     - `recovery-launch-fragment.spec.ts`の2件: 共有を無効にしたbuildが、addressのfragmentを残すことを
+       確かめる試験である。共有を有効にしたbuildは、設計どおり取り除く。`VITE_SHARING_ENABLED`が
+       `true`のときは、skipする条件を足した（共有を有効にしたbuildの動きは、
+       `tests/sharing-browser/sharing-blocked-startup.spec.ts`が確かめている）。
+     - `cross-feature-consistency.spec.ts`の1件（長押しでの保存の失敗）: 画面にある`role="alert"`の
+       領域が1つだけ、という前提で探していた。共有を有効にしたbuildには、`ItemEntryNotice`の、
+       読み上げ用の領域（中身は空）がもう1つある。警告を、文面で探すように直した。確かめる内容
+       （失敗の文面が表示される）は、同じである。
+     - 直した後（commit `ec50cd5`）: 共有を有効にしたbuildで、この3件は、2件skip・1件通過だった。
+       共有を無効にしたbuild（`ec50cd5`、source clean）では、3件とも通った。
+   - 測定（commit `ec50cd5`。共有を有効にしたbuild。`npm run test:browser:short`。各5回、全群1並列、
+     retry 0。2026-12-15）。失敗したrunは、失敗のまま記録する。成功した分だけを補ってはいない。
+     runの記録は、作業ツリーの`artifacts/dnd-selection-rendering/after/<run>`（git管理外）にある。
+
+     | run                                                             | 場所              | 結果   | 内容                                                                                                                          |
+     | --------------------------------------------------------------- | ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+     | `2026-12-15T00-54-45-448Z-d3c92b78-ddb8-4059-9f65-6e16067975a7` | この作業ツリー    | 不合格 | 一般機能の部分で8件が失敗（616件通過、skip 56件）。runnerはそこで止まり、性能4群は実行されなかった（測定値は無い）            |
+     | `2026-12-15T01-27-44-223Z-96bacfcf-520b-4d80-adad-1947e963ba03` | `D:\esp-m6-check` | 合格   | 一般機能624件通過・失敗0件・skip 56件。`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過。4群とも証拠の検証が`passed` |
+     - 1回目の失敗の8件は、どれも、試験が受け取るdownloadが取り消し（`canceled`）になる失敗だった
+       （`ios-file-transfer.spec.ts`の2件、`integrated-block-remediation.spec.ts`の2件、
+       `responsive-performance.spec.ts`の4件）。原因は、この作業ツリーのpathの長さである。同じbuildと、
+       このうちの2件の試験で、次を確かめた。共有の有無と、この日の変更は、関係がない。
+
+       | 条件                                                          | 結果                      |
+       | ------------------------------------------------------------- | ------------------------- |
+       | 直接実行（出力先は既定）                                      | 2件通過                   |
+       | runnerが渡す環境変数を付けて、直接実行                        | 2件通過                   |
+       | 出力先を、runnerと同じ長さ（222文字）のfolderにして、直接実行 | 2件失敗（同じ`canceled`） |
+
+       前日の合格したrunは、pathの短い一時作業ツリー（`D:\esp-m6-check`）で流していた。1回目を
+       この作業ツリーで流したのは、手順の誤りである。性能の測定は、pathの短い作業ツリーで流す。
+
+     - 合格したrunは、1回目とは別の、最初からやり直したrunである（`npm ci`からやり直した、新しい
+       一時作業ツリー）。`samplingProfile`は`short`（各5回、`completionEligible: true`）、source stateは
+       `clean`、全群1並列だった。
+     - 合格したrunの最も遅い値は、`shopping`が中央値43.8ms・95%点46.1ms（基準65／100ms）、`range`が
+       71.1ms・71.6ms、`drag`が64.1ms・81.9ms、`transfer`が97.9ms・103.3ms（3群の基準は160／160ms）
+       だった。`transfer`の保存の補助は50.7ms・52.5msだった。値の読み出し方は、共有を無効にした
+       buildのrun（上の「共有OFFのbuildでの性能の手動測定」）と同じである。
+     - 読み方: これは、共有のcodeを入れたbuildで、共有していないeventを操作したときの値である。
+       共有を無効にしたbuildの合格（commit `2725f1a`のrun）とは、別の記録である。commitが違い、
+       各5回の記録どうしは、変更前後の比較に使わないので、2つのrunの値の差を、速くなった、
+       遅くなった、の証拠にしない。runの記録（`run-result.json`）は、buildの共有の設定を持たない。
+       共有を有効にしたbuildだったことは、このrunのlog（buildの出力の走査の行）と、この文書だけが
+       示す。
+     - 確かめていないこと: roomに入った状態の性能（**性能未確認**）。10回（`completion`）の測定。
+       実際の通信がある状態の性能。
+
 3. 最初の起動の通信（上の「利用者の判断を求める点」の3の決定）: M6とは別のsessionの作業にした。
    このbranchのcodeは、変えていない。
 

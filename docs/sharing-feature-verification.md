@@ -236,7 +236,7 @@ gateは、`NOT AVAILABLE`から`NOT RUN`へ改めた。右の欄は、開発中�
 | G2   | `NOT RUN` | rulesの試験（201件）が、emulatorで通った。同時に走らせる試験を足した（8.4）。2026-12-15に、test用projectへrulesとindexをdeployし、作成、参加、購入の記録、価格、数量、route、退出、終了が受け付けられることを、3人の実利用で確かめた（実行計画5.7）                                                                        | 実際のFirestoreで、拒否されるべき操作が拒否されること（今のcommitでは、確かめていない。2026-12-11の83件は、当時のrulesでの確認である）。8.4で見つけた点の判断（実行計画5.7）。確認の後、rulesは全拒否へ戻した（2026-12-15） |
 | G3   | `NOT RUN` | 作成、参加、初期取得、同期が、emulatorとE2Eで通った。実際のGoogle loginとtest用projectでは、2026-12-12と2026-12-13に、当時のcommitで手動で通した。2026-12-15に、commit `d4471f9`のbuildで、実際のGoogle loginとtest用projectで、3人の作成、参加、取り込み、同期、再読み込み、退出、終了を通した（実行計画5.7）             | 5人での確認。招待の作り直しと停止、memberを外す操作、hostの品目の追加と削除、地図の入れ替え。release候補での判定                                                                                                            |
 | G4   | `NOT RUN` | offline、複数tab、lifecycleが、unit、integration、emulator、E2Eで通った                                                                                                                                                                                                                                                    | 実際の回線の切断、sleep、PWAの復帰、実際の端末                                                                                                                                                                              |
-| G5   | `NOT RUN` | accessibilityの自動検査、buildの出力の走査、CSPの検査、共有中のService Worker更新（emulator）                                                                                                                                                                                                                              | 対象browserと実際の端末（12章）、実際の通信でのCSPとcache、共有中の性能                                                                                                                                                     |
+| G5   | `NOT RUN` | accessibilityの自動検査、buildの出力の走査、CSPの検査、共有中のService Worker更新（emulator）。共有を有効にしたbuild（roomには入らない）の性能は、`ec50cd5`で、各5回の測定が1回合格した（その前の1回は、作業ツリーのpathの長さによる失敗で不合格。実行計画5.7）                                                            | 対象browserと実際の端末（12章）、実際の通信でのCSPとcache、共有中の性能                                                                                                                                                     |
 | G6   | `NOT RUN` | 手順は、運用計画にある（停止、rollback、期限切れroomの削除）。read／writeの回数は、emulatorで測った（運用計画8.6）。2026-12-15に、test用projectで、3人・300商品・12分の実利用を行い、consoleの使用量を読んだ（read 1,540、write 379、片付けを含めたdelete 364。emulatorの見積もりの数え方と食い違わなかった。運用計画8.6） | 5人での実利用と、1日を通した利用での使用量。停止手順とrollbackのrehearsal（行っていない）                                                                                                                                   |
 
 ## 5. 要件trace
@@ -1099,7 +1099,7 @@ routeの送信の間隔を固定する。
 利用者の決定（2026-12-15）: 共有を有効にしたbuild（roomには入らない）で、既存の全144ケースを測る。
 roomに入った状態での測定（新しい計測のcodeが要る）は、行わない。このため、共有中（roomに入った
 状態）の買い物操作の反応と、`range`、`drag`、`transfer`は、**性能未確認**である。共有を有効にした
-buildでの測定の結果は、実行計画5.7にある。
+buildでの測定の結果は、実行計画5.7にある（commit `ec50cd5`で、各5回の測定が1回合格した）。
 
 emulatorを使って次を測った（`npm run measure:sharing-emulator`。M2で測り、itemの受信の方式をM4までの
 実装へ合わせて、2026-12-14に測り直した。同じ日に、読取を減らす変更の後で、もう一度測り直した。
