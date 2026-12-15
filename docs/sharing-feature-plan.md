@@ -2484,7 +2484,7 @@ G2〜G6の残りのうち、手元だけでできる確認（2026-12-15。G1の�
 この決定の時点で、test用projectへの操作は、まだ、1つも承認されていない。操作ごとに、承認を得てから行う。
 1と2で「行っていない」と書くものが残るので、G3とG6は、今回の確認が済んでも、`PASS`にはならない。
 
-G2〜G6の残りの、test用projectでの確認（2026-12-15〜。進行中。記録は
+G2〜G6の残りの、test用projectでの確認（2026-12-15 23:54〜2026-12-16 02:50。記録は
 `artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）:
 
 1. rulesとindexのdeploy（2026-12-15 23:54。承認は「deployしてよい」）: `19abf29`と同じrulesとindexを、
@@ -2504,10 +2504,95 @@ G2〜G6の残りの、test用projectでの確認（2026-12-15〜。進行中。�
 3. 配信するbuild（手元の準備。test用projectへの操作ではない）: `19abf29`を、未commitの変更が無い一時作業
    ツリーで、共有ON、test用projectの接続設定で作った（`npm run build:release-a`。build IDは`19abf29`、
    source clean）。`scan-dist.mjs`での走査は、通った（秘密鍵、emulatorのaddress、source mapは無い）。
-   配信先へは、まだ置いていない。
+   この時点では、配信先へは、まだ置いていない。
 
 この時点で、test用projectのrulesは、release候補のrulesで、受付設定の3つのgateは、開いている。確認が
 終わったら、全拒否へ戻し、文書を消す（承認が要る）。
+
+続き（2026-12-16 00:12〜02:50。どれも、release候補`19abf29`のbuild。3台: hostはdesktop Chromeで、Claudeが
+操作して画面を見た。member 1はdesktop Edge、member 2はAndroidで、利用者が操作し、結果は利用者の回答に
+よる。hostへ届いた変更と通知は、Claudeが見た。dataは、作り物のevent（300件、地図4枚）である）:
+
+4. 配信先の作成（00:12。承認は「作ってよい」）: test用projectのHostingのpreview channelへ、3のbuildを
+   置いた。配信先のbuild IDは、手元のbuildと同じだった。
+5. G3の、3人での確認（00:17〜01:0x）: login、作成、QRとURLからの参加、取り込み、購入の記録、価格、数量、
+   route、hostの品目の追加と削除、地図の入れ替え、memberを外す操作、招待の作り直しと停止、新しい招待での
+   参加し直しを行い、期待に反した結果は、無かった。
+   - 行っていないもの: 5人での確認（上の決定の1）。
+   - 確かめていないこと: memberの画面の文面の多く（止めた招待を開いたときの文だけ、写しで見た）。
+     00:44に、外したmemberが参加者へ戻っていた経緯（どの招待で参加したか。作り直す前の招待が使えなかった
+     ことは、利用者が見ている）。
+6. G4とG5の、端末での確認（01:1x〜01:27）: Androidで、機内モード、別のappからの復帰、sleep（2〜3分）、
+   縦と横、installした画面とChromeのtabの組み合わせ、長めの切断（10分）。Edgeで、logoutと再login、
+   keyboardでの共有の画面の開閉、狭い幅（共有、地図、回る順番）、cacheとstorageの消去の後の再login。
+   利用者の回答は、まとめて「全部期待どおり」。切断やsleepの間にもう一方の端末で行った変更と、戻した後の
+   変更は、hostへ届いた（6件。印は、それぞれ行った人のものだった）。
+   - 行っていないもの: Androidでのkeyboard。地図とrouteの画面の、keyboardだけでの操作。desktop Chromeでの、
+     logoutと再login、cacheの消去。desktopのbrowserの2つのtabを、実際のprojectで（emulatorでは、上の
+     「手元だけでできる確認」の5で見た）。devtoolsでの、通信先とCache Storageと保存場所の確認。
+7. G6の、受付設定の切替（01:3x〜01:50。consoleの操作は、利用者）: `writesEnabled`を`false`にすると、
+   hostの変更は端末に残り、「共有停止中」と理由が出た。`true`へ戻して「もう一度つなぐ」を押すと、
+   送られた。`createEnabled`が`false`の間、hostの作成は、理由を示して断られた。`joinEnabled`が`false`の
+   間、退出したmember 1の参加は、受け付けられなかった（利用者の回答。画面の文面は、聞いていない）。
+   戻した後、member 1は参加し直せた。作成は、02:44に、2つ目のeventで行えた（その後、すぐ終了した）。
+8. G6の、共有OFFのbuildの配信と戻し（01:52〜02:08。承認は「置いてよい」「置き直してよい」）: 同じ
+   配信先のbuildを、`19abf29`の共有OFFのbuildへ差し替えた。3台とも、更新の適用の後に、appが起動し、
+   共有の入口が消え、eventと内容が残った（hostでは、Firebaseのchunkを読み込まないことと、変更を保存
+   できることも見た）。共有ONのbuildへ置き直すと、3台とも、共有が戻り、OFFの間の変更は、黙って送られず、
+   「要確認」に出て、選んでから送られた。
+   - 更新の案内が出ている間の画面は、hostでは、2回とも、古いbuildのままだった（G1の確認で見た、
+     「更新を適用する前から、画面が新しいbuildになる」動きは、ここでは起きなかった）。
+9. 検証計画16章の3件:
+   - rulesの修正のdeployと、直前のrulesへの戻し（02:11〜02:15。承認は「deployしてよい」「deployし直して
+     よい」）: repositoryのrulesは変えず、確認用のscript（`rules-rehearsal.mjs`）が、招待の作成だけを
+     拒否するrulesを一時folderに作り、deployした。hostで、招待の作成が断られ、品目の変更は送られた。
+     repositoryのrulesをdeployし直すと、招待を作れた。確認用のrulesを置いていたのは、約3分である。
+   - listener断からの収束: 6の、機内モードと、長めの切断で見た。
+   - 期限切れroomの削除（02:2x〜02:40）: 利用者が、consoleで、roomの期限を過去へ書き換えた。3台とも、
+     「共有停止中」と、期限切れの文と、案内を出した。hostでは、その後の変更が端末に残り、送る列へは
+     入らなかった。利用者が、consoleで、roomの文書2つ（期限切れのものと、G2の照合で終了したもの）を
+     消した（下の階層も消える、と表示された。手間は、数クリック）。
+10. 片付け（02:46〜02:5x）: rulesを全拒否へ戻した（承認は「戻してよい」）。`sharingRooms`、
+    `sharingInvites`、`sharingUsers`を消した（承認は「3つを削除してよい」。消えた文書の数は、分からない。
+    consoleでは、見ていない）。
+    - 利用者の決定で残したもの: 受付設定の文書（`sharingConfig`。次の確認で使い回す）。配信先（2026-12-22に
+      自動で消える。`19abf29`の共有ONのbuild）。
+    - ほかに残っているもの: indexの定義、Authenticationのuser、Google側のclientへ登録した戻り先のaddress
+      （期限の後に、利用者が消す）。手元の一時作業ツリー（性能の測定のため。その後に消す）。
+
+期待と違った点（1件。利用者の判断を待つ）: 運用者がconsoleでroomの文書を消すと、そのroomを作った
+accountは、appの「一覧から外す」で、そのroomを外せない。
+
+- 見たこと（1回）: 9の削除の後、hostで「もう一度つなぐ」を押すと、「この共有ルームのメンバーではなく
+  なっています（退出したか、作成した人が外しました）。」と出た。「一覧から外す」は、「この操作は許可されて
+  いません。」で断られた。参加しただけの2台は、外せた（利用者の回答）。利用者が、consoleで、hostの
+  accountの文書（`sharingUsers`）の`hostedRoomIds`と`joinedRoomIds`を空にした後は、hostでも外せた。
+- codeを読んで分かったこと: 「一覧から外す」は、`roomService.ts`の`leaveRoom`を呼ぶ。roomの文書が
+  読めないとき、`leaveRoom`は、`joinedRoomIds`からだけroomを除く。rulesは、`joinedRoomIds`が
+  `hostedRoomIds`をすべて含むことを求めるので、作ったaccountの書込は、断られる。`hostedRoomIds`から除く
+  のは、`closeRoom`（「共有を終了する」）だけで、roomの文書があるときにしか使えない。
+- 起こりうること（確かめていない）: 作成できるroomは、同時に2つまでで、`hostedRoomIds`の件数で数える。
+  作った人が終了しないまま、運用者がroomを消すと、その枠が戻らず、2つたまると、新しく作れなくなる。
+  出る文面も、この場合の事実と合わない。
+- 運用計画11章の後始末の手順には、作ったaccountの文書を直すことが、書かれていない。hostが終了した
+  roomの文書が、`closed`の状態でserverに残ること（今回、1つ残っていた）と、それを消すことも、
+  はっきりとは書かれていない。
+- 選択肢: (a) codeは変えず、運用の手順へ、作ったaccountの文書を直すことと、`closed`のroomの文書を消す
+  ことを足す。(b) roomの文書が無いときに、作ったaccountが`hostedRoomIds`からも除けるように直す（clientと、
+  場合によってrules。release候補のcommitが変わり、検査のやり直しが要る）。(c) M6では扱わず、公開の後の
+  課題として記録する。
+- codeも、rulesも、運用の文書も、変えていない。
+
+行っていないもの（この確認の後も残る）: 5人での確認。1日を通した利用。無料枠の超過時の表示と回復。
+rulesの逸脱時の封じ込め。期限切れroomの削除の、中断と再実行。止まった後の、実際の端末でのXLSXへの出力。
+所要時間の計測。性能（性能未確認。`npm run test:browser:short`は、実行していない）。確認の後の使用量の
+読み取り（確認の前の値は、read 7,722、write 1,584、delete 1,422。無料枠の1日の途中の値である）。
+
+gateの判定（検証計画4章）: G3、G5、G6は、`NOT RUN`のままにする（G3は5人、G5は性能など、G6は5人・1日の
+利用・無料枠の実測・16章の残りを、release候補で実行していない）。G4は、残りとして挙げていた項目を、
+すべて、release候補で実行し、期待どおりだったので、`PASS`と書く（含まれないものは、検証計画4章に
+書いた）。`FAIL`と書いたgateは、無い。期待と違った点は、運用者がconsoleで行う削除の後の動きで、G6の
+内容（16章の「期限切れroomの定期削除」）に当たる。G6は、もともと`NOT RUN`のままである。
 
 ## 6. 主な変更予定箇所
 

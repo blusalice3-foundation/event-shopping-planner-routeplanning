@@ -36,7 +36,9 @@
     環境は、開発機のunit／integration／worker、Firebaseのemulator、emulatorにつないだChromium）。
     自動試験だけで確かめる行（「手動」が「―」の行）に限って付けた。下の「release候補での判定」。
     例外は`SHR-FLG-004`で、手動の確認も`19abf29`のbuildで行ったので、付けた（下の「G1の残りの手動の
-    確認」）。
+    確認」）。2026-12-16に、同じ理由で、`SHR-FLG-003`、`SHR-JOIN-001`、`SHR-LIFE-002`、`SHR-LIFE-007`、
+    `SHR-UX-009`にも付けた（下の「G3〜G6の、test用projectでの確認」。環境は、test用project、実際の
+    Google login、desktop Chrome、desktop Edge、Android）。
   - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
   - `NOT AVAILABLE`: 実装または試験の基盤が、まだない。
 - M1で追加した試験は、commit `b4088bb`で通っている。これは開発中の確認であり、release gateの`PASS`には
@@ -142,6 +144,53 @@
   実際のFirestoreで実行した。83件すべてが、emulatorと同じ結果だった（検証計画4章と8.5、
   `artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）。検証計画4章のG2は、`PASS`になった。
   この表には、この照合だけを手動の確認とする行が無いので、行の状態は、変えていない。
+- G3〜G6の、test用projectでの確認（2026-12-16）: `19abf29`のbuildを、test用projectのHTTPSの配信先に置き、
+  実際のGoogle loginで、3人、3台（desktop Chrome、desktop Edge、Android）で確かめた（記録は
+  `artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`、検証計画4章・11章・12章・16章、実行計画
+  5.7）。desktop Chrome（host）は、Claudeが操作して見た。EdgeとAndroidは、利用者が操作し、結果は、
+  利用者の回答による。
+  - その行の手動の確認を、`19abf29`のbuildで行い、期待どおりだった5行を、`PASS`へ変えた（自動試験は、
+    `19abf29`で通っている）:
+    - `SHR-FLG-003`（`M-FLG-003`）: 受付設定の3つを、それぞれ閉じて、開いた。送信、作成、参加が止まり、
+      戻した後に、通った。
+    - `SHR-JOIN-001`（`M-JOIN-001`）: EdgeはURL、AndroidはQRで、参加した。止めた招待と、作り直す前の
+      招待では、参加できなかった。
+    - `SHR-LIFE-002`（`M-LIFE-002`）: Edgeで、退出した（2回）。hostに、退出の通知が出て、人数が減った。
+    - `SHR-LIFE-007`（`M-LIFE-007`）: Edgeで、cacheとstorageを消した後、再loginで、roomが出て、eventを
+      取り込み直せた。
+    - `SHR-UX-009`（`M-UX-009`）: Edgeで、logoutし、もう一度loginした。roomが「共有中」へ戻った。
+  - 手動の確認の一部を行ったが、状態を変えていない行（残りがある、または、手動の確認の書き方と、
+    行った内容が、ぴったりとは合わない）:
+    - `M-ROOM-001`（実機で作成する）: 作成は、desktop Chromeで、Claudeが行った。Androidでは、作成して
+      いない。
+    - `M-JOIN-005`、`M-DATA-003`、`M-DATA-008`: 実際のaccountでの参加、行からの購入の記録、memberの
+      端末で購入予定数量を変えられないことは、見た。ほかの導線と入口は、見ていない。
+    - `M-SYNC-007`、`M-SYNC-008`: 「要確認」の画面で、「この端末の変更をもう一度送る」を選んだ（3台）。
+      未送信の件数の表示は、見た。ほかの人の変更と重なった場合と、結果不明の表示は、見ていない。
+    - `M-OFF-004`、`M-NFR-003`: Androidで、sleepと、別のappからの復帰を行った。installした画面を
+      backgroundから戻す操作として、分けては行っていない。
+    - `M-OFF-005`: Androidで、installした画面とChromeのtabの組み合わせを行った。desktopの2つのtabは、
+      実際のprojectでは、行っていない。
+    - `M-LIFE-006`、`M-LIFE-008`、`M-LIFE-010`、`M-NFR-007`: 期限切れのroomで、3台に、停止の表示と
+      案内が出た。運用者のconsoleでの削除を、1回行った。削除の後、roomを作ったaccountが、一覧から
+      外せなかった（期待と違った点。利用者の判断を待つ。検証計画16章）。XLSXへの出力は、行っていない。
+      削除の中断と再実行は、行っていない。
+    - `M-MAP-001`、`M-MAP-003`、`M-MAP-006`: 作り物の地図（4枚）の配布と、hostでの1枚の入れ替え
+      （確認の画面を通した）を行い、memberの2台に届いた。実際の地図では、行っていない。表示位置と
+      回転は、見ていない。
+    - `M-ROUTE-002`、`M-ROUTE-006`: hostの地図の画面で、memberの回る順番（3件）と、最後の更新の時刻を
+      見た。一覧では、見ていない。
+    - `M-NFR-004`: 共有OFFのbuildへの差し替えと、共有ONへの戻しを行った。
+    - `M-NFR-008`: 対象の3つのbrowserと端末で、検証計画12章の項目の多くを行った。Androidでのkeyboard
+      など、残りがある。
+    - `M-NFR-009`: 確認の前の使用量だけを読んだ（read 7,722、write 1,584、delete 1,422。1日の途中の
+      値）。確認の後の値は、まだ読んでいない。
+    - `M-UX-001`、`M-UX-003`、`M-UX-006`: 同期済み、共有停止中、要確認の表示を、実際のprojectで見た。
+      Edgeで、keyboardでの共有の画面の開閉と、狭い幅を行った。
+  - 行っていないもの: 5人での確認。性能（`SHR-NFR-001`、`SHR-NFR-010`、`SHR-NFR-011`、`SHR-ROUTE-004`。
+    性能未確認）。低速な回線での実測（`M-NFR-002`）。devtoolsでの確認（`M-JOIN-002`、`M-JOIN-008`、
+    `M-SEC-008`〜`M-SEC-011`）。consoleで文書の内容を確かめる確認（`M-SEC-012`）。診断の出力
+    （`M-NFR-005`）。
 - M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
   これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
   作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
@@ -162,7 +211,7 @@
 | ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------- | ----------------- |
 | `SHR-FLG-001` | 6.3      | `A-FLG-001`: unit、integration（`featureGate.test.ts`、`sharingBridge.test.ts`、`sharingSdkLoader.test.ts`、`AppSideMenu.integration.test.tsx`）           | `M-FLG-001`: gate OFFのbuildで、入口が出ず、通信がないことを確かめる | M1（Auth、listener、送信の分はM3〜M5） | `NOT RUN`（一部） |
 | `SHR-FLG-002` | 6.3      | `A-FLG-002`: unit（`featureGate.test.ts`、`sharingBridge.test.ts`）                                                                                        | ―                                                                    | M1                                     | `PASS`            |
-| `SHR-FLG-003` | 8.1、8.6 | `A-FLG-003`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）                                                                                            | `M-FLG-003`: test用projectでgateを切り替える（利用者。16章）         | M2（手動はM6）                         | `NOT RUN`         |
+| `SHR-FLG-003` | 8.1、8.6 | `A-FLG-003`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）                                                                                            | `M-FLG-003`: test用projectでgateを切り替える（利用者。16章）         | M2（手動はM6）                         | `PASS`            |
 | `SHR-FLG-004` | 6.3、12  | `A-FLG-004`: unit、integration（`sharingClient.test.ts`、`SharingEntry.integration.test.tsx`。共有を開かない操作で、SDKを読み込まず、loginの画面が出ない） | `M-FLG-004`: gate ONのbuildを、共有を開かずに使う                    | M3                                     | `PASS`            |
 | `SHR-LOC-001` | 6.3、7   | `A-LOC-001`: 既存のunit／integration／worker／browser試験、`useApplicationSnapshot.sharedEventTabs.integration.test.tsx`、`sharingDb.integration.test.ts`  | `M-LOC-001`: gate OFFとONのbuildで、既存の操作とXLSXの出し入れを行う | M1（共有中の分はM4）                   | `NOT RUN`（一部） |
 
@@ -192,7 +241,7 @@
 
 | 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                                                                              | 手動                                                         | 段階       | 状態              |
 | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------- | ----------------- |
-| `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`encodeQr.test.ts`、`sharingRoomActions.test.ts`。招待を止める）、integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`、`sharing-offline-lifecycle.spec.ts`。止めた招待では参加できない）                                          | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3、M5 | `NOT RUN`         |
+| `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`encodeQr.test.ts`、`sharingRoomActions.test.ts`。招待を止める）、integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`、`sharing-offline-lifecycle.spec.ts`。止めた招待では参加できない）                                          | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3、M5 | `PASS`            |
 | `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（`inviteLink.test.ts`、`sharingLaunch.test.ts`。fragmentの読み取りと除去。`src/pwa/recovery/launchFragment.test.ts`、`recoveryRoot.test.ts`。起動を止めた画面での除去）、E2E（`sharing-rooms.spec.ts`。`sharing-blocked-startup.spec.ts`。起動を止めた画面。共有を無効にしたbuildでaddressを変えないことは、`tests/browser/recovery-launch-fragment.spec.ts`） | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3、M6     | `NOT RUN`         |
 | `SHR-JOIN-003` | 8.2      | `A-JOIN-003`: rules（`rules-members.test.mjs`）                                                                                                                                                                                                                                                                                                                                   | ―                                                            | M2         | `PASS`            |
 | `SHR-JOIN-004` | 9        | `A-JOIN-004`: integration（`SharingFlows.integration.test.tsx`。人数は上限だけを表示する。2026-12-12決定）、E2E（`sharing-rooms.spec.ts`。狭い幅での表示と、keyboardだけでの参加を含む）                                                                                                                                                                                          | `M-JOIN-004`: 参加previewの表示を確かめる                    | M3         | `NOT RUN`         |
@@ -252,12 +301,12 @@
 | 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                                                                                                                | 手動                                                   | 段階        | 状態              |
 | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------- | ----------------- |
 | `SHR-LIFE-001` | 9、13    | `A-LIFE-001`: integration（`SharingFlows.integration.test.tsx`。nicknameとroleだけ。最終確認時刻と接続の目安はM4）、E2E                                                                                                                                                                                                                                                                                             | `M-LIFE-001`: member一覧をscreen readerで確かめる      | M3、M4      | `NOT RUN`（一部） |
-| `SHR-LIFE-002` | 8.1、9   | `A-LIFE-002`: rules（`rules-members.test.mjs`、`rules-items.test.mjs`）、unit（`syncState.test.ts`。未送信を送り終わるのを待つ）、integration（`SharingFlows.integration.test.tsx`。退出の確認に、未送信の件数を示す。送れる場面では、送ってから退出する。「要確認」が残っていれば、先に示す）、E2E（`sharing-maps-routes.spec.ts`。退出）、emulator（`sharingRaces.emulator.test.ts`。退出と送信を同時に走らせる） | `M-LIFE-002`: 退出する                                 | M2、M5      | `NOT RUN`         |
+| `SHR-LIFE-002` | 8.1、9   | `A-LIFE-002`: rules（`rules-members.test.mjs`、`rules-items.test.mjs`）、unit（`syncState.test.ts`。未送信を送り終わるのを待つ）、integration（`SharingFlows.integration.test.tsx`。退出の確認に、未送信の件数を示す。送れる場面では、送ってから退出する。「要確認」が残っていれば、先に示す）、E2E（`sharing-maps-routes.spec.ts`。退出）、emulator（`sharingRaces.emulator.test.ts`。退出と送信を同時に走らせる） | `M-LIFE-002`: 退出する                                 | M2、M5      | `PASS`            |
 | `SHR-LIFE-003` | 9        | `A-LIFE-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`）、E2E                                                                                                                                                                                                                                                                                                                                        | ―                                                      | M2、M5      | `NOT RUN`（一部） |
 | `SHR-LIFE-004` | 8.1、8.4 | `A-LIFE-004`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）、emulator（`sharingRaces.emulator.test.ts`。終了とpurchaseの変更を同時に走らせる）                                                                                                                                                                                                                                                            | ―                                                      | M2、M6      | `PASS`            |
 | `SHR-LIFE-005` | 8.1      | `A-LIFE-005`: rules（`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                                                                                                                                                                                                                                                                         | ―                                                      | M2          | `PASS`            |
 | `SHR-LIFE-006` | 10、16   | `A-LIFE-006`: unit（`sharingSync.offline.test.ts`。止まったroomへ自動で送らない）、integration（`SharingFlows.integration.test.tsx`。通信の失敗の後の案内。結び付けの解除とhostの終了は、送れる場面では送ってから行い、送れない場面では件数を示して確認する。「要確認」が残っていれば、先に示す）、E2E（`sharing-offline-lifecycle.spec.ts`。removeの後。未送信を送ってから結び付けを外す）                         | `M-LIFE-006`: fallbackの手順を行う                     | M5          | `NOT RUN`         |
-| `SHR-LIFE-007` | 9、12    | `A-LIFE-007`: unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                                                                     | `M-LIFE-007`: cacheを消した後に再loginする（利用者）   | M3          | `NOT RUN`         |
+| `SHR-LIFE-007` | 9、12    | `A-LIFE-007`: unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                                                                     | `M-LIFE-007`: cacheを消した後に再loginする（利用者）   | M3          | `PASS`            |
 | `SHR-LIFE-008` | 10、16   | `A-LIFE-008`: integration（`SharingFlows.integration.test.tsx`、`SharingSync.integration.test.tsx`。案内の表示）、E2E（`sharing-offline-lifecycle.spec.ts`。removeの後も、通信が切れている間も、端末のeventを変更できる）、既存の回帰試験（XLSX exportそのもの）。終了の後にexportする試験は、まだない                                                                                                              | `M-LIFE-008`: 終了の後にXLSXへ出力する                 | M5          | `NOT RUN`（一部） |
 | `SHR-LIFE-009` | 8.4      | `A-LIFE-009`: rules（`rules-members.test.mjs`、`rules-maps-routes.test.mjs`）、unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`、`sharingSync.emulator.test.ts`、`sharingRaces.emulator.test.ts`。removeと送信を同時に走らせる）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-offline-lifecycle.spec.ts`）                       | ―                                                      | M2、M5、M6  | `PASS`            |
 | `SHR-LIFE-010` | 9、16    | `A-LIFE-010`: unit（`roomService.test.ts`。終了の削除と、止まった場所ごとのやり直し）、emulator（`sharingMapRouteSync.emulator.test.ts`。終了での削除）。期限切れroomの削除はM6                                                                                                                                                                                                                                     | `M-LIFE-010`: 期限切れroomの削除を行う（利用者。16章） | M4b、M5、M6 | `NOT RUN`（一部） |
@@ -288,7 +337,7 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 | `SHR-UX-006` | 12、13   | `A-UX-006`: `test:a11y`                                                                                                                                                                                                                                                          | `M-UX-006`: keyboard、200% zoom、狭幅、縦横、reduced motion | M6     | `NOT AVAILABLE`   |
 | `SHR-UX-007` | 9、13    | `A-UX-007`: integration（`SharingSync.integration.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                                                                                                                                                     | `M-UX-007`: 色以外で分かることを確かめる                    | M4     | `NOT RUN`         |
 | `SHR-UX-008` | 9、13    | `A-UX-008`: unit（`sharingSync.test.ts`。通知、止める設定の保存と読み込み）、integration（`SharingSync.integration.test.tsx`、`sharingRepository.integration.test.ts`、`sharingRuntime.integration.test.ts`）、E2E（`sharing-sync.spec.ts`。止めた設定が、再読み込みの後も有効） | `M-UX-008`: 通知がfocusを奪わないことを確かめる             | M4     | `NOT RUN`         |
-| `SHR-UX-009` | 12       | `A-UX-009`: integration（`SharingEntry.integration.test.tsx`、`SharingFlows.integration.test.tsx`。accountの名前は表示しない。実行計画5.4）                                                                                                                                      | `M-UX-009`: login、logout、再loginを行う（利用者）          | M3     | `NOT RUN`         |
+| `SHR-UX-009` | 12       | `A-UX-009`: integration（`SharingEntry.integration.test.tsx`、`SharingFlows.integration.test.tsx`。accountの名前は表示しない。実行計画5.4）                                                                                                                                      | `M-UX-009`: login、logout、再loginを行う（利用者）          | M3     | `PASS`            |
 
 ## 11. 地図とhallの共有
 

@@ -330,14 +330,18 @@ G0は、文書の確定のgateなので、対象は、確定を記録したcommi
 本書の12章と15章）である。環境は、無い（実行する検査が無い）。上の3つの表のG0の欄（`NOT RUN`）は、
 当時の判定として残す。
 
-今の状態（2026-12-15。release候補は、commit `19abf29`）:
+今の状態（2026-12-16。release候補は、commit `19abf29`。G3〜G6の行は、2026-12-16のtest用projectでの
+確認の後に、gateごとに分けた。それまでは、4つをまとめて`NOT RUN`と書いていた）:
 
-| Gate   | 状態      | 根拠                                                                                                                                                                                                                                          |
-| ------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G0     | `PASS`    | 未決だった6件が確定した（利用者の決定）。測っていないものは、15章の「上限の確定」に書いた                                                                                                                                                     |
-| G1     | `PASS`    | 自動の検査は、`19abf29`で通っている。残っていた手動の確認（`M-FLG-001`、`M-LOC-001`）も、`19abf29`のbuildで行い、期待どおりだった。見つけた点は、直さずに記録する（利用者の決定。下の「G1の残りの手動の確認」）                               |
-| G2     | `PASS`    | 自動の検査（rulesの試験201件、emulatorにつなぐclientの試験40件）は、`19abf29`で通っている。残っていた、実際のFirestoreでの83件の照合も、`19abf29`のrulesで行い、83件すべてがemulatorと同じ結果だった（下の「G2の、実際のFirestoreでの照合」） |
-| G3〜G6 | `NOT RUN` | 上の「release候補のbuildでの短い確認の後の判定」と、下の「G2〜G6の、手元だけでできる確認」のとおり（どのgateも、内容の一部しか、release候補で実行していない）                                                                                 |
+| Gate | 状態      | 根拠                                                                                                                                                                                                                                                                                                                                                                      |
+| ---- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G0   | `PASS`    | 未決だった6件が確定した（利用者の決定）。測っていないものは、15章の「上限の確定」に書いた                                                                                                                                                                                                                                                                                 |
+| G1   | `PASS`    | 自動の検査は、`19abf29`で通っている。残っていた手動の確認（`M-FLG-001`、`M-LOC-001`）も、`19abf29`のbuildで行い、期待どおりだった。見つけた点は、直さずに記録する（利用者の決定。下の「G1の残りの手動の確認」）                                                                                                                                                           |
+| G2   | `PASS`    | 自動の検査（rulesの試験201件、emulatorにつなぐclientの試験40件）は、`19abf29`で通っている。残っていた、実際のFirestoreでの83件の照合も、`19abf29`のrulesで行い、83件すべてがemulatorと同じ結果だった（下の「G2の、実際のFirestoreでの照合」）                                                                                                                             |
+| G3   | `NOT RUN` | 3人で行える項目は、`19abf29`のbuildと、実際のGoogle login、test用projectで行い、期待どおりだった。5人での確認を、行っていない（利用者の決定。下の「G3〜G6の、test用projectでの確認」）                                                                                                                                                                                    |
+| G4   | `PASS`    | 自動の検査は、`19abf29`で通っている。残っていた、実際の端末での確認（機内モード、別のappからの復帰、sleep、長めの切断、installした画面とtabの組み合わせ）も、`19abf29`のbuildで行い、期待どおりだった。複数tabで気づいた点は、直さずに記録する（利用者の決定。上の「G2〜G6の、手元だけでできる確認」）。含まれないものは、下の「G3〜G6の、test用projectでの確認」に書いた |
+| G5   | `NOT RUN` | 12章の項目の多くは、`19abf29`のbuildと、対象のbrowserと端末で行い、期待どおりだった。性能を、測っていない（性能未確認）。Androidでのkeyboardなど、行っていない項目が残る（下の「G3〜G6の、test用projectでの確認」）                                                                                                                                                       |
+| G6   | `NOT RUN` | 受付設定の切替、共有OFFのbuildの配信と戻し、16章の3件は、`19abf29`のbuildで行った。5人、1日を通した利用、無料枠の実測、16章の残りを、行っていない。期限切れroomの削除で、期待と違った点が1件ある（利用者の判断を待つ。下の「G3〜G6の、test用projectでの確認」）                                                                                                           |
 
 G1の残りの手動の確認（2026-12-15。上の表の根拠。記録は`artifacts/sharing-m6-g1-manual-20261215/README.md`、
 実行計画5.7）:
@@ -413,6 +417,42 @@ G2の、実際のFirestoreでの照合（2026-12-15〜16。上の「今の状態
 - 判定: G2の内容のうち、release候補で実行していなかったものは、これで実行し、通った。G2は、`PASS`と
   書く。対象は、commit `19abf29`である。環境は、自動の検査が、開発機とFirebaseのemulator、実際の
   Firestoreでの照合が、test用projectと開発機のChromeである。
+
+G3〜G6の、test用projectでの確認（2026-12-16 00:12〜02:50。上の「今の状態」の表の根拠。記録は
+`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`、実行計画5.7）:
+
+- 対象と環境: commit `19abf29`のbuild（未commitの変更が無い一時作業ツリーで、test用projectの接続設定で
+  作った。共有ONと、共有OFF）。test用projectのHostingのpreview channel（HTTPS）、実際のGoogle login
+  （accountは3つ）、test用projectのFirestore（`19abf29`のrules）。3台: hostはdesktop Chromeで、Claudeが
+  操作して画面を見た。member 1はdesktop Edge、member 2はAndroid（Chromeのtabと、installした画面）で、
+  利用者が操作し、結果は利用者の回答による。hostへ届いた変更と通知は、Claudeが見た。dataは、作り物の
+  event（300件、日が2つ、地図4枚）である。
+- 人数と期間は、利用者の決定による（実行計画5.7）: 3人で行い、5人では行わない。1日を通した利用は
+  行わない。無料枠の超過は、起こさない。
+
+| Gate | 状態      | 行って、期待どおりだったもの                                                                                                                                                                                                                                                                            | release候補で実行していないもの、確かめていないこと                                                                                                                                                                                                                                                               |
+| ---- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G3   | `NOT RUN` | login、作成（300件、地図4枚）、QRとURLからの参加、取り込み、購入の記録、価格、数量、route、hostの品目の追加と削除、地図の入れ替え、memberを外す操作、招待の作り直しと停止、新しい招待での参加し直し                                                                                                     | 5人での確認。memberの画面の文面の多く（聞いていない）。外したmemberが、1回目に参加者へ戻った経緯（どの招待で参加したか）                                                                                                                                                                                          |
+| G4   | `PASS`    | Androidでの、機内モード、別のappからの復帰、sleep（2〜3分）、長めの切断（10分）、installした画面とChromeのtabの組み合わせ（tabがある間は編集できず、閉じると引き継ぐ）。切断の間の両方の側の変更が、戻した後に届く。受付を止めている間と、期限切れの後の変更が、端末に残る。期限切れの表示と案内（3台） | （含まれないもの）desktopのbrowserの2つのtabを、実際のprojectで（emulatorとchromiumでは、見た）。止まった後の、実際の端末でのXLSXへの出力（emulatorでは、見た）。10分より長い切断。memberの画面の文面（回答は、まとめて「全部期待どおり」）                                                                       |
+| G5   | `NOT RUN` | 12章の項目のうち、loginとlogoutと再login（Edge）、QR（Android）、installした画面、縦と横、backgroundからの復帰、offline（Android）、cacheとstorageの消去の後の再login（Edge）、keyboardでの共有の画面の開閉（Edge）、狭い幅（Edgeの窓。共有、地図、回る順番）、Service Workerの更新（3台で2回）         | 性能（性能未確認）。Androidでのkeyboard。地図とrouteの画面の、keyboardだけでの操作。desktop Chromeでの、logoutと再login、cacheの消去。devtoolsでの、通信先、console、Cache Storage、保存場所の確認と、fragmentがaddressと履歴に残らないことの確認（`2361f33`までのbuildで見た。`19abf29`のbuildでは、見ていない） |
+| G6   | `NOT RUN` | 3人・約2時間の利用。受付設定の3つの切替と戻し。共有OFFのbuildの配信と、共有ONへの戻し。16章のうち、rulesの修正のdeployと直前のrulesへの戻し、listener断からの収束、招待の作り直しとmemberのremove、outboxを残したままの停止、期限切れroomの、consoleでの削除（1回）                                     | 5人。1日を通した利用。無料枠の実測（確認の後の使用量は、まだ読んでいない）。16章の残り（無料枠の超過時の表示と回復、rulesの逸脱時の封じ込め、期限切れroomの削除の中断と再実行、実際の端末でのXLSX退避、所要時間の計測）。期待と違った点が1件ある（下）                                                            |
+
+- 期待と違った点（利用者の判断を待つ。16章の末尾と、実行計画5.7に、詳しく書いた）: 運用者がconsoleで
+  roomの文書を消すと、そのroomを作ったaccountは、appの「一覧から外す」で、そのroomを外せない（「この
+  操作は許可されていません。」。見たのは1回）。運用者が、consoleで、そのaccountの文書の一覧を直すと、
+  外せた。参加しただけのaccountは、外せた。codeも、rulesも、運用の文書も、変えていない。
+- G4の判定: G4の内容のうち、release候補で実行していなかったものは、これで実行し、期待どおりだった。
+  G4は、`PASS`と書く。対象は、commit `19abf29`である。環境は、自動の検査が、開発機とFirebaseの
+  emulator、emulatorにつないだChromium。複数tabは、emulatorとPlaywrightのchromium（2026-12-15）と、
+  Androidの、installした画面とChromeのtab（2026-12-16）。実際の端末での確認は、test用projectと、
+  Android（利用者の操作と回答）、desktop ChromeとEdgeである。上の表の「含まれないもの」は、見ていない。
+  複数tabで気づいた点（古い表示のまま引き継いだtabの「要確認」）は、利用者の決定で、直さずに記録して
+  ある。
+- G3、G5、G6の判定: `NOT RUN`のままにする。どれも、内容の一部を、release候補で実行していない。`FAIL`
+  とは、書かない。期待と違った点は、G6の内容（16章の「期限切れroomの定期削除」）の中で見つけたもので、
+  扱いは、利用者の判断を待つ。G6は、残りがあるので、もともと`NOT RUN`のままである。
+- 片付け: 確認の後、rulesを全拒否へ戻し、roomと招待とaccountごとの文書を消した。受付設定の文書と、
+  配信先（2026-12-22に、自動で消える）は、利用者の決定で、残した。
 
 ## 5. 要件trace
 
@@ -1061,6 +1101,14 @@ chromium。1つのbrowserの中の2つのtab。実際の端末では、見てい
   ある。`19abf29`で通っている）。installした画面とtabの組み合わせ。lockを持つtabに未送信の変更が
   残ったまま閉じた場合。
 
+2026-12-16の、release候補のbuildでの確認（commit `19abf29`。test用project、Android。利用者の操作と
+回答。記録は、`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）:
+
+- 見て、期待どおりだったもの: installした画面と、Chromeのtabの組み合わせ。tabを開いたまま、installした
+  画面を開くと、installした画面では編集できない。tabを閉じると、installした画面が引き継ぎ、そこで
+  行った購入の記録が、hostへ届いた（hostの画面で、Claudeが見た）。
+- 見ていないもの: desktopのbrowserの2つのtabを、実際のprojectで。上の「見ていないもの」の残り。
+
 ## 12. browser／PWA
 
 正式matrix（2026-12-15に、利用者の決定で確定した。それまでは、仮のmatrixだった。iOSは、対象外のまま）:
@@ -1141,6 +1189,26 @@ Playwrightのchromium。対象のbrowserと端末での確認ではない。記�
 - 見ていないもの: 対象のbrowserと端末での、上の項目の全部（logoutと再login、QR、installした画面、
   touch、縦横、background、offline、cache clear、端末の幅での表示）。desktopのbrowserの窓を狭めた表示
   （見たのは、Playwrightのviewportである）。
+
+2026-12-16の、release候補のbuildでの確認（commit `19abf29`のbuild。test用projectのHostingのpreview
+channelと、実際のGoogle login。記録は、`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）:
+
+- 対象: desktop Chrome（Claudeが、拡張機能を通して操作した）、desktop Edge、Android Chrome、Androidの
+  installした画面（この3つは、利用者が操作し、結果は利用者の回答による）。
+- 上の項目のうち、見て、期待どおりだったもの: login（3つとも）。logoutと再login（Edge）。create
+  （Chrome）、join（EdgeはURL、AndroidはQR）。normal tabとinstallした画面（Android）。touch（Android）と
+  keyboard（Edge。Tab、Enter、Escで、共有の画面を開いて閉じる）。縦画面と横画面（Android）。narrow
+  viewport（Edgeの窓を、スマートフォンほどの幅に狭めた。共有の画面、地図の画面、回る順番の表示）。
+  background／resume（Android。別のappからの復帰と、sleep）。offline／online（Androidの機内モード。
+  短いものと、10分）。Service Worker更新（3つの端末で、2回。共有OFFのbuildへの差し替えと、共有ONへの
+  戻し）。cache clearの後に、再loginでroomへ戻れること（Edge）。
+- 見ていないもの: Androidでのkeyboard。地図とrouteの画面の、keyboardだけでの操作。desktop Chromeでの、
+  logoutと再login、cache clear。login後に、開いていた画面（招待の参加preview）へ戻ること。Firebaseの
+  通信がcacheされないこと、fragmentがaddressと履歴に残らないことを、devtoolsで見る確認（`2361f33`
+  までのbuildと、emulatorでは、見た）。Androidの端末の幅での表示は、利用者が、その幅で操作しただけで、
+  はみ出しの有無を、個別には聞いていない。
+- 更新の案内が出ている間の画面は、Chromeでは、2回とも、古いbuildのままだった（4章の「G1の残りの手動の
+  確認」で見た、更新を適用する前から画面が新しいbuildになる動きは、ここでは起きなかった）。
 
 ### 12.1 HTTPSの配信先でのloginの確認手順
 
@@ -1455,6 +1523,52 @@ Playwrightのchromium。test用projectではない。記録は、
   memberと、全拒否の間の、XLSXへの出力。上の「行っていないもの」の残り（rulesの修正のdeployと戻し、
   listener断からの収束、rulesの逸脱時の封じ込め、期限切れroomの定期削除、無料枠の超過時の表示と回復、
   所要時間の計測）。
+
+2026-12-16の、release候補のbuildでの確認（commit `19abf29`のbuild。test用project、3人のroom、3台。
+hostはClaudeが見た。ほかの2台は、利用者の回答。consoleの操作は、利用者。記録は、
+`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`、実行計画5.7）:
+
+- 行って、期待どおりだったもの:
+  - server通常write gate OFF: hostの変更は、端末に残り、「共有停止中」と、運用側で止めていることが
+    出た。戻して「もう一度つなぐ」を押すと、送られた。
+  - join／create gate OFF: hostの作成は、理由を示して断られた。退出したmemberの参加は、受け付けられ
+    なかった（利用者の回答。画面の文面は、聞いていない）。戻した後、参加し直せ、新しいroomも作れた。
+  - client gate OFF版deployと、直前の互換clientへのrollback: 同じ配信先を、`19abf29`の共有OFFのbuildへ
+    差し替え、共有ONのbuildへ戻した。OFFの間、3台とも、共有の入口が消え、eventと内容が残った。戻した
+    後、OFFの間の変更は、黙って送られず、「要確認」に出て、選んでから送られた（outboxを残したままの
+    停止に当たる）。
+  - rulesの修正のdeployと、直前のrulesへの戻し: repositoryのrulesは変えず、招待の作成だけを拒否する
+    確認用のrulesを一時folderに作って、deployした（`rules-rehearsal.mjs`）。hostで、招待の作成が断られ、
+    品目の変更は送られた。repositoryのrulesをdeployし直すと、招待を作れた。置いていたのは、約3分。
+    memberの端末の表示と、consoleのrulesの履歴は、見ていない。
+  - listener断からの収束: Androidの機内モード（短いものと、10分）、sleep、別のappからの復帰の間に、
+    両方の側で変更し、戻した後に、どちらも届いた。
+  - 招待漏えい時の再発行とmemberのremove: memberを外し、招待を作り直した。作り直す前の招待と、止めた
+    招待では、参加できなかった（利用者の回答）。
+  - 期限切れroomの削除（consoleでの手順。1回）: 利用者が、consoleで、roomの期限を過去へ書き換えた。
+    3台とも、自分で「共有停止中」と、期限切れの文と、一覧から外す方法とXLSXへの出力の案内を出した。
+    hostでは、その後の変更が端末に残り、送る列へは入らなかった。利用者が、consoleで、roomの文書を
+    「ドキュメントを削除」で消した（下の階層も消える、と表示された。数クリック）。
+  - 全拒否のrulesへの切替: 片付けとして行った（deployは成功）。その間の端末の表示は、今回は見て
+    いない（上の、2026-12-15の短い確認で見た）。
+- 期待と違った点（1件。利用者の判断を待つ）: roomの文書を消した後、そのroomを作ったaccount（host）は、
+  「一覧から外す」が「この操作は許可されていません。」で断られ、外せなかった。出た文（「メンバーでは
+  なくなっています（退出したか、作成した人が外しました）」）も、この場合の事実と合わない。参加した
+  だけの2台は、外せた。利用者が、consoleで、hostのaccountの文書（`sharingUsers`）の`hostedRoomIds`と
+  `joinedRoomIds`を空にした後は、hostでも外せた。
+  - 原因（codeを読んで。実行で見たのは、上の1回）: 「一覧から外す」（`leaveRoom`）は、roomの文書が
+    読めないとき、`joinedRoomIds`からだけroomを除く。rulesは、`joinedRoomIds`が`hostedRoomIds`を
+    すべて含むことを求めるので、作ったaccountの書込は、断られる。
+  - 起こりうること（確かめていない）: 作成の枠（同時に2つ）が戻らず、2つたまると、そのaccountは、
+    新しいroomを作れなくなる。
+  - 運用計画11章の後始末の手順には、作ったaccountの文書を直すことが、書かれていない。
+- そのほかに分かったこと: hostが「共有を終了する」で終えたroomの文書は、`closed`の状態で、serverに
+  残る（今回、G2の照合で終了したroomの文書が、1つ残っていた）。運用計画11章は、これを消すことを、
+  はっきりとは書いていない。
+- 行っていないもの: rulesの逸脱時の封じ込め。期限切れroomの削除の、中断と再実行。運用者用のscriptでの
+  削除（scriptは、作っていない。consoleで行った）。無料枠の超過時の表示と、10分ごとの再試行による回復
+  （利用者の決定で、行わない。emulatorの自動試験にある）。止まった後の、実際の端末でのXLSXへの出力。
+  所要時間の計測。5人。1日を通した利用。
 
 ## 17. release不可条件
 
