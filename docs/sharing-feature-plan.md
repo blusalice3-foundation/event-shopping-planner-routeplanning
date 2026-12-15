@@ -2108,6 +2108,54 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      emulatorでの、全拒否のrulesとの組み合わせ（emulatorの試験は、rulesを入れ替えない）。足した試験が、
      直す前のcodeで失敗すること。性能（性能未確認。変えたのは、止まった理由を調べる処理だけである）。
 
+release候補のcommitと、その上での検査（2026-12-15）:
+
+- release候補は、commit `d983eb8`にした（M6のcodeの変更が、すべて入った最初のcommit。その後の
+  commitは、文書と記録だけである）。productionへのdeployと、productionのclient gateを開くことは、
+  行っていない。
+- 検査は、`D:\`の直下の一時作業ツリー（`D:\esp-m6-check`。`d983eb8`をcheckoutし、`npm ci`を行った。
+  未commitの変更は無い）で流した。logは、
+  `artifacts/sharing-m6-release-prep-20261214/logs/candidate-d983eb8-*.log`にある（git管理外）。
+
+| 検査                                                      | 結果                                                                                                                                                  |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run quality:local`                                   | 通過（unit 4,105件通過・skip 40件、integration 1,571件通過・skip 88件、worker 307件通過、ほか`2725f1a`のときと同じ項目）                              |
+| `npm run test:coverage`                                   | 通過                                                                                                                                                  |
+| `npm run test:sharing-rules`                              | 201件通過、失敗0件（emulator）                                                                                                                        |
+| `npm run test:sharing-client`                             | 40件通過（emulator）                                                                                                                                  |
+| `npm run test:browser:functional`（共有OFFのbuild）1回目  | **実行できなかった**（終了code 1）。buildは通ったが、4173番を別のsessionの試験が使っていて、試験用のserverを起動できなかった。試験は1件も走っていない |
+| `npm run test:browser:functional` 2回目                   | **不合格**。680件のうち、625件通過、skip 54件、失敗1件                                                                                                |
+| `npm run test:browser:functional` 3回目                   | 通過。626件通過、skip 54件、失敗0件（4並列、再試行なし、12.9分）                                                                                      |
+| `npm run test:a11y`                                       | 2件通過                                                                                                                                               |
+| `npm run test:sharing-browser`（共有ONのbuildとemulator） | 21件通過                                                                                                                                              |
+
+- 2回目の失敗の1件は、`shopping-cross-column-drag.spec.ts`の「OFF selection rejects reversed hall
+  buckets before drop: native」である。最初の起動が、復旧の画面（診断code
+  `first-install-identity-unavailable`）になり、30秒で時間切れになった。試験の本体には、進んでいない。
+  上の「利用者の判断を求める点」の3（最初の起動の通信を、やり直さない点）と、同じ症状である。その
+  修正は、別のsessionのbranchにあり、このbranchには入っていない。この失敗の原因を、このrunで
+  確かめたわけではない。失敗のときの画面の写しは、
+  `artifacts/sharing-m6-release-prep-20261214/logs/candidate-d983eb8-browser-functional-failed-test/`に
+  ある。
+- 1回目と2回目は、失敗のまま記録する。3回目の通過を、2回目の失敗の取り消しには使わない。
+- `d983eb8`では行っていないもの: 性能の測定（性能未確認。合格した測定は、`2725f1a`の共有OFFの
+  buildと、`ec50cd5`の共有ONのbuildの、各5回である）。test用projectでの手動の確認と、停止手順の
+  rehearsal（commit `2c2501d`と`2361f33`のbuildで行った。`2361f33`から`d983eb8`までに変わった製品の
+  codeは、止まった理由を調べる処理（`sharingSync.ts`の10行と、`roomService.ts`の38行）だけである）。
+  実際の接続設定で作った`d983eb8`のbuildの走査。
+- gateの判定（検証計画4章の「release候補での判定」）: `PASS`と書いたgateは、無い。G1は`FAIL`
+  （一般機能のbrowser試験の2回目の1件）、G0とG2〜G6は`NOT RUN`（自動試験の分は、release候補で
+  通った。手動の確認は、release候補のbuildでは行っていない）。trace matrixは、自動試験だけで
+  確かめる50行を`PASS`へ変えた。
+- 利用者の判断が要る点（release候補での判定について）:
+  1. G1の、起動の失敗の1件の扱い。(a) 起動の通信をやり直す修正（別のsessionのbranch）を取り込んだ
+     後のcommitを、新しいrelease候補にして、検査を流し直す。(b) 3回目の通過を、G1の証跡として
+     受け入れる（2回目の失敗は、記録に残す）。
+  2. 手動の確認（test用project、実際の端末、停止手順）の扱い。(a) release候補のbuildで、短い確認を
+     やり直す（test用projectへのdeployと書込の承認が要る）。(b) `2361f33`までのbuildでの確認を、
+     差分（止まった理由を調べる処理だけ）を確かめたうえで、受け入れる。
+  3. G0の、上限値と対応browserの確定。
+
 ## 6. 主な変更予定箇所
 
 | 現行path                                                                                   | 予定する変更                                                                  |
