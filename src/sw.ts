@@ -103,10 +103,18 @@ const validatePrecacheContract = (): void => {
   }
 };
 
+// A host may let the browser keep index.html and the other files with stable
+// names (for example `Cache-Control: max-age=3600`). A precache filled through
+// the browser HTTP cache would then bind this worker's release identity to the
+// previous build's bytes, and the next start would stop on the identity check.
+// "reload" always goes to the network and never reads the HTTP cache.
+const precacheRequest = (value: string): Request =>
+  new Request(absoluteUrl(value), { cache: "reload" });
+
 const install = async (): Promise<void> => {
   validatePrecacheContract();
   const cache = await caches.open(CACHE_NAME);
-  await cache.addAll(precacheUrls.map(absoluteUrl));
+  await cache.addAll(precacheUrls.map(precacheRequest));
 };
 
 const activate = async (): Promise<void> => {
