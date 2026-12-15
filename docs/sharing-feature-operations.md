@@ -283,6 +283,23 @@ rulesとclientを同時に非互換変更しない。rulesは少なくとも直�
   確かめた。2026-12-15に、`index.html`を`max-age=3600`で返すtest用projectの配信先で、10分後と、その
   9分後の2回の置き換えを行い、3つの端末が、2回とも更新の後に起動した。Vercelなど、ほかの配信先では
   確かめていない）。直す前のbuildが端末に残っている間は、この注意が要る。
+- 4で、同じcommitのまま、共有の設定だけを変えたbuildへ置き換えると、端末は、更新を適用する前に、
+  新しいbuildの画面になる（2026-12-15に、commit `19abf29`の共有ONのbuildと共有OFFのbuildで見た。
+  実行計画5.7、`artifacts/sharing-m6-g1-manual-20261215/README.md`）。
+  - 理由: Service Workerのcacheの名前は、commitと`variantId`で決まり、共有の設定を含まない。2つのbuildが、
+    同じ名前のcacheを使うので、新しいService Workerが入った時点で、動いている古いService Workerのcacheが、
+    新しいbuildのfileで上書きされる。
+  - 共有OFFのbuildへ置き換えたとき: 新しいService Workerが入った後の再読み込みで、共有の入口が消える
+    （すべてのtabを閉じるのを、待たない）。event、購入状態、数量は、残る。更新の案内（「すべてのタブと
+    PWAウィンドウを閉じてください」）は、すべてのtabを閉じるまで出る。
+  - 更新の後も、古いbuildだけにあるfile（共有のchunk）が、端末のcacheに残る。使われない。commitが違う
+    buildへ更新すると、消える。
+  - 見たのは、手元の配信での数回（ChromeでON→OFF、アプリ内ブラウザで両方向）である。起動は、
+    止まらなかった。実際の配信先、Edge、Android、roomに参加した後では、見ていない。
+  - commitが違うbuildどうしでは、cacheは別の名前になり、この動きは起きない（2026-12-15の短い確認の、
+    `a9719a0`と`19abf29`）。予定した切替で、この動きを避けたいときは、番号だけを変えた別のcommitで
+    buildを作る方法がある（そうするかどうかは、決めていない）。
+  - 利用者の決定（2026-12-15）で、codeとbuildの仕組みは、変えていない。
 
 ### 7.2 禁止するrollback
 
