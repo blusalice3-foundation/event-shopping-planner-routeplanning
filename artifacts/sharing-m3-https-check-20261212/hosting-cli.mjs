@@ -114,7 +114,12 @@ if (command === "config") {
   const assets = join(buildRoot, "dist", "assets");
   if (!existsSync(assets)) throw new Error("the directory holds no dist/assets");
   const chunks = readdirSync(assets);
-  if (!chunks.some((name) => name.startsWith("firebaseRuntime")))
+  // M6 (stop rehearsal): `--sharing-off` puts a build with the client gate off
+  // on the channel, and refuses a build that has sharing on.
+  const sharingOff = process.argv.slice(4).includes("--sharing-off");
+  const hasSharing = chunks.some((name) => name.startsWith("firebaseRuntime"));
+  if (sharingOff && hasSharing) throw new Error("the build has sharing on");
+  if (!sharingOff && !hasSharing)
     throw new Error("the build does not have sharing on");
   if (chunks.some((name) => name.startsWith("firebaseEmulatorRuntime")))
     throw new Error("the build connects to the emulators");
@@ -153,7 +158,7 @@ if (command === "config") {
   ]).status;
 } else {
   process.stderr.write(
-    "usage: hosting-cli.mjs config | status | deploy <directory that holds dist> | delete\n",
+    "usage: hosting-cli.mjs config | status | deploy <directory that holds dist> [--sharing-off] | delete\n",
   );
 }
 process.exit(status);
