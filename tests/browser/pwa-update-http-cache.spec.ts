@@ -17,7 +17,14 @@ import { fileURLToPath } from "node:url";
 // meta elements with the SHA in the worker's precached identity, so this is
 // enough to tell the two releases apart.
 
-const distRoot = fileURLToPath(new URL("../../dist/", import.meta.url));
+// `dist` is build output, not a source file. It is located from this file's
+// directory and not through a URL relative to `import.meta.url`: the
+// dependency check (`npm run verify:dependency-usage`) reads such a URL as a
+// source dependency and cannot resolve it in a checkout that has not been
+// built.
+const distRoot =
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "dist") +
+  path.sep;
 const CACHE_PREFIX = "event-shopping-planner-precache-";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
