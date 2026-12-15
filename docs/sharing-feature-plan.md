@@ -1916,8 +1916,12 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      Chromeのtabとinstallした画面は、同じ保存領域を使う。
    - 確かめていないこと: 終了の後の、member 1の画面の表示（聞いていない）。機内モードの間の、同期の
      表示の文面。端末のsleep。5人での動き。desktop Chromeの、拡張機能を通さない操作。desktopの
-     browserでの、狭い幅の表示（狭い画面は、Androidの端末で見ただけである）。この確認の間の、consoleの
-     使用量（この記録の時点では、聞いていない）。
+     browserでの、狭い幅の表示（狭い画面は、Androidの端末で見ただけである）。終了の後のmember 1の
+     表示は、利用者も覚えていなかった。
+   - 使用量（consoleの値。利用者が読んだ）: この確認、下の7のrehearsal、8の片付けを合わせて、
+     read 3,422（1日の無料枠の6.8%）、write 828（4.1%）、delete 364（1.8%）。1日の合計（上の2の
+     確認を含む）は、read 4,962、write 1,207、delete 728だった。操作ごとの内訳は、測っていない
+     （運用計画8.6）。
 7. 停止手順とrollbackのrehearsal（2026-12-15 13:16〜14:16。利用者の承認: 同日。上の一覧の4）。
    roomに3人が入っている状態で、運用計画7.1の順に行った。buildは`2361f33`。記録の全文は、上の6と
    同じfileにある。
@@ -1955,8 +1959,8 @@ CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで�
      いることを確かめた）。手元のbuild、URLを書いたfile、確認に使ったChromeのtabを、消した。
    - 確かめていないこと: consoleで、文書が残っていないこと。全拒否のrulesが、実際に読み書きを拒否
      すること（rehearsalでは、全拒否の間に、3つの端末が止まることを見た）。
-   - 利用者の側に残っているもの: Google側のclientに登録した戻り先のURL。Androidへinstallしたapp。
-     各browserの、配信先のサイトデータ。
+   - 利用者の側の片付け（Google側のclientに登録した戻り先のURL、Androidへinstallしたapp、各browserの
+     配信先のサイトデータ）: 利用者が、同日に「完了しました」と報告した。
 
 利用者の決定の後に行った変更（2026-12-15）:
 
