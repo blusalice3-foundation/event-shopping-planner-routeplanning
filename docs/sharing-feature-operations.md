@@ -859,6 +859,13 @@ repositoryへ書かない。
   - 手元で試したこと: `check`は、妨げが無い、と表示した。`--confirm`の無い`deploy-rules`と、
     `--confirm`の値が違う`deploy-deny-all`は、CLIを呼ぶ前に止まった。productionへは、まだ、1回も
     つないでいない（`whoami`、`access`、`read-indexes`、2つのdeployは、実行していない）。
+- 4-1の実施（2026-12-16、利用者の承認「読むだけで確かめる」の後。開発機のClaudeが、scriptで実行した）:
+  - `whoami`: CLIには、accountが1つ、loginしていた（0.8秒）。
+  - `access`: そのaccountで、production用projectのdatabaseの一覧と、既定のdatabaseの情報を読めた
+    （5.7秒）。databaseは、既定の1つだけで、種類は`FIRESTORE_NATIVE`、editionは`STANDARD`、場所は
+    `asia-northeast1`、作成は2026-12-16（この日の、利用者の操作の時刻）だった。削除の保護と、過去の
+    時点への復旧は、無効（既定のまま）である。
+  - 読んだだけで、何も変えていない。rulesの今の状態と、文書の有無は、この2つのcommandでは、読めない。
 
 4-3の文書は、利用者が、Firebaseの画面で作る（clientからは書けない。test用projectでも、利用者が
 画面で作った）。値は、`firebase/sharing-runtime.initial.json`のとおりにする（`protocolVersions`は

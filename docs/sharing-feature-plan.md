@@ -2870,6 +2870,10 @@ production用projectの準備（2026-12-16。上のcommit `54f9101`の後）:
   要る（運用計画13.4）。手元の検査（`check`）と、確認の無いdeployが止まることだけを、試した。
   productionへは、まだ、1回もつないでいない。4-1（accountの確認）と4-2（deploy）は、それぞれ、承認を
   得てから行う。
+- 4-1の実施（同じ日。利用者の承認「読むだけで確かめる」の後）: scriptの`whoami`と`access`を実行した。
+  CLIにloginしているaccountで、production用projectを読めた。databaseは、既定の1つで、`STANDARD`、
+  `asia-northeast1`、この日の作成だった（運用計画13.4）。productionへつないだのは、この読み取りが
+  初めてである。何も変えていない。4-2（deploy）は、まだ行っていない。
 - 行ったこと: 運用計画13.3へ、進み具合を書いた。test用の接続設定のfileは、項目の名前と形だけを読んだ
   （値は、表示していない）。製品のcode、rules、index、試験、設定は、変えていない。
 
