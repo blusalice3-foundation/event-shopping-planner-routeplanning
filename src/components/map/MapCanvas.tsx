@@ -6,6 +6,12 @@ import { minimum, maximum } from "../../utils/numericExtrema";
 import { CanvasGestureRaster } from "../../features/map/canvas/CanvasGestureRaster";
 import { createLocationResolver } from "../../features/consistency/domain/membership";
 import { resolveMapCellItems } from "./mapCellItems";
+import type { ExternalMemberPlacements } from "../../app/ports/MemberPlacementPort";
+import {
+  NO_CELL_MEMBER_PLACEMENTS,
+  buildCellMemberPlacements,
+  drawCellMemberPlacement,
+} from "../../features/map/canvas/cellMemberPlacements";
 import React, {
   useRef,
   useEffect,
@@ -56,6 +62,16 @@ interface MapCanvasProps {
   eventDate?: string;
   items: ShoppingItem[];
   executeModeItemIds: string[];
+  /**
+   * 共有: 他のメンバーの実行リストにある品目の印。cell の左下の隅へ四角で描く。
+   * cell の状態（`cellStates`）とは別に持ち、印が変わっても cell の状態を作り直さない。
+   */
+  memberPlacements?: ExternalMemberPlacements | null;
+  /**
+   * 印の計算で「自分の実行リスト」として扱う品目。他のメンバーの回る順番を表示している間、
+   * `executeModeItemIds` はそのメンバーのものになるため、別に受け取る。省略時は `executeModeItemIds`。
+   */
+  memberPlacementOwnItemIds?: readonly string[];
   zoomLevel: ZoomLevel;
   rotationAngle?: number;
   isRouteVisible: boolean;
@@ -255,6 +271,8 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
   eventDate,
   items,
   executeModeItemIds,
+  memberPlacements = null,
+  memberPlacementOwnItemIds,
   zoomLevel,
   zoomPublication,
   rotationAngle = 0,
@@ -707,6 +725,25 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     return states;
   }, [resolvedMapCellItems, executeModeItemIdsSet]);
 
+  const memberPlacementOwnIds = useMemo(
+    () =>
+      memberPlacementOwnItemIds
+        ? new Set(memberPlacementOwnItemIds)
+        : executeModeItemIdsSet,
+    [executeModeItemIdsSet, memberPlacementOwnItemIds],
+  );
+  const cellMemberPlacements = useMemo(
+    () =>
+      memberPlacements
+        ? buildCellMemberPlacements(
+            resolvedMapCellItems,
+            memberPlacements.byItem,
+            memberPlacementOwnIds,
+          )
+        : NO_CELL_MEMBER_PLACEMENTS,
+    [memberPlacementOwnIds, memberPlacements, resolvedMapCellItems],
+  );
+
   const routePoints = useMemo(() => {
     if (!effectiveRouteVisible) return [];
     if (routePointsOverride) return routePointsOverride;
@@ -847,6 +884,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     () => [
       mapData,
       cellStates,
+      cellMemberPlacements,
       routeSegments,
       isDetailedView,
       showNumbers,
@@ -867,6 +905,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     [
       mapData,
       cellStates,
+      cellMemberPlacements,
       routeSegments,
       isDetailedView,
       showNumbers,
@@ -1926,6 +1965,28 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       }
     });
 
+    // 共有: 他のメンバーの実行リストにある品目の印（cell の左下の隅の四角）。
+    cellMemberPlacements.forEach((placement, key) => {
+      const separator = key.indexOf("-");
+      const row = Number(key.slice(0, separator));
+      const col = Number(key.slice(separator + 1));
+      const merge = mergedCellsMap.get(key);
+      const spanCols = merge ? merge.endCol - merge.startCol + 1 : 1;
+      const spanRows = merge ? merge.endRow - merge.startRow + 1 : 1;
+      if (!isCellVisible(row, col, spanRows, spanCols)) return;
+      drawCellMemberPlacement(
+        ctx,
+        placement,
+        {
+          x: (col - 1) * cellSize,
+          y: (row - 1) * cellSize,
+          width: spanCols * cellSize,
+          height: spanRows * cellSize,
+        },
+        { isDarkMode, label: showNumbers, rotationRadians },
+      );
+    });
+
     if (
       !isRotationInteracting &&
       effectiveRouteVisible &&
@@ -2535,6 +2596,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     mapData,
     cellSize,
     cellStates,
+    cellMemberPlacements,
     numberCellSet,
     mergedCellsMap,
     effectiveRouteVisible,

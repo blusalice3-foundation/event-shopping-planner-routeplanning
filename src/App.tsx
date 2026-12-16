@@ -83,6 +83,7 @@ import {
 } from "./app/state/itemEntryRules";
 import { ItemEntryRefusalAnnouncer } from "./components/ItemEntryNotice";
 import {
+  useMapMemberPlacements,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -641,6 +642,12 @@ const App: React.FC = () => {
   const placementFilterState = placementFilter.state;
   const hiddenCandidateItemIds = placementFilter.hiddenItemIds;
   const setHiddenByOthers = placementFilter.setHidden;
+  // 地図の cell へ出す印。他のメンバーの回る順番を表示している間は、そのメンバーの印を出さない
+  // （線と訪問地点で示しているため）。
+  const mapMemberPlacements = useMapMemberPlacements(
+    activeEventName,
+    externalRouteView?.ownerId ?? null,
+  );
 
   const pendingEventUpdateBaseItemsRef = useRef<ShoppingItem[] | null>(null);
   const eventUpdatePreviewEpochRef = useRef(0);
@@ -3225,6 +3232,7 @@ const App: React.FC = () => {
           eventListSharing={eventListSharing}
           externalRouteView={mainExternalRouteView}
           onDragActivityChange={placementFilter.reportDrag}
+          memberPlacements={mapMemberPlacements}
           candidateFilterSlot={
             SharingPlacementFilterRow &&
             placementFilterState.availability !== "absent" ? (

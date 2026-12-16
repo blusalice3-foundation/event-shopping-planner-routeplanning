@@ -10,6 +10,12 @@ export interface ExternalRouteView {
   /** The event and the day the route belongs to. */
   readonly eventName: string;
   readonly day: string;
+  /**
+   * Whose route it is, as the source of the route names them (sharing: the
+   * member's ID). While the route is shown, the map leaves the marks of this
+   * member out: the line and the visits show what the member holds.
+   */
+  readonly ownerId?: string;
   /** The execute list to draw, in order. */
   readonly executeItemIds: string[];
   /** The order of the halls and of the visits inside a hall. */

@@ -1,0 +1,338 @@
+import { describe, expect, it } from "vitest";
+import type { ExternalPlacementMember } from "../../../app/ports/MemberPlacementPort";
+import {
+  NO_CELL_MEMBER_PLACEMENTS,
+  buildCellMemberPlacements,
+  cellMemberPlacementGeometry,
+  cellMemberPlacementLabel,
+  drawCellMemberPlacement,
+  type CellMemberPlacement,
+} from "./cellMemberPlacements";
+
+const member = (
+  uid: string,
+  patch: Partial<ExternalPlacementMember> = {},
+): ExternalPlacementMember => ({
+  uid,
+  nickname: `${uid}さん`,
+  initial: uid.slice(0, 1).toUpperCase(),
+  color: `#${uid.length}${uid.length}${uid.length}`,
+  unconfirmed: false,
+  ...patch,
+});
+const A = member("alice");
+const B = member("bob");
+const GONE = member("carol", { unconfirmed: true });
+
+const cells = (entries: Record<string, string[]>) =>
+  Object.entries(entries).flatMap(([key, ids]) =>
+    ids.map((id) => ({ key, item: { id } })),
+  );
+const marks = (entries: Record<string, ExternalPlacementMember[]>) =>
+  new Map(Object.entries(entries));
+
+describe("the marks of the map cells", () => {
+  it("is the same empty map while no item is held", () => {
+    expect(
+      buildCellMemberPlacements(cells({ "1-1": ["a"] }), new Map(), new Set()),
+    ).toBe(NO_CELL_MEMBER_PLACEMENTS);
+    // Marks of items that are on no cell of this map.
+    expect(
+      buildCellMemberPlacements(
+        cells({ "1-1": ["a"] }),
+        marks({ elsewhere: [A] }),
+        new Set(),
+      ),
+    ).toBe(NO_CELL_MEMBER_PLACEMENTS);
+  });
+
+  it("tells a cell that is partly held from one that is wholly held", () => {
+    const result = buildCellMemberPlacements(
+      cells({ "1-1": ["a", "b"], "1-2": ["c", "d"], "1-3": ["e"] }),
+      marks({ a: [A], c: [A], d: [B] }),
+      new Set(),
+    );
+    expect(result.get("1-1")).toEqual<CellMemberPlacement>({
+      otherPlacedCount: 1,
+      otherPlacedAllOpen: false,
+      otherPlacedOverlap: false,
+      otherPlacedMembers: [A],
+      allUnconfirmed: false,
+    });
+    expect(result.get("1-2")).toMatchObject({
+      otherPlacedCount: 2,
+      otherPlacedAllOpen: true,
+      otherPlacedMembers: [A, B],
+    });
+    expect(result.has("1-3")).toBe(false);
+  });
+
+  it("leaves this device's own items out of what is open, and marks the overlap", () => {
+    const result = buildCellMemberPlacements(
+      cells({
+        "1-1": ["mine", "open"],
+        "1-2": ["mine2"],
+        "1-3": ["mine3", "x"],
+      }),
+      marks({ mine: [A], open: [B], mine2: [A], x: [A] }),
+      new Set(["mine", "mine2", "mine3"]),
+    );
+    // The one open item is held: wholly held, and one of my own is held too.
+    expect(result.get("1-1")).toMatchObject({
+      otherPlacedCount: 2,
+      otherPlacedAllOpen: true,
+      otherPlacedOverlap: true,
+    });
+    // Nothing is open here: the overlap alone.
+    expect(result.get("1-2")).toMatchObject({
+      otherPlacedAllOpen: false,
+      otherPlacedOverlap: true,
+    });
+    expect(result.get("1-3")).toMatchObject({
+      otherPlacedAllOpen: true,
+      otherPlacedOverlap: false,
+    });
+  });
+
+  it("does not count an item as taken when only unconfirmed members hold it", () => {
+    const result = buildCellMemberPlacements(
+      cells({ "1-1": ["a"], "1-2": ["b"], "1-3": ["c", "d"] }),
+      marks({ a: [GONE], b: [GONE, A], c: [GONE], d: [A] }),
+      new Set(),
+    );
+    expect(result.get("1-1")).toMatchObject({
+      otherPlacedCount: 1,
+      otherPlacedAllOpen: false,
+      allUnconfirmed: true,
+    });
+    expect(result.get("1-2")).toMatchObject({
+      otherPlacedAllOpen: true,
+      allUnconfirmed: false,
+    });
+    expect(result.get("1-3")).toMatchObject({
+      otherPlacedCount: 2,
+      otherPlacedAllOpen: false,
+      allUnconfirmed: false,
+    });
+  });
+
+  it("names each member once, four at most", () => {
+    const many = ["m1", "m2", "m3", "m4", "m5"].map((uid) => member(uid));
+    const result = buildCellMemberPlacements(
+      cells({ "1-1": ["a", "b"] }),
+      marks({ a: [many[0], many[1], many[2]], b: [many[1], many[3], many[4]] }),
+      new Set(),
+    );
+    expect(
+      result.get("1-1")?.otherPlacedMembers.map((entry) => entry.uid),
+    ).toEqual(["m1", "m2", "m3", "m4"]);
+  });
+
+  it("labels up to two members by their initials, more by their number", () => {
+    expect(cellMemberPlacementLabel([A])).toBe("A");
+    expect(cellMemberPlacementLabel([A, B])).toBe("AB");
+    expect(cellMemberPlacementLabel([A, B, GONE])).toBe("3人");
+  });
+
+  it("puts the square into the lower left corner, sized like the priority dots", () => {
+    const geometry = cellMemberPlacementGeometry({
+      x: 100,
+      y: 200,
+      width: 30,
+      height: 30,
+    });
+    // A radius of 30 * 0.18 = 5.4, and 60% of it from the corner.
+    expect(geometry.size).toBeCloseTo(10.8);
+    expect(geometry.left).toBeCloseTo(103.24);
+    expect(geometry.top).toBeCloseTo(230 - 3.24 - 10.8);
+    // Small and large cells: a radius of 3 to 7.
+    expect(
+      cellMemberPlacementGeometry({ x: 0, y: 0, width: 10, height: 40 }).size,
+    ).toBe(6);
+    expect(
+      cellMemberPlacementGeometry({ x: 0, y: 0, width: 80, height: 60 }).size,
+    ).toBe(14);
+  });
+});
+
+describe("drawing the mark of a cell", () => {
+  type Call = [string, ...unknown[]];
+  const recorder = (textWidth = 8) => {
+    const calls: Call[] = [];
+    const state: Record<string, unknown> = {};
+    const method =
+      (name: string) =>
+      (...args: unknown[]) => {
+        calls.push([
+          name,
+          ...args,
+          ...(name === "fillRect" || name === "fillText"
+            ? [state.fillStyle]
+            : name === "strokeRect"
+              ? [state.strokeStyle]
+              : []),
+        ]);
+      };
+    const ctx = {
+      save: method("save"),
+      restore: method("restore"),
+      fillRect: method("fillRect"),
+      strokeRect: method("strokeRect"),
+      setLineDash: method("setLineDash"),
+      translate: method("translate"),
+      rotate: method("rotate"),
+      strokeText: method("strokeText"),
+      fillText: method("fillText"),
+      measureText: () => ({ width: textWidth }) as TextMetrics,
+    } as unknown as CanvasRenderingContext2D;
+    for (const key of [
+      "fillStyle",
+      "strokeStyle",
+      "lineWidth",
+      "lineJoin",
+      "font",
+      "textAlign",
+      "textBaseline",
+    ])
+      Object.defineProperty(ctx, key, {
+        get: () => state[key],
+        set: (value) => {
+          state[key] = value;
+        },
+      });
+    return { ctx, calls };
+  };
+  const placement = (
+    patch: Partial<CellMemberPlacement> = {},
+  ): CellMemberPlacement => ({
+    otherPlacedCount: 1,
+    otherPlacedAllOpen: false,
+    otherPlacedOverlap: false,
+    otherPlacedMembers: [A],
+    allUnconfirmed: false,
+    ...patch,
+  });
+  const RECT = { x: 0, y: 0, width: 60, height: 40 };
+  const draw = (
+    mark: CellMemberPlacement,
+    options: { isDarkMode?: boolean; label?: boolean; rotation?: number } = {},
+    rect = RECT,
+    textWidth = 8,
+  ) => {
+    const { ctx, calls } = recorder(textWidth);
+    drawCellMemberPlacement(ctx, mark, rect, {
+      isDarkMode: options.isDarkMode ?? false,
+      label: options.label ?? false,
+      rotationRadians: options.rotation,
+    });
+    return calls;
+  };
+  const named = (calls: Call[], name: string) =>
+    calls.filter(([entry]) => entry === name);
+
+  it("draws nothing without a member, and leaves the canvas state as it was", () => {
+    expect(draw(placement({ otherPlacedMembers: [] }))).toEqual([]);
+    const calls = draw(placement());
+    expect(calls[0]).toEqual(["save"]);
+    expect(calls.at(-1)).toEqual(["restore"]);
+  });
+
+  it("draws a hollow square in the member's colour for a partly held cell", () => {
+    const calls = draw(placement());
+    // The ground first, then one frame and no fill in the colour.
+    expect(named(calls, "fillRect")).toHaveLength(1);
+    expect(named(calls, "fillRect")[0].at(-1)).toBe(
+      "rgba(255, 255, 255, 0.95)",
+    );
+    expect(named(calls, "strokeRect")).toHaveLength(1);
+    expect(named(calls, "strokeRect")[0].at(-1)).toBe(A.color);
+    expect(named(calls, "setLineDash")[0]).toEqual(["setLineDash", []]);
+  });
+
+  it("fills the square when every open item is held", () => {
+    const calls = draw(placement({ otherPlacedAllOpen: true }));
+    expect(named(calls, "strokeRect")).toHaveLength(0);
+    expect(named(calls, "fillRect")).toHaveLength(2);
+    expect(named(calls, "fillRect")[1].at(-1)).toBe(A.color);
+  });
+
+  it("adds a second frame for an overlap, inside the same square", () => {
+    const { size, left, top } = cellMemberPlacementGeometry(RECT);
+    const hollow = draw(placement({ otherPlacedOverlap: true }));
+    expect(named(hollow, "strokeRect")).toHaveLength(2);
+    const filled = draw(
+      placement({ otherPlacedOverlap: true, otherPlacedAllOpen: true }),
+    );
+    expect(named(filled, "strokeRect")).toHaveLength(1);
+    expect(named(filled, "fillRect")).toHaveLength(2);
+    // Nothing reaches beyond the ground of the mark.
+    for (const [, x, y, width, height] of [
+      ...named(hollow, "strokeRect"),
+      ...named(filled, "strokeRect"),
+      named(filled, "fillRect")[1],
+    ] as [string, number, number, number, number][]) {
+      expect(x).toBeGreaterThanOrEqual(left);
+      expect(y).toBeGreaterThanOrEqual(top);
+      expect(x + width).toBeLessThanOrEqual(left + size);
+      expect(y + height).toBeLessThanOrEqual(top + size);
+      expect(width).toBeGreaterThan(0);
+    }
+  });
+
+  it("dashes the frame when none of the members was confirmed", () => {
+    const calls = draw(
+      placement({ otherPlacedMembers: [GONE], allUnconfirmed: true }),
+    );
+    const dash = named(calls, "setLineDash")[0][1] as number[];
+    expect(dash).toHaveLength(2);
+    expect(dash.every((value) => value > 0)).toBe(true);
+    // The dash does not leak into what is drawn next.
+    expect(named(calls, "setLineDash").at(-1)).toEqual(["setLineDash", []]);
+  });
+
+  it("uses a grey that fits the display for two members or more", () => {
+    const two = placement({ otherPlacedMembers: [A, B] });
+    expect(named(draw(two), "strokeRect")[0].at(-1)).toBe("#334155");
+    expect(named(draw(two, { isDarkMode: true }), "strokeRect")[0].at(-1)).toBe(
+      "#CBD5E1",
+    );
+    expect(named(draw(two, { isDarkMode: true }), "fillRect")[0].at(-1)).toBe(
+      "rgba(15, 23, 42, 0.9)",
+    );
+  });
+
+  it("writes the initials along the lower edge when asked and the cell has room", () => {
+    const two = placement({ otherPlacedMembers: [A, B] });
+    expect(named(draw(two), "fillText")).toHaveLength(0);
+    const calls = draw(two, { label: true });
+    expect(named(calls, "fillText")[0].slice(0, 2)).toEqual(["fillText", "AB"]);
+    expect(named(calls, "strokeText")).toHaveLength(1);
+    expect(named(calls, "rotate")).toHaveLength(0);
+    // Upright on a rotated map.
+    expect(
+      named(draw(two, { label: true, rotation: Math.PI / 2 }), "rotate")[0],
+    ).toEqual(["rotate", -Math.PI / 2]);
+    expect(
+      named(
+        draw(placement({ otherPlacedMembers: [A, B, GONE] }), { label: true }),
+        "fillText",
+      )[0][1],
+    ).toBe("3人");
+  });
+
+  it("leaves the label out of a cell that has no room, and keeps the lower right corner free", () => {
+    const small = { x: 0, y: 0, width: 24, height: 24 };
+    expect(
+      named(draw(placement(), { label: true }, small), "fillText"),
+    ).toHaveLength(0);
+    const { size, left } = cellMemberPlacementGeometry(RECT);
+    const inset = left - RECT.x;
+    const room = RECT.width - inset - size - (left + size + 2);
+    expect(
+      named(draw(placement(), { label: true }, RECT, room), "fillText"),
+    ).toHaveLength(1);
+    expect(
+      named(draw(placement(), { label: true }, RECT, room + 0.5), "fillText"),
+    ).toHaveLength(0);
+  });
+});

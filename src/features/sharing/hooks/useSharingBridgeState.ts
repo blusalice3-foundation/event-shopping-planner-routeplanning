@@ -5,7 +5,11 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { NO_HIDDEN_ITEM_IDS } from "../../../app/ports/MemberPlacementPort";
+import {
+  NO_HIDDEN_ITEM_IDS,
+  type ExternalMemberPlacements,
+  type ExternalPlacementMember,
+} from "../../../app/ports/MemberPlacementPort";
 import {
   sharingBridge,
   type SharingBridge,
@@ -21,6 +25,7 @@ import type {
   MemberPlacementMark,
   RoomPlacementView,
 } from "../domain/otherMemberPlacements";
+import { MEMBER_COLOR_HEX, memberInitial } from "../domain/memberDisplay";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
   roomCanSendNow,
@@ -440,6 +445,49 @@ export function usePlacementFilterState(
     () => ({ roomId, availability, chosen, hiddenItemIds, hideableItemIds }),
     [roomId, availability, chosen, hiddenItemIds, hideableItemIds],
   );
+}
+
+const NO_MAP_MARKS: ReadonlyMap<string, readonly MemberPlacementMark[]> =
+  new Map();
+
+/**
+ * The marks of an event for the map (SHR-DEC-034): who holds which item,
+ * without `exceptUid` (the member whose route the map shows in place of this
+ * device's own). Null while the event has no marks to show. The value is the
+ * same object until a mark changes: heartbeats do not touch it.
+ */
+export function useMapMemberPlacements(
+  eventName: string | null,
+  exceptUid: string | null = null,
+  source: SharingSyncSource = sharingBridge,
+): ExternalMemberPlacements | null {
+  const read = (): ReadonlyMap<string, readonly MemberPlacementMark[]> => {
+    if (eventName === null) return NO_MAP_MARKS;
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.eventName === eventName);
+    return view && view.phase !== "stopped" && view.placements
+      ? view.placements.byItem
+      : NO_MAP_MARKS;
+  };
+  const byItem = useSyncExternalStore(source.subscribeSync, read, read);
+  return useMemo(() => {
+    if (byItem.size === 0) return null;
+    const shown = new Map<string, readonly ExternalPlacementMember[]>();
+    for (const [itemId, marks] of byItem) {
+      const members = marks
+        .filter((mark) => mark.uid !== exceptUid)
+        .map((mark) => ({
+          uid: mark.uid,
+          nickname: mark.nickname,
+          initial: memberInitial(mark.nickname),
+          color: MEMBER_COLOR_HEX[mark.color],
+          unconfirmed: mark.unconfirmed,
+        }));
+      if (members.length > 0) shown.set(itemId, members);
+    }
+    return shown.size === 0 ? null : { byItem: shown };
+  }, [byItem, exceptUid]);
 }
 
 // The line above the event list takes this type from here: it is part of the

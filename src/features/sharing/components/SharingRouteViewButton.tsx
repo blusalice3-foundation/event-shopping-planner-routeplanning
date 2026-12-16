@@ -143,6 +143,7 @@ const SharingRouteViewButton: React.FC<SharingRouteViewButtonProps> = ({
         : {
             eventName,
             day,
+            ownerId: memberUid,
             executeItemIds: viewed?.executeItemIds ?? [],
             hallRouteSettings: viewed?.hallRouteSettings ?? {
               hallOrder: [],

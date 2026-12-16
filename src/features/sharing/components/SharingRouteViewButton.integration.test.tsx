@@ -239,9 +239,11 @@ const closedList = (
   ) as ExternalRouteView["list"]["onOpenChange"],
 });
 /** What the map screen draws when the member's route has nothing to show. */
-const emptyView = (day = DAY1): ExternalRouteView => ({
+// `ownerId` names whose route it is: the map leaves that member's marks out.
+const emptyView = (day = DAY1, ownerId = BEE.uid): ExternalRouteView => ({
   eventName: EVENT,
   day,
+  ownerId,
   executeItemIds: [],
   hallRouteSettings: { hallOrder: [], hallVisitLists: [] },
   refusal: ROUTE_VIEW_REFUSAL,
@@ -603,6 +605,7 @@ describe("a received route", () => {
     expect(shown()).toEqual({
       eventName: EVENT,
       day: DAY1,
+      ownerId: BEE.uid,
       executeItemIds: ["c", "a", "b"],
       hallRouteSettings: {
         hallOrder: [encodeHallGroup(west), encodeHallGroup(east)],
@@ -918,7 +921,7 @@ describe("going back to one's own route", () => {
     expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, [CEE.uid]);
     // Nothing of the member before is shown under the next one's name.
     expect(onChange.mock.lastCall?.[0]).toEqual({
-      ...emptyView(),
+      ...emptyView(DAY1, CEE.uid),
       list: closedList("しー"),
     });
     expect(queryListButton()).toBeNull();

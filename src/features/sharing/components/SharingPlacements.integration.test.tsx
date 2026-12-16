@@ -46,7 +46,11 @@ import { SHARED_SEND_DELAY_MS } from "../data/sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS, PLACEMENT_CHECK_MS } from "../data/sharingSync";
 import { MEMBER_UNCONFIRMED_MS } from "../domain/otherMemberPlacements";
 import { SharingServerError } from "../domain/serverErrors";
-import { usePlacementFilterState } from "../hooks/useSharingBridgeState";
+import CellItemsPopup from "../../../components/map/CellItemsPopup";
+import {
+  useMapMemberPlacements,
+  usePlacementFilterState,
+} from "../hooks/useSharingBridgeState";
 import type { SharingRuntimeState } from "../types";
 import SharingPlacementMark from "./SharingPlacementMark";
 import SharingPurchaseMark, { SharingMarkScope } from "./SharingPurchaseMark";
@@ -487,5 +491,128 @@ describe("the state of the filter of the candidate list", () => {
     await clock.settle();
     const { result } = stateOf(bridgeOf(a), EVENT_NAME);
     expect(result.current.availability).toBe("absent");
+  });
+});
+
+describe("the marks for the map", () => {
+  const marksOf = (
+    bridge: SharingBridge,
+    eventName: string | null,
+    exceptUid: string | null = null,
+  ) =>
+    renderHook(
+      (props: { exceptUid: string | null }) =>
+        useMapMemberPlacements(eventName, props.exceptUid, bridge),
+      { initialProps: { exceptUid } },
+    );
+
+  it("are none for an event that is not shared, and while nothing is held", async () => {
+    const a = host();
+    member("member", []);
+    await clock.settle();
+    await settleMarks();
+    expect(marksOf(bridgeOf(a), "別のイベント").result.current).toBeNull();
+    expect(marksOf(bridgeOf(a), null).result.current).toBeNull();
+    expect(marksOf(bridgeOf(a), EVENT_NAME).result.current).toBeNull();
+  });
+
+  it("name who holds an item, with what a canvas needs to draw them", async () => {
+    const a = host();
+    member("member", ["c", "d"]);
+    member("third", ["d"]);
+    await clock.settle();
+    const { result } = marksOf(bridgeOf(a), EVENT_NAME);
+    await settleMarks();
+    const marks = result.current!;
+    expect([...marks.byItem.keys()].sort()).toEqual(["c", "d"]);
+    expect(marks.byItem.get("d")?.map((entry) => entry.uid)).toEqual([
+      "member",
+      "third",
+    ]);
+    const first = marks.byItem.get("c")![0];
+    expect(first).toMatchObject({
+      uid: "member",
+      nickname: "メンバー1",
+      initial: "メ",
+      unconfirmed: false,
+    });
+    expect(first.color).toMatch(/^#[0-9a-f]{6}$/);
+
+    // Heartbeats and the checks of the members leave the object as it is:
+    // the map is not drawn again for them.
+    await settle(5 * 60_000);
+    expect(result.current).toBe(marks);
+  });
+
+  it("leave out the member whose route the map shows", async () => {
+    const a = host();
+    member("member", ["c", "d"]);
+    member("third", ["d"]);
+    await clock.settle();
+    const { result, rerender } = marksOf(bridgeOf(a), EVENT_NAME, "member");
+    await settleMarks();
+    // `c` is held by that member alone: no mark at all.
+    expect([...result.current!.byItem.keys()]).toEqual(["d"]);
+    expect(result.current!.byItem.get("d")?.map((entry) => entry.uid)).toEqual([
+      "third",
+    ]);
+    rerender({ exceptUid: null });
+    expect([...result.current!.byItem.keys()].sort()).toEqual(["c", "d"]);
+    rerender({ exceptUid: "third" });
+    expect(result.current!.byItem.get("d")?.map((entry) => entry.uid)).toEqual([
+      "member",
+    ]);
+  });
+
+  it("tell an unconfirmed member apart, and end with the room", async () => {
+    const a = host();
+    const b = member("member", ["c"]);
+    await clock.settle();
+    const { result } = marksOf(bridgeOf(a), EVENT_NAME);
+    await settleMarks();
+    expect(result.current!.byItem.get("c")![0].unconfirmed).toBe(false);
+
+    b.sync.stop();
+    await settle(MEMBER_UNCONFIRMED_MS + 3 * 60_000 + PLACEMENT_CHECK_MS);
+    expect(result.current!.byItem.get("c")![0].unconfirmed).toBe(true);
+
+    await act(() => world.serverFor("host").closeRoom(ROOM_ID));
+    await settle(PLACEMENT_BATCH_MS + 1_000);
+    expect(result.current).toBeNull();
+  });
+});
+
+describe("the list of a map cell", () => {
+  it("shows the same marks on its rows, and a pressed mark adds nothing to the route", async () => {
+    const a = host();
+    member("member", ["c"]);
+    await clock.settle();
+    const onAddToVisitList = vi.fn();
+    render(
+      <SharingMarkScope eventName={EVENT_NAME} bridge={bridgeOf(a)}>
+        <CellItemsPopup
+          isOpen
+          onClose={() => {}}
+          blockName="A"
+          number={1}
+          items={ITEMS.filter((item) => item.id === "b" || item.id === "c")}
+          executeModeItemIds={new Set()}
+          onAddToVisitList={onAddToVisitList}
+          onRemoveFromVisitList={() => {}}
+          onBatchAddToVisitList={() => {}}
+        />
+      </SharingMarkScope>,
+    );
+    await settleMarks();
+    const list = screen.getByRole("dialog", { name: /アイテム一覧/ });
+    const marks = within(list).getAllByTestId("sharing-placement-mark");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveAttribute("data-member-uids", "member");
+
+    fireEvent.pointerDown(marks[0]);
+    fireEvent.pointerUp(marks[0]);
+    fireEvent.click(marks[0]);
+    expect(onAddToVisitList).not.toHaveBeenCalled();
+    expect(screen.getByTestId("sharing-placement-details")).toBeInTheDocument();
   });
 });

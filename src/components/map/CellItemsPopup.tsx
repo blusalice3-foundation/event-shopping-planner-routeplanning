@@ -38,6 +38,7 @@ import {
   useItemEntryRules,
 } from "../../app/state/itemEntryRules";
 import { ItemContentLockNote } from "../ItemEntryNotice";
+import SharingPlacementMark from "../../features/sharing/components/SharingPlacementMark";
 
 interface SpaceGroup {
   baseNumber: string;
@@ -714,6 +715,8 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                             {priorityLevel === "highest" ? "最優先" : "優先"}
                           </span>
                         )}
+                        {/* 共有: 他のメンバーの実行リストにある品目の印（一覧の行と同じもの） */}
+                        <SharingPlacementMark itemId={item.id} max={2} />
                       </div>
                       <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300">
                         {item.title}

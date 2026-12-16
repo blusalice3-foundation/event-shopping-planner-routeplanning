@@ -3,6 +3,7 @@ import {
   ShoppingDragColumnSurface,
   ShoppingDragProvider,
 } from "../../shopping-list/drag/ShoppingDragWorkspace";
+import type { ExternalMemberPlacements } from "../../../app/ports/MemberPlacementPort";
 import type { ExternalRouteView } from "../../../app/ports/RouteViewPort";
 import type { BulkImportResult } from "../../../types/import";
 import React, { Suspense } from "react";
@@ -438,6 +439,8 @@ export type AppMainContentProps = {
   readonly candidateFilterSlot?: React.ReactNode;
   /** 一覧のドラッグが始まった・終わったことを知らせる。 */
   readonly onDragActivityChange?: (active: boolean) => void;
+  /** 共有: 他のメンバーの実行リストにある品目の印（地図へ出す）。 */
+  readonly memberPlacements?: ExternalMemberPlacements | null;
   readonly externalRouteView?: {
     readonly view: ExternalRouteView;
     readonly onRefused: (reason: string) => void;
@@ -452,6 +455,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   eventListSharing = null,
   candidateFilterSlot = null,
   onDragActivityChange,
+  memberPlacements = null,
   externalRouteView = null,
 }) => {
   const {
@@ -800,6 +804,8 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           }
           visitListNote={shownRoute?.view.list.note}
           onVisitListClose={closeShownRouteList}
+          memberPlacements={memberPlacements}
+          memberPlacementOwnItemIds={currentMapExecuteItemIds}
         />
       )}
       {activeEventName && mainContentVisible && !isMapTab && (
