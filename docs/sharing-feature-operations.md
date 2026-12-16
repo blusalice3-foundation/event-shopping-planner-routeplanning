@@ -813,6 +813,39 @@ repositoryへ書かない。
   M3からM6の確認で使った配信先と、同じ仕組みである。
 - (ア)〜(ウ)は、どれも、今のproductionのaddressへ、mainのすべての変更を届ける（13.1の末尾）。
 
+決定（2026-12-16、利用者）: (イ)にする。Vercelから、手動で、productionへ配信する。決まったのは、方法で
+ある。配信そのものと、その前のpush、PR、mergeは、まだ承認されていない。
+
+- 手動の配信は、利用者が、Vercelの画面（またはCLI）で行う。開発機のClaudeは、Vercelへloginせず、
+  Vercelのtokenを扱わない。
+- 承知のうえで残ること: この方法は、基盤の計画の正式なworkflowと、その段階ごとの確認を通らない
+  （formal phase exitは`0/16`のままである）。前に配信したbuildが2026-08-04のものであれば、その後の
+  基盤の変更（Service Workerの更新の方式、CSP、buildの構成、保存の処理の分割、Nodeの版など。
+  `docs/web-app-foundation-implementation-plan.md`の1章）が、共有と一緒に、1回で、今の利用者へ届く。
+- mainのbuildが、Vercelのbuildの環境で通るかは、確かめられていない（Vercelは、2026-08-04より後の
+  commitをbuildした記録が無い）。buildの検証は、providerがbuildする場合の状態（`provider-immutable`）を
+  受け付ける作りになっている（`scripts/verify-release-a-build.mjs`。codeを読んだだけである）。buildが
+  失敗した場合、productionは、前のbuildのままになる、とみられる。
+
+手動の配信で進める順（案。13.2の番号との対応を、括弧に書いた）:
+
+1. 利用者が、Vercelの画面で見る（0-1の残り）: 今のProductionのdeploymentのcommitと日付。画面から、
+   commitを選んで配信できるか（repositoryが、projectにつながっているか）。buildのcommandと、Nodeの版の
+   設定（mainは、Node 24.19.0と`npm run build`を前提にしている）。Productionの環境変数に、`VITE_`で
+   始まる名前があるか。
+2. 今のproductionのbuildから、mainへ入れるbuildへの更新を、手元で確かめる（手元。productionは、
+   使わない）。同じaddress（開発機の同じport）で、前のbuildを配信してdataを入れ、新しいbuildへ差し替え、
+   更新の適用、起動、dataが残ることを見る。前のcommitが、今の開発機でbuildできるかは、やってみないと
+   分からない。
+3. push、PR、CI、merge（2-1〜2-3。各承認）。
+4. できれば、productionでない配信（Vercelのpreview）で、mainのcommitのbuildが通ることと、起動を、先に
+   見る（利用者。Vercelの画面でできるかは、1で見る）。previewのaddressは、戻り先に登録しないので、
+   loginは、見ない。
+5. 共有が無効のまま、mainのcommitを、productionへ手動で配信する（5-1。承認と、利用者の操作）。既存の
+   機能と、dataを持った端末での更新を見る。戻し方は、Vercelの画面で、直前のdeploymentへ戻す。
+6. その後は、13.2の3-1〜6-2（production用project、rules、環境変数、共有が有効なbuild、server gate）。
+   5-3は、環境変数を置いた後の、手動の配信し直しになる。
+
 経路ごとの手順（回答の前に書いたもの。(イ)と(ウ)は経路A、(ア)は経路Bの形になる）:
 
 - 経路A（VercelのGit連携が、mainをbuildして配信する場合）:
@@ -910,3 +943,7 @@ repositoryへ書かない。
 11. productionへ配信する方法（13.5の(ア)〜(エ)）。2026-12-16の回答で、自動deployが無効と分かり、これが、
     ほかの点より先に要る判断になった。あわせて、今のproductionが配信しているbuildのcommitを、利用者が
     Vercelの画面で見る。
+    - 決定（2026-12-16、利用者）: (イ)の、Vercelからの手動の配信にする（13.5）。今のproductionのbuildの
+      commitは、まだ聞いていない。
+12. 今のproductionのbuildからの更新を、配信の前に、手元で確かめるか（13.5の「手動の配信で進める順」の
+    2）。
