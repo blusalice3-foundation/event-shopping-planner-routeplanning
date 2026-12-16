@@ -804,6 +804,18 @@ repositoryへ書かない。
   planは無料のまま。Firestoreは、Standard、既定のdatabase、東京（`asia-northeast1`）、rulesは全拒否で
   始まる方。loginの提供元は、Googleだけ。案内と違う画面があった、という報告は、無かった。
 - 3-4（web appの登録と、接続設定のfile）と、3-5（戻り先の登録）は、案内したところである。
+- 同じ日: 3-4と3-5が終わった、と利用者から報告を受けた。戻り先は、利用者が実際にappを開いている、
+  productionのaddressの直下（末尾の`/`まで）を登録するよう、案内した（配信のたびに変わるaddressは、
+  使わない）。
+- 接続設定のfile（`%USERPROFILE%\esp-sharing-production-firebase.env`）は、開発機で、形だけを確かめた
+  （値は、表示していない）。項目は、2.1の6つのうち、`VITE_SHARING_ENABLED`を除く5つで、余分な行は
+  無い。どの値も、空でなく、引用符と空白を含まず、test用のfileの値と違う。API key、project ID、
+  `authDomain`（project IDに`.firebaseapp.com`を付けたもの）、app ID、client IDは、それぞれの形に合って
+  いる。app IDとclient IDに入っているprojectの番号は、同じで、test用projectの番号とは違う。test用の
+  fileは、書き換えられていない。
+- 確かめていないもの: Firebaseの画面の設定そのもの（region、rulesの初期の状態、loginの提供元）と、
+  Google側のclientに登録された戻り先。loginが通るかどうかは、共有が有効なbuildを配信するまで、
+  分からない（13.5）。
 
 ### 13.4 productionへの、rulesとindexのdeploy
 
