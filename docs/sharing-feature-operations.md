@@ -707,6 +707,24 @@ repositoryへ書かない。
   mainのbuildへ更新される場合は、この作業では、確かめていない（基盤の計画
   `docs/web-app-foundation-implementation-plan.md`の対象である）。
 
+利用者がVercelの画面で見た結果（2026-12-16。上の「帰結」の後の回答。上の推定のうち、違っていたものを
+改める）:
+
+- Vercelでは、手動の配信が使われている。最新の配信は、2026-12-09の、commit `5f6cb9a`である（GitHubの
+  記録が2026-08-04で止まっているのは、手動の配信が、GitHubの記録に残らないためである）。Vercelの
+  画面から、commitを選んで配信できる。
+- 上の「動いている経路が無い」は、違っていた。Vercelからの手動の配信が、今の経路である。
+- 上の「最初の配信は、mainのすべての変更を運ぶ」も、当てはまらない。`5f6cb9a`は、mainの先頭
+  （`d239eb5`）の2 commit前で、その間の差は、`README.md`だけである（`git diff 5f6cb9a main`で見た）。
+  今のproductionは、mainの製品のcodeと同じである。次の配信が運ぶのは、共有のbranchの変更（製品の
+  code、設定、試験など、文書と証跡を除いて225 file）である。
+- `5f6cb9a`と、共有のbranchの`package.json`は、Nodeの版（24.19.0）と、buildのcommand
+  （`npm run build`から`build:release-a`）が、同じである。Vercelは、`5f6cb9a`をbuildできているので、
+  buildの設定は、共有のbranchにも合っている、とみられる（共有のbranchのbuildそのものは、Vercelでは
+  作っていない）。
+- 聞いていないもの: Vercelのbuildのcommandと、Nodeの版の設定の実際の値。Productionの環境変数に、
+  `VITE_`で始まる名前があるか（確認の方法を、利用者へ伝えた）。
+
 ### 13.2 手順の一覧
 
 区分: 「手元」は、承認なしで、開発機の中だけでできる。「承認」は、1件ずつ、利用者の承認が要る。
@@ -827,6 +845,13 @@ repositoryへ書かない。
   受け付ける作りになっている（`scripts/verify-release-a-build.mjs`。codeを読んだだけである）。buildが
   失敗した場合、productionは、前のbuildのままになる、とみられる。
 
+同じ日の、利用者の回答の後の訂正（13.1の末尾）: 今のproductionは、2026-12-09に手動で配信した、commit
+`5f6cb9a`である。上の「2026-08-04のものであれば」は、当てはまらない。基盤の変更は、すでにproductionへ
+届いている。次の配信が運ぶのは、共有のbranchの変更である。共有が無効のbuildでも届く変更は、13.1に
+書いた3つ（CSPの通信先の追加、Service Workerのfileの取り方、最初の起動の通信のやり直し）と、共有の
+ために既存の画面へ足したcodeである（共有が無効のbuildでは、動かない。検証計画4章のG1）。Vercelが
+`5f6cb9a`をbuildできているので、下の順の2で比べる相手は、`5f6cb9a`のbuildになる。
+
 手動の配信で進める順（案。13.2の番号との対応を、括弧に書いた）:
 
 1. 利用者が、Vercelの画面で見る（0-1の残り）: 今のProductionのdeploymentのcommitと日付。画面から、
@@ -944,6 +969,6 @@ repositoryへ書かない。
     ほかの点より先に要る判断になった。あわせて、今のproductionが配信しているbuildのcommitを、利用者が
     Vercelの画面で見る。
     - 決定（2026-12-16、利用者）: (イ)の、Vercelからの手動の配信にする（13.5）。今のproductionのbuildの
-      commitは、まだ聞いていない。
+      commitは、`5f6cb9a`（2026-12-09の手動の配信）である（同じ日の、利用者の回答。13.1の末尾）。
 12. 今のproductionのbuildからの更新を、配信の前に、手元で確かめるか（13.5の「手動の配信で進める順」の
     2）。

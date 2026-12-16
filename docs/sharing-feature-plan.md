@@ -2788,15 +2788,31 @@ Vercelの自動deployについての回答と、その後に分かったこと�
   読んだ（`scripts/verify-release-a-build.mjs`、`scripts/lib/release-build-input.mjs`）。製品のcode、
   rules、index、試験、設定は、変えていない。productionとVercelには、触れていない。
 
+利用者がVercelの画面で見た結果（2026-12-16。上のcommit `490d3b9`の後）:
+
+- 利用者の回答: Vercelでは、手動の配信で、2026-12-09が最新になっている（commit `5f6cb9a`。GitHubの記録は
+  2026-08-04のままである）。画面から、commitを選んで配信できる。buildのcommandとNodeの版、Productionの
+  環境変数は、確認の方法を尋ねられたので、伝えた（まだ、結果は聞いていない）。
+- この回答で改めた、こちらの推定（運用計画13.1の末尾）:
+  - 「mainのbuildをproductionへ届ける、動いている経路が無い」は、違っていた。Vercelからの手動の配信が、
+    今の経路である。GitHubの記録だけから推定したのが、誤りのもとである（手動の配信が記録に残らない
+    ことは、そのときに書いていた）。
+  - 「最初の配信は、8月からのmainのすべての変更を運ぶ」も、当てはまらない。`5f6cb9a`とmainの先頭の
+    差は、`README.md`だけである（`git diff 5f6cb9a main`で見た）。次の配信が運ぶのは、共有のbranchの
+    変更である。
+- 手元で見たこと: `5f6cb9a`と共有のbranchは、Nodeの版とbuildのcommandが、同じである（`package.json`）。
+- 行ったこと: 運用計画13.1、13.5、13.8へ、上を書き足した。製品のcode、rules、index、試験、設定は、
+  変えていない。productionとVercelには、触れていない。
+
 gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。対象は、
 commit `19abf29`である。mainのcommitでは、検査も、性能の測定も、行っていない（性能未確認）。
 
 利用者の判断を求める点（1の方法のほかは、どれも、決まっていない。案は、運用計画13.8）:
 
-1. productionへ配信する方法は、Vercelからの手動の配信に決まった（上）。残るのは、利用者がVercelの
-   画面で見るもの（今のProductionのdeploymentのcommitと日付、画面からcommitを選んで配信できるか、
-   buildのcommandとNodeの版、Productionの環境変数）と、今のproductionのbuildからの更新を、配信の前に、
-   手元で確かめるかどうか（運用計画13.8の12）である。
+1. productionへ配信する方法は、Vercelからの手動の配信に決まった（上）。今のproductionのbuildは、
+   `5f6cb9a`である（上）。残るのは、利用者がVercelの画面で見るもの（buildのcommandとNodeの版、
+   Productionの環境変数）と、今のproductionのbuild（`5f6cb9a`）からの更新を、配信の前に、手元で
+   確かめるかどうか（運用計画13.8の12）である。
 2. `NOT RUN`のgateが3つ残る状態で、productionを有効にするかどうか。「行っていないものとして明記した
    まま受け入れる」という決定（5.7）はあるが、有効にするという決定は、記録に無い。検証計画17章の
    「releaseしない条件」のうち、「仮上限と無料枠の実測」は短い利用の分だけ、「rollbackまたは停止手順の
