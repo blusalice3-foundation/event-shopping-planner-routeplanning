@@ -40,6 +40,7 @@ import ClockIcon from "./icons/ClockIcon";
 import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
+import SharingPlacementMark from "../features/sharing/components/SharingPlacementMark";
 import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
 import {
   ITEM_ENTRY_RULES_BUILT_IN,
@@ -1443,8 +1444,16 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   ));
   // 共有中のイベントで、購入記録を最後に変えた人の印。機能フラグがOFFの版には入らない。
   // 印は自分で同期の状態を読むので、変わってもこのカードは描き直さない。
+  // そのすぐ左に、他のメンバーの実行リストに入っていることを示す四角の印を置く
+  // （スマートフォンの表示は1人分、PCの表示は2人分まで。残りは件数）。
   const purchaseMark = SHARING_UI_ENABLED ? (
-    <SharingPurchaseMark itemId={item.id} />
+    <>
+      <SharingPlacementMark
+        itemId={item.id}
+        max={layoutMode === "smartphone" ? 1 : 2}
+      />
+      <SharingPurchaseMark itemId={item.id} />
+    </>
   ) : null;
   if (layoutMode === "smartphone") {
     const warningStripe = hasWarningTags ? (
