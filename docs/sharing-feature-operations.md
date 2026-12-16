@@ -797,6 +797,14 @@ repositoryへ書かない。
 - Firestoreを作るときに、rulesが全拒否で始まる方を選ぶ。4-2まで、そのままにする。
 - service accountのkeyは、作らない。作った場合も、開発機のClaudeへは渡さない。
 
+進み具合（利用者の報告による。開発機からは、production用projectを見ていない）:
+
+- 2026-12-16: 13.2の3-1（projectの作成）、3-2（Firestoreの作成）、3-3（Googleのloginの有効化）が
+  終わった、と利用者から報告を受けた。案内した内容は、次のとおりである。Google Analyticsは無効。料金
+  planは無料のまま。Firestoreは、Standard、既定のdatabase、東京（`asia-northeast1`）、rulesは全拒否で
+  始まる方。loginの提供元は、Googleだけ。案内と違う画面があった、という報告は、無かった。
+- 3-4（web appの登録と、接続設定のfile）と、3-5（戻り先の登録）は、案内したところである。
+
 ### 13.4 productionへの、rulesとindexのdeploy
 
 - 対象: `firebase/firestore.rules`と`firebase/firestore.indexes.json`。mainへ入れるcommitのもの
