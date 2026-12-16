@@ -2864,6 +2864,12 @@ production用projectの準備（2026-12-16。上のcommit `54f9101`の後）:
 - 開発機で確かめたこと: production用の接続設定のfileの形（5つの項目、値の形、test用の値と違うこと、
   app IDとclient IDのprojectの番号が同じで、test用とは違うこと）。値は、表示していない（運用計画13.3）。
 - 確かめていないこと: Firebaseの画面の設定そのものと、登録された戻り先。
+- deployの実行の方法の決定（同じ日、利用者）: 「専用scriptで進める」。production専用のscript
+  （`artifacts/sharing-production-prep-20261216/production-cli.mjs`）を書いた。production用の設定fileから
+  だけproject IDを読み、test用と同じなら止まり、削除のcommandを持たず、deployには`--confirm production`が
+  要る（運用計画13.4）。手元の検査（`check`）と、確認の無いdeployが止まることだけを、試した。
+  productionへは、まだ、1回もつないでいない。4-1（accountの確認）と4-2（deploy）は、それぞれ、承認を
+  得てから行う。
 - 行ったこと: 運用計画13.3へ、進み具合を書いた。test用の接続設定のfileは、項目の名前と形だけを読んだ
   （値は、表示していない）。製品のcode、rules、index、試験、設定は、変えていない。
 

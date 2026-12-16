@@ -845,6 +845,20 @@ repositoryへ書かない。
   project IDは、記録へ書かない。
 - 実行の方法は、決まっていない（13.8の2）。今あるscript
   （`artifacts/sharing-m2-real-check-20261211/project-cli.mjs`）は、test用の設定fileを既定で読む。
+- 決定（2026-12-16、利用者）: production専用のscriptを作り、開発機のClaudeが、1件ずつ承認を得て
+  実行する。scriptは、`artifacts/sharing-production-prep-20261216/production-cli.mjs`である。
+  - project IDは、production用の設定file（`%USERPROFILE%\esp-sharing-production-firebase.env`）からだけ
+    読む。別のfileへ向ける指定は、無い。そのproject IDが、test用の設定fileのものと同じなら、止まる。
+  - 文書を消すcommandは、無い。project ID、projectの番号、accountは、出力から伏せる。
+  - command: `check`（手元のfileだけを見る）、`whoami`（CLIのloginの一覧）、`access`（databaseの一覧と、
+    既定のdatabaseの情報を読む。4-1に使う）、`read-indexes`（index定義を読み戻し、repositoryの定義と
+    比べる）、`deploy-rules`（4-2）、`deploy-deny-all`（戻し方）。あとの2つは、`--confirm production`を
+    付けないと、止まる。
+  - `deploy-rules`は、追跡しているfileに未commitの変更があるとき、`firebase/`が`19abf29`と違うとき、
+    CLIの版が`package.json`の固定の版と違うときは、止まる。
+  - 手元で試したこと: `check`は、妨げが無い、と表示した。`--confirm`の無い`deploy-rules`と、
+    `--confirm`の値が違う`deploy-deny-all`は、CLIを呼ぶ前に止まった。productionへは、まだ、1回も
+    つないでいない（`whoami`、`access`、`read-indexes`、2つのdeployは、実行していない）。
 
 4-3の文書は、利用者が、Firebaseの画面で作る（clientからは書けない。test用projectでも、利用者が
 画面で作った）。値は、`firebase/sharing-runtime.initial.json`のとおりにする（`protocolVersions`は
