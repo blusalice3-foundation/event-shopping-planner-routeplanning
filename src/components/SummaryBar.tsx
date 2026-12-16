@@ -8,6 +8,7 @@ import {
 } from "../utils/purchaseQuantity";
 import { SpaceNavigatorFooterButton } from "../features/space-navigation/components/SpaceNavigatorFooterButton";
 import { useOptionalSpaceNavigator } from "../features/space-navigation/SpaceNavigatorContext";
+import { StatusSlot } from "../features/app-shell/statusSlots";
 import {
   clearFooterHeightAttribute,
   setFooterHeightAttribute,
@@ -120,6 +121,11 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
     <SpaceNavigatorFooterButton compact={layoutMode === "smartphone"} />
   );
 
+  // フッターの空き。共有中だけ、同期の状態のアイコンが入る。
+  const statusSlot = (
+    <StatusSlot name="footer" className="relative h-10 w-10 flex-none" />
+  );
+
   const remainingSummary = (
     <div
       className={
@@ -167,9 +173,11 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
               {purchasedSummary}
               {remainingSummary}
             </div>
-            <div className="flex shrink-0 items-center gap-2 empty:hidden">
+            {/* 中身のある子が1つも無い間は、場所を取らない（空きだけのときを含む）。 */}
+            <div className="flex shrink-0 items-center gap-2 [&:not(:has(>:not(:empty)))]:hidden">
               {filterButton}
               {spaceNavigatorButton}
+              {statusSlot}
             </div>
           </div>
         ) : (
@@ -177,6 +185,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
             {purchasedSummary}
             {filterButton}
             {spaceNavigatorButton}
+            {statusSlot}
             {remainingSummary}
           </div>
         )}

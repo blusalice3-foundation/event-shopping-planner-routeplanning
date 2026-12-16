@@ -631,7 +631,7 @@ M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-featur
 | unit        | `domain/mapCodec.test.ts`                                       | 詰める、圧縮、切り分け、展開。hash。partの欠け、順番、版、hash、大きさ、形式の各場合に反映しない                                     |
 | unit        | `domain/mapWrites.test.ts`                                      | serverの内容と端末の内容を比べて、書くものを決める（本体の入れ替え、hallだけ、追加、削除、枚数の上限）                               |
 | unit        | `domain/routeView.test.ts`                                      | 受け取ったrouteから、地図の画面へ渡す回る順番を作る。場所を決められないitemを数える                                                  |
-| unit        | `domain/syncState.test.ts`                                      | 地図や回る順番が未送信、または問題がある間、帯が「同期済み」と出さない                                                               |
+| unit        | `domain/syncState.test.ts`                                      | 地図や回る順番が未送信、または問題がある間、同期の状態が「同期済み」にならない                                                       |
 | unit        | `data/mapCodecClient.test.ts`                                   | workerの呼び出し、失敗の種類、workerが使えない場合                                                                                   |
 | worker      | `worker/mapCodecProtocol.worker.test.ts`                        | workerとのやり取りの形。不正な地図を、種類の分かる失敗として返す                                                                     |
 | unit        | `features/consistency/domain/externalMapLayout.test.ts`         | 反映の計画。hallのIDを保つ。本人の回る順番に参照先のないhallを残さない。同じ内容を保存し直さない                                     |
@@ -640,8 +640,8 @@ M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-featur
 | unit        | `data/sharingMapRouteSync.test.ts`                              | 送受信の全体（作り物のserver）。壊れた地図、版の合わないpart、上限、未送信、まとめて送る、routeの監視                                |
 | integration | `data/sharingRepository.integration.test.ts`                    | `sharingMapState`と`sharingRouteState`の保存、読めない記録、roomと一緒に消えること                                                   |
 | integration | `components/SharingMapDistribution.integration.test.tsx`        | 作成の画面の地図の一覧と配らない理由、取り込みの画面の置き換えの確認                                                                 |
-| integration | `components/SharingMapStatus.integration.test.tsx`              | 同期の帯の、地図と回る順番の進み具合、未送信、問題の表示                                                                             |
-| integration | `components/SharingRouteViewBar.integration.test.tsx`           | memberの選択、監視するのが選んだ1人だけであること、表示の文、一覧の開閉、focus、axe                                                  |
+| integration | `components/SharingMapStatus.integration.test.tsx`              | 同期の状態のパネルの、地図と回る順番の進み具合、未送信、問題の表示                                                                   |
+| integration | `components/SharingRouteViewButton.integration.test.tsx`        | 表示する人の切り替え、監視するのが選んだ1人だけであること、表示の文、一覧の開閉、focus、axe                                          |
 | integration | `src/components/map/MapVisitListPanel.integration.test.tsx`     | 表示のみの一覧の見出しと、閉じるbutton                                                                                               |
 | integration | `src/components/ItemEditDialog.sharedHall.integration.test.tsx` | memberの端末で、品目の編集dialogのhallの選択が止まること                                                                             |
 | unit        | `domain/itemEntryRules.test.ts`、`bridge/sharingBridge.test.ts` | memberの入口の規則。監視するmemberの指定が、同期の読み込みの前後で伝わること                                                         |
@@ -649,6 +649,11 @@ M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-featur
 | E2E         | `tests/sharing-browser/sharing-maps-routes.spec.ts`             | 2つのbrowser。配布とhash、入口の停止、hostの選択の反映、置き換えの確認、routeの閲覧と一覧（幅360pxで画面に収まること）、退出での削除 |
 
 fileの場所は、書いていないものは`src/features/sharing/`の下である。
+
+2026-12-16に、同期の帯はアイコンとパネルへ、地図の画面の帯は右下の隅の切り替えのbuttonへ替わった
+（設計13章、10.7）。上の表の`syncState.test.ts`、`SharingMapStatus.integration.test.tsx`、
+routeの閲覧の画面の試験の行は、それに合わせて直した（routeの閲覧の画面の試験のfileは、
+`SharingRouteViewBar.integration.test.tsx`だった）。
 
 上の箇条のうち、M4bで試験していないもの:
 
@@ -904,7 +909,8 @@ M4の時点（2026-12-12）:
 - 複数のbrowser contextを使う同期の試験（`tests/sharing-browser/sharing-sync.spec.ts`）は、2件ある。
   どちらも、hostとmemberが、同じ品目のeventを先に持ち、memberは招待から参加して、そのeventへ
   結び付ける。1件目は、emulatorと実際のrulesに対して、次を確かめる。
-  - 両方の端末のheaderに、同期済みであることが文で出る。memberの帯に2人が並ぶ。
+  - 両方の端末のheaderに、同期済みであることが文で出る。memberの帯に2人が並ぶ（2026-12-16から、
+    同期の状態のアイコンと、開いたパネルで確かめる。この章の末尾の「2026-12-16の画面の変更」）。
   - memberの購入状態の変更が、hostの画面へ届く。「誰が」の印と通知が出る。hostの画面にdialogが
     出ず、その品目の保護の表示が変わらない。
   - hostの購入状態（売切）と備考の変更が、memberの画面へ届く。売切にしたhostの端末には、既存の確認
@@ -918,7 +924,8 @@ M4の時点（2026-12-12）:
   - memberが再読み込みした後も、同期済みになり、値が保たれている。
   - memberが「通知を止める」を選ぶと、他のmemberの通知が消え、設定が共有専用のdatabaseへ保存
     される。再読み込みの後も止まったままで、hostの変更は、通知なしで届く。通知が無い状態で、
-    keyboardで外しても、欄は残り、focusもそこに残る。
+    keyboardで外しても、欄は残り、focusもそこに残る（2026-12-16から、この設定は未読の印だけを止め、
+    通知は残る。この章の末尾）。
 - 2件目は、地図のあるeventで、focus modeと地図のpopupを操作する。
   - memberがfocus modeで購入状態を変えると、hostの画面へ届き、「誰が」の印が出る。
   - memberが地図のspaceを開き、popupからitemの編集を開く。内容の欄（サークル名、数量）は変更
@@ -955,7 +962,8 @@ M4の時点（2026-12-12）:
     いないときの理由、止まったroomの理由、要確認の一覧（両方の値、送り直し、破棄、Escape、focus）、
     通知（閉じる、止める、新しい2件だけを並べる）、「誰が」の印（行を描き直さない。共有していない
     eventでは購読しない）、keyboardのfocus（「再確認」の間、通知を閉じた後、「通知を止める」を
-    外した後、要確認の最後の1件を決めた後、一覧をEscapeで閉じた後）。
+    外した後、要確認の最後の1件を決めた後、一覧をEscapeで閉じた後）。帯、通知の並べ方、「通知を
+    止める」は、2026-12-16に変わった（この章の末尾）。
   - 入口で断った理由の読み上げ用の領域（`ItemEntryNotice.integration.test.tsx`）: 領域が先に文書に
     あること、同じ理由が続いても入れ直すこと、数秒で空に戻ること。
   - 受信した変更の反映（`externalItemChanges.test.ts`）と、application stateの検査と受け渡し
@@ -964,7 +972,8 @@ M4の時点（2026-12-12）:
   cache由来のsnapshotと、この端末の書込が確定していないsnapshotを、共有moduleへ渡さない。cacheの
   後の最初のserverのsnapshotは全件として読み、その後は変わった分だけを読む。roomとmemberの
   listenerも、cache由来のsnapshotを渡さない。
-- 「通知を止める」の設定の保存（`SHR-UX-008`）: 同期のsession（`sharingSync.test.ts`。保存した
+- 「通知を止める」の設定の保存（`SHR-UX-008`。2026-12-16から、未読の印を付けない設定である。保存の
+  動きは変わらない）: 同期のsession（`sharingSync.test.ts`。保存した
   設定で始まること、tabで選んだ値が保存済みの値より優先されること、保存できないときはそのtabだけで
   有効なこと）、保存領域（`sharingRepository.integration.test.ts`。初期値、保存と読み込み、roomを
   削除しても残ること、読めない記録を書き換えないこと）、tabをまたぐ読み込み
@@ -1014,7 +1023,8 @@ M4の時点（2026-12-12）:
       始まる。roomのitemが1件でも残るevent、送っている途中の追加だけが重なるevent、itemが無い
       roomは、止めない。hostが最後の1件を削除すると、その削除を送らずに止まる。
     - 2つのbrowser（`sharing-sync.spec.ts`）: hostが、同じ名前で別の品目のbackupを復元すると、帯が
-      「共有停止中」と理由を表示する。memberの品目は変わらず、memberの記録はhostの別の品目へ
+      「共有停止中」と理由を表示する（2026-12-16から、アイコンが「共有停止中」になり、パネルに理由が
+      出る）。memberの品目は変わらず、memberの記録はhostの別の品目へ
       入らない。「もう一度つなぐ」を押しても止まったままである。元の品目のbackupを復元すると、
       同期済みに戻り、その間のmemberの記録が届く。
   - 担当でないtabのroomの画面（`SharingFlows.integration.test.tsx`。2件）: 理由が表示され、loginを
@@ -1058,6 +1068,70 @@ M4の時点（2026-12-12）:
   追加のdialog、限数の未入力の一覧の、入力の規則の画面の試験（型と手順は、試験のある画面と同じ
   である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
   ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
+
+2026-12-16の画面の変更（設計13章の「2026-12-16に変えた画面」と、10.7の「2026-12-16に変えたもの」）:
+上の「M4の時点」より後の箇条のうち、同期の帯、帯の下の通知、「通知を止める」、地図の画面の帯に
+ついての部分は、変更の前の画面で書いてある。確かめることは、次のように変わる。
+
+- 同期の状態: headerの文ではなく、同期の状態のアイコン（状態ごとの形と、buttonの名前）と、アイコンを
+  押して開くパネルの文で確かめる。memberは、パネルの中の一覧に並ぶ。「再確認」「もう一度つなぐ」
+  「要確認を開く」は、パネルの中にある。
+- アイコンの場所: 編集modeではheader、実行modeとfocus modeではfooter、どちらも無い画面では左下の隅。
+  狭い画面（スマートフォンの幅）で、アイコンとパネルが画面に収まる。
+- 通知: パネルの中の「注意」と「お知らせ」に、新しい順で並ぶ。1件ずつ閉じられ、「お知らせをすべて
+  閉じる」は、お知らせだけを閉じる。新しい2件だけを並べることと、「前の通知を表示」は、無い。
+  アイコンの印（右上の未読、左上の注意、右下の件数）が、内容に合っている。
+- 設定: 「ほかの人の変更・参加・退出では、未読の印を付けない」を選んでも、通知は残り、未読の印だけが
+  付かない。注意の印は付く。設定の保存と読み込みは、変わらない。
+- roomが止まったとき: eventを開いている間に止まると、アプリの通知が1回出る。開いた時点で既に
+  止まっていたroomでは、出ない。お知らせ、注意、要確認では、アプリの通知は出ない。
+- routeの閲覧: 右下の隅のbuttonを押すたびに、自分、他のmember、自分、と替わる。buttonには、誰の回る
+  順番かが、色と頭文字で出る（名前は出さない。名前と「表示のみ」の文は、buttonの名前に入る）。他の
+  memberの間は、破線の枠と、隅の件数が出て、「一覧」のbuttonが出る。件数、最後の更新の時刻、場所を
+  決められない品目の件数は、一覧の見出しの下に出る。保存状態の表示と重ならない。
+- lockを持たないtabの表示（「別のタブで共有中」「再読み込みが必要」）: 1行で出て、説明は「詳細」で
+  開く。
+- focus: パネルをEscapeまたは「閉じる」で閉じると、アイコンへ戻る。通知を閉じた後は、残っている
+  通知の閉じるbuttonへ、無ければ「再確認」へ移る。要確認の最後の1件を決めた後は、「再確認」へ移る。
+  「一覧」のbuttonが消えるときは、切り替えのbuttonへ移る。
+- 読み上げ用の領域（`role="status"`、`aria-live`）は、この3つの表示には置かないので、確かめない
+  （13章）。buttonの名前、`aria-expanded`、dialogの名前と、axeの検査は、残す。
+
+2026-12-16の画面の変更で確かめたこと（branch `claude/sharing-sync-icon`。commitの前の作業treeで実行した）:
+
+- 画面の試験（jsdom）: `SharingSync.integration.test.tsx`は61件（アイコンの状態と印、置き場所、パネルの
+  文、通知の2つの組、未読の印と設定、止まったときの1回の通知、既読の位置、パネルをheaderへ付けること、
+  focus）、`SharingMapStatus.integration.test.tsx`は16件、
+  `SharingRouteViewButton.integration.test.tsx`は37件（押す順、色と頭文字、隅の印、buttonの名前、
+  一覧へ渡す説明、focus）、`SharingStatus.integration.test.tsx`は7件（新規）である。
+  `AppHeaderShell`、`SummaryBar`、`MapVisitListPanel`の試験に、空きと説明の行の確認を足した。
+- `npm run test:unit`は4113件、`npm run test:integration`は1631件、`npm run test:worker`は309件が
+  通った（失敗0件）。`npm run typecheck`、`npm run lint`、`npm run format:check`、
+  `npm run test:encoding`、`verify:architecture`、`verify:test-project-membership`、
+  `verify:coverage-policy`、`verify:dependency-usage`も通った。
+- 2つのbrowser（`npm run test:sharing-browser`）: 22件が通った（失敗0件）。`sharing-sync.spec.ts`に、
+  アイコンの置き場所（編集modeはheader、実行modeとfocus modeはfooter）、未読の印、幅360pxでアイコンと
+  パネルが画面に収まることを足した。`sharing-maps-routes.spec.ts`に、切り替えのbuttonの大きさ
+  （44〜48px）と場所（右下。保存状態の表示より上）、スマートフォンのlayout（幅390pxで読み込んだ画面）
+  での同じ確認、「利用するマップ」の行がheaderの上にある画面で、開いたパネルがheaderとアイコンを
+  覆わないこと（1件の試験を新しく足した）を入れた。
+- 見つけて直したもの: 「利用するマップ」の行がheaderの上にある画面で、開いたパネルがheaderと
+  アイコンを覆った（パネルを画面の上から置いていた）。パネルをheaderに付けて直した（設計13章の
+  「パネルの場所」）。パネルにfocusがある間にheaderが画面から無くなると、focusが失われた。パネルが
+  新しい場所へ描かれた後に、focusを戻すようにした。
+- gateが閉じているbuild: `npm run build:app`でbuildし、一般機能のbrowserの試験
+  （`playwright test --grep-invert "@shopping-performance|@shopping-large-list-diagnostic" --workers=4`）
+  は628件が通り（失敗0件。54件は対象外）、`@a11y`の2件も通った。buildの出力には、アイコン、パネル、
+  切り替えのbuttonの印（`sharing-sync-icon`、`sharing-sync-panel`、`sharing-route-toggle`）と、
+  止まったときの通知の文が無く、空きの印（`data-status-slot`）だけがある。`npm run build:release-a`の検証の段
+  （`verify-release-a-build.mjs`）は、commitしていないsourceでは「dirty」として止まるので、実行できて
+  いない。commitの後に、cleanな作業treeで確かめる。
+- 確かめていないこと: 性能（性能4群は測っていない。性能未確認）。実機（Android、iOS）での表示。
+  隅に単独で出るアイコン（headerもfooterも無い画面）のbrowserでの確認（画面の試験では確かめた）。
+  lockを持たないtabの1行の表示のbrowserでの確認（画面の試験では確かめた）。
+- 前からあり、この変更では変えていないもの: 幅の狭い画面で、他のmemberの回る順番の一覧
+  （`MapVisitListPanel`）を開いている間、保存状態の表示が一覧の上に出たままになる（自分の訪問リストの
+  画面では隠れる）。
 
 ## 10. offlineと回復matrix
 
@@ -1387,15 +1461,24 @@ rulesが全拒否の間は、loginの後に、roomの一覧と招待のpreview�
 `npm run test:a11y`）と、名前・役割・読み上げ用の領域の実装は、取り除かず、通る状態を保つ。keyboard、
 focus、狭い画面、色以外の状態表現は、引き続き確かめる。
 
+2026-12-16の利用者の決定（`AGENTS.md`の「共有の同期の表示には、読み上げ用の領域を置かない」）: 同期の
+状態のアイコンとパネル、地図の画面の回る順番を表示する人の切り替え、「別のタブで共有中」「再読み込みが
+必要」の表示には、読み上げ用の領域（`role="status"`、`aria-live`）を置かない。上の「取り除かず」の
+うち、無くした帯と、この表示にあった領域の部分だけを改める。buttonの名前（`aria-label`）、開閉の状態
+（`aria-expanded`）、パネルとdialogの名前は付け、自動検査は通る状態を保つ。入口で断った理由の領域
+（`role="alert"`）など、ほかの読み上げ用の領域は、取り除かない。
+
 WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 
 - 共有入口からlogin／create／join／leave／closeまでkeyboardだけで操作できる。
 - dialogの初期focus、trap、Esc、close後のfocus復帰。
 - accessible name、heading、dialog title、form error関連付け。
-- syncing、offline、conflict、成功、失敗、他のmemberの変更を適切なlive regionで通知する。
+- syncing、offline、conflict、成功、失敗、他のmemberの変更を適切なlive regionで通知する（同期の状態と、
+  他のmemberの変更は、対象外。2026-12-16の決定で、アイコンとパネルにはlive regionを置かない）。
 - 状態と、変更したmemberを色だけで表現しない。
 - 他のmemberのrouteを見ていること、誰のrouteか、最終更新時刻を、色以外でも示し、screen readerで
-  分かる。routeを見るmemberの選択をkeyboardで操作できる。
+  分かる。routeを見るmemberの選択をkeyboardで操作できる（2026-12-16から、選択は、右下の隅の
+  切り替えのbuttonで行う。最終更新時刻は、一覧の見出しの下に出る）。
 - QRと同値のURLをtextで利用できる。
 - 200% zoomとreflow（対象外。2026-12-13の決定）。狭い画面（スマートフォンの幅）での表示は、確かめる。
 - contrast、touch target、reduced motion。
@@ -1424,6 +1507,8 @@ chromium。scriptがkeyを押し、focusの位置と画面を記録した。人�
 - 見ていないもの: 変更したmemberの表示、routeを見るmemberの選択、取り込みと地図の画面の、keyboardでの
   操作と狭い幅。live regionの通知。contrast、reduced motion。通知がfocusを奪わないこと。結果不明と、
   上限のための待機の表示。Edgeと、実際の端末。
+- この確認は、2026-12-16の画面の変更（設計13章）の前のbuildで行った。同期の表示についての結果
+  （語と記号、「要確認を開く」の大きさ）は、headerの帯のものである。
 
 ### 13.1 M3の画面のscreen readerでの確認
 

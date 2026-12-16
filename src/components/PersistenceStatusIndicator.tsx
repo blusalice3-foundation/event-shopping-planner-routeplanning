@@ -134,6 +134,8 @@ const PersistenceStatusIndicator: React.FC<PersistenceStatusIndicatorProps> = ({
 
   return (
     <div
+      // 出ている間、この表示のすぐ上へ置く部品（共有の、回る順番の切り替え）が位置を知るための印。
+      data-save-status-pill=""
       className={`pointer-events-none fixed bottom-[calc(max(var(--footer-height,0px),var(--bottom-overlay-inset,0px))+1rem)] right-4 z-[80] rounded-full border px-3 py-1.5 text-xs font-medium shadow ${
         // 下からのシート（狭い画面）やダイアログ・訪問リストが開いている間は、中のボタンに重なるため「保存済み」だけ隠す。
         status === "saved"

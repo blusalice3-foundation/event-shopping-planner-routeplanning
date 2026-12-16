@@ -153,6 +153,10 @@ export interface RoomSyncView {
 export interface SharingSyncState {
   rooms: readonly RoomSyncView[];
   notices: readonly SyncNotice[];
+  /**
+   * The user's setting: the icon does not mark what the other members did
+   * as unread. The notices themselves are kept either way.
+   */
   noticesMuted: boolean;
 }
 

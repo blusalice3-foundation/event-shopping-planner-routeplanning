@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import { SpaceNavigatorFooterButton } from "../../features/space-navigation/components/SpaceNavigatorFooterButton";
 import { useOptionalSpaceNavigator } from "../../features/space-navigation/SpaceNavigatorContext";
+import { StatusSlot } from "../../features/app-shell/statusSlots";
 import {
   clearFooterHeightAttribute,
   setFooterHeightAttribute,
@@ -179,6 +180,11 @@ export function FocusModeFooterPortal({
                 : "flex items-center gap-[0.75em]"
             }
           >
+            {/* フッターの空き。共有中だけ、同期の状態のアイコンが入る。 */}
+            <StatusSlot
+              name="footer"
+              className="relative h-[2.25em] w-[2.25em] flex-none"
+            />
             <SpaceNavigatorFooterButton compact={compact} scaleWithParent />
             <div
               className={

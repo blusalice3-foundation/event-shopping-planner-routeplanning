@@ -469,8 +469,10 @@ export function createSharingSync(
       for (const listener of [...listeners]) listener();
     });
   };
+  // Every notice is kept, muted or not: the screen shows them only when the
+  // user opens the panel of the sync state. The setting decides whether the
+  // icon marks the news of the other members as unread (2026-12-16).
   const notify = (text: string, tone: SyncNotice["tone"]): void => {
-    if (noticesMuted && tone === "info") return;
     if (notices.some((entry) => entry.text === text)) return;
     notices = [
       ...notices.slice(-(NOTICE_LIMIT - 1)),
@@ -480,7 +482,6 @@ export function createSharingSync(
   };
   const muteNotices = (muted: boolean): void => {
     noticesMuted = muted;
-    if (muted) notices = notices.filter((notice) => notice.tone !== "info");
     publish();
   };
   const setPhase = (room: Room, phase: RoomSyncPhase): void => {

@@ -17,6 +17,7 @@ import EventRenameDialog from "../../../components/EventRenameDialog";
 import ExportOptionsDialog from "../../../components/ExportOptionsDialog";
 import BulkActionControls from "../../../components/BulkActionControls";
 import SummaryBar from "../../../components/SummaryBar";
+import { StatusSlotFooterCover } from "../statusSlots";
 import VisitListPanel from "../../../components/VisitListPanel";
 import {
   BlockDefinitionPanel,
@@ -937,6 +938,8 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             data-hides-saved-status=""
             className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2"
           >
+            {/* このバーはフッターを覆う。出ている間、フッターの空きを使わせない。 */}
+            <StatusSlotFooterCover />
             <div className="flex items-center justify-between gap-2">
               <BulkActionControls
                 onSort={

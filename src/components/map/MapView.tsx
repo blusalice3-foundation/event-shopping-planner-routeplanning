@@ -198,6 +198,8 @@ interface MapViewProps {
    * 共有で、他の参加者の回る順番を表示している間に使う。
    */
   visitListHeading?: string | null;
+  /** その一覧の見出しの下に出す説明（件数、最後に更新された時刻など）。 */
+  visitListNote?: string;
   onVisitListClose?: () => void;
 }
 
@@ -247,6 +249,7 @@ const MapView: React.FC<MapViewProps> = ({
   onViewportChange,
   numberCellOutlineStyle = "rounded",
   visitListHeading = null,
+  visitListNote,
   onVisitListClose,
 }) => {
   const { begin, isCurrent, isVisible, transfer, invalidate } =
@@ -2317,6 +2320,7 @@ const MapView: React.FC<MapViewProps> = ({
         isOpen={isVisitListOpen || shownVisitListOpen}
         onClose={handleVisitListClose}
         heading={visitListHeading ?? undefined}
+        note={shownVisitListOpen ? visitListNote : undefined}
         items={filteredItems}
         executeModeItemIds={displayRouteVisitItemIds}
         blocks={filteredMapData.blocks}

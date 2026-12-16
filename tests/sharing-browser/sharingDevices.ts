@@ -2,6 +2,7 @@ import {
   expect,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 
@@ -284,6 +285,57 @@ export const closePanel = async (page: Page): Promise<void> => {
   await panel.getByRole("button", { name: "閉じる" }).click();
   await expect(panel).toBeHidden();
 };
+
+/**
+ * The icon that says how the sync of the shared event on the screen stands.
+ * It is there without any operation of the user, in the header or in the
+ * footer, and carries the state in its attributes (`data-sync-tone`,
+ * `data-sync-phase`, `data-sync-pending`, ...) and in its name.
+ */
+export const syncIcon = (page: Page): Locator =>
+  page.getByTestId("sharing-sync-icon");
+
+/**
+ * The panel the icon opens, which holds the words: the state, the members,
+ * the notices and the controls. Opens it if it is closed. A press anywhere
+ * else on the page closes it again, and it lies over what is below it: close
+ * it (`closeSyncPanel`) before the page is used for something else.
+ */
+export const openSyncPanel = async (page: Page): Promise<Locator> => {
+  const panel = page.getByTestId("sharing-sync-panel");
+  if ((await syncIcon(page).getAttribute("aria-expanded")) !== "true")
+    await syncIcon(page).click();
+  await expect(panel).toBeVisible();
+  return panel;
+};
+
+/** Closes the panel of the sync state with its own button, if it is open. */
+export const closeSyncPanel = async (page: Page): Promise<void> => {
+  const panel = page.getByTestId("sharing-sync-panel");
+  if (await panel.isVisible())
+    await panel.getByTestId("sharing-sync-close").click();
+  await expect(panel).toBeHidden();
+};
+
+/**
+ * Whether a press at the centre of `part` would reach it: nothing lies over
+ * it there. With `within` (a selector of an ancestor of `part`), whether the
+ * press would reach something inside that ancestor. The page is not
+ * scrolled for it, as it would be for a click.
+ */
+export const onTopAtCentre = (
+  part: Locator,
+  within?: string,
+): Promise<boolean> =>
+  part.evaluate((element, selector) => {
+    const box = element.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      box.x + box.width / 2,
+      box.y + box.height / 2,
+    );
+    const container = selector ? element.closest(selector) : element;
+    return container !== null && container.contains(top);
+  }, within);
 
 /**
  * From the event list: opens sharing and logs in. The app comes back from

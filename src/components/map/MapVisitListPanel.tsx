@@ -17,6 +17,8 @@ interface MapVisitListPanelProps {
   onJumpToCell: (row: number, col: number) => void;
   /** 見出し。回る順番が誰のものかを示すときに渡す（既定は「訪問先リスト」）。 */
   heading?: string;
+  /** 見出しの下に出す説明。回る順番について分かっていることを示すときに渡す。 */
+  note?: string;
 }
 
 interface VisitCellInfo {
@@ -37,6 +39,7 @@ const MapVisitListPanel: React.FC<MapVisitListPanelProps> = ({
   blocks,
   onJumpToCell,
   heading = "訪問先リスト",
+  note,
 }) => {
   // 開いたときに、閉じるボタンへ focus を移す（keyboard で読んで閉じられるようにする）。
   const closeRef = React.useRef<HTMLButtonElement>(null);
@@ -128,6 +131,15 @@ const MapVisitListPanel: React.FC<MapVisitListPanelProps> = ({
           </svg>
         </button>
       </div>
+
+      {note && (
+        <p
+          data-testid="map-visit-list-note"
+          className="m-0 border-b border-slate-200 px-4 py-2 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-300"
+        >
+          {note}
+        </p>
+      )}
 
       {/* リスト */}
       <div className="flex-1 overflow-y-auto">

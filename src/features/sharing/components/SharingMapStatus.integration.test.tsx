@@ -1,13 +1,14 @@
 /**
- * The part of the sync line that tells about the maps, halls, per-day
- * settings and routes of a room (M4b): what is being sent or received, what
- * waits, and what could not be handled. The sync state is the test's own, so
- * every state can be put on the screen.
+ * The part of the panel of the sync state that tells about the maps, halls,
+ * per-day settings and routes of a room (M4b): what is being sent or
+ * received, what waits, and what could not be handled. The sync state is the
+ * test's own, so every state can be put on the screen.
  */
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import { describe, expect, it, vi } from "vitest";
 import { idleSharingSyncBridge } from "../../../test/sharingFixtures";
+import { StatusSlot } from "../../app-shell/statusSlots";
 import type { SharingBridge } from "../bridge/sharingBridge";
 import { MEMBER_COLORS, type MemberDocument } from "../domain/roomDocuments";
 import {
@@ -19,7 +20,7 @@ import {
 } from "../domain/syncState";
 import type { SharingClientState } from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord, SharingRole } from "../types";
-import SharingSyncStrip from "./SharingSyncStrip";
+import SharingSyncIndicator from "./SharingSyncIndicator";
 
 const ROOM = "room-1";
 const EVENT = "夏の即売会";
@@ -131,20 +132,27 @@ const clientOf = (uid: string): SharingClientState => ({
   inviteNotice: null,
 });
 
-/** The strip of the event, over the room as `role` follows it. */
+/**
+ * The icon of the event, over the room as `role` follows it, with its panel
+ * open: the part about the maps and routes is in the panel.
+ */
 function renderStrip(role: SharingRole, over: Partial<RoomSyncView> = {}) {
   const fake = fakeSyncBridge(stateOf(roomOf(role, over)));
-  // The page around the strip gives it a landmark; here `main` stands for it.
+  // The header of the page has the place of the icon and is a landmark; here
+  // `main` stands for it.
   render(
     <main>
-      <SharingSyncStrip
+      <StatusSlot name="header" />
+      <SharingSyncIndicator
         link={linkOf(role)}
         client={clientOf(role)}
+        mode="edit"
         onOpenSharing={vi.fn()}
         bridge={fake.bridge}
       />
     </main>,
   );
+  fireEvent.click(screen.getByTestId("sharing-sync-icon"));
   return {
     /** The room changes, as when the sync session publishes a new state. */
     publish: (next: Partial<RoomSyncView>) =>
@@ -153,30 +161,37 @@ function renderStrip(role: SharingRole, over: Partial<RoomSyncView> = {}) {
   };
 }
 
-const mapStatus = () => screen.getByTestId("sharing-map-status");
+const icon = () => screen.getByTestId("sharing-sync-icon");
+const panel = () => screen.getByTestId("sharing-sync-panel");
+const mapStatus = () => within(panel()).getByTestId("sharing-map-status");
 const queryMapStatus = () => screen.queryByTestId("sharing-map-status");
+/** The line of what is being sent or received, and of what waits. */
+const statusLine = (): HTMLElement => {
+  const line = mapStatus().querySelector<HTMLElement>(":scope > p");
+  if (!line) throw new Error("the part about the maps has no line");
+  return line;
+};
+const queryStatusLine = () => mapStatus().querySelector(":scope > p");
 
 describe("maps being sent or received", () => {
   it("tells the host how many maps have been sent, of how many", () => {
     renderStrip("host", {
       maps: mapsOf({ working: true, done: 1, total: 3, settled: false }),
     });
-    expect(within(mapStatus()).getByRole("status")).toHaveTextContent(
-      /^地図を送っています… 1 \/ 3枚$/,
-    );
+    expect(statusLine()).toHaveTextContent(/^地図を送っています… 1 \/ 3枚$/);
   });
 
   it("tells a member how many maps have been received, and follows the count", () => {
     const { publish } = renderStrip("member", {
       maps: mapsOf({ working: true, done: 0, total: 2, settled: false }),
     });
-    const line = within(mapStatus()).getByRole("status");
+    const line = statusLine();
     expect(line).toHaveTextContent(/^地図を受け取っています… 0 \/ 2枚$/);
 
     publish({
       maps: mapsOf({ working: true, done: 1, total: 2, settled: false }),
     });
-    // The same element is kept, so a change of its text is announced.
+    // The open panel follows the state, in the same line.
     expect(line).toBeInTheDocument();
     expect(line).toHaveTextContent(/^地図を受け取っています… 1 \/ 2枚$/);
 
@@ -188,26 +203,20 @@ describe("maps being sent or received", () => {
     renderStrip("member", {
       maps: mapsOf({ working: true, done: 0, total: 0, settled: false }),
     });
-    expect(within(mapStatus()).getByRole("status")).toHaveTextContent(
-      /^地図を受け取っています…$/,
-    );
+    expect(statusLine()).toHaveTextContent(/^地図を受け取っています…$/);
   });
 });
 
 describe("changes that have not reached the others", () => {
   it("says that changes of maps and settings are not sent yet", () => {
     renderStrip("host", { maps: mapsOf({ unsent: true }) });
-    expect(within(mapStatus()).getByRole("status")).toHaveTextContent(
-      UNSENT_MAPS,
-    );
+    expect(statusLine()).toHaveTextContent(UNSENT_MAPS);
     expect(mapStatus()).not.toHaveTextContent(UNSENT_ROUTE);
   });
 
   it("says that a change of the route is not sent yet", () => {
     renderStrip("member", { routes: routesOf({ unsent: true }) });
-    expect(within(mapStatus()).getByRole("status")).toHaveTextContent(
-      UNSENT_ROUTE,
-    );
+    expect(statusLine()).toHaveTextContent(UNSENT_ROUTE);
     expect(mapStatus()).not.toHaveTextContent("地図、ブロック、ホール");
   });
 
@@ -216,7 +225,7 @@ describe("changes that have not reached the others", () => {
       maps: mapsOf({ unsent: true }),
       routes: routesOf({ unsent: true }),
     });
-    const line = within(mapStatus()).getByRole("status");
+    const line = statusLine();
     expect(line).toHaveTextContent(UNSENT_MAPS);
     expect(line).toHaveTextContent(UNSENT_ROUTE);
   });
@@ -226,7 +235,7 @@ describe("changes that have not reached the others", () => {
       maps: mapsOf({ working: true, done: 0, total: 1, unsent: true }),
       routes: routesOf({ unsent: true }),
     });
-    const line = within(mapStatus()).getByRole("status");
+    const line = statusLine();
     expect(line).toHaveTextContent("地図を送っています… 0 / 1枚");
     expect(line).not.toHaveTextContent("地図、ブロック、ホール");
     // The route is another matter: it still waits.
@@ -255,7 +264,12 @@ describe("what could not be sent or taken in", () => {
         .map((entry) => entry.textContent),
     ).toEqual([...MAP_PROBLEMS, ROUTE_PROBLEM].map((text) => `注意：${text}`));
     // Nothing is being sent and nothing waits: no line beside the list.
-    expect(within(mapStatus()).queryByRole("status")).toBeNull();
+    expect(queryStatusLine()).toBeNull();
+    // The icon and the heading of the panel say that something is wrong.
+    expect(icon()).toHaveAttribute("data-sync-tone", "attention");
+    expect(screen.getByTestId("sharing-sync-status")).toHaveTextContent(
+      "共有：地図・回る順番を確認",
+    );
   });
 
   it("lists the problem of the route alone", () => {
@@ -273,9 +287,7 @@ describe("what could not be sent or taken in", () => {
         problems: [MAP_PROBLEMS[0]],
       }),
     });
-    expect(within(mapStatus()).getByRole("status")).toHaveTextContent(
-      "地図を送っています… 1 / 2枚",
-    );
+    expect(statusLine()).toHaveTextContent("地図を送っています… 1 / 2枚");
     expect(within(mapStatus()).getByRole("listitem")).toHaveTextContent(
       MAP_PROBLEMS[0],
     );
@@ -285,7 +297,8 @@ describe("what could not be sent or taken in", () => {
 describe("while there is nothing to tell", () => {
   it("is not on the screen where the session shares no maps and routes", () => {
     renderStrip("member");
-    expect(screen.getByTestId("sharing-sync-strip")).toBeInTheDocument();
+    expect(icon()).toHaveAttribute("data-sync-tone", "synced");
+    expect(panel()).toHaveTextContent("共有：同期済み");
     expect(queryMapStatus()).toBeNull();
   });
 
@@ -308,12 +321,10 @@ describe("while there is nothing to tell", () => {
     publish({ maps: mapsOf() });
     expect(queryMapStatus()).toBeNull();
 
-    // The room is no longer followed: the strip says so, without this part.
+    // The room is no longer followed: the panel says so, without this part.
     publish({ maps: mapsOf({ unsent: true }) });
     publishState(EMPTY_SYNC_STATE);
-    expect(screen.getByTestId("sharing-sync-strip")).toHaveTextContent(
-      "共有：同期していません",
-    );
+    expect(panel()).toHaveTextContent("共有：同期していません");
     expect(queryMapStatus()).toBeNull();
   });
 });
@@ -327,7 +338,7 @@ describe("how the state is told", () => {
     });
     const status = mapStatus();
     // The waiting changes start with the word for it …
-    const line = within(status).getByRole("status");
+    const line = statusLine();
     expect(line.textContent).toMatch(/^未送信：/);
     expect(line.textContent?.match(/未送信：/g)).toHaveLength(2);
     // … and a problem with the word for a caution, as text of its own.
@@ -338,6 +349,16 @@ describe("how the state is told", () => {
     // No part of it is an image, a title or a hidden label only.
     expect(status.querySelector("img, svg, [title], [aria-hidden]")).toBeNull();
     expect(status).toBeVisible();
+  });
+
+  it("is not on the screen until the icon is pressed", () => {
+    renderStrip("host", { maps: mapsOf({ unsent: true }) });
+    expect(mapStatus()).toHaveTextContent(UNSENT_MAPS);
+    fireEvent.click(screen.getByTestId("sharing-sync-close"));
+    expect(queryMapStatus()).toBeNull();
+    // The icon alone still tells that something waits, not that all is sent.
+    expect(icon()).toHaveAttribute("data-sync-tone", "working");
+    expect(icon()).toHaveAccessibleName("共有の状態：未送信あり");
   });
 
   it("gives a screen reader no violation to report in a state with everything", async () => {

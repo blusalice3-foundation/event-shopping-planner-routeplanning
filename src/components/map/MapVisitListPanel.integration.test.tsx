@@ -119,6 +119,52 @@ describe("MapVisitListPanel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("shows what is known about the visits below the heading when a note is given", () => {
+    const note =
+      "1件。最後の更新 12/14 12:05（その後の変更が、まだ届いていないことがあります）。";
+    const panelOf = (given?: string) => (
+      <MapVisitListPanel
+        isOpen={true}
+        onClose={vi.fn()}
+        items={[makeItem({ id: "one", circle: "Circle A", number: "1a" })]}
+        executeModeItemIds={["one"]}
+        blocks={blocks}
+        onJumpToCell={vi.fn()}
+        heading="ほしさんの回る順番（表示のみ）"
+        note={given}
+      />
+    );
+    const { rerender } = render(panelOf(note));
+
+    const panel = screen.getByRole("complementary", {
+      name: "ほしさんの回る順番（表示のみ）",
+    });
+    const shown = within(panel).getByTestId("map-visit-list-note");
+    expect(shown.tagName).toBe("P");
+    expect(shown.textContent).toBe(note);
+    // Between the heading and the visits.
+    const heading = within(panel).getByRole("heading", {
+      name: "ほしさんの回る順番（表示のみ）",
+    });
+    const visit = within(panel).getByText("Circle A");
+    expect(
+      heading.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      shown.compareDocumentPosition(visit) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // The note follows what is known, and leaves when nothing is.
+    rerender(panelOf("2件。更新された時刻は分かりません。"));
+    expect(screen.getByTestId("map-visit-list-note").textContent).toBe(
+      "2件。更新された時刻は分かりません。",
+    );
+    rerender(panelOf(""));
+    expect(screen.queryByTestId("map-visit-list-note")).toBeNull();
+    rerender(panelOf(undefined));
+    expect(screen.queryByTestId("map-visit-list-note")).toBeNull();
+  });
+
   it("keeps its usual heading without one, and shows nothing while closed", () => {
     const { rerender } = render(
       <MapVisitListPanel
@@ -134,6 +180,8 @@ describe("MapVisitListPanel", () => {
       screen.getByRole("complementary", { name: "訪問先リスト" }),
     ).toBeInTheDocument();
     expect(screen.getByText("訪問先がありません")).toBeInTheDocument();
+    // Its own list of visits has nothing to explain.
+    expect(screen.queryByTestId("map-visit-list-note")).toBeNull();
 
     rerender(
       <MapVisitListPanel

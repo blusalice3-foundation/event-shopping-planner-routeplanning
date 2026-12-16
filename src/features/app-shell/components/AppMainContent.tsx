@@ -788,6 +788,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           visitListHeading={
             shownRoute?.view.list.open ? shownRoute.view.list.heading : null
           }
+          visitListNote={shownRoute?.view.list.note}
           onVisitListClose={closeShownRouteList}
         />
       )}

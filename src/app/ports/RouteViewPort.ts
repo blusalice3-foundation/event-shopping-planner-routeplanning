@@ -18,10 +18,12 @@ export interface ExternalRouteView {
   readonly refusal: string;
   /**
    * The list of the visits of this route, in its order: read only, shown by
-   * the map screen beside the map. `heading` says whose route it is.
+   * the map screen beside the map. `heading` says whose route it is, and
+   * `note` what is known about it (how many visits, when it was last changed).
    */
   readonly list: {
     readonly heading: string;
+    readonly note?: string;
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
   };

@@ -180,13 +180,13 @@ const SharingPanel =
     : null;
 
 const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
-// 同期の状態の帯は、共有中のイベントを開いたときに読み込む。
-const SharingSyncStrip = SHARING_UI_ENABLED
-  ? lazy(() => import("./features/sharing/components/SharingSyncStrip"))
+// 同期の状態のアイコンとパネルは、共有中のイベントを開いたときに読み込む。
+const SharingSyncIndicator = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingSyncIndicator"))
   : null;
-// 回る順番を表示する人の選択は、共有中のイベントの地図を開いたときに読み込む。
-const SharingRouteViewBar = SHARING_UI_ENABLED
-  ? lazy(() => import("./features/sharing/components/SharingRouteViewBar"))
+// 回る順番を表示する人の切り替えは、共有中のイベントの地図を開いたときに読み込む。
+const SharingRouteViewButton = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingRouteViewButton"))
   : null;
 const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
   Object.freeze({});
@@ -2813,11 +2813,47 @@ const App: React.FC = () => {
               )}
           </label>
         )}
+      {/* 同期の状態のアイコン。ヘッダーかフッターの空きへ自分で入るので、ここでは場所を取らない。 */}
+      {followedRoomLink !== null &&
+        !sharedEventReadOnly &&
+        SharingSyncIndicator && (
+          <Suspense fallback={null}>
+            <SharingSyncIndicator
+              link={followedRoomLink}
+              client={sharingClientState}
+              mode={currentMode}
+              onOpenSharing={() => openSharingPanel(followedRoomLink.eventName)}
+              onStopped={(message) =>
+                overlayCommands.status.showSmartInsertToast(message, "error")
+              }
+            />
+          </Suspense>
+        )}
+      {/* 回る順番を表示する人の切り替え。地図の画面の右下の隅へ自分で出る。 */}
+      {followedRoomLink !== null &&
+        !sharedEventReadOnly &&
+        activeEventName !== null &&
+        isMapTab &&
+        SharingRouteViewButton && (
+          <Suspense fallback={null}>
+            <SharingRouteViewButton
+              roomId={followedRoomLink.roomId}
+              selfUid={followedRoomLink.uid}
+              eventName={activeEventName}
+              day={activeEventDate}
+              items={items}
+              mapData={currentMapData}
+              hallDefinitions={
+                recordEntry(hallDefinitions, activeEventName) ?? NO_EVENT_HALLS
+              }
+              onChange={setExternalRouteView}
+            />
+          </Suspense>
+        )}
       <AppHeaderShell
         sharingEntry={sharingEntry}
         notice={
           sharedEventReadOnly ||
-          followedRoomLink !== null ||
           unsavedRecoveryRecords.length > 0 ||
           application.unsavedJournalFailed ||
           autosaveJournalFailed ? (
@@ -2828,40 +2864,6 @@ const App: React.FC = () => {
                   reloadNeeded={sharingState.staleEvents.has(activeEventName)}
                 />
               )}
-              {followedRoomLink !== null &&
-                !sharedEventReadOnly &&
-                SharingSyncStrip && (
-                  <Suspense fallback={null}>
-                    <SharingSyncStrip
-                      link={followedRoomLink}
-                      client={sharingClientState}
-                      onOpenSharing={() =>
-                        openSharingPanel(followedRoomLink.eventName)
-                      }
-                    />
-                  </Suspense>
-                )}
-              {followedRoomLink !== null &&
-                !sharedEventReadOnly &&
-                activeEventName !== null &&
-                isMapTab &&
-                SharingRouteViewBar && (
-                  <Suspense fallback={null}>
-                    <SharingRouteViewBar
-                      roomId={followedRoomLink.roomId}
-                      selfUid={followedRoomLink.uid}
-                      eventName={activeEventName}
-                      day={activeEventDate}
-                      items={items}
-                      mapData={currentMapData}
-                      hallDefinitions={
-                        recordEntry(hallDefinitions, activeEventName) ??
-                        NO_EVENT_HALLS
-                      }
-                      onChange={setExternalRouteView}
-                    />
-                  </Suspense>
-                )}
               <UnsavedChangesRecoveryNotice
                 ready={isInitialized}
                 onResume={application.resumeUnsavedChanges}
