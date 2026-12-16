@@ -169,6 +169,8 @@ M3（2026-12-11）で、次が変わった（内容は5.4）。
 同じMVPへ追加する。その後に、地図の配布、routeの共有の順で追加し、最初の公開にすべて含める
 （2026-12-10決定）。地図とrouteのrulesは、M2でitemのrulesと一緒に作る。
 
+M6の後の、productionの準備は、milestoneには数えず、別の作業として、5.8に記録する（2026-12-16）。
+
 ### 5.1 M0 — 要件と制約の確定
 
 済んだ項目（2026-12-10。内容は要件8.1、protocol 6.3、設計7.1・7.5）:
@@ -2695,6 +2697,80 @@ G5の小さい残り（最小の道筋の3。2026-12-16 09時台。記録は`art
 - 最小の道筋の1〜4は、これで終わった。残るのは、5（productionの準備を、別の作業として立てる）である。
   M6では、production用projectの準備、productionへのdeploy、productionのclient gateを開くことは、
   行っていない。
+
+### 5.8 productionの準備（M6の後の、別の作業）
+
+5.7の「最小の道筋」の5に当たる。M6とは別のsessionで行う。手順の案と、決まっていない点は、
+[運用計画](./sharing-feature-operations.md) 13章にある。本節には、行ったこと、行っていないこと、
+利用者の決定を書く。
+
+守ること（着手のときの指示）:
+
+- production用projectの作成と設定、rulesとindexのdeploy、Firestoreへの書込と削除、Firebase CLIの
+  login、consoleでの変更、Vercelへのdeploy、client gateを開くこと、push、PRの作成、mergeは、利用者の
+  承認を得るまで行わない。承認は、その1回の操作だけのものとして扱う。
+- project ID、account、接続設定の値、addressは、repository、commit、報告へ書かない。test用projectの
+  接続設定は、読むだけにし、productionへ流用しない。service accountのkeyは、扱わない。
+- rules、index、製品のcodeを変える必要が出たら、変える前に、理由と案を利用者へ示す。
+- 測っていない性能は、「性能未確認」と書く。過去の記録と合否は、書き換えない。
+
+着手（2026-12-16。branch `claude/vigilant-nobel-fa9d56`。開始点は、M6のbranchの先頭`881bf16`）:
+
+- 行ったこと（読むだけ）: `AGENTS.md`、`CLAUDE.md`、運用計画、本書の5.7、検証計画の4章・12.1・16章・
+  17章、trace matrixの1章、M6の引き継ぎnoteを読んだ。`.github/workflows/`、`vercel.json`、
+  `vite.config.ts`、`config/provider-policy.json`、buildと配布のscript、releaseの文書を読んだ（一部は、
+  読むだけの補助のagentに調べさせ、要点を自分で読み直した）。
+- 行ったこと（手元の操作）: 自分のbranchを、M6のbranchの先頭へ進めた（fast-forward）。利用者の決定の
+  後に、`git fetch origin main`を1回行った（mainは、`d239eb5`のままで、branchを切った位置から動いて
+  いない）。
+- 行っていないこと: production、test用project、Vercelへの操作。push、PR、merge。Firebase CLIの実行。
+  build、試験、測定の実行。
+
+調べて分かったこと（文書とcodeを読んだ結果。動かしては、いない）:
+
+1. productionへbuildが届く経路が、文書の間で食い違っている（運用計画13.1）。検証計画12.1は、deployは
+   手動のworkflowだけが行う、と書き、`docs/各フェーズのFormal Exit達成.md`は、mainへのpushでVercelが
+   自動で配布するのが従来の運用だ、と書いている。手動のworkflow（`Foundation release`）は、productionへの
+   配布を実行しておらず、共有の6つの値を受け取るstepも無い。
+2. Git連携の自動deployが有効なら、mainへのmergeそのものが、productionへの配信になる。共有が無効の
+   buildでも、CSPの通信先の追加、Service Workerのfileの取り方、最初の起動の通信のやり直しは、今の
+   利用者へ届く。既存のIndexedDBの定義は、変えていない。
+3. 公開されるcommitは、release候補の`19abf29`ではなく、mainのmerge commitになる。`19abf29`の後の
+   commitは、文書、証跡、`AGENTS.md`だけである（`git diff 19abf29 HEAD`で、製品のcode、rules、index、
+   試験、設定、workflowに差が無いことを見た）。
+4. mainとの差は、124 commitである。PRでは、`foundation-quality`（共有が無効のbuildでの検査一式）と、
+   `sharing-rules`（emulatorでのrulesとroom操作の試験）が走る。共有を有効にしたbuildと、共有のbrowser
+   試験は、CIに無い。
+5. 実際のprojectへdeployするscript（`artifacts/sharing-m2-real-check-20261211/project-cli.mjs`）は、
+   test用の設定fileを既定で読む。production用の手順は、運用計画3章で「未整備」だった。
+6. 運用計画に、決まっていない点が残っている: productionのserver gateを開く順、API keyの制限、置いた
+   rulesの確かめ方、監視の頻度、accountの削除の手順、緊急停止の所要時間（運用計画13.8）。
+
+利用者への報告と、決定（2026-12-16）:
+
+- 公開までの手順の一覧（運用計画13.2の形）、gateの状態、判断材料、文書の食い違いを報告し、どこまで
+  進めるかを伺った。
+- 決定: 「手元の準備を進める」。対象は、文書の下書きとcommitだけである。pushは、しない。
+- この決定で行ったこと: 運用計画へ13章（productionの準備と、最初の有効化の案）を足し、3章と冒頭から
+  参照した。検証計画12.1へ、配信の経路の食い違いの注記を足した。本節を書いた。製品のcode、rules、
+  index、試験、設定は、変えていない。
+
+gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。対象は、
+commit `19abf29`である。mainのcommitでは、検査も、性能の測定も、行っていない（性能未確認）。
+
+利用者の判断を求める点（どれも、決まっていない。案は、運用計画13.8）:
+
+1. Vercelの今の設定（Git連携の自動deployの有無、Productionの環境変数、productionのaddress）。利用者が
+   画面で見る。これで、配信の経路（運用計画13.5）が決まる。
+2. `NOT RUN`のgateが3つ残る状態で、productionを有効にするかどうか。「行っていないものとして明記した
+   まま受け入れる」という決定（5.7）はあるが、有効にするという決定は、記録に無い。検証計画17章の
+   「releaseしない条件」のうち、「仮上限と無料枠の実測」は短い利用の分だけ、「rollbackまたは停止手順の
+   検証」はtest用projectとFirebase Hostingでの分だけである。
+3. mainのcommitへ、gateの判定をどう引き継ぐか（運用計画13.8の1）。
+4. productionへのdeployの実行の方法（運用計画13.8の2）と、置いたrulesの確かめ方（同3）。
+5. API keyの制限、server gateをふだん開けておくか、監視の頻度と目安、accountの削除の手順、緊急停止の
+   所要時間（運用計画13.8の4〜8）。
+6. どの手順まで進めるか（運用計画13.2の2-1以降は、どれも、まだ承認されていない）。
 
 ## 6. 主な変更予定箇所
 

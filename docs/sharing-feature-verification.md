@@ -1316,6 +1316,12 @@ AndroidのChrome、installした画面）。結果は設計7.1と、`artifacts/s
 deployされない（deployは、mainを対象にした手動のworkflowだけが行う）。そのため、この確認には、
 確認用の配信先を別に用意する必要がある。productionの配信先は使わない。
 
+2026-12-16の注記: 上の「deployは、mainを対象にした手動のworkflowだけが行う」は、ほかの文書と食い違う。
+`docs/各フェーズのFormal Exit達成.md`の16-2は、mainへのpushでVercelが自動で配布するのが従来の運用だ、と
+書いている。手動のworkflow（`Foundation release`）は、productionへの配布を、まだ実行していない
+（`docs/web-app-foundation-implementation-status.md`）。どちらが今の設定かは、利用者がVercelの画面で
+見るまで、分からない（運用計画13.1）。
+
 配信先は、test用projectのFirebase Hostingのpreview channelにする（2026-12-12に利用者が決めた）。
 Vercel CLIからdeployする案は、Vercelへのloginとdeploy先の指定が要り、previewのURLがdeployのたびに
 変わるので、採らなかった。

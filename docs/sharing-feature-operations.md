@@ -9,6 +9,9 @@
 >
 > 2026-12-10の利用者決定（Firebaseのtest用とproduction用の2 project、無料plan、Cloud Functionsなし）を
 > 反映した。
+>
+> 2026-12-16に、productionの準備と最初の有効化の手順の案を、13章へ足した。案であり、13章の手順は、
+> 1つも実行していない。
 
 ## 1. 運用原則
 
@@ -124,6 +127,10 @@ server gateで足りない場合（rulesの欠陥など）は、共有の全文�
 - emulatorのdata、負荷fixture、破壊的試験を実projectで実行しない。
 - productionをtest用の代わりに使わない。
 
+2026-12-16の注記: 上の「配信先（Vercel）のpreviewはtest用project」は、実際には使っていない。M3からM6の
+確認で使った配信先は、test用projectのFirebase Hostingのpreview channelである（検証計画12.1）。Vercelの
+previewを使うかどうかと、productionへbuildが届く経路は、決まっていない（13.1）。
+
 projectの準備（利用者の作業。M0）:
 
 - Firebase projectを2つ作成する（無料plan。課金を有効にしない）。
@@ -166,7 +173,8 @@ firebase firestore:delete <path> --project <project ID> --recursive --force
 - index定義の、索引から外す指定は、rulesを全拒否へ戻した後も、test用projectに残っている。
 
 productionへのdeploy手順は「未整備」とする。production用のprojectを作るときに、対象、command、
-戻し方を決めて、本書へ記録する。
+戻し方を決めて、本書へ記録する。手順の案を、13章に書いた（2026-12-16。案であり、決まっていない点が
+残る。実行していない）。
 
 ## 4. secretとprivacy
 
@@ -637,3 +645,225 @@ accountの削除:
 - CSPとService Worker cache確認
 
 実施結果は対象commit、環境、日時、reviewerを持つrelease証跡へ保存し、本書へ長い時系列を追記しない。
+
+## 13. productionの準備と、最初の有効化（案。2026-12-16）
+
+状態: 案である。本章の手順は、1つも実行していない。利用者が進めると決めた手順だけを、1件ずつ承認を
+得て行い、行ったことと行っていないことを、[実行計画](./sharing-feature-plan.md) 5.8へ書く。承認は、
+その1回の操作だけのものとして扱う。project ID、account、接続設定の値、配信先のaddressは、本書と
+repositoryへ書かない。
+
+### 13.1 前提と、決まっていないこと
+
+- 公開するcodeは、mainへmergeした後の、mainの先頭のcommitである。release候補の`19abf29`とは、別の
+  commitになる（PRのmergeは、新しいcommitを作る）。`19abf29`の後に足したcommitは、文書、証跡、
+  `AGENTS.md`だけである（2026-12-16に、`git diff 19abf29 HEAD`で、製品のcode、rules、index、試験、
+  設定、workflowに差が無いことを見た）。gateの判定（検証計画4章）は、`19abf29`に対するものである。
+  mainのcommitへ、その判定をどう引き継ぐかは、決まっていない（13.8の1）。
+- productionへbuildが届く経路は、決まっていない。文書が食い違っている。
+  - 検証計画12.1（2026-12-12）は、branchをpushしただけではVercelへdeployされず、deployは、mainを
+    対象にした手動のworkflowだけが行う、と書いている。
+  - `docs/各フェーズのFormal Exit達成.md`の16-2は、「mainへpushするとVercelが自動配布する」のが従来の
+    運用で、それを無効にするのは、正式なrelease workflowを立ち上げる手順の中の作業だ、と書いている。
+  - 正式なrelease workflow（`.github/workflows/release.yml`の`Foundation release`）は、使える状態では
+    ない。`config/provider-policy.json`は`bindingStatus`が`unconfigured`で、
+    `docs/web-app-foundation-implementation-status.md`は、productionへの配布を実行していない
+    （formal phase exitは`0/16`）と書いている。このworkflowのbuildのstepは、2.1の6つの値を1つも
+    受け取らない（`.github/`の中に、`VITE_`の名前は無い）。今のままでは、この経路のbuildは、共有が
+    無効になる。
+  - どちらが今の設定かは、利用者がVercelの画面で見るまで、分からない（13.2の0-1）。
+- Vercelが`npm run build`でbuildする経路であれば、`vite.config.ts`が、buildの環境から2.1の6つの値を
+  直接読む。VercelのProductionの環境変数へ6つを置くと、共有が有効なbuildになる、とみられる（codeを
+  読んだだけである。Vercelでは、確かめていない）。
+- Git連携の自動deployが有効なら、mainへのmergeそのものが、productionへの配信になる（6つの値を置く
+  前なら、共有が無効のbuild）。共有が無効のbuildでも、次の変更は、今の利用者へ届く。
+  - CSPの`connect-src`への、Firebaseの3つの通信先の追加（`vercel.json`。2.1）。
+  - Service Workerが、browserのHTTP cacheを使わずにfileを取る変更（7.1の4つ目の注意）。
+  - 最初の起動で、識別情報の通信をやり直す変更（実行計画5.7）。
+  - 既存のIndexedDBの定義は、変えていない（共有は、専用のdatabaseを使う）。
+- mainは、2026-12-16の時点で、branchを切った位置（`d239eb5`）から動いていない（`git fetch`で見た）。
+- Vercelの配信先では、次を確かめていない（確かめたのは、test用projectのFirebase Hostingである）:
+  Google loginからの戻り、実際に付くCSP、`index.html`の`Cache-Control`、Service Workerの更新、
+  CSPの違反の報告先（`/api/csp-report`）。
+
+### 13.2 手順の一覧
+
+区分: 「手元」は、承認なしで、開発機の中だけでできる。「承認」は、1件ずつ、利用者の承認が要る。
+「利用者」は、利用者自身の操作が要る（Google login、Firebase／Google Cloud／Vercelの画面）。
+
+| No. | 作業                                                                                        | 区分           | 戻し方                                                            |
+| --- | ------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------------------------------- |
+| 0-1 | Vercelの設定を見る（Git連携の自動deploy、Productionの環境変数、productionのaddress）        | 利用者         | 見るだけ                                                          |
+| 0-2 | mainの最新を取る（`git fetch`）                                                             | 手元           | 不要（2026-12-16に行った）                                        |
+| 1-1 | productionの手順の案を、本章へ書く                                                          | 手元           | commitを取り消す（2026-12-16に行った）                            |
+| 1-2 | 着手の記録と、判断を求める点を、実行計画5.8へ書く                                           | 手元           | 同上（2026-12-16に行った）                                        |
+| 2-1 | 作業branchをpushする                                                                        | 承認           | remoteのbranchを消す                                              |
+| 2-2 | mainへのPRを作る（CIは`foundation-quality`と`sharing-rules`）                               | 承認           | PRを閉じる                                                        |
+| 2-3 | mainへmergeする                                                                             | 承認           | 取り消しのPRをmergeする                                           |
+| 3-1 | production用のFirebase projectを作る（無料plan。課金を有効にしない）                        | 利用者         | projectを消す                                                     |
+| 3-2 | Firestoreを、東京（`asia-northeast1`）で作る。rulesは、全拒否で始める                       | 利用者         | regionは、変えられない。作り直すには、projectを作り直す           |
+| 3-3 | Authenticationで、Googleを有効にする                                                        | 利用者         | 無効にする                                                        |
+| 3-4 | web appを登録し、接続設定を、repositoryの外のfileへ置く（test用のfileとは別のfile）         | 利用者         | fileを消す                                                        |
+| 3-5 | Google側のclientへ、productionの戻り先（`<origin>/`。完全一致）を登録する                   | 利用者         | 登録を消す                                                        |
+| 4-1 | Firebase CLIのaccountが、production用projectを扱えることを確かめる                          | 承認           | 見るだけ                                                          |
+| 4-2 | productionへ、rulesとindexをdeployする（13.4）                                              | 承認           | 全拒否のrulesをdeployする                                         |
+| 4-3 | `sharingConfig/runtime`を、初期値（3つのgateが`false`）で作る                               | 利用者         | 文書を消す                                                        |
+| 5-1 | 共有が無効のbuildをproductionへ出し、既存の機能と、共有の入口が無いことを見る               | 承認           | 直前のdeploymentへ戻す（13.7）                                    |
+| 5-2 | VercelのProductionの環境変数へ、2.1の6つを置く                                              | 利用者         | 値を消す                                                          |
+| 5-3 | 共有が有効なbuildを配信する（client gateを開く）                                            | 承認           | `VITE_SHARING_ENABLED`を外して配信し直す。または、直前へ戻す      |
+| 5-4 | productionの配信先で、login、CSP、`index.html`のcache、Service Workerの更新を見る           | 承認と、利用者 | Authenticationにできたuserを消す（残してもよい）                  |
+| 6-1 | server gateを開く（`sharingConfig/runtime`の3つを`true`にする）                             | 利用者         | `false`へ戻す                                                     |
+| 6-2 | productionで、作成、参加、終了を、1回だけ通す                                               | 承認と、利用者 | roomを終了し、残った文書を、11章の「consoleでの削除の手順」で消す |
+| 7-1 | 利用のある日の使用量の確認（10章）と、月1回の削除（11章）                                   | 利用者         | ―                                                                 |
+| 7-2 | test用projectの片付け（配信先は2026-12-22に自動で消える。Google側の戻り先は、利用者が消す） | 利用者         | ―                                                                 |
+
+- 2-1の注意: Vercelのpreviewの自動deployが有効なら、pushで、previewのdeploymentができる。
+- 2-2の注意: CIが作るbuildは、共有が無効のbuildだけである。共有を有効にしたbuildと、共有のbrowser試験
+  （`npm run test:sharing-browser`）は、CIには無い。
+- 2-3の注意: Git連携の自動deployが有効なら、2-3と5-1は、同じ1回の操作になる。
+- 3と4は、2と並べて進められる（rulesは、mergeの前でも後でも、同じ内容である）。ただし、5-3より前に、
+  4-3まで済ませる。
+- 5-3の注意: 同じcommitのまま、共有が無効のbuildから有効なbuildへ置き換えると、端末は、更新を適用する
+  前に、新しいbuildの画面になる（7.1の最後の注意。直さずに記録すると決めた動きである）。
+
+### 13.3 production用projectの準備（利用者の作業）
+
+3章の「projectの準備」に従う。productionに固有の点:
+
+- 接続設定のfileは、test用のfile（`%USERPROFILE%\esp-sharing-test-firebase.env`）とは別のfileにする
+  （名前の案: `%USERPROFILE%\esp-sharing-production-firebase.env`）。test用のfileを書き換えて使わない。
+  test用の値を、productionへ流用しない。
+- Google側のclientへ登録する戻り先は、productionの配信先の直下だけにする。開発用の`http://localhost`と、
+  test用の配信先は、production用のclientへ登録しない（test用のclientに登録してある）。
+- Firestoreを作るときに、rulesが全拒否で始まる方を選ぶ。4-2まで、そのままにする。
+- service accountのkeyは、作らない。作った場合も、開発機のClaudeへは渡さない。
+
+### 13.4 productionへの、rulesとindexのdeploy
+
+- 対象: `firebase/firestore.rules`と`firebase/firestore.indexes.json`。mainへ入れるcommitのもの
+  （`19abf29`と同じ内容）。未commitの変更が無い作業ツリーから行う。
+- 前提: 4-1が済んでいる。`sharingConfig/runtime`が無いか、3つのgateが`false`である（rulesを置いた
+  だけでは、作成、参加、業務writeは、どれも通らない。2.2）。
+- deployの前の確認（3章の「二回確認」。記録に残す）:
+  1. 環境の名前（production）を、声に出すか、書いて確かめる。
+  2. 接続設定のfileのproject IDと、Firebaseの画面に出ているproject IDが、同じである（1回目）。
+  3. commandが使うproject IDが、同じである。test用のproject IDでは、ない（2回目）。
+  4. `sharingConfig/runtime`の今の値。
+  5. deployするcommitと、作業ツリーに未commitの変更が無いこと。
+- command（3章の1行目と同じ。project IDは、repositoryの外のfileから読む）:
+
+  ```text
+  firebase deploy --only firestore:rules,firestore:indexes --project <production用のproject ID> --config firebase/firebase.json --non-interactive
+  ```
+
+- deployの後の確かめ方（案）: CLIの成功の表示。index定義は、CLIで読み戻して、repositoryの定義と
+  比べる（test用projectで行った方法）。rulesは、利用者が、Firebaseの画面のrulesの表示を、repositoryの
+  fileと見比べる（行数、先頭、末尾）。拒否の83件の照合（検証計画4章のG2）は、作り物の文書を書くので、
+  productionでは行わない（3章）。置いたrulesを読み戻すcommandがCLIにあるかは、確かめていない。
+- 戻し方: 全拒否のrulesをdeployする（3章の2行目）。index定義は、戻さなくてよい（rulesが全拒否なら、
+  使われない）。
+- 記録するもの: 日時、行った人、commit、環境の名前、上の確認の結果、commandの結果、所要時間。
+  project IDは、記録へ書かない。
+- 実行の方法は、決まっていない（13.8の2）。今あるscript
+  （`artifacts/sharing-m2-real-check-20261211/project-cli.mjs`）は、test用の設定fileを既定で読む。
+
+4-3の文書は、利用者が、Firebaseの画面で作る（clientからは書けない。test用projectでも、利用者が
+画面で作った）。値は、`firebase/sharing-runtime.initial.json`のとおりにする（`protocolVersions`は
+`sharing-fs-v1`の1つ、`createEnabled`・`joinEnabled`・`writesEnabled`は`false`、`reason`、`updatedAt`）。
+
+### 13.5 clientの配信
+
+経路は、0-1の結果で決まる。
+
+- 経路A（VercelのGit連携が、mainをbuildして配信する場合）:
+  - 5-1は、2-3のmergeで起きる。mergeの前に、Productionの環境変数に`VITE_SHARING_ENABLED`が無いことを
+    見る（あれば、mergeで、共有が有効なbuildが出る）。
+  - 5-2で、利用者が、VercelのProductionの環境変数へ、2.1の6つを置く。Previewの環境変数へは、置かない
+    （置く場合は、test用の値だけにする）。
+  - 5-3は、Vercelの画面からの配信し直し、または、次のmainへのpushで起きる。
+  - 確かめていないこと: Vercelのbuildが、6つの値を受け取って、共有が有効なbuildを作ること。そのbuildが、
+    buildの検証（`scripts/verify-release-a-build.mjs`）を通ること。
+- 経路B（正式なrelease workflowだけが配信する場合）:
+  - 今は、使えない（13.1）。使うには、workflowの立ち上げ（別の文書の作業）と、buildのstepへ6つの値を
+    渡す変更（workflowの変更）が要る。この変更は、決めていない。
+- どちらの経路でも、配信した後に、5-4を行う。5-4で見るもの（検証計画12.1の手順の1と、12章）:
+  - 応答に付くCSPが、`vercel.json`のとおりである。consoleに、CSPで止まった通信が無い。
+  - `index.html`の`Cache-Control`（毎回確かめ直させる値であること。7.1の4つ目の注意）。
+  - 共有が有効なbuildで、Google loginから戻り、「ログイン中」と出る。addressに`#id_token`が残らない。
+    通信先が、設計7.5の3つだけである。
+  - server gateが閉じている間、作成が、理由を示して断られる（Firestoreへは、何も書かれない）。
+  - 次の配信で、Service Workerの更新が適用され、appが起動する。
+- 5-4でloginすると、productionのAuthenticationに、userが1件できる。
+
+### 13.6 gateを開く順（案）
+
+5章の「通常deploy」には、productionのserver gateをいつ開くかが、書かれていない。次の順を案とする。
+
+1. rulesとindexを置く（4-2）。受付設定の文書を、3つとも`false`で作る（4-3）。
+2. 共有が無効のbuildを配信し、既存の機能を見る（5-1）。
+3. 共有が有効なbuildを配信し、loginと、作成が断られることを見る（5-3、5-4）。ここまで、Firestoreへの
+   書込は、起きない。
+4. server gateの3つを開く（6-1）。productionで、作成、参加、終了を1回通す（6-2）。
+5. 使用量を読み、記録する。
+
+- 3と4を逆にしない理由: server gateを先に開くと、共有が有効なbuildが出た時点で、見知らぬaccountも、
+  roomを作れる。client gateを先に開いた状態（server gateは閉）は、2026-12-15と2026-12-16に、test用
+  projectで見た状態である（7.1）。
+- ふだん、`createEnabled`を`false`にしておき、roomを作るときだけ`true`にする運用もできる（今ある
+  gateだけで足りる。codeは変えない）。見知らぬaccountによる作成（8.7）を、避けられる。作るたびに、
+  運用者の操作が要る。採るかどうかは、決めていない（13.8の5）。
+
+### 13.7 戻し方のまとめ
+
+- server側（速い順）: 受付設定の3つを`false`にする（利用者が、画面で）。足りなければ、全拒否のrulesを
+  deployする（7.1）。
+- client側:
+  - 共有だけを止める: `VITE_SHARING_ENABLED`を外して、配信し直す。端末のeventと、未送信の変更は、
+    残る（7.1）。
+  - buildごと戻す: Vercelの画面で、直前のdeploymentをproductionへ戻す（Vercelの機能である。この
+    repositoryの手順としては、確かめていない）。mainを戻す場合は、取り消しのPRをmergeする。
+  - mergeの前のbuildまで戻すと、Service Workerは、直す前のものになる（7.1の4つ目の注意が、また
+    当てはまる）。
+- project側: 置いたrules、受付設定の文書、登録した戻り先、環境変数は、それぞれ消せる。Firestoreの
+  regionだけは、変えられない。
+- 7.2の禁止（local eventや既存storeの削除、IndexedDBのversion変更、未送信outboxの無条件削除、など）は、
+  productionでも同じである。
+
+### 13.8 決まっていない点と、案
+
+どれも、決めていない。利用者が決める。
+
+1. mainのcommitへの、gateの判定の引き継ぎ。
+   - 案(a): mergeの後、`19abf29`とmainの先頭の間で、製品のcode、rules、試験、設定に差が無いことを差分で
+     確かめ、PRとmainのCIの通過と合わせて、判定を引き継ぐと記録する。性能は、mainのcommitでは
+     「性能未確認」と書く。
+   - 案(b): (a)に加えて、mainの先頭で、CIに無い検査（`npm run test:sharing-browser`、
+     `npm run test:sharing-client`）を、開発機で流す。
+   - 案(c): (b)に加えて、mainの先頭で、性能を測る（`npm run test:browser:short`）。
+2. 4-2の実行の方法。
+   - 案(ア): 今あるscriptを、環境変数（`ESP_SHARING_TEST_CONFIG`）でproduction用のfileへ向けて使う。
+     codeは足さない。名前がtestのままで、取り違えを止める仕組みが無い。
+   - 案(イ): production用のscriptを足す（環境の名前の指定を必須にし、test用のproject IDと同じなら
+     止まり、13.4の確認を表示して、記録を残す）。製品のcodeではないが、repositoryの検査（lintなど）の
+     やり直しが要る。
+   - 案(ウ): 利用者が、自分で、13.4のcommandを打つ。
+3. productionへ置いたrulesの確かめ方（13.4の案でよいか）。
+4. API keyの利用元の制限（4章で「検討する」のままである）。
+   - 案(a): 最初の公開では、制限しない（守りは、rulesと、戻り先の制限で行う）。
+   - 案(b): 呼び出し元（productionの配信先）と、使えるAPIを制限する。設定を誤ると、loginと同期が
+     止まる。test用projectでも、試していない。先にtest用projectで試す。
+5. server gateを、ふだん開けておくか（13.6）。
+6. 監視の頻度と、警戒の目安（10章で「M6の実測後に決める」のままである）。
+   - 案: roomが開いている日は、朝と、昼過ぎに、使用量を見る。readが1日の枠の6割（30,000）を超えたら、
+     `createEnabled`を`false`にする。8割（40,000）を超えたら、参加者へ、夕方（日本時間の17時ごろ）まで
+     同期が止まりうることを知らせる。数字は、仮である（実測は、3人・約2時間で、枠の2割に届かなかった。
+     5人・1日の値は、無い。8.6）。
+7. accountの削除の手順（11章で「M6で確認する」のままである。確かめていない）。
+   - 分かっていること: Authenticationには、mail addressと氏名が保存されない（4章）。求めた人の
+     accountを、運用者が、mail addressから探すことは、できない。
+   - 案: 本人が参加しているroomとnicknameから、member文書のuidを引く。roomが無い場合の探し方は、
+     決めていない。
+8. 緊急停止（2.3）の所要時間（測っていない）。
+   - 案: 4-2のdeployのときに、所要時間を記録し、それを目安にする。
+9. Vercelのpreviewを使うか（3章の注記）。
+10. 正式なrelease workflowへ、共有の値を渡すか（13.5の経路B）。
