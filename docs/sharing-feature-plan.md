@@ -2898,6 +2898,15 @@ production用projectの準備（2026-12-16。上のcommit `54f9101`の後）:
   一時作業ツリーを消した。足した戻り先を消すことと、確認に使ったbrowserのdataを消すことは、利用者へ
   頼んだ。これで、pushの前の確認（運用計画13.8の13の(a)）は、終わった。pushの前に残るのは、Vercelの
   環境変数の一覧の確認（利用者）と、最後の段の前に決める点である。
+- push（同じ日。利用者の承認「pushする」の後）: branch `claude/vigilant-nobel-fa9d56`を、GitHubへpushした
+  （先頭は`e2b6af2`。GitHubの側の先頭が同じであることを、読み戻して確かめた）。それまでGitHubに無かった
+  commitは、85個である。mainとの差は、140 commit、329 fileである。pushの前に、production用とtest用の
+  接続設定の値（5項目ずつ）、projectの番号、gitのmail addressが、先頭のfileにも、GitHubに無かった
+  85個のcommitの変更にも、無いことを確かめた（どれも0件。値は、表示していない）。mainは、変わって
+  いない（`d239eb5`）。Vercelの自動deployは無効なので、productionのappは、変わっていない。pushだけでは、
+  CIは動かない（`quality.yml`は、PRと、mainへのpushで動く）。PRは、まだ作っていない。
+- 気づいたこと（同じ日）: GitHubに、tag `1.9.9.2`があった（mainの先頭`d239eb5`を指す。この作業で
+  作ったものではない）。
 - 行ったこと: 運用計画13.3へ、進み具合を書いた。test用の接続設定のfileは、項目の名前と形だけを読んだ
   （値は、表示していない）。製品のcode、rules、index、試験、設定は、変えていない。
 
