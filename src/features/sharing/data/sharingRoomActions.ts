@@ -306,6 +306,8 @@ export function createSharingRoomActions(
               eventName: input.eventName,
               uid: ctx.uid,
               role: "host",
+              // The room's maps and settings come from this event.
+              mapsSeeded: true,
             });
           },
           onProgress,

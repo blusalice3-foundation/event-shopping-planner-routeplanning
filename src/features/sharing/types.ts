@@ -33,6 +33,12 @@ export interface NewRoomLink {
   eventName: string;
   uid?: string | null;
   role?: SharingRole | null;
+  /**
+   * True when this device makes the room from the event: the room's maps,
+   * halls and per-day settings come from here (`MAPS_SEEDED_STATE_ID`). A
+   * device that takes a room in leaves it out.
+   */
+  mapsSeeded?: boolean;
 }
 
 /**
@@ -77,6 +83,27 @@ export interface MapStateRecord {
   /** Why the body was refused (a `MapCodecFailure`). */
   failure?: string;
 }
+
+/**
+ * The `mapId` of the record, in the same store, that says the event of this
+ * device and the room's maps, halls and per-day settings were brought in
+ * line once: the device made the room from its event, or it took the room's
+ * in after it was linked. Until then the device of a host sends none of
+ * them: a device that took the room in would otherwise remove the room's
+ * maps and write its own (empty) settings over the room's. No map has this
+ * ID: a Firestore document ID cannot have this form.
+ */
+export const MAPS_SEEDED_STATE_ID = "__seeded__";
+
+export const mapsSeededRecord = (roomId: string): MapStateRecord => ({
+  schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+  roomId,
+  mapId: MAPS_SEEDED_STATE_ID,
+  mapKey: "",
+  contentVersion: 1,
+  contentHash: "",
+  state: "applied",
+});
 
 /**
  * This account's route of one day as the server last took it (store

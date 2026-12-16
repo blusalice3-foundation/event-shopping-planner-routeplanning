@@ -28,15 +28,17 @@ import {
   type SharedItemFields,
 } from "../features/sharing/domain/sharedItem";
 import type { RoomSyncView } from "../features/sharing/domain/syncState";
-import type {
-  MapStateRecord,
-  OutboxRecord,
-  ReplicaRecord,
-  RoomLinkRecord,
-  RouteStateRecord,
-  SharingDeviceSettings,
-  SharingRole,
-  SharingRuntimeState,
+import {
+  MAPS_SEEDED_STATE_ID,
+  mapsSeededRecord,
+  type MapStateRecord,
+  type OutboxRecord,
+  type ReplicaRecord,
+  type RoomLinkRecord,
+  type RouteStateRecord,
+  type SharingDeviceSettings,
+  type SharingRole,
+  type SharingRuntimeState,
 } from "../features/sharing/types";
 import type { EventConsistencyV1 } from "../types/consistency";
 import type { ShoppingItem } from "../types/item";
@@ -273,7 +275,10 @@ export interface SyncDevice {
   layouts: ExternalMapLayoutChanges[];
   /** While true the application refuses maps and settings from outside. */
   refuseLayout: boolean;
+  /** What the device recorded about the room's maps, without the mark below. */
   mapStates(): MapStateRecord[];
+  /** The mark that the event and the room's maps were brought in line once. */
+  mapsSeeded(): boolean;
   routeStates(): RouteStateRecord[];
   /** The stores themselves, to hand to the device that stands for a reload. */
   sharedStates: SharedStateStores;
@@ -340,6 +345,13 @@ export interface SyncDeviceOptions {
    * Handed to a second device, it is the same database after a reload.
    */
   sharedStates?: SharedStateStores;
+  /**
+   * Whether the device holds the mark that its event and the room's maps
+   * were brought in line once. Default: a host with fresh stores holds it
+   * (the device that made the room); false makes a device that took the
+   * room in.
+   */
+  mapsSeeded?: boolean;
   /**
    * With it (and `shared`) the device follows the routes of every other
    * member and works out the marks of their execute lists. Handed to a
@@ -428,6 +440,9 @@ export function createSyncDevice(
   };
   const mapStates =
     options.sharedStates?.maps ?? new Map<string, MapStateRecord>();
+  // The device that made the room holds the mark from the start.
+  if (options.mapsSeeded ?? (options.role === "host" && !options.sharedStates))
+    mapStates.set(MAPS_SEEDED_STATE_ID, mapsSeededRecord(roomId));
   const routeStates =
     options.sharedStates?.routes ?? new Map<string, RouteStateRecord>();
   const outbox = options.outbox ?? new Map<string, unknown>();
@@ -505,7 +520,11 @@ export function createSyncDevice(
     },
     layouts: [],
     refuseLayout: false,
-    mapStates: () => [...mapStates.values()],
+    mapStates: () =>
+      [...mapStates.values()].filter(
+        (record) => record.mapId !== MAPS_SEEDED_STATE_ID,
+      ),
+    mapsSeeded: () => mapStates.has(MAPS_SEEDED_STATE_ID),
     routeStates: () => [...routeStates.values()],
     sharedStates: { maps: mapStates, routes: routeStates },
   };

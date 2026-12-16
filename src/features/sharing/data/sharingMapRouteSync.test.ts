@@ -38,7 +38,10 @@ import {
   MAP_SHARE_PROBLEM_TEXT,
   routeDayId,
 } from "../domain/sharedMap";
-import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
+import {
+  MAPS_NOT_SEEDED_TEXT,
+  SHARED_SEND_DELAY_MS,
+} from "./sharingMapRouteSync";
 
 const DAY = "1日目";
 const MAP = "1日目マップ";
@@ -788,6 +791,161 @@ describe("changes made while the device is offline", () => {
     expect(serverMaps()[0]?.catalog.halls.map((entry) => entry.name)).toEqual([
       "二",
     ]);
+  });
+});
+
+// 同じ account の別の端末（または data を消した後の同じ端末）で、host が room を取り込んだ場合。
+// その端末は、送る前に、room の地図、hall、日ごとの設定を1回受け取る。
+describe("a host's device that took the room in", () => {
+  /** A device of the host with an event made from the room's items only. */
+  const secondHost = (shared: SharedStores = {}): SyncDevice =>
+    createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      shared,
+      mapsSeeded: false,
+    });
+
+  it("receives the room's maps, halls and settings before it sends, and removes none", async () => {
+    const stores = HOST_STORES();
+    stores.consistency!.days[DAY].maps[MAP].assignments = {
+      b: { kind: "map", mapKey: MAP, hallId: "hall-west" },
+    };
+    const first = host(stores);
+    await clock.settle();
+    const before = serverMaps()[0].catalog;
+    const layoutBefore = world.layouts.get(ROOM_ID);
+    const writes = calls("host putMap");
+    const layouts = calls("host putLayout");
+
+    const second = secondHost();
+    await settleSend();
+
+    // The room keeps its map and its settings as the first device sent them.
+    expect(calls("host deleteMap")).toBe(0);
+    expect(calls("host putMap")).toBe(writes);
+    expect(calls("host putLayout")).toBe(layouts);
+    expect(serverMaps().map((entry) => entry.catalog)).toEqual([before]);
+    expect(world.rooms.get(ROOM_ID)?.mapIds).toEqual([before.mapId]);
+    expect(world.layouts.get(ROOM_ID)).toEqual(layoutBefore);
+    // The second device has them now.
+    expect(await inPlaceMapCodec.digest(second.source().maps[MAP])).toBe(
+      before.contentHash,
+    );
+    expect(hallsOf(second)).toEqual(hallsOf(first));
+    expect(
+      second.source().consistency?.days[DAY]?.maps[MAP]?.assignments,
+    ).toEqual({ b: { kind: "map", mapKey: MAP, hallId: "hall-west" } });
+    expect(second.mapsSeeded()).toBe(true);
+    expect(second.room().maps).toMatchObject({
+      working: false,
+      unsent: false,
+      problems: [],
+      settled: true,
+    });
+  });
+
+  it("sends its own changes once it has received the room's", async () => {
+    host();
+    const b = member();
+    await clock.settle();
+    const second = secondHost();
+    await settleSend();
+    const writes = calls("host putMap");
+
+    second.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [
+        hall("hall-east", "東（2台目）"),
+      ];
+    });
+    await settleSend();
+
+    expect(calls("host putMap")).toBe(writes + 1);
+    expect(serverMaps()[0].catalog.halls.map((entry) => entry.name)).toEqual([
+      "東（2台目）",
+    ]);
+    expect(hallsOf(b).map((entry) => entry.name)).toEqual(["東（2台目）"]);
+  });
+
+  it("does not receive again after a reload", async () => {
+    host();
+    await clock.settle();
+    const second = secondHost();
+    await settleSend();
+    const fetched = calls("host getMapParts");
+    expect(fetched).toBe(1);
+
+    createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      shared: {
+        maps: { ...second.source().maps },
+        hallDefinitions: { [MAP]: [...hallsOf(second)] },
+        consistency: second.source().consistency,
+      },
+      sharedStates: second.sharedStates,
+    });
+    await settleSend();
+
+    expect(calls("host getMapParts")).toBe(fetched);
+    expect(calls("host deleteMap")).toBe(0);
+  });
+
+  it("sends nothing while a map of the room could not be received", async () => {
+    host();
+    await clock.settle();
+    const sent = serverMaps()[0];
+    const part = sent.parts.get(0)!;
+    sent.parts.set(0, {
+      ...part,
+      data: part.data.map((byte, index) => (index > 12 ? byte ^ 0xff : byte)),
+    });
+    const writes = calls("host putMap");
+    const layouts = calls("host putLayout");
+
+    const second = secondHost();
+    await settleSend();
+
+    expect(second.mapsSeeded()).toBe(false);
+    expect(second.room().maps).toMatchObject({ working: false, unsent: true });
+    expect(second.room().maps?.problems).toEqual([
+      `地図「${MAP}」を反映していません（${MAP_CODEC_FAILURE_TEXT.corrupt}）。`,
+      MAPS_NOT_SEEDED_TEXT,
+    ]);
+    // A change on this device is not sent either, and the room's map stays.
+    second.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME] = { 別の地図: [hall("hall-x", "別")] };
+    });
+    await settleSend();
+    expect(calls("host deleteMap")).toBe(0);
+    expect(calls("host putMap")).toBe(writes);
+    expect(calls("host putLayout")).toBe(layouts);
+    expect(serverMaps()).toHaveLength(1);
+
+    // The user's "check again" tries once more, with the body repaired.
+    sent.parts.set(0, part);
+    await second.sync.refresh(ROOM_ID);
+    await settleSend();
+    expect(second.mapsSeeded()).toBe(true);
+    expect(second.source().maps[MAP]).toBeDefined();
+    expect(calls("host deleteMap")).toBe(0);
+    expect(second.room().maps?.problems).toEqual([]);
+  });
+
+  it("goes on to send in a room that has no map", async () => {
+    const first = host({ consistency: consistency() });
+    await clock.settle();
+    expect(serverMaps()).toEqual([]);
+
+    const second = secondHost();
+    await settleSend();
+
+    expect(second.mapsSeeded()).toBe(true);
+    expect(calls("host deleteMap")).toBe(0);
+    expect(second.room().maps).toMatchObject({ unsent: false, problems: [] });
+    expect(first.room().maps).toMatchObject({ unsent: false, problems: [] });
   });
 });
 

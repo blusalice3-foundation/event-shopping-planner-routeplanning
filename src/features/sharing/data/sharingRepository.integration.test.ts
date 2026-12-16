@@ -6,6 +6,7 @@ import {
   PLACEMENT_FILTER_ROOM_LIMIT,
   SHARING_DEVICE_SETTINGS_KEY,
   SHARING_PLACEMENT_FILTER_KEY,
+  mapsSeededRecord,
   placementSnapshotKey,
   type MapStateRecord,
   type OutboxRecord,
@@ -714,6 +715,29 @@ describe("what a device keeps about the maps and routes of a room", () => {
     expect(await repository.listRouteStates("room")).toEqual([]);
     expect(await countAll(SHARING_STORES.mapState)).toBe(1);
     expect(await countAll(SHARING_STORES.routeState)).toBe(1);
+  });
+
+  // room を作った端末は、結び付けと同時に「地図を揃えた」印を持つ。取り込んだ端末は持たない。
+  it("stores the mark of the device that made the room with its link, and removes it with the room", async () => {
+    await repository.saveRoomLink({
+      roomId: "made",
+      eventName: "即売会",
+      role: "host",
+      mapsSeeded: true,
+    });
+    await repository.saveRoomLink({
+      roomId: "taken",
+      eventName: "別",
+      role: "host",
+    });
+    expect(await repository.listMapStates("made")).toEqual([
+      mapsSeededRecord("made"),
+    ]);
+    expect(await repository.listMapStates("taken")).toEqual([]);
+
+    await repository.removeRoom("made");
+    expect(await repository.listMapStates("made")).toEqual([]);
+    expect(await countAll(SHARING_STORES.mapState)).toBe(0);
   });
 });
 

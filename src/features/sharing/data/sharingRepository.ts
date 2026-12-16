@@ -9,6 +9,7 @@ import {
   SHARING_DEVICE_SETTINGS_KEY,
   SHARING_PLACEMENT_FILTER_KEY,
   SHARING_RECORD_SCHEMA_VERSION,
+  mapsSeededRecord,
   placementSnapshotKey,
   type DeviceSettingsRecord,
   type LocalEventIdentityChange,
@@ -244,7 +245,11 @@ export function createSharingRepository(
     saveRoomLink: (input, replicas = []) =>
       runSharingTransaction(
         db,
-        [SHARING_STORES.roomLinks, SHARING_STORES.replicas],
+        [
+          SHARING_STORES.roomLinks,
+          SHARING_STORES.replicas,
+          SHARING_STORES.mapState,
+        ],
         "readwrite",
         async (transaction) => {
           const links = await readRoomLinks(transaction);
@@ -273,6 +278,14 @@ export function createSharingRepository(
             if (replica.roomId !== input.roomId) throw unknownRecord();
             await sharingRequest(replicaStore.put(replica));
           }
+          // With the link, so a device that made the room is never taken for
+          // one that took it in (it would wait for maps it has itself).
+          if (input.mapsSeeded)
+            await sharingRequest(
+              transaction
+                .objectStore(SHARING_STORES.mapState)
+                .put(mapsSeededRecord(input.roomId)),
+            );
           return record;
         },
       ),
