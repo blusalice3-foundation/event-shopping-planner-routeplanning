@@ -890,6 +890,36 @@ repositoryへ書かない。
 6. その後は、13.2の3-1〜6-2（production用project、rules、環境変数、共有が有効なbuild、server gate）。
    5-3は、環境変数を置いた後の、手動の配信し直しになる。
 
+方針（2026-12-16、利用者）: pushとPRは、最後に、製品版として行う。上の順の3（push、PR、CI、merge）を
+後ろへ移し、GitHubを使わずにできる準備を、先に済ませる。
+
+- pushの前にできるもの: 手元の確認、production用projectの準備、rulesとindexのdeploy、受付設定の文書
+  （どれも、GitHubを使わない）。
+- pushの後にしかできないもの: Vercelの画面からの配信は、GitHubにあるcommitを選ぶので、productionと
+  previewへの配信、productionでの確認、productionでserver gateを開いての確認は、どれも、pushの後に
+  なる。
+- 承知のうえで残ること:
+  - GitHubのCIが動くのは、最後になる。共有のcodeで、GitHubのCIが動いたことは、無い（共有のbranchの
+    PRは、作られていない。CIは、PRと、mainへのpushでだけ動く。`gh`で見た）。CIで直すものが出ると、
+    release候補が変わり、検査のやり直しが要る。手元では、検証計画4章のG0、G1、G2、G4の検査が、
+    commit `19abf29`で通っている。
+  - GitHubにある共有の作業は、M4bまで（`c4bea7e`、2026-12-14）である。その後の74 commit（M5、M6、
+    productionの準備の文書）は、開発機にだけある。pushを最後にすると、その間、開発機の外に控えが無い。
+- 新しい順（案。13.2の番号との対応を、括弧に書いた）:
+  1. 手元: 今のproductionのbuild（`5f6cb9a`）から、共有のbranchのbuildへの更新を確かめる。
+  2. production用Firebase projectを準備する（3-1〜3-5。利用者の操作と、各承認）。
+  3. rulesとindexをdeployし、受付設定の文書を、初期値（3つとも`false`）で作る（4-1〜4-3。各承認）。
+  4. 利用者が、Vercelの環境変数の一覧の全体に、2.1の6つの名前が無いことを見る（13.1の末尾）。
+  5. 最後に、製品版として: push、PR、CI、merge（2-1〜2-3）→ 共有が無効のまま、手動で配信（5-1）→
+     環境変数を置く（5-2）→ 配信し直す（5-3）→ productionでの確認（5-4）→ server gateを開いて、最小の
+     確認（6-1、6-2）。各承認と、利用者の操作。
+- 5の中で、共有が無効の配信と、有効の配信を分ける2段は、残している（既存の機能の問題と、共有の問題を
+  分けて見られ、戻しやすい）。1回にまとめるかどうかは、決めていない。
+- pushの前に、production用projectへ、clientをつないで確かめる方法（M3からM6でtest用projectに使った、
+  Firebase Hostingのpreview channelを、production用projectで使う、など）は、決めていない。行わない
+  場合、production用projectへのclientの接続（login、rules、受付設定の読み取り）は、最後の配信で、初めて
+  確かめることになる。
+
 経路ごとの手順（回答の前に書いたもの。(イ)と(ウ)は経路A、(ア)は経路Bの形になる）:
 
 - 経路A（VercelのGit連携が、mainをbuildして配信する場合）:
@@ -991,3 +1021,6 @@ repositoryへ書かない。
       commitは、`5f6cb9a`（2026-12-09の手動の配信）である（同じ日の、利用者の回答。13.1の末尾）。
 12. 今のproductionのbuildからの更新を、配信の前に、手元で確かめるか（13.5の「手動の配信で進める順」の
     2）。
+13. pushとPRを、最後に、製品版として行う（2026-12-16の、利用者の方針。13.5）。これに伴って、決まって
+    いない点が、2つある。pushの前に、production用projectへ、clientをつないで確かめるか。最後の配信で、
+    共有が無効の配信と、有効の配信を、1回にまとめるか。

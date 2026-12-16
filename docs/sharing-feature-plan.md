@@ -2818,6 +2818,20 @@ Vercelの設定の回答（2026-12-16。上のcommit `35e1c74`の後）:
 - 行ったこと: 運用計画13.1へ、上を書き足した。製品のcode、rules、index、試験、設定は、変えていない。
   productionとVercelには、触れていない。
 
+pushとPRの順についての方針（2026-12-16。上のcommit `e26fdd9`の後）:
+
+- こちらは、pushとPRを先に進め、CIを待つ間にほかの準備を並べる順を勧めて、承認を伺った。
+- 利用者の方針: pushとPRは、最後に、製品版として行う。
+- 帰結（運用計画13.5）: production用projectの準備、rulesとindexのdeploy、受付設定の文書、手元の確認は、
+  pushの前にできる。Vercelからの配信と、productionでの確認は、pushの後にしかできない（Vercelの画面は、
+  GitHubにあるcommitを選ぶ）。
+- 承知のうえで残ること（利用者へ伝えた）: GitHubのCIが動くのは、最後になる（共有のcodeで、GitHubのCIが
+  動いたことは、無い）。GitHubにある共有の作業は、M4bまで（`c4bea7e`）で、その後の74 commitは、開発機に
+  だけある（`git ls-remote`と`gh`で見た）。
+- 行ったこと: 運用計画13.5へ、方針と、新しい順（案）を書き、13.8へ13を足した。push、PRの作成は、
+  行っていない。製品のcode、rules、index、試験、設定は、変えていない。productionとVercelには、触れて
+  いない。
+
 gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。対象は、
 commit `19abf29`である。mainのcommitでは、検査も、性能の測定も、行っていない（性能未確認）。
 
