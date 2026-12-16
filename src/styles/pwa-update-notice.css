@@ -1,0 +1,64 @@
+/*
+ * The notice of a waiting update (src/pwa/recovery/recoveryRoot.ts).
+ *
+ * The outer agent builds the notice without class names and puts it outside
+ * the application root. The base reset removes the browser defaults of
+ * headings and buttons, so without these rules the notice is three lines of
+ * plain text and its button cannot be told from the text.
+ *
+ * The Content Security Policy allows neither inline style elements nor style
+ * attributes (config/csp-policy.json). The notice is therefore styled from
+ * this stylesheet, through the data attribute it already carries. When the
+ * stylesheet cannot be loaded, the notice falls back to plain text.
+ */
+[data-pwa-update-notice] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border-bottom: 3px solid #2563eb;
+}
+
+[data-pwa-update-notice] h2 {
+  flex: 1 0 100%;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+[data-pwa-update-notice] p {
+  flex: 1 1 16rem;
+}
+
+[data-pwa-update-notice] ul {
+  flex: 1 0 100%;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+[data-pwa-update-notice] button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: #2563eb;
+  border-radius: 0.5rem;
+}
+
+[data-pwa-update-notice] button:hover {
+  background: #1d4ed8;
+}
+
+[data-pwa-update-notice] button:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+[data-pwa-update-notice] button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
