@@ -1135,6 +1135,14 @@ repositoryへ書かない。
       読み、`createEnabled`が`true`でなければ、「共有の受付を、運用側で止めています」と示して止まる
       （`src/features/sharing/data/roomService.ts`の`requireGate`）。この確かめでは、productionへ何も
       書かれない。文書が無い場合も、同じ表示になるので、この表示だけでは、文書の値までは分からない。
+    - 受付を止めている表示の結果（同じ日。利用者の報告）: 利用者が、loginした状態で、仮のeventを作り、
+      「共有を始める」を押した。「共有の受付を、運用側で止めています」と出た、と報告を受けた。roomの
+      作成は、通らなかった。これで、loginしたclientが、production用projectのFirestoreへつながり、
+      作成が受付の段階で止まることが分かった。
+    - 片付け（同じ日）: 開発機の配信を止め、一時作業ツリー（`D:\esp-prod-login`）と、配信の設定を
+      消した（Claude）。足した戻り先を消すことと、Chromeの`localhost:4195`のdataを消すことは、利用者へ
+      頼んだ（この記録の時点では、済んだという報告を、受けていない）。Authenticationにできたuserの
+      扱いは、決まっていない。
     - 確認の後に戻すもの: 足した戻り先（利用者）。一時作業ツリーと、配信のprocess（Claude）。確認に
       使ったbrowserの、`localhost:4195`のdata。Authenticationにできるuserを消すかどうかは、利用者が
       決める。
