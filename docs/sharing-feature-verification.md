@@ -1124,8 +1124,13 @@ M4の時点（2026-12-12）:
   は628件が通り（失敗0件。54件は対象外）、`@a11y`の2件も通った。buildの出力には、アイコン、パネル、
   切り替えのbuttonの印（`sharing-sync-icon`、`sharing-sync-panel`、`sharing-route-toggle`）と、
   止まったときの通知の文が無く、空きの印（`data-status-slot`）だけがある。`npm run build:release-a`の検証の段
-  （`verify-release-a-build.mjs`）は、commitしていないsourceでは「dirty」として止まるので、実行できて
-  いない。commitの後に、cleanな作業treeで確かめる。
+  （`verify-release-a-build.mjs`）は、commitしていないsourceでは「dirty」として止まるので、commitの
+  後に確かめた（次の箇条）。
+- release buildの検証（commit `019a271`。2026-12-16）: commitをcleanな一時の作業treeへ取り出し、
+  `npm ci`の後に`npm run build:release-a`を実行して、通った（sourceは「clean」、`buildId`と
+  `sourceSha`は`019a271c19a7950bf6afdcac92ebfdd1dca18f4e`、`legacyLocalStorageCleanup`は
+  `forced-off`。PWAの成果物と`/sw.js`のheaderがある）。このbuildでのbrowserの試験は、実行していない
+  （上のbrowserの試験は、commitの前の、同じ内容の作業treeで実行した）。
 - 確かめていないこと: 性能（性能4群は測っていない。性能未確認）。実機（Android、iOS）での表示。
   隅に単独で出るアイコン（headerもfooterも無い画面）のbrowserでの確認（画面の試験では確かめた）。
   lockを持たないtabの1行の表示のbrowserでの確認（画面の試験では確かめた）。
