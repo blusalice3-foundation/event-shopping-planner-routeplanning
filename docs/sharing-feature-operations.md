@@ -884,6 +884,14 @@ repositoryへ書かない。
     見てもらう）。rulesが、実際に拒否と許可を正しく行うこと（productionでは、照合の文書を書かない）。
   - この時点の状態: rulesは置かれたが、`sharingConfig/runtime`が無いので、作成、参加、業務writeは、
     どれも通らない（2.2）。
+- rulesの見比べと、4-3（利用者の報告による。2026-12-16）:
+  - 利用者へ、Firebaseの画面でrulesを見るよう頼んだ（494行、1行目、3行目の注釈、公開の日時）。
+    利用者から、終わった、と報告を受けた。表示が違った、という報告は、無かった。
+  - 利用者へ、`sharingConfig/runtime`を、`firebase/sharing-runtime.initial.json`の値（`protocolVersions`は
+    `sharing-fs-v1`の1つ、3つのgateは`false`、`reason`、`updatedAt`）で作るよう頼んだ。利用者から、
+    終わった、と報告を受けた。開発機からは、この文書を読んでいない。
+  - これで、13.2の4-1〜4-3は、終わった。server gateは、3つとも閉じている（報告のうえでは）。作成、
+    参加、業務writeは、通らない。
 
 4-3の文書は、利用者が、Firebaseの画面で作る（clientからは書けない。test用projectでも、利用者が
 画面で作った）。値は、`firebase/sharing-runtime.initial.json`のとおりにする（`protocolVersions`は
@@ -1095,3 +1103,15 @@ repositoryへ書かない。
 13. pushとPRを、最後に、製品版として行う（2026-12-16の、利用者の方針。13.5）。これに伴って、決まって
     いない点が、2つある。pushの前に、production用projectへ、clientをつないで確かめるか。最後の配信で、
     共有が無効の配信と、有効の配信を、1回にまとめるか。
+    - pushの前の確認の案（2026-12-16。production用projectの準備と、rulesのdeployが終わった後に、
+      利用者へ示した。決まっていない）:
+      - (a) 開発機で確かめる。production用のGoogle側のclientへ、開発用の戻り先
+        （`http://localhost`の、1つのport）を、一時的に足す。共有が有効なbuildを、production用の設定で、
+        開発機で作り、同じportで開いて、loginと、受付設定の読み取り（「受付を止めています」の表示）を
+        見る。終わったら、足した戻り先を消す。13.3の「開発用の戻り先は、登録しない」から、一時的に
+        外れる。productionのAuthenticationに、確認に使ったaccountのuserが、1つできる。
+      - (b) Firebase Hostingのpreview channelを、production用projectで使う（M3からM6と同じ仕組み）。
+        production用projectへの配信と、戻り先の登録が要る。
+      - (c) 行わない。production用projectへのclientの接続は、最後の、共有が有効なbuildの配信（5-3、
+        5-4）で、初めて確かめる。server gateが閉じているあいだは、共有の入口が見えても、作成と参加は
+        通らない。合わなければ、環境変数を外して配信し直す。
