@@ -1,0 +1,84 @@
+start: 2026-12-16 03:01:06  head=19abf29
+
+  1) [chromium] › tests\browser\shopping-placement-rules.spec.ts:485:7 › placement smartphone touch-event grouping true › guidance requires a valid drop and mixed hall or priority selections are preserved 
+
+    Error: expect(locator).toBeHidden() failed
+
+    Locator:  locator('#loading-screen')
+    Expected: hidden
+    Received: visible
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeHidden" with timeout 5000ms
+      - waiting for locator('#loading-screen')
+        14 × locator resolved to <div id="loading-screen">…</div>
+           - unexpected value "visible"
+
+
+      89 | ) {
+      90 |   await page.goto("/");
+    > 91 |   await expect(page.locator("#loading-screen")).toBeHidden();
+         |                                                 ^
+      92 |   await page
+      93 |     .locator('input[aria-label="バックアップファイルを選択"]')
+      94 |     .setInputFiles({
+
+  2) [chromium] › tests\browser\shopping-space-addition.spec.ts:419:5 › space addition retry smartphone › space + retries the generated item once with the final input and priority 
+
+    Error: expect(locator).toBeHidden() failed
+
+    Locator:  locator('#loading-screen')
+    Expected: hidden
+    Received: visible
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeHidden" with timeout 5000ms
+      - waiting for locator('#loading-screen')
+        14 × locator resolved to <div id="loading-screen">…</div>
+           - unexpected value "visible"
+
+
+      68 | async function restore(page: Page) {
+      69 |   await page.goto("/");
+    > 70 |   await expect(page.locator("#loading-screen")).toBeHidden();
+         |                                                 ^
+      71 |   await page
+      72 |     .locator('input[aria-label="バックアップファイルを選択"]')
+      73 |     .setInputFiles({
+
+  3) [chromium] › tests\browser\shopping-placement-rules.spec.ts:636:1 › fragmented visits keep list, map visit list and navigator order without display-only saves 
+
+    Error: expect(locator).toBeHidden() failed
+
+    Locator:  locator('#loading-screen')
+    Expected: hidden
+    Received: visible
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toBeHidden" with timeout 5000ms
+      - waiting for locator('#loading-screen')
+        14 × locator resolved to <div id="loading-screen">…</div>
+           - unexpected value "visible"
+
+
+      89 | ) {
+      90 |   await page.goto("/");
+    > 91 |   await expect(page.locator("#loading-screen")).toBeHidden();
+         |                                                 ^
+      92 |   await page
+      93 |     .locator('input[aria-label="バックアップファイルを選択"]')
+      94 |     .setInputFiles({
+
+  Consider running tests from slow files in parallel. See: <address>
+  3 failed
+    [chromium] › tests\browser\shopping-placement-rules.spec.ts:485:7 › placement smartphone touch-event grouping true › guidance requires a valid drop and mixed hall or priority selections are preserved 
+    [chromium] › tests\browser\shopping-placement-rules.spec.ts:636:1 › fragmented visits keep list, map visit list and navigator order without display-only saves 
+    [chromium] › tests\browser\shopping-space-addition.spec.ts:419:5 › space addition retry smartphone › space + retries the generated item once with the final input and priority 
+  54 skipped
+  625 passed (16.0m)
+FAILED browser evidence: <worktree>\artifacts\dnd-selection-rendering\after\2026-12-15T18-01-31-219Z-536624d3-6821-4794-ba45-af9363c210e9
+functional failed; later groups were not run
+exit: 1  end: 2026-12-16 03:17:35

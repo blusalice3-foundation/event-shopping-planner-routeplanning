@@ -1,5 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import {
+  disabledSharingAvailability,
+  enabledSharingAvailability,
+  incompleteSharingAvailability,
+} from "../../../test/sharingFixtures";
 import AppSideMenu, {
   type AppSideMenuMapTools,
   type AppSideMenuProps,
@@ -76,5 +81,34 @@ describe("AppSideMenu のマップ項目", () => {
     expect(
       within(group).getByRole("button", { name: "ホール定義" }),
     ).toBeInTheDocument();
+  });
+});
+
+// 共有の入口は、機能フラグが明示的にONで、接続設定が揃っている版だけに出す（SHR-FLG-001）。
+describe("AppSideMenu の共有の入口", () => {
+  it("共有の入口が渡されないときは「共有」を出さない", () => {
+    renderMenu();
+    expect(screen.queryByRole("button", { name: "共有" })).toBeNull();
+  });
+
+  it.each([
+    ["フラグがOFF", disabledSharingAvailability],
+    ["接続設定が欠けている", incompleteSharingAvailability],
+  ])("%sのときは「共有」を出さない", (_name, availability) => {
+    renderMenu({ sharingEntry: { availability, onOpen: vi.fn() } });
+    expect(screen.queryByRole("button", { name: "共有" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "表示項目の設定" }),
+    ).toBeVisible();
+  });
+
+  it("フラグがONで設定が揃っているときは「共有」を出し、押すとメニューを閉じて開く", () => {
+    const onOpen = vi.fn();
+    const props = renderMenu({
+      sharingEntry: { availability: enabledSharingAvailability, onOpen },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "共有" }));
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(props.onClose).toHaveBeenCalledOnce();
   });
 });

@@ -1,181 +1,411 @@
 # 共有・連携機能 Protocol
 
-> 状態: Draft／未着手
+> 状態: M5まで実装済み（2026-12-10 全面改訂。2026-12-14に、M4までの実装と照合し、M4bとM5の実装を
+> 記載した）
 >
-> 仮protocol version: `sharing-mvp-v1`
+> 仮protocol version: `sharing-fs-v1`
 >
-> 本書は実装予定のserver／client契約である。schema、migration、RPC、RLSが既に存在することや、
-> remoteへ適用済みであることを示さない。signatureと制限値はM0 review後に固定する。
+> 本書はserver／clientの契約である。rules（`firebase/firestore.rules`）とその試験、clientのroom操作と
+> 同期（購入の記録と商品内容）は、M4までに実装した。地図とrouteのclientはM4bで、outboxと4.3の状態、
+> 招待の停止、memberのremoveはM5で実装した。M5では、rulesとindexを変えていない。production用の
+> projectへは、deployしていない。
+> 実装が本書と違う点は、該当する節と、[実行計画](./sharing-feature-plan.md) 9章に書いた。
+>
+> 2026-12-10の利用者決定により、基盤をSupabase（RPC／RLS）からFirebase（Authentication、Firestore、
+> Security Rules。Cloud Functionsなし）へ変更した。旧版のRPC、table、receiptの定義は破棄した。
 
 ## 1. 正本と変更規則
 
-- contract固定後は、本書、migration、生成型、RPC adapter、試験matrixを同じ変更で更新する。
-- DBの正本は適用順を持つ`supabase/migrations/`とし、参考用の巨大な単独DDLを置かない。
-- migrationはforward-onlyとし、適用済みfileを編集しない。
-- `src/lib/database.types.ts`はlocal migration適用後に生成し、手書き型を正本にしない。
-- 期限、rate、revision確定にはserver時刻を使う。
-- clientとroomはprotocol versionを送り、非互換時は副作用なしで拒否する。
-- 未分類のRPC、error、rate、権限、保持dataを残したままreleaseしない。
+- contract固定後は、本書、rules、rules試験、client adapter、試験matrixを同じ変更で更新する。
+- serverの正本は、repositoryに置くFirestore rulesとindex定義とする。置き場所は
+  `firebase/firestore.rules`と`firebase/firestore.indexes.json`とする（2026-12-10決定。作るのはM2。
+  構成は[設計](./sharing-feature-design.md) 4章）。
+- rulesは、許可していないaccessを既定で拒否する形で書く。
+- 期限と更新時刻にはserver時刻（`request.time`）を使う。client時刻を認可や競合の判断に使わない。
+- clientとroomはprotocol versionを持ち、非互換時は副作用なしで止める。
+- 未分類の文書、field、error、権限、保持dataを残したままreleaseしない。
 
 ## 2. 命名と共通型
 
-| 名前             | 型            | 規則                                  |
-| ---------------- | ------------- | ------------------------------------- |
-| room ID          | UUID          | serverで発行                          |
-| member ID        | UUID          | serverで発行                          |
-| item ID          | UUID          | serverで発行                          |
-| `source_item_id` | text          | room内で一意。既存local item IDを保持 |
-| operation ID     | UUID          | clientでoperation作成時に一度だけ発行 |
-| revision         | bigint        | server transactionで単調増加          |
-| row version      | bigint        | 対象rowの確定変更ごとに増加           |
-| timestamp        | `timestamptz` | UTCのserver時刻                       |
-| protocol version | text          | room作成時に固定                      |
+| 名前             | 型        | 規則                                                          |
+| ---------------- | --------- | ------------------------------------------------------------- |
+| room ID          | string    | clientがFirestoreの自動IDで発行                               |
+| user ID（uid）   | string    | Firebase Authenticationが発行。member文書のIDに使う           |
+| item ID          | string    | 既存local item IDをそのまま使う。room内で一意                 |
+| invite ID        | string    | clientがCSPRNGで作る128 bit以上の乱数（URL safe文字列）。秘密 |
+| operation ID     | string    | clientでoperation作成時に一度だけ発行するUUID                 |
+| `rowVersion`     | integer   | 対象itemの確定変更ごとに1増える                               |
+| timestamp        | timestamp | server時刻                                                    |
+| protocol version | string    | room作成時に固定                                              |
 
-nickname、event label、商品文字列はUnicode正規化、最大長、制御文字、空白だけの値をserverで
-検査する。最大長はM0でUIと既存import dataを調査して固定する。
+nickname、event label、商品文字列は、型と最大長をrulesで検査する。Unicode正規化と制御文字の除去は、
+rulesでもclientでも行わない（2026-12-14決定。商品の文字列を変えると、端末の元の値と食い違うため）。
+nicknameは、前後の空白を除き、対にならないsurrogateを含むものを拒否する。
 
-## 3. schema案
+M4までの実装（2026-12-14に照合。上の表と違う点）:
 
-### 3.1 `public.sharing_rooms`
+- room IDは、Firestoreの自動IDではない。clientがCSPRNGで作る15 byteの乱数を、base64urlにした20文字で
+  ある（`-`と`_`を含むことがある）。
+- operation IDは、同期ではUUIDである。roomの作成のときのitemの登録では、`create-`に乱数を続けた
+  19文字である（rulesの検査は8〜64文字で、どちらも通る）。
 
-主な列:
+現行のappには、商品の文字列、価格、event名の上限がない（数量だけ、画面と取り込みの一部が1〜20に
+限っている。XLSXとbackupは上限なしの正の整数を受け付ける）。共有では次の上限を設ける。上限を超える
+itemを含むeventは、room作成前に検出して示す。
 
-- `id uuid primary key`
-- `protocol_version text not null`
-- `event_label text not null`
-- `host_member_id uuid null`
-- `status text not null`
-- `revision bigint not null default 0`
-- `accepting_members boolean not null default false`
-- `max_members integer not null`
-- `created_at timestamptz not null`
-- `expires_at timestamptz not null`
-- `closing_at timestamptz null`
-- `closed_at timestamptz null`
+表のうち、`circle`からitem IDまでの行は、表の値で確定した（`SHR-DEC-022`。2026-12-10）。
 
-constraint:
+- 商品のfieldとitem IDは、実際のdata（XLSXの書き出し1 file、150 item）と照合し、すべて上限に
+  収まった。最大は、`circle` 16文字、`title` 43文字、`remarks` 27文字、`block` 1文字、`number` 4文字、
+  `eventDate` 3文字、`price` 4,000、`quantity` 1である。item IDは36文字で、`/`を含まない。
+- event label、nickname、invite ID、operation IDには、照合できる既存のdataがない。
+- 文字数は、clientでもrulesでもUTF-16の単位で数える。絵文字など、UTF-16で2単位になる文字は
+  2文字と数える。emulatorのrulesと実際のFirestoreのrulesが、どちらも同じ数え方をすることを、M2で
+  確かめた（6.3）。
 
-- statusは`initializing | open | closing | closed`
-- `expires_at > created_at`
-- `max_members`はserver設定上限内
-- `host_member_id`は同じroomのactive hostを参照する
-- room作成後にprotocol versionを変更しない
+1 roomのitem数（`SHR-DEC-002`）から下の行は、この確定の対象外で、仮置きのままである。
 
-### 3.2 `public.sharing_members`
+| 対象                           | 上限                                           |
+| ------------------------------ | ---------------------------------------------- |
+| `circle`                       | 200文字                                        |
+| `title`                        | 400文字                                        |
+| `remarks`                      | 2,000文字                                      |
+| `block`、`number`、`eventDate` | 各40文字                                       |
+| `quantity`                     | 1〜999の整数                                   |
+| `price`                        | nullまたは0〜9,999,999                         |
+| event label                    | 1〜100文字                                     |
+| nickname                       | 1〜20文字                                      |
+| invite ID                      | 22〜64文字                                     |
+| operation ID                   | 8〜64文字                                      |
+| item ID                        | Firestoreの文書IDの制約（`/`を含まない、など） |
+| 1 roomのitem数                 | 300件（`SHR-DEC-002`）                         |
+| 1 roomの地図の枚数             | 6枚（`SHR-DEC-029`）                           |
+| 地図1枚の圧縮後の大きさ        | 4 partまで（1 partは900,000 byte以下）         |
+| 地図1枚の展開後の大きさ        | 64 MBまで（clientで検査）                      |
+| 地図の名前、日のkey            | 各40文字                                       |
+| 日の数                         | 10                                             |
+| 地図1枚のhallの数              | 50                                             |
 
-主な列:
+## 3. 文書構成
 
-- `id uuid primary key`
-- `room_id uuid not null`
-- `nickname text not null`
-- `role text not null`
-- `status text not null`
-- `joined_at timestamptz not null`
-- `last_seen_at timestamptz not null`
-- `left_at timestamptz null`
-- `change_revision bigint not null`
+### 3.1 `sharingConfig/runtime`
 
-constraint:
+server gate。運用者だけが書く（rulesではclientからのwriteを全拒否し、consoleまたは管理toolで書く）。
 
-- roleは`host | member`
-- statusは`active | left | blocked`
-- active hostはroomごとに1件
+- `protocolVersions`: 受け付けるprotocol versionの配列
+- `createEnabled`、`joinEnabled`、`writesEnabled`: boolean
+- `updatedAt`、`reason`
 
-### 3.3 `public.sharing_items`
+read: login済みの利用者。
 
-主な列:
+### 3.2 `sharingRooms/{roomId}`
 
-- `id uuid primary key`
-- `room_id uuid not null`
-- `source_item_id text not null`
-- 共有projectionの各列
-- `row_version bigint not null default 1`
-- `change_revision bigint not null`
-- `deleted_at timestamptz null`
-- `updated_by_member_id uuid not null`
-- `updated_at timestamptz not null`
+- `protocolVersion: string`
+- `eventLabel: string`
+- `hostUid: string`
+- `status: "initializing" | "open" | "closed"`
+- `memberUids: string[]`（hostを含む。長さは`maxMembers`以下）
+- `maxMembers: integer`（5以下）
+- `acceptingMembers: boolean`
+- `itemCount: integer`（`open`へ遷移するときに確定）
+- `mapIds: string[]`（共有する地図の文書ID。長さは6以下。`SHR-DEC-029`。変更できるのはhostだけ）
+- `createdAt`、`expiresAt`、`closedAt`、`updatedAt`: timestamp
 
-constraint:
+制約（rulesで検査）:
 
-- `(room_id, source_item_id)`は一意
-- `quantity`は1以上の設定上限以下
-- `limitedPurchasedQuantity`は0以上`quantity`以下
-- `purchaseStatus`は現行`PurchaseStatuses`との固定mappingだけを許可
-- tombstone状態の通常更新を拒否
+- 作成者は`hostUid`かつ`memberUids == [hostUid]`、`status == "initializing"`。
+  作成のときは、`itemCount == 0`、`mapIds`が空、`closedAt == null`、`createdAt`がserver時刻であることも
+  検査する。
+- `maxMembers`は2以上5以下で、作成後に変えられない。`protocolVersion`は1〜40文字である。
+- `closedAt`は、`closed`へ変える書込でserver時刻にする。それ以外ではnullのままにする。
+- `expiresAt`は`createdAt`より後で、`createdAt`から7日以内。
+- 作成後に`protocolVersion`、`hostUid`、`createdAt`、`expiresAt`の延長上限を超える変更をしない。
+- `expiresAt`を変えられるのは、期限が切れる前だけである。期限が切れたroomは、作成から7日以内でも
+  延長できない（2026-12-12決定）。期限切れの後も、`expiresAt`に触れない変更と、後始末のための終了は
+  通る。
+- `memberUids`の変更は、本人の追加（参加）、本人の削除（退出）、hostによる他memberの削除だけ。
+  hostが1回の書込で削除できるのは1人で、対象のmember文書とjoin proofが、同じ書込の後に
+  残っていないこと。退出も、本人のmember文書とjoin proofが同じ書込の後に残っていないこと。
+- 作成は、同じ書込でhostのmember文書を作る場合だけ通る。作成時の`mapIds`は空。
+- `mapIds`は重複を持たず、各要素は1〜64文字。1回の書込で追加・削除できるのは1つずつ。追加は、
+  同じ書込の後にその目録（3.8）が存在する場合だけ、削除は、同じ書込の後に目録が存在しない場合
+  だけ通る。
+- 参加は、roomの`protocolVersion`が`sharingConfig/runtime`の`protocolVersions`に含まれる場合だけ通る。
+  item、地図、日ごとの設定、routeのwriteも同じ（旧いprotocolのroomを、server側で止められる）。
+- room文書は削除できない（終了後も`closed`のまま残す。5.7）。一覧取得（`list`）は拒否する。
 
-DB列はsnake caseとし、client mappingでcamel caseへ変換する。列の完全一覧は実装時に
-`ShoppingItem`の共有allowlistから生成・reviewする。
+read: `memberUids`に含まれる利用者（終了・期限切れ後も、状態を表示するために読める）。参加previewの
+ために、有効な招待を持つ利用者が読める情報は3.6で別に持つ。
 
-### 3.4 `public.sharing_item_events`
+### 3.3 `sharingRooms/{roomId}/members/{uid}`
 
-購入状態変更のappend-only記録:
+- `nickname: string`
+- `color: string`（固定の候補`c1`〜`c5`から選ぶ。実際の色は、clientが候補の名前から決める）
+- `role: "host" | "member"`
+- `joinedAt`、`lastSeenAt`: timestamp
 
-- `id uuid primary key`
-- `room_id uuid not null`
-- `item_id uuid not null`
-- `member_id uuid not null`
-- `operation_id uuid not null`
-- `from_status text not null`
-- `to_status text not null`
-- `limited_purchased_quantity integer null`
-- `created_at timestamptz not null`
-- `voided_by_event_id uuid null`
-- `change_revision bigint not null`
+制約:
 
-過去eventをUPDATE／DELETEせず、訂正は新しいeventで表す。item現在値とevent追加は同じtransactionで
-確定する。
+- 作成・更新は本人だけ。`role`は、`hostUid`と一致する場合だけ`host`。
+- 削除は、本人（同じ書込で`memberUids`から外れる場合）、またはhost（対象が`memberUids`から外れる
+  場合と、roomが`closed`または期限切れの場合）。
+- 作成は、同じ書込でroomの`memberUids`に本人が含まれ、roomが`initializing`または`open`で期限内の
+  場合だけ。
+- 更新は、roomが`open`で期限内のとき（hostは`initializing`のときも）。`role`と`joinedAt`は変えられない。
+  `lastSeenAt`はserver時刻であること。
+- Google accountの氏名やmail addressなど、上記以外のfieldを書けない。
 
-### 3.5 非公開table
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
+よらない）。
 
-次はbrowserから直接SELECTできないschemaへ置く。
+### 3.4 `sharingRooms/{roomId}/joinProofs/{uid}`
 
-`sharing_private.sharing_invites`:
+参加時に招待を示すための文書。他のmemberへ招待秘密を見せないために、member文書と分ける。
 
-- room ID
-- token hashまたはcode HMAC
-- credential kind
-- expires／revoked／attempt metadata
+- `inviteId: string`
+- `createdAt: timestamp`
 
-`sharing_private.sharing_operation_receipts`:
+制約: 作成は本人だけで、同じ書込の後にroomの`memberUids`に本人が含まれる場合（参加の書込の中）
+だけ通る。更新不可。削除は本人またはhost。read: 本人だけ（`get`。一覧取得は拒否する）。
 
-- actor Auth ID
-- operation ID
-- operation kind
-- request hash
-- room ID
-- target ID
-- result code
-- resultの最小JSON
-- committed revision
-- created／expires
+### 3.5 `sharingRooms/{roomId}/items/{itemId}`
 
-`sharing_private.sharing_runtime_control`:
+- 商品内容: `circle`、`eventDate`、`block`、`number`、`title`、`quantity`
+- 補助情報: `priorityLevel`
+- 購入の記録: `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks`
+- `rowVersion: integer`（作成時1）
+- `deleted: boolean`（tombstone）
+- `updatedByUid: string`
+- `updatedAt: timestamp`（server時刻）
+- `purchaseUpdatedByUid: string | null`、`purchaseUpdatedAt: timestamp | null`
+  （購入の記録を最後に変えたmemberと時刻。「誰が」の表示に使う）
+- `lastOperationId: string`
+- `lastOperationKind: "create" | "content" | "purchase" | "delete"`
 
-- room creation enabled
-- join enabled
-- business writes enabled
-- protocol version
-- updated at／reason
+制約:
 
-`sharing_private.sharing_creator_grants`:
+- fieldは上記だけ（未知fieldを拒否）。
+- `quantity`は1以上の設定上限以下の整数。
+- `limitedPurchasedQuantity`は、`purchaseStatus`が`LimitedPurchase`のときだけ、1以上`quantity`未満の
+  整数。それ以外の状態ではnull（現行のappの規則と同じ）。
+- `purchaseStatus`は現行`PurchaseStatuses`の7値だけ。
+- `priorityLevel`は`none`、`priority`、`highest`の3値だけ。
+- `price`はnullまたは0以上の設定上限以下の数値。
+- 作成: hostだけ。roomが`initializing`または`open`のとき。`rowVersion == 1`。
+  `deleted == false`、`lastOperationKind == "create"`であること。`purchaseUpdatedByUid`はnullまたは本人、
+  `purchaseUpdatedAt`はnullまたはserver時刻であること。
+- 更新: `rowVersion`がちょうど1増え、`updatedByUid`が本人、`updatedAt`がserver時刻であること。
+  roomが`open`のときだけ通る（`initializing`の間は、更新できない）。削除済みのitemは、更新できない。
+- `lastOperationKind == "purchase"`の更新: active member全員。変更できるのは購入の記録の4 fieldと
+  管理field（`rowVersion`、`updatedByUid`、`updatedAt`、`purchaseUpdatedByUid`、`purchaseUpdatedAt`、
+  `lastOperationId`、`lastOperationKind`）だけ。`purchaseUpdatedByUid`は本人、`purchaseUpdatedAt`は
+  server時刻であること。
+- `lastOperationKind`が`content`または`delete`の更新: hostだけ。購入の記録と`purchaseUpdatedByUid`、
+  `purchaseUpdatedAt`を変えない。
+- `deleted == true`のitemへの通常更新を拒否する。
+- 作成と更新は、`writesEnabled`で、roomの`protocolVersion`が受け付けられている場合だけ通る。
+- 物理削除: hostだけ。roomが`closed`または期限切れのとき（後始末）。
 
-- creator codeのHMAC
-- expires／used／revoked
-- 発行目的を示す非秘密reference
-- 使用したAuth IDとroom ID
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（登録の照合と後始末のため、
+roomの状態によらない）。
 
-`sharing_private.sharing_member_auth_bindings`:
+### 3.6 `sharingInvites/{inviteId}`
 
-- room ID
-- member ID
-- Auth user ID
-- bound／revoked時刻
+文書IDが招待秘密である。招待秘密は、serverではhash化しない（Cloud Functionsがなく、rulesでは
+書込まれたdataしか検査できないため。運用者には見える）。
 
-同じroomでactiveなAuth userは1件に制限する。pilot中のroom作成は有効な一回限りcreator grantを
-同じtransactionで消費する。生codeは保存せず、operator用の発行／失効手順は
-[運用計画](./sharing-feature-operations.md)を正本とする。
+- `roomId: string`
+- `hostUid: string`
+- `eventLabel: string`、`hostNickname: string`、`itemCount: integer`、`maxMembers: integer`
+  （参加previewに使う。room文書を非memberへ公開しないための写し）
+- `createdAt`、`expiresAt`: timestamp（roomの`expiresAt`以下）
 
-private tableには`anon`と`authenticated`のtable権限を付与しない。
+制約: 作成・削除は、対象roomのhostだけ。更新不可（再発行は削除と新規作成）。作成は、roomが`open`の
+ときだけ通る。招待IDは22〜64文字。`createdAt`はserver時刻、`expiresAt`はserver時刻より後で、roomの
+`expiresAt`以下。`maxMembers`は2以上5以下、`itemCount`は0以上300以下である。
+
+read: login済みの利用者が、文書IDを指定して1件ずつ取得する場合（`get`）。一覧取得（`list`）は、
+`hostUid`が本人である招待に限って許可する（hostが自分の招待を整理するため）。それ以外の一覧取得は
+拒否する。現在人数は招待文書に持たない（参加の成否で満員を判定する）。
+
+### 3.7 `sharingUsers/{uid}`
+
+- `hostedRoomIds: string[]`（長さは2以下。`SHR-DEC-017`）
+- `joinedRoomIds: string[]`（hostedを含む。長さは5以下。`SHR-DEC-017`）
+- `updatedAt: timestamp`
+
+制約:
+
+- 取得（`get`）、作成、更新は本人だけ。一覧取得（`list`）と削除は、本人にも許可しない。
+- room作成は、同じ書込で`hostedRoomIds`と`joinedRoomIds`へそのroom IDを追加する場合だけ通る。
+- 参加は、同じ書込で`joinedRoomIds`へ追加する場合だけ通る。
+- `hostedRoomIds`からの削除は、対象roomが存在しないか`closed`か期限切れの場合だけ。
+- 1回の書込で追加・削除できるroom IDは1つ。
+- `joinedRoomIds`は、`hostedRoomIds`の全部を含む。同じroom IDを重ねて持てない。
+- 追加は、同じ書込の後に、自分がそのroomのhost（`hostedRoomIds`の場合）、またはmember
+  （`joinedRoomIds`の場合）であるときだけ通る。
+- `joinedRoomIds`からの削除は、対象roomが存在しないか`closed`か期限切れの場合、または、同じ書込の
+  後に自分がそのroomのmemberでない場合だけ通る。
+
+rulesは集合内の文書数を数えられない。人数とroom数の上限は、この配列の長さで検査する。
+
+### 3.8 `sharingRooms/{roomId}/maps/{mapId}`
+
+地図1枚につき1文書（目録）。地図の本体は3.9のpartへ分けて置く。`mapId`はclientが発行する。
+
+- `mapKey: string`（端末での地図の名前。例: `1日目マップ`）
+- `contentVersion: integer`（本体を入れ替えるたびに1増える）
+- `contentHash: string`（圧縮前の本体のSHA-256。16進64文字）
+- `encoding: "gzip-json-v1"`
+- `partCount: integer`（1〜4）
+- `compressedBytes: integer`、`expandedBytes: integer`
+- `halls: array`（この地図のhall定義。ID、名前、頂点、色。件数と大きさに上限）
+- `rowVersion: integer`、`updatedByUid: string`、`updatedAt: timestamp`
+
+制約（rulesで検査）:
+
+- create、update、deleteはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき。
+- createは、同じ書込の後でroomの`mapIds`にこの`mapId`が含まれる場合だけ（枚数の上限を`mapIds`の
+  長さで守る）。
+- `rowVersion`は1ずつ増える。`contentVersion`は、同じか1増えるかのどちらか。`contentVersion`が
+  同じ更新では、本体を表すfield（`contentHash`、`encoding`、`partCount`、`compressedBytes`、
+  `expandedBytes`）を変えられない。作成時は、`rowVersion`と`contentVersion`がどちらも1。
+- roomが`open`または`initializing`の間のdeleteは、同じ書込の後でroomの`mapIds`にこの`mapId`が
+  含まれない場合だけ通る。roomが`closed`または期限切れのときは、hostが後始末として削除できる。
+- `compressedBytes`は1以上で、`partCount`×900,000以下。`expandedBytes`は1以上で64 MiB以下。
+  `halls`は50件以下。
+- 型、範囲、未知fieldの拒否。`halls`の中身の細かい形は、rulesでは検査しきれないため、受け取った
+  clientが検査する（`SHR-SEC-015`）。
+
+本体の内容（圧縮前）は、端末の地図data（マス目、結合、block定義、行と列の最大値、元のsheet名）を、
+保存用の詰めた形にしたJSONである。同じroomの中で`mapKey`が重ならないことは、hostのclientが守る。
+受け取ったclientは、重なっている場合に反映しない。
+
+M4bで確定した中身（2026-12-14。rulesは変えていない。clientが、送る前と受け取った後に検査する）:
+
+- `halls`の1件は、`id: string`（1〜100文字）、`name: string`（100文字以下）、`vertices: array`
+  （200点以下。1点は`row`と`col`の数値。マス目の境を指すので、整数とは限らない）を持ち、`color: string`
+  （40文字以下）と`blockNames: string[]`（200件以下、1件40文字以下）を持てる。これ以外のfieldを持つ
+  hall、同じ`id`が2回出る`halls`は、読めないものとして、その目録を使わない。
+- `mapKey`は1〜40文字。40文字を超える名前の地図と、`halls`が上の範囲に収まらない地図は、配布しない
+  （hostの端末に、配布しない理由を示す）。
+- `contentHash`は、本体のJSONを、objectのkeyを並べ替えた形（同じ内容なら同じ文字列になる形）にした
+  UTF-8のbyte列のSHA-256である。hostの端末と受け取った端末が、端末の地図から同じ値を計算できる。
+- 目録の最上位は、上のfieldだけを読む。知らないfieldは読み飛ばす（`updatedByUid`と`updatedAt`を、
+  clientは使わない）。
+
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host。
+
+### 3.9 `sharingRooms/{roomId}/maps/{mapId}/parts/{partIndex}`
+
+地図の本体を圧縮したbyte列を、順に切り分けたもの。`partIndex`は`0`から始まる番号の文字列。
+
+- `contentVersion: integer`（目録と同じ値）
+- `data: bytes`（900,000 byte以下。Firestoreの1文書の上限は1 MiB）
+
+制約（rulesで検査）:
+
+- create、update、deleteはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき
+  （deleteは、roomが`closed`または期限切れのときの後始末でも通る）。
+- `contentVersion`が、同じ書込の後の目録の`contentVersion`と一致する。目録がないpartは書けない。
+- `data`の大きさが1 byte以上、上限以下。`partIndex`が`0`〜`3`で、同じ書込の後の目録の`partCount`より
+  小さい。
+- 目録の`partCount`と同じ数のpartが実際にあることは、rulesでは検査しない。hostのclientが1つのbatchで
+  書くことと、受け取る側の照合（下記）で守る。
+
+本体の入れ替えは、目録と全partを1つのbatchで書く（全部通るか全部通らないかのどちらか）。partの数が
+減る場合は、余ったpartを同じbatchで削除する。1回の要求の上限（10 MiB）に収まる。
+
+read: 3.8と同じ。listenerは付けず、目録の`contentVersion`が変わったときだけ取得する。取得した
+全partの`contentVersion`が目録と一致し、展開した内容のhashが`contentHash`と一致する場合だけ使う。
+一致しない場合は、目録から取り直す。
+
+### 3.10 `sharingRooms/{roomId}/layout/current`
+
+日ごとの設定。1 roomに1文書（文書IDは固定）。
+
+- `days: map`（keyは日のkey。例: `1日目`。件数は10以下）。値は次を持つ。
+  - `selectedMapKey: string | null`（その日に使う地図）
+  - `simpleHalls: array`（地図を使わない日の、blockによる簡易hall）
+  - `assignments: map`（item ID → hallの参照。itemのhallへの手動割り当て。`SHR-DEC-030`）
+- `rowVersion: integer`、`updatedByUid: string`、`updatedAt: timestamp`
+
+制約（rulesで検査）:
+
+- create、updateはhostだけ。roomが`open`または`initializing`で期限内、`writesEnabled`のとき。
+  `rowVersion`は1ずつ増える。
+- `days`の件数の上限、日のkeyの長さ（1〜40文字）、型、未知fieldの拒否。`days`の値の中身は、
+  受け取ったclientが検査する。
+- deleteは、hostの後始末（roomが`closed`または期限切れのとき）だけ。文書IDが`current`以外の文書は
+  読み書きできない。
+
+M4bで確定した中身（2026-12-14。rulesは変えていない。clientが検査する）:
+
+- `days`のkeyは、日の名前を、端末が日の照合に使う形へそろえたものである（例: `1日目`）。対象は、
+  eventの品目の参加日、実行列のある日、日ごとの設定のある日で、名前の順に10日まで。11日目以降と、
+  40文字を超える名前の日は、`days`に入らない（その日のrouteは送れない。hostの端末に示す）。
+- `selectedMapKey`は、hostの端末がその日に実際に使っている地図の名前である（hostが選んでいない場合も、
+  名前から1枚に決まるなら、その名前が入る）。roomが持たない地図の場合と、地図を使わない日は`null`。
+- `simpleHalls`は、3.8の`halls`と同じ形（50件以下）。
+- `assignments`は、item ID（1〜128文字）からhallの参照へのmap（300件以下）。hallの参照は、
+  `{ kind: "map", mapKey, hallId }`（地図のhall）または`{ kind: "simple", hallId }`（その日の簡易hall）。
+  入るのは、その日に使う地図の文脈で、hostが手で選んだ割り当てだけである。roomが持たない地図の
+  hallへの割り当てと、eventに無いitemの割り当ては入らない。
+- 受け取ったclientは、どれか1日でもこの形でない場合、文書全体を読めないものとして反映しない
+  （利用者へ示す。購入の記録の共有は続ける）。
+- hostのclientは、room作成のときにこの文書を必ず書く（日が無ければ`days`は空）。M4bより前のclientが
+  作ったroomには無いので、hostの同期が最初に`rowVersion: 1`で作る。
+
+read: 3.8と同じ。listenerで監視する。
+
+### 3.11 `sharingRooms/{roomId}/members/{uid}/routes/{dayId}`
+
+memberごと、日ごとのroute（回る順番）。`dayId`は、日のkey（UTF-8）のSHA-256を、小文字の16進64文字で
+表したものとする（日のkeyをそのまま文書IDにしないため。rulesで一致を検査する。rulesでこの計算が
+使えることを、M2でemulatorと実際のFirestoreを使って確かめた。emulatorでは、rulesの16進への変換が
+大文字を返すため、rulesの中で小文字へ直して比べる）。
+
+- `dayKey: string`
+- `itemIds: string[]`（実行列の並び。長さは`itemCount`の上限以下）
+- `hallOrder: array`、`hallVisitLists: array`（hallの順番と、hallごとの訪問順）
+- `rowVersion: integer`、`updatedAt: timestamp`
+
+線そのものは持たない（`SHR-ROUTE-003`）。
+
+回る順番を別の端末で再現するのに必要な値（M4bで、routeの計算の入力から確定した。2026-12-14）:
+
+- routeの計算（`MapView`からworkerへ渡すもの）の入力は、実行列の並び、hallの順番、hallごとの訪問順、
+  item、地図（マス目とblock定義）、hall定義である。このうち、memberごとに違うのは最初の3つだけで、
+  残りは、roomの全員の端末で同じ内容になる（itemは3.5、地図とhall定義は3.8、割り当ては3.10）。
+  そのため、route文書が持つのは、最初の3つである。経路の設定（`route`。始点など）は、今の計算では
+  使われていないので、持たない。
+- `itemIds`: その日の実行列のitem IDの並び（1件1〜128文字、同じIDは1回まで）。eventに無いIDは入れない。
+- `hallOrder`: hallのまとまりの並び。1件は`{ hall, priority }`で、`hall`はhallの参照（3.10と同じ形）
+  または`null`（hallが決まらないitemのまとまり）、`priority`は`"none"`、`"priority"`、`"highest"`の
+  どれか。その日に使っている地図（または地図なし）の文脈のものを送る。
+- `hallVisitLists`: 1件は`{ group, itemIds }`。`group`は`hallOrder`の1件と同じ形、`itemIds`はその
+  まとまりの中の訪問順。
+- 上限は、`itemIds` 300件、`hallOrder`と`hallVisitLists`は各200件（仮置きだった値を、そのまま確定
+  した）。収まらない日のrouteは送らず、本人の端末に示す。
+- 実行列が空で、serverにまだrouteが無い日は、文書を作らない。一度送った日は、実行列が空になったら、
+  空の並びを送る（文書は消さない）。
+- 受け取ったclientは、上の形でない文書を、その日のrouteが無いものとして扱う。
+
+制約（rulesで検査）:
+
+- create、updateは本人（`uid`が`request.auth.uid`と一致）だけ。roomが`open`で期限内、本人が
+  `memberUids`に含まれ、`writesEnabled`のとき。
+- `dayKey`が、3.10の`days`にある。これで、1人が作れるrouteの文書数を日の数までに限る。
+- `rowVersion`は1ずつ増える。`updatedAt`はserver時刻。配列の長さの上限、型、未知fieldの拒否。
+  `itemIds`は300件以下。`hallOrder`と`hallVisitLists`は各200件以下。配列の中身は、受け取ったclientが
+  検査する。
+- deleteは本人、またはhost（roomの状態によらない。退出、remove、後始末のため）。
+
+operation IDと履歴は持たない。書けるのが本人だけで、送るのは最後の状態だけだからである
+（`SHR-ROUTE-004`、`SHR-ROUTE-005`）。
+
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
+よらない）。他のmemberのrouteは、利用者がそのmemberを選んで見ている間だけ監視する。
 
 ## 4. 状態遷移
 
@@ -183,30 +413,26 @@ private tableには`anon`と`authenticated`のtable権限を付与しない。
 
 許可:
 
-- `initializing → open`
+- `initializing → open`（hostだけ。`itemCount`を確定する）
 - `initializing → closed`
-- `open → closing`
-- `closing → open`は、終了をcommitする前のhost取消だけ
-- `closing → closed`
+- `open → closed`
 
 禁止:
 
 - `closed`からの遷移
 - `initializing`中のjoin
-- `closing`中の通常item mutation
-- 期限切れ後の通常mutation
+- `closed`または期限切れ後の通常item mutation
+
+旧版の`closing`状態は持たない。hostは終了前に、自端末の未送信と結果不明を確認する（client側の手順）。
+他のmemberの未送信は、room終了後は送れなくなる（7章のfallbackへ移る）。
 
 ### 4.2 member
 
-許可:
-
-- join成立時に`active`
-- host以外は`active → left`
-- `active → blocked`
-
-active hostの`leave_sharing_room`は`host_must_close_room`で拒否し、hostはroom close transactionで
-終了する。MVPでは`left`／`blocked`から同じmember IDへの復帰を行わない。再参加は新しいmemberとして
-扱う。
+- join成立: `memberUids`への追加とmember文書の作成が同じ書込で確定する。
+- 退出（host以外）: `memberUids`からの削除とmember文書の削除を同じ書込で行う。
+- remove（host）: 同上を、hostが対象memberについて行う。
+- hostは`open`中に退出できない（rulesで拒否）。roomを`closed`にする。
+- 退出・removeの後に再参加する場合は、有効な招待で参加し直す。同じuidのmemberとして扱う。
 
 ### 4.3 outbox
 
@@ -223,198 +449,491 @@ queued → sending → confirmed
 
 追加規則:
 
-- `outcome_unknown`は同一operationのreceipt確認または冪等再送で`sending`へ戻し、
-  `confirmed | conflict | blocked | failed`のいずれかへ確定する。
-- `blocked`はAuth refreshなど同じoperationを安全に再開できる一時理由だけ`queued`へ戻せる。
+- `outcome_unknown`は、同じoperationを6章の手順でやり直して`confirmed | conflict | blocked | failed`の
+  いずれかへ確定する。
+- `blocked`はAuth更新など同じoperationを安全に再開できる一時理由だけ`queued`へ戻せる。
 - 永続的な資格失効、room終了、protocol不一致の`blocked`は`discarded`だけへ進める。
 - `conflict`と`failed`を内容変更して再送しない。利用者が再適用する場合は元operationを
   `discarded`にし、新しいoperation IDで`queued`を作る。
+- 利用者が再適用するときに送る内容は、端末が実際に変えた項目だけを、serverの今の内容へ重ねたものに
+  する（2026-12-13、利用者の決定）。端末が変えていない項目は、serverの値のままにする。
+  - 「変えた項目」は、変更を行ったときの状態と、変更の後の状態で、値が違う項目である。再起動の後に
+    見つけた未送信の変更では、端末に保存した「serverと最後に一致した内容」を、変更を行ったときの
+    状態とする。
+  - 変えた項目をserverの内容へ重ねた結果が、serverの内容と同じなら、競合として示さず、成功として
+    扱う（serverの値を端末へ反映する）。
+  - 変えた項目を重ねた結果がitemの制約（3.5。例: 限定購入でない状態に購入数が残る）を満たさない場合と、
+    変更を行ったときの状態が分からない場合（端末に保存した内容が無い、itemの追加・削除）は、その
+    種類の全項目を、再適用の対象にする。
+  - operationが運ぶ項目は変えない（購入の記録は4項目、商品内容は7項目を、これまでどおり1つの
+    operationで送る）。rulesも変えない。
 - `confirmed`と`discarded`はterminalとする。
+
+M5の実装（2026-12-14。上の図と違う点を含む）:
+
+- outboxへ保存するのは、購入の記録の操作だけである（`SHR-OFF-001`）。
+- 端末に保存する状態は、`queued`、`sending`、`outcome_unknown`、`blocked`の4つである。`confirmed`と
+  `discarded`は、記録を消すことで表す（terminalの記録は残さない）。
+- `conflict`と`failed`は、記録を消して、画面の「要確認」（memoryの中）へ移す。再読み込みをすると、
+  この「要確認」は消え、端末とserverの違いが残っていれば、未送信の端末変更（`held`）として、もう
+  一度出る。競合・無効という種類は、再読み込みの後は分からない（2026-12-14、利用者が、種類を保存
+  しないままとすると決めた。実行計画5.6）。
+- `outcome_unknown`にするのは、requestを出した後に、20秒応答が無い場合と、通信の失敗が返った場合で
+  ある。transactionの読取の段階で失敗した場合は、書込が起きていないので、`queued`のままにする。
+- `outcome_unknown`と、送っている途中で終わった`sending`は、次の機会に、同じoperation IDで送る。
+  6章の手順（itemの`lastOperationId`が同じなら成功、`rowVersion`が進んでいれば競合、同じなら書く）が、
+  結果を決める。
+- `blocked`から`queued`へ戻すのは、止まった理由が`not_authenticated`、`sharing_disabled`、
+  `room_initializing`の場合だけである。それ以外の理由の`blocked`は、送らない。次に同期を始めた
+  ときに、端末とserverの比較が済んでから消す（`discarded`）。その変更が端末に残っていれば、違いと
+  して「要確認」に出る。
+- 記録は、作ったaccountのuidを持つ。別のaccountの記録は、送らず、消さない（`SHR-DEC-033`）。
 
 ### 4.4 端末local fallback
 
 fallbackはserver roomの状態ではなくclient状態である。
 
-- onlineの一般memberは`leave_sharing_room`、hostはroom closeを試み、成功後にsenderを停止する。
-- offlineならsenderを即時停止し、既存outboxをblockedとしてlocalに隔離する。
+- onlineの一般memberは退出、hostはroom終了を試み、成功後にsenderを停止する。
+- offlineなら、送られない件数を示して確認し、senderを停止して、そのroomのoutboxを消す（2026-12-14の
+  決定で改めた。前は「blockedとしてlocalに隔離する」だった。下の「M5の実装」）。
 - 他memberやserver roomを一括fallbackさせない。
 - serverへ再接続しても自動復帰せず、旧roomへlocal変更を自動送信しない。
-- team全体を停止する場合、hostは接続可能になった時点で通常のroom closeを行う。
 
-## 5. RPC閉集合案
+M5の実装（2026-12-14。上と違う点を含む）:
+
+- 端末単位のfallbackは、roomの画面の「この端末の結び付けを外す」である。serverのroomとmemberの
+  資格は変えない。退出や終了が通信の失敗でできなかったときに、この操作を案内する。自動では
+  切り替えない。
+- 退出、結び付けの解除、hostの終了は、未送信の変更があってroomが送れる状態なら、先に送ってから
+  行う（2026-12-14、利用者の決定。実行計画5.6）。待つのは最長20秒で、送り切れなければ行わず、
+  利用者が「送らずに続ける」を選んだときだけ行う。待つ対象は、商品の変更だけである（地図・hall・
+  routeは待たない）。
+- roomが送れる状態で、「要確認」に変更が残っている間は、退出・解除・終了の確認の前に、先に確かめる
+  ことを示す。利用者が「確かめずに進む」を選んだときだけ、確認へ進む（同じ決定）。
+- roomが送れない状態（offline、終了、期限切れ、remove）では、件数を示して確認し、そのroomのoutboxを
+  消す。`blocked`として隔離して残すことは、しない（上の2番目の項を、この決定で改めた。room linkと
+  server replicaも消すので、記録を残しても、送る先も、比べる相手も無くなるため）。変更そのものは、
+  local eventに残る。
+- 終了、期限切れ、remove、roomが無い、protocolの不一致、で止まったroomでは、outboxを`blocked`として
+  残し、つなぎ直しも送信もしない。利用者が「もう一度つなぐ」を押した場合も、前の操作は送らず、
+  端末とserverの違いを「要確認」に示す。
+
+## 5. 操作の手順
+
+Cloud Functionsを使わないため、各操作はclientが行うFirestoreの書込（単一、batch、transaction）で
+ある。1つの操作に含める書込と、rulesが検査する内容を定める。
 
 ### 5.1 room作成
 
-- `create_sharing_room`
-  - host memberと`initializing` roomを作る
-  - client生成のinvite token／codeとoperator発行creator codeを検証し、hash／HMACだけを保存する
-  - token／codeの生値を応答、receipt、logへ含めない
-- `get_sharing_room_creation_result`
-  - 同じAuth sessionとcreate operation IDから非秘密のroom ID／状態だけを回復する
-- `append_sharing_items`
-  - hostだけが上限付きchunkを追加する
-  - source item IDの重複とpayload hashを検査する
-- `finalize_sharing_room`
-  - 期待件数とcanonical hashを検査して`open`へ遷移する
+1. batch: room文書（`initializing`）、hostのmember文書、`sharingUsers/{uid}`の更新。
+2. itemを上限付きのbatchで登録する（1 batchは100件まで。6.3）。
+3. serverからitem件数を取得し、local eventの件数と一致することを確認する。
+4. 日ごとの設定（3.10）を書く。地図を1枚ずつ、目録と全partのbatchで書く（3.8、3.9。room文書の
+   `mapIds`への追加を同じbatchに含める）。
+5. 地図の目録を読み直し、枚数と`contentHash`が端末の地図と一致することを確認する。
+6. room文書を`open`へ更新する（`itemCount`を確定）。
+7. 招待文書を作成する。
+
+- 途中で失敗した場合、roomは`initializing`のまま残り、参加できない。hostは再開または`closed`にできる。
+- 件数、field、地図の完全性は、serverではなくhostのclientが確認する。
+- 上限を超える地図がある場合は、手順1の前に検出して示す。hostは、その地図を除いて共有を始められる
+  （`SHR-MAP-005`）。
+
+M3の実装（2026-12-11）:
+
+- 手順1、2、3、6、7を実装した。手順4と5（日ごとの設定と地図）は、M4bで足す。それまでのclientが
+  作るroomは、`mapIds`が空で、日ごとの設定の文書を持たない。
+- 手順1の前に、clientが`sharingConfig/runtime`（`createEnabled`と、受け付けるprotocol version）と、
+  自分の`sharingUsers`（room数の上限）を読み、通らないと分かっている作成を始めない。
+- 再開では、serverにあるitemを読む。端末のeventにないitemがある場合と、共有fieldの内容が端末の
+  eventと違うitemがある場合は、止める（hostは、そのroomを終了して作り直す）。それ以外の場合は、
+  足りないitemだけを登録し、件数が一致してから`open`にする。
+- `itemCount`は、手順3で数えた値を、手順6で書く。
+
+M4bの実装（2026-12-14）:
+
+- 手順4と5を実装した。手順4は、日ごとの設定を先に書き、その後に地図を1枚ずつ書く。手順5は、目録を
+  読み直し、枚数、名前、`contentHash`、`partCount`が、送ったものと一致することを確かめる。一致しない
+  場合は`open`にしない。
+- 配布する地図は、日が使っている地図を先に、残りを名前の順に、6枚までとする。名前が40文字を超える
+  地図、hallが3.8の範囲に収まらない地図、圧縮後の大きさが上限を超える地図、7枚目以降の地図は配布
+  しない。作成の画面に、配布する地図と、配布しない地図とその理由を、作成の前に示す。
+- 再開では、serverの目録を読み、足りない地図と、内容やhallが違う地図だけを書き、端末に無い地図の
+  目録を削除する。日ごとの設定は、無ければ作り、違えば次の`rowVersion`で書く。日ごとの設定の文書が
+  読めない形の場合は、止める（`protocol_mismatch`）。
 
 ### 5.2 招待と参加
 
-- `preview_sharing_invite`
-  - rate制限下で最小previewだけを返す
-  - `anon`からの実行を許可できる唯一の候補とし、join mutationはAnonymous Auth後だけ許可する
-- `join_sharing_room`
-  - tokenまたはcodeを検証し、member上限内でactive memberを作る
-- `revoke_sharing_invite`
-  - hostが現credentialを失効する
-- `rotate_sharing_invite`
-  - hostがclient生成した新credentialのhash／HMACを登録し、旧credentialを失効する
+- preview: clientは招待URLから取り出したinvite IDで`sharingInvites/{inviteId}`を`get`する。存在しない、
+  期限切れ、を区別する。
+- join（batch）: `joinProofs/{uid}`の作成、room文書の`memberUids`への追加、member文書の作成、
+  `sharingUsers/{uid}`の更新。参加前の利用者はroom文書を読めないため、`memberUids`への追加は、
+  配列へ要素を足す操作（現在値を読まずに書ける）で行う。
+- rulesは、join proofの`inviteId`が同じroomの有効な招待であること、roomが`open`で期限内であること、
+  `acceptingMembers`、`memberUids`の長さが`maxMembers`以下であること、`joinEnabled`を検査する。
+- 失効: hostが招待文書を削除する。再発行: 削除と新規作成。
+  - 新しい招待の作成が、理由の分からない拒否（`not_authorized`）で終わったときは、clientは、room文書を
+    読み直し、まだ招待を作れる状態（自分がhostで、`open`で、期限内）なら、同じ招待を1回だけ送り
+    直す（M6。2026-12-15、利用者の決定）。招待を作るrulesはroom文書を読むので、参加の書込と同時に
+    なると、その読取が失敗して、拒否として返ることがあるためである（emulatorでの観察。検証計画8.4）。
+    roomが終了または期限切れになっていたときは、その理由を返す。2回目も拒否されたときは、拒否を
+    そのまま返す。rulesは変えていない。
+- 同時のjoinで上限を超えないことは、room文書の更新の競合（後着の再試行時に長さの検査で拒否）で守る。
 
-### 5.3 読取
+M3の実装（2026-12-11）:
 
-- `get_sharing_snapshot`
-  - room、member、itemをpage単位で返す
-- `get_sharing_changes`
-  - 最新room controlと、指定revisionより後のmember／item upsert／tombstoneを
-    `change_revision`順で上限付き返却する
-- `get_sharing_control`
-  - room状態、gate、server time、最新revisionを返す
+- 招待URLの形は`<origin>/#join=<inviteId>`である。`inviteId`は、24 byteの乱数を、URLで使える
+  文字の32文字で表したものとする。
+- joinの書込の前に、clientは、招待文書の有無と期限、`sharingConfig/runtime`の`joinEnabled`と
+  protocol version、自分の`sharingUsers`（room数の上限）を確かめ、通らないと分かっている参加を
+  始めない。
+- joinの書込を断られたとき、clientは、招待文書の有無、招待の期限、`joinEnabled`とprotocol versionの
+  順で読み直して原因を判定する。どれにも当たらない場合は`room_full`とする。参加前の利用者は
+  room文書を読めないので、満員、hostによる受付停止（`acceptingMembers`）、roomの状態が`open`で
+  ないことは区別できない（8章の`room_full`の判定方法のとおり、推定である）。
+- 既に参加しているaccountは、joinの書込をせず、roomの内容の取得へ進む。参加済みかどうかは、自分の
+  `sharingUsers`の一覧にroomがあり、かつ、room文書を読めて、その`memberUids`に自分がいることで
+  判定する（2026-12-15に変えた。それまでは、一覧だけで判定していた）。一覧にroomがあっても、room文書を
+  読めない（`not_authorized`）、または`memberUids`に自分がいない場合は、参加していないものとして、
+  通常の参加へ進む（hostに外された人が、参加し直す場合。5.7）。このとき、一覧にroomを重ねて
+  足さず、room数の上限にも数えない。room文書の読取が、ほかの理由（通信の失敗など）で失敗した場合は、
+  その失敗を返す。
+- memberの色（`color`）は、uidから決めた候補で参加する。参加の後にmemberの一覧を読み、他のmemberと
+  重なっていれば、空いている色へ書き換える。書き換えに失敗しても、参加は成立したままとする。
 
-### 5.4 mutation
+### 5.3 読取と同期
 
-- `apply_sharing_item_content`
-  - host専用の商品内容変更
-- `apply_sharing_purchase_state`
-  - active memberによる購入状態／限数購入数変更
-- `heartbeat_sharing_member`
-  - last seenをrate制限付きで更新
+- room文書とmembers: listenerで監視する。
+- items: 初回は全件を取得してserver replicaへ保存する。以後は`updatedAt`が、replicaに確定済みの
+  最大値より後のitemだけをlistenerで監視する。削除はtombstone（`deleted == true`）として届く。
+- 同じitemは重複して届きうる。`rowVersion`で重複を捨てる。
+- replicaへ反映するのは、serverから届いたsnapshotだけとする（cache由来を除く）。
+- 利用者の操作（再読込）と、listenerを付けた後の最初のsnapshotで、serverの集計
+  （tombstoneを含む全itemの件数と、`rowVersion`の合計）を1回読み、replicaの同じ値と照合する。
+  合わない場合は全件を取り直す。
+- listenerが切れている間は、利用者操作時の取得で収束できるようにする。
 
-### 5.5 lifecycle
+M4で、受信の起点を次のとおり決めた（2026-12-12）。当初の案は「最大値以上」と「件数の照合」だった。
+この変更を、利用者が承認した（2026-12-13）。
 
-- `leave_sharing_room`
-  - active hostは拒否し、room closeを要求する
-- `remove_sharing_member`
-- `set_sharing_accepting_members`
-- `begin_sharing_room_close`
-- `cancel_sharing_room_close`
-- `commit_sharing_room_close`
+- 起点は「最大値より後」（`>`）とする。roomの作成では、同じ書込に入ったitemが同じ`updatedAt`を持つ
+  （最後の書込の最大100件）。「以上」にすると、listenerを付けるたびに、その100件がもう一度届く
+  （1日の読取の無料枠を使う）。「より後」なら、変更のないroomでは、付け直しても1件も届かない。
+- 「より後」で取りこぼしうるのは、replicaに確定済みの最大値と同じ時刻に書かれ、まだreplicaにない
+  itemである。listenerが保存できる最大値は、serverがそのsnapshotを作った時点で確定済みの書込の
+  時刻なので、通常は起きない。起きた場合に備えて、上の集計の照合で検出する。
+- 照合の値を、件数だけから、件数と`rowVersion`の合計へ変えた。件数は、追加の取りこぼししか検出
+  できない（更新と削除では件数が変わらない。削除はtombstoneとして残る）。`rowVersion`は書込の
+  たびに1増えるので、合計は、どの書込の取りこぼしでも変わる。Firestoreの料金の説明では、
+  集計の読取は、対象の1,000件までを1回の読取として数える。roomの上限は300件なので、1回の照合は
+  1読取になる見込みである。実際の読取数は、まだ測っていない（M6で、test用projectの使用量で確かめる）。
+  emulatorでの測定（運用計画8.6）は、1回の照合を1読取として数えた。
+- 時刻は、serverの値（秒とnanosecond）をそのまま保存して比べる。millisecondへ丸めると、
+  丸めた時刻より後で元の時刻より前の書込を取りこぼす。
+- 「初回の全件の取得」は、roomを端末のeventへ結び付けるときの読取である（2026-12-14決定。
+  実行計画9.5）。
+  - 参加した端末と、別の端末でroomを取り直す端末は、取り込みの画面で全itemを1回読む。その結果を、
+    tombstoneを含めて、`rowVersion`、serverの時刻（`updatedAt`）、購入の記録を最後に変えたmemberと
+    一緒に、replicaへ保存する。その端末の最初の同期は、保存した時刻の最大値より後のitemだけを
+    listenerで受け取り、集計の照合を1回行う。全itemを読み直さない。tombstoneも保存するのは、照合の
+    値（件数と`rowVersion`の合計）がtombstoneを含むためである。
+  - roomを作ったhostの端末は、登録した内容からreplicaを作り、serverからは読まない。このreplicaは
+    serverの時刻を持たないので、その端末で最初に同期を始めたときのlistenerは、起点を持たず、全itemを
+    受け取る（1 roomにつき1回、itemの件数ぶんの読取）。2回目からは、上の「最大値より後」になる。
+    hostの分は、そのままにする。読まずに時刻を得る方法が無く、起点をitemの時刻の最大値以外から取ると、
+    上の規則を変えることになるためである。
+  - 当初の実装は、参加で保存するreplicaにもserverの時刻を入れていなかった。参加した端末の最初の
+    同期でも、listenerが全itemを受け取っていた。
+- roomの画面（状態、期限、参加者、招待）は、room文書とmemberの一覧を読み、itemを読まない
+  （2026-12-14決定）。itemを読むのは、取り込みの画面だけである。当初の実装は、roomの画面を開く
+  たびに、全itemを読んでいた。
 
-RPC名とsignatureはmigration作成前に固定する。公開RPCごとに次をcatalog化し、空欄を残さない。
+### 5.4 購入の記録の更新
 
-- caller
-- input／output
-- idempotency
-- role
-- room状態
-- rate class
-- payload上限
-- lock対象
-- revision更新
-- error code
-- gate OFF時の挙動
+transactionで次を行う。
 
-## 6. RPC共通処理順
+1. item文書を読む。
+2. `lastOperationId`が自分のoperation IDなら、適用済みとして終了する（`confirmed`）。
+3. `rowVersion`がexpected versionと違う場合:
+   - server値が、自分の変更後と同じ状態なら成功として終了する（`SHR-SYNC-012`）。
+   - それ以外は`conflict`として終了する。
+4. 同じなら、購入の記録、`rowVersion + 1`、`updatedByUid`、`updatedAt`（server時刻）、
+   `lastOperationId`、`lastOperationKind: "purchase"`を書く。
 
-mutationは原則として次の順で検査する。
+- 同時の更新に負けた側は、SDKによる自動の再試行ではなく、rulesによる拒否として結果を受け取ることが
+  ある（emulatorで確認。負けた書込は、進んだ後の`rowVersion`に対して「ちょうど1増える」を満たさない
+  ため）。clientは、拒否を受けたらitem文書を読み直し、手順2・3で結果を決める。
+- 一括の変更は、1 transactionに含める件数に上限を設ける（6.3）。上限を超える一括は、複数のtransactionに
+  分け、対象別の結果を表示する。1 transactionの中では、全件が通るか全件が通らないかのどちらかになる。
+- M4までの実装（2026-12-14に照合）: transactionは、SDKに再試行させない（1回だけ試す）。1つの
+  transactionの中に、競合または無効の操作が1件でもあれば、何も書かない。競合した操作は利用者へ
+  示し、残りの操作は、次のtransactionで送り直す。
+- 履歴（誰がいつ何を変えたかの追記記録）は、`sharing-fs-v1`では持たない。item文書には最後の変更だけが
+  残る。履歴を追加するかは、rulesの制約と無料枠を実測してから決める。
 
-1. `auth.uid()`とoperation envelopeの存在
-2. inputの構造検査とcanonical request hashの計算
-3. actor、operation ID、operation kindに対するtransaction lock
-4. operation receiptの所有者、kind、hash
-5. 既存receiptがあれば、現在のgate、rate、room状態より先に保存済み結果を返す
-6. 新規実行だけprotocol version、server gate、room、期限、member、role、rate／quotaを検査する
-7. target rowとexpected version
-8. 業務不変条件
-9. 業務変更、event、revision、receiptのcommit
+### 5.5 商品内容の更新（hostだけ）
 
-同じ種類のRPCはlock順を統一する。
+5.4と同じ手順で、`lastOperationKind`を`content`（追加は`create`、削除は`delete`）にする。offlineでは
+queueしない。
 
-1. operation idempotency key
-2. runtime control
-3. room
-4. member
-5. target item
-6. receipt
+`sharing-fs-v1`のrulesは、memberによるitemの作成を拒否する。memberによる追加は後の版の予定である
+（`SHR-DEC-028`）。許可するときは、roomごとの許可の設定、itemの作成者のfield、作成者が自分の作った
+itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め、protocol versionを改める。
 
-不要なlockは省略できるが、逆順取得は禁止する。2つ以上のDB接続を使った競合試験でdeadlockが
-ないことを確認する。
+### 5.6 memberの最終確認時刻
 
-## 7. 冪等性
+- 各memberは、画面を開いている間だけ、自分のmember文書の`lastSeenAt`を2分ごとに更新する
+  （`SHR-DEC-018`）。購入の記録の同期はこの間隔とは関係なく、変更のたびにlistenerで届く。
+- 接続の目安は、`lastSeenAt`からclientが導く。接続断をserverが検出する仕組みはない。
 
-mutation input:
+### 5.7 lifecycle
 
-- `p_operation_id uuid`
-- `p_protocol_version text`
-- operation固有payload
-- `p_expected_version bigint`が必要なmutationでは必須
+- 退出（host以外）: batchで`memberUids`から自分を削除、member文書とjoin proofを削除、
+  `sharingUsers/{uid}`を更新。
+- remove（host）: batchで`memberUids`から対象を削除、対象のmember文書とjoin proofを削除。対象の
+  `sharingUsers`は本人が次回に整理する。
+- 終了（host）: 招待を削除してから、room文書を`closed`へ更新する（終わりかけのroomへ参加できない
+  ようにするため。2026-12-14決定）。その後、items、地図（目録とpart）、日ごとの設定、
+  全memberのroute、members、join proofsを順に削除し、自分の`sharingUsers`を更新する。削除は途中で
+  止まっても再開できる。room文書は`closed`のまま残す（memberが終了を表示できるようにするため）。
+- 期限切れ: rulesが`expiresAt`以降のitem、member、地図、日ごとの設定、routeへのread、writeを拒否する
+  （hostによる後始末のreadとdeleteを除く）。clientは終了導線を表示する。
+  rulesは、このほかに、memberによる自分のrouteの削除（roomの状態を問わない。3.11）と、memberの退出
+  （`memberUids`からの削除と、自分のmember文書の削除）を、期限切れの後も通す（2026-12-14に照合）。
+- M4までの実装（2026-12-14に照合）: 終了で削除するのは、招待、item、memberである（地図とrouteは
+  M4bで加えた）。
+- 退出とremoveでは、対象memberのrouteを同じbatchで削除する。
+- M4bの実装（2026-12-14）: 退出では、自分のroute文書を一覧で読み、退出のbatchの中で削除する。
+  終了では、itemの後に、地図（目録とpart）、日ごとの設定、全memberのrouteを削除してから、memberを
+  削除する。
+- M5の実装（2026-12-14。実行計画9.3のNo. 8）: removeは、hostが、room文書を読み（自分がhostで、
+  対象が`memberUids`にいることを確かめる）、対象memberのroute文書を一覧で読んでから、1つの書込で、
+  `memberUids`から対象を削除し、対象のroute文書、member文書、join proofを削除する。対象がもう
+  memberでなければ、何も書かずに成功とする。host自身を対象にした場合は、`host_must_close_room`で
+  断る。対象の端末は、room文書を読めなくなり、`member_inactive`で止まる。rulesは変えていない
+  （hostによるこれらの削除は、M2とM4bのrulesが通す。roomの状態と権限は、rulesが書込のときに確かめる）。
+- 外された人の`sharingUsers`の整理（2026-12-15。M6の端末での確認で見つかった不具合の修正）:
+  外された人の一覧には、roomが残る。roomの画面は、room文書を`member_inactive`で読めなかったとき、
+  「一覧から外す」を出す。押すと、自分の`sharingUsers`からroomを外し、この端末の結び付けを消す
+  （room、member文書、routeには、何も書かない）。それまでは、この操作は、room文書を読めたときにしか
+  出ず、外された人は、一覧を直すことも、招待で参加し直すこともできなかった。一覧を直さないまま
+  招待を開いた場合は、5.2のとおり、通常の参加へ進む。rulesは変えていない（一覧からの削除は、自分が
+  `memberUids`にいないroomについて、参加は、一覧にroomが残っていても、今のrulesが通す）。
+- M5の実装（招待の停止。実行計画9.3のNo. 7）: hostが、自分が作った招待の一覧を読み、そのroomの
+  招待文書を削除する（招待はroomに1つ。作り直すときと同じ処理で、新しい招待を作らないだけである）。
+  room文書は変えない。止めた後に参加を受け付けるには、招待を作り直す（5.2）。
+- 終了の削除が途中で止まった場合は、hostが終了をもう一度行うと、残りを削除する（M4bまでの実装の
+  とおり。M5で、止まる場所ごとの試験を足した）。
 
-server処理:
+### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
 
-- actor Auth ID、operation kind、payloadのcanonical表現からrequest hashを作る。
-- invite、manual code、creator codeを含むoperationでは、低entropy秘密のplain hashをreceiptへ保存せず、
-  server-keyed digestへ置換してcanonicalizeする。
-- `(actor_auth_id, operation_id, operation_kind)`を一意にする。
-- Authとreceipt所有権を確認できた同じhashの既存receiptは、新規実行用gate、rate、room状態に
-  かかわらず保存済み結果を返す。
-- 異なるhashは`idempotency_conflict`。
-- 実行中の同一operationは`operation_in_progress`または完了待ちを返す。
-- receiptと副作用を同じtransactionでcommitする。
-- read-only RPCへ不要なoperation IDを付けない。
+- 地図の本体の入れ替え（block定義の変更、地図の再取り込み）: 目録の`contentVersion`と`rowVersion`を
+  1進め、目録と全partを1つのbatchで書く。blockを1つ変えただけでも、本体全体を送り直す。送信は、
+  編集が落ち着いてから行う（続けて行った変更はまとめる）。
+- hallだけの変更: 目録の`halls`と`rowVersion`だけを書く。partは書かない。
+- 日ごとの設定の変更: 3.10の文書を`rowVersion + 1`で書く。
+- 地図の追加と削除: 目録、part、room文書の`mapIds`を同じbatchで書く。
+- offlineではqueueしない。onlineのときだけ行う。送れなかった変更は、hostの端末に「未送信」として
+  示し、onlineになったときに最後の状態を送る。
+- memberは、目録と日ごとの設定をlistenerで監視する。目録の`contentVersion`が進んだら、partを取得し、
+  検査してから反映する。`halls`だけが変わった場合は、partを取得しない。
 
-receiptのresultには秘密や商品payload全体を入れず、再送へ必要なID、version、revision、result codeだけを
-保持する。
+M4bの実装（2026-12-14）:
 
-## 8. RLSと権限
+- hostの端末は、保存が終わるたびに、地図、hall定義、日ごとの設定、品目が前の保存と違うかを見て、
+  違えば3秒待ってから（その間に次の変更があれば、そこからまた3秒）、serverの目録と日ごとの設定を
+  端末の内容と比べ、違うものだけを書く。比べるのは内容（地図は`contentHash`、hallと日ごとの設定は
+  値）なので、同じ内容を書き直さない。
+- hostの端末に無くなった地図は、目録とpartを削除し、`mapIds`から外す。memberの端末は、受け取った
+  地図を消さない（roomの地図でなくなるだけである）。
+- memberの端末は、端末の地図のhashが目録の`contentHash`と同じなら、partを取得しない。検査に
+  通らなかった本体（壊れている、大きすぎる、形式が違う）は、同じ版をもう一度取得しない（利用者が
+  「サーバーと照合する」を選ぶと、取得し直す）。partの版が目録と合わない場合は、hostが書いている
+  途中とみなして記録せず、次の目録で取り直す。
+- memberの端末の地図、hall定義が、入口を通らない経路で変わった場合（復元など）は、3秒待ってから、
+  hostの内容へ戻す。
+- 書込が拒否された場合と失敗した場合は、「未送信」を示し、5秒から始めて60秒まで間隔を広げて
+  やり直す。拒否が3回続いたら止め、「サーバーと照合する」を待つ。 routeの送信と閲覧
 
-原則:
+- 送信: 自分の実行列、hallの順番、hallごとの訪問順のどれかが端末で確定したら、対象の日のroute文書を
+  `rowVersion + 1`で書く。続けて行った変更はまとめ、最後の状態だけを送る（間隔は`SHR-DEC-031`）。
+- 書込が拒否された場合（`rowVersion`の不一致）は、自分のroute文書を読み直し、最後の状態を送り直す。
+  書けるのは本人だけなので、起こるのは、同じaccountの別の端末が先に書いた場合である。この場合は、
+  後から送った端末の状態が残る。
+- offline、logout中、送受信を別のtabが担当している間は送らない。再開したときに、最後の状態を送る。
+- 閲覧: 利用者が他のmemberを選んだら、そのmemberのroute文書を監視する。選択をやめたら監視を止める。
+- 受け取ったrouteは、端末の実行列へ書き込まない。表示のためだけに使う。
 
-- `anon`は共有業務tableをread／writeしない。
-- `authenticated`もtableへの直接mutationを行わない。
-- activeな同一room memberだけが、必要なpublic rowをSELECTできる。
-- closed／expired roomではserver上の通常SELECT、Realtime、mutationを拒否し、local replicaだけを残す。
-- 同じAuth actorによる既存operationの最小receipt結果返却は、新規room read／writeとは分離し、
-  資格失効後も元operationの結果確認に必要な範囲だけ許可する。
-- hostであってもprivate invite、receipt、runtime controlを直接SELECTしない。
-- RPC execute権限は必要なroleへ個別付与し、default executeを剥奪する。
+M4bの実装（2026-12-14）:
 
-必須negative test:
+- まとめる間隔は、最後の変更から3秒である（`SHR-DEC-031`の「数秒」）。日ごとに、最後に送った内容と
+  `rowVersion`を共有専用databaseに持ち（`sharingRouteState`）、今の内容が同じなら送らない。
+- 日が3.10の`days`に無い間は、その日のrouteを送らず、「未送信」として示す。hostの日ごとの設定が
+  届いて、その日が入ったら送る。
+- 監視は、memberのUIDの集合で指定する。集合に入ったmemberごとにlistenerを1本付け、外れたら外す
+  （後の版の、全員の監視のため）。最初の版の画面が指定するのは、選んだ1人だけである。自分は監視
+  しない。: member同士が、自分の実行列にあるitemを受け渡せるようにする。
+  `sharing-fs-v1`には含めない。次の形で、3.11の「routeを書けるのは本人だけ」を保ったまま追加できる。
+
+- 受け渡しを表す文書（誰から、誰へ、どの日の、どのitemを、状態）をroomの下に足す。
+- 渡す側または受け取る側が申し出を作り、相手が受ける／断る。受けるのは先着の1回だけ通る。
+- 受け渡しが成立したら、それぞれの端末が、自分の実行列から外す／自分の実行列へ入れる、を行い、
+  自分のroute文書を送る。相手のroute文書を直接書き換えない。
+- 追加するときは、申し出の向き（渡す、頼む）、同意を要るものにするか、offline中の扱い、片方の端末
+  だけが反映した状態の示し方を定め、protocol versionを改める。
+
+後の版の予定（`SHR-DEC-034`）: 他のmemberの実行列に入っているitemに印を出し、候補列でそれを隠せる
+ようにする。3.11の文書とrulesは変えず、protocol versionも改めない。変えるのは監視の範囲だけで、
+共有中は、自分以外のactive member全員のroute文書を監視し、`itemIds`から各端末が印を求める。印は
+鍵として扱わず、実行列への移動をserverで排他にしない（`SHR-DEC-035`）。設計案は
+[別紙](./sharing-feature-member-marks-proposal-20261214.md)にある。
+
+## 6. rules
+
+### 6.1 原則
+
+- login済み（`request.auth != null`）でないaccessを全拒否する。
+- 本書に列挙していない文書pathを全拒否する。
+- 各collectionで、`get`と`list`、`create`、`update`、`delete`を分けて書く。条件が同じ操作は、1行に
+  まとめてある（`allow read`、`allow create, update`など。2026-12-14に照合）。
+- actorは`request.auth.uid`だけから決める。
+- writeは、書込後の文書のfield一覧（未知fieldの拒否）、型、範囲、変更してよいfieldの集合、
+  状態遷移を検査する。
+- 関連する文書どうしの整合（`memberUids`とmember文書、roomと`sharingUsers`など）は、同じ書込の
+  結果を参照して検査する。
+
+### 6.2 必須negative test
+
+emulator上で、少なくとも次が拒否されることを試験する。
 
 - 未認証
-- 別room member
-- left／blocked member
-- closed／expired room
-- clientがactor IDやroleを改ざん
-- public tableへの直接INSERT／UPDATE／DELETE
-- invite hash、receipt、runtime controlへの直接SELECT
-- Realtimeで別room rowを購読
+- 別roomのmemberによるroom、member、item、join proofのread／write
+- 退出・removeされたmemberのread／write
+- `closed`／期限切れroomのitem、memberのread／write
+- `hostUid`、`role`、`updatedByUid`の詐称
+- memberによる商品内容、追加、削除
+- `rowVersion`を進めない更新、2以上進める更新、古い`rowVersion`からの更新
+- 未知field、未知enum、範囲外の数量・価格、上限を超える文字列
+- 他人が作った招待の一覧取得、他人のjoin proofの取得、他人の`sharingUsers`のread／write
+- 無効・期限切れ・別roomの招待でのjoin、満員のroomへのjoin、`initializing`のroomへのjoin
+- room数の上限を超える作成・参加
+- `sharingConfig`へのclientからのwrite
+- server gateがOFFのときのroom作成、参加、item write
+- memberによる地図の目録、part、日ごとの設定のwrite
+- 上限を超える大きさのpart、目録と`contentVersion`が合わないpart、範囲外の`partIndex`
+- `mapIds`にない地図の目録の作成、枚数の上限を超える地図の追加
+- 他のmemberのrouteのwrite、`days`にない日のrouteの作成、`dayId`が`dayKey`と合わないroute
+- 別roomのmember、退出・removeされたmember、`closed`／期限切れroomでの、地図、日ごとの設定、routeの
+  read／write（hostによる後始末を除く）
 
-## 9. Realtimeとrevision
+### 6.3 rulesの制約
 
-- publication対象は、RLSで同一room memberが読める必要最小限のtableだけにする。
-- Realtime eventはinvalidate情報として扱う。
-- `sharing_rooms.revision`をroom全体revisionとし、room control変更を含む全公開変更で増加させる。
-- member／item変更rowは同じtransactionのroom revisionを`change_revision`として持つ。
-- RPC結果は変更後revisionとserver timeを返す。
-- `get_sharing_changes`は最新room controlと、`change_revision > p_after_revision`のmember／item
-  最終row／tombstone、取得時点のroom revisionを返す。
-- clientのrevisionが飛んだ場合、差分取得を試み、保持範囲外またはpage間整合を維持できない場合は
-  snapshotを再取得する。
-- Realtime未接続でもpollまたは利用者操作時のcontrol取得で収束できるようにする。
-- payload順序、受信回数、client時刻を同期証明に使わない。
+公式文書で確認した内容:
 
-## 10. canonical hash
+- rulesは集合内の文書数を数えられない。上限は配列の長さで検査する（3.2、3.7）。
+- rulesの中から他の文書を参照できる回数に上限がある。単一の読み書きで10回、batchとtransactionでは
+  合計20回。超えると拒否になる。「一部の参照はcacheされ、上限に数えない」とあるが、どの参照かは
+  書かれていない。
+- rulesの参照は、文書のreadとして課金対象になる（拒否された場合も）。同じ文書を何度参照しても、
+  1回の要求につき1 readである。
+- batchとtransactionの件数そのものの上限は、現在の公式文書にない。要求の大きさ（10 MiB）などが
+  上限になる。
+- 1関数の中の変数は10個まで、1回の要求で評価できる式は1,000個まで、などの上限がある。
 
-初期uploadの完全性確認にだけcanonical hashを使用する。
+M0でprotocolどおりのrulesを下書きし、emulatorで確認した内容（正式な試験はM2で追加する）:
 
-- field順、null、数値、Unicode正規化、改行をcodec versionへ固定する。
-- clientとserverに同じtest vectorを持つ。
-- JSON objectの自然なkey順序へ依存しない。
-- hash不一致ではroomを`open`にせず、不足pageを再送できる。
+- 本書の作成、参加、購入の記録、商品内容、退出、remove、終了、期限切れ、server gateと、6.2の
+  negative testに当たる内容が、下書きのrulesで期待どおりに通る／拒否される。
+- emulatorは上の上限を適用する（別々の文書を、単一の書込で11個、batchで21個参照すると拒否）。
+- 同じ文書への参照は、何度行っても1回と数える。itemの書込は、どれも同じ2文書（room文書と
+  `sharingConfig/runtime`）だけを参照するため、件数を増やしても上限に達しない。120件の一括登録、
+  100件の一括更新のtransaction、400件のbatchが通った。
+- 1つの書込が参照する別々の文書は、最も多い参加の操作でも10個未満に収まる。
 
-通常差分同期はrow versionとroom revisionを正本とし、毎操作で全room hashを計算しない。
+実際のFirestore（test用project）で確認した内容（2026-12-10。確認用のrulesと結果は
+`artifacts/sharing-m0-login-spike-20261210/`）:
 
-## 11. error contract
+- emulatorの確認と同じ11件を実行し、すべてemulatorと同じ結果になった（2回）。
+- 別々の文書を、単一の書込で10個参照すると通り、11個で拒否される。batchでは合計20個まで通り、
+  21個と30個で拒否される。
+- 同じ2文書を参照する書込は、10件、11件、21件、100件、400件のbatchが、すべて通る。同じ文書への
+  参照は、実際のFirestoreでも1回と数えられる。
+- 使ったのは、参照回数だけを確かめる小さなrulesである。protocolどおりのrulesを実際のFirestoreへ
+  置いた確認は、M2で行った（下の「実際のFirestoreで確認した内容（M2）」）。
 
-error responseは最低限次を持つ。
+M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`firebase/tests/`。
+`npm run test:sharing-rules`）を作り、emulatorで確認した内容:
+
+- 6.2のnegative testと、本書の各操作の許可側が、期待どおりに拒否される／通る。地図、日ごとの設定、
+  route（3.8〜3.11）を含む。
+- byte列の大きさ（900,000 byteは通り、900,001 byteは拒否）、`dayKey`のhashと文書IDの照合、`mapIds`に
+  よる枚数の制限（6枚は通り、7枚目は拒否）が、rulesで書けて期待どおりに働く。
+- rulesの文字数はUTF-16の単位で数えられる（2章）。rulesの16進への変換は大文字を返す（3.11）。
+- 1つのbatchでのitemの作成は、10、50、100、200、300、400、500件がすべて通る。1つのtransactionでの
+  購入の記録の更新は、10、50、100、200、300件がすべて通る。件数を決めるのは、rulesではない。
+- 地図の追加のbatch（目録、900,000 byteのpartが4つ、room文書。合計で約3.6 MB）が通る。
+- 最も多くの種類の文書に触れる書込（退出: room文書、member文書、join proof、routeが10件、
+  `sharingUsers`）が、参照回数の上限の中で通る。
+- 1 batchの件数は、100件とする。300商品の登録は、1 batchが50件、100件、300件の
+  どれでもemulatorでは1秒未満で、差が出なかった（emulatorの時間は、実際の回線の時間を表さない）。
+  100件は、失敗したときにやり直す大きさを抑えるための値である。1 transactionの一括の変更も、
+  100件までとする。どちらも、実際のFirestoreで通ることを確かめた（下）。
+- 同じbatchで登録したitemは、同じ`updatedAt`になる。5.3の「`updatedAt`が、確定済みの最大値以上」の
+  監視は、最大値と同じ`updatedAt`のitemをすべて受け取り直す。100件ずつ登録した直後は、listenerを
+  付けるたびに100件が届く（300件の全件取得とは別に）。`rowVersion`で重複を捨てるので結果は正しいが、
+  readの回数に入る（運用計画8.6）。
+  これは、M2の時点の方式である。M4で、監視の起点を「最大値より後」へ変えたので、付け直しのたびに
+  100件が届くことは、なくなった（5.3）。運用計画8.6の測定値は、M2の方式の値である。
+
+実際のFirestoreで確認した内容（M2。2026-12-11。test用projectへ`firebase/firestore.rules`と
+`firebase/firestore.indexes.json`をdeployし、作り物のdataで確かめた。確認の内容と結果は
+`artifacts/sharing-m2-real-check-20261211/`）:
+
+- 主要な経路の83件を、emulatorと実際のFirestoreの両方で実行し、83件すべてが同じ結果になった
+  （許可46件、拒否37件）。内訳は、受付を閉じた状態（3件）、hostの操作（44件）、2人目のaccountでの
+  参加・memberの操作・退出（25件）、終了と後始末（11件）である。`firebase/tests/`の200件の試験を
+  そのまま実行したものではない。
+- 100件のbatchでのitemの登録（3回）と、300件を1つのbatchに入れた登録が通った。100件の購入の記録を
+  1つのtransactionで更新する書込も通った。地図の追加のbatch（合計で約3.6 MB）も通った。最も大きい
+  書込が、1回の要求で評価できる式の数の上限に掛からなかった。400件・500件のbatchと、200件・300件の
+  transactionは、実際のFirestoreでは試していない。
+- 文字数の数え方は、emulatorと同じだった（ひらがな200文字は通り、201文字は拒否。絵文字100個は通り、
+  101個は拒否）。
+- routeの文書IDは、小文字の16進で通り、大文字では拒否された。rulesの中で小文字へ直して比べている
+  ので、実際のFirestoreの16進への変換が大文字と小文字のどちらを返すかは、この確認では分からない。
+  どちらを返しても、結果は変わらない。
+- index定義（byte列などを索引から外す指定）は、deployできた。
+- 時間（PCのChrome、1回だけの値）: 100件のbatchは0.7〜0.9秒、300件のbatchは2.0秒、地図のbatchは
+  2.4秒、900,000 byteのpartの取得は0.1秒だった。100件のtransactionは5.4秒かかった。この確認では、
+  transactionの中で100件を1件ずつ順に読んでいる。一括の変更をclientで作るとき（M4）に、読み方と
+  かかる時間を確かめる。
+  M4の実装では、transactionの中の最大100件を、並行に読む。かかる時間は、まだ測っていない
+  （2026-12-14に照合）。
+- 確認の後、書いた文書と`sharingConfig/runtime`を削除し、test用projectのrulesを全拒否へ戻した。
+
+実際のFirestoreで確かめていないもの:
+
+- 上の83件に含まれない経路（期限切れ、同時の参加、hostによるremove、招待の再発行など）。emulatorの
+  試験では確かめている。
+- read／write回数の実測と、低速の回線、端末での時間（M6）。
+
+## 7. 冪等性と結果不明
+
+- 各mutationは、client発行のoperation IDをitem文書の`lastOperationId`へ書く。
+- 再送は、必ず5.4のtransaction（先に読む）で行う。読んだ結果:
+  - `lastOperationId`が自分のID → 適用済み（`confirmed`）。
+  - `rowVersion`がexpectedのまま → 未適用。そのまま書く。
+  - `rowVersion`が進み、`lastOperationId`が別のID → 自分の変更が適用された後に上書きされたのか、
+    適用されなかったのかを区別できない。どちらの場合もserver値は他のmemberの新しい確定値なので、
+    `conflict`として扱い、server値を表示する。
+- room作成、参加、退出、終了は、対象文書の現在の状態を読んでから行えば、同じ操作を繰り返しても
+  結果が変わらない形にする（既に`memberUids`に含まれていれば参加済み、など）。
+- 旧版の、actorとoperation IDごとの受付記録（receipt）とrequest hashは持たない。
+
+## 8. error contract
+
+rulesによる拒否は、clientには原因を区別できない拒否（permission denied）として届く。clientは、
+書込の前後に必要な文書を読んで原因を判定し、次の安定codeへ変換する。
 
 ```ts
 type SharingError = {
@@ -427,67 +946,97 @@ type SharingError = {
     | "rejoin"
     | "resolve_conflict"
     | "use_local";
-  retryAfterMs?: number;
 };
 ```
 
-安定code:
+| code                   | 判定方法                                         | retry          | outbox                        |
+| ---------------------- | ------------------------------------------------ | -------------- | ----------------------------- |
+| `not_authenticated`    | Auth状態                                         | login後のみ    | blocked                       |
+| `sharing_disabled`     | `sharingConfig/runtime`                          | gate再開までno | blocked                       |
+| `protocol_mismatch`    | `sharingConfig/runtime`とroomの`protocolVersion` | update後のみ   | blocked                       |
+| `room_not_found`       | room文書がない                                   | no             | blocked                       |
+| `room_initializing`    | roomの`status`                                   | yes            | queued                        |
+| `room_closed`          | roomの`status`                                   | no             | blocked                       |
+| `room_expired`         | roomの`expiresAt`とserver時刻                    | no             | blocked                       |
+| `room_full`            | join拒否後、`maxMembers`と招待previewから推定    | no             | 対象外                        |
+| `room_limit`           | `sharingUsers`のroom数（clientで判定）           | no             | 対象外                        |
+| `invite_invalid`       | 招待文書がない                                   | no             | 対象外                        |
+| `invite_expired`       | 招待文書の`expiresAt`                            | no             | 対象外                        |
+| `member_inactive`      | `memberUids`に自分がいない、room文書を読めない   | no             | blocked                       |
+| `not_authorized`       | 上のどれにも当たらない拒否                       | no             | blocked                       |
+| `revision_conflict`    | 5.4の手順3                                       | 利用者確認後   | conflict                      |
+| `invalid_request`      | clientのvalidation、または原因不明の拒否         | no             | failed                        |
+| `quota_exceeded`       | Firestoreのresource exhausted                    | 10分ごとに試す | queued                        |
+| `network`              | 接続error、timeout                               | yes（backoff） | queued または outcome_unknown |
+| `host_must_close_room` | hostの退出操作（clientで判定）                   | no。終了導線へ | 対象外                        |
 
-| code                    | retry                 | outbox   |
-| ----------------------- | --------------------- | -------- |
-| `not_authenticated`     | session refresh後のみ | blocked  |
-| `not_authorized`        | no                    | blocked  |
-| `sharing_disabled`      | gate再開までno        | blocked  |
-| `room_not_found`        | no                    | blocked  |
-| `room_initializing`     | yes                   | queued   |
-| `room_closing`          | no                    | blocked  |
-| `room_closed`           | no                    | blocked  |
-| `room_expired`          | no                    | blocked  |
-| `room_full`             | no                    | 対象外   |
-| `invite_invalid`        | no                    | 対象外   |
-| `invite_expired`        | no                    | 対象外   |
-| `invite_revoked`        | no                    | 対象外   |
-| `rate_limited`          | `retry_after`後       | queued   |
-| `payload_too_large`     | no                    | failed   |
-| `invalid_request`       | no                    | failed   |
-| `idempotency_conflict`  | no                    | failed   |
-| `revision_conflict`     | 利用者確認後          | conflict |
-| `member_inactive`       | no                    | blocked  |
-| `host_must_close_room`  | no。終了導線へ移動    | 対象外   |
-| `protocol_mismatch`     | update後のみ          | blocked  |
-| `operation_in_progress` | yes                   | sending  |
+- 期限の表示は、端末の時計で計算する。server時刻との差は補正しない（2026-12-14決定。期限の判定
+  そのものは、rulesがserver時刻で行う）。
+- 予期しないerrorの内部messageを利用者へそのまま表示しない。logにも招待秘密と業務payloadを記録しない。
+- 旧版の`rate_limited`、`idempotency_conflict`、`operation_in_progress`、`room_closing`、
+  `invite_revoked`、`payload_too_large`は持たない（判定する主体がserverにないため）。
 
-予期しないDB messageや内部table名をclientへ返さない。server logにも招待秘密と業務payloadを記録しない。
+M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 
-## 12. retentionと削除
+- `room_limit`（accountごとのroom数の上限。作成2、参加を含めて5）は、作成と参加の前に、clientが
+  `sharingUsers`の一覧を数えて返す。無料枠の超過（`quota_exceeded`）とは別のcodeであり、10分ごとの
+  送り直しの対象にならない（2026-12-14決定。当初の実装は、この場合にも`quota_exceeded`を使って
+  いた）。
+- 無料枠の超過（`quota_exceeded`）の後は、送信も、受信のつなぎ直しも、10分待つ（M5の実装。M4までは、
+  受信のつなぎ直しだけ、`network`と同じ間隔だった）。利用者が「再確認」を押した場合は、1回だけ試す。
+- `network`の送り直しの間隔（2秒から倍にして60秒まで）は、毎回±20%の範囲でずらす（M5の実装）。
+- `sharing_disabled`と`protocol_mismatch`は、同期を始めるときに`sharingConfig/runtime`を1回読んで
+  判定する（M5の実装。実行計画9.3のNo. 2）。文書が無い、`writesEnabled`が`true`でない場合は
+  `sharing_disabled`、`protocolVersion`が端末のものと違う場合は`protocol_mismatch`で、受信も始めない。
+  同期の途中では読み直さない（利用者が「もう一度つなぐ」を押したときに、読み直す）。
+- `not_authenticated`は、同じaccountでloginしている間は、3回まで試してから止める（M5の実装）。
+- room文書を読めない場合（権限の拒否）は、`member_inactive`にする。`room_not_found`は、room文書が
+  無い場合だけである（表を実装へ合わせた）。
+- ただし、`sharingConfig/runtime`の読取まで権限で拒否される場合は、`sharing_disabled`にする（M6の
+  実装。2026-12-15）。rulesは、この文書を、loginしていれば読めるようにしている。読めないのは、
+  全拒否のrules（緊急停止）がdeployされている間である。この間は、だれもroomから外れていないので、
+  「メンバーではなくなっています」と、一覧から外す操作を、案内しない。同期（`findStopCause`）、
+  roomの画面の読取（`requireRoom`）、作成と参加の受付の確認（`requireGate`）、招待の読取
+  （`previewInvite`）が、この判定を使う。room文書を権限で拒否されたときに、`sharingConfig/runtime`の
+  読取が1回増える。
+- SDKが返したerrorのうち、対応を決めていないものは、`network`にする（間隔を延ばしながら、送り直し
+  続ける）。対応は`src/features/sharing/data/firebaseErrors.ts`にある（`aborted`と`already-exists`は
+  `revision_conflict`、`not-found`は`room_not_found`、`auth/too-many-requests`は`quota_exceeded`、
+  `auth/operation-not-allowed`は`sharing_disabled`、など）。
 
-保持期間はM0で確定する。少なくとも次を別々に決める。
+## 9. retentionと削除
 
-- open／closed room
-- itemとitem event
-- member profile
-- invite hash／attempt
-- operation receipt
-- security／rate metadata
+| 文書                             | 保存目的             | 削除の契機                                           |
+| -------------------------------- | -------------------- | ---------------------------------------------------- |
+| items、members、join proofs      | 共有中の同期         | hostの終了操作でclientが削除。残りは運用者の定期削除 |
+| 招待                             | 参加                 | 失効・再発行・終了時にhostが削除。残りは運用者       |
+| 地図（目録、part）、日ごとの設定 | 共有中の地図の配布   | hostの終了操作でclientが削除。残りは運用者の定期削除 |
+| route                            | 他のmemberへの表示   | 退出・remove・終了時に削除。残りは運用者の定期削除   |
+| room文書                         | 終了・期限切れの表示 | 終了・期限切れから一定期間後に運用者が削除           |
+| `sharingUsers`                   | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                 |
+| Authenticationのuser             | login                | 運用者が管理画面から削除できる（手順は運用計画）     |
 
-要件:
-
-- room削除は関連public／private rowを漏れなく削除する。
-- cleanupは冪等で、途中失敗後に再実行できる。
-- active roomをretention jobが削除しない。
-- client exportへinvite、receipt、Auth ID、security metadataを含めない。
+- 期限による自動削除の機能は、無料planでは使えない（公式文書で確認。課金の有効化が要る）。運用者が
+  月1回、Firebase consoleから手で削除する（`SHR-DEC-008`）。
+- 運用者の削除は冪等で、途中失敗後に再実行できるようにする。`open`で期限内のroomを削除しない。
+- client exportへ招待、uid、join proofを含めない。
 - 削除前に必要なlocal／XLSX退避を利用者へ案内する。
 
-## 13. protocol固定前のchecklist
+## 10. protocol固定前のchecklist
 
 - [ ] 共有fieldと最大長が現行`ShoppingItem`に照合されている
-- [ ] 仮上限値がlocal実測と利用planに照合されている
-- [ ] 全RPCのsignatureとcatalogがreviewされている
-- [ ] 全table、view、functionのgrantとRLSが一覧化されている
-- [ ] operation canonicalizationとtest vectorがある
+- [ ] 仮上限値が実測と無料枠に照合されている
+- [ ] 全文書pathの`get`／`list`／`create`／`update`／`delete`の許可条件が一覧化されている
+- [x] 6.2のnegative testがemulatorで通る
+- [x] 1 batch／1 transactionの件数上限が実測で決まっている（100件。emulatorと実際のFirestoreで
+      通ることを確かめた。6.3）
 - [ ] room／member／outbox状態遷移に未定義の分岐がない
 - [ ] 全error codeがclient表示と試験へ接続されている
-- [ ] retention、cleanup、kill switch、rollbackが定義されている
-- [ ] migration resetと前方upgradeの両方を試験できる
+- [ ] retention、後始末、kill switch、rollbackが定義されている
+- [ ] Google loginの方式とCSPへ追加するoriginが確定している
+- [x] 地図の詰めた形と圧縮の形式、上限が、実際の地図と大きい地図のfixtureに照合されている
+      （2026-12-15。実際の地図と、それを15万マスまで並べた地図が、part 1つに収まった。検証計画6.2b）
+- [ ] routeを別の端末で再現するのに必要な値の一覧が、routeの計算の入力に照合されている
+- [x] 3.8〜3.11のrulesがemulatorで通る
 
-すべて未着手であり、checklistの完了は実装成果物と試験結果によってのみ更新する。
+印のない項目は完了していない。checklistの完了は実装成果物と試験結果によってのみ更新する。

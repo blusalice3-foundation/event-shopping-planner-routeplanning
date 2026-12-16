@@ -1,11 +1,15 @@
 # 共有・連携機能 新規実装プラン
 
-> 状態: 未着手
+> 状態: M5まで実装済み（M6は進行中。5章の表と、5.7の実施記録）。2026-12-10 改訂。2026-12-14に、M4までの
+> 実装と文書を照合した（9章）。M5で利用者の判断を求めた5点は、同日に決まった（5.6）
 >
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
 >
 > この文書は、現行ソースへ共有・連携機能を新規実装するための正本である。旧版向け文書にあった
 > migration、RPC、試験結果、工数、commit、承認、完了状態は引き継がない。
+>
+> 2026-12-10の利用者決定を反映した。決定の経緯と、参考にした2つのserviceの調査は
+> [改訂案](./sharing-feature-revision-proposal-20261210.md)にある。
 
 ## 1. 文書セット
 
@@ -14,31 +18,68 @@
 1. 本書で現在地、実装順、完了条件を確認する。
 2. [要件](./sharing-feature-requirements.md)でMVPの範囲と受入条件を確認する。
 3. [設計](./sharing-feature-design.md)で現行コードとの統合方法を確認する。
-4. [protocol](./sharing-feature-protocol.md)でDB、RPC、RLS、同期契約を確認する。
-5. [検証計画](./sharing-feature-verification.md)で必要な試験を確認する。
+4. [protocol](./sharing-feature-protocol.md)でFirestoreの文書構成、rules、同期契約を確認する。
+5. [検証計画](./sharing-feature-verification.md)で必要な試験を確認する。要件IDごとの受入方法は、付表の
+   [要件trace matrix](./sharing-feature-trace-matrix.md)にある。
 6. [運用計画](./sharing-feature-operations.md)で有効化、停止、rollbackを確認する。
 
 この6文書に日々の作業ログ、試験出力、SHA、工数実績は追記しない。実装後の証跡はCI、issue、
 release記録など、対象commitと環境を特定できる場所に分離する。
 
+関連する文書（正本ではない）:
+
+- [改訂案（2026-12-10）](./sharing-feature-revision-proposal-20261210.md): 決定の経緯と調査の記録。
+- `sharing-feature-comparison-and-outline-spec-20261112.md`: 各自のlistの相互閲覧、担当、精算などを含む
+  概略仕様。MVPの後の版を検討するときの材料とする。
+
 ## 2. 現行ソースの開始地点
 
-2026-08-06時点のソース監査で確認できた事実は次のとおりである。
+2026-12-10時点のソースで確認できた事実は次のとおりである。
 
-| 領域           | 現在の状態                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------------------------- |
-| フロントエンド | React 18、TypeScript、Vite、PWA。主状態は`src/App.tsx`の`useState`にある                              |
-| ローカル永続化 | `src/utils/indexedDB.ts`の`EventShoppingPlannerDB` version 5。通常10 storeと未接続の`syncQueue`がある |
-| Supabase       | SDK依存、runtime client、`src/lib/supabase.ts`は存在しない                                            |
-| DB型           | `src/lib/database.types.ts`はmigrationで裏付けられていない簡易型であり、実装契約として使用できない    |
-| 共有機能       | `src/features/sharing/`、共有UI、Auth、RPC、Realtime、同期処理は存在しない                            |
-| backend資材    | 共有用schema、RPC、RLS、DB試験、共有用scriptは存在しない。基盤用migrationを共有契約として流用しない   |
-| QR             | QR生成runtimeと直接依存は存在しない                                                                   |
-| テスト         | Vitestの既存unit／integration試験はあるが、共有、Auth、RLS、複数client、offline同期の試験はない       |
-| 識別子         | eventは変更可能な`eventName`をkeyにする。item IDの発番方式は複数あり、eventの安定IDはない             |
+| 領域           | 現在の状態                                                                                                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| フロントエンド | React 18、TypeScript、Vite、PWA。主状態はapplication snapshotで、変更はmutation coordinatorを通る                                      |
+| ローカル永続化 | IndexedDB `EventShoppingPlannerDB` version 11。保存はworker。eventごとに1 record。`syncQueue`は永続化の制御用                          |
+| Firebase       | SDK依存、設定、rules、projectは存在しない                                                                                              |
+| Supabase       | 計測とCSP reportの受け口として`api/`のserver側だけで使用。共有には使わない                                                             |
+| 共有機能       | `src/features/sharing/`、共有UI、Auth、同期処理は存在しない                                                                            |
+| CSP            | `config/csp-policy.json`が正本。`connect-src 'self'`、`script-src 'self'`。`vercel.json`と単体試験が同じ値に固定されている             |
+| 環境変数       | 自動ではclientへ渡らない。`vite.config.ts`の`define`へ書いた定数だけが渡る。buildへ渡せる名前は一覧で制限されている                    |
+| 複数tab        | tabの間で調整する仕組みはない。保存は版の比較で守られ、後から保存するtabは自分の変更だけを重ね直す                                     |
+| 入力の上限     | 商品の文字列、価格、event名に上限がない（数量だけ、画面と取り込みの一部が1〜20に限る）                                                 |
+| 依存の管理     | 依存の追加は`config/direct-dependency-usage.json`への登録が要る                                                                        |
+| QR             | QR生成runtimeと直接依存は存在しない                                                                                                    |
+| テスト         | Vitest（unit／integration／worker）とPlaywrightがある。共有、Auth、rules、複数clientの試験はない                                       |
+| 識別子         | eventは変更可能な`eventName`をkeyにする。eventの安定IDはない。item IDは主にUUID（手動の1件追加だけ別の形式。XLSXのID列は任意の文字列） |
+| README         | cloud同期と共有がないことを前提にした記述がある                                                                                        |
 
-したがって、共有機能の実装状態は「一部完了」ではなく「未着手」とする。既存のDB型と
-`syncQueue`は参考資材であり、検証なしに旧設計の続きとして実装しない。
+したがって、共有機能の実装状態は「未着手」とする（上の表は、M1に着手する前の状態である）。
+
+M1（2026-12-10）で、上の表のうち次が変わった。
+
+- Firebase: SDK（`firebase` 13.5.0）を依存へ追加した。使っているのは`firebase/app`だけで、通信は
+  しない。設定の名前は固定した（[運用計画](./sharing-feature-operations.md) 2.1）。rulesとprojectは、まだない。
+- 共有機能: `src/features/sharing/`に、共有database、room link、feature gate、tabのlock、共有の入口と
+  状態を示す画面がある。login、roomの作成と参加、同期は、まだない。
+- 複数tab: 共有の送受信を1 tabに限るlockと、他のtabで共有中のeventだけを編集不可にする仕組みがある。
+  共有以外のdataについては、変わらない。
+- 入力の上限: 共有では上限を設け、超えるitemを検出する処理がある（[protocol](./sharing-feature-protocol.md)
+  2章）。共有を使わない入力の上限は、変わらない。
+- QR: 描画方法を決めた（[設計](./sharing-feature-design.md) 7.2）。依存の追加はM3で行う。
+- テスト: 共有database、room link、feature gate、lock、編集不可、共有の画面の試験がある。Auth、rules、
+  複数clientの試験は、まだない。
+- 識別子: 手動の1件追加のitem IDもUUIDになった。それより前に追加したitemのIDは変わらない。
+
+M3（2026-12-11）で、次が変わった（内容は5.4）。
+
+- Firebase: `firebase/auth`と`firebase/firestore`を使い始めた。flagがONで、設定が揃ったbuildだけが、
+  共有を開いたときに通信する。
+- 共有機能: login、roomの作成、招待（URLとQR）、参加、初期取得、roomとlocal eventの紐付けがある。
+  同期は、まだない。
+- CSP: `connect-src`へ3つの通信先を足した（設計7.5）。flag OFFのbuildにも同じCSPが付く。
+- QR: 符号化のlibrary（`uqr` 0.1.3）を依存へ足した。
+- テスト: loginの往復、room操作（memory上の作り物のserverと、emulatorの実際のrules）、共有の画面の
+  試験がある。複数のbrowser contextを使う試験は、まだない。
 
 実装とrelease証跡は、変更履歴を追跡できるGit管理下のworking treeで行う。
 
@@ -46,87 +87,124 @@ release記録など、対象commitと環境を特定できる場所に分離す�
 
 ### 3.1 目的
 
-- 2〜4人程度の小規模グループが、同じイベントの商品と購入状況を共有できるようにする。
+- 2〜5人の小規模グループが、同じイベントの1つのlistと購入状況を共有できるようにする。
+- 誰かが購入済みにしたら、全員の画面で分かり、同じものを重ねて買わないようにする。
 - 通信断や同時操作があっても、二重反映、誤った「同期済み」表示、ローカルデータ消失を防ぐ。
-- 共有を利用しない既存ユーザーの操作、保存、export／importを変えない。
+- 共有を利用しない既存ユーザーの操作、保存、export／importを変えず、loginも求めない。
 - 共有を停止した後も、各端末がローカル運用へ明示的に移行できるようにする。
 
 ### 3.2 MVPに含める
 
+- Google accountでloginする。
 - 選択したローカルeventから共有roomを作成する。
-- 招待URL、QR、手入力codeでroomへ参加する。
-- Anonymous Authとnicknameでmemberを識別する。
-- 初期商品snapshotを取得し、同名eventへ黙って統合しない。
-- 商品の共有項目と購入状態を同期する。
-- 変更version、operation ID、request hashによる冪等なmutationを行う。
-- Realtime通知後にserver差分を再取得する。
-- IndexedDBへ型付きoutboxとserver replicaを保存する。
+- 招待URLとQRでroomへ参加する。
+- nicknameでmemberを表示する。
+- 初期商品を取得し、同名eventへ黙って統合しない。
+- 購入の記録（購入状態、限数購入数、価格、remarks）を全memberが更新し、同期する。
+- 商品内容の編集、追加、削除をhostが行い、同期する。
+- 購入の記録を最後に変えたmemberを表示し、他のmemberの変更を通知する。
+- 地図、block、hall、日ごとの設定をhostが配り、memberの端末へ反映する（2026-12-10決定）。
+- memberごとのroute（回る順番）を共有する。変更できるのは本人だけで、他のmemberは見るだけとする
+  （2026-12-10決定）。
+- `rowVersion`とoperation IDによる、先着の確定と安全な再送を行う。
+- 共有専用IndexedDBへoutboxとserver replicaを保存する。
 - 未送信、送信中、競合、権限失効、結果不明、offlineを区別して表示する。
 - 退出、hostによるroom終了、期限切れ、server側緊急停止を扱う。
 - PC Chrome／EdgeとAndroid Chrome／PWAの主要導線を検証する。
 
 ### 3.3 MVPに含めない
 
-- map、hall、route、viewport、表示設定の共有
-- 担当者、委託、代理購入、再配分、個人予算
-- 複数roomの同時利用、host引継ぎ、端末資格の高度な復旧
-- push通知、メール通知、位置情報、一般公開room
+- 手入力の短い合言葉
+- 「向かっています」などの作業状況、現在地
+- 各自のlistの相互閲覧、自分のdataのaccountへの保存
+- 地図の表示位置・拡大率・回転、日ごとのmode、表示設定の共有
+- hostではないmemberによる商品の追加（後の版で追加する予定）
+- member同士（hostを含む）による、実行列のitemの受け渡し（後の版で追加する予定）
+- 他のmemberの実行列に入っているitemの印と、候補列でそれを隠すfilter（後の版で追加する予定）
+- 全員で1本のrouteの共同編集、hostではないmemberによる地図・hallの編集
+- 担当者、委託、代理購入、再配分、個人予算、精算
+- host引継ぎ
+- push通知、メール通知、一般公開room
 - fallback後に分岐したデータの自動merge
 - iPhone／iPadの正式サポート
-- 旧版の2Rや後続Phaseを示すschema、RPC、休眠列の先行投入
+- Cloud Functionsなどserver側programを前提にする機能
 
 詳細な共有項目と権限は[要件](./sharing-feature-requirements.md)を正本とする。
 
 ## 4. 実装原則
 
-- 共有機能は既定OFFとし、環境変数とserver gateの両方で有効化する。
+- 共有機能は既定OFFとし、clientのfeature flagとserver gateの両方で有効化する。
+- 共有を使わない利用者の起動時に、Firebase SDKを読み込まず、通信もしない。
 - local stateをserver stateで直接置き換えない。server replicaと楽観的変更を分離する。
-- 業務mutationは原則RPC経由とし、browserからの直接table書込を許可しない。
-- Realtimeは変更通知に使い、同期完了の証明には使わない。
-- client時刻を認可、期限、rate判定、競合の最終判断に使わない。
-- 適用済みmigrationを書き換えず、修正はforward migrationで行う。
-- 生の招待秘密とservice role keyをlocalStorage、log、診断、XLSXへ保存しない。
-- Auth sessionはSupabase SDKの管理下だけで永続化し、application独自のcopyを作らない。保存先と
-  logout時の削除をM0で確認する。
-- server確定前、revision不一致、outbox残存、結果不明の状態を「同期済み」と表示しない。
+- serverへの書込は、rulesが許可した文書、field、状態遷移だけに限る。rulesは既定で拒否する。
+- listenerが接続中であることを、同期完了の証明に使わない。
+- client時刻を認可、期限、競合の最終判断に使わない。
+- rulesとindexはrepositoryで管理し、emulatorの試験を通してからdeployする。
+- 生の招待秘密と管理用credentialをIndexedDB、localStorage、log、診断、XLSXへ保存しない。
+- Auth sessionはFirebase SDKの管理下だけで永続化し、application独自のcopyを作らない。
+- server確定前、outbox残存、結果不明の状態を「同期済み」と表示しない。
 - 資格失効、protocol不一致、緊急停止、結果不明の操作を無条件に自動再送しない。
-- 各milestoneはclient、server、UI、試験、文書を同じ変更単位で完成させる。
+- 既存の買い物操作の反応の中で、送信やoutbox保存を待たない。
+- 既存IndexedDBのversion、`syncQueue`、既存のSupabase（計測用）に手を加えない。
+- 各milestoneはclient、rules、UI、試験、文書を同じ変更単位で完成させる。
 
 ## 5. 実装milestone
 
-すべて未着手から開始する。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
+すべて未着手から開始した（進み具合は、下の表の「状態」にある）。後続milestoneの作業は、直前の完了条件を満たすまでrelease対象に
 含めない。
 
-| ID  | 状態   | 内容               | 主な完了条件                                                                      |
-| --- | ------ | ------------------ | --------------------------------------------------------------------------------- |
-| M0  | 未着手 | 要件と制約の確定   | 未決事項を決定し、要件IDと設計・試験の参照が一致する                              |
-| M1  | 未着手 | local基盤          | 安定event ID、IDB migration、feature gate、共有module骨格が既存データを壊さず動く |
-| M2  | 未着手 | backend contract   | local Supabaseでschema、RPC、RLS、冪等性、negative testが合格する                 |
-| M3  | 未着手 | room作成・参加     | 作成、招待、参加、初期snapshot、roomとlocal eventの紐付けが動く                   |
-| M4  | 未着手 | online同期         | 商品・購入状態のmutation、Realtime invalidation、差分再取得、競合表示が動く       |
-| M5  | 未着手 | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallback、PWA更新を安全に扱う               |
-| M6  | 未着手 | pilot準備          | 自動試験、実browser、accessibility、kill switch、rollback rehearsalが完了する     |
+| ID  | 状態                         | 内容               | 主な完了条件                                                                         |
+| --- | ---------------------------- | ------------------ | ------------------------------------------------------------------------------------ |
+| M0  | 完了                         | 要件と制約の確定   | 未決事項を決定し、login方式を実機で確認し、要件IDと設計・試験の参照が一致する        |
+| M1  | 完了                         | local基盤          | 共有database、room link、feature gate、共有module骨格が既存データを壊さず動く        |
+| M2  | 完了                         | server contract    | emulatorでrules、状態遷移、先着、negative testが合格し、件数の上限が実測で決まる     |
+| M3  | 実装済み（確認の残りは5.4）  | login・作成・参加  | login、作成、招待、参加、初期取得、roomとlocal eventの紐付けが動く                   |
+| M4  | 実装済み（確認の残りは5.5）  | online同期         | 購入の記録と商品内容の同期、「誰が」表示、通知、競合表示が動く                       |
+| M4b | 実装済み（確認の残りは5.5b） | 地図とrouteの共有  | 地図とhallの配布と反映、memberごとのrouteの送信と閲覧が動く                          |
+| M5  | 実装済み（確認の残りは5.6）  | offline・lifecycle | outbox、再接続、退出、終了、期限切れ、fallbackを安全に扱う（PWA更新はM6。5.6の決定） |
+| M6  | 進行中（5.7の実施記録）      | 公開準備           | 自動試験、実browser、accessibility、停止手順、無料枠の実測が完了する                 |
 
-最初のend-to-end sliceは、feature gate OFF回帰、URL／QR参加、read-only初期snapshot、
-online購入状態同期までとする。手入力codeとhostの商品内容編集は、この基本経路とsecurity contractが
-通った後に同じMVPへ追加する。
+最初のend-to-end sliceは、feature gate OFF回帰、login、URL／QR参加、初期取得、onlineでの購入状態の
+同期までとする。価格とremarksの同期、hostの商品内容編集は、この基本経路とrulesの試験が通った後に
+同じMVPへ追加する。その後に、地図の配布、routeの共有の順で追加し、最初の公開にすべて含める
+（2026-12-10決定）。地図とrouteのrulesは、M2でitemのrulesと一緒に作る。
+
+M6の後の、productionの準備は、milestoneには数えず、別の作業として、5.8に記録する（2026-12-16）。
 
 ### 5.1 M0 — 要件と制約の確定
 
-実施項目:
+済んだ項目（2026-12-10。内容は要件8.1、protocol 6.3、設計7.1・7.5）:
 
-- 仮置きしている最大4人、最大300商品、room最大7日を実測前提で確認する。
-- hostだけが商品内容を編集し、全memberが購入状態を更新する初期権限を確認する。
-- 招待URL／QRと手入力codeの有効期限、再発行、失効方法を決める。
-- 共有対象field、privacy表示、対応browser、保持期間を決める。
-- Supabaseの利用plan、現行制限、staging／production分離方針を確認する。
-- offlineでqueueできる操作を購入状態更新に限定する案を確認する。
-- 現行`persistSession: true`を維持する場合のAuth session保存先、logout、端末共有時のriskを確認する。
+- login方式の決定（appが自分でloginし、結果をFirebaseへ渡す）と、CSPへ追加する通信先の洗い出し。
+- 無料planで使えるもの、使えないものの確認（自動削除は使えない、など）。
+- protocolどおりのrulesが制限の中で書けることの、emulatorでの確認。
+- accountごとのroom数、最終確認時刻の間隔、後始末の方法と頻度、logout時の扱い、room linkの持ち方の決定。
+- 現行ソースの前提（item IDの発番、入力の上限、複数tabの動作、buildの定数、CSPの固定箇所）の確認。
+- 共有対象fieldの最大長と値の上限の確定（M1で実際のdataと照合した。`SHR-DEC-022`）。
+- QRの描画方法の決定（`SHR-DEC-019`）と、rulesとindex定義の置き場所の決定（`firebase/`）。
+- 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件）。
+- privacy表示の文面の確定（[設計](./sharing-feature-design.md) 16.1）。loginの実機確認の結果を受けて、
+  mail addressと名前の記述を改めた。
+- test用のFirebase projectの用意（利用者が作成した。Firestore、Googleのlogin、web appの登録まで）。
+- login方式の実機確認（PCのChromeと、AndroidのChromeのbrowser・installした画面）と、実際の通信先の確認
+  （`SHR-DEC-024`、`SHR-DEC-016`。結果は設計7.1）。確認の中で、loginの間の控えの置き場所を決めた
+  （`SHR-DEC-033`）。確認用のpageと結果は`artifacts/sharing-m0-login-spike-20261210/`にある。
+- 実際のFirestoreで、rulesの参照回数の数え方がemulatorと同じであることの確認（protocol 6.3）。
+  確認の後、test用projectのrulesは、利用者が全拒否へ戻した。
+- Firebase consoleのuserの一覧に、mail addressが出ないことの確認（利用者が確認した。設計7.1）。
+
+残っている項目（利用者の作業。M1以降の実装は、これを待たずに進められる）:
+
+- production用のFirebase projectを用意する（手順は運用計画3章）。公開の前までに要る。
+
+M3へ送った確認:
+
+- productionの配信先（HTTPS）での、loginとinstallした画面への戻り方の確認。M3で手順を用意した
+  （[検証計画](./sharing-feature-verification.md) 12章）。実施は、まだである（5.4）。
 
 完了条件:
 
-- [要件](./sharing-feature-requirements.md)の「実装前に確定する事項」に未決のまま実装を分岐させる
-  項目がない。
+- [要件](./sharing-feature-requirements.md) 8.2の未決事項に、未決のまま実装を分岐させる項目がない。
 - [protocol](./sharing-feature-protocol.md)の仮契約がreviewされている。
 - [検証計画](./sharing-feature-verification.md)に全要件IDの受入方法がある。
 
@@ -134,90 +212,965 @@ online購入状態同期までとする。手入力codeとhostの商品内容編
 
 実施項目:
 
-- `EventMetadata`へ`localEventId`を追加し、既存eventへUUIDを一度だけ付与する。
-- rename、duplicate、delete、version付きXLSX export／import時のevent ID規則を実装する。
-- legacy XLSX、同名eventへの更新、同一IDのrestore、別copy作成を明示的に区別する。
-- 新規itemの発番を`crypto.randomUUID()`へ統一し、既存item IDは変更しない。
-- server側では既存item IDを`text`の`source_item_id`として扱う。
-- IndexedDB version 5から次versionへ前方migrationする。
-- 既存の汎用`syncQueue`を流用せず、型付きの共有用storeを追加する。
-- `src/features/sharing/`にdomain、data、hooks、componentsの境界を作る。
-- `VITE_SHARING_ENABLED`が明示的に`true`のときだけ共有moduleを起動する。
+- 共有専用のIndexedDB databaseを追加する。既存databaseのversionとevent dataの形式は変えない。
+- room link（roomとevent名の結び付け）を共有databaseに持ち、eventのrenameとdeleteに追従させる。
+  見つからないeventを、item IDの一致で探して結び直す処理を作る。
+- 手動の1件追加の発番を`crypto.randomUUID()`へ変える（`src/features/events/itemOps/crud.ts`）。
+- 共有fieldの上限と、Firestoreの文書IDに使えないitem IDを検出する処理を作る。
+- `src/features/sharing/`にdomain、data、bridge、hooks、componentsの境界を作る。
+- feature flagとFirebaseの接続設定をbuild時の定数として追加し（`vite.config.ts`の`define`と、buildへ
+  渡せる名前の一覧）、有効なときだけ共有の入口を表示する。
+- Firebase SDKを依存へ追加し、依存の登録、architectureの規則（起動経路から到達しない）を追加する。
+- 共有の送受信を1 tabに限るlockと、他のtabで共有中のeventだけを編集不可にする仕組みを作る。
 
 完了条件:
 
-- version 5の実データfixtureからupgradeして既存10 storeの内容が維持される。
-- feature gate OFFまたはSupabase設定欠落時にAuth、Realtime、queue送信が起動しない。
-- event rename後も`localEventId`とroom linkが変わらない。
-- 共有用storeはlocalStorageへfallbackしない。
+- 共有databaseの追加の前後で、既存databaseの全storeの内容とversionが変わらない。
+- feature flag OFFまたはFirebase設定欠落時に、SDKの読み込み、Auth、Firestore接続が起きない。
+- event rename後もroom linkが同じeventを指す。共有moduleが動いていない間のrenameの後は、item IDの
+  一致で結び直せる。候補が複数あるときは自動で結び付けない。
+- 共有databaseはlocalStorageへfallbackしない。
+- 別tabで他のeventを編集しても、共有中のeventの保存内容が変わらない。
+- 共有OFFの状態で、既存の品質検査（7章）が通る。
 
-### 5.3 M2 — backend contract
+実施結果（2026-12-10。commit `abb8ed2`、`79f2988`、`b4088bb`）:
+
+- 実施項目の8つを実装し、完了条件の6つを試験で確かめた。
+- 7章の検査のうち、commit `b4088bb`で通ったもの: `typecheck`、`lint`、`test:encoding`、`test:unit`、
+  `test:integration`、`test:worker`、`build:release-a`、`verify:architecture`、`verify:dependency-usage`、
+  `verify:csp-policy`、`verify:provider-policy`、`test:browser:functional`（623件通過、失敗0件、
+  skip 54件）。
+- `format:check`は、追跡しているfileについては通る。作業用の未追跡の設定file（`.claude/launch.json`）が
+  あるworking treeでは、そのfileの1件で失敗する。
+- 性能は測定していない（性能未確認）。買い物listの行と並べ替えの部品は変えていないが、保存の入口
+  （`src/app/state/useApplicationSnapshot.ts`）に、編集不可の判定を追加している。
+- 共有の画面の、keyboard、focus、200% zoomなどの手動の確認は、行っていない。
+- flag ONの画面の確認は、架空の設定値を使ったbuildで行った。実際のprojectへは接続していない。
+
+実施項目から変えた点、足した点:
+
+- 必須の設定に、Googleのlogin用のclient ID（`VITE_SHARING_GOOGLE_CLIENT_ID`）を加えた。
+- 共有databaseの、2つの値を組にしたkeyは、配列にした（[設計](./sharing-feature-design.md) 5.2）。
+- room linkの保存する状態に`event-missing`を足した（設計5.1）。
+- renameとdeleteの保存と、room linkの付け替えは、1つのtransactionではない（設計5.1）。
+- 編集不可の対象から、表示の状態を外した。lockを持たないtabは、一度編集不可にしたevent名を、
+  再読み込みまで編集不可のままにする（設計11章）。
+- 候補が複数あるときは、利用者が選んで結び直せる。結び付けの解除の画面はM3で作る（設計5.1）。
+- 依存の版を固定する一覧（`config/toolchain-versions.json`）と、architectureの検査
+  （`scripts/verify-architecture.mjs`。静的importだけを辿る指定）を変更した（6章）。
+- 共有fieldの上限、QRの描画方法、rulesの置き場所を決めた（8.1）。
+
+### 5.3 M2 — server contract
 
 実施項目:
 
-- Supabase CLIとlocal migration／DB試験の構成を追加する。
-- 最小schema、index、RLS、RPC、server gate、保持処理を実装する。
-- Anonymous Auth、operator発行の一回限りcreator code、招待秘密のhash化、rate limitを実装する。
-- operation receipt、request hash、row versionを実装する。
-- local migrationから`src/lib/database.types.ts`を再生成する。
+- Firebase CLIとemulator、rulesの試験の構成を追加する。
+- rules、index、`sharingConfig/runtime`の初期値を実装する。
+- protocolの必須negative testを実装する。
+- 地図（目録とpart）、日ごとの設定、routeのrulesを実装し、byte列の大きさの検査、`dayKey`のhashの照合、
+  枚数の制限が期待どおりに働くことを確かめる（M0の下書きには含まれていない）。
+- 1 batch／1 transactionに含められる件数を、emulatorとtest用projectの両方で測って固定する。
+- 300商品の初期登録と、1日の想定利用のread／write回数を測り、無料枠に対する余裕を記録する。
 
 完了条件:
 
-- 別room、未認証、退出済み、期限切れ、改ざんactorによるread／writeが拒否される。
-- 同じoperation IDと同じpayloadは同じ結果を返し、異なるpayloadは拒否される。
-- 同時に同じitemを更新してもtransactionとversion規則が維持される。
-- server gate OFF時はclientの状態に関係なく業務writeが拒否される。
+- 別room、未認証、退出済み、期限切れ、詐称による、read／writeが拒否される。
+- 同じitemへの同時更新で、先着の1件だけが確定する。
+- 同じoperationのやり直しで、変更が二重に反映されない。
+- server gate OFF時は、clientの状態に関係なく、作成、参加、業務writeが拒否される。
+- 人数、room数、field、値の範囲の上限を超える書込が拒否される。
+- memberによる地図・hall・日ごとの設定の書込、他のmemberのrouteの書込、上限を超えるpartが拒否される。
 
-### 5.4 M3 — room作成・参加
+実施結果（emulatorの範囲）:
+
+- 実施項目の1〜4を実装した。`firebase/`にrules、index定義、`sharingConfig/runtime`の初期値、emulatorの
+  設定、試験がある。試験は`npm run test:sharing-rules`で実行する（200件。emulatorですべて通る）。
+- 完了条件の6つを、emulatorの試験で確かめた。
+- 実施項目の5（件数）と6（read／write回数）は、emulatorで測った（`npm run measure:sharing-emulator`。
+  結果は[protocol](./sharing-feature-protocol.md) 6.3と[運用計画](./sharing-feature-operations.md) 8.6）。
+  1つのbatchは500件まで、1つのtransactionは300件まで通った。1 batchの件数は100件のままとする。
+- clientの製品code（`src/`）は変えていない。性能は測定していない（性能未確認）。
+- rulesの試験は、`quality`と通常CIには含めていない（CIにJDK 21がない。検証計画3章）。
+
+実施結果（実際のFirestore。2026-12-11。test用projectへrulesとindex定義をdeployし、作り物のdataで
+確かめた。内容は[protocol](./sharing-feature-protocol.md) 6.3）:
+
+- 主要な経路の83件が、emulatorと同じ結果になった。2人目のaccountでの参加、memberの操作、退出を含む。
+- 100件のbatch、300件のbatch、100件のtransaction、地図のbatch（約3.6 MB）が通った。文字数の数え方は
+  emulatorと同じだった。index定義はdeployできた。
+- 1 batchと1 transactionの件数は、100件で確定した（8.2）。
+- 確認の後、書いた文書を削除し、test用projectのrulesを全拒否へ戻した。index定義の、索引から外す
+  指定は、test用projectに残っている。
+
+残っている項目:
+
+- read／write回数と時間の、実際のFirestoreでの実測（M6）。
+- 上の83件に含まれない経路は、emulatorの試験だけで確かめている。
+
+M2を完了とした後に残っていた3点は、利用者が決めた（2026-12-12）:
+
+- 期限切れの後の延長は、認めない。hostが`expiresAt`を変えられるのは、期限が切れる前だけとした
+  （rulesと試験を変えた。protocol 3.2。rulesの試験は201件になり、emulatorですべて通る）。延長の
+  画面は、まだない（M5）。変えたrulesは、test用projectへはdeployしていない（test用projectのrulesは
+  全拒否のままである）。
+- 下の「足した点」のrulesで足した検査は、そのまま採用する。地図の件数の上限（仮置き）は、M4bで
+  確定するままとする。
+- rulesの試験は、通常CIへは入れず、別のworkflow（`.github/workflows/sharing-rules.yml`）で、rulesと
+  共有のserver操作のcodeが変わったときと、手動実行のときだけ流す（検証計画3章）。GitHub上での動作は、
+  まだ確かめていない。
+
+実施項目から変えた点、足した点（rulesで足した検査。protocol 3章へ反映した）:
+
+- roomのprotocol versionが`sharingConfig/runtime`で受け付けられていることを、参加と業務writeでも
+  検査する（`SHR-NFR-004`。旧いprotocolのroomをserver側で止められる）。
+- join proofは、参加の書込の中でだけ作れる。hostによるremoveと本人の退出は、member文書とjoin proofを
+  同じ書込で削除する場合だけ通る。
+- roomの`mapIds`と地図の目録は、同じ書込で1枚ずつ追加・削除する。目録だけ、`mapIds`だけの変更は
+  通らない。
+- 地図の`contentVersion`を進めない更新では、本体を表すfieldを変えられない。
+- hostの後始末の削除は、roomが`closed`のときに加えて、期限切れのときも通る。
+- member文書の`color`の候補は`c1`〜`c5`。routeの`hallOrder`と`hallVisitLists`の上限は各200件
+  （仮置き。M4bで確定）。
+- 文字数は、rulesでもUTF-16の単位で数える（emulatorで確認）。routeの文書IDは、小文字の16進とする。
+- 依存に`firebase-tools`と`@firebase/rules-unit-testing`（どちらも開発用）を足した。依存の登録
+  （`config/direct-dependency-usage.json`）、版を固定する一覧（`config/toolchain-versions.json`。重複する
+  packageの数の基準が84から159へ増えた）、文字コードの検査の対象（`config/encoding-policy.json`へ
+  `firebase/`と`.rules`）、lintの設定（`eslint.config.js`）を変更した。
+
+### 5.4 M3 — login・作成・参加
 
 実施項目:
 
-- `EventListScreen`へ「共有roomを作成」「roomへ参加」の入口を追加する。
+- event一覧の上部へlogin状態の1行とlogin／logoutを追加する。
+- event一覧のeventごとのmenuとside menuへ「共有」の入口を追加する。招待URLを開いたときは参加previewを
+  表示する。
 - 作成前に共有項目、member上限、期限、残余リスクを表示する。
-- 初期itemをchunk uploadし、全件確定までroomを公開しない。
+- 初期itemをbatchで登録し、件数の照合が済むまでroomを公開しない。
 - 招待URLは秘密をURL fragmentへ格納し、query、履歴用log、analyticsへ出さない。
 - fragmentは読み取り直後にmemoryへ移し、`history.replaceState`でaddress barと履歴entryから除去する。
-- QRは招待URLを表し、同値のcopy可能な文字列と手入力codeも提供する。
-- 参加previewでevent名、host nickname、商品数、期限、人数を表示する。
-- 既存eventへは`localEventId`一致時だけ紐付け候補を出し、それ以外は別copyを既定にする。
+- QRは招待URLを表し、同値のcopy可能な文字列も提供する。
+- 参加previewでevent名、host nickname、商品数、期限、人数の上限を表示する。
+- item IDが一致するlocal eventがあれば紐付け候補を出し、なければ別copyを作る。
+- CSPへ、確定したoriginだけを追加し、関連する検査を同じ変更で更新する。
 
 完了条件:
 
 - 作成途中のroomへ参加できない。
-- 招待失効、期限切れ、満員、rate limitを区別して表示できる。
+- 招待の無効、期限切れ、満員、受付停止を区別して表示できる。ただし、満員と、hostによる受付停止は、
+  1つの文で示す（区別しない。2026-12-12決定。下の「利用者が決めた点」）。
 - 同名eventをID確認なしにmergeしない。
-- reload後も秘密を永続化せず、成立済みroomとの非秘密linkだけを復元できる。
-- create／invite rotationの応答喪失後は、非秘密operation IDからhost roomを回復し、新しいcredentialへ
-  rotateできる。
+- reload後も招待秘密を永続化せず、成立済みroomとの非秘密linkだけを復元できる。
+- 作成や招待の応答を失っても、loginし直せばroomを見つけて再開または終了できる。
+- 別の端末で同じaccountへloginすると、参加中のroomを取り直せる。
+
+実施結果（2026-12-11。自動試験と、架空の設定値でのbuildの範囲）:
+
+- 実施項目の10個を実装した。画面と部品は[設計](./sharing-feature-design.md) 4章・13章、loginの往復は
+  設計7.1、招待は設計7.2にある。
+- 完了条件の6つを、自動試験で確かめた。room操作の試験は2種類ある。memory上の作り物のserver
+  （rulesと同じ拒否を返す）を使うものと、emulatorの実際のrulesに対して動かすもの
+  （`npm run test:sharing-client`）である。画面の試験は、作り物のserverを使う。
+- M1・M2から送られた3点のうち、結び付けの解除の画面と、QR libraryの版の固定を行った。
+- 通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、`test:worker`、
+  `test:sharing-client`、`verify:csp-policy`、`verify:architecture`、`verify:dependency-usage`、
+  `verify:provider-policy`、`verify:toolchain:policy`、`verify:test-project-membership`、
+  `verify:coverage-policy`。`format:check`は、repositoryのfileについては通る（管理外の
+  `.claude/launch.json`があるworking treeでは、そのfileの1件で失敗する。M1と同じ）。
+- commitした後のclean working treeで、`build:release-a`（flag OFF）の検証が通った。
+  `test:browser:functional`（flag OFF。4並列）は、622件が通り、1件が失敗した。失敗は
+  `csp-full-flows.spec.ts`の1件で、pageを開く時点の通信のerror（`net::ERR_NO_BUFFER_SPACE`）だった。
+  そのfileだけを1並列で実行し直すと、6件すべてが通った。全体の実行し直しは、行っていない。
+- flag OFFのbuildの出力には、Firebase SDK、共有の画面、room操作、QRのchunkが入らない。flag ONのbuild
+  では、それぞれ別のchunkになり、共有の画面を開いたときに読み込まれる（設計4章）。
+- flag ONのbuild（架空の設定値）のpreviewで、次を見た。event一覧の1行と共有の画面が出る。共有の
+  画面を開いても、外部への通信が起きない。招待URLを開くと、address barからfragmentが消え、
+  招待秘密が保存場所（localStorage、sessionStorage、IndexedDB）に残らない。
+- 同じpreviewへ、利用者のeventのbackup（150件）を取り込んで、loginの前まで（共有の入口、loginの
+  案内、招待URLの入力）を見た。loginはしていない。
+  - eventごとのmenuの「共有」と、side menuの「共有」から、共有の画面が開く。loginの前は、loginの
+    案内を表示する。loginの後は、「イベントの共有を始める」の一覧からeventを選ぶ。
+  - Tabとshift+Tabは、dialogの中だけを回る。Escで閉じる。event一覧の1行とeventのmenuから開いた
+    場合は、閉じると、開いたbuttonへfocusが戻る。side menuから開いた場合は、menuが閉じてbuttonが
+    なくなるので、focusの戻り先がない。
+  - 幅320pxと、200% zoomに当たる幅512pxで、横のscrollが出ない。「閉じる」が画面の中にあり、buttonの
+    高さは44px以上である。dialogの名前は「共有」で、`aria-modal`が付く。
+  - 150件のitemの値（ID、文字数、数量、価格、購入状態、優先度）は、作成前の検査の規則に掛からない。
+    これは、保存されたitemを規則と照らした結果である。作成の確認の画面は、loginが要るので見ていない。
+- この確認で、開いた直後のfocusが、読み込みの順によって招待URLの入力欄へ入る場合があることが
+  分かった。開いた直後のfocusを、見出し「共有」へ置くように直した。
+
+test用projectでの確認（2026-12-12。利用者の了承を得て行った）:
+
+- 条件: この実装を、test用projectの設定でbuildし、`http://localhost:4195`で配信した。rulesとindex定義を
+  test用projectへdeployし、利用者がconsoleで`sharingConfig/runtime`を作って3つのgateをtrueにした。
+  hostはChrome、参加者は別のbrowserで、利用者が別々のGoogle accountでloginした。書いたのは、作り物の
+  event（5件）から作ったroomだけである。
+- loginの往復が、どちらのbrowserでも通った。参加者は、招待を開いたままloginし、戻った後に参加preview
+  が出た。loginの後、address barにfragmentが残らず、loginの間の控えも残らない。
+- 作成: 確認の画面に、件数、上限、期限、共有されるものの説明が出る。作成の後、状態、期限、人数、
+  参加者、招待のURLとQRが出る。招待秘密は、localStorage、sessionStorage、IndexedDBのどこにも残らない。
+  通信先は、`identitytoolkit.googleapis.com`と`firestore.googleapis.com`だけだった。
+- reloadの後、event一覧の1行に「共有中」のeventが出て、roomと招待をserverから読み直せる。
+- 参加: previewに、event名、招待した人、件数、期限、人数の上限が出る。参加の後、同じ名前のeventが
+  手元にあっても、品目のIDが一致しないので、別のeventとして取り込む案内になる。hostの画面でも、
+  参加者が2人になる。
+- 完了条件のうち、次を実際のserverで見た。
+  - 同名eventをID確認なしにmergeしない（上のとおり）。
+  - reload後に、非秘密のlinkだけからroomを復元できる。
+  - 端末の結び付けを外した後、accountからroomを見つけて、同じ品目を持つeventへ結び付け直せる
+    （hostと参加者の両方。応答を失った場合と、別の端末でloginした場合に当たる経路）。hostは、
+    そこから終了もできる。
+  - 無効な招待（作り物の秘密、作り直す前の招待、終了したroomの招待）は、「この招待は無効です」と
+    表示する。
+- 招待の作り直し、参加者の退出（手元のeventは残り、hostの画面の人数が1人へ戻る）、hostの終了が通った。
+- 見ていないもの: 期限切れの招待、満員、受付停止、作成途中のroomへの参加。これらは、emulatorと
+  作り物のserverの試験だけで確かめている。
+- 確認の後、rulesを全拒否へ戻し、4つのpath（`sharingRooms`、`sharingInvites`、`sharingUsers`、
+  `sharingConfig`）を削除するcommandを実行した。CLIは削除した件数を表示しないので、削除の後の状態は
+  consoleで見る。利用者がconsoleで、collectionが1つも残っていないことを確かめた（2026-12-12）。
+  両方のbrowserの`localhost:4195`の保存領域と、buildの出力を消した。Firebase
+  Authenticationには、loginした2つのaccountのuserが残る（consoleで消せる）。
+- 記録は`artifacts/sharing-m3-real-check-20261212/README.md`にある。
+
+この確認で見つけて直した不具合（2件）:
+
+- 取り込みで出る保存の確認（アプリ共通のdialog）が、共有の画面の後ろに出て、押せなかった。取り込みが
+  そこで止まっていた。共有の画面を、保存の確認より1段下の層へ移し、画面の並びも変えた。画面の試験
+  （jsdom）は、保存の関数を作り物にしていたので、これを見つけられなかった。2つのdialogを並べた試験を
+  足した。直したbuildで、確認が共有の画面の上に出て、取り込みが終わることを見た。
+- アプリを開いたままのtabで招待URLを開くと（pageは読み込み直されず、fragmentだけが変わる）、招待を
+  取り込まず、秘密がaddress barに残った。fragmentの変化を見張り、起動時と同じように取り込んで
+  address barから除くようにした（設計7.2）。直したbuildで、両方のbrowserで見た。
+- 2件を直した後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、
+  `test:worker`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
+  `verify:test-project-membership`、`verify:coverage-policy`。
+- 2件の修正をcommitした後のclean working treeで、次が通った。`build:release-a`（flag OFF）の検証。
+  `test:browser:functional`（flag OFF。4並列。623件が通り、失敗は0件）。`test:a11y`（2件）。
+  `test:sharing-client`（7件）。`test:sharing-rules`（200件）。`test:coverage`。
+
+loginの後の画面の操作性の確認（2026-12-12。test用project、2回目）:
+
+- 同じ手順でtest用projectをもう一度使い、hostの1人だけで、作成の確認、room、招待とQR、結び付けの
+  解除、accountから見つけたroom、取り込み、終了の各画面を、keyboardだけで操作した。幅320pxと、
+  200% zoomに当たる幅（512×384）でも見た。参加previewは、2つ目のaccountが要るので見ていない。
+- 通ったもの: Tabとshift+Tabがdialogの中だけを回る。Enterで各buttonを押せる。どの画面も横scrollが
+  出ず、buttonの高さは44px以上で、「閉じる」が見えている。QRには名前（「招待のQRコード」）が付き、
+  招待のURLの欄にはlabelが付いている。consoleにCSPの違反とerrorは出なかった。
+- 見つけて直した不具合（3件）:
+  - 画面が切り替わるたびに（一覧→作成の確認→room→取り込み、「戻る」など）、focusがdialogの外
+    （page）へ落ちていた。押したbuttonが画面から消えるためである。その状態ではEscが効かず、読み上げる
+    ものもない。focusがpageへ落ちたら、見出し「共有」へ戻すようにした。入力中の欄からfocusを奪う
+    ことはない。
+  - 確認（「終了する／やめる」など）を開いたときも、同じ理由でfocusがpageへ落ち、200% zoomに当たる
+    幅では、確認のbuttonがscrollの外に隠れていた。確認を開いたら、何も変えない答え（「やめる」）へ
+    focusを置き、確認を見える位置へ出すようにした。問いの文は、そのbuttonの説明として読まれる。
+    「やめる」を押すと、確認を開いたbuttonへfocusが戻る。
+  - 画面が切り替わっても、前の画面のscrollの位置が残り、次の画面が途中から表示されていた。次の画面は
+    先頭から表示するようにした。
+- 3件とも、直したbuildで、実際の画面で見た。画面の試験（jsdom）を3件足した。
+- 3件を直した後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`、`test:integration`、
+  `test:worker`、`verify:architecture`、`verify:test-project-membership`、`verify:coverage-policy`。
+- 3件の修正をcommitした後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+  `test:browser:functional`（flag OFF。4並列。623件が通り、失敗は0件）が通った。
+- 200% zoomに当たる幅では、内容の見える高さが170pxほどになり、QR（224px）の全体が一度に見えない。
+  URLのcopyで代わりになるので、直していない。
+- 確認の後、roomを終了し、rulesを全拒否へ戻し、4つのpathを削除するcommandを実行した。利用者が
+  consoleで、collectionが1つも残っていないことを確かめた（2026-12-12）。browserの
+  `localhost:4195`の保存領域と、buildの出力を消した。
+
+共有の画面のbrowser試験と、読み上げに渡る内容の点検（2026-12-12）:
+
+- 複数のbrowserを使う自動試験を足した（`npm run test:sharing-browser`。3件。
+  [検証計画](./sharing-feature-verification.md) 3章、9章）。FirestoreとAuthenticationのemulatorと、
+  実際のrulesに対して、loginから作成、招待、参加、取り込み、別の端末での取り直し、招待の作り直しまでを
+  動かす。上の「取り込みで出る保存の確認が押せない」不具合は、この試験で見つかる種類のものである
+  （試験は、実際の保存の確認を押して進む）。
+- この試験のために、emulatorへつなぐ切り替えを、製品のcodeへ入れた（利用者の了承。2026-12-12）。
+  buildの定数`VITE_SHARING_EMULATOR`が`true`のbuildだけが、emulatorへつなぐfileを含む。通常のbuildと、
+  共有を有効にしたbuildの出力に、このfileのchunkも、emulatorのaddressもないことを確かめた。release
+  buildの検証は、このfileを含む出力を不合格にする（運用計画2.1）。
+- Googleのlogin画面は、試験の中の作り物が答える。試験の間、このPCの外への通信は止めている。
+- 読み上げ（screen reader）に渡る内容を、画面の試験の中で、axeで検査した（8つの状態。中程度以上の
+  違反は0件）。見つけて直したものが2つある。参加者の一覧に名前がなかった。「コピーしました。」と
+  途中経過の文は、screen readerによっては読まれない形で出していた（検証計画13.1）。
+- 音声での確認（人が聞いて確かめる）は、行っていない。手順を検証計画13.1に用意した。
+- 上の変更（利用者が決めた点によるrulesの変更を含む）の後に、未commitの作業ツリーで通った検査:
+  `typecheck`、`lint`、`test:encoding`、`test:unit`（3,444件）、`test:integration`（1,416件）、
+  `test:worker`（294件）、`test:sharing-rules`（201件）、`test:sharing-client`（7件）、
+  `test:sharing-browser`（3件）、`verify:architecture`、`verify:csp-policy`、
+  `verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
+  `verify:toolchain:policy`、`verify:provider-policy`、`verify:baseline`、`verify:foundation`、
+  `verify:release-state`。
+- 上の変更をcommitした後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+  `test:browser:functional`（flag OFF。4並列。623件が通り、失敗は0件）が通った。
+- 同じclean working treeで、emulatorへつなぐbuildを作り、release buildの検証へかけた。検証は、
+  emulatorへつなぐbuildであることを理由に、不合格にした（足した検査が、実際の出力で働く）。
+
+残っている項目:
+
+- HTTPSの配信先でのloginと、installした画面への戻り方の確認は、まだである。手順は検証計画12.1に
+  ある。このrepositoryは、branchをpushしただけではdeployされないので、確認用の配信先を別に用意する
+  必要がある。配信先は、test用projectのFirebase Hostingのpreview channelにする（2026-12-12に利用者が
+  決めた）。PCのChromeの分（検証計画12.1の手順1、5、6）は、確かめた。login、reloadの後の保持、
+  logout、招待を開いたままのlogin、2つのtabで始めたloginが、期待どおりに動いた。通信先は、
+  配信先のほかは2つのhostだけで、実際のCSPのheaderの下で、違反は起きなかった。Androidの分
+  （手順2〜4）も、利用者が行った。Chromeのtabでloginが成立し、installした画面の中で始めたloginは
+  installした画面へ戻って成立し、install済みの端末のChromeのtabで始めたloginはinstallした画面へ
+  戻って成立した（`localhost`でのM0の結果と同じ。設計7.1）。実際の配信先（Vercel）では、確かめていない。
+- 上の確認で、loginの1回目の試行のときだけ、Googleから戻る先のURLを、Chromeが「危険なサイト」と
+  して止め、loginが成立しなかった。PCでは、時間をおいた2回目からは、警告は出ていない。Androidでも、
+  accountを選んだときに同じ警告が出て、利用者が警告を越えて確かめた。2つの端末で出たので、
+  PCだけの一時的な判定ではない。理由は切り分けていない（できたばかりのpreview channelのhostで
+  あることによるのか、Googleから戻る方式やpageの内容によるのか）。利用者の見立ては、Google側へ
+  登録した戻り先の設定が反映される前にloginを試したため、である（時間をおいた後は出ていない）。
+  一方で、警告が出ていた間は、配信先のURLを直接開いても止められた。また、channelを消した後、
+  端末のAdGuardは、このhostへの通信をすべて止めていた。どちらの説明が正しいかは、確かめていない。
+  実際の配信先でも起きるかどうかは、公開の前に確かめる必要がある。記録は
+  `artifacts/sharing-m3-https-check-20261212/README.md`にある。
+- 同じ確認で、AndroidのChromeでは、Googleから戻ったときに、appが起動を止めた（「安全のためアプリを
+  起動できませんでした」。診断codeは`active-worker-identity-mismatch`）。loginは成立していない。
+  reloadしても同じ画面のままである。端末のAdGuardを無効にすると、同じ端末でappが起動し、
+  loginできた。原因は、USBでつないだ端末で確かめた（2026-12-12）。AdGuardのHTTPS filteringは、
+  `sw.js`の先頭へ自分のcodeを足す。そのcodeは、Service Workerが有効になったときと、AdGuardが
+  再起動したときに、そのoriginのCache Storageをすべて消す。Service Workerは登録されたまま、
+  precacheだけが無くなるので、Service Workerは識別fileを返せず（`IDENTITY_NOT_PRECACHED`）、
+  pageは起動を止める。`sw.js`の中身が変わるまで入れ直しが起きないので、reloadでも「更新を再確認」
+  でも直らない。loginは関係がなく、2回目以降の訪問で必ず起きる。AdGuardが無くても、Cache Storageを
+  消すだけで同じ画面になる（共有より前からある弱点）。
+- 上の件の修正として、Service Workerは、precacheが無くなっていたら、networkから入れ直す
+  （installと同じ、全部そろうか何も入れないかの要求）。入れ直しは、shellが無いnavigationで始め、
+  識別fileの問い合わせは、入れ直しの完了を待ってから答える。入れ直せないとき（offline、配信先が
+  別のreleaseへ変わった後）は、今までどおり起動を止める。単体試験と、Cache Storageを消してから
+  reloadするbrowser試験を足した（browser試験は、修正前のcodeでは失敗する）。残る制約は2つある。
+  AdGuardが有効な端末では、AdGuardが再起動するたびにoffline用の保存が消えるので、その後に
+  onlineで一度開くまで、offlineでは起動できない。また、識別fileの問い合わせは2秒で打ち切るので、
+  通信が遅いと、入れ直しが間に合わず、1回目だけ起動を止めた画面になることがある（reloadで直る）。
+  修正後のbuildは、AdGuardが有効な実際の端末で確かめた。最初の訪問の後にprecacheが消されても、
+  reloadで起動し、precacheが戻った。AdGuardを再起動した後のreloadでも、起動した（記録は
+  `artifacts/sharing-m3-https-check-20261212/adguard-investigation.md`）。
+- 起動を止めた画面がloginの途中で出ると、Googleから受け取った`#id_token`がaddress barに残る。
+  この点は、今は変えない（2026-12-12に利用者が決めた）。公開の準備（M6）で改めて決める。
+  → 2026-12-14に、起動を止めた画面で取り除く、と利用者が決め、M6で実装した（5.7の実施記録）。
+- branchは、pushしてある（PRは作っていない）。
+- screen readerでの音声の確認は、行っていない。2026-12-13の利用者の決定で、行わないことにした
+  （検証計画13章）。
+- 性能は、共有を無効にしたbuild（release-a）で、`npm run test:browser:short`（`short`、各5回、
+  全144ケース、全群1並列、retry 0）を流して合格した（2026-12-12。Service Workerの修正の後の、
+  cleanな作業ツリー）。run
+  `2026-12-12T06-42-23-651Z-859f16f0-b4fd-4805-a2bb-e88422845e24`。一般機能は624件通過・失敗0件・
+  skip 54件、`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過し、4群とも証拠の検証が
+  `passed`である。10回（`completion`）では測っていない。共有を有効にしたbuildと、共有中の性能は、
+  測っていない（M6で測る）。買い物listの行と並べ替えの部品は変えていない。保存の経路は、参加で
+  受け取ったitemをeventとして足すときに、既存のcommitの関数を1回呼ぶだけである。
+- 上の測定の前に、同じcommandが2回、性能4群へ進む前に止まった（run
+  `2026-12-12T05-16-19-009Z-31545a23-48ad-4fd3-a041-ee14d68d5d44`と
+  `2026-12-12T06-13-37-368Z-add01940-6432-4331-9040-4daaf642783e`。一般機能の部分で、fileのdownloadを
+  待つ同じ8件が失敗）。2回とも、pathの長い作業ツリー（`.claude/worktrees/`の下）で流していた。
+  測定の出力先が深く、試験ごとのfolderのpathが260文字を超えていた。同じcommitを、pathの短い
+  作業ツリー（`D:\`の直下）で流すと、8件を含めて通った。pathの長さが原因と考えてよいが、
+  Windowsのどの制限に当たったかまでは確かめていない。2回の記録は、失敗のまま残してある。
+  性能の測定は、pathの短い作業ツリーで行うこと。
+- 同じcommitで、`npm run test:a11y`（2件）と`npm run test:coverage`（mainとの比較でも）が通った。
+- 参加previewの画面のkeyboard、focus、zoomの、実際のbrowserでの手動の確認は、行っていない
+  （自動試験は、この画面を操作して通っている）。
+- side menuから共有を開いた場合の、閉じた後のfocusの戻り先がない。
+- loginの前にeventの「共有」を選ぶと、loginの案内になる。loginの後は、一覧からeventを選び直す。
+- rulesの試験のworkflow（`sharing-rules`）は、GitHub上では、まだ動かしていない。
+- 期限切れの後の延長を止めたrulesは、test用projectへdeployしていない（test用projectのrulesは、
+  全拒否のままである）。
+
+利用者が決めた点（2026-12-12。M3の間、判断を待っていた3点）:
+
+- 参加を断られたとき、「満員」と「hostが参加の受付を止めている（`acceptingMembers`がfalse）」は、
+  区別しない。今のまま、どちらも`room_full`として、両方の可能性を書いた1つの文で表示する。clientは
+  2つを区別できない（参加前の利用者はroom文書を読めず、招待文書にも人数と受付の状態がない）。
+  区別するには、rulesかdata modelの変更が要る。M3には、hostが受付を止める画面がないので、その画面を
+  作る段階（M5）で、改めて決める。要件の`SHR-JOIN-006`と、上の完了条件へ、この旨を書いた。serverの
+  `joinEnabled`がfalseの場合は、今までどおり、`sharing_disabled`として別の文で表示する。
+- 参加previewには、人数の上限だけを表示する。現在の人数は表示しない（protocol 3.6のとおり、招待文書に
+  現在人数を持たない）。要件の`SHR-JOIN-004`の文を、「人数の上限」へ直した。
+- 「共有を始める前」の文面（設計16.1）は、確定済みのまま変えない。文面はマップとホールの設定が共有
+  されると書いているが、M3は地図を送らない。M4bで地図が入ると、文面と実際が揃う。それまでの間、
+  共有は公開していない（productionでは無効）。
+
+実施項目から変えた点、足した点:
+
+- hostによる終了（終了と、item・member・招待の削除）と、memberの退出を、最小限だけ作った。完了条件の
+  「再開または終了」と、結び付けの解除の画面に要るためである。未送信の確認、期限切れの扱いの全体、
+  削除の中断と再開は、M5で作る。
+- room作成の手順（[protocol](./sharing-feature-protocol.md) 5.1）のうち、日ごとの設定と地図の登録
+  （手順4・5）は行わない。M4bで足す。
+- loginしているaccountの表示は「ログイン中」だけとした。Googleへ求める情報が本人の識別だけ
+  （`SHR-DEC-024`）なので、名前とmail addressは手元にない。
+- event一覧の1行は、SDKを読み込むまで、loginの状態を表示しない（「共有を開くと確かめます」と
+  表示する）。起動時にSDKを読み込むのは、loginから戻ったとき、招待URLを開いたとき、room linkのある
+  端末でlockを持つtabを開いたときだけである。共有を使わない端末では、起動時に通信しない。
+- serverへの接続、作成、参加は、lockを持つtabだけで行う。
+- 作成前の検査（`domain/shareability.ts`。M1で作った）へ、購入状態と優先度の値の検査を足した。rulesが
+  拒否する値を、作成の前に示すためである。
+- 同時に2つのloginを始めた場合は、後から始めたものだけが通る（設計7.1）。
+- 依存に`uqr`（QRの符号化）と`jsqr`（開発用。QRを読み戻す試験だけで使う）を足した。依存の登録
+  （`config/direct-dependency-usage.json`）を変更した。
+- architectureの検査（`config/architecture-policy.json`）を2か所変更した。共有moduleで
+  `localStorage`を禁じる規則から、loginの間の控えを扱う1 file（`data/signInHandoffStorage.ts`）を
+  除いた（`SHR-DEC-033`）。共有の画面、room操作、QRが起動経路から到達しない規則を足した。
+- emulatorでclientのroom操作を試験するcommand（`npm run test:sharing-client`）を足した。
+  `quality`と通常CIには含めていない（rulesの試験と同じ理由）。
+- 複数のbrowserとemulatorで共有を試験するcommand（`npm run test:sharing-browser`）を足した。
+  `quality`と通常CIには含めていない。Firebase SDKを読み込めるfileの一覧
+  （`config/architecture-policy.json`）へ、emulatorへつなぐ1 file
+  （`data/firebaseEmulatorRuntime.ts`）を足した。
 
 ### 5.5 M4 — online同期
 
 実施項目:
 
-- hostの商品内容変更と、memberの購入状態／限数購入数変更をcommand化する。
+- 購入の記録の変更を、既存の経路で確定した後にsharing bridgeで拾い、commandにする。
 - edit、execute、focus、map popup、bulk操作を含む全購入状態mutation入口をinventory化し、共有中は
-  共通command境界を必ず通す。
+  全入口の変更が拾われることを確認する。
+- 受信した変更を、専用の依頼としてlocal eventへ反映する。利用者の操作に付随する処理を起こさない。
+- hostの商品内容の編集、追加、削除をcommand化する。hostではないmemberの入口を止める。
 - local optimistic overlay、server replica、送信中commandを別管理する。
-- RPC成功時だけserver versionを確定し、拒否時はcanonical stateへ戻す。
-- Realtime受信時は対象roomのrevisionを確認し、差分またはsnapshotを再取得する。
+- 確定したときだけserver replicaを更新し、拒否時はserver replicaの値へ戻す。
+- 購入の記録を最後に変えたmemberの表示と、変更・参加・退出の通知を追加する。
 - 競合時はserver確定値、端末変更、再適用／破棄の選択を表示する。
+- 一括変更を、件数の上限ごとに分けて送り、対象別の結果を表示する。
 
 完了条件:
 
 - 2つ以上のbrowser contextで同じ結果へ収束する。
-- Realtime欠落や重複があっても再取得で収束する。
-- stale versionの上書き、別room更新、権限外の商品構造変更が拒否される。
-- purchase statusと限数購入数の不変条件がserver transactionで守られる。
+- listenerの切断、重複、順序の入れ替わりがあっても、取り直しで収束する。
+- 古いversionからの上書き、別roomの更新、権限外の商品構造変更が拒否される。
+- purchase statusと限数購入数の不変条件がrulesで守られる。
+- 受信した変更で、`protectionLevel`の自動変更や確認dialogが起きない。
+
+M4の実装結果（2026-12-12）。作ったものの場所と動きは、[設計](./sharing-feature-design.md) 4章、10章、
+13章、17章にある。
+
+購入の記録を変える入口の一覧（実施項目の2番目）:
+
+- 買い物listの行（edit、execute）: 金額、数量、備考、購入状態のmenu、限数の入力、保護の切り替え
+- executeの一括の購入状態
+- focus mode: 行、一括の購入状態、限数の取り消し
+- 限数の未入力の一覧
+- 地図のpopup
+- 品目の編集dialog
+- 追加（1件、一括、spreadsheetの取り込み、重複の解決）、削除、並べ替え、列の間の移動
+- eventの更新と再取り込み、優先度とblockの変更、地図の取り込み
+- backupとXLSXからの復元、eventの削除と名前の変更、旧dataの整理、日の統合
+- 共有roomからのeventの作成、受信した変更の反映、未保存の変更の再開
+- 起動時の移行と正規化（保存領域へ直接書いた後、起動時の読み込みで反映する）
+
+「取り込みの画面からの編集」は、2026-12-14に、この一覧から外した。取り込みの画面には編集のための
+分岐があるが、その画面を編集のために開く経路が、製品のcodeに無い（編集する品目を渡す呼び出しが
+無い）。
+
+どの入口も、保存後の状態を書き換える場所は2つだけである（coordinatorの確定の口と、起動時の
+読み込み。`useApplicationSnapshot.ts`）。この2つで保存後の品目をsharing bridgeへ渡すので、入口ごとの
+接続は持たない。品目単位の取り消し（undo）は、appにない。
+
+完了条件の確認:
+
+| 完了条件                                        | 確かめた試験                                                                                                                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2つ以上のbrowser contextで収束する              | browser（`sharing-sync.spec.ts`。emulatorと実際のrules。executeの行、focus mode、地図のpopup）。emulator（`sharingSync.emulator.test.ts`の「two sync sessions」）。unit（`sharingSync.test.ts`）        |
+| 切断、重複、順序の入れ替わりの後に収束する      | unit（`sharingSync.test.ts`の「an unreliable listener」。作り物のserver）。browserの試験は、片方の通信を切って戻す場合だけを扱う                                                                        |
+| 古いversion、別room、権限外の構造変更を拒否する | emulator（`sharingSync.emulator.test.ts`。clientの書込がrulesに拒否されること）。rules（`rules-items.test.mjs`。M2）                                                                                    |
+| 購入状態と限数購入数の不変条件をrulesで守る     | rules（`rules-items.test.mjs`。M2で作成。M4でrulesは変えていない）。clientは、送る前に同じ条件で止める（`syncOperations.test.ts`）                                                                      |
+| 受信で`protectionLevel`の変更と確認dialogがない | unit（`externalItemChanges.test.ts`、`useApplicationSnapshot.sharedItemChanges.test.tsx`）。browser（受信した端末で、保護の表示が変わらず、dialogが出ない。売切にした本人の端末には、既存の確認が出る） |
+
+実施項目から変えた点、足した点:
+
+- 受信の起点を変えた（[protocol](./sharing-feature-protocol.md) 5.3）。「確定済みの最大の`updatedAt`
+  以上」を「より後」にし、照合する値を、件数から、件数と`rowVersion`の合計にした。理由は、listenerを
+  付けるたびに届き直す件数を0にするためと、更新と削除の取りこぼしも検出するためである。この変更を、
+  利用者が承認した（2026-12-13）。
+- outboxは作っていない（M5）。送信中の操作は、memoryの中だけにある。送信の途中でtabを閉じた変更は、
+  次の起動で「この端末の未送信の変更」として示し、利用者が選んでから送る（設計10.2の末尾の規則）。
+- memberの商品内容の変更・追加・削除は、操作の入口で止めて理由を表示する（`SHR-DATA-008`）。
+  共有fieldの上限を超える入力は、入力の時点で断って理由を表示する（`SHR-DATA-010`）。画面ごとの
+  動きは、設計10.3にある。編集dialogは、memberの端末でも開く（購入状態、金額、備考は変更できる
+  ため）。内容の欄だけを、変更できない状態にする。入口で止めるのは、品目を1件ずつ入力・変更・追加・
+  削除する画面と、表からの更新である。backupやXLSXからの復元、日の統合、blockの定義の変更のように、
+  eventをまとめて書き換える操作は、保存の時点の検査で止まる。
+- 通信できない間のhostの商品内容の変更は、購入の記録と同じく、memoryの中で送信を待つ。offlineで
+  queueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、M5でoutboxと一緒に作る
+  （2026-12-13、利用者の決定。それまで、この要件は満たしていない）。
+- 「通知を止める」の設定を、端末ごとに、共有専用のdatabaseへ保存する（`SHR-UX-008`。2026-12-13、
+  利用者の決定）。次に開いたときも、roomが変わっても、止まったままになる。置き場所は、設計5.2に
+  ある（`sharingRoomState`の1件。databaseのversionとstoreの構成は変えていない）。
+- memberの`lastSeenAt`を2分ごとに更新する処理（protocol 5.6）を、同期のsessionへ入れた。画面が
+  見えている間だけ更新する。
+- architectureの検査（`config/architecture-policy.json`）を2か所変更した。同期のsessionが起動経路から
+  到達しない規則（`application-startup-no-sharing-sync`）を足した。起動経路に入ってよい共有の部品へ、
+  itemの印（`SharingPurchaseMark.tsx`）を足した。
+- `npm run test:sharing-client`へ、同期の試験を足した。2つのfileを順に実行する指定を付けた。
+- browserの試験の共通の手順を、1つのfile（`tests/sharing-browser/sharingDevices.ts`）へ移した。
+
+通った検査（入口と入力の規則、通知の設定の保存、足した試験を含む。最後のcommitの内容）:
+`typecheck`、`lint`、`test:encoding`、`test:unit`（3,558件）、`test:integration`（1,444件）、
+`test:worker`（299件）、`test:sharing-rules`（201件）、`test:sharing-client`（19件）、
+`test:sharing-browser`（6件）、`test:coverage`、`verify:architecture`、`verify:csp-policy`、
+`verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
+`verify:provider-policy`。`format:check`は、repositoryのfileについては通る（管理外の
+`.claude/launch.json`の1件で失敗する。M1、M3と同じ）。gateを閉じたbuildの出力に、同期の部品、入口の
+表示、Firebaseの通信先が入っていないことを確かめた（規則と保存の時点の検査の文は入るが、
+呼ばれない。確かめたのは、入口と入力の規則を足した時点である）。
+
+通知の設定の保存を足したcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証と、
+`test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）が
+通った。最初のM4のcommitの後と、入口と入力の規則を足したcommitの後にも、同じ2つが、同じ件数で
+通っている。これは機能の確認であり、性能の合格ではない。
+
+accessibilityの試験（`@a11y`の2件）は、同じclean working treeのrelease build（flag OFF）に対して
+通った。共有がONの画面を対象にしたaccessibilityの自動検査は、ない。
+
+test用projectでの確認（2026-12-13。利用者の了承を得て行った）:
+
+- rulesとindex定義をtest用projectへdeployし、利用者が別々のGoogle accountでloginした2つのbrowser
+  （hostはChrome、memberはアプリ内のbrowser）で、作り物のevent（5件）を共有した。記録は
+  `artifacts/sharing-m4-real-check-20261213/README.md`にある。確認の後、rulesを全拒否へ戻し、dataを
+  削除した。M4のすべての確認（下の、通信を切った状態の確認と、実際の端末での確認を含む）が終わった
+  後に、利用者がconsoleで、collectionが1つも残っていないことを確かめた（2026-12-13）。
+- 通った確認: 購入状態の往復と「誰が」の印、通知、hostの数量の変更とmemberのメモの変更、memberの
+  入口の停止（数量、追加）、再読み込みの後の一致、「通知を止める」の保存、同時の変更による競合と
+  要確認の一覧からの再送、hostの終了の後のmemberの表示。狭い幅（429px、320×640、512×384）で、帯、
+  通知、印、要確認の一覧が横にはみ出さない。要確認の一覧は、keyboardで開き、focusが中を巡り、Escで
+  閉じて元へ戻る。
+- listenerの通信は、`firestore.googleapis.com`への長い接続（SDKのWebChannel）だった。listenerを
+  つないだままの約5分で、通信先は`firestore.googleapis.com`と`identitytoolkit.googleapis.com`だけで、
+  CSPの違反とconsoleのerrorは出なかった（`SHR-DEC-016`の3つに収まる）。
+- 見つけたこと（確認の後に直した。下の「確認で見つけた4件の修正」）:
+  1. 「再確認」をkeyboardで押すと、確認の間buttonが無効になり、focusが文書の先頭へ外れる。
+  2. 「通知を止める」は、通知が無いときに外すと、欄が消え、focusも外れる。次の通知まで止め直せない。
+  3. 要確認の最後の1件を解決すると、一覧と、開いたbuttonが消え、focusが文書の先頭へ外れる。
+  4. memberの入口で出る理由のうち、アプリの通知で出すもの（数量、追加、削除、優先度など）は、
+     読み上げの対象の場所に出ていない。
+
+確認で見つけた4件の修正（2026-12-13。設計13章）:
+
+- 1: 「再確認」を、確認の間も無効にしない（`aria-disabled`で示し、確認の間の2回目の操作は無視する）。
+- 2: 「通知を止める」の欄は、その画面で一度操作したら、通知が無くても消さない。再読み込みの後は、
+  これまでどおり、通知が出るか、止めているときに出る。
+- 3: 要確認の一覧が閉じたとき、開いたbuttonが無ければ、focusを「再確認」へ移す。同じ原因の
+  もう1つの場所（通知を閉じると、閉じるbuttonが通知と一緒に消える）も直した。focusは次の通知の
+  閉じるbuttonへ、無ければ「再確認」へ移る。
+- 4: 入口で断った理由と、保存の時点で断った理由を、アプリの通知に出すのと同時に、読み上げ用の領域
+  （`role="alert"`。画面には描かない）へ入れる。アプリの通知の部品（共有がOFFのbuildでも使う）は
+  変えていない。アプリの通知そのものが読み上げられないこと（共有に関係しない通知を含む）は、
+  残っている。modalのdialogを開いている間に出た理由が、dialogの外にあるこの領域から読み上げ
+  られるかは、screen readerによる（未確認）。
+- 試験: 画面（`SharingSync.integration.test.tsx`。focusの5件）、読み上げ用の領域
+  （`ItemEntryNotice.integration.test.tsx`）、2つのbrowser（要確認を決めた後のfocus、keyboardでの
+  「再確認」、通知が無いときに「通知を止める」を外す、入口の理由が領域に入る）。実際のscreen readerでは
+  確かめていない。
+- 修正の後に通った検査: `typecheck`、`lint`、`test:encoding`、`test:unit`（3,558件）、
+  `test:integration`（1,450件）、`test:worker`（299件）、`test:sharing-browser`（6件）、
+  `test:coverage`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
+  `verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。gateを閉じた
+  buildの出力に、読み上げ用の領域と同期の帯が入っていないことを確かめた。`test:sharing-rules`と
+  `test:sharing-client`は、修正の後には実行していない（どちらも、対象のcodeを変えていない）。
+- 修正のcommitの後のclean working treeで、`build:release-a`（flag OFF）の検証、
+  `test:browser:functional`（flag OFF。4並列。再試行なし。624件が通り、失敗は0件、skipは54件）、
+  accessibilityの試験（`@a11y`の2件。同じbuild）が通った。件数は、修正の前と同じである。これは機能の
+  確認であり、性能の合格ではない。
+
+確認で気づいた動きについての決定と変更（2026-12-13、利用者の決定。下の「残っていること」に記録した
+4つの動きについて）:
+
+- 1（変えた）: 要確認の一覧と「もう一度送る」は、端末が実際に変えた項目だけを対象にする。変えて
+  いない項目は、serverの値のままにする。備考だけを書いた端末の再送で、相手が変えた購入の状態が
+  戻ることは、なくなった。規則はprotocol 4.3、作りは設計10.4にある。
+  - 端末が変えた項目の値を、serverがすでに持っている場合は、要確認にしない。
+  - 項目ごとに分けられない場合（限定購入の購入数。端末に「serverと最後に一致した内容」が無い場合）は、
+    これまでどおり、その種類の全項目を示して送る。
+  - tabを閉じて開き直した後の「前回この端末で行い、まだ送っていない変更」にも、同じ規則を使う
+    （端末に保存した「serverと最後に一致した内容」から、変えた項目が分かるため）。
+  - operationが運ぶ項目とrulesは、変えていない。
+- 2（変えた）: 売切・限定購入にしたときに開く確認（事後通販･頒布可否確認）は、開いている間に、他の人の
+  変更で対象の品目が売切でも限定購入でもなくなったら、閉じて、理由をアプリの通知で知らせる。備考へは
+  何も書かない。複数の品目が対象のときは、対象でなくなった品目へは書かず、その件数を知らせる
+  （設計10.3）。共有していないeventでは、開いている間にlistが外から変わることがないので、動きは
+  変わらない。この部品は、共有がOFFのbuildにも入る。
+- 3（変えない）: 何も操作しないと、端末が切断に気づくまで1分以上かかることがある動きは、M4では
+  変えない。M5で、未送信の変更の保存（outbox）と合わせて見直す（5.6の実施項目へ足した）。
+- 4（変えた）: 招待を開いたtabが共有の送受信の担当でない場合、そのtabが担当を取る。担当だったtabは、
+  閉じたときと同じ扱いになり（送受信を止め、共有中のeventを編集不可にする）、共有の画面に
+  「担当が別のタブへ移りました」と示す（設計11章）。担当を取られたtabは、自分からは取り返さない。
+- 試験:
+  - 1: unit（`syncOperations.test.ts`の`touchedItemChanges`、`sharingSync.test.ts`の競合と再起動後の
+    6件）、画面（`SharingSync.integration.test.tsx`。一覧に並ぶ項目と再送）、2つのbrowser（memberが
+    備考だけ、hostが購入の状態を変えた後の再送で、両方が残る）。
+  - 2: 画面の部品（`usePostEventCheckStaleTargets.integration.test.tsx`）、2つのbrowser（hostの確認が
+    開いている間にmemberが購入済にすると、閉じて理由が出て、備考は空のまま）。listの画面と、focus modeの
+    画面（hostが集中モードで売切にして確認が開いている間に、memberが購入済にする）での動きを、browserで
+    確かめた。
+  - 4: unit（`sharingTabLock.test.ts`。lockの移動、元のtabの復帰、拒否されたとき）、統合
+    （`sharingRuntime.integration.test.ts`、`SharingPanel.integration.test.tsx`、`sharingBridge.test.ts`、
+    `sharingSync.test.ts`。担当が移ったtabが送受信を止め、未送信の変更を要確認に出す）、2つのbrowser
+    （1つの端末の2つのtab。2つ目のtabで招待を開き、loginして参加できる。1つ目のtabに案内が出る）。
+- 見ていないもの: iOSでの4の動き（Androidの実際の端末では、下のemulatorでの確認で見た）。
+  `steal`を使えないbrowser。担当を取られた
+  tabに未送信の変更がある場合の、browserでの動き（unitの試験だけ）。実際のscreen readerでの、2の通知の
+  読み上げ（アプリの通知そのものは読み上げられない。既存の制限）。
+- 変更の後に通った検査（commitの前の作業ツリー）: `typecheck`、`lint`、`format:check`、`test:encoding`、
+  `test:unit`（3,577件）、`test:integration`（1,461件）、`test:worker`（299件）、`test:sharing-browser`
+  （8件）、`test:sharing-client`（19件）、`test:coverage`、`verify:architecture`、`verify:csp-policy`、
+  `verify:dependency-usage`、`verify:test-project-membership`、`verify:coverage-policy`、
+  `verify:provider-policy`。`test:sharing-rules`は実行していない（rulesを変えていない）。
+- commitの後のclean working treeで行った検査（flag OFF。2026-12-13）:
+  - `build:release-a`の検証は、通った。
+  - `test:browser:functional`（4並列。再試行なし）は、3回流した。1回目と2回目は、623件が通り、1件が
+    失敗した（skipは54件）。失敗したのは別々の試験で、どちらも、試験の最初にpageを読み込むところで
+    止まった（1回目は`edit-execute-range-selection.spec.ts`の1件で、browserが`ERR_NO_BUFFER_SPACE`を
+    返した。2回目は`cross-feature-consistency.spec.ts`の1件で、画面が「読み込み中...」のまま時間切れに
+    なった）。3回目は、624件が通り、失敗は0件だった（skipは54件）。
+  - 失敗した2件を、同じbuildに対して5回ずつ流すと、すべて通った。所要時間は、これまでのcommitでの
+    実行と同じ範囲だった。失敗の原因は、特定していない。この変更が原因である証拠は見つかって
+    いないが、PCの一時的な状態であると確かめてもいない。
+  - accessibilityの試験（`@a11y`の2件）は、3回目のbuildに対して通った。
+  - これは機能の確認であり、性能の合格ではない。
+- 性能は、この変更の後に測り、合格した（下の「残っていること」の性能の項にある）。2の部品は、listと
+  focus modeの画面に、対象の品目とlistを見比べる処理を1つ足す（確認を開いていない間は、何も
+  比べない）。
+
+M4の時点で残っていること:
+
+- 性能は、共有を無効にしたbuild（release-a）で、`npm run test:browser:short`（`short`、各5回、
+  全144ケース、全群1並列、retry 0）を流して合格した（2026-12-13。test用projectでの確認の記録までを
+  含む、cleanな作業ツリー）。run
+  `2026-12-12T23-56-21-180Z-8d5e0bd2-0dda-4de4-a957-f7938be795b0`。一般機能は624件通過、`shopping` 16、
+  `range` 20、`drag` 8、`transfer` 100が通過し、4群とも証拠の検証が`passed`である。最も遅い値は、
+  `shopping`が中央値37.7ms・95%点46.8ms（基準65／100ms）、`range`が72.3ms・82.8ms、`drag`が
+  64.7ms・78.7ms、`transfer`が96.7ms・102.4ms（3群の基準は160／160ms）だった。10回（`completion`）
+  では測っていない。共有を有効にしたbuildと、共有中の性能（行ごとの「誰が」の印の購読、保存前の
+  検査）は、測っていない（M6で測る）。
+- 上の性能の測定は、確認で見つけた4件を直す前のものである。4件の修正は、共有を無効にしたbuildの
+  出力には入らない（同期の帯と読み上げ用の領域は、共有がONのbuildだけにある）。
+- 4件の修正の後にも、同じ条件（共有を無効にしたbuild、`npm run test:browser:short`、各5回、
+  全144ケース、全群1並列、retry 0、`D:\`の直下の作業ツリー）で測り、合格した（2026-12-13。修正と
+  その後の検査の記録までを含む、cleanな作業ツリー）。run
+  `2026-12-13T08-19-35-498Z-c3298f58-c225-49c9-b560-942b06e49fec`。一般機能は624件通過・失敗0件・
+  skip 54件、`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過し、4群とも証拠の検証が
+  `passed`である。最も遅い値は、`shopping`が中央値32.7ms・95%点38.8ms（基準65／100ms）、`range`が
+  68.9ms・72.6ms、`drag`が64.6ms・77.2ms、`transfer`が109.3ms・114.7ms（3群の基準は160／160ms）
+  だった。上の測定とは別の記録である。各5回の記録どうしは、変更前後の比較には使わない。10回
+  （`completion`）では測っていない。共有を有効にしたbuildと、共有中の性能は、測っていない（M6で
+  測る）。
+- 2026-12-13の決定による変更（上の決定1・2・4）の後にも、同じ条件で測り、合格した（2026-12-13。
+  変更とその後の検査の記録までを含む、cleanな作業ツリー）。決定2の部品が、共有を無効にしたbuildの
+  listとfocus modeに入るためである。run
+  `2026-12-13T12-49-12-150Z-887211b0-50ae-44d6-a017-6ccdc593ee06`。一般機能は624件通過・失敗0件・
+  skip 54件、`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過し、4群とも証拠の検証が
+  `passed`である。最も遅い値は、`shopping`が中央値36.7ms・95%点53.7ms（基準65／100ms）、`range`が
+  72.1ms・73.8ms、`drag`が71.3ms・89.3ms、`transfer`が111.7ms・130.9ms（3群の基準は160／160ms）
+  だった。上の2つの測定とは別の記録である。各5回の記録どうしは、変更前後の比較には使わないので、
+  前の測定との値の差が何によるかは、判断していない。10回（`completion`）では測っていない。共有を
+  有効にしたbuildと、共有中の性能は、測っていない（M6で測る）。
+- 実際のscreen readerと、200% zoomでの確認は、行っていない。2026-12-13の利用者の決定で、どちらも
+  行わないことにした（このアプリは、screen readerでの運用と、browserの200% zoomでの運用を前提に
+  しない。表示の大きさは、アプリ内の表示設定で変える。`AGENTS.md`と検証計画13章に書いた）。この
+  節と、M3までの節にある「screen readerでは未確認」「200% zoomに当たる幅」の記述は、当時の記録
+  として残す。既存の自動検査と、読み上げ用の領域の実装は、取り除かない。
+- iOSでの確認は、行っていない。2026-12-13に利用者が、今回は行わないと決めた（iOSは、MVPの対象外で
+  ある）。別の端末は、Androidの端末1台で、下の機内モードの確認だけを行った（HTTPSの配信先からの
+  確認は、M4では行っていない）。
+- 通信を切った状態での変更と再接続は、test用projectで確かめた（2026-12-13。利用者の了承を得て
+  行った。4件の修正の後のcommit。hostはアプリ内のbrowser、memberはChromeで、利用者がDevToolsで
+  memberのtabだけを切った。記録は`artifacts/sharing-m4-real-check-20261213/offline-reconnect.md`）。
+  - 通った確認: 切っている間の帯の表示（接続待ち、未送信の件数）と操作。互いの変更が届かないこと。
+    戻すと、操作なしで続きが行われ、重なっていない変更は自動で送られ、重なった変更は、serverの値に
+    なって要確認に出ること。要確認の一覧からの再送と破棄。切ったままの再読み込みの後、端末の変更が
+    残り、再接続の後に「前回この端末で行い、まだ送っていない変更」として要確認に出ること。
+  - 気づいた点（直していない）: 通信が切れている間、FirestoreのSDKが`www.google.com`の画像
+    （接続の診断用）を読もうとし、CSPの`img-src`が止める（設計7.5）。再読み込みの後は、再接続まで、
+    帯に未送信の件数が出ない（outboxはM5）。hostで売切にしたときに開く確認のdialogは、他の人の変更で
+    その品目が売切でなくなっても、開いたままになる（「記録」を押したときの動きは未確認）。この動きは、
+    上の決定2で変えた。
+  - 1回目の確認の「CSPの違反は出なかった」のうち、Chromeの分は、根拠が足りていなかった（拡張機能
+    経由のconsoleの読み取りは、CSPの違反を拾わない）。アプリ内のbrowserの分は有効である。今回は、
+    違反のeventを受け取る形で確かめ、`connect-src`の違反が無いことを見た。
+  - test用projectでは見ていないもの: hostの側を切る場合（`SHR-OFF-001`）、金額やメモどうしの競合、
+    切っている間のtabの終了、1時間を超える切断、実際の端末の圏外。前の3つは、下のemulatorでの確認で見た。
+    実際の端末は、下の機内モードの確認で見た。
+- test用projectで見ていなかった場面を、emulatorと2つのbrowserで動かして、動きを見た（2026-12-13。
+  一時的な試験で、repositoryには残していない。通信は`setOffline`で切った。合否の試験ではない）。
+  - hostの側を切る: 購入の記録と数量の変更は、どちらも「未送信」として待ち、戻すと自動で送られる
+    （`SHR-OFF-001`が未達である今の動き）。同じ品目でmemberが購入の状態を変えていた場合、hostの数量の
+    変更は要確認になる（項目は数量だけ）。「もう一度送る」で数量が確定し、memberの購入の状態は残る。
+  - hostが切れている間に数量を変えてtabを閉じる: 開き直すと「前回この端末で行い、まだ送っていない変更」
+    として要確認に出る。決めるまで、hostの画面は端末の値、memberの画面はserverの値を表示する。
+  - memberが切れている間に変えてtabを閉じる: 開き直すと、変えた品目が同じ形で要確認に出る。
+  - 備考どうし、金額どうしの競合: 要確認に、項目（備考、金額）ごとに端末の値とserverの値が並ぶ。
+    「もう一度送る」と「サーバーの内容にする」は、どちらも両方の端末が一致して終わる。
+  - 同じ品目の別の項目（memberが備考、相手が購入の状態）: 競合になる。購入の記録は4 fieldを1つの単位
+    として送るためである。要確認には、memberが変えていない購入の状態も「この端末の変更」として並び、
+    「もう一度送る」を選ぶと、相手の購入の状態（購入済、欠席）が、memberの端末の値（未購入）へ戻る。
+    今の作りどおりの動きだが、利用者には分かりにくい。この動きは、上の決定1で変えた。
+  - 売切にしたときの確認のdialog（事後通販･頒布可否確認）: 開いている間に相手がその品目を売切で
+    なくしても、開いたままになる。「記録」を押すと、回答が備考へ書き足されて相手へ届き、購入の状態は
+    相手の値のまま変わらない（errorも要確認も出ない）。売切でない品目の備考に、回答が残る。
+    memberが売切にして回答する場合は、通常どおり届く。この動きは、上の決定2で変えた。
+- 実際の端末の機内モードでの変更と再接続を、test用projectで確かめた（2026-12-13。利用者の了承を得て
+  行った。hostはPCのアプリ内のbrowser、memberは利用者のAndroidの端末のChromeで、USBの転送で
+  `localhost:4195`を開いた。利用者が機内モードを切り替え、端末の操作はUSB経由のscriptのclickで行った。
+  記録は`artifacts/sharing-m4-real-check-20261213/real-device-airplane-mode.md`）。
+  - 通った確認: 端末での参加と取り込み。機内モードの間の帯の表示（接続待ち、未送信の件数）と操作。
+    戻すと、操作なしで続きが行われ、重なっていない変更は自動で送られ、重なった変更は要確認に出ること。
+    要確認の一覧（幅360pxに収まる）からの再送。機内モードの間に変更してtabを閉じ、戻して開き直すと、
+    「前回この端末で行い、まだ送っていない変更」として要確認に出ること。
+  - 気づいた点（直していない）: 何も操作しないと、端末が切断に気づくまで1分以上かかり、その間、帯は
+    「同期済み」のままになる（変更を送ろうとした場合は16秒）。端末は、機内モードの間も
+    `navigator.onLine`で「通信あり」と報告した（VPNのアプリが動いていた。原因は切り分けていない）。
+    招待が新しいtabで開くと、先に開いたtabが共有の送受信の担当を持っているため、先のtabを閉じるまで
+    参加の欄が出ない（案内は出る）。切断に気づくまでの時間は、上の決定3（M5で見直す）、招待とtabは、
+    上の決定4で変えた。
+  - 見ていないもの: 指での操作、TalkBack、電波が弱い場所での圏外、mobile dataだけの接続、端末をhostに
+    する場合、installしたPWA、iOS。
+- 実際の端末で、招待を開いたtabへ担当が移る動き（決定4）を、emulatorで確かめた（2026-12-13。利用者の
+  選択で、test用projectではなく、PCのemulatorを使った。PCで、AuthenticationとFirestoreのemulator、
+  emulator用のbuildの配信、hostのbrowserを動かし、利用者のAndroidの端末のChromeを、USBの転送で
+  つないだ。loginは、自動試験と同じ作り物のloginで、端末のアプリのtabから出るGoogleのloginの画面への
+  要求にだけ、PCから答えた。配信には、自動試験と同じく、本番のCSPを付けていない。端末では、
+  service workerが動いていた。test用projectへは、何もdeployせず、何も書いていない）。
+  - 通った確認: 端末の1つ目のtabでアプリを開くと、そのtabが担当になる。利用者が、PCの画面のQRコードを
+    端末のカメラで読み取ると、招待が新しいtabで開き、そのtabが担当を取った。1つ目のtabには、
+    「担当が別のタブへ移りました」と出た。loginの往復の後も2つ目のtabが担当のままで、参加のpreviewが
+    出て、参加と取り込みが終わった（幅360pxで、横のはみ出しはない）。2つ目のtabへ、hostの購入の記録が
+    届き（「誰が」の印が出る）、端末で書いた備考がhostへ届いた。1つ目のtabを前面にしても、担当を
+    取り返さず、その後も2つ目のtabが受信した。
+  - 気づいた点: hostが共有ルームの画面を開いたままにしていると、memberが参加しても、その画面の
+    「人数」と「参加者」は変わらなかった（開き直すと、2人になる。同期の帯には、参加の通知が出る）。
+    この動きは、下の決定（共有ルームの画面の参加者）で変えた。
+  - 見ていないもの: 本物のGoogleのloginの画面との往復、HTTPSの配信先、本番のCSP、指での操作（QRコードを
+    読み取った後の操作は、USB経由のscriptのclickで行った）、担当を取られたtabに未送信の変更がある場合、
+    iOS。
+  - 後始末: 端末のChromeの、確認用のorigin（`127.0.0.1:4174`）の保存領域とservice workerを消し、残りが
+    無いことを確かめて、アプリのtabを閉じた。USBの転送を外し、emulatorと配信を止め、emulator用の
+    buildを消した。
+- 共有ルームの画面の参加者（2026-12-13の利用者の決定。上の確認で気づいた点）: 開いたままの
+  共有ルームの画面でも、参加者の増減が分かるようにした。利用者が選んだのは「参加者が変わったら
+  読み直す」である。roomを読み直すと、品目（最大300件）も読み直すことになるので、読み直さず、この
+  tabの同期がすでに受け取っている参加者の一覧を、その画面の「人数」と「参加者」へ表示する形にした
+  （serverの読取は増えない。設計13章）。同期がそのroomを追っていないtab（担当でないtab、取り込む前の
+  room、loginしていない端末）と、一覧がまだ届いていない間は、画面を開いたときに読んだ内容を表示する
+  （今までと同じ）。期限、状態、招待は、今までどおり、開いたときに読んだ内容である。
+  - 試験: 画面（`SharingFlows.integration.test.tsx`。参加と退出が表示へ出ること、一覧が届いていない間と
+    追っていないtabでは読んだ内容を表示すること、serverへ何も求めないこと）、2つのbrowser
+    （`sharing-rooms.spec.ts`。hostが画面を開いたままで、memberの参加が表示へ出る）。
+  - 変更の後に通った検査（commitの前の作業ツリー）: `typecheck`、`lint`、`format:check`、`test:encoding`、
+    `test:unit`（3,577件）、`test:integration`（1,462件）、`test:worker`（299件）、`test:sharing-browser`
+    （8件）、`test:coverage`、`verify:architecture`、`verify:csp-policy`、`verify:dependency-usage`、
+    `verify:test-project-membership`、`verify:coverage-policy`、`verify:provider-policy`。
+  - clean working treeで行った検査（flag OFF。2026-12-14）: `build:release-a`の検証（source clean、
+    exact source）、一般機能のbrowser試験（4並列・再試行なし。624件通過・失敗0件・skip 54件）、a11y
+    （2件通過）。commitの前だったので、作業ツリーと同じ内容を`D:\`の直下の一時作業ツリーへ取り出して
+    流した（branchへはcommitしていない。buildの識別子は、その一時的な内容のものである）。機能の確認で
+    あって、性能の合格ではない。
+  - 性能の測定は、この変更の後には実行していない（性能未確認。変えたのは、共有の画面の中の部品で
+    ある）。実際の端末でも確かめていない。
+- `AGENTS.md`の「screen reader と 200% zoom を利用の前提にしない」の節は、利用者の指示（screen readerの
+  分）より広く書いた（200% zoomの前提と、自動検査・keyboardなどの確認を残す行）。利用者は、今のまま
+  残すと決めた（2026-12-13）。
+- 一括の操作と、editのlistからの購入の記録の変更は、browserの試験では操作していない（拾う場所が
+  1つであることは、unitの試験で確かめている）。
+- 既存の「別のタブで共有中」の表示（`SharingStatus`）は、executeの画面で、左端の縦の帯に文字の
+  先頭が隠れる。同期の帯は、左の余白を広げて避けた。`SharingStatus`は直していない。
+
+### 5.5b M4b — 地図とrouteの共有
+
+地図の配布を先に作り、routeの共有を後に作る。
+
+M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo. 1、9、10、12、14）は、済んでいる
+（9.5）。その測定で分かった、readの多い2か所も直した（9.5の「読取を減らす変更」）。
+
+実施項目（地図）:
+
+- 地図を詰めた形のJSONにして圧縮し、切り分けて送る処理と、受け取って検査・展開する処理を、workerで
+  作る。browserの標準の圧縮機能を使い、依存を追加しない。
+- room作成の手順へ、日ごとの設定と地図の送信、送信後の照合を加える。上限を超える地図を作成前に示す。
+- 参加の手順へ、地図の受信と、同じ名前の地図を置き換える確認を加える。
+- 受け取った地図、hall定義、日ごとの設定を、専用の依頼でlocal eventへ反映する。地図の再取り込みの
+  処理を使わず、表示位置と回転を保つ。
+- hostの、block定義とhall定義の編集、地図の再取り込み、地図の選択、hallへの手動割り当ての変更を拾い、
+  まとめて送る。memberの端末では、これらの入口を止める。
+
+実施項目（route）:
+
+- routeを別の端末で再現するのに必要な値を、routeの計算の入力から確定し、protocolへ反映する。
+- 実行列、hallの順番、訪問順の確定を拾い、対象の日のrouteに未送信の印を付ける。まとめて、最後の
+  状態だけを送る。
+- 地図の画面へ、routeを見るmemberの選択を加える。選んだmemberの回る順番を既存のrouteの計算へ渡して
+  描く。端末の実行列へは書き込まない。
+- routeの受信は、1人分に限らず、複数のmemberを同時に監視できる形で作る（後の版の、他のmemberの
+  実行列の印のため。`SHR-DEC-034`、
+  [設計案](./sharing-feature-member-marks-proposal-20261214.md) 11章）。最初の版で監視するのは、
+  選んだmemberだけのままとする。
+- 退出、remove、終了のときに、routeをserverから削除する。
+
+完了条件:
+
+- hostの地図とhallが、memberの端末で同じ内容（hashが一致）になる。hallのIDがhostと一致する。
+- 壊れた地図、上限を超える地図、版の合わないpartを反映しない。その場合も購入の記録の共有が続く。
+- hostがblockやhallを変えると、memberの端末へ届く。memberの表示位置と回転が保たれる。
+- memberの端末で、共有中のeventの地図、block、hallを変更できない。
+- 2つ以上のbrowser contextで、他のmemberのrouteが、そのmemberの端末と同じ訪問順で表示される。
+- 他のmemberのrouteを見ても、自分の実行列と保存内容が変わらない。
+- 実行列の操作の性能が、共有中も基準を満たす（手動測定。測るまでは性能未確認）。
+
+実施記録（2026-12-14。commitの前の作業ツリー。起点は`f892311`）:
+
+作ったもの（fileの一覧は設計4章、動きは設計10.6・10.7・13章、文書の形はprotocol 3.8〜3.11・5.1・
+5.7〜5.9）:
+
+- 地図: 詰める・圧縮・切り分け・展開・検査のworker、作成の手順の日ごとの設定と地図の送信と照合、
+  作成の前の「配る地図」「配らない地図と理由」の表示、取り込みのときの置き換えの確認、専用の依頼に
+  よる反映、hostの変更をまとめて送る処理、memberの受信、memberの入口の停止。
+- route: 送る値の確定（実行列の並び、hallの順番、hallごとの訪問順）、まとめて最後の状態だけを送る
+  処理、地図の画面のmemberの選択と一覧、memberのUIDの集合で指定する監視（画面が指定するのは選んだ
+  1人）、退出と終了でのserverからの削除。
+- `firebase/firestore.rules`とindexは、変えていない（M2で作ったrulesが、protocolの定義どおりで
+  あることを、emulatorの試験で確かめた）。追加した依存はない。
+
+完了条件ごとの確認:
+
+| 完了条件                                                                           | 確かめた試験                                                                                                                                           |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 地図とhallが同じ内容（hashが一致）、hallのIDが一致                                 | `sharingMapRouteSync.test.ts`、`sharingMapRouteSync.emulator.test.ts`、`sharing-maps-routes.spec.ts`                                                   |
+| 壊れた地図、上限を超える地図、版の合わないpartを反映しない。購入の記録の共有が続く | `mapCodec.test.ts`、`sharingMapRouteSync.test.ts`、`sharingMapRouteSync.emulator.test.ts`（壊れたpart）                                                |
+| hostの変更がmemberへ届く。表示位置と回転が保たれる                                 | `externalMapLayoutAdapter.test.ts`、`sharingMapRouteSync.test.ts`、`sharingMapRouteSync.emulator.test.ts`、`sharing-maps-routes.spec.ts`（地図の選択） |
+| memberの端末で、地図、block、hallを変更できない                                    | `sharing-maps-routes.spec.ts`（取り込み、block定義、hall定義、地図の選択）、`ItemEditDialog.sharedHall.integration.test.tsx`、emulator（書込の拒否）   |
+| 2つ以上のbrowser contextで、同じ訪問順で表示される                                 | `sharing-maps-routes.spec.ts`（一覧の並びを、memberの端末の訪問先リストと比べる）                                                                      |
+| 他のmemberのrouteを見ても、実行列と保存内容が変わらない                            | `sharing-maps-routes.spec.ts`（`executeModeItems`、`eventLists`、`eventConsistency`の保存内容を前後で比べる）、`sharingMapRouteSync.test.ts`           |
+| 実行列の操作の性能                                                                 | 共有を無効にしたbuildで測った（下の「性能の測定」。3回のうち2回が不合格、1回が合格）。共有中の性能は、測っていない                                     |
+
+文書に無く、実装で決めた点（2026-12-14に、利用者が13点とも今の実装のままとすると決めた。変える
+場合は、codeと文書を一緒に直す）:
+
+1. hallの形と、clientの上限（protocol 3.8。hall 50件、頂点200点、名前100文字など）。
+2. 日ごとの設定の中身（protocol 3.10）。対象の日は名前の順に10日まで。11日目以降と、名前が40文字を
+   超える日は配らず、その日のrouteも送れない。
+3. routeの文書の中身（protocol 3.11）。経路の設定（始点など）は、今の計算が使っていないので送らない。
+   実行列が空で、まだ送っていない日は、文書を作らない。
+4. 配る地図の選び方（日が使っている地図を先に、残りを名前の順に、6枚まで）と、配らない場合
+   （名前が40文字を超える、hallが範囲に収まらない、圧縮後に上限を超える、7枚目以降）。
+5. hostが消した地図は、roomから外れるが、memberの端末には残る。
+6. まとめる間隔は、地図もrouteも、最後の変更から3秒（`SHR-DEC-031`は「数秒」）。
+7. 参加の手順の中では地図を受け取らず、取り込みの後に同期が受け取る。置き換えの確認は、結び付ける
+   先のeventに同じ名前の地図がある場合だけ出す。
+8. `SHR-ROUTE-002`の「一覧」は、地図の横に出す、表示のみの訪問先の一覧とした（既存の部品
+   `MapVisitListPanel`。これまで、開く入口が無かった）。memberを選んでいる間は、headerの
+   「訪問リスト」もこの一覧を開き、自分の訪問先リストは開かない。
+9. memberを選んでいる間、地図からの実行列の変更とhallの順番の変更は行わない（理由を示す）。受け取る
+   前と、そのmemberが共有していない日は、routeを描かない。
+10. memberの入口で止めたのは、地図の取り込み、block定義・hall定義・簡易hallの編集、その日に使う
+    地図の選択、品目の編集dialogのhallの選択である。日の統合と、旧形式の解決のdialogは止めていない。
+    保存の時点の検査は足していない（入口を通らない変更は、同期がhostの内容へ戻す）。
+11. 同期の帯の1行目は、地図や回る順番に未送信や問題がある間、「同期済み」と出さない（設計13章の
+    文言）。
+12. 目録、日ごとの設定、routeの文書の最上位にある、知らないfieldは、読み飛ばす（拒否しない）。
+    その下の値（hall、日、hallの参照）は、知らないfieldがあれば読めないものとして扱う。
+13. 日ごとの設定の文書が読めない形の場合、hostの端末は、その文書を書き直さずに止める。
+
+10については、止めていない2つのdialog（日の統合、旧形式の解決）も止める案を示したうえで、止めない
+ままと決めた。完了条件の「memberの端末で変更できない」のうち、この2つの入口は対象に入っていない。
+
+文書と違う点、作っていないもの:
+
+- removeのときのrouteの削除（実施項目）は、M4bでは作っていない。hostがmemberを外す操作が、clientに
+  無かったためである（9.3のNo. 8）。退出と終了での削除は作った。removeの操作と、そのときのrouteの
+  削除は、M5で作った（5.6）。
+- 「地図の受信の進み具合」は、参加の画面ではなく、同期の帯に出る（上の7）。
+- 設計10.7の「routeの計算のcacheへの影響を測る」は、測っていない。
+- 検証計画6.2bのうち、実際の大きさの地図と15万マスの地図での記録、マス目の範囲が変わった場合の
+  表示位置は、試験していない（検証計画6.2bの末尾）。
+- 6章の表にあった`useMapEditorCommands.ts`、`useMapRouteCommands.ts`、`mapDataPersistence.ts`は、
+  変更していない（6章の末尾）。
+
+実行した検査（2026-12-14。この作業ツリーで実行した）:
+
+| 検査                           | 結果                                                                               |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `npm run typecheck`            | 通過                                                                               |
+| `npm run lint`                 | 通過（warning 0件）                                                                |
+| `npm run format:check`         | repositoryのfileは通過。git管理外の`.claude/launch.json`だけがwarnで、exit 1になる |
+| `npm run test:encoding`        | 通過（1413 file）。未追跡のfileは、BOM、改行、文字化けを別に確かめた               |
+| `npm run verify:architecture`  | 通過（458 file、例外0件）                                                          |
+| `npm run test:unit`            | 3950件通過（skip 29件）                                                            |
+| `npm run test:integration`     | 1538件通過（skip 88件）                                                            |
+| `npm run test:worker`          | 307件通過                                                                          |
+| `npm run test:sharing-rules`   | 通過（rulesは変えていない）                                                        |
+| `npm run test:sharing-client`  | 29件通過（3 file。うち地図とrouteは10件）                                          |
+| `npm run test:sharing-browser` | 12件通過（3 file。うち地図とrouteは2件）                                           |
+
+`sharing-sync.spec.ts`の準備の手順へ、地図の置き換えの確認の操作を足した（地図を持つ2台の試験が、
+足した確認で止まったため。製品の動きは、上の7のとおりである）。
+
+確かめていないこと:
+
+- 共有を有効にしたbuildと、共有中の性能（完了条件の「共有中も基準を満たす」）は、測っていない
+  （M6で測る。5.5と同じ扱い）。下の測定は、共有を無効にしたbuildのものである。
+- a11yとcoverageは、実行していない。
+
+性能の測定（2026-12-14。commit `9063f2b`。利用者の指示で実行した）:
+
+- 条件は、5.5の測定と同じである。共有を無効にしたbuild（release-a）、`npm run test:browser:short`
+  （`short`、各5回、全144ケース、全群1並列、retry 0）、`D:\`の直下の一時作業ツリー（clean）。
+- 3回流した。1回目と2回目は**不合格**で、3回目が合格した。どれも独立したrunで、成功した分だけを
+  補ってはいない。不合格の2回を、合格へ読み替えない。
+
+| run                                                             | 結果   | 内容                                                                                                                          |
+| --------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `2026-12-14T04-36-54-019Z-d1776b71-2c42-4774-a0b9-71130e06254d` | 不合格 | 一般機能624、`shopping` 16、`range` 20、`drag` 8は通過。`transfer`は99件通過、1件が失敗                                       |
+| `2026-12-14T05-30-30-588Z-8bf6e3a0-556d-4e1b-839c-2d31bbf1e737` | 不合格 | 同上。`transfer`は99件通過、1件（1回目とは別の件）が失敗                                                                      |
+| `2026-12-14T06-55-19-334Z-8bb2b195-281f-4f99-b4f3-0910d2e0ec71` | 合格   | 一般機能624件通過・失敗0件・skip 54件。`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過。4群とも証拠の検証が`passed` |
+
+- 合格したrunの最も遅い値は、`shopping`が中央値43.3ms・95%点44.1ms（基準65／100ms）、`range`が
+  70.5ms・75.6ms、`drag`が64.3ms・80.2ms、`transfer`が98.3ms・100.7ms（3群の基準は160／160ms）
+  だった。`transfer`の保存の補助は51.2ms・55.9msだった。`shopping`の値は、2種類の時計（`summary`と
+  `uiSummary`）のうち、遅い方である。
+- 不合格の2件は、時間の基準を超えたのではない。どちらも`shopping-transfer-terminal.performance.spec.ts`
+  の1件（1回目は「terminal native same-column frame」の4回目の採取、2回目は「terminal touch cancel
+  response」の3回目の採取）で、測定の前の準備（新しいbrowser contextでアプリを開き、backupを復元する
+  ところ）で、アプリが15秒以内に起動しなかった。1回目は、復旧の画面（診断code
+  `first-install-identity-unavailable`。最初の起動で、release identityを通信で取れなかった）が出て
+  いた。2回目は、`index.html`の「読み込み中...」のままだった。その件は、採取が欠けた。
+- 原因は、特定していない。分かっていることは、次のとおりである。
+  - M4bは、起動の経路（`src/pwa`、`public`、`scripts`、`vite.config.ts`）を変えていない。失敗は、
+    Reactの画面が出る前（M4bで変えたcodeが動く前）に起きている。
+  - 同じ種類の失敗（試験の最初のpageの読み込みで止まる。`ERR_NO_BUFFER_SPACE`、「読み込み中...」の
+    まま時間切れ）は、M4bより前のcommitでも、このPCで起きている（5.5の2026-12-13の記録）。
+  - 診断として、同じbuildで、失敗したspecだけを4回（各12件）、`transfer`の群だけを1回（100件）流すと、
+    すべて通った。診断は、合格の証拠ではない。
+  - M4bが原因である証拠は見つかっていないが、PCの一時的な状態であると確かめてもいない。
+- 各5回の記録どうしは、変更前後の比較には使わない。10回（`completion`）では測っていない。
+- 3回のrunの記録は、作業ツリーの`artifacts/dnd-selection-rendering/after/<run>`（git管理外）に写した。
+  診断の記録は、`artifacts/dnd-selection-rendering/diagnostic/sharing-m4b-transfer-20261214/`にある。
+- 実際の端末、実際のGoogle login、test用projectでの確認は、行っていない（emulatorだけを使った）。
+  画面確認用のevent data（実際の大きさの地図）での配布も、行っていない。
+- 狭い画面（幅360px）では、帯と一覧が画面の幅に収まることと、一覧を閉じると帯の操作へ届くことを、
+  browserの試験で確かめた。画面を目で見る確認は、行っていない。
 
 ### 5.6 M5 — offline・lifecycle
 
 実施項目:
 
-- 購入状態commandをIndexedDB outboxへ保存する。
-- timeout、応答喪失、Auth refresh、再接続、reloadを処理する。
-- 複数tabではWeb Locks等でapplication writerを1つに制限する。非owner tabは共有eventだけでなく、
-  staleな`eventLists`全体を書き戻し得る操作をread-onlyにする。
+- 購入の記録のcommandを共有databaseのoutboxへ保存する。
+- timeout、応答喪失、Auth token更新、再接続、reloadを処理する。
+- 通信が切れたことを、操作が無くても早く示す方法を見直す（M4の実際の端末での確認で、気づくまで
+  1分以上かかった。2026-12-13の決定で、M5へ送った）。通信量と電池への影響を見て決める。
+- 共有sessionの開始時に、local eventと（server replica＋outbox）の差を検出して示す。
 - 一般memberの退出、hostの終了必須規則、期限切れ、招待失効、全write停止を処理する。
+- 2026-12-14の決定で加えた項目（9.3）:
+  - 同期を始めるときにserver gate（`sharingConfig/runtime`）を1回読み、閉じていれば受信も止めて、
+    理由を示す。
+  - 無料枠の超過の後は、受信のつなぎ直しも10分待ちにし、同期の帯に、上限へ達したことを示す。
+  - 再試行の待ち時間に、jitter（±20%）を足す。
+  - 招待を削除するだけの操作（「招待を止める」）を作る。
+  - hostによるmemberのremoveの操作と画面を作る（memberの一覧の「外す」と、確認）。外したmemberが
+    招待URLを持っていれば入り直せるので、招待の作り直しを案内する。
+- offline中に変わった自分のrouteと、hostの未送信の地図・hallの変更を、再接続後に最後の状態で送る。
+- hostの終了時にserver上のdataを削除し、途中で止まった削除を再開できるようにする。
 - 端末単位の明示的fallback後はsenderを停止し、local変更を旧roomへ自動再投入しない。
 - 既存XLSX exportをfallback時の退避手段として案内する。
 
@@ -228,45 +1181,1820 @@ online購入状態同期までとする。手入力codeとhostの商品内容編
 - 退出／終了／失効後のoutboxを自動送信しない。
 - 共有障害時も既存local eventを閲覧・編集・exportできる。
 
-### 5.7 M6 — pilot準備
+実施記録（2026-12-14。branch `claude/sharing-m5-offline-lifecycle-d26ae3`。起点はM4bの`c4bea7e`）:
+
+作ったもの:
+
+- outbox（共有databaseの`sharingOutbox`。databaseのversionとstoreは変えていない）。記録の形と状態は
+  `domain/outbox.ts`、保存と復元は`data/sharingSync.ts`、読み書きは`data/sharingRepository.ts`と
+  `data/sharingRuntime.ts`にある（設計10.2の「M5の実装」）。
+- 結果不明（`outcome_unknown`）の扱い、送信のtimeout、Auth errorのやり直し、止まったroomの扱い、
+  logoutと再loginの扱い（設計11章の「M5の実装」）。
+- 切断に気づく合図と、90秒ごとの確認（下の「利用者の決定」のNo. 1）。
+- 退出と結び付けの解除の前に、送れる場面では未送信を送ること（下の「利用者の決定」のNo. 3）。
+- 開始時の、local eventと（server replica＋outbox）の比較。serverへつながる前に行う。
+- 9.3のNo. 2（server gate）、No. 3（無料枠の超過の後の10分待ちと、帯の表示）、No. 4（jitter）、
+  No. 7（招待を止める）、No. 8（memberを外す）。
+- removeのときの、そのmemberのrouteの削除（M4bの残り）。
+- 退出、終了、結び付けの解除の確認に、送っていない変更と結果不明の変更の件数を示すこと。通信の
+  失敗で退出・終了ができなかったときの、端末単位のfallbackと「Excel形式で出力」の案内。終了、期限
+  切れ、remove、で止まったroomの案内。
+- 決定の後に足した試験: 90秒ごとの確認（`sharingSync.offline.test.ts`。5件）、送り終わりを待つ処理
+  （`syncState.test.ts`。6件）、退出・結び付けの解除・終了の画面（`SharingFlows.integration.test.tsx`。
+  10件。「要確認」を先に示す段と、hostの終了を含む）、
+  E2E（`sharing-offline-lifecycle.spec.ts`。1件）。
+- 新しいfile: `src/features/sharing/domain/outbox.ts`、`domain/outbox.test.ts`、
+  `data/sharingSync.offline.test.ts`、`tests/sharing-browser/sharing-offline-lifecycle.spec.ts`。
+- rulesとindexは、変えていない（removeと、そのときのrouteの削除は、M2とM4bのrulesが通し、その試験も
+  既にある）。test用projectへのdeploy、実際のFirestoreへの書込は、行っていない（emulatorだけを
+  使った）。
+
+実施項目のうち、既にあって、試験だけを足したもの:
+
+- offlineの間に変わった自分のrouteと、hostの未送信の地図・hallを、最後の状態で送ること（M4bの
+  未送信の印の仕組み。再読み込みを挟む場合の試験を足した。待ち時間のjitterは足した）。
+- hostの終了時の削除と、途中で止まった削除のやり直し（M4bまでの実装。止まる場所ごとの試験を足した）。
+
+完了条件と試験:
+
+| 完了条件                                                     | 試験                                                                                                                                                                                                                        |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| offline、sleep、reload後もoutboxが失われず、重複副作用がない | `sharingSync.offline.test.ts`、`sharingSync.emulator.test.ts`（実際のrulesで、適用済み・未適用のどちらも1回だけ）、`sharingRepository.integration.test.ts`、`sharing-offline-lifecycle.spec.ts`。sleepは、timerの遅れの模擬 |
+| `outcome_unknown`を成功または通常pendingとして誤表示しない   | `syncState.test.ts`、`sharingSync.offline.test.ts`、`SharingSync.integration.test.tsx`                                                                                                                                      |
+| 退出／終了／失効後のoutboxを自動送信しない                   | `sharingSync.offline.test.ts`（終了、期限切れ、remove、前のsessionが残した記録）、`sharingSync.emulator.test.ts`、`sharing-offline-lifecycle.spec.ts`（remove）                                                             |
+| 共有障害時も既存local eventを閲覧・編集・exportできる        | `sharing-offline-lifecycle.spec.ts`（切れている間と、removeの後に、購入の記録を変えられる）、`SharingFlows.integration.test.tsx`（案内）。exportそのものは、共有のcodeが関わらないので、既存の試験のままである              |
+
+文書に無く、実装で決めた点（利用者の確認を求める。変える場合は、codeと文書を一緒に直す。このうち、
+下の「利用者の決定」で扱いが決まったものは、そちらに従う）:
+
+1. outboxへ保存する状態は、`queued`、`sending`、`outcome_unknown`、`blocked`の4つとした。`confirmed`と
+   `discarded`は、記録を消すことで表す。`conflict`と`failed`は、記録を消して、memoryの中の「要確認」へ
+   移す（protocol 4.3の図と違う点。下の「利用者の決定」のNo. 4で、このままと決まった）。
+2. outboxの保存は、同期の状態が変わるたびに、違う分だけを1つのtransactionで書く。送る直前には、
+   書き終わるのを待つ。書けなかった場合は、memoryの中で続ける（再起動の後は、違いとして見つかる）。
+3. 開始時の復元の規則（設計10.2）。読めない記録と、別のaccountの記録は、送らず、消さない。この端末が
+   roomを結び付けた時刻より前の記録は、消す。待っても解けない理由で`blocked`になった記録は、送らず、
+   端末とserverの比較が済んでから消す。
+4. 開始時の比較は、serverへつながる前に、保存してあるserver replicaとoutboxで行う。そのため、
+   つながらないまま再読み込みした後の購入の記録も、outboxへ入り、つながった後に自動で送る。replicaが
+   1件も無い場合と、読めない記録がある場合は、serverの最初の応答を待つ（その間の変更は、つながった
+   後に「要確認」に出る）。
+5. 結果不明にするのは、requestを出した後に20秒応答が無い場合と、通信の失敗が返った場合とした。
+   transactionの読取の段階で失敗した場合は、未送信のままにする。
+6. 止まった理由のうち、`not_authenticated`、`sharing_disabled`、`room_initializing`だけを、「待てば
+   解ける」とした。それ以外で止まったroomは、つなぎ直しも送信もせず、その後の端末の変更を集めない。
+   利用者が「もう一度つなぐ」を押すと、最初から始め、前の操作は送らず、違いを「要確認」に示す。
+7. Auth errorは、同じaccountでloginしている間、3回まで試してから止める。
+8. server gateを読むのは、同期を始めるときの1回だけである（9.3のNo. 2のとおり）。同期の途中でgateを
+   閉じても、開いたままの端末は受信を続ける。止まった後に「もう一度つなぐ」を押すと、読み直す。
+9. 無料枠の超過の後の10分には、jitterを付けない。画面へ戻った、通信が戻った、という合図でも、待ちを
+   切り上げない。「再確認」を押すと、1回だけ試す。
+10. jitterは、倍にしていく元の値には掛けず、毎回の待ち時間にだけ掛ける。地図・hall・routeの送信の
+    待ちにも掛ける。
+11. removeは、room文書とそのmemberのrouteの一覧を読んでから、1つの書込で行う。対象がもうmemberで
+    なければ、何も書かずに成功とする。host自身は対象にできない。
+12. 「招待を止める」は、招待の作り直しと同じ削除の処理で、新しい招待を作らないだけである。止めた後は
+    「使える招待がありません。」と出す。
+13. 画面の文言とbuttonの名前（設計13章の「M5で作った画面」）。帯の`結果不明 N件`、`上限のため待機中`、
+    止まったroomの案内、「○○さんを外す」、要確認の「この端末の変更を送る」など。
+14. 退出または終了が通信の失敗でできなかったときは、確認を閉じて、案内と「この端末の結び付けを外す」を
+    押せる状態へ戻す（確認を開いたままだと、案内したbuttonが画面に無いため）。
+15. focusの移動先。memberを外した後は、案内の文へ移す。招待を止めた後と作り直した後は、共有の画面の
+    見出しへ移る（招待の欄が読み直されるため。画面のほかのbuttonと同じ動き）。
+16. 送信待ちが空になったとき、受信が続いていれば、「接続待ち」から通常の状態へ戻す。
+17. E2Eの「通信が切れた」は、emulatorへのrequestを止めて模擬する（検証計画3章）。
+
+利用者の決定（2026-12-14。上の実施の後に、案を示して1件ずつ決めた）:
+
+1. 切断に早く気づく方法（実施項目の3つ目）: 画面を開いていて、roomがつながっている間、90秒ごとに
+   room文書を1回読んで確かめる。示した案は、次の3つだった。利用者は、間隔を90秒と決めた。
+
+   | 案                                       | 気づくまでの時間（操作が無い場合）                                                                                                                          | 通信量                                                                       | 電池                                     |
+   | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------- |
+   | A. 合図だけ（決定の前の実装）            | browserが切断を知らせた場合は、15秒以内。知らせない場合は、2分ごとの最終確認時刻の更新が失敗するまで（最長で2分15秒ほど）。画面へ戻ったときは、すぐ確かめる | 増えない                                                                     | 増えない                                 |
+   | B. 画面を開いている間、30秒ごとに1回読む | 最長45秒ほど                                                                                                                                                | 1台あたり1時間に120 read。5人が8時間で4,800 read（1日の無料枠50,000の約10%） | 30秒ごとに通信が起きる。小さいが、増える |
+   | C. 画面を開いている間、60秒ごとに1回読む | 最長75秒ほど                                                                                                                                                | 1台あたり1時間に60 read。5人が8時間で2,400 read（約5%）                      | 60秒ごとに通信が起きる。Bの半分          |
+
+   決めた90秒では、気づくまで最長105秒ほど（90秒と、読取を打ち切るまでの15秒）、通信量は1台あたり
+   1時間に40 read、5人が8時間で1,600 read（約3%）になる。数字は計算で、測ってはいない。実機では
+   確かめていない。Aの合図（browserの知らせ、画面へ戻ったとき、最終確認時刻の更新の失敗）は、
+   そのまま残した。どの場合も、利用者が操作して送信が20秒応答しなければ、接続待ちへ移る。
+   実装: `data/sharingSync.ts`の`PROBE_INTERVAL_MS`。画面を開いていない間、接続待ちの間、止まった
+   roomでは、読まない。
+
+2. つながっていない間の、hostの商品内容の変更・追加・削除（`SHR-OFF-001`）: 今の実装のままとする。
+   変更を受け付け、自動では送らず、つながった後に「要確認」で、hostが確かめて送る。outboxへは保存
+   しない。入口を止める案は、採らない。
+3. 退出と「この端末の結び付けを外す」のときの、未送信の変更: 送れる場面では、送ってから行う。
+   - 通信でき、roomも開いている場合: 外す・退出する前に、未送信を送り切るのを待つ（最長20秒）。
+     送り切れたら、続ける。送り切れなかった場合（時間切れ、途中で通信が切れた、途中で変更が
+     「要確認」になった）は、そのことを示し、利用者が「送らずに退出する」「送らずに結び付けを外す」を
+     選べる。
+   - 通信できない場合と、roomがもう終わっている場合（終了、期限切れ、remove）: 送れないので、件数を
+     示して確認し、そのroomのoutboxを消す。通信できない場合の結び付けの解除では、「外さずに待てば、
+     通信が戻ったときに自動で送られる」ことも示す。
+   - 変更そのものは、どの場合も、local eventに残る。outboxを`blocked`として残す（隔離する）ことは、
+     しない。protocol 4.4と運用計画9章を、この内容へ直した。
+   - hostの終了も、同じ扱いにする（下の「決定の3について、続けて決まった点」のNo. 4。最初は対象に
+     しなかった）。
+4. 競合・無効になった操作の「要確認」: 今の実装のままとする。種類は保存しない。再読み込みの後は、
+   端末とserverの違いが残っていれば、「未送信の端末変更」として出直す（内容と、選べる操作は同じ）。
+5. 5章の表のM5の完了条件にあった「PWA更新を安全に扱う」: M6で扱う。表のM5の行から外し、5.7の
+   実施項目（Service Worker更新の確認）へ、共有中の更新を加えた。
+
+決定の3について、続けて決まった点（2026-12-14。決定の3を作るときに実装で決めた点を、利用者へ
+1件ずつ示して決めた）:
+
+1. 送り切るのを待つ時間: 20秒のままとする（送信のtimeoutと同じ。20秒を過ぎると、送信の側が結果不明と
+   して接続待ちへ移るので、長く待っても、送り切れる見込みは増えない）。待っている間は、「送って
+   いない変更を、サーバーへ送っています…」と出し、buttonは押せない。
+2. 「送れる」とする範囲: 今の実装のままとする。同期が`live`または開始の途中（`starting`）のときだけ、
+   先に送る。接続待ち（通信できない。無料枠の超過の後の待ちを含む）と、止まったroomでは、待たずに、
+   送られない件数を示して確認する。接続待ちのときに、つなぎ直しを1回試す案は、採らない。
+3. 「要確認」に残っている変更: つながっていて、「要確認」が1件でもある間は、退出・結び付けの解除・
+   終了を、そのままは進めない。先に、「「要確認」に、確認待ちの変更がN件あります。…前に、確かめて
+   ください」と示す。利用者が「確かめずに進む」を押したときだけ、通常の確認へ進む（そこでは、
+   「確認待ちの変更がN件あります。これらはサーバーへ送られません」と示す）。つながっていない場合と、
+   止まったroomでは、確かめても送れないので、この段を挟まず、件数だけを示す。この版では読めない
+   記録は、利用者が片付けられないので、件数だけを示す。
+4. hostの終了: 退出・結び付けの解除と同じ扱いにする。つながっていて未送信があれば、先に送り切るのを
+   待ち、送り切れなければ「送らずに終了する」を選べる。No. 3の「要確認」の段も、同じに挟む。理由:
+   終了するとserverの内容は削除されるが、memberの端末には、それまでに受け取った内容がeventとして
+   残る。hostの最後の変更を届けてから終了すれば、そのときつながっているmemberの端末に入る（つながって
+   いないmemberには入らない）。最初の実装と報告の「先に送る意味が無い」は、この点を見落としていた。
+5. 先に送る対象: 商品の変更（購入の記録と、hostの商品内容）だけとする（上の4点の後に、利用者が
+   決めた）。地図・hall・日ごとの設定・回る順番（route）の未送信は、待つ対象に入れない。そのため、
+   hostが地図を直した直後に終了すると、その地図がmemberへ届かないことがある（`SHR-MAP-008`の
+   とおり、memberの端末には、それまでに受け取った地図が残る）。地図などの未送信は、同期の帯の表示で
+   確かめる。
+
+実装で決めた点のうち、利用者へ報告だけをしたもの:
+
+- 待つのは、この画面のtabが同期を担当している場合だけである（担当でないtabでは、これらのbuttonを
+  押せない。9.3のNo. 9）。
+- 「確かめずに進む」を押した後の通常の確認で「やめる」を押すと、次に開いたときは、「要確認」の段から
+  出直す。
+
+文書と違う点、作っていないもの:
+
+- protocol 4.3の図の`confirmed`、`discarded`、`conflict`、`failed`は、記録として保存しない（上の
+  「実装で決めた点」のNo. 1）。protocol 4.3と4.4へ、「M5の実装」として書いた。
+- 診断の出力（`SHR-NFR-005`）は、本節の実施項目に無く、作っていない。
+- 退出とremoveの後に、受け取った地図が端末に残ること（`SHR-MAP-008`）の試験は、足していない
+  （removeと退出は、端末の地図に触れない）。
+- 同時に走らせて競合させる試験（退出とoutboxの送信など。検証計画8.4）は、足していない。
+
+実行した検査（2026-12-14。この作業ツリーで実行した。commitの前。上の「利用者の決定」を反映した後に、
+すべてをもう一度実行した結果である）:
+
+| 検査                           | 結果                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `npm run typecheck`            | 通過                                                                                            |
+| `npm run lint`                 | 通過（warning 0件）                                                                             |
+| `npm run format:check`         | repositoryのfileは通過。git管理外の`.claude/launch.json`だけがwarnで、exit 1になる（M4bと同じ） |
+| `npm run test:encoding`        | 通過（1416 file）。未追跡の4 fileは、BOM、改行、文字化けを別に確かめた                          |
+| `npm run verify:architecture`  | 通過（459 file、例外0件）                                                                       |
+| `npm run test:unit`            | 4068件通過（skip 35件）                                                                         |
+| `npm run test:integration`     | 1563件通過（skip 88件）                                                                         |
+| `npm run test:worker`          | 307件通過                                                                                       |
+| `npm run test:sharing-rules`   | 通過（rulesは変えていない）                                                                     |
+| `npm run test:sharing-client`  | 35件通過（3 file。M5で6件を足した）                                                             |
+| `npm run test:sharing-browser` | 15件通過（4 file。M5で3件を足した）                                                             |
+
+`docs/sharing-feature-trace-matrix.md`の差分が大きいのは、行を書き換えた表を、prettierが列の幅ごと
+そろえ直したためである（改行と文字コードは変えていない）。
+
+確かめていないこと:
+
+- 性能（性能未確認）。変えたのは共有のcode（`src/features/sharing/`）と試験の道具だけで、共有を
+  無効にしたbuildが読み込むcodeは変えていないが、測っていない。共有中の性能も、測っていない
+  （M6で測る）。`npm run test:browser:short`を行うかどうかは、利用者へ確認する。
+- 実際の端末、実際の回線の切断、sleep、PWAのbackgroundからの復帰、実際のGoogle login、test用project
+  での確認は、行っていない（emulatorだけを使った）。
+- a11yとcoverage、一般機能のbrowser試験（`test:browser:functional`）は、実行していない。
+- 画面を目で見る確認は、行っていない（画面の試験とE2Eだけである）。
+- M4までの確認で分かっていた点のうち、`JoinRoomDialog.tsx`の、「置き換えて結び付ける」の後に
+  結び付けが失敗した場合のfocus（bodyに残る可能性が高い）は、M5では触れておらず、状態は変わって
+  いない。M4bの後の性能の測定で2回起きた、起動の時間切れの原因も、分かっていないままである。
+
+### 5.7 M6 — 公開準備
 
 実施項目:
 
 - [検証計画](./sharing-feature-verification.md)のrelease gateを実行する。
-- CSP、PWA cache、Service Worker更新、依存脆弱性を確認する。
-- [運用計画](./sharing-feature-operations.md)のkill switchとrollbackをrehearsalする。
-- stagingで限定pilotを行い、上限値と監視閾値を実測で確定する。
+- CSP、PWA cache、Service Worker更新、依存脆弱性を確認する。Service Worker更新は、共有中（未送信や
+  結果不明の変更がある状態）にアプリが更新された場合を含む（2026-12-14の決定で、M5から移した。
+  再読み込みをまたぐoutboxの扱いと、古い版の停止は、M5で試験した。確かめていないのは、実際の
+  Service Workerを通した動きである）。
+- [運用計画](./sharing-feature-operations.md)の停止手順とrollbackをrehearsalする。
+- test用projectで実際の人数と件数で使い、上限値と無料枠の消費を実測で確定する。
+- 共有OFFと共有中のそれぞれで、性能の手動測定を行う（`AGENTS.md`の基準）。
+- READMEの、cloud同期と共有がないことを前提にした記述を改める。
 
 完了条件:
 
-- 重大なdata loss、cross-room access、秘密漏えい、重複購入が0件である。
+- 重大なdata loss、cross-room access、秘密漏えい、購入状態の不整合が0件である。
 - 対象browserとaccessibilityのblockerがない。
 - gate OFFへ戻したとき既存local運用が継続する。
 - production有効化の判断材料が実測値と再現可能な証跡で揃っている。
 
+着手の確認（2026-12-14。M5のcommit `11c3b22`。branch `claude/sharing-m5-offline-lifecycle-d26ae3`）:
+
+- M5の完了条件の4つには、それぞれ試験がある（5.6の表）。M5で利用者の判断を求めた点は、すべて
+  決まっている（5.6の「利用者の決定」）。決まっていない点は、残っていない。
+- M5のcommitは1つで、M4bの`c4bea7e`の上にある。作業ツリーに、未commitの変更は無い。rules、index、
+  `package.json`、lock fileは、M4bから変わっていない。差分に、keyや接続設定らしい文字列は無い。
+- commitの後に、M5を実装したsessionとは別のsessionで、次を実行して通った: `npm run typecheck`、
+  共有のunit（820件通過、skip 35件）、共有のintegration（235件通過）、`npm run test:encoding`
+  （1416 file）。lint、全体のunit・integration・worker、rules、emulatorを使う試験、共有のbrowser
+  試験は、commitの後には実行していない（commitの前の結果は、5.6の表にある）。
+- 以上から、M6へ進める。下の「M5までから引き継ぐ確認」は、M6の中で扱うもので、着手を止める理由
+  にはしない。
+- M5のbranchは、pushしていない（PRも作っていない）。
+
+進める順序（2026-12-14）:
+
+1. 利用者の承認が要らない作業（作業ツリーとemulatorだけで行える）を、先に行う。
+   - M5までを含むcommitでの共通quality gate（7章）。M5で実行していない、一般機能のbrowser試験
+     （`npm run test:browser:functional`）、a11y、coverageを含む。
+   - 共有OFFのbuildでの性能の手動測定（`npm run test:browser:short`。`D:\`の直下の、cleanな
+     作業ツリーで行う）。
+   - CSP、PWA cache、Service Worker更新、依存脆弱性の確認のうち、localのpreviewとemulatorで行える分。
+   - 5.6で足していない試験（検証計画8.4の、同時に走らせて競合させる試験と、`SHR-MAP-008`の試験）。
+   - READMEの記述の改め。
+2. 利用者の承認が要る作業は、1件ずつ、対象と内容を示し、承認を得てから行う。test用projectへの
+   rulesとindexのdeploy、実際のFirestoreへの書込と削除、Firebase CLIのlogin、FirebaseとGoogle Cloudの
+   consoleでの変更、Hostingのpreview channelの作成が、これに当たる。Google login、consoleでの操作、
+   実際の端末での操作は、利用者が行う。
+3. 2の承認の後に行うもの: test用projectでの、実際の人数と件数での利用と、無料枠の実測。共有中の
+   性能の測定。停止手順とrollbackのrehearsal。対象browserと実際の端末での確認（検証計画12章）。
+4. production用のprojectの準備、productionへのdeploy、productionのclient gateを開くことは、M6の
+   作業の中では行わない。M6は判断材料をそろえるところまでで、有効にするかどうかは、利用者が決める
+   （productionへのdeploy手順は、運用計画3章で「未整備」のままである）。
+
+M5までから引き継ぐ確認（まだ確かめていないもの、直していないもの）:
+
+- 共有を有効にしたbuildと、共有中の性能（5.4、5.5、5.5b、5.6）。M5の後の、共有OFFのbuildの性能も、
+  測っていない（性能未確認）。
+- M4bの後の性能の測定で2回起きた、起動の時間切れの原因（5.5b）。
+- `JoinRoomDialog.tsx`の、「置き換えて結び付ける」の後に結び付けが失敗した場合のfocus（5.6。試験も
+  修正も、していない）。
+- 起動を止めた画面がloginの途中で出たときに、`#id_token`がaddress barに残る点（5.4。公開の準備で
+  改めて決める、と2026-12-12に決めた）。
+- 実際の端末、実際の回線の切断、sleep、PWAのbackgroundからの復帰、実際のGoogle loginでの、M4bとM5の
+  動き（5.5b、5.6。emulatorだけで確かめた）。90秒ごとの確認で、切断に気づくまでの時間と、通信量
+  （5.6の決定1。計算だけである）。
+- 実際の大きさの地図と15万マスの地図での記録と配布、routeの計算のcacheへの影響（5.5b）。
+- read／write回数、時間、通信量の、test用projectでの実測と、仮置きの上限の確定（8.2）。
+- 期限切れroomの削除と、緊急停止の、consoleでの具体的な手順（運用計画2.3、11章）。
+- 診断の出力（`SHR-NFR-005`。作っていない）。作るかどうかを含めて、M6で決める。
+- `AGENTS.md`の「開発コマンドと構成」に、共有の試験の説明が無い点（9.4）。
+
+実施記録（2026-12-14。branch `claude/sharing-m6-release-prep-b5a71d`。開始点は`87ca1c4`）:
+
+この記録は、「進める順序」の1（承認が要らない作業）の分である。2と3（test用projectと実際の端末を
+使う作業）は、まだ行っていない。production用のprojectには、触れていない。
+
+利用者の決定（2026-12-14）:
+
+1. commitは、区切りごとに、このbranchへ行ってよい。pushとPRは、求められるまで行わない。
+2. 診断の出力（`SHR-NFR-005`）は、作る。
+3. `AGENTS.md`の「開発コマンドと構成」へ、共有の試験の説明を足す。
+4. 起動を止めた画面がloginの途中で出たときにaddress barへ残る`#id_token`は、起動を止めた画面で
+   取り除く（5.4の、2026-12-12の保留への答え）。
+5. Firebase CLIは、利用者がlogin済みである（`project-cli.mjs whoami`で、login中であることだけを
+   確かめた。deployは、していない）。
+6. test用projectの、この日の使用量は0である（利用者の報告。こちらでは確かめていない）。
+7. 実利用の確認に使えるGoogle accountは、3つである（1つは、大学が発行したaccount）。
+8. 性能の測定は、夜の間に流してよい。
+
+M5までを含むcommit（`87ca1c4`）での共通quality gate（7章）:
+
+- 場所は、`D:\`の直下の一時作業ツリー（`D:\esp-m6-check`。`87ca1c4`をcheckoutし、`npm ci`を行った。
+  未commitの変更は無い）。Node 24.19.0、npm 11.19.0。
+- `npm run quality:local`: 通過（文字コード1416 file、format、`verify:*`（`verify:audit`、
+  `verify:csp-policy`、`verify:architecture`、`verify:dependency-usage`、`verify:provider-policy`を
+  含む）、typecheck、lint、unit 4068件通過・skip 35件、integration 1563件通過・skip 88件、worker
+  307件通過、`test:foundation`、`test:api`）。
+- `npm run test:coverage`: 通過。
+- `npm run test:browser:functional`（共有OFFのbuild。4並列、再試行なし）: 624件通過、skip 54件、
+  失敗0件。
+- `npm run test:a11y`: 2件通過。
+- rules、emulatorを使う試験、共有のbrowser試験は、`87ca1c4`では実行していない。下の「変更後の
+  検査」で、M6の変更を含む作業ツリーに対して実行した。
+
+M6で足した試験:
+
+- 同時に走らせて競合させる試験（検証計画8.4）: `src/features/sharing/data/sharingRaces.emulator.test.ts`
+  （4件。`npm run test:sharing-client`へ足した）。終了とpurchase、招待の再発行と古い招待でのjoin、
+  退出と送信、removeと送信を、始める時刻の差を変えながら同時に走らせる。6回続けて実行して、
+  毎回4件とも通った。途中で見えた結果は、次のとおりである。
+  - 終了とpurchase: purchaseは、反映（その後、終了で消える）か、拒否（`not_authorized`）。
+  - 退出・removeとpurchase: 同じく、反映か拒否。反映は1回だけで、送り直しは拒否される。
+  - 再発行とjoin: joinは、成立か`invite_invalid`。**6回のうち5回で、hostの側の新しい招待の作成が
+    `not_authorized`で拒否された**（下の「利用者の判断を求める点」の1）。
+- `SHR-MAP-008`の、退出の後とremoveの後の分: `tests/sharing-browser/sharing-maps-routes.spec.ts`へ
+  2件。memberが受け取った地図、hall、日ごとの設定が、退出またはremoveの後も端末の保存領域に
+  残り、再読み込みの後も同じで、地図の画面で開ける。
+- 「置き換えて結び付ける」の後に結び付けが失敗した場合のfocus（引き継ぎの3つ目）:
+  `SharingMapDistribution.integration.test.tsx`へ1件。共有の画面全体（`SharingPanel`）で確かめた。
+  失敗の後、focusはpageの本体へ落ちず、共有の画面の見出し「共有」へ移る（画面の中身が入れ替わった
+  ときにfocusを見出しへ戻す、`SharingPanel`の既存の処理が働く）。errorは表示され、もう一度
+  結び付けられる。codeは変えていない。
+
+起動を止めた画面でのfragmentの除去（決定4）:
+
+- 起動を止めた画面（`src/pwa/recovery/recoveryRoot.ts`）は、表示のときに、addressのfragmentが
+  loginの戻り（`id_token`、`error`）または招待（`join`）であれば取り除く（pathとqueryは残す）。
+  共有を無効にしたbuildでは、addressを読まず、変えない。設計15章。
+- 取り除いたloginと招待は、引き継がない。appが起動した後に、利用者がやり直す。
+- 変えていない点: loginを始めたときの控えは、起動を止めた画面では消さない。`localStorage`の控え
+  （`state`、`nonce`、開始時刻。credentialは無い）は、次の起動で10分を過ぎていれば消え、次のloginで
+  上書きされる。招待を開いたままloginを始めた場合の、`sessionStorage`の招待の控えは、そのtabを
+  閉じるまで、または次にloginから戻るまで残る（次にloginから戻ったときに、その招待の参加の画面が
+  開く）。この動きは、browserでは確かめていない（codeを読んだだけである）。
+- 試験:
+  - unit: `launchFragment.test.ts`、`recoveryRoot.test.ts`。
+  - 起動を止める部分のbuildの試験: `scripts/build-pwa-recovery-agent.test.mjs`（共有の有無でbuildの
+    内容が変わり、定数の名前が出力に残らない）。
+  - 共有を有効にしたbuildのbrowser試験: `sharing-blocked-startup.spec.ts`（`tests/sharing-browser/`）。
+    識別fileの取得を止めて、起動を止めた画面を出す。loginの戻り、Googleが拒否した戻り、招待の
+    3つでfragmentが消え、その後は秘密なしでappが起動する。共有と関係の無いfragmentは残る。
+  - 共有を無効にしたbuildのbrowser試験: `recovery-launch-fragment.spec.ts`（`tests/browser/`）。
+    fragmentが残る。
+
+診断の出力（決定2。`SHR-NFR-005`）:
+
+- 共有の画面の一番下に「診断情報」の節を作った。利用者が押したときに作って表示し、押したときだけ
+  clipboardへ写す。どこへも送らない。出す値と、出さない値は、設計16章に書いた。
+- 実装で決めた点（設計16章の「含めてよい候補」の範囲の中で決めた）:
+  - 置き場所は、共有の画面の一番下とした。共有の部品を読み込めない画面と、共有用の保存領域を
+    使えない画面にも出す（こういうときに要るため）。
+  - room IDは、先頭6文字だけを出す。
+  - 地図とrouteの問題は、文面にevent名や地図名が入ることがあるので、件数と有無だけを出す。
+  - fileへの書き出しは作らず、画面の表示とclipboardだけにした。
+- 試験: `domain/diagnostics.test.ts`（7件）、`SharingPanel.integration.test.tsx`（4件）。
+- 画面での確認（`2725f1a`の、共有を有効にしたbuildのpreview。作り物の接続設定で、loginしていない
+  状態）: 「診断情報を表示」を押すと、診断の文字が出て、focusがそこへ移った。版には、commitのSHAが
+  出た。幅375pxでも、横へはみ出さなかった。roomがある状態の表示は、画面では見ていない（integrationの
+  試験で確かめた）。
+
+READMEと`AGENTS.md`:
+
+- READMEの、cloud同期と共有が無いことを前提にした記述を改めた（保存先の説明、通信先の一覧、
+  「現行機能ではないもの」の行、困ったときの表）。「共有機能（既定では無効）」の節を足した。
+- `AGENTS.md`の「開発コマンドと構成」へ、共有の3つの試験の説明を足した（決定3）。
+
+変更後の検査（M6の変更を含む作業ツリー。commitの前。2026-12-14）:
+
+- `npm run test:encoding`（1422 file）、`npm run typecheck`、`npm run lint`: 通過。
+- `npm run format:check`: 追跡しているfileは、すべて通過。この作業ツリーでは、追跡していない
+  `.claude/launch.json`（手元の設定）だけが警告になる。
+- `npm run test:unit`: 4096件通過、skip 39件。`npm run test:integration`: 1568件通過、skip 88件。
+  `npm run test:worker`: 307件通過。
+- `npm run verify:architecture`、`verify:dependency-usage`、`verify:csp-policy`、
+  `verify:provider-policy`、`npm run test:foundation`（1569件）: 通過。
+- `npm run test:sharing-rules`: 201件通過。`npm run test:sharing-client`: 4 file、39件通過。
+  `npm run test:sharing-browser`: 21件通過（5 file）。
+- 共有を無効にしたbuildでの`recovery-launch-fragment.spec.ts`: 2件通過。このときのbuildは、
+  未commitの変更がある作業ツリーで作ったので、`build:release-a`の最後の検証（sourceがcleanで
+  あること）は通らない。cleanな作業ツリーでの実行は、下の「commitの後の検査」に書く。
+
+commitの後の検査（commit `2725f1a`。`D:\esp-m6-check`へcheckoutした、未commitの変更が無い
+作業ツリー。2026-12-14）:
+
+- `npm run quality:local`: 通過（文字コード1422 file、unit 4096件通過・skip 39件、integration
+  1568件通過・skip 88件、worker 307件通過、`test:foundation` 1569件、ほか`87ca1c4`のときと同じ項目）。
+- `npm run test:coverage`: 通過。
+- `npm run test:browser:functional`（共有OFFのbuild。4並列、再試行なし）: 626件通過、skip 54件、
+  失敗0件（`87ca1c4`より2件多いのは、`recovery-launch-fragment.spec.ts`の2件である）。
+- `npm run test:a11y`: 2件通過。
+- rules、emulatorを使う試験、共有のbrowser試験は、commitの前の作業ツリーで実行した（上）。その後に
+  変えたのは、文書と、`artifacts/`の下の道具だけである。
+
+共有OFFのbuildでの性能の手動測定（commit `2725f1a`。`D:\esp-m6-check`。`npm run test:browser:short`。
+各5回、全群1並列、retry 0。2026-12-14）:
+
+- 失敗したrunは、失敗のまま記録する。成功した分だけを補ってはいない。不合格のrunを、合格へ
+  読み替えない。runの記録は、作業ツリーの`artifacts/dnd-selection-rendering/after/<run>`（git管理外）
+  に写した。
+
+| run                                                             | 結果   | 内容                                                                                                                          |
+| --------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `2026-12-14T13-24-30-105Z-b6735ce3-db82-42b9-aa65-b3e8e0848219` | 不合格 | 一般機能の部分で1件が失敗（625件通過、skip 54件）。runnerはそこで止まり、性能4群は実行されなかった（測定値は無い）            |
+| `2026-12-14T14-22-54-809Z-9e6c5a7c-e074-4c19-831e-185be739007d` | 合格   | 一般機能626件通過・失敗0件・skip 54件。`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過。4群とも証拠の検証が`passed` |
+
+- 合格したrunは、1回目とは別の、最初からやり直したrunである（1回目の通った分を使っていない）。
+  `samplingProfile`は`short`（各5回、`completionEligible: true`）、source stateは`clean`、全群1並列
+  だった。
+- 合格したrunの最も遅い値は、`shopping`が中央値44.6ms・95%点48.4ms（基準65／100ms）、`range`が
+  72.4ms・78.9ms、`drag`が73.7ms・94.8ms、`transfer`が109.0ms・119.1ms（3群の基準は160／160ms）
+  だった。`transfer`の保存の補助は60.6ms・75.0msだった。`shopping`の値は、2種類の時計（`summary`と
+  `uiSummary`）のうち、遅い方である。値は、runの記録のfileから、手元のscriptで読み出した。
+- これは、共有を無効にしたbuildの性能である。共有中の性能は、測っていない（性能未確認。承認の後の
+  作業）。各5回の記録どうしは、変更前後の比較には使わない。10回（`completion`）では測っていない。
+- 1回目の失敗は、`priority-manual-item-consistency.spec.ts`の1件（「reopens an empty event from
+  empty-backup」）で、試験の最初に開いたpageが、復旧の画面（診断code
+  `first-install-identity-unavailable`）になり、30秒の時間切れになった。M4bの後の測定で起きた
+  ものと、同じ種類である（5.5b）。同じ試験は、同じcommitの直前の`npm run test:browser:functional`
+  （上の「commitの後の検査」）では通っている。
+
+起動の時間切れの原因の診断（5.5bから引き継いだ確認。2026-12-14。診断であり、合格の証拠ではない）:
+
+- 原因は、特定できなかった。分かったことと、確かめていないことを分けて書く。
+- codeを読んで分かったこと: Service Workerがまだ無い最初の起動では、外側の起動部品
+  （`src/pwa/recovery/outerRecoveryAgent.ts`）が、`/release-identity.json`と、版ごとの同じ内容の
+  fileを、通信で1回ずつ取る。どちらかの通信が失敗すると、やり直さずに、復旧の画面（診断code
+  `first-install-identity-unavailable`）を出す。この通信には、時間切れの指定が無い。性能の試験と
+  一般機能の試験は、試験ごとに新しいbrowser contextで開くので、毎回この「最初の起動」になる。
+  つまり、試験の中の1回の通信の失敗が、そのまま試験の失敗になる。
+- 実行して確かめたこと（`artifacts/sharing-m6-release-prep-20261214/startup-timeout/`。結果は、同じ
+  場所の`result-2725f1a.json`。`2725f1a`の、共有を無効にしたbuild）:
+  - 新しいbrowser contextでの起動を、1並列で2000回繰り返した（`startup-loop.spec.ts`。Service
+    Workerを許し、installが済むのを待ってから閉じる）。2000回とも起動した。復旧の画面と、
+    「読み込み中...」のままの時間切れは、0回だった。起動までの時間は、中央値684ms、最大748ms、
+    `/release-identity.json`の応答は、中央値5ms、最大10msだった。
+  - 続けて、`npm run test:browser:functional`（4並列。今回の失敗と同じ条件）を1回流した。626件
+    通過、失敗0件だった（今回失敗した試験も通った）。
+  - その間、このPCのTCP接続の数を、2秒ごとに記録した（`sample-tcp.ps1`。読むだけで、設定は変えて
+    いない）。使用中の動的portは、どちらの間も最大1,930（このPCの動的portは16,384個）、TimeWaitの
+    接続は、最大1,549（起動の繰り返し）と1,751（一般機能の試験）だった。
+- 言えること: 起動を繰り返すだけ、または4並列で一般機能の試験を流すだけでは、動的portは尽きない。
+  以前の失敗で出ていた`ERR_NO_BUFFER_SPACE`を、「このPCのportが尽きた」で説明する見立ては、今回の
+  記録では裏付けられなかった（失敗が起きた回の記録ではないので、否定もできていない）。
+- 確かめていないこと: 失敗が起きた瞬間のTCPの状態と、失敗した通信のerror（失敗は、診断の間には
+  1回も起きなかった）。性能の測定そのものの間の記録（測定の条件を変えないため、測定の間は記録を
+  取っていない）。このPCで動いている、通信に割り込む種類の常駐program（広告を止めるprogramなど）の
+  影響（設定には触れていない）。製品の側で、最初の起動の通信をやり直すべきかどうか（実際の利用では、
+  最初の起動で通信が1回失敗すると、復旧の画面になる。そこから先の動きは、確かめていない。今回は、
+  codeを変えていない）。
+- 記録に使ったsamplerの、port別の列（4173番と4176番への接続の数）は、portの指定が数として渡らず、
+  0のままである。他の列は、正しく記録されている。
+
+CSP、PWA cache、Service Worker更新、依存脆弱性（手元とemulatorで行える分。2026-12-14）:
+
+- Service Worker更新（共有中）: 実際のService Workerを通した確認を作り、3回実行して3回とも通った
+  （`artifacts/sharing-m6-release-prep-20261214/pwa-update/`。結果は、同じ場所の
+  `result-87ca1c4-to-2725f1a.json`）。古い版は`87ca1c4`、新しい版は`2725f1a`のbuildで、どちらも
+  共有を有効にしてemulatorへつないだ。確かめた内容:
+  - memberの端末が、結果不明の変更1件（serverへは届いたが、応答が届かなかった）と、未送信の変更
+    1件を持った状態で、配信先を新しい版へ切り替えた。
+  - 新しいService Workerは、installされて待機した。その間、古い版の画面はそのまま動き、2件の
+    変更を持ち続けた（outboxの内容は変わらない）。
+  - appを閉じて開き直すと、新しい版になった（古い版のprecacheは消え、新しい版のprecacheだけに
+    なった）。2件の変更は、同じoperation IDのまま残り、「同期済み」とは表示されなかった。
+  - serverへつながると、結果不明の変更は二重に反映されず（`rowVersion`は2のまま、
+    `lastOperationId`はそのoperation）、未送信の変更は1回だけ反映され、outboxは空になった。
+    「要確認」は出なかった。
+  - 古い版のままのhostと、新しい版のmemberの間で、その後の変更が届いた。
+  - どちらの端末のCache Storageにも、appのorigin以外の応答（emulatorの応答）は入っていなかった。
+  - 確かめていないこと: 実際の配信先（HTTPS）と実際のprojectでの更新、installしたPWAでの更新、
+    protocol versionが変わる更新（今回の2つの版は、同じprotocolである）、rulesが変わる更新。更新の
+    直後に、installingのworkerが一時的に見えた（最後には無い）。理由は、調べていない。
+- PWA cache: Service Worker（`src/sw.ts`）は、GET以外と、別originへのrequestを、cacheせずにそのまま
+  通す。上の確認で、Cache Storageに別originの応答が無いことを確かめた。実際のFirebaseの応答に
+  ついては、承認の後の確認で確かめる（検証計画12.1、14章）。
+- CSP: `npm run verify:csp-policy`と`cspPolicy.test.ts`は通った（`connect-src`は、設計7.5の3つと
+  `'self'`だけ）。一般機能のbrowser試験は、CSPを付けたpreviewで通った。共有を有効にしたbuildで、
+  実際の通信がCSPに止められないことは、実際のprojectが要るので、承認の後の確認で確かめる。
+- 依存脆弱性: `npm run verify:audit`、`verify:dependency-usage`は通った（`quality:local`の中）。
+  M6では、依存を足していない（`package.json`の変更は、`test:sharing-client`へ試験fileを足した
+  1行だけである）。
+- buildの出力の走査（検証計画14章。`artifacts/sharing-m6-release-prep-20261214/bundle-scan/`。
+  `2725f1a`のcleanな作業ツリーで作ったbuild）:
+  - 共有を無効にしたbuild（32 file）: 秘密鍵、service accountのkeyらしい文字列、emulatorへつなぐ
+    code、source map、Firebaseのaddress、Firebase SDKは、無い。Googleのlogin画面のaddressが、
+    定数として`assets/release-role.js`に1か所ある（`domain/signInHandoff.ts`の定数。共有の入口の
+    codeは、共有を無効にしたbuildにも入っているため。無効のbuildでは使われない）。
+  - 共有を有効にしたbuild（47 file。接続設定は作り物）: 秘密鍵、service accountのkeyらしい文字列、
+    emulatorへつなぐcodeとaddress、source mapは、無い。Firebaseのaddressは、
+    `assets/firebaseRuntime-*.js`だけにある。
+  - 実際の接続設定で作ったbuildは、走査していない。
+
+利用者の判断を求める点（M6の作業で見つけたもの。この記録の時点では、codeは変えていない。
+2026-12-15の決定を、各項の末尾へ足した）:
+
+1. 招待の再発行と、参加が重なったときの、hostの側の拒否。
+   - 起きること: hostが「招待を作り直す」を行うのと同じ瞬間に、だれかが古い招待で参加の書込を
+     すると、hostの側の新しい招待の作成が「この操作は許可されていません。」（`not_authorized`）で
+     終わることがある。emulatorでは、時刻をそろえると高い割合で起きた（6回のうち5回）。
+   - そのときの状態: 古い招待は、消えている（古い招待では、もう参加できない）。新しい招待は、
+     できていない。半端な文書は残らない。hostがもう一度「招待を作り直す」を行うと、作れる。
+   - 原因（emulatorでの観察）: 招待を作るrulesは、roomの文書を読む。その読取が、参加の書込と
+     重なると失敗し、serverは権限のerrorとして返す。itemの送信（`sharingSync.ts`の`sendFailed`）は、
+     同じ理由で2回まで送り直すが、room操作（`roomService.ts`の`issueInvite`）は送り直さない。
+   - 実際のprojectで同じことが起きるかは、確かめていない。
+   - 選択肢: (a) そのままにする（文面は実際と合わないが、やり直せば済む）。(b) 招待の作成だけ、
+     権限のerrorのときに1回から2回、送り直す（itemの送信と同じ考え方。rulesは変えない）。
+     (c) test用projectで再現するかを先に確かめてから決める。
+   - 決定（2026-12-15、利用者）: (b)。1回だけ送り直す。行った変更は、下の「利用者の決定の後に
+     行った変更」にある。
+2. 実利用の確認の人数。計画は「実際の人数（最大5人）」での利用を求めているが、使えるGoogle
+   accountは3つで、1つは大学が発行したaccountである（組織の設定で、外部のappへのloginが
+   止められていることがある）。
+   - 選択肢: (a) 3つのaccount（3人分）で行い、5人の場合の数字は、emulatorの測定（運用計画8.6）と
+     3人の実測からの計算で示す。(b) 協力者のaccountを足して5人で行う。(c) 大学のaccountを
+     使わず、2つのaccountで行う。
+3. 最初の起動で、識別情報の通信が1回失敗すると、やり直さずに復旧の画面になる点（上の「起動の
+   時間切れの原因の診断」）。共有機能のcodeではなく、既存の起動の部品の動きである。試験が、まれに
+   これで失敗する（今回の性能の測定の1回目）。
+   - 選択肢: (a) そのままにする（失敗したrunは、最初からやり直す）。(b) 共有機能とは別の作業
+     として、最初の起動の通信を、短い間隔で数回やり直すようにする（起動の安全の検査は変えない）。
+     M6の作業の範囲の外なので、今回は、何も変えていない。
+   - 決定（2026-12-15、利用者）: (b)。M6とは別のsessionの作業にした（mainから切った、別のbranch。
+     このbranchには入らない）。M6の完了の条件には入れない。
+4. 全拒否のrulesの間の表示（停止手順のrehearsalで見つけた。下の「承認の後に行った作業」の7）。
+   - 起きること: 全拒否のrulesの間、端末は、止まった理由を「この共有ルームのメンバーではなくなって
+     います（退出したか、作成した人が外しました）」と表示し、「共有を開く」から一覧から外せる、と
+     案内する。hostにも出る。運用側の停止とは、表示しない。
+   - 原因（codeを読んだ）: 止まった理由を調べる処理（`sharingSync.ts`の`findStopCause`）は、受付設定の
+     文書とroom文書を読み、権限で拒否されると、どちらの読取でも`member_inactive`にする。共有のrulesは、
+     受付設定の文書を、loginしていれば読めるようにしている。そのため、受付設定の文書を読めない
+     のは、全拒否のとき（か、rulesが壊れたとき）である。
+   - dataは、失われない（rehearsalで確かめた）。全拒否の間に、案内のとおり「一覧から外す」を押した
+     場合の動きは、確かめていない。
+   - 選択肢: (a) 受付設定の文書の読取が権限で拒否されたときは、理由を「共有の受付を、運用側で止めて
+     います」（`sharing_disabled`）にする（clientだけの変更。rulesは変えない）。(b) そのままにして、
+     運用計画へ、「全拒否の間は、この表示になる。一覧から外さずに待つよう、参加者へ伝える」と書く。
+   - 決定（2026-12-15、利用者）: (a)。行った変更は、下の「利用者の決定の後に行った変更」の5にある。
+5. 受付やrulesを戻した後の再開（同じrehearsalで見つけた）。
+   - 起きること: 通常の書込の受付を戻した後、端末は、再読み込みをするまで「同期済み」へ戻らなかった
+     （利用者の報告。再読み込みをしないまま待った場合は、確かめていない）。全拒否のrulesを戻した
+     後は、35秒待っても戻らず、同期の表示の「もう一度つなぐ」を押すと、約2秒で再開した（host）。
+   - codeを読んだ範囲では、止まった後に自動でやり直すのは、通信の失敗と、無料枠の上限のときだけ
+     である。受付の停止の文面は、「時間をおいて、もう一度お試しください」である。
+   - 選択肢: (a) そのままにして、運用計画の再開の手順へ、「参加者に、『もう一度つなぐ』か再読み込みを
+     頼む」と書く。(b) 受付の停止で止まった端末が、一定の間隔（たとえば10分ごと）で、自動で
+     確かめ直すようにする（clientの変更。readが増える）。
+   - 決定（2026-12-15、利用者）: (a)。codeは変えない。運用計画7.1へ書いた。protocol 8章も、同期の
+     途中では受付設定を読み直さず、「もう一度つなぐ」で読み直す、としている。
+6. 配信先が`index.html`をcacheさせると、更新の後にappが起動しない点（同じrehearsalで見つけた）。
+   - 起きたこと: Firebase Hostingのpreview channelは、指定が無いと、`index.html`を
+     `Cache-Control: max-age=3600`で配信する。1時間以内に2回buildを置き換えたとき、新しいService Worker
+     が、browserのHTTPのcacheにあった1つ前の`index.html`を、自分のcacheへ入れた。起動のときの照合が
+     合わず、「安全のためアプリを起動できませんでした」（`active-worker-identity-mismatch`）で止まり、
+     「更新を再確認」でも戻らなかった。保存dataは、変わっていない。配信の設定で`index.html`を
+     `max-age=0, must-revalidate`にし、古いcacheの期限が切れた後に、新しいbuildを置くと、戻った。
+   - 共有機能のcodeではなく、既存の更新の部品と、配信の設定の組み合わせである。実際の配信の設定
+     （`vercel.json`）は、pageに`Cache-Control`を指定していない。実際の配信先が、どのheaderを返すかは、
+     確かめていない。
+   - 選択肢: (a) M6の完了の条件には入れず、公開前に確かめる項目へ、「実際の配信先の`index.html`の
+     `Cache-Control`」を足す。Service Workerが、自分のcacheへ入れるfileを、HTTPのcacheを通さずに取る
+     ようにする修正は、共有機能とは別の作業にする。(b) このbranchで、Service Workerを直す（既存の
+     更新の動きが変わるので、一般機能の試験をやり直す）。
+   - 決定（2026-12-15、利用者）: (a)。このbranchのcodeは、変えていない。Service Workerの修正
+     （`src/sw.ts`の`cache.addAll`が、URLの文字列をそのまま渡していて、HTTPのcacheが使われる）は、
+     別のsessionの作業として提案した（始めるかどうかは、利用者が決める）。公開前に確かめる項目は、
+     運用計画7.1と、検証計画4章のG5の欄に書いた。
+
+引き継いだ確認（上の「M5までから引き継ぐ確認」）の、この記録の時点の状態:
+
+- 済んだもの: 共有OFFのbuildの性能（合格のrunが1つ。上）。`JoinRoomDialog.tsx`のfocus（M6で足した
+  試験）。起動を止めた画面の`#id_token`（決定4）。診断の出力（決定2）。`AGENTS.md`（決定3）。
+- 行ったが、答えが出ていないもの: 起動の時間切れの原因（未特定）。
+- 行っていないもの（承認の後の作業、または利用者の操作が要るもの）: 共有を有効にしたbuildと
+  共有中の性能。実際の端末、実際の回線の切断、sleep、PWAのbackgroundからの復帰、実際のGoogle
+  loginでの、M4bとM5の動き。実際の大きさの地図と15万マスの地図。test用projectでの実測と、仮置きの
+  上限の確定。期限切れroomの削除と、緊急停止の、consoleでの具体的な手順。
+
+確かめていないこと（この記録の時点）:
+
+- M6で足したcodeと試験を、実際のFirebase projectに対して動かすこと（すべて、emulatorと作り物の
+  接続設定だけで確かめた）。
+- rules、emulatorを使う試験、共有のbrowser試験を、commit `2725f1a`そのものの上で流し直すこと
+  （commitの前の、同じ内容の作業ツリーで流した）。
+- 共有中の性能（性能未確認）。10回（`completion`）の測定。
+- 対象browser（desktop Chrome、desktop Edge、Android Chrome、Androidのinstalled PWA）と、実際の端末。
+  今回のbrowserの確認は、すべてPlaywrightのchromiumである。
+- 実際の配信先（HTTPS）でのService Worker更新、installしたPWAでの更新、protocol versionやrulesが
+  変わる更新。
+- 起動を止めた画面が出たときに、session storageに残る招待と、local storageに残るloginの途中の
+  記録の扱い（上の「変えていない点」。codeを読んだだけである）。
+- 停止手順、rollback、期限切れroomの削除（どれも、実行していない）。
+
+2026-12-15の追記: 上の一覧のうち、対象browserと実際の端末、実際の配信先（HTTPS）でのService Worker
+更新とinstallした画面での更新、停止手順とrollbackは、同日に行った（下の「承認の後に行った作業」の
+6と7）。共有中の性能、10回の測定、protocol versionやrulesが変わる更新、期限切れroomの削除は、
+確かめていないままである。
+
+次に行う、利用者の承認が要る作業（1件ずつ、対象と内容を示して、承認を得てから行う。1、2、6は、
+2026-12-15に行った。結果は、下の「承認の後に行った作業」にある。3は、利用者の決定で測り方を変えて
+行った（下の「利用者の決定の後に行った変更」の2。roomに入った状態は、測っていない）。4と5も、
+2026-12-15に行い、もう一度、片付けた。結果は、下の「承認の後に行った作業」の4〜8にある）:
+
+1. test用projectへの、rulesとindexのdeploy（Firebase CLI。今のrulesは、確認のたびに全拒否へ戻して
+   あるはずだが、こちらでは確かめていない）。
+2. test用projectでの実利用と、無料枠の実測（実際のFirestoreへの書込と削除。loginと端末の操作は、
+   利用者が行う。人数は、上の判断2で決まる）。
+3. 共有中の性能の測定（共有を有効にしたbuild。相手をemulatorにするか、test用projectにするかも、
+   そのときに決める）。
+4. 停止手順とrollbackのrehearsal（test用projectで、全拒否のrulesへの切替と復帰、server gateの
+   開閉、gate OFFのbuildへ戻したときに既存の運用が続くこと）。
+5. 対象browserと実際の端末での確認（検証計画12章。HTTPSの配信先が要るので、Hostingのpreview
+   channelの作成を含む）。
+6. 確認の後の片付け（書いた文書の削除、rulesを全拒否へ戻す）。
+
+承認の後に行った作業（「進める順序」の2と3。1件ずつ、承認を得てから行う）:
+
+1. test用projectへの、rulesとindexのdeploy（2026-12-15。利用者の承認: 同日）。
+   - 行ったこと: commit `4ce36d8`の`firebase/firestore.rules`と`firebase/firestore.indexes.json`を、
+     Firebase CLIで、test用projectへdeployした（`artifacts/sharing-m2-real-check-20261211/project-cli.mjs`
+     の`deploy-rules`。project IDは表示しない）。rulesとindex定義は、2026-12-12のcommit `72e2913`から
+     変わっていない（M4の実機確認で使ったものと同じである）。
+   - 結果: CLIは、rulesの構文の検査、rulesの反映、index定義の反映を、成功と表示した。index定義は、
+     deployの後にCLIで読み戻し、repositoryの定義と同じであること（複合indexは0、索引から外す指定は
+     6つ）を確かめた。
+   - 確かめていないこと: 反映されたrulesの内容の読み戻し（CLIに、読み戻すcommandが無い）。rulesが
+     実際に受け付ける／拒否すること（実際のFirestoreへの書込が要るので、次の作業で確かめる）。
+   - 今の状態: **test用projectのrulesは、全拒否ではなく、共有のrulesである**。dataは、書いても
+     消してもいない。serverの受付設定の文書（`sharingConfig/runtime`）は、以前の確認の片付けで
+     消してあるはずである（こちらでは確かめていない）。無い間は、roomの作成、参加、書込は、rulesに
+     拒否される。次の作業の前に、これまでと同じく、利用者がconsoleでこの文書を作り、3つのgateを
+     trueにする。
+   - 戻し方: `project-cli.mjs`の`deploy-deny-all`（全拒否のrulesをdeployする）。確認が済んだら戻す。
+2. test用projectでの実利用と、無料枠の実測（2026-12-15 01:35〜01:47。利用者の承認: 同日。人数は、
+   上の判断2への回答で、3人にした）。記録は`artifacts/sharing-m6-real-check-20261215/README.md`。
+   - 条件: commit `d4471f9`（source clean）の、共有ON・test用projectの接続設定のbuildを、手元の
+     `http://localhost:4195`で配信した（HTTPSではない。deployはしていない）。buildの出力の走査
+     （`bundle-scan/scan-dist.mjs`）は通った（実際の接続設定のbuildでも、秘密鍵、emulatorへつなぐ
+     code、source mapは無い）。dataは、作り物のevent（300件、日が2つ、地図4枚）である。serverの
+     受付設定の文書は、利用者がconsoleで作った。hostはdesktop Chrome、member 1はdesktop Edge、
+     member 2はClaudeのdesktop appの中のbrowserである。loginとEdgeの操作は利用者が、ほかの操作は
+     Claudeが行った。
+   - 行ったこと: hostのroomの作成、2人の参加と取り込み、3人の購入の記録（10件、10件、6件）、member
+     の価格の変更4件、hostの購入予定数量の変更2件、memberの実行列への移動（routeの送信）、hostと
+     member 2の再読み込み、member 2の退出、hostのroomの終了。
+   - 結果: どの操作も、rulesに拒否されず、相手の画面へ届いた。再読み込みの後は「同期済み」へ戻り、
+     内容が一致した。退出と終了の後も、それぞれの端末のeventは残った。終了の後、member 1の画面は
+     「共有停止中」と、終了の説明を出した。不具合は、見つからなかった。
+   - 使用量（consoleの値。利用者が読んだ）: 確認の前は、read 0、write 0。終了の後は、read 1,540
+     （1日の無料枠50,000の3.1%）、write 379（20,000の1.9%）。deleteは、片付け（次の項）の後に
+     読んだ値で、364（20,000の1.8%）。clientが退出と終了で消した分と、片付けでCLIが消した分の合計で、
+     内訳は分からない（emulatorの測定では、300商品・地図2枚のroomの終了で320）。
+   - 見積もりとの照らし合わせ（計算。内訳は測っていない）: emulatorの測定の、操作1回あたりの値を
+     今回の操作の回数へ当てはめると、read約1,130、write約367になる。実測との差（read約410、write
+     約12）は、rulesが参照する文書のread（書込1回につき約1）と、最終確認時刻の更新を足すと、ほぼ
+     合う。実測は、見積もりの数え方と食い違わなかった。5人では行っていないので、5人・300商品・
+     1日の値は、運用計画8.6の見積もり（read 11,479＝23.0%、write 1,781＝8.9%、delete 320＝1.6%）を
+     判断の材料にする。
+   - 予定から変えた点: hostの品目の削除は、行っていない（browserの標準のdialogで、拡張機能経由の
+     操作が止まるおそれがあるため）。地図は、予定の2枚ではなく、4枚になった（作り物のbackupの
+     作りによる。上限の中である）。
+   - 確かめていないこと: 5人での動き。1日を通した利用での使用量（今回は12分で、見積もりで最も多い
+     最終確認時刻の更新を、ほとんど含まない）。deleteの内訳。終了の直後に、
+     roomの文書が消えていたこと（consoleは、片付けの後に見た。次の項）。招待の作り直しと停止、memberを外す操作、hostの品目の追加と削除、地図の入れ替え。
+     実際の端末（Android）、installしたPWA、HTTPSの配信先、回線の切断、sleep。無料枠の超過の動き。
+     上の判断1（招待の作り直しと参加が重なったとき）は、今回の操作では試していない。
+   - 今の状態: roomは、hostが終了した。**test用projectのrulesは、共有のrulesのままである**。
+     `sharingConfig/runtime`も残っている。accountごとの文書が残っていることがある。各browserの
+     `localhost:4195`の保存領域（作り物のeventと、loginの状態）も残っている。片付け（下の6）は、
+     利用者の承認の後に行う（同じ日に行った。次の項）。
+3. 確認の後の片付け（上の一覧の6。2026-12-15 01:55。利用者の承認: 同日）。
+   - 行ったこと: 先に、test用projectのrulesを全拒否へ戻した（`project-cli.mjs`の`deploy-deny-all`。
+     CLIは、構文の検査とrulesの反映を、成功と表示した）。次に、`sharingRooms`、`sharingInvites`、
+     `sharingUsers`、`sharingConfig`を、CLIで再帰的に削除した（`project-cli.mjs`の`delete`。4つとも、
+     終了codeは0。CLIは、消した件数を表示しなかった）。手元の配信（4195番）を止め、test用projectの
+     接続設定で作った`dist`を消し、確認に使ったChromeのtabを閉じた。
+   - 今の状態: **test用projectのrulesは、全拒否である**。serverの受付設定の文書も消したので、次に
+     test用projectで確認するときは、rulesのdeployと、consoleでの受付設定の作成から、やり直す。
+   - 片付けの後の確認: 利用者が、consoleのFirestoreの「データ」で、コレクションが1つも残って
+     いないことを確かめた（2026-12-15）。
+   - 確かめていないこと: 全拒否のrulesが、実際に読み書きを拒否すること。
+   - 残っているもの: 各browser（Chrome、Edge、Claudeのdesktop appの中のbrowser）の`localhost:4195`の
+     保存領域にある、作り物のeventと、loginの状態（利用者の側で消す。消さなくても、実dataには
+     影響しない）。Edgeの端末は、終了したroomとの結び付けを持ったままである。
+4. test用projectへの、rulesとindexのdeploy（2回目。2026-12-15 11:31。利用者の承認: 同日。上の一覧の
+   4と5の確認のため）。
+   - 行ったこと: commit `83d1f4e`の`firebase/firestore.rules`と`firebase/firestore.indexes.json`を、
+     1回目と同じ方法（`project-cli.mjs`の`deploy-rules`）で、test用projectへdeployした。2つのfileは、
+     1回目にdeployしたもの（commit `4ce36d8`）と同じである。
+   - 結果: CLIは、rulesの構文の検査、rulesの反映、index定義の反映を、成功と表示した。index定義は、
+     deployの後にCLIで読み戻し、repositoryの定義と同じであること（複合indexは0、索引から外す指定は
+     6つ）を確かめた。
+   - 確かめていないこと: 反映されたrulesの内容の読み戻し。rulesが実際に受け付ける／拒否すること。
+   - 今の状態: **test用projectのrulesは、全拒否ではなく、共有のrulesである**。dataは、書いても
+     消してもいない。serverの受付設定の文書（`sharingConfig/runtime`）は、片付けで消してあるので、
+     利用者がconsoleで作るまで、roomの作成、参加、書込は、rulesに拒否される。
+   - 戻し方: `project-cli.mjs`の`deploy-deny-all`。確認が済んだら戻す。
+5. Hostingのpreview channelの作成（2026-12-15 11:34。利用者の承認: 同日。上の一覧の5の確認のため）。
+   - 配信したもの: commit `2c2501d`を、この作業ツリーで、共有を有効にして、test用projectの接続設定で
+     buildした出力（`npm run build:release-a`。source clean）。出力を走査し、source map、秘密鍵の印、
+     emulatorのhostが無いことを確かめた。
+   - 行ったこと: `artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs`の`deploy`で、test用projectの
+     Hostingに、preview channel（名前は`m3-login-check`。2026-12-22に自動的に消える）を作り、buildを
+     置いた。Hostingの本番のchannel（`live`）と、Firestoreには、触れていない。URLは、repositoryの
+     外のfileへ書いた（project IDを含むので、ここへは書かない）。前回のchannelは消してあったので、
+     URLは新しい。
+   - 確かめたこと: channelの一覧に、`m3-login-check`と`live`がある。配信先の`/`、
+     `/release-identity.json`、`/sw.js`、`/manifest.webmanifest`が200を返し、CSPのheaderが付いている。
+     `/release-identity.json`のbuild IDは、`2c2501d`である。
+   - scriptが作業ツリーへ残した2つ（`firebase.hosting.json`と`.firebase/`）は、消した。
+   - 確かめていないこと: browserで開いたときの動き、login（利用者が、Google Cloud consoleで、戻り先の
+     URLを登録した後に確かめる）。
+   - 戻し方: scriptの`delete`でchannelを消す。登録した戻り先のURLを、Google側のclientから消す
+     （利用者）。
+6. 対象browserと実際の端末での確認（2026-12-15 11:44〜13:08と、14:21まで。利用者の承認: 同日。上の
+   一覧の5）。記録の全文は、`artifacts/sharing-m6-device-check-20261215/README.md`にある。
+   - 条件: 上の5のpreview channel（HTTPS）。buildは、commit `2c2501d`、12:57からは`2361f33`（下の
+     「利用者の決定の後に行った変更」の4の修正を入れたもの。同じchannelへ置き直した。利用者の承認:
+     同日）。hostはdesktop Chrome（Claudeが、拡張機能を通して操作した。loginは利用者）、member 1は
+     desktop Edge、member 2はAndroidのChromeと、installした画面（どちらも利用者が操作した。結果は、
+     利用者の報告による）。dataは、作り物のevent（300件、地図4枚）。serverの受付設定と、loginの
+     戻り先の登録は、利用者がconsoleで行った。
+   - 期待どおりだったこと（検証計画12章の項目）: 3つの端末とinstallした画面でのlogin、logout、
+     もう一度のlogin。roomの作成、URLでの参加（Edge）、QRでの参加（Android）。招待を開いた後、
+     addressと履歴に`#…`が残らないこと（Chrome）。購入の記録の同期。機内モードでの操作と、戻した
+     後の送信（Android）。別のappへ切り替えている間の変更が、戻ったときに届くこと（Android）。
+     横向きと縦向き（Android）。keyboardだけでの共有の画面の開閉とfocus（Edge）。memberを外す操作、
+     招待の作り直し、古い招待が使えないこと。appの更新（Service Workerの更新。共有中に、3つの端末で）。
+     Service Workerのcacheに、Firebaseの通信が無いこと（Chrome。42件とも配信先のfile）。サイトデータを
+     消した後に、loginし直してroomへ戻ること（Edge）。退出（Android）。roomの終了（host）。Chromeの
+     consoleに、CSPの違反とerrorは無かった。通信先は、配信先と`googleapis.com`だけだった。
+   - 見つかった不具合: hostに外されたmemberが、参加し直せず、一覧からも外せなかった（下の「利用者の
+     決定の後に行った変更」の4）。直したbuild（`2361f33`）で、一覧から外す操作、新しい招待での参加の
+     し直し、一覧から外さないままの参加のし直しが、期待どおりになった。
+   - 観察（不具合には数えない）: Androidでinstallした画面は、元から開いていたChromeのtabを閉じる
+     まで、同期しなかった。共有の送受信は、1つの端末の中で、1つの画面だけが担当する作りで、Androidの
+     Chromeのtabとinstallした画面は、同じ保存領域を使う。
+   - 確かめていないこと: 終了の後の、member 1の画面の表示（聞いていない）。機内モードの間の、同期の
+     表示の文面。端末のsleep。5人での動き。desktop Chromeの、拡張機能を通さない操作。desktopの
+     browserでの、狭い幅の表示（狭い画面は、Androidの端末で見ただけである）。終了の後のmember 1の
+     表示は、利用者も覚えていなかった。
+   - 使用量（consoleの値。利用者が読んだ）: この確認、下の7のrehearsal、8の片付けを合わせて、
+     read 3,422（1日の無料枠の6.8%）、write 828（4.1%）、delete 364（1.8%）。1日の合計（上の2の
+     確認を含む）は、read 4,962、write 1,207、delete 728だった。操作ごとの内訳は、測っていない
+     （運用計画8.6）。
+7. 停止手順とrollbackのrehearsal（2026-12-15 13:16〜14:16。利用者の承認: 同日。上の一覧の4）。
+   roomに3人が入っている状態で、運用計画7.1の順に行った。buildは`2361f33`。記録の全文は、上の6と
+   同じfileにある。
+   - 通常の書込の受付を止めて、戻す（利用者がconsoleで`writesEnabled`を切り替えた）: 止めている間、
+     3つの端末とも、変更は端末に残り、同期の表示は「共有停止中。共有の受付を、運用側で止めて
+     います。…送っていない変更が1件あります（この端末のイベントには残っています）」になった。
+     戻した後、再読み込みをすると「同期済み」になり、止めている間の3つの端末の変更が、そろった。
+   - 参加と作成の受付を止めて、戻す（利用者がconsoleで`joinEnabled`と`createEnabled`を切り替えた）:
+     止めている間、招待を開いた端末と、roomを作ろうとしたhostに、「共有の受付を、運用側で止めて
+     います。…」と出て、参加も作成も始まらなかった。参加済みのmemberの変更は、届いた。戻した後、
+     参加できた。
+   - 全拒否のrulesへ切り替えて、戻す（Claudeが、Firebase CLIで行った。13:35と13:42）: 全拒否の間、
+     3つの端末とも、操作しないうちに「共有停止中」になった。その間に変えた内容は、端末に残った。
+     共有のrulesへ戻した後、同期の表示の「もう一度つなぐ」を押すと、その内容が「要確認」として
+     出て、「この端末の変更をもう一度送る」で「同期済み」になった（捨てられず、黙って送られる
+     こともなかった）。
+   - 共有OFFのbuildを配信する（Claudeが、同じpreview channelへ置いた。commit `0b6cb97`）: 更新を
+     適用すると、3つの端末とも、appが起動し、eventが残り、共有の表示とbuttonが消え、品目の状態を
+     変えられた。hostでは、通信先は配信先だけで、IndexedDBのdatabaseは4つとも残っていた。
+   - 共有ONのbuildへ戻す（`2361f33`。番号の古いbuildへ戻す更新になる）: 更新を適用すると、3つの
+     端末とも、loginと「共有中」が戻った。共有OFFの間に変えた内容は、「要確認」として出て、
+     送り直すと「同期済み」になった。
+   - 見つかった点（上の「利用者の判断を求める点」の4〜6）: 全拒否の間の表示が、「メンバーでは
+     なくなっています」になること。受付やrulesを戻しても、自動では再開しないこと。配信先が
+     `index.html`をcacheさせると、更新の後にappが起動しないこと（共有OFFのbuildの1回目。commit
+     `8780520`。配信の設定を直し、古いcacheの期限が切れるのを待って、`0b6cb97`でやり直した）。
+   - 行っていないもの（検証計画16章の項目）: rulesの修正のdeployと、直前のrulesへの戻し（全拒否との
+     切り替えだけを行った）。listenerが切れた後の収束。rulesの逸脱のときの封じ込め。期限切れroomの
+     削除。無料枠の超過のときの表示と回復。所要時間の計測（運用計画2.3。CLIでの全拒否のdeployは、
+     片付けのときに約8秒だった。それ以外は、測っていない）。
+8. 確認の後の片付け（2026-12-15 14:23。利用者の承認: 同日）。
+   - 行ったこと: `project-cli.mjs`の`deploy-deny-all`で、rulesを全拒否へ戻した。`delete`で、
+     `sharingRooms`、`sharingInvites`、`sharingUsers`、`sharingConfig`を、再帰的に削除した。
+     `hosting-cli.mjs`の`delete`で、preview channelを消した（channelの一覧に、`live`だけが残って
+     いることを確かめた）。手元のbuild、URLを書いたfile、確認に使ったChromeのtabを、消した。
+   - 確かめていないこと: consoleで、文書が残っていないこと。全拒否のrulesが、実際に読み書きを拒否
+     すること（rehearsalでは、全拒否の間に、3つの端末が止まることを見た）。
+   - 利用者の側の片付け（Google側のclientに登録した戻り先のURL、Androidへinstallしたapp、各browserの
+     配信先のサイトデータ）: 利用者が、同日に「完了しました」と報告した。
+
+利用者の決定の後に行った変更（2026-12-15）:
+
+1. 招待の作成の送り直し（上の「利用者の判断を求める点」の1の決定）。
+   - 変えたもの: `src/features/sharing/data/roomService.ts`の`issueInvite`。新しい招待の作成が
+     `not_authorized`で拒否されたら、roomを読み直し、まだ招待を作れる状態（自分がhostで、公開中で、
+     期限内）なら、同じ招待を1回だけ送り直す。roomが終了または期限切れになっていたら、その理由を
+     返す。2回目も拒否されたら、今までどおり、拒否を返す。ほかの失敗（通信の失敗など）では、送り
+     直さない。rulesと画面は、変えていない。protocol 5.2と検証計画8.4へ書いた。
+   - 試験: `roomService.test.ts`へ3件を足した（1回だけ送り直す。2回目も拒否なら知らせる。roomが
+     終わっていたら送らず、ほかの失敗でも送り直さない）。`sharingRaces.emulator.test.ts`は、説明だけを
+     直した（2回目も拒否された場合も、通る結果として残してある）。
+   - 実行した検査（commitの前の作業ツリー）: `roomService.test.ts` 60件、`npm run typecheck`、
+     `npm run lint`、`npm run format:check`、`npm run test:sharing-client` 39件、
+     `npm run test:sharing-browser` 21件、共有のintegration 240件。どれも通った。rulesは変えて
+     いないので、`npm run test:sharing-rules`は、流していない。
+   - 競合の試験の繰り返し（emulator）: 変更の前は、6回のうち5回で、hostの側の拒否が出た。変更の
+     後は、6回（1回につき、始める時刻の差を6通り。計36通り）流して、hostの側の拒否は、1回も
+     出なかった。繰り返しのcommandの指定を誤り、unitの試験の全体が毎回流れた。6回のうち1回目は、
+     試験は全部通ったが（4,034件）、別の試験file（`useApplicationSnapshot.test.tsx`）の実行用processの
+     起動に失敗し、終了codeが1だった（2回目から6回目は、4,138件が通った）。原因は、確かめていない。
+   - 確かめていないこと: 実際のprojectで、この拒否が起きるか、送り直しで作れるか。
+2. 共有中の性能の測り方（上の「次に行う、利用者の承認が要る作業」の3）。
+   - 文書どおりに測れない点: 検証計画15章は、共有中も`AGENTS.md`の手順で測る、と書いていた。共有
+     できるeventは300件までなので、500件の条件は、共有中にはできない。既存の計測器は、roomを作る
+     手順と、emulatorへつなぐ手順を持たない（検証計画15章へ書いた）。
+   - 決定（利用者）: 共有を有効にしたbuild（roomには入らない）で、既存の全144ケースを、各5回
+     （`short`）で測る。roomに入った状態での測定は、行わない。共有中（roomに入った状態）の性能は、
+     **性能未確認**のままである。
+   - buildの条件: `VITE_SHARING_ENABLED=true`と、作り物の接続設定（実在しないproject）。
+     `VITE_SHARING_EMULATOR`は付けない（付けると、release用のbuildの検査が拒否する）。loginして
+     いないので、Firestoreへはつながらない。buildの出力に、共有のprotocolの文字列（`sharing-fs-v1`）が
+     あることを確かめた。
+   - 測定の前に、一般機能のbrowser試験を、このbuildで流した（commit `26bc824`。4並列）: 623件通過、
+     3件失敗、skip 54件。失敗は、どれも試験の側の前提によるもので、製品のcodeは変えていない。
+     - `recovery-launch-fragment.spec.ts`の2件: 共有を無効にしたbuildが、addressのfragmentを残すことを
+       確かめる試験である。共有を有効にしたbuildは、設計どおり取り除く。`VITE_SHARING_ENABLED`が
+       `true`のときは、skipする条件を足した（共有を有効にしたbuildの動きは、
+       `tests/sharing-browser/sharing-blocked-startup.spec.ts`が確かめている）。
+     - `cross-feature-consistency.spec.ts`の1件（長押しでの保存の失敗）: 画面にある`role="alert"`の
+       領域が1つだけ、という前提で探していた。共有を有効にしたbuildには、`ItemEntryNotice`の、
+       読み上げ用の領域（中身は空）がもう1つある。警告を、文面で探すように直した。確かめる内容
+       （失敗の文面が表示される）は、同じである。
+     - 直した後（commit `ec50cd5`）: 共有を有効にしたbuildで、この3件は、2件skip・1件通過だった。
+       共有を無効にしたbuild（`ec50cd5`、source clean）では、3件とも通った。
+   - 測定（commit `ec50cd5`。共有を有効にしたbuild。`npm run test:browser:short`。各5回、全群1並列、
+     retry 0。2026-12-15）。失敗したrunは、失敗のまま記録する。成功した分だけを補ってはいない。
+     runの記録は、作業ツリーの`artifacts/dnd-selection-rendering/after/<run>`（git管理外）にある。
+
+     | run                                                             | 場所              | 結果   | 内容                                                                                                                          |
+     | --------------------------------------------------------------- | ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+     | `2026-12-15T00-54-45-448Z-d3c92b78-ddb8-4059-9f65-6e16067975a7` | この作業ツリー    | 不合格 | 一般機能の部分で8件が失敗（616件通過、skip 56件）。runnerはそこで止まり、性能4群は実行されなかった（測定値は無い）            |
+     | `2026-12-15T01-27-44-223Z-96bacfcf-520b-4d80-adad-1947e963ba03` | `D:\esp-m6-check` | 合格   | 一般機能624件通過・失敗0件・skip 56件。`shopping` 16、`range` 20、`drag` 8、`transfer` 100が通過。4群とも証拠の検証が`passed` |
+     - 1回目の失敗の8件は、どれも、試験が受け取るdownloadが取り消し（`canceled`）になる失敗だった
+       （`ios-file-transfer.spec.ts`の2件、`integrated-block-remediation.spec.ts`の2件、
+       `responsive-performance.spec.ts`の4件）。原因は、この作業ツリーのpathの長さである。同じbuildと、
+       このうちの2件の試験で、次を確かめた。共有の有無と、この日の変更は、関係がない。
+
+       | 条件                                                          | 結果                      |
+       | ------------------------------------------------------------- | ------------------------- |
+       | 直接実行（出力先は既定）                                      | 2件通過                   |
+       | runnerが渡す環境変数を付けて、直接実行                        | 2件通過                   |
+       | 出力先を、runnerと同じ長さ（222文字）のfolderにして、直接実行 | 2件失敗（同じ`canceled`） |
+
+       前日の合格したrunは、pathの短い一時作業ツリー（`D:\esp-m6-check`）で流していた。1回目を
+       この作業ツリーで流したのは、手順の誤りである。性能の測定は、pathの短い作業ツリーで流す。
+
+     - 合格したrunは、1回目とは別の、最初からやり直したrunである（`npm ci`からやり直した、新しい
+       一時作業ツリー）。`samplingProfile`は`short`（各5回、`completionEligible: true`）、source stateは
+       `clean`、全群1並列だった。
+     - 合格したrunの最も遅い値は、`shopping`が中央値43.8ms・95%点46.1ms（基準65／100ms）、`range`が
+       71.1ms・71.6ms、`drag`が64.1ms・81.9ms、`transfer`が97.9ms・103.3ms（3群の基準は160／160ms）
+       だった。`transfer`の保存の補助は50.7ms・52.5msだった。値の読み出し方は、共有を無効にした
+       buildのrun（上の「共有OFFのbuildでの性能の手動測定」）と同じである。
+     - 読み方: これは、共有のcodeを入れたbuildで、共有していないeventを操作したときの値である。
+       共有を無効にしたbuildの合格（commit `2725f1a`のrun）とは、別の記録である。commitが違い、
+       各5回の記録どうしは、変更前後の比較に使わないので、2つのrunの値の差を、速くなった、
+       遅くなった、の証拠にしない。runの記録（`run-result.json`）は、buildの共有の設定を持たない。
+       共有を有効にしたbuildだったことは、このrunのlog（buildの出力の走査の行）と、この文書だけが
+       示す。
+     - 確かめていないこと: roomに入った状態の性能（**性能未確認**）。10回（`completion`）の測定。
+       実際の通信がある状態の性能。
+
+3. 最初の起動の通信（上の「利用者の判断を求める点」の3の決定）: M6とは別のsessionの作業にした。
+   このbranchのcodeは、変えていない。
+4. hostに外されたmemberが、参加し直せず、一覧からも外せない不具合の修正（2026-12-15。対象browserと
+   実際の端末での確認の途中で、利用者が見つけた。直すことは、同日に利用者が決めた）。
+   - 起きていたこと（test用project、commit `2c2501d`のbuild、desktop Edge）: hostがmemberを外した後、
+     そのmemberが、作り直した招待を開くと、「このアカウントは、この共有に既に参加しています」と出て、
+     参加の入力欄が出なかった。roomの画面を開いても、「この共有ルームのメンバーではなくなって
+     います」と、「もう一度確かめる」「戻る」しか出なかった。hostの画面では、人数は減っていた。
+   - 原因（codeを読んだ）: 招待を開いたときの「参加済み」の判定が、account自身の一覧
+     （`sharingUsers`の`joinedRoomIds`）だけを見ていた。外された人の一覧は、本人が直すまで残る。
+     その一覧を直す操作（「一覧から外す」）は、room文書を読めたときにしか出ず、外された人は
+     room文書を読めない。このため、外された人は、参加し直すことも、一覧からroomを消すことも
+     できなかった（一覧の枠は5つ）。これまでの試験は、外された後に、一覧を直す処理を直接呼んで
+     いたので、この順を通っていなかった。前日の3人の実利用では、memberを外す操作を試していない。
+   - 変えたもの: `roomService.ts`の`previewInvite`と`joinRoom`（一覧にroomがあるときは、room文書を
+     読んで、memberかどうかを確かめる。memberでなければ、通常の参加へ進む。一覧にroomを重ねて
+     足さず、room数の上限にも数えない）。`RoomDetail.tsx`（room文書を`member_inactive`で読めなかった
+     ときに、案内の文と「一覧から外す」を出す。押すと、自分の一覧からroomを外し、この端末の
+     結び付けを消す）。rulesは、変えていない。protocol 5.2と5.7へ書いた。
+   - 読取の回数: 既に参加しているaccountが招待を開いたとき、room文書の読取が1回増える（ほかの場合は、
+     変わらない）。運用計画8.6の見積もりには、入れていない（1回の操作につき1回で、無料枠の見積もりに
+     影響する大きさではない）。
+   - 試験: unit 3件（`roomService.test.ts`。一覧に残ったままの参加し直し、room数の上限に数えない
+     こと、room文書の読取の失敗を返すこと）、画面のintegration 2件
+     （`SharingFlows.integration.test.tsx`。「一覧から外す」が一覧だけを直すこと、招待を開くと参加の
+     入力欄が出て参加し直せること）、emulator 1件（`roomService.emulator.test.ts`。実際のrulesで、
+     一覧に残ったままの参加し直しと、一覧だけの修正が通ること）を足した。
+   - 実行した検査（commitの前の作業ツリー）: `npm run typecheck`、`npm run lint`、
+     `npm run format:check`、共有のunit 833件（skip 40件は、emulatorが要る試験）、共有のintegration
+     242件、`npm run test:sharing-client` 40件、`npm run test:sharing-browser` 21件。どれも通った。
+     rulesは変えていないので、`npm run test:sharing-rules`は、流していない。
+   - 実際のprojectでの動き: 直したbuildを置き直した後、desktop Edgeで確かめた（上の「承認の後に
+     行った作業」の6。利用者の報告）。
+   - 確かめていないこと: 自動の試験での、browserの画面のこの順（E2Eの試験は、足していない）。性能
+     （性能未確認。変えたのは、共有の画面と参加の処理だけで、買い物listの部品は変えていない）。
+5. 全拒否のrulesの間の表示の修正（2026-12-15。上の「利用者の判断を求める点」の4の決定）。
+   - 変えたもの: `sharingSync.ts`の`findStopCause`（受付設定の文書の読取が権限で拒否されたときは、
+     `sharing_disabled`にする。room文書だけが拒否されたときは、これまでどおり`member_inactive`）。
+     `roomService.ts`の`requireGate`（同じ）、`requireRoom`（room文書を権限で拒否されたとき、受付設定の
+     文書を読んで、それも拒否されるなら`sharing_disabled`にする。通信の失敗などで読めなかった場合は、
+     これまでどおり`member_inactive`）、`previewInvite`（招待の読取が拒否されたときも、同じ）。rulesは、
+     変えていない。protocol 8章へ書いた。
+   - 変わる動き: 全拒否の間、同期の表示は「共有停止中。共有の受付を、運用側で止めています。…」に
+     なり、一覧から外す操作を案内しない。roomの画面も、同じ文面と「もう一度確かめる」になり、
+     「一覧から外す」は出ない。止めている間の変更は、`sharing_disabled`で止まったときと同じ扱いに
+     なる（端末に残り、「もう一度つなぐ」の後に、同じ変更が送られる。直す前は、「要確認」として
+     出ていた）。
+   - 読取の回数: room文書を権限で拒否されたとき（外されたmemberが、roomの画面を開いたときなど）に、
+     受付設定の文書の読取が1回増える。
+   - 試験: unit 3件（`sharingSync.offline.test.ts`の1件: 全拒否の間は`sharing_disabled`で止まり、
+     戻した後に同じ変更が送られること。`roomService.test.ts`の2件: 全拒否の間は、roomの読取、招待の
+     読取、作成が`sharing_disabled`になり、戻した後は、roomにいないaccountが`member_inactive`になる
+     こと。受付設定の読取が通信で失敗した場合は、`member_inactive`のままであること）、画面の
+     integration 1件（`SharingFlows.integration.test.tsx`: 全拒否の間、roomの画面に「一覧から外す」が
+     出ないこと）。作り物のserverの「何も通さない」状態（`world.down`）で確かめた。
+   - 実行した検査（commitの前の作業ツリー）: `npm run typecheck`、`npm run lint`、
+     `npm run format:check`、共有のunit 836件（skip 40件は、emulatorが要る試験）、共有のintegration
+     243件、`npm run test:sharing-client` 40件、`npm run test:sharing-browser` 21件。どれも通った。
+     rulesは変えていないので、`npm run test:sharing-rules`は、流していない。
+   - 確かめていないこと: 実際のFirestoreの全拒否のrulesでの、直した後の表示（直す前の表示は、
+     rehearsalで見た。受付設定の読取は`getDocFromServer`で、cacheを使わないことを、codeで確かめた）。
+     emulatorでの、全拒否のrulesとの組み合わせ（emulatorの試験は、rulesを入れ替えない）。足した試験が、
+     直す前のcodeで失敗すること。性能（性能未確認。変えたのは、止まった理由を調べる処理だけである）。
+
+release候補のcommitと、その上での検査（2026-12-15）:
+
+- release候補は、commit `d983eb8`にした（M6のcodeの変更が、すべて入った最初のcommit。その後の
+  commitは、文書と記録だけである）。productionへのdeployと、productionのclient gateを開くことは、
+  行っていない。
+- 検査は、`D:\`の直下の一時作業ツリー（`D:\esp-m6-check`。`d983eb8`をcheckoutし、`npm ci`を行った。
+  未commitの変更は無い）で流した。logは、
+  `artifacts/sharing-m6-release-prep-20261214/logs/candidate-d983eb8-*.log`にある（git管理外）。
+
+| 検査                                                      | 結果                                                                                                                                                  |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run quality:local`                                   | 通過（unit 4,105件通過・skip 40件、integration 1,571件通過・skip 88件、worker 307件通過、ほか`2725f1a`のときと同じ項目）                              |
+| `npm run test:coverage`                                   | 通過                                                                                                                                                  |
+| `npm run test:sharing-rules`                              | 201件通過、失敗0件（emulator）                                                                                                                        |
+| `npm run test:sharing-client`                             | 40件通過（emulator）                                                                                                                                  |
+| `npm run test:browser:functional`（共有OFFのbuild）1回目  | **実行できなかった**（終了code 1）。buildは通ったが、4173番を別のsessionの試験が使っていて、試験用のserverを起動できなかった。試験は1件も走っていない |
+| `npm run test:browser:functional` 2回目                   | **不合格**。680件のうち、625件通過、skip 54件、失敗1件                                                                                                |
+| `npm run test:browser:functional` 3回目                   | 通過。626件通過、skip 54件、失敗0件（4並列、再試行なし、12.9分）                                                                                      |
+| `npm run test:a11y`                                       | 2件通過                                                                                                                                               |
+| `npm run test:sharing-browser`（共有ONのbuildとemulator） | 21件通過                                                                                                                                              |
+
+- 2回目の失敗の1件は、`shopping-cross-column-drag.spec.ts`の「OFF selection rejects reversed hall
+  buckets before drop: native」である。最初の起動が、復旧の画面（診断code
+  `first-install-identity-unavailable`）になり、30秒で時間切れになった。試験の本体には、進んでいない。
+  上の「利用者の判断を求める点」の3（最初の起動の通信を、やり直さない点）と、同じ症状である。その
+  修正は、別のsessionのbranchにあり、このbranchには入っていない。この失敗の原因を、このrunで
+  確かめたわけではない。失敗のときの画面の写しは、
+  `artifacts/sharing-m6-release-prep-20261214/logs/candidate-d983eb8-browser-functional-failed-test/`に
+  ある。
+- 1回目と2回目は、失敗のまま記録する。3回目の通過を、2回目の失敗の取り消しには使わない。
+- `d983eb8`では行っていないもの: 性能の測定（性能未確認。合格した測定は、`2725f1a`の共有OFFの
+  buildと、`ec50cd5`の共有ONのbuildの、各5回である）。test用projectでの手動の確認と、停止手順の
+  rehearsal（commit `2c2501d`と`2361f33`のbuildで行った。`2361f33`から`d983eb8`までに変わった製品の
+  codeは、止まった理由を調べる処理（`sharingSync.ts`の10行と、`roomService.ts`の38行）だけである）。
+  実際の接続設定で作った`d983eb8`のbuildの走査。
+- gateの判定（検証計画4章の「release候補での判定」）: `PASS`と書いたgateは、無い。G1は`FAIL`
+  （一般機能のbrowser試験の2回目の1件）、G0とG2〜G6は`NOT RUN`（自動試験の分は、release候補で
+  通った。手動の確認は、release候補のbuildでは行っていない）。trace matrixは、自動試験だけで
+  確かめる50行を`PASS`へ変えた。
+- 利用者の判断が要る点（release候補での判定について）:
+  1. G1の、起動の失敗の1件の扱い。(a) 起動の通信をやり直す修正（別のsessionのbranch）を取り込んだ
+     後のcommitを、新しいrelease候補にして、検査を流し直す。(b) 3回目の通過を、G1の証跡として
+     受け入れる（2回目の失敗は、記録に残す）。
+  2. 手動の確認（test用project、実際の端末、停止手順）の扱い。(a) release候補のbuildで、短い確認を
+     やり直す（test用projectへのdeployと書込の承認が要る）。(b) `2361f33`までのbuildでの確認を、
+     差分（止まった理由を調べる処理だけ）を確かめたうえで、受け入れる。
+  3. G0の、上限値と対応browserの確定。
+
+決定（2026-12-15、利用者）: 上の1は、(a)「修正を入れて流し直す」。2と3は、まだ決まっていない。
+
+2つの修正の取り込みと、新しいrelease候補（2026-12-15）:
+
+- このbranchへ、次の2つのbranchをmergeした（どちらも、mainから切ったbranchで、別のsessionが作った。
+  mergeの前に、製品のcodeの差分を読んだ。pushはしていない）。
+  - `fix/first-install-identity-fetch-retry`（commit `bd571fe`）: 最初の起動の、release identityの
+    通信が終わらなかったとき（通信の失敗、5xx、15秒の時間切れ、本文を読めない）に、300msと
+    1,000msの後の2回まで、やり直す。届いた応答の判定（4xx、形の崩れ、内容の不一致）は、1回の
+    ままで、起動の安全の検査は変えていない。変わるのは、`src/pwa/recovery/outerRecoveryAgent.ts`と、
+    その試験、`tests/browser/csp-full-flows.spec.ts`である。merge commitは`a28f38e`。
+  - `fix/sw-precache-bypass-http-cache`（commit `a6f0bbe`）: Service Workerのinstallが、precacheの
+    fileを、browserのHTTP cacheを使わずに取る（`cache: "reload"`）。上の「利用者の判断を求める点」の
+    6（rehearsalのR4で起きた`active-worker-identity-mismatch`）の修正である。変わるのは、`src/sw.ts`、
+    `src/sw.worker.test.ts`、`README.md`と、新しい試験`tests/browser/pwa-update-http-cache.spec.ts`で
+    ある。merge commitは`a27c8a9`。
+- mergeの競合: `src/sw.worker.test.ts`の1か所。両方のbranchが、同じ場所に試験の組を足していた。両方を
+  残した。このbranchの「消されたprecacheの入れ直し」（M6で足した）は、installと同じ処理を通るので、
+  入れ直しも`cache: "reload"`で取るようになった。その試験4件は、URLの文字列ではなくrequestを受ける
+  形へ直し、`cache: "reload"`であることを確かめるようにした。製品のcodeは、mergeの結果のままで、
+  手では変えていない。
+- 新しいrelease候補は、commit `a27c8a9`にした。`d983eb8`での判定（上）は、そのまま残す。
+- `a27c8a9`での検査（一時作業ツリー`D:\esp-m6-check`。未commitの変更は無い）: `npm run quality:local`が
+  **失敗した**。`verify:dependency-usage`が、取り込んだ試験`tests/browser/pwa-update-http-cache.spec.ts`の
+  `new URL("../../dist/", import.meta.url)`を、解決できない依存と判定した（こちらで見たのは、
+  `dist`が無い作業ツリーでの失敗である。修正を作ったsessionの報告では、`dist`があっても失敗し、
+  そのsessionは、この検査を流していなかった。commit `19abf29`のmessageの「`dist`をbuildした
+  ときだけ解決できる」は、確かめていない推測で、正しくない）。`quality:local`は、そこで止まったので、その後ろのtype、lint、unit、integration、
+  workerなどは、この実行では走っていない。同じ`a27c8a9`で、`npm run test:coverage`（5,993件通過）、
+  `test:sharing-rules` 201件、`test:sharing-client` 40件、`test:browser:functional`（628件通過、skip
+  54件、失敗0件）、`test:a11y` 2件、`test:sharing-browser` 21件は、通った。`a27c8a9`は、release
+  候補として不合格である。
+- 直し: commit `19abf29`で、その試験の1行を変え、`dist`の場所を、fileの場所からのpathとして求める
+  ようにした（製品のcodeは、変えていない）。`dist`が無い作業ツリーで、`verify:dependency-usage`が
+  通ることを確かめた。release候補は、`19abf29`に改めた。
+- `19abf29`での検査（同じ一時作業ツリー。`dist`を消してから流した。未commitの変更は無い。logは、
+  `artifacts/sharing-m6-release-prep-20261214/logs/candidate-19abf29-*.log`）。どれも、1回で通った。
+
+| 検査                                                      | 結果                                                                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `npm run quality:local`                                   | 通過（unit 4,113件通過・skip 40件、integration 1,571件通過・skip 88件、worker 309件通過、ほか） |
+| `npm run test:coverage`                                   | 通過                                                                                            |
+| `npm run test:sharing-rules`                              | 201件通過、失敗0件（emulator）                                                                  |
+| `npm run test:sharing-client`                             | 40件通過（emulator）                                                                            |
+| `npm run test:browser:functional`（共有OFFのbuild）       | 通過。682件のうち、628件通過、skip 54件、失敗0件（4並列、再試行なし、13.0分）                   |
+| `npm run test:a11y`                                       | 2件通過                                                                                         |
+| `npm run test:sharing-browser`（共有ONのbuildとemulator） | 21件通過                                                                                        |
+
+- gateの判定（検証計画4章の「release候補を改めた後の判定」）: `19abf29`では、`FAIL`のgateは無い。
+  `PASS`のgateも無い。G0〜G6は、`NOT RUN`である（自動試験の分は、通った。手動の確認は、`19abf29`の
+  buildでは行っていない）。
+- `19abf29`で行っていないもの: 性能の測定（性能未確認。起動の処理と、Service Workerのinstallを
+  変えた後は、測っていない）。`npm run test:release-a-browser`（Service Workerの修正を作ったsessionは、
+  自分のbranchで流した、と報告している。こちらでは流していない）。test用projectでの手動の確認と、
+  停止手順のrehearsal。実際の配信先での、Service Workerの更新。実際の接続設定で作ったbuildの走査。
+- 起動の失敗（`first-install-identity-unavailable`）は、修正を取り込んだ後の2回（`a27c8a9`と
+  `19abf29`の、一般機能のbrowser試験）では、出ていない。もともと、まれに起きる失敗なので、2回で
+  出なかったことは、直ったことの証明ではない。失敗した通信の原因は、分かっていない（修正は、
+  1回の失敗で起動が止まらないようにするものである）。
+- 残っている、利用者の判断: 上の2（手動の確認を、release候補のbuildでやり直すか）と、3（G0の、
+  上限値と対応browserの確定）。
+
+決定（2026-12-15、利用者）: 上の2は、(a)「短い確認をやり直す」。
+
+release候補のbuildでの、短い確認（2026-12-15 17:17〜18:00。test用project。記録は、
+`artifacts/sharing-m6-recheck-20261215/README.md`）:
+
+- 承認（利用者。その都度）: rulesとindexのdeployと、Hostingのpreview channelの作成。roomの作成。
+  buildの置き換え（2回）。全拒否のrulesへの切替と復帰。終了。片付け。
+- build: commit `19abf29`（release候補）と、commit `a9719a0`（更新を確かめるための、番号だけが違う
+  build。`19abf29`との差分は、配信用のscript 1 fileで、製品のcodeは同じ）。どちらも、source clean、
+  共有ON、test用projectの接続設定で作り、出力の走査が通った（実際の接続設定で作ったbuildの走査は、
+  これで行った）。
+- 配信: 配信用のscriptへ`--host-default-cache`を足し（commit `a9719a0`）、`index.html`が
+  `Cache-Control: max-age=3600`で返る状態にした。判断6の不具合（rehearsalのR4）が起きた条件と同じである。
+- 端末: desktop Chrome（host。Claudeが操作した）、desktop Edge（member）、AndroidのChrome（member）。
+  EdgeとAndroidは、利用者が操作し、結果は、利用者の報告である。
+- 結果（どれも、期待どおり。失敗は無い）:
+  1. 3人での、作成、招待からの参加、取り込み、購入の記録の同期（3台で1件ずつ）、退出、終了。終了の
+     後、hostとEdgeのeventは、端末に残った。
+  2. buildの置き換えと更新を、2回（`19abf29`→`a9719a0`→`19abf29`。最初に開いてから10分後と、その
+     9分後）。hostのChromeでは、2回とも、新しいService Workerのcacheの中の`index.html`が、新しい
+     buildのもので、更新の後にappが起動し、loginと「共有中」が残った。EdgeとAndroidも、2回とも
+     更新できた（利用者の報告）。
+  3. 全拒否のrulesの間、hostは「共有の受付を、運用側で止めています」と表示し、memberではなくなった
+     という文面と、一覧から外す案内は、出なかった（判断4の修正の確認。このときのbuildは`a9719a0`）。
+     EdgeとAndroidも、期待どおりだった（利用者の報告）。止めている間の変更（3台で1件ずつ）は、端末に
+     残った。
+  4. rulesを戻した後、hostは、自動では再開せず（判断5のとおり）、「もう一度つなぐ」で「同期済み」に
+     なり、止めている間の変更が送られた。EdgeとAndroidの分も、hostへ届いた。「要確認」は、出ていない。
+  5. 終了の後のEdge（前回は「不明」）: 「この共有ルームは終了しています」と、一覧から外す案内が出た
+     （利用者が、画像で示した）。
+- 行っていないもの: 検証計画12章の項目の全部（狭い幅、keyboard、機内モード、installした画面、
+  サイトデータを消した後の復帰）。受付設定の切替と、共有OFFのbuildの配信と戻し。memberを外す操作、
+  招待の作り直し、価格と数量とroute。5人での確認、1日を通した利用、端末のsleep。gate OFFとONの
+  buildでの、既存の操作とXLSXの出し入れ（`M-FLG-001`、`M-LOC-001`）。性能の測定（性能未確認）。
+- このappの中のbrowser（Claudeのdesktop appのbrowser pane）は、Service Workerを登録できず、appが
+  起動しなかったので、3台目には使えなかった。対象のbrowserではないので、製品の不具合としては
+  扱っていない。原因は、調べていない。
+- 片付け（17:59〜18:00。利用者の承認）: rulesを全拒否へ戻し、`sharingRooms`、`sharingInvites`、
+  `sharingUsers`、`sharingConfig`の文書をCLIで削除し、preview channelを削除した（channelの一覧は、
+  `live`だけ）。手元のbuildと、URLを書いたfileと、一時作業ツリーも消した。この確認の分の使用量は、
+  聞いていない。
+- gateの判定（検証計画4章の「release候補のbuildでの短い確認の後の判定」）: `PASS`のgateは、無い。
+  `FAIL`のgateも、無い。G0〜G6は、`NOT RUN`のままである（どのgateも、内容の一部しか、release候補で
+  実行していない）。
+- 残っている、利用者の判断: 3（G0の、上限値と対応browserの確定）。
+
+決定（2026-12-15、利用者）: 上の3は、「この案で確定」。未決だった6件（要件定義8.2）を、仮置きの値のまま
+確定する。地図の上限だけは、手元で測ってから確定する。
+
+G0の未決事項の確定（2026-12-15）:
+
+| ID            | 事項                 | 確定した値                                                      |
+| ------------- | -------------------- | --------------------------------------------------------------- |
+| `SHR-DEC-002` | 商品上限             | 300件                                                           |
+| `SHR-DEC-007` | 正式browser          | PCのChrome、PCのEdge、AndroidのChrome、Androidのinstallした画面 |
+| `SHR-DEC-023` | Firestoreのregion    | 東京（production用projectを作るときに決まる）                   |
+| `SHR-DEC-029` | 地図の上限           | 1 roomに6枚、1枚は圧縮後で3.6 MBまで                            |
+| `SHR-DEC-030` | hallへの手動割り当て | hostが管理する共有data                                          |
+| `SHR-DEC-031` | routeの送信の間隔    | 最後の変更から3秒                                               |
+
+- 地図の上限の測定（手元だけ。Firestoreも、emulatorも使っていない。appの圧縮の処理をそのまま使った。
+  記録とscriptは、`artifacts/sharing-m6-map-size-20261215/`）:
+
+| 地図                                                       | マス      | 圧縮前   | 圧縮後  | part | 上限に対する割合 |
+| ---------------------------------------------------------- | --------- | -------- | ------- | ---- | ---------------- |
+| 実際の地図（既存のfixture。1日分、blockが115）             | 36,385    | 3.28 MB  | 0.20 MB | 1    | 5.6%             |
+| 実際の地図を、15万マスまで並べたもの                       | 150,000   | 13.5 MB  | 0.82 MB | 1    | 22.7%            |
+| 15万マスの全部に、数字、8色のどれか、4辺の線を入れたもの   | 150,000   | 39.1 MB  | 0.82 MB | 1    | 22.7%            |
+| 空の15万マス                                               | 150,000   | 67 byte  | 69 byte | 1    | 0.0%             |
+| 実際の地図を、16回並べたもの                               | 582,160   | 53.2 MB  | 3.20 MB | 4    | 88.8%            |
+| 15万マスの全部に、違う数字、違う色、違う色の線を入れたもの | 150,000   | 40.1 MB  | 6.16 MB | ―    | 送る前に断る     |
+| 実際の地図を、32回並べたもの                               | 1,164,320 | 106.6 MB | 6.40 MB | ―    | 送る前に断る     |
+
+- 実際の地図と、15万マスの地図は、どちらも、part 1つ（90万byte）に収まった。実際の地図を16回
+  並べたもの（約58万マス）は、上限（3.6 MB）に収まり、32回並べたものは、収まらなかった。上限を
+  超える地図は、圧縮の処理が、送る前に断った（`too-large`）。圧縮して、展開し直した内容は、どれも、
+  元と同じhashだった。
+- 「違う数字、違う色」の地図は、圧縮が効かないように作ったもので、実際の地図の形ではない。
+- 圧縮と展開の時間は、開発機で、実際の地図が約0.3秒と約0.1秒、15万マスが約1〜2秒と約0.5〜1秒だった
+  （各1回。記録の中にある）。Androidの端末では、測っていない。
+- 画面確認用のevent dataは、使っていない（実際の配置図から取り出した、既存のfixtureで測った）。
+- `SHR-DEC-030`は、codeとrulesを読んで確かめた: 手動割り当ては、日ごとの設定の文書
+  （`layout/current`の`assignments`）にあり、書けるのは、hostだけである（rules）。memberの端末では、
+  品目の編集dialogのhallの選択を止める（その試験がある）。appを動かしては、確かめていない。
+- `SHR-DEC-031`は、実装の値（`SHARED_SEND_DELAY_MS`、3秒）を、そのまま確定した。
+- 確定しても、確かめていないまま残ること: 5人での利用と、1日を通した利用の、実際のFirestoreでの
+  使用量。低速回線と、性能の低いAndroidでの、最初の参加の時間。desktopのbrowserの幅を狭めた表示。
+  routeの送信の間隔の操作感。Androidの端末での、地図の圧縮と展開の時間。iOS。
+- G0の判定: 確定する事項は、すべて確定した。上の「確かめていないこと」を残したまま、G0を`PASS`と
+  書くかどうかは、利用者の判断を待つ（それまでは、`NOT RUN`のままにする）。
+
+決定（2026-12-15、利用者）: G0は、「`PASS`と書く」。上の「確かめていないこと」が残ることを承知のうえでの
+判断である。検証計画4章へ、G0を`PASS`、G1〜G6を`NOT RUN`と書いた。残っている、利用者の判断は、無い。
+G1〜G6を`PASS`にするには、release候補のbuildで、それぞれのgateの残り（検証計画4章の「release候補で
+実行していないもの」）を行う必要がある。
+
+決定（2026-12-15、利用者）: G1の残りの手動の確認を、「続けて行う」。共有OFFのbuildと共有ONのbuildを、
+手元で動かして確かめる。
+
+G1の残りの手動の確認（2026-12-15。記録は`artifacts/sharing-m6-g1-manual-20261215/README.md`）:
+
+- 条件: commit `19abf29`の、共有OFFのbuildと共有ONのbuild（一時作業ツリーで、未commitの変更が無い
+  状態から作った。buildの出力の検査は、どちらも通過）。手元の`vite preview`。開発機のChrome（Claudeが
+  操作）と、アプリ内ブラウザ（更新の確認だけ）。dataは、作り物のevent（300品目）、既存の作り物のXLSX
+  （150品目）、repositoryにある地図のfixture。loginと、共有の画面を開く操作と、test用projectへの書込は、
+  行っていない。画面確認用のevent dataは、使っていない。
+- 共有OFFのbuild（`M-FLG-001`、`M-LOC-001`、`M-NFR-001`）: 共有の入口と、共有の語は、出なかった。
+  共有のdatabaseは、作られなかった。通信は、同じ配信元と、開発機のfiltering softwareがpageへ足すもの
+  だけで、Firebase、Googleへの通信は、0件だった。backupの復元、購入状態と数量の変更、売切の回答の記録、
+  実行モード、再読み込みの後の保持、XLSXの取り込み（150件）、XLSXの出力、出力したXLSXの取り込み直し
+  （300件。内容は元と同じ）、地図の表示、検索は、どれも期待どおりだった。
+- 共有ONのbuildを、共有を開かずに使う（`M-FLG-004`、`M-LOC-001`）: 入口（「共有を開く」）は出る。
+  開かない間、Firebaseのchunkは読み込まれず、Firebase、Googleへの通信は0件で、loginの画面は出なかった。
+  backupの復元、購入状態と数量の変更、再読み込みの後の保持、XLSXの取り込みと出力、実行モード、地図の
+  表示は、共有OFFのbuildと同じ結果だった。出力したXLSXは、共有OFFのbuildの出力と、出力の時刻の1か所
+  だけが違った。
+- 共有ONから共有OFFへ戻す（同じaddressで、配信するbuildを差し替える）: 更新の案内が出た時点で、共有の
+  入口が消え、eventと、購入状態、数量は、そのまま残った（Chrome）。更新の適用は、アプリ内ブラウザで
+  見た（tabを閉じて約25秒の後に開き直すと、適用されていた。dataなし）。共有OFFから共有ONへ戻す向きも、
+  アプリ内ブラウザで見た（約50秒の後に適用。起動は止まらなかった）。
+- 分かったこと1（判断が要る）: 同じcommitの、共有OFFのbuildと共有ONのbuildは、Service Workerのcacheの
+  名前と、release identityのfileの名前が、同じである。名前を決める`variantId`が、共有の設定を含まない
+  ためである（2つのbuildで、同じ値だった）。中身は違う（`sw.js`など7 file）。そのため、差し替えの後、
+  新しいService Workerがinstallされた時点で、動いている古いService Workerのcacheが、新しいbuildのfileで
+  上書きされ、更新を適用する前から、画面が新しいbuildのものになる。更新の後も、古いbuildだけにあるfile
+  （共有のchunk 7つ）が、cacheに残る。見た範囲では、起動は止まらず、dataは残った。ただし、`src/sw.ts`の
+  作り（更新の間は、1つのbuildのfileだけを使う）とは、違う動きである。運用計画7.1の4（client gate
+  OFF版の配信）は、同じcommitで設定だけを変えたbuildになるので、この動きになる。commitが違うbuild
+  どうしでは、起きない。
+  - 選択肢: (a) codeとbuildの仕組みは変えず、この動きを運用計画7.1へ書く。(b) cacheの名前と、release
+    identityのfileの名前が、buildの中身で変わるように直す（buildの仕組みの変更。共有機能とは別の部品。
+    既存の更新の試験と、証跡の検証scriptに影響する）。(c) gateを切り替えるbuildは、必ず、別のcommitで
+    作る、と運用で決める。
+  - 利用者の判断を待つ。それまで、codeも、運用計画も、変えていない。
+- 分かったこと2（appの不具合ではない）: Chromeでは、tabを閉じて開き直しても、更新が「待ち」のままだった
+  （10秒、45秒、6分の後）。Chromeを操作する道具で「新しいtabで開く」を使うたびに、同じ画面がもう1つ、
+  道具のtab groupの外に開いたまま残っていたためである（Service Workerから見える画面の数と、同期のlockを
+  持つ画面で確かめた。新しいportで、開いた直後から2つあった）。appの更新は、同じaddressの画面がすべて
+  閉じるまで適用されない。残った画面は、道具からは閉じられないので、利用者に、閉じてもらう。
+- 確かめていないこと: 性能（性能未確認）。EdgeとAndroidでの同じ確認。Chromeでの、更新の適用の後の状態。
+  実際の配信先（HTTPS）での、同じcommitのbuildどうしの差し替え。共有を開いた後、roomに参加した後に、
+  共有OFFのbuildへ戻したときの動き（release候補では、行っていない）。共有ONのbuildでの検索。
+- 最初に復元した作り物のeventは、地図の画面が白紙だった。作り物の地図が、マスを1つも持たないためで
+  ある（backupの中を読んで確かめた）。不具合ではない。
+- G1の判定: G1の内容（room link、共有database、feature OFF回帰）のうち、release候補で実行していなかった
+  手動の確認（`M-FLG-001`、`M-LOC-001`）は、行い、期待どおりだった。ただし、上の「分かったこと1」の扱いが
+  決まっていない。これをG1の判定でどう扱うかは、利用者の判断を待つ（それまで、`NOT RUN`のままにする）。
+
+決定（2026-12-15、利用者）: 上の「分かったこと1」は、「直さず記録、G1 `PASS`」。選択肢の(a)である。
+
+- codeと、buildの仕組みは、変えない。release候補は、commit `19abf29`のままである。
+- この動きを、運用計画7.1へ書いた（同じcommitで設定だけを変えたbuildへ置き換えると、更新を適用する前に、
+  画面が新しいbuildのものになる。古いbuildだけにあるfileが、cacheに残る）。
+- 直す場合の案（cacheの名前を、buildの中身で変わるようにする。または、`variantId`に共有の設定を含める）は、
+  M6では行わない。行うかどうかは、決めていない。
+- 承知のうえで残ること: 更新の案内が出ている間、古いService Workerの下で、新しいbuildの画面が動く。
+  この状態で起動が止まらないことは、今回の数回（ChromeでON→OFF、アプリ内ブラウザで両方向。手元の
+  配信）で見ただけである。実際の配信先、Edge、Android、roomに参加した後では、見ていない。
+- G1の判定: `PASS`（検証計画4章）。G1の内容は、すべて、release候補`19abf29`で実行し、通った。性能は、
+  G5の内容で、測っていない（性能未確認）。残っている、利用者の判断は、無い。
+
+G2〜G6の残りのうち、手元だけでできる確認（2026-12-15。G1の決定の後。記録は
+`artifacts/sharing-m6-g2-g6-local-20261215/README.md`）:
+
+- 残りの項目（検証計画4章の「release候補で実行していないもの」）を、3つに分けた。
+  - 承認なしで、手元だけでできるもの: G2の83件の照合のemulatorの側。G4の複数tab。G5の、共有中の
+    Service Workerの更新、狭い幅、keyboardとfocus、色以外の状態の表示。G6（検証計画16章）の
+    「explicit fallbackとXLSX退避」のうち、emulatorで見られる分。今回、行った（下）。
+  - 利用者の承認が要るもの（test用projectへの操作）: rulesとindexのdeploy、Hostingのpreview channelの
+    作成とbuildの配置、実際のFirestoreへの書込と削除（G2の83件、G3、G4、G6）、終わった後の片付け
+    （全拒否のrulesのdeploy、文書の削除、channelの削除）。行っていない。
+  - 利用者の操作が要るもの: Google login、consoleでの受付設定の文書の変更と使用量の読み取り、Google
+    Cloud consoleでの戻り先の登録、EdgeとAndroidの端末の操作。行っていない。
+- 条件: commit `19abf29`の一時作業ツリー（未commitの変更が無い状態。`npm ci`）で、emulator用の設定の
+  build（共有ON）を作った。Firebaseのemulator、Playwrightのchromium、1並列、再試行なし。dataは、既存の
+  作り物のevent（3品目）。test用projectと実際のFirestoreには、触れていない。Google loginも、行って
+  いない。画面確認用のevent dataは、使っていない。
+- 行った検査と結果（どれも、`19abf29`のbuild）:
+  1. rulesの83件の照合のemulatorの側（`artifacts/sharing-m2-real-check-20261211/emulator-run.mjs`を、
+     そのまま実行）: 83件すべて想定どおり（許可46、拒否37）。実際のFirestoreの側は、行っていない。
+     2026-12-11の実際のprojectでの83件は、今のrulesより前のrulesでのものである（rulesの最後の変更は
+     `72e2913`）。
+  2. 共有中に、実際のService Workerを通してappが更新された場合
+     （`artifacts/sharing-m6-release-prep-20261214/pwa-update/`を、そのまま、`19abf29`から`a9719a0`への
+     更新で実行）: 3回実行して、3回通過。
+  3. 狭い幅（320×568と375×812。新しい確認用のscript）: hostとmemberの共有の画面を、25の場面で写した
+     （50枚）。横scrollと、左右からはみ出す要素は、0件。主な操作の部品（12種類）は、画面の中にあり、
+     高さは44px以上だった（同期の表示の中の「要確認を開く」だけ、90×32）。状態は、語と記号で出る
+     （「✓ 共有：同期済み」「× 共有：接続待ち（未送信 1件）」「！ 共有：要確認 1件」「！ 共有：
+     共有停止中」）。
+  4. keyboardだけの操作（同じscript）: 共有を開く、login、作成、URLのcopy、招待の作り直しと停止の確認、
+     memberの退出、hostの終了を、Tab、Enter、Space、Escだけで行えた。focusは、dialogを開いた直後と、
+     画面が切り替わった後は見出し、確認では「やめる」、やめた後と、Escで閉じた後は、開いたbuttonへ
+     戻った。Tabで、dialogの外へは出なかった。loginの往復の直後にEscで閉じたときだけ、focusは、pageに
+     なる（dialogが、loginから戻ったときに自動で開くので、戻る先のbuttonが無い）。
+  5. 1つの端末の2つのtab（同じscript）: 2つ目のtabは、共有中のeventが編集不可で、理由が出る。入力は
+     拒否され、行の表示は戻り、serverは変わらない。1つ目のtabを閉じると、2つ目のtabが引き継ぐ。
+     再読み込みの後は、同期済みになり、その後の入力がserverへ届く。
+  6. 終了の後の、memberの端末（同じscript）: 自分で気づいて「共有停止中」と案内を出し、その後も、
+     eventを変更でき、XLSXを出力できた。
+- 実行の回数: 1は1回、2は3回。3〜6のscriptは、有効な実行が2回。1回目は、狭い幅だけが通過し、ほかの
+  3件は失敗した。3件とも、scriptの誤り（期待の取り違えと、その画面に無い部品を待ったこと）で、製品の
+  動きは、期待どおりだった。scriptを直した2回目は、4件すべて通過した。その前に、configの誤りで
+  起動しなかった実行が、1回ある。
+- 気づいた点（利用者の判断を待つ。5の中）: 担当でないtabは、担当のtabの変更を表示しない（設計どおり）。
+  その古い表示のまま担当を引き継ぐと、再読み込みの前に、同期の表示が「要確認 1件」になる。要確認の
+  dialogは、1つ目のtabが購入済にした品目について、「前回この端末で行い、まだ送っていない変更です」
+  「この端末の変更: 未購入」「サーバーが確定した内容: 購入済」と出す。この「この端末の変更」は、
+  2つ目のtabで行った変更ではなく、古い表示とserverの内容との違いである。
+  - 何も選ばなければ、serverへは、何も送られなかった。再読み込みすると、要確認は消え、品目は「購入済」に
+    なった。
+  - 「この端末の変更をもう一度送る」を選んだ場合は、試していない。codeを読んだ限りでは、古い値が
+    送られ、1つ目のtabの購入の記録が取り消される（`src/features/sharing/data/sharingSync.ts`の、起動の
+    ときの判定は、端末の内容とserverの内容が違い、送信待ちの記録も無いとき、「前回この端末で行い、
+    まだ送っていない変更」として扱う）。
+  - eventの画面には、再読み込みを求める表示は出ない（共有の画面の中にだけ、出る）。
+  - 設計書11章は、引き継いだtabへ再読み込みを示す、と書いている。古い表示が「要確認」として出ることは、
+    書いていない。同じ端末の別のtabでの同時の編集は、通常の利用の前提ではない（`AGENTS.md`）。
+    ただし、この場面は、tabを閉じただけで起きる。
+  - 選択肢: (a) codeは変えず、この動きを、設計書11章と運用計画へ書く。(b) 引き継いだtabが、古い
+    表示のまま送受信を始めないように直す（例: 引き継いだときに、保存済みのeventを読み直す。または、
+    再読み込みまで、編集不可のままにする）。release候補のcommitが変わり、検査のやり直しが要る。
+    (c) M6では扱わず、公開の後の課題として記録する。
+  - codeも、文書の仕様も、変えていない。
+- 行っていない検査（どれも、利用者の承認か操作が要る）: G2の、実際のFirestoreでの83件。G3の、実際の
+  Google loginとtest用projectでの、memberを外す操作、招待の作り直しと停止、価格と数量とroute、hostの
+  品目の追加と削除、地図の入れ替え、5人での確認。G4の、機内モード、別のappからの復帰、installした
+  画面、sleep、長い時間の切断、実際の端末での複数tab。G5の、検証計画12章の項目の、対象のbrowserと
+  端末での確認。G6の、受付設定の切替、共有OFFのbuildの配信と戻し、5人での利用、1日を通した利用、
+  無料枠の実測、16章の残り。
+- 確かめていないこと: 性能（性能未確認。`npm run test:browser:short`は、実行していない）。実際の端末の
+  幅と向き、desktopのbrowserの窓を狭めた表示（見たのは、Playwrightのviewportである）。地図とrouteの
+  画面の、狭い幅とkeyboard。出力したXLSXの中身（大きさだけを見た）。installした画面とChromeのtabの
+  組み合わせ。担当のtabに未送信の変更が残ったまま閉じた場合。EdgeとAndroid。
+- gateの判定: G2〜G6は、`NOT RUN`のままにする。どのgateも、内容の一部を、emulatorと手元で確かめた
+  だけである。期待した結果に反したものは、無い（`FAIL`は、無い）。trace matrixの行の状態も、
+  変えていない。
+
+決定（2026-12-15、利用者）: 上の「気づいた点」は、「直さず記録」。選択肢の(a)である。
+
+- codeは、変えない。release候補は、commit `19abf29`のままである。
+- この動きを、設計書11章（「M1の実装で決まった点」の、lockの引き継ぎ）と、運用計画9章（同じ端末で、
+  2つの画面で開いている場合の注意）へ書いた。この場面では、「要確認」で選ばずに、再読み込みする。
+- 直す場合の案（引き継いだときに、保存済みのeventを読み直す。または、再読み込みまで編集不可のままに
+  する）は、M6では行わない。行うかどうかは、決めていない。
+- 承知のうえで残ること: 古い表示のまま引き継いだ画面で、「この端末の変更をもう一度送る」を選ぶと、
+  担当だった画面で行った変更が、取り消される（codeを読んだ限り。動かしては、確かめていない）。
+  再読み込みを求める案内は、eventの画面には出ない。installした画面とtabの組み合わせ、実際の端末、
+  担当の画面に未送信の変更が残ったまま閉じた場合は、見ていない。
+- gateの判定は、変わらない（G4は、残りの確認が済んでいないので、`NOT RUN`のまま）。
+
+決定（2026-12-15、利用者）: G2〜G6の残りの、進め方の4点。
+
+1. 5人での確認（G3、G6）: 「3人で行う」。今あるGoogle account 3つと、3台で行う。5人での確認は、
+   行っていないものとして書く。
+2. 1日を通した利用と、無料枠の実測（G6）: 「今回の分だけ読む」。test用projectでの確認の後に、その日の
+   使用量を、利用者がconsoleで読み、記録する。1日を通した利用は、行っていないものとして書く。
+3. 性能の測定（G5）: 「確認の後に行う」。test用projectでの確認が終わった後に、`19abf29`で、
+   `npm run test:browser:short`を実行する。それまでは、性能未確認である。
+4. 検証計画16章の残り: 「rulesの修正のdeployと戻し」「listener断からの収束」「期限切れroomの削除」を、
+   test用projectで行う。「無料枠の超過時の表示と回復」は、行わない（実際に超過させるのが難しい。
+   表示と回復は、emulatorの自動試験にある）。
+
+この決定の時点で、test用projectへの操作は、まだ、1つも承認されていない。操作ごとに、承認を得てから行う。
+1と2で「行っていない」と書くものが残るので、G3とG6は、今回の確認が済んでも、`PASS`にはならない。
+
+G2〜G6の残りの、test用projectでの確認（2026-12-15 23:54〜2026-12-16 02:50。記録は
+`artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）:
+
+1. rulesとindexのdeploy（2026-12-15 23:54。承認は「deployしてよい」）: `19abf29`と同じrulesとindexを、
+   test用projectへdeployした。成功。
+2. G2の、実際のFirestoreでの83件の照合（2026-12-16 00:01〜00:09。承認は「実行してよい」）: 確認用のpageを
+   開発機のChromeで開き、hostと2人目のaccountで、段階A〜Dを実行した。83件すべてが、`19abf29`での
+   emulatorの結果と同じだった（許可46、拒否37）。確認が書いた作り物の文書は、段階Dで消した。
+   - loginと、受付設定の文書（`sharingConfig/runtime`）の作成と、gateの切替は、利用者が行った。pageの
+     操作は、Claudeが行った。
+   - 準備の中で行ったこと: `http://localhost:4195`に、以前の確認（`d4471f9`のbuild）のappのService Workerが
+     残っていて、確認用のpageの代わりにappが表示されたので、その登録を外した（そのaddressのappのdataと
+     cacheは、消していない）。pageの配信は、backgroundのcommandで行い、終わった後に止めた
+     （`.claude/launch.json`は、このsessionからは編集できなかった。変えていない）。
+   - G2の判定: `PASS`（検証計画4章）。G2の内容は、すべて、release候補`19abf29`で実行し、通った。
+     期限切れ、同時の参加、remove、招待の再発行、大きいbatchは、実際のFirestoreでは行っていない
+     （emulatorの試験にある）。
+3. 配信するbuild（手元の準備。test用projectへの操作ではない）: `19abf29`を、未commitの変更が無い一時作業
+   ツリーで、共有ON、test用projectの接続設定で作った（`npm run build:release-a`。build IDは`19abf29`、
+   source clean）。`scan-dist.mjs`での走査は、通った（秘密鍵、emulatorのaddress、source mapは無い）。
+   この時点では、配信先へは、まだ置いていない。
+
+この時点で、test用projectのrulesは、release候補のrulesで、受付設定の3つのgateは、開いている。確認が
+終わったら、全拒否へ戻し、文書を消す（承認が要る）。
+
+続き（2026-12-16 00:12〜02:50。どれも、release候補`19abf29`のbuild。3台: hostはdesktop Chromeで、Claudeが
+操作して画面を見た。member 1はdesktop Edge、member 2はAndroidで、利用者が操作し、結果は利用者の回答に
+よる。hostへ届いた変更と通知は、Claudeが見た。dataは、作り物のevent（300件、地図4枚）である）:
+
+4. 配信先の作成（00:12。承認は「作ってよい」）: test用projectのHostingのpreview channelへ、3のbuildを
+   置いた。配信先のbuild IDは、手元のbuildと同じだった。
+5. G3の、3人での確認（00:17〜01:0x）: login、作成、QRとURLからの参加、取り込み、購入の記録、価格、数量、
+   route、hostの品目の追加と削除、地図の入れ替え、memberを外す操作、招待の作り直しと停止、新しい招待での
+   参加し直しを行い、期待に反した結果は、無かった。
+   - 行っていないもの: 5人での確認（上の決定の1）。
+   - 確かめていないこと: memberの画面の文面の多く（止めた招待を開いたときの文だけ、写しで見た）。
+     00:44に、外したmemberが参加者へ戻っていた経緯（どの招待で参加したか。作り直す前の招待が使えなかった
+     ことは、利用者が見ている）。
+6. G4とG5の、端末での確認（01:1x〜01:27）: Androidで、機内モード、別のappからの復帰、sleep（2〜3分）、
+   縦と横、installした画面とChromeのtabの組み合わせ、長めの切断（10分）。Edgeで、logoutと再login、
+   keyboardでの共有の画面の開閉、狭い幅（共有、地図、回る順番）、cacheとstorageの消去の後の再login。
+   利用者の回答は、まとめて「全部期待どおり」。切断やsleepの間にもう一方の端末で行った変更と、戻した後の
+   変更は、hostへ届いた（6件。印は、それぞれ行った人のものだった）。
+   - 行っていないもの: Androidでのkeyboard。地図とrouteの画面の、keyboardだけでの操作。desktop Chromeでの、
+     logoutと再login、cacheの消去。desktopのbrowserの2つのtabを、実際のprojectで（emulatorでは、上の
+     「手元だけでできる確認」の5で見た）。devtoolsでの、通信先とCache Storageと保存場所の確認。
+7. G6の、受付設定の切替（01:3x〜01:50。consoleの操作は、利用者）: `writesEnabled`を`false`にすると、
+   hostの変更は端末に残り、「共有停止中」と理由が出た。`true`へ戻して「もう一度つなぐ」を押すと、
+   送られた。`createEnabled`が`false`の間、hostの作成は、理由を示して断られた。`joinEnabled`が`false`の
+   間、退出したmember 1の参加は、受け付けられなかった（利用者の回答。画面の文面は、聞いていない）。
+   戻した後、member 1は参加し直せた。作成は、02:44に、2つ目のeventで行えた（その後、すぐ終了した）。
+8. G6の、共有OFFのbuildの配信と戻し（01:52〜02:08。承認は「置いてよい」「置き直してよい」）: 同じ
+   配信先のbuildを、`19abf29`の共有OFFのbuildへ差し替えた。3台とも、更新の適用の後に、appが起動し、
+   共有の入口が消え、eventと内容が残った（hostでは、Firebaseのchunkを読み込まないことと、変更を保存
+   できることも見た）。共有ONのbuildへ置き直すと、3台とも、共有が戻り、OFFの間の変更は、黙って送られず、
+   「要確認」に出て、選んでから送られた。
+   - 更新の案内が出ている間の画面は、hostでは、2回とも、古いbuildのままだった（G1の確認で見た、
+     「更新を適用する前から、画面が新しいbuildになる」動きは、ここでは起きなかった）。
+9. 検証計画16章の3件:
+   - rulesの修正のdeployと、直前のrulesへの戻し（02:11〜02:15。承認は「deployしてよい」「deployし直して
+     よい」）: repositoryのrulesは変えず、確認用のscript（`rules-rehearsal.mjs`）が、招待の作成だけを
+     拒否するrulesを一時folderに作り、deployした。hostで、招待の作成が断られ、品目の変更は送られた。
+     repositoryのrulesをdeployし直すと、招待を作れた。確認用のrulesを置いていたのは、約3分である。
+   - listener断からの収束: 6の、機内モードと、長めの切断で見た。
+   - 期限切れroomの削除（02:2x〜02:40）: 利用者が、consoleで、roomの期限を過去へ書き換えた。3台とも、
+     「共有停止中」と、期限切れの文と、案内を出した。hostでは、その後の変更が端末に残り、送る列へは
+     入らなかった。利用者が、consoleで、roomの文書2つ（期限切れのものと、G2の照合で終了したもの）を
+     消した（下の階層も消える、と表示された。手間は、数クリック）。
+10. 片付け（02:46〜02:5x）: rulesを全拒否へ戻した（承認は「戻してよい」）。`sharingRooms`、
+    `sharingInvites`、`sharingUsers`を消した（承認は「3つを削除してよい」。消えた文書の数は、分からない。
+    consoleでは、見ていない）。
+    - 利用者の決定で残したもの: 受付設定の文書（`sharingConfig`。次の確認で使い回す）。配信先（2026-12-22に
+      自動で消える。`19abf29`の共有ONのbuild）。
+    - ほかに残っているもの: indexの定義、Authenticationのuser、Google側のclientへ登録した戻り先のaddress
+      （期限の後に、利用者が消す）。手元の一時作業ツリー（性能の測定のため。その後に消す）。
+
+期待と違った点（1件。利用者の判断を待つ）: 運用者がconsoleでroomの文書を消すと、そのroomを作った
+accountは、appの「一覧から外す」で、そのroomを外せない。
+
+- 見たこと（1回）: 9の削除の後、hostで「もう一度つなぐ」を押すと、「この共有ルームのメンバーではなく
+  なっています（退出したか、作成した人が外しました）。」と出た。「一覧から外す」は、「この操作は許可されて
+  いません。」で断られた。参加しただけの2台は、外せた（利用者の回答）。利用者が、consoleで、hostの
+  accountの文書（`sharingUsers`）の`hostedRoomIds`と`joinedRoomIds`を空にした後は、hostでも外せた。
+- codeを読んで分かったこと: 「一覧から外す」は、`roomService.ts`の`leaveRoom`を呼ぶ。roomの文書が
+  読めないとき、`leaveRoom`は、`joinedRoomIds`からだけroomを除く。rulesは、`joinedRoomIds`が
+  `hostedRoomIds`をすべて含むことを求めるので、作ったaccountの書込は、断られる。`hostedRoomIds`から除く
+  のは、`closeRoom`（「共有を終了する」）だけで、roomの文書があるときにしか使えない。
+- 起こりうること（確かめていない）: 作成できるroomは、同時に2つまでで、`hostedRoomIds`の件数で数える。
+  作った人が終了しないまま、運用者がroomを消すと、その枠が戻らず、2つたまると、新しく作れなくなる。
+  出る文面も、この場合の事実と合わない。
+- 運用計画11章の後始末の手順には、作ったaccountの文書を直すことが、書かれていない。hostが終了した
+  roomの文書が、`closed`の状態でserverに残ること（今回、1つ残っていた）と、それを消すことも、
+  はっきりとは書かれていない。
+- 選択肢: (a) codeは変えず、運用の手順へ、作ったaccountの文書を直すことと、`closed`のroomの文書を消す
+  ことを足す。(b) roomの文書が無いときに、作ったaccountが`hostedRoomIds`からも除けるように直す（clientと、
+  場合によってrules。release候補のcommitが変わり、検査のやり直しが要る）。(c) M6では扱わず、公開の後の
+  課題として記録する。
+- codeも、rulesも、運用の文書も、変えていない。
+
+行っていないもの（この確認の後も残る）: 5人での確認。1日を通した利用。無料枠の超過時の表示と回復。
+rulesの逸脱時の封じ込め。期限切れroomの削除の、中断と再実行。止まった後の、実際の端末でのXLSXへの出力。
+所要時間の計測。性能（性能未確認。`npm run test:browser:short`は、実行していない）。確認の後の使用量の
+読み取り（確認の前の値は、read 7,722、write 1,584、delete 1,422。無料枠の1日の途中の値である。確認の後の値は、2026-12-16の09時ごろに読んだ。下の「G5の小さい残り」）。
+
+gateの判定（検証計画4章）: G3、G5、G6は、`NOT RUN`のままにする（G3は5人、G5は性能など、G6は5人・1日の
+利用・無料枠の実測・16章の残りを、release候補で実行していない）。G4は、残りとして挙げていた項目を、
+すべて、release候補で実行し、期待どおりだったので、`PASS`と書く（含まれないものは、検証計画4章に
+書いた）。`FAIL`と書いたgateは、無い。期待と違った点は、運用者がconsoleで行う削除の後の動きで、G6の
+内容（16章の「期限切れroomの定期削除」）に当たる。G6は、もともと`NOT RUN`のままである。
+
+決定（2026-12-16、利用者）: 正式なreleaseまでの残りは、「最小の道筋で進む」。Claudeが示した、次の案で
+ある。
+
+1. 共有OFFのbuildの性能の測定（`npm run test:browser:short`。承認は「行ってよい」）の結果を待つ。
+2. 上の「期待と違った点」は、選択肢の(a)にする。codeとrulesは変えず、運用の手順（運用計画11章）へ、
+   roomを作ったaccountの文書を直すことと、`closed`のroomの文書を消すことを足す。release候補は、commit
+   `19abf29`のままである。確認の後の使用量は、利用者が読む。
+3. G5の小さい残り（Androidでのkeyboard、devtoolsでの確認）を行う。
+4. G3とG6の残り（5人での確認、1日を通した利用、無料枠の超過）と、共有中（roomに入った状態）の性能は、
+   行っていないものとして明記したまま、受け入れる。G3とG6は、`NOT RUN`のままになる。
+5. productionの準備は、その後に、別の作業として立てる（M6の中では、行わない）。
+
+- 承知のうえで残ること: roomを作ったaccountは、運用者がroomを消した後、運用者がそのaccountの文書を直す
+  まで、appの「一覧から外す」でroomを外せない。出る文（「メンバーではなくなっています（退出したか、
+  作成した人が外しました）」）は、この場合の事実と合わない。作成の枠が戻らないことは、起こりうることと
+  して書いただけで、動かしては、確かめていない。直す場合の案（選択肢の(b)）は、M6では行わない。
+- 4で受け入れるもののうち、検証計画17章の「仮上限と無料枠の実測がない」に関わる実測は、短い利用の分
+  だけである（2026-12-15の12分の利用と、2026-12-16の約2時間の利用）。5人・1日の値は、無い。
+
+共有OFFのbuildの性能の測定（2026-12-16。記録は`artifacts/sharing-m6-performance-20261216/README.md`）:
+
+- 対象と環境: commit `19abf29`。未commitの変更が無い一時作業ツリーで、`npm run test:browser:short`を
+  実行した（共有の設定なし。一般機能は4並列・再試行なし、性能4群は1並列・再試行なし）。
+- 1回目（03:01〜03:17）: 一般機能のbrowser試験が、625件通過、3件失敗、54件skipで、runnerは、性能4群を
+  実行せずに止まった。性能は、未確認のままである。
+  - 失敗した3件は、どれも、試験の最初の起動の待ちで、「読み込み中...」の画面が、5秒たっても消え
+    なかった（復旧の画面ではない）。3件は、36秒の間に起きた。同じ1分ほどの間、ほかのworkerで通過した
+    試験も、所要時間が、ふだんの2〜4秒から6〜14秒に伸びていた。開発機の全体が、遅くなっていたと
+    みられる。
+  - 遅くなった原因は、分かっていない。このsessionは、その時刻に、commandを実行していない。Windowsの
+    event logには、その時刻の記録は無かった。5秒より後にappが起動したかどうかは、見ていない。
+  - 同じcommitの一般機能のbrowser試験は、2026-12-15に、1回で通っている（628件）。今回の失敗は、その
+    通過で取り消さない。検証計画4章の状態の付け方に従い、G1の状態を、`FAIL`と書いた。扱いは、利用者の
+    判断を待つ（最初のrelease候補`d983eb8`のときと、同じ扱いである）。codeも、試験も、変えていない。
+  - M4bの後と、2026-12-14の測定で起きた起動の失敗（5.5b。最初の起動の通信が失敗して、復旧の画面に
+    なり、30秒の時間切れになった）とは、症状が違う。今回は、復旧の画面は出ておらず、「読み込み中...」の
+    まま、試験の5秒の待ちを超えた。最初の起動の通信をやり直す修正（`19abf29`に入っている）の後に、
+    復旧の画面になる失敗は、今回も出ていない。
+  - 決定（2026-12-16、利用者）: この失敗の扱いは、「2回目の結果で決める」。同じ条件でのやり直し
+    （2回目。別のrunとして記録する）の結果を見てから、G1の状態を決める。それまで、G1は`FAIL`のままに
+    する。
+- 2回目（03:22〜04:20。1回目と同じ作業ツリー、同じcommit、同じcommand）: 全部通過した。runの`status`は
+  `passed`、source stateは`clean`、profileは`short`（各5回、`completionEligible: true`）、性能4群は
+  1並列・再試行なしである。
+  - 一般機能のbrowser試験: 628件通過、54件skip、失敗0件。1回目に失敗した3件も、通った。
+  - 性能4群: `shopping` 16ケース、`range` 20ケース、`drag` 8ケース、`transfer` 100ケースが通過し、
+    証拠の検証は、4群とも`passed`だった（全144ケース）。
+  - 最も遅い値（runの記録から、手元のscriptで読み出した）: `shopping`が中央値49.0ms・95%点53.5ms
+    （基準65／100ms）、`range`が76.9ms・84.5ms、`drag`が75.7ms・99.8ms、`transfer`が116.6ms・127.8ms
+    （3群の基準は160／160ms）。`transfer`の保存の補助は、51.1ms・53.2msだった。
+  - これは、`19abf29`の、共有OFFのbuildの、各5回の測定の合格である。共有を有効にしたbuildは、
+    `19abf29`では、測っていない（`ec50cd5`での合格は、流用しない）。roomに入った状態は、どのcommitでも、
+    測っていない（性能未確認）。10回（`completion`）では、測っていない。
+  - 1回目の失敗は、2回目では起きなかった。1回目の記録は、そのまま残す。G1を`PASS`へ戻すかどうかは、
+    利用者の判断を待つ（それまで、`FAIL`のままにする）。
+  - 決定（2026-12-16、利用者。2回目の結果を見たうえで）: G1は、「PASSへ戻す」。1回目の失敗は、開発機の
+    全体が遅くなっていた間の、試験の起動の待ちの時間切れとして記録し、G1の判定の妨げにはしない。
+    検証計画4章のG1を`PASS`へ戻し、trace matrixの`SHR-NFR-001`を`PASS`にした。承知のうえで残ること:
+    開発機が遅くなった原因は、特定していない。5秒より後にappが起動したかどうかは、見ていない。
+  - 元のrunの全体は、2つとも、作業ツリーの`artifacts/dnd-selection-rendering/after/`に写した（gitの
+    管理の外）。一時作業ツリーは、その後に消した。
+
+G5の小さい残り（最小の道筋の3。2026-12-16 09時台。記録は`artifacts/sharing-m6-devtools-20261216/README.md`、
+検証計画4章の「devtoolsでの確認」）:
+
+- 利用者の承認と回答（2026-12-16）: test用projectへの`19abf29`のrulesとindexのdeployは、「deployしてよい」。
+  roomを1つ作って終了する操作は、「作って終了してよい」。全拒否へ戻す操作は、「戻してよい」。文書の削除は、
+  「sharingRooms、sharingUsersを削除して良い（sharingInvitesはそもそも存在しない為）」。使用量は、
+  「読み取り9641書き込み3076削除2697」。Androidの外付けのkeyboardは、「Androidでのキーボード操作は原則
+  しない」。
+- devtoolsでの確認（`19abf29`の共有を有効にしたbuild、test用projectの配信先、開発機のdesktop Chrome。
+  Claudeが操作して読んだ）: 作り物のevent（300件）でroomを1つ作り、招待のlinkを別のtabで開き、roomを
+  終了した。次のことを見て、どれも期待どおりだった。
+  - 配信先のorigin以外の通信先は、設計7.5の3つだけである。
+  - consoleへの出力と、CSPの違反は、0件である。
+  - Cache Storageは、配信先のoriginの44件だけである。
+  - 招待の秘密は、localStorage、sessionStorage、IndexedDBに、無い（hostの画面と、招待のlinkを開いた画面）。
+  - 招待のlinkを開いた後、addressにfragmentは無く、履歴を戻って進めても、戻らない。
+- 気づいた点（1件）: 招待のlinkを開いたpageでは、browserの読み込みの計測記録
+  （`performance.getEntriesByType("navigation")`）に、開いたときのURLが、pageを閉じるか読み込み直すまで
+  残る。appのcodeは、これを読まず、保存も送信もしない（`src/`と`public/`を検索して見た）。
+  - 決定（2026-12-16、利用者）: 「記録して受け入れる」。codeは変えず、設計7.2へ注記を足した。release
+    候補は、`19abf29`のままである。
+- Androidでのkeyboard: 行っていない。利用者の指定で、確認の対象から外した。
+  - 決定（2026-12-16、利用者）: `AGENTS.md`へ、利用の前提として「書き足す」。`AGENTS.md`へ、節を1つ足し、
+    検証計画12章の項目へ、注記を足した。
+- 使用量: 確認の前（09時ごろ）の値は、read 9,641、write 3,076、delete 2,697だった。前日からの3台での
+  確認の前の値（read 7,722、write 1,584、delete 1,422）と、同じ1日の枠の中である。無料枠の2割に
+  届かない。devtoolsでの確認の後の値は、読んでいない。
+- 片付け: rulesを全拒否へ戻し（exit 0）、`sharingRooms`と`sharingUsers`を消した（どちらもexit 0。消えた
+  ことは、読んでいない）。`sharingConfig`と、配信先（2026-12-22に、自動で消える）は、残してある。
+- 見ていないもの: 共有中の編集の通信。Chromeの履歴の画面。logoutの後の保存場所。EdgeとAndroidでの、
+  同じ確認。
+- 見込みの誤り（Claude）: 承認を伺うときに、書込を「数十件の見込み」と書いたが、eventは300件で、作成の
+  書込は300件を超える。
+- gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。G5に
+  残るのは、共有を有効にしたbuildの性能（`19abf29`では測っていない）、共有中の性能（行わない決定）、
+  地図とrouteの画面のkeyboardだけでの操作、desktop Chromeでのlogoutと再login・cacheの消去である。
+- 最小の道筋の1〜4は、これで終わった。残るのは、5（productionの準備を、別の作業として立てる）である。
+  M6では、production用projectの準備、productionへのdeploy、productionのclient gateを開くことは、
+  行っていない。
+
+### 5.8 productionの準備（M6の後の、別の作業）
+
+5.7の「最小の道筋」の5に当たる。M6とは別のsessionで行う。手順の案と、決まっていない点は、
+[運用計画](./sharing-feature-operations.md) 13章にある。本節には、行ったこと、行っていないこと、
+利用者の決定を書く。
+
+守ること（着手のときの指示）:
+
+- production用projectの作成と設定、rulesとindexのdeploy、Firestoreへの書込と削除、Firebase CLIの
+  login、consoleでの変更、Vercelへのdeploy、client gateを開くこと、push、PRの作成、mergeは、利用者の
+  承認を得るまで行わない。承認は、その1回の操作だけのものとして扱う。
+- project ID、account、接続設定の値、addressは、repository、commit、報告へ書かない。test用projectの
+  接続設定は、読むだけにし、productionへ流用しない。service accountのkeyは、扱わない。
+- rules、index、製品のcodeを変える必要が出たら、変える前に、理由と案を利用者へ示す。
+- 測っていない性能は、「性能未確認」と書く。過去の記録と合否は、書き換えない。
+
+着手（2026-12-16。branch `claude/vigilant-nobel-fa9d56`。開始点は、M6のbranchの先頭`881bf16`）:
+
+- 行ったこと（読むだけ）: `AGENTS.md`、`CLAUDE.md`、運用計画、本書の5.7、検証計画の4章・12.1・16章・
+  17章、trace matrixの1章、M6の引き継ぎnoteを読んだ。`.github/workflows/`、`vercel.json`、
+  `vite.config.ts`、`config/provider-policy.json`、buildと配布のscript、releaseの文書を読んだ（一部は、
+  読むだけの補助のagentに調べさせ、要点を自分で読み直した）。
+- 行ったこと（手元の操作）: 自分のbranchを、M6のbranchの先頭へ進めた（fast-forward）。利用者の決定の
+  後に、`git fetch origin main`を1回行った（mainは、`d239eb5`のままで、branchを切った位置から動いて
+  いない）。
+- 行っていないこと: production、test用project、Vercelへの操作。push、PR、merge。Firebase CLIの実行。
+  build、試験、測定の実行。
+
+調べて分かったこと（文書とcodeを読んだ結果。動かしては、いない）:
+
+1. productionへbuildが届く経路が、文書の間で食い違っている（運用計画13.1）。検証計画12.1は、deployは
+   手動のworkflowだけが行う、と書き、`docs/各フェーズのFormal Exit達成.md`は、mainへのpushでVercelが
+   自動で配布するのが従来の運用だ、と書いている。手動のworkflow（`Foundation release`）は、productionへの
+   配布を実行しておらず、共有の6つの値を受け取るstepも無い。
+2. Git連携の自動deployが有効なら、mainへのmergeそのものが、productionへの配信になる。共有が無効の
+   buildでも、CSPの通信先の追加、Service Workerのfileの取り方、最初の起動の通信のやり直しは、今の
+   利用者へ届く。既存のIndexedDBの定義は、変えていない。
+3. 公開されるcommitは、release候補の`19abf29`ではなく、mainのmerge commitになる。`19abf29`の後の
+   commitは、文書、証跡、`AGENTS.md`だけである（`git diff 19abf29 HEAD`で、製品のcode、rules、index、
+   試験、設定、workflowに差が無いことを見た）。
+4. mainとの差は、124 commitである。PRでは、`foundation-quality`（共有が無効のbuildでの検査一式）と、
+   `sharing-rules`（emulatorでのrulesとroom操作の試験）が走る。共有を有効にしたbuildと、共有のbrowser
+   試験は、CIに無い。
+5. 実際のprojectへdeployするscript（`artifacts/sharing-m2-real-check-20261211/project-cli.mjs`）は、
+   test用の設定fileを既定で読む。production用の手順は、運用計画3章で「未整備」だった。
+6. 運用計画に、決まっていない点が残っている: productionのserver gateを開く順、API keyの制限、置いた
+   rulesの確かめ方、監視の頻度、accountの削除の手順、緊急停止の所要時間（運用計画13.8）。
+
+利用者への報告と、決定（2026-12-16）:
+
+- 公開までの手順の一覧（運用計画13.2の形）、gateの状態、判断材料、文書の食い違いを報告し、どこまで
+  進めるかを伺った。
+- 決定: 「手元の準備を進める」。対象は、文書の下書きとcommitだけである。pushは、しない。
+- この決定で行ったこと: 運用計画へ13章（productionの準備と、最初の有効化の案）を足し、3章と冒頭から
+  参照した。検証計画12.1へ、配信の経路の食い違いの注記を足した。本節を書いた。製品のcode、rules、
+  index、試験、設定は、変えていない。
+
+Vercelの自動deployについての回答と、その後に分かったこと（2026-12-16。上のcommit `6bcfeb8`の後）:
+
+- 利用者の回答: Git連携の自動deployは、「無効」。
+- 回答の後に行ったこと（GitHubから読むだけ。何も変えていない）: `gh`で、release用のworkflowの実行の
+  一覧と、deploymentの記録を読んだ。
+  - `Foundation release`のworkflowは、1回も実行されていない（一覧が空だった）。
+  - Vercelがproductionへ配信した最後の記録は、2026-08-04の、commit `806794d`である（基盤の計画書が、
+    現状の説明の基準にしているcommitと同じ）。mainは、そこから598 commit進んでいる。
+  - Vercelの画面やCLIからの手動の配信は、この記録に残らない。今のproductionが配信しているbuildの
+    commitは、利用者がVercelの画面で見るまで、分からない。
+- 帰結（運用計画13.1の末尾、13.5）:
+  - mainへmergeしても、productionへは届かない。いま、mainのbuildをproductionへ届ける、動いている経路が
+    無い。共有を公開するには、先に、配信の方法を決める必要がある（運用計画13.5の(ア)〜(エ)）。
+  - productionへの最初の配信は、共有だけでなく、前に配信したbuildより後の、mainのすべての変更を運ぶ。
+    前に配信したbuildを使っている端末が、実際のdataを持ったままmainのbuildへ更新される場合は、M6でも、
+    この作業でも、確かめていない（基盤の計画の対象である）。
+- この回答で行ったこと: 運用計画13.1、13.2、13.5、13.8と、検証計画12.1の注記へ、上を書き足した。
+  製品のcode、rules、index、試験、設定は、変えていない。productionとVercelには、触れていない。
+
+配信の方法の決定（2026-12-16。上のcommit `346d812`の後）:
+
+- 利用者へ、配信の方法の4つの案（運用計画13.5の(ア)〜(エ)）と、それぞれの注意を示した。
+- 決定（利用者）: 「Vercelで手動配信」（(イ)）。決まったのは、方法である。配信、push、PR、mergeは、
+  まだ承認されていない。
+- 承知のうえで残ること（利用者へ伝えた。運用計画13.5）: 正式なworkflowと、その段階ごとの確認を通ら
+  ない。前に配信したbuildが2026-08-04のものであれば、その後の基盤の変更（Service Workerの更新の方式、
+  CSP、保存の処理の分割など）が、共有と一緒に、1回で、今の利用者へ届く。mainのbuildが、Vercelのbuildの
+  環境で通るかは、確かめられていない。
+- この決定で行ったこと: 運用計画13.5へ、決定と、手動の配信で進める順（案）を書き、13.8の11へ決定を、
+  12へ新しい判断の点を足した。buildの検証が、providerがbuildする場合の状態を受け付けることを、codeで
+  読んだ（`scripts/verify-release-a-build.mjs`、`scripts/lib/release-build-input.mjs`）。製品のcode、
+  rules、index、試験、設定は、変えていない。productionとVercelには、触れていない。
+
+利用者がVercelの画面で見た結果（2026-12-16。上のcommit `490d3b9`の後）:
+
+- 利用者の回答: Vercelでは、手動の配信で、2026-12-09が最新になっている（commit `5f6cb9a`。GitHubの記録は
+  2026-08-04のままである）。画面から、commitを選んで配信できる。buildのcommandとNodeの版、Productionの
+  環境変数は、確認の方法を尋ねられたので、伝えた（まだ、結果は聞いていない）。
+- この回答で改めた、こちらの推定（運用計画13.1の末尾）:
+  - 「mainのbuildをproductionへ届ける、動いている経路が無い」は、違っていた。Vercelからの手動の配信が、
+    今の経路である。GitHubの記録だけから推定したのが、誤りのもとである（手動の配信が記録に残らない
+    ことは、そのときに書いていた）。
+  - 「最初の配信は、8月からのmainのすべての変更を運ぶ」も、当てはまらない。`5f6cb9a`とmainの先頭の
+    差は、`README.md`だけである（`git diff 5f6cb9a main`で見た）。次の配信が運ぶのは、共有のbranchの
+    変更である。
+- 手元で見たこと: `5f6cb9a`と共有のbranchは、Nodeの版とbuildのcommandが、同じである（`package.json`）。
+- 行ったこと: 運用計画13.1、13.5、13.8へ、上を書き足した。製品のcode、rules、index、試験、設定は、
+  変えていない。productionとVercelには、触れていない。
+
+Vercelの設定の回答（2026-12-16。上のcommit `35e1c74`の後）:
+
+- 利用者の回答: Nodeの版の設定は、`24.x`。環境変数に、`VITE_`で始まる名前が「ある」（画面の写しで
+  示された。値は、伏せられていた）。
+- 写しにあったのは、古い共有の試作のものとみられる8つの名前（`VITE_SUPABASE_`で始まる3つ、
+  `VITE_SHARING_EDGE_GUARD_URL`、`VITE_SHARING_PUBLIC_GATE_ENABLED`、`VITE_SHARING_CONTRACT_VERSION`、
+  `SHARING_PUBLIC_GUARD_`で始まる2つ）である。今の6つの名前（運用計画2.1）は、写しの範囲には、無かった。
+- 手元で確かめたこと: この8つは、今のproductionのcommitでも、共有のbranchでも、どこからも読まれて
+  いない。通常のbuildは、知らない`VITE_`の名前で止まらない（運用計画13.1の末尾）。
+- 残っていること: 一覧の全体に、今の6つの名前が無いことの確認（利用者）。古い8つを消すかどうか
+  （決めていない。消さなくても、影響しない）。
+- 行ったこと: 運用計画13.1へ、上を書き足した。製品のcode、rules、index、試験、設定は、変えていない。
+  productionとVercelには、触れていない。
+
+pushとPRの順についての方針（2026-12-16。上のcommit `e26fdd9`の後）:
+
+- こちらは、pushとPRを先に進め、CIを待つ間にほかの準備を並べる順を勧めて、承認を伺った。
+- 利用者の方針: pushとPRは、最後に、製品版として行う。
+- 帰結（運用計画13.5）: production用projectの準備、rulesとindexのdeploy、受付設定の文書、手元の確認は、
+  pushの前にできる。Vercelからの配信と、productionでの確認は、pushの後にしかできない（Vercelの画面は、
+  GitHubにあるcommitを選ぶ）。
+- 承知のうえで残ること（利用者へ伝えた）: GitHubのCIが動くのは、最後になる（共有のcodeで、GitHubのCIが
+  動いたことは、無い）。GitHubにある共有の作業は、M4bまで（`c4bea7e`）で、その後の74 commitは、開発機に
+  だけある（`git ls-remote`と`gh`で見た）。
+- 行ったこと: 運用計画13.5へ、方針と、新しい順（案）を書き、13.8へ13を足した。push、PRの作成は、
+  行っていない。製品のcode、rules、index、試験、設定は、変えていない。productionとVercelには、触れて
+  いない。
+
+今のproductionのbuildからの更新の、手元の確認（2026-12-16。上のcommit `9b99f26`の後）:
+
+- 利用者の承認: 「手元で確かめる」。
+- 行ったこと: `D:\`の直下の一時作業ツリー2つで、`5f6cb9a`（今のproduction）と、`9b99f26`（作業branchの
+  先頭。共有は無効）を、`npm ci`と`npm run build:release-a`でbuildした（どちらも、buildの検証を通った）。
+  開発機の同じaddressで、前者へ、完全版のExcelからeventを1つ復元し、配信を後者へ差し替えた。browserは、
+  Playwrightのchromiumで、profileを残したまま、開く、閉じる、を繰り返した。
+- 結果: 2回行い（案内を使わずに閉じる場合と、案内の「保存して更新準備」を押してから閉じる場合）、
+  2回とも、閉じて開き直すと、新しいbuildが動いた。IndexedDBの12個の保存先は、記録の数も、中身の
+  SHA-256も、差し替えの前と同じだった。databaseの版は、11のままだった。復旧の画面、consoleのerror、
+  CSPの違反は、無かった。更新の後に、品目の購入の状態を1回変え、開き直しても、変えた後のままだった。
+- 行っていないこと: installしたPWAと実機での確認。Vercelでのbuildと配信。共有が有効なbuildへの更新。
+  2回目以降の繰り返し。性能の測定（性能未確認）。push、PRの作成。
+- 片付け: 一時作業ツリー、browserのprofile、画面の写しは、消した。
+- 記録: `artifacts/sharing-production-prep-20261216/update-check/`（script、結果、README）。製品のcode、
+  rules、index、試験、設定は、変えていない。production、Vercel、Firebaseには、触れていない。
+- 気づいたこと（直していない）: 更新の案内は、飾りの無い文字で、画面の上の端に出る。今のproductionの
+  buildでの表示で、共有の変更によるものではない。
+
+production用projectの準備（2026-12-16。上のcommit `54f9101`の後）:
+
+- 利用者の承認: 「projectの準備へ進む」。操作は、利用者が、Firebaseの画面で行う。開発機のClaudeは、
+  画面を操作せず、production用projectを見ていない。
+- 利用者の報告: projectの作成、Firestoreの作成、Googleのloginの有効化の3つが、終わった（運用計画13.2の
+  3-1〜3-3）。案内した設定は、運用計画13.3に書いた。
+- 残り: web appの登録と、接続設定のfile（3-4）、Google側のclientへの戻り先の登録（3-5）。案内した
+  ところである。rulesとindexのdeploy（4-1〜4-3）は、まだ承認されていない。
+- 同じ日の、利用者の報告: 3-4と3-5が、終わった。これで、運用計画13.2の3-1〜3-5は、利用者の報告の
+  うえでは、すべて終わった。
+- 開発機で確かめたこと: production用の接続設定のfileの形（5つの項目、値の形、test用の値と違うこと、
+  app IDとclient IDのprojectの番号が同じで、test用とは違うこと）。値は、表示していない（運用計画13.3）。
+- 確かめていないこと: Firebaseの画面の設定そのものと、登録された戻り先。
+- deployの実行の方法の決定（同じ日、利用者）: 「専用scriptで進める」。production専用のscript
+  （`artifacts/sharing-production-prep-20261216/production-cli.mjs`）を書いた。production用の設定fileから
+  だけproject IDを読み、test用と同じなら止まり、削除のcommandを持たず、deployには`--confirm production`が
+  要る（運用計画13.4）。手元の検査（`check`）と、確認の無いdeployが止まることだけを、試した。
+  productionへは、まだ、1回もつないでいない。4-1（accountの確認）と4-2（deploy）は、それぞれ、承認を
+  得てから行う。
+- 4-1の実施（同じ日。利用者の承認「読むだけで確かめる」の後）: scriptの`whoami`と`access`を実行した。
+  CLIにloginしているaccountで、production用projectを読めた。databaseは、既定の1つで、`STANDARD`、
+  `asia-northeast1`、この日の作成だった（運用計画13.4）。productionへつないだのは、この読み取りが
+  初めてである。何も変えていない。4-2（deploy）は、まだ行っていない。
+- 4-2の実施（同じ日。利用者の承認「deployする」の後）: scriptの`deploy-rules --confirm production`で、
+  production用projectへ、`firebase/firestore.rules`と`firebase/firestore.indexes.json`をdeployした
+  （commit `8d21016`、12.0秒、成功）。productionを変えたのは、これが初めてである。index定義は、読み戻して、
+  repositoryの定義と同じだった。rulesの中身の読み戻しは、していない（利用者に、画面で見てもらう）。
+  受付設定の文書（4-3）は、まだ無いので、作成、参加、業務writeは、どれも通らない。記録は、運用計画13.4。
+- scriptの直し: index定義の比較が、projectの返す既定の値（`ttl: false`）で「違う」と出たので、比較を
+  直した。deployのcommandは、変えていない。
+- 4-3と、rulesの見比べ（同じ日。利用者の報告）: 利用者が、Firebaseの画面で、置かれたrulesを見て、
+  受付設定の文書（`sharingConfig/runtime`）を、3つのgateを`false`にして作った、と報告した。開発機からは、
+  どちらも読んでいない。これで、運用計画13.2の3-1〜4-3（production用projectの準備と、rules、index、
+  受付設定）は、終わった。pushの前に残るのは、Vercelの環境変数の一覧の確認（利用者）と、pushの前に
+  clientをつないで確かめるかどうかの判断（運用計画13.8の13）である。
+- pushの前のloginの確認（同じ日。利用者の決定「開発機で確かめる」）: commit `9e58307`を、production用の
+  設定で、共有を有効にしてbuildし、開発機の`http://localhost:4195`で配信した。共有の画面が、loginの前の
+  表示まで出ることを見た。loginは、まだ試していない（Google側への、開発用の戻り先の一時的な登録と、
+  loginの操作は、利用者が行う）。productionのappと、Vercelは、変えていない。記録は、運用計画13.8の13。
+- loginの結果（同じ日。利用者の報告）: 開発機の配信から、production用projectへ、loginできた。Vercelの
+  配信先からのlogin、Android、installしたPWAは、まだ確かめていない。一時的に足した戻り先と、開発機の
+  配信は、この時点では、まだ残っている。
+- 受付を止めている表示（同じ日。利用者の報告）: loginした状態で、仮のeventの「共有を始める」を押すと、
+  「共有の受付を、運用側で止めています」と出た。roomは、作られていない。その後、開発機の配信を止め、
+  一時作業ツリーを消した。足した戻り先を消すことと、確認に使ったbrowserのdataを消すことは、利用者へ
+  頼んだ。これで、pushの前の確認（運用計画13.8の13の(a)）は、終わった。pushの前に残るのは、Vercelの
+  環境変数の一覧の確認（利用者）と、最後の段の前に決める点である。
+- push（同じ日。利用者の承認「pushする」の後）: branch `claude/vigilant-nobel-fa9d56`を、GitHubへpushした
+  （先頭は`e2b6af2`。GitHubの側の先頭が同じであることを、読み戻して確かめた）。それまでGitHubに無かった
+  commitは、85個である。mainとの差は、140 commit、329 fileである。pushの前に、production用とtest用の
+  接続設定の値（5項目ずつ）、projectの番号、gitのmail addressが、先頭のfileにも、GitHubに無かった
+  85個のcommitの変更にも、無いことを確かめた（どれも0件。値は、表示していない）。mainは、変わって
+  いない（`d239eb5`）。Vercelの自動deployは無効なので、productionのappは、変わっていない。pushだけでは、
+  CIは動かない（`quality.yml`は、PRと、mainへのpushで動く）。PRは、まだ作っていない。
+- 気づいたこと（同じ日）: GitHubに、tag `1.9.9.2`があった（mainの先頭`d239eb5`を指す。この作業で
+  作ったものではない）。
+- 行ったこと: 運用計画13.3へ、進み具合を書いた。test用の接続設定のfileは、項目の名前と形だけを読んだ
+  （値は、表示していない）。製品のcode、rules、index、試験、設定は、変えていない。
+
+gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。対象は、
+commit `19abf29`である。mainのcommitでは、検査も、性能の測定も、行っていない（性能未確認）。
+
+利用者の判断を求める点（1の方法のほかは、どれも、決まっていない。案は、運用計画13.8）:
+
+1. productionへ配信する方法は、Vercelからの手動の配信に決まった（上）。今のproductionのbuildは、
+   `5f6cb9a`である（上）。そのbuildからの更新は、手元で確かめた（上）。残るのは、利用者がVercelの
+   環境変数の一覧の全体に、運用計画2.1の6つの名前が無いことを見ることである。
+2. `NOT RUN`のgateが3つ残る状態で、productionを有効にするかどうか。「行っていないものとして明記した
+   まま受け入れる」という決定（5.7）はあるが、有効にするという決定は、記録に無い。検証計画17章の
+   「releaseしない条件」のうち、「仮上限と無料枠の実測」は短い利用の分だけ、「rollbackまたは停止手順の
+   検証」はtest用projectとFirebase Hostingでの分だけである。
+3. mainのcommitへ、gateの判定をどう引き継ぐか（運用計画13.8の1）。
+4. productionへのdeployの実行の方法（運用計画13.8の2）と、置いたrulesの確かめ方（同3）。
+5. API keyの制限、server gateをふだん開けておくか、監視の頻度と目安、accountの削除の手順、緊急停止の
+   所要時間（運用計画13.8の4〜8）。
+6. どの手順まで進めるか（運用計画13.2の2-1以降は、どれも、まだ承認されていない）。
+
 ## 6. 主な変更予定箇所
 
-| 現行path                                                | 予定する変更                                           |
-| ------------------------------------------------------- | ------------------------------------------------------ |
-| `src/App.tsx`                                           | 共有sessionと既存event stateを接続する最小adapter      |
-| `src/components/EventListScreen.tsx`                    | room作成／参加の入口                                   |
-| `src/features/app-shell/components/AppMainContent.tsx`  | 共有入口のprops接続                                    |
-| `src/features/app-shell/components/AppHeaderShell.tsx`  | 共有中・offline・未送信状態                            |
-| `src/features/app-shell/components/AppOverlayLayer.tsx` | 作成、参加、競合、終了dialog                           |
-| `src/features/sharing/`                                 | domain、Supabase adapter、sync coordinator、hooks、UI  |
-| `src/types/item.ts`                                     | `localEventId`を含むevent metadataと共有projectionの型 |
-| `src/utils/indexedDB.ts`                                | version migrationと共有専用store                       |
-| `src/hooks/useIndexedDbPersistence.ts`                  | event ID migrationの接続。共有replicaの正本にはしない  |
-| `src/features/events/recordOps.ts`                      | rename／delete時の安定event ID維持                     |
-| `src/features/events/bulkAdd.ts`                        | 手動event作成時のmetadata／安定ID                      |
-| `src/features/events/exportFlow.ts`                     | version付きXLSXへのevent ID出力                        |
-| `src/features/events/fileImport.ts`                     | legacy／restore／別copy importの判定                   |
-| `src/xlsx/engine/eventWorkbookEngine.ts`                | format versionと`localEventId`のcodec                  |
-| `src/lib/supabase.ts`                                   | SDK導入phaseで型付きadapterとして新規作成              |
-| `src/lib/database.types.ts`                             | local migrationから再生成                              |
-| `supabase/migrations/`                                  | schema、RPC、RLS、server gate                          |
-| `supabase/tests/`                                       | RLS、RPC、競合、冪等性、保持のDB試験                   |
-| `vite.config.ts`／`vercel.json`                         | Supabase通信とCSPを必要最小限に制限                    |
+| 現行path                                                                                   | 予定する変更                                                                  |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `src/features/sharing/`                                                                    | domain、Firebase adapter、bridge、sync、hooks、UI（新規）                     |
+| `firebase/`                                                                                | Firestore rules、index、emulatorの設定（新規）                                |
+| `src/app/commands/applicationMutationCoordinator.ts`                                       | 受信した変更を反映する専用の依頼。確定した変更の通知                          |
+| `src/app/ports/ItemEntryRulesPort.ts`、`src/app/state/itemEntryRules.ts`                   | 入力の規則を画面へ渡す境界（M4で新規）                                        |
+| `src/app/state/useApplicationSnapshot.ts`                                                  | sharing bridgeとの接続                                                        |
+| `src/App.tsx`                                                                              | 共有sessionの最小の接続。品目編集dialogの経路の扱い                           |
+| `src/components/EventListScreen.tsx`                                                       | login状態の1行、eventごとの「共有」、参加中のroom                             |
+| `src/features/app-shell/components/AppSideMenu.tsx`                                        | 開いているeventの「共有」                                                     |
+| `src/features/app-shell/components/AppHeaderShell.tsx`                                     | 共有中・offline・未送信状態                                                   |
+| `src/app/ports/ExternalItemChangePort.ts`、`src/app/state/externalItemChangeAdapter.ts`    | 受信した変更を反映する境界（M4で新規）                                        |
+| `src/features/consistency/domain/eventMutations.ts`                                        | renameとdeleteの確定をsharing bridgeへ知らせる接続                            |
+| `src/features/events/itemOps/crud.ts`                                                      | 手動の1件追加の発番を`crypto.randomUUID()`へ                                  |
+| `src/app/commands/useMapEditorCommands.ts`、`src/app/commands/useMapRouteCommands.ts`      | 共有中のmemberの入口の制御、hostの変更をsharing bridgeへ知らせる接続          |
+| `src/features/consistency/domain/`                                                         | 受け取った地図、hall、日ごとの設定を反映する専用の計画（再取り込みとは別）    |
+| `src/utils/mapDataPersistence.ts`                                                          | 地図の詰めた形を、送信用にも使う（形を変えない）                              |
+| `src/components/map/MapView.tsx`、`src/features/map/routing/`                              | 他のmemberのrouteの表示（回る順番を外から渡す入口）                           |
+| `vite.config.ts`                                                                           | feature flagとFirebase接続設定の注入（`define`）、SDKの分割                   |
+| `scripts/lib/artifact-builder-core.mjs`、`scripts/provider/vercel-command-environment.mjs` | buildへ渡せる環境変数の名前の一覧へ追加                                       |
+| `config/csp-policy.json`、`vercel.json`、`src/pwa/cspPolicy.test.ts`                       | `connect-src`へFirebaseの通信先を追加（3つを同じ変更で）                      |
+| `config/direct-dependency-usage.json`                                                      | 追加する依存の登録                                                            |
+| `config/architecture-policy.json`                                                          | 起動経路からFirebase SDKへ到達しない規則                                      |
+| `scripts/verify-architecture.mjs`                                                          | 起動経路の検査で、静的importだけを辿る指定（M1で追加）                        |
+| `config/toolchain-versions.json`                                                           | 追加する依存の版の固定と、重複packageの基準値（M1で`firebase`を追加）         |
+| `src/app/ports/EventEditGuardPort.ts`、`src/app/state/eventEditGuard.ts`                   | このtabで編集してはいけないeventを、application stateへ伝える境界（M1で新規） |
+| `src/vite-env.d.ts`                                                                        | 注入する定数の型（M1で追加）                                                  |
+| `package.json`                                                                             | emulatorとrules試験のcommand                                                  |
+| `README.md`                                                                                | 共有機能の説明と、cloud同期がない前提の記述の修正（公開時）                   |
+
+2026-12-14に、M4までの実装と照合して、上の表を直した。
+
+- 当初の表にあった`src/app/commands/useShoppingItemMutationCommands.ts`（入口の制御）と
+  `src/features/app-shell/components/AppOverlayLayer.tsx`（作成、参加、競合、終了のdialog）は、
+  変更していない。入口の制御は、入力の規則（上の表）を読む各画面と、`src/App.tsx`にある。共有の
+  dialogは、`src/App.tsx`が置く共有の画面（`SharingPanel`）と、同期の帯にある。
+- 表に無かった変更: 品目を入力する画面（`src/components/`の`ShoppingItemCard.tsx`、
+  `ShoppingList.tsx`、`ItemEditDialog.tsx`、`LimitedPurchaseDialog.tsx`、`ImportScreen.tsx`、
+  `FocusMode.tsx`、`focus/FocusModeDialogs.tsx`、`focus/LimitedPurchaseMissingListView.tsx`、
+  `map/CellItemsPopup.tsx`）、`src/components/ItemEntryNotice.tsx`（新規）、
+  `src/hooks/usePostEventCheckStaleTargets.ts`、`src/features/app-shell/components/AppMainContent.tsx`、
+  `src/index.tsx`（起動時のfragmentの読み取り）、`src/sw.ts`（precacheの入れ直し）。
+- 地図とrouteの行（`useMapEditorCommands.ts`など）は、M4bの予定であり、まだ変更していない。
+
+2026-12-14に、M4bの実装と照合して、次を足す。
+
+- `src/app/commands/useMapEditorCommands.ts`、`src/app/commands/useMapRouteCommands.ts`、
+  `src/utils/mapDataPersistence.ts`、`src/features/map/routing/`は、変更していない。memberの入口は
+  `src/App.tsx`（地図の取り込み、編集の画面を開く入口、その日に使う地図の選択）と、入力の規則
+  （`ItemEntryRulesPort`。品目の編集dialogのhallの選択）で止めた。hostの変更は、入口ごとに知らせる
+  接続を作らず、保存が終わった後の通知（M4の`notifyCommitted`と同じ場所）で、保存内容が変わったか
+  どうかを見て拾う。地図の詰めた形は、既存の保存の処理（`src/persistence/internal/persistenceCore`）の
+  ものを使った。
+- 新しい境界: `src/app/ports/ExternalMapLayoutPort.ts`と`src/app/state/externalMapLayoutAdapter.ts`
+  （受け取った地図、hall、日ごとの設定の反映）、`src/app/ports/RouteViewPort.ts`（自分のものでない
+  routeを地図の画面へ渡す）。反映の計画は`src/features/consistency/domain/externalMapLayout.ts`にある。
+- 他のmemberのrouteの表示では、`src/components/map/MapView.tsx`の計算は変えず、
+  `src/features/app-shell/components/AppMainContent.tsx`が、`MapView`へ渡す実行列、hallの順番、訪問順を
+  差し替える。`MapView.tsx`と`src/components/map/MapVisitListPanel.tsx`へは、表示のみの一覧を外から
+  開く入口を足した。
+- 追加した依存はない。`firebase/`（rules、index）は変えていない。
+
+既存IndexedDB（`src/persistence/`）のversionとstore、`EventMetadata`、XLSX、backupの形式は変更しない。
+Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ、`api/`と`config/provider-policy.json`が
+変更の対象に加わる。
 
 ## 7. 共通quality gate
 
@@ -274,33 +3002,215 @@ online購入状態同期までとする。手入力codeとhostの商品内容編
 
 - `npm run typecheck`
 - `npm run lint`
-- `npm run test:run`
 - `npm run format:check`
-- `npm run build`
-- local Supabaseのmigration、DB contract、RLS negative test
+- `npm run test:encoding`
+- `npm run test:unit`／`npm run test:integration`／`npm run test:worker`
+- `npm run build:release-a`
+- `npm run verify:csp-policy`／`npm run verify:dependency-usage`／`npm run verify:architecture`／
+  `npm run verify:provider-policy`
+- `npm run test:browser:functional`
+- `npm run test:sharing-rules`（emulatorでのrules試験。rulesまたは`firebase/`を変えたとき）
 - 複数client、offline、reload、PWA更新の統合試験
-- keyboard、focus、live region、200% zoom、色以外の状態表現の確認
+- keyboard、focus、色以外の状態表現の確認（live regionは自動検査まで。実際のscreen readerと200% zoomは、
+  2026-12-13の決定で対象外）
+
+操作の反応に関わる変更の後は、`AGENTS.md`の規則に従って性能を手動で測る。測定していない変更は
+「性能未確認」と書く。
 
 存在しないtest runnerやscriptを実行済みとして記載しない。導入したcommandは`package.json`と
 [検証計画](./sharing-feature-verification.md)を同じ変更で更新する。
 
-## 8. 実装前に確定する事項
+## 8. 決定済みの事項と、実装前に確定する事項
 
-次は旧版の数値を確定値として継承せず、M0で確認する。括弧内は設計を進めるための仮置きである。
+### 8.1 決定済み（2026-12-10）
 
-| 項目             | 仮置き                                          | 確定に必要な確認                          |
-| ---------------- | ----------------------------------------------- | ----------------------------------------- |
-| member上限       | hostを含め4人                                   | UI、同時操作、費用、rateの実測            |
-| 商品上限         | 300件                                           | 初期upload、snapshot、IDB、低速回線の実測 |
-| room期限         | 既定24時間、最大7日                             | cleanup、利用シナリオ、保持方針           |
-| 同時room         | local eventごとに1つ                            | UXと状態管理の複雑性                      |
-| 商品内容の編集   | hostのみ                                        | 参加者の実運用                            |
-| offline queue    | 購入状態変更のみ                                | 競合と誤再送リスク                        |
-| 正式browser      | PC Chrome／Edge、Android Chrome                 | PWAと実機試験                             |
-| iOS              | MVP対象外                                       | 保存、PWA、deep linkの実測                |
-| room作成制限     | server gateとoperator発行の一回限りcreator code | 公開範囲とabuse対策                       |
-| 保持期間         | 未確定                                          | privacy、復旧、費用、cleanup実測          |
-| Auth session保存 | Supabase SDK管理の永続session                   | reload回復、logout、XSS、共有端末risk     |
+| 項目                       | 決定                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| 本人確認                   | 全員Google login必須                                                                               |
+| 基盤                       | Firebase（test用とproduction用）、Firestore、無料plan、rulesだけ                                   |
+| 入り口                     | 招待URLとQRを先に作る。手入力の合言葉は後の版                                                      |
+| 人数と期限                 | hostを含め5人。既定72時間、最大7日                                                                 |
+| 価格とremarks              | 全memberが更新できる                                                                               |
+| 商品の追加・編集・削除     | hostだけ                                                                                           |
+| 「向かっています」         | 後の版                                                                                             |
+| 複数tab                    | 送受信は1 tab。他のtabは共有中のeventだけ編集不可                                                  |
+| roomを作れる人             | loginした人なら誰でも。accountごとに同時room数を制限                                               |
+| 実装順                     | 共通listの購入状態の共有を先に作る                                                                 |
+| offline queue              | 購入の記録だけ                                                                                     |
+| login方式                  | appが自分でGoogleのlogin画面へ移り、結果をFirebaseへ渡す。browserだけで受け取る方式を先に試す      |
+| accountごとのroom数        | 作成2、参加を含めて5                                                                               |
+| 最終確認時刻の間隔         | 画面を開いている間だけ2分ごと                                                                      |
+| 後始末                     | host終了時に削除。残りは運用者が月1回、Firebase consoleから手で削除                                |
+| logout時の扱い             | 未送信の変更とroom linkを端末に残す。同じaccountで再開                                             |
+| room linkの持ち方          | 共有専用databaseで持つ。eventへ固定IDを追加しない                                                  |
+| 地図とhall                 | 共有する。変更できるのはhostだけ                                                                   |
+| route                      | memberごとに1本。変更できるのは本人だけ。他のmemberは見るだけ                                      |
+| 地図とrouteを作る順番      | 購入状態の共有、地図の配布、routeの共有の順。最初の公開にすべて含める                              |
+| memberによる商品の追加     | 後の版で追加する予定                                                                               |
+| 実行列のitemの受け渡し     | 後の版で追加する予定。member同士（hostを含む）が、その場の判断で受け渡せるようにする               |
+| 他のmemberの実行列の印     | 後の版で追加する予定。listの行と地図のcellの印、候補列のfilter。排他にはしない（別紙の設計案）     |
+| 共有fieldの上限            | protocol 2章の値で確定（M1で実際のdataと照合した。件数と地図の上限は対象外）                       |
+| QRの描画                   | 符号化は`uqr` 0.1.3（依存なし）で行い、描画は自前でSVGに描く（M3で版を固定した。設計7.2）          |
+| rulesとindex定義の置き場所 | `firebase/`（`firestore.rules`、`firestore.indexes.json`、`firebase.json`、`tests/`。作るのはM2）  |
+| login方式の実機確認        | browserだけで受け取る方式で確定。Googleへ求める情報は本人の識別だけ。HTTPSの配信先での確認は未実施 |
+| CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信もM4で確かめた）                     |
+| loginの間の控えの置き場所  | 照合用の値は端末で共通の置き場へ短時間だけ。招待秘密はtabごとの置き場だけ（設計7.1、7.2）          |
+
+### 8.2 実装前に確定する事項
+
+設計を進めるための仮置きだった値である。2026-12-15に、どれも、仮置きの値のまま確定した（利用者の決定。
+実測値と、確かめていないことは、5.7の「G0の未決事項の確定」）。
+
+| 項目                 | 確定した値                                                      | 行った確認と、行っていない確認                                                                                 |
+| -------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 商品上限             | 300件                                                           | 初期登録、取得、無料枠は、emulatorと、test用project（3人）で測った。低速回線と、5人・1日の利用は、測っていない |
+| 1回の書込の件数      | 100件（M2で確定）                                               | 確認済み（rulesの上限ではない。emulatorでは500件、実際のFirestoreでは300件まで通った）                         |
+| Firestoreのregion    | 東京                                                            | production用projectを作るときに決まる（変更できない。M6では作らない）                                          |
+| 地図の上限           | 1 roomに6枚、1枚は圧縮後で3.6 MBまで                            | 実際の地図と、それを15万マスまで並べた地図で測った（どちらもpart 1つ）。端末での時間は、測っていない           |
+| hallへの手動割り当て | hostが管理する共有data                                          | 実装とrulesが、このとおりであることを読んで確かめた                                                            |
+| routeの送信の間隔    | 最後の変更から3秒                                               | 実装の値。無料枠は、emulatorの想定で見た。操作感は、測っていない                                               |
+| 正式browser          | PCのChrome、PCのEdge、AndroidのChrome、Androidのinstallした画面 | 4つの対象で、検証計画12章の項目を見た（`2361f33`までのbuild）。desktopのbrowserの幅を狭めた表示は、見ていない  |
+| iOS                  | MVP対象外                                                       | 保存、PWA、loginの実測は、行っていない                                                                         |
 
 これらの変更がMVPのscope、data model、運用費用を大きく変える場合は、M1以降へ進む前に本書、
 要件、protocol、検証計画を更新する。
+
+## 9. M4までの実装と文書の照合（2026-12-14）
+
+M4までに実装した内容が文書へ記録されているかを確かめた。対象は、`main`からM4の先頭（commit
+`388b6ce`）までの差分である（`artifacts/`、`docs/`、`package-lock.json`を除いて171 file）。codeと文書を
+読んで比べた結果であり、appを動かして確かめたものではない。
+
+### 9.1 文書を直した点
+
+- 6つの文書の冒頭の状態（「未着手」）を、M4までの実装の状態へ直した。
+- 設計: fileの一覧に無かったfile、Firebase SDKをimportしてよいfileの数（4つ）、architectureの規則の
+  一覧、共有databaseのreplicaの形、実装の状態の名前、同期の細部、画面の細部（2.4、4章、5章、7章、
+  8章、10.3、11章、13章、14章）。
+- protocol: room IDとoperation IDの作り方、rulesが検査していて書いていなかった条件、終了の順序、
+  受信の方式の古い記述、errorの扱い（2章、3.2、3.5、3.6、3.7、5.4、5.7、6.1、6.3、8章）。
+- 検証計画、運用計画、要件trace matrix、README: 実装済みの試験を「将来」としていた記述、測定の
+  commandと出力先、共有のbrowser試験がService Workerを止めていること、測定が今の受信の方式を
+  反映していないこと。
+- 本書: 冒頭の状態、6章の表。
+
+### 9.2 実装が文書と違う点
+
+照合の時点の差である。「文書」の列は、照合の時点の文書の内容で、9.3の決定で直す前のものである。
+項目ごとの扱いは、2026-12-14に決めた（9.3）。
+
+| No. | 事項                                                  | 文書                                                                                  | M4までの実装                                                                                              |
+| --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1   | 結び付け先のeventが、roomのitemを1件も含まない場合    | 設計5.1: 送受信を止める。置き換え（復元）の後は、item IDを確かめてから再開する        | 共有の画面は「止めています」と表示するが、同期のsessionは追い続ける。item IDの確認は無い                  |
+| 2   | serverの受付設定（`sharingConfig/runtime`）を読む時点 | 設計2.4: 共有の入口を開いたとき                                                       | 作成、招待のpreviewと参加、書込が拒否された後だけ。参加済みのmemberの受信は、設定が閉じていても続く       |
+| 3   | 無料枠の超過の後の待ち                                | 設計10.3: 10分。protocol 8章: 翌日まで                                                | 送信は10分。受信のつなぎ直しは、2秒から60秒の間隔                                                         |
+| 4   | 再試行のjitter                                        | 設計11章: 使う                                                                        | 無い                                                                                                      |
+| 5   | 文字列のUnicode正規化と制御文字の除去                 | protocol 2章: clientで行う                                                            | 行っていない                                                                                              |
+| 6   | 期限の表示の、server時刻との差の補正                  | protocol 8章: 補正する                                                                | 端末の時計をそのまま使う                                                                                  |
+| 7   | 招待の操作                                            | `SHR-JOIN-001`: 表示、copy、失効、再発行。設計7.4: 一覧、削除、結果が不明な場合の確認 | 「作る」と「作り直す」だけ。失効だけの操作、一覧、結果の確認は無い                                        |
+| 8   | hostによるmemberのremove                              | protocol 4.2、5.7。設計8章                                                            | rulesだけにある。clientの操作と画面は無い。作るmilestoneも決めていない                                    |
+| 9   | 担当でないtabの、roomの画面                           | 設計11章: 共有中のeventは、読み取りだけ                                               | roomの画面を開けて、結び付けを外せる。loginを求める文が出るが、loginの操作は無い                          |
+| 10  | 「表からのeventの更新」を断った理由                   | 設計13章: 読み上げ用の領域へも入れる                                                  | アプリの通知だけに出る                                                                                    |
+| 11  | 「誰が」の印                                          | `SHR-UX-007`: memberのnicknameを表示する                                              | 色と頭文字を表示する。買い物listの行だけに出る。そのmemberが退出すると消える                              |
+| 12  | errorのcode                                           | protocol 8章の表                                                                      | room数の上限に`quota_exceeded`を使う。読めないroomは`member_inactive`。対応を決めていないerrorは`network` |
+| 13  | 終了の順序                                            | protocol 5.7: `closed`にしてから、招待を削除する                                      | 招待を先に削除する                                                                                        |
+| 14  | read／writeの測定                                     | 運用計画8.6の表                                                                       | 測定のscriptが、M4で変えた受信の方式を反映していない。M4までの実装の回数は、測っていない                  |
+| 15  | 入口の一覧の「取り込みの画面からの編集」              | 本書5.5                                                                               | その画面を編集のために開く経路が、製品のcodeに無い                                                        |
+
+### 9.3 決定（2026-12-14）
+
+| No. | 決定                                                                                                                                                                                             | 時期       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1   | codeを直す。同期を始める前と、eventが置き換わったとき（復元）に、共有の画面と同じ判定（`domain/roomLink.ts`）を通す。itemが1件も一致しなければ、そのroomの送受信を止めて、理由を示す。試験を足す | 済         |
+| 2   | 同期を始めるときに、server gateを1回読む。閉じていれば、受信も止めて、理由を示す。設計2.4の「入口を開いたとき」を直した                                                                          | 済（M5）   |
+| 3   | 受信のつなぎ直しも10分待ちにそろえ、同期の帯に、上限へ達したことを示す。protocol 8章の「翌日まで待つ」を「10分ごとに試す」へ直した                                                               | 済（M5）   |
+| 4   | jitterを足す（待ち時間の±20%）                                                                                                                                                                   | 済（M5）   |
+| 5   | 文書を実装へ合わせた。Unicode正規化と制御文字の除去は、行わない（商品の文字列を変えると、端末の元の値と食い違うため）                                                                            | 済（文書） |
+| 6   | 文書を実装へ合わせた。期限の表示は、端末の時計で計算する（期限の判定は、rulesがserver時刻で行う）                                                                                                | 済（文書） |
+| 7   | 「招待を止める」（削除するだけの操作）を足す。招待はroomごとに同時に1つとし、一覧と、作成結果の確認は作らない。設計7.4を直した                                                                   | 済（M5）   |
+| 8   | 作る（memberの一覧の「外す」と、確認）。招待の作り直しを案内する                                                                                                                                 | 済（M5）   |
+| 9   | codeを直す。担当でないtabでは、「この端末の結び付けを外す」を押せなくし、「別のタブが共有を担当しています」と示す。loginを求める文も、この理由へ替える。roomの画面を見ることは許す               | 済         |
+| 10  | codeを直す（ほかの入口と同じ関数を呼ぶ）。試験を1件足す                                                                                                                                          | 済         |
+| 11  | 要件を実装へ合わせた（`SHR-UX-007`: 色と頭文字の印。nicknameは、印の補足と、読み上げ用の文）。退出したmemberの印は出さない                                                                       | 済（文書） |
+| 12  | room数の上限に、専用のcode（`room_limit`）を足す。読めないroom（`member_inactive`）と、対応を決めていないerror（`network`）は、文書を実装へ合わせた                                              | 済         |
+| 13  | 文書を実装へ合わせた（招待を先に削除してから、`closed`にする）                                                                                                                                   | 済（文書） |
+| 14  | 測定のscriptを、M4の受信の方式へ直し、emulatorで測り直す。運用計画8.6の表を更新する                                                                                                              | 済         |
+| 15  | 本書5.5の一覧から外した                                                                                                                                                                          | 済（文書） |
+
+- 「済」の5件（1、9、10、12、14）は、M4bを始める前に行うと決めたもので、codeを直した（9.5）。
+  1と9は、利用者のdataに関わる（結び付けを間違えたeventの変更が送られる、担当でないtabから
+  結び付けを外せる）。
+- 「済（M5）」の5件（2、3、4、7、8）は、5.6の実施項目へ加え、M5で作った（2026-12-14。5.6の
+  実施記録）。該当する節の「M4までの実装」の注記は、「M5の実装」へ書き換えた（設計2.4、7.4、8章、
+  10.3、11章。protocol 5.7、8章。運用計画2.2）。
+- 「済（文書）」の5件は、規則の文を直した。codeは変えていない。
+- どの決定も、codeを読んだ結果に基づく。動かして確かめるのは、修正のときである。
+
+### 9.4 確かめていないこと、直していない文書
+
+- 動作。試験、build、emulatorは、この照合では実行していない。上の「M4までの実装」は、codeを読んだ
+  結果である。
+- test用projectの設定、GitHubのworkflowの実行結果、production用のproject。
+- 性能（性能未確認）。
+- `AGENTS.md`の「開発コマンドと構成」は、共有の試験（`tests/sharing-browser/`と
+  `playwright.sharing.config.ts`、`firebase/tests/`、emulatorを使う試験、4174番と8085番、JDK 21）に
+  触れていない。`AGENTS.md`は、この照合では変えていない。
+- `README.md`の利用者向けの説明は、共有が無い前提のままである（公開のときに直す。6章の表）。
+
+### 9.5 codeを直した5件（No. 1、9、10、12、14）
+
+No. 1は、直す前の動作を、作り物のserverと同期のsessionを動かして確かめた。9.2の記述（起動時の
+差は「要確認」へ入り、その後の変更は送られる）のとおりだった。次も確かめた。hostが、roomのitemを
+含まないeventへ品目を追加すると、その追加がroomへ送られる。hostがeventを別の内容へ置き換えると、
+roomの全itemが削除され、置き換えた内容が登録される（memberの端末のeventも、その内容へ入れ替わる）。
+memberの端末では、roomで追加されたitemが、roomのitemを含まないeventへ足される。No. 9、10、12の
+直す前の動作は、動かしていない（codeを読んだ結果のままである）。直した後の動作は、5件とも試験で
+確かめた。
+
+直した後の動作は、次の節に書いた。
+
+| No. | 直した後の動作を書いた節  | 試験                                                                                             |
+| --- | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1   | 設計5.1                   | `sharingSync.test.ts`、`sharing-sync.spec.ts`                                                    |
+| 9   | 設計13章                  | `SharingFlows.integration.test.tsx`                                                              |
+| 10  | 設計13章                  | `sharing-sync.spec.ts`                                                                           |
+| 12  | protocol 8章              | `roomService.test.ts`、`roomService.emulator.test.ts`、`sharingSync.test.ts`                     |
+| 14  | 運用計画8.6、検証計画15章 | 測定の結果は`artifacts/sharing-pre-m4b-measurement-20261214/`（emulator。実際のprojectではない） |
+
+試験の内容は、検証計画（「2026-12-14の決定による修正」の箇条）にある。`firebase/firestore.rules`は
+変えていない。買い物操作の反応（性能4群）は測っていない（性能未確認）。No. 1の判定は、共有中の
+eventの保存内容が変わるたびに、そのeventのitem IDをroomのitem IDと比べる。
+
+決まったこと（2026-12-14決定）:
+
+- No. 1: 規則（設計5.1）のとおりに作ったので、品目が1件も無くなったeventも止まる。hostが最後の
+  1件を削除した場合と、全件をまとめて削除した場合である。その削除は送られず、roomのitemを含む
+  内容へ戻す（backupの復元など）か、roomを終了するまで、再開しない。直す前は、この削除はroomへ
+  送られていた。この動作のままにする。品目が無くなったeventを止める対象から外すと、空のbackupを
+  復元した場合にも、roomの全itemの削除が送られるためである。
+
+- No. 14の測定で分かった、readの多い2か所を直す（下の「読取を減らす変更」）。
+
+#### 読取を減らす変更（2026-12-14決定）
+
+No. 14で測り直した結果、readの合計は、M2の方式で測った値より多かった（9,056から9,810。rulesの
+参照を足して11,792から12,574）。同じ規模のroomは、1日に4つで無料枠をわずかに超えた。増えた分は、
+最初にappを開いたときに、listenerが全itemを受け取り直す分（5人で1,500）だった。作成と参加で保存する
+replicaが、serverの時刻を持たなかったためである。このほかに、roomの画面が、開くたびに全itemを
+読んでいた（測定には含めていなかった）。次の2点を直した。
+
+- 参加で保存するreplicaへ、serverの時刻と、削除済みのitemを入れる。参加した端末と、別の端末で
+  roomを取り直す端末は、取り込みで読んだ全件を、そのまま保存する。最初の同期は、その時刻より後の
+  itemだけを受け取る。roomを作ったhostの端末は、そのままにする（最初の同期で、1回だけ全itemを
+  受け取る。読まずにserverの時刻を得る方法が無く、起点の規則を変えないためである）。
+- roomの画面は、itemを読まない（room文書とmemberの一覧だけを読む）。まだ結び付いていないroomの
+  画面も同じで、itemは、取り込みの画面が1回読む（それまでは、roomの画面と取り込みの画面が、1回ずつ
+  読んでいた）。画面の表示と操作は変わらない。
+
+動作はprotocol 5.3と設計13章に、試験は検証計画（「読取を減らす変更」の箇条）に書いた。
+`firebase/firestore.rules`は変えていない。買い物操作の反応（性能4群）は測っていない（性能未確認）。
+
+測り直した結果（emulator。`artifacts/sharing-read-reduction-measurement-20261214/`。運用計画8.6）:
+readの合計は8,700（無料枠の17.4%）、rulesの参照を足して11,479（23.0%）になった。「5人の最初の
+取得」は、2,787から1,587へ減った。roomの画面を開く分（1人3回の想定で90）を、新しく数えている。
+同じ規模のroomは、1日に4つまで無料枠に収まる（約45,900）。

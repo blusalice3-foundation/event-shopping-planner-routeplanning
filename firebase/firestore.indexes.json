@@ -1,0 +1,35 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "parts",
+      "fieldPath": "data",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "maps",
+      "fieldPath": "halls",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "layout",
+      "fieldPath": "days",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "routes",
+      "fieldPath": "itemIds",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "routes",
+      "fieldPath": "hallOrder",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "routes",
+      "fieldPath": "hallVisitLists",
+      "indexes": []
+    }
+  ]
+}

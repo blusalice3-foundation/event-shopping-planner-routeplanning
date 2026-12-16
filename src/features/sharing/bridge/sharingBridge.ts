@@ -1,0 +1,417 @@
+import type {
+  EventEditGuardPort,
+  EventIdentityChange,
+} from "../../../app/ports/EventEditGuardPort";
+import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
+import type { ExternalMapLayoutPort } from "../../../app/ports/ExternalMapLayoutPort";
+import type { ShoppingItem } from "../../../types/item";
+import { SharingError } from "../domain/errors";
+import type { SharingAvailability } from "../domain/featureGate";
+import { sharedItemChangeBlockedReason } from "../domain/itemChangeGuard";
+import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
+import {
+  EMPTY_SYNC_STATE,
+  type SharingSync,
+  type SharingSyncState,
+  type SyncAttentionChoice,
+} from "../domain/syncState";
+import { sharingAvailability } from "../sharingBuildConfig";
+import type {
+  NewRoomLink,
+  ReplicaRecord,
+  RoomLinkRecord,
+  SharingRole,
+  SharingRuntime,
+  SharingRuntimeState,
+} from "../types";
+
+/** Shown wherever an edit of a shared event is refused in a follower tab. */
+export const SHARED_EVENT_READ_ONLY_REASON =
+  "このイベントは別のタブで共有中のため、このタブでは編集できません。";
+
+/** Shown for an event whose room link another tab changed under this tab. */
+export const SHARED_EVENT_RELOAD_REASON =
+  "このイベントは別のタブで共有の結び付けが変わったため（名前の変更、削除など）、このタブでは編集できません。このタブを再読み込みしてください。";
+
+export type SharingBridgeStatus =
+  /** The feature gate is closed; nothing of sharing runs. */
+  | "off"
+  /** The gate is open and the local runtime has not been asked for yet. */
+  | "idle"
+  | "starting"
+  | "running"
+  /** The runtime chunk could not be loaded. `start` may be called again. */
+  | "failed";
+
+export interface SharingBridgeState {
+  status: SharingBridgeStatus;
+  runtime: SharingRuntimeState | null;
+  /** The events that are read-only in this tab. */
+  blockedEvents: ReadonlySet<string>;
+  /**
+   * The read-only events whose room link another tab changed (a rename, a
+   * delete) while this tab showed them. This tab still shows them under the
+   * old name, so they stay read-only until the tab is reloaded.
+   */
+  staleEvents: ReadonlySet<string>;
+}
+
+export interface SharingRuntimeModule {
+  startSharingRuntime(): SharingRuntime;
+}
+
+/**
+ * How the sync session reaches the application: the items of an event, and
+ * (for the sharing of maps and routes) its maps, halls and per-day settings.
+ * Without the second half a room shares its items only.
+ */
+export type SharingApplicationPort = ExternalItemChangePort &
+  Partial<ExternalMapLayoutPort>;
+
+/** The sync session's code, loaded when this tab follows a room. */
+export interface SharingSyncModule {
+  startSharingSync(
+    runtime: SharingRuntime,
+    application: SharingApplicationPort,
+  ): SharingSync;
+}
+
+/**
+ * The saved state the application reports after every save. The lists are
+ * those of the application's items (`ShoppingItem`); the application's own
+ * type for a saved snapshot does not say so.
+ */
+export interface AppliedSnapshot {
+  eventLists: Readonly<Record<string, readonly unknown[]>>;
+}
+
+/**
+ * The connection between the application and the sharing module. The
+ * application reports committed renames and deletes here and asks which
+ * events are read-only; it never reaches the sharing database itself.
+ *
+ * With the gate closed every method is a no-op and no sharing code beyond
+ * this file is loaded.
+ */
+export interface SharingBridge {
+  /** Starts the local runtime (database, room links, tab lock). */
+  start(): void;
+  getState(): SharingBridgeState;
+  subscribe(listener: () => void): () => void;
+  readonly editGuard: EventEditGuardPort;
+  /** Registers the function that shows a refused edit to the user. */
+  onEditBlocked(
+    listener: (eventName: string, reason: string) => void,
+  ): () => void;
+  /** A rename or delete was saved in the application database. */
+  notifyEventIdentityChange(change: EventIdentityChange): void;
+  relinkRoom(roomId: string, eventName: string): Promise<void>;
+  /** Removes the room link and everything stored for the room here. */
+  removeRoom(roomId: string): Promise<void>;
+  saveRoomLink(
+    link: NewRoomLink,
+    replicas?: readonly ReplicaRecord[],
+  ): Promise<RoomLinkRecord>;
+  putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /**
+   * The stored changes of a room that the server has not confirmed, as they
+   * are in the sharing database (`summarizeOutbox` reads them). For the
+   * screens that ask before a room is left, ended or taken off this device.
+   */
+  listOutbox(roomId: string): Promise<readonly unknown[]>;
+  refresh(): Promise<void>;
+  /**
+   * Makes this tab the one in charge of sharing, when another tab is. The
+   * other tab stops sending and receiving, as if it had been closed.
+   */
+  takeOverLock(): void;
+  /**
+   * Gives the sync session the way to bring received changes into an
+   * event. Without it no room is followed. Returns the function that takes
+   * it away again.
+   */
+  attachApplication(port: SharingApplicationPort): () => void;
+  /**
+   * The application saved a change. Returns at once: with no room followed
+   * it does nothing, and otherwise the session looks at the items later.
+   */
+  notifySnapshotApplied(snapshot: AppliedSnapshot): void;
+  /** The sync of the rooms this tab follows; empty while there is none. */
+  getSyncState(): SharingSyncState;
+  subscribeSync(listener: () => void): () => void;
+  resolveAttention(
+    roomId: string,
+    itemId: string,
+    choice: SyncAttentionChoice,
+  ): void;
+  dismissNotice(id: number): void;
+  setNoticesMuted(muted: boolean): void;
+  refreshRoom(roomId: string): Promise<void>;
+  /**
+   * The members of a room whose routes are followed from now on; an empty
+   * list ends it. Remembered while the sync session is not loaded.
+   */
+  watchRoutes(roomId: string, memberUids: readonly string[]): void;
+}
+
+const NO_EVENTS: ReadonlySet<string> = new Set<string>();
+const NO_ROLES: ReadonlyMap<string, SharingRole | null> = new Map();
+
+export function createSharingBridge(
+  availability: SharingAvailability,
+  importRuntime: (() => Promise<SharingRuntimeModule>) | null,
+  importSync: (() => Promise<SharingSyncModule>) | null = null,
+): SharingBridge {
+  const open = availability.enabled && importRuntime !== null;
+  const listeners = new Set<() => void>();
+  const syncListeners = new Set<() => void>();
+  const blockListeners = new Set<(eventName: string, reason: string) => void>();
+  // The events this tab follows a room for, with this device's role in it.
+  // An edit of their items is checked one by one (see `editGuard`).
+  let roles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
+  let checked: ReadonlySet<string> = NO_EVENTS;
+  let application: SharingApplicationPort | null = null;
+  // The members whose routes the user looks at, by room.
+  const routeWatch = new Map<string, readonly string[]>();
+  let started: SharingRuntime | null = null;
+  let sync: SharingSync | null = null;
+  let syncLoading = false;
+  let releaseSync: (() => void) | null = null;
+  const publishSync = (): void => {
+    for (const listener of [...syncListeners]) listener();
+  };
+  const endSync = (): void => {
+    releaseSync?.();
+    releaseSync = null;
+    sync?.stop();
+    sync = null;
+    publishSync();
+  };
+  /** Loads the sync session once this tab has a room to follow. */
+  const ensureSync = (): void => {
+    if (sync || syncLoading || !importSync || !started || !application) return;
+    if (!roles.size) return;
+    const runtimeAtStart = started;
+    const applicationAtStart = application;
+    syncLoading = true;
+    void importSync().then(
+      (module) => {
+        syncLoading = false;
+        if (started !== runtimeAtStart || application !== applicationAtStart) {
+          ensureSync();
+          return;
+        }
+        sync = module.startSharingSync(runtimeAtStart, applicationAtStart);
+        for (const [roomId, memberUids] of routeWatch)
+          sync.watchRoutes(roomId, memberUids);
+        releaseSync = sync.subscribe(publishSync);
+        publishSync();
+      },
+      () => {
+        // The chunk could not be loaded (offline, an update in progress):
+        // asked for again at the next change of the room links.
+        syncLoading = false;
+      },
+    );
+  };
+  let state: SharingBridgeState = {
+    status: open ? "idle" : "off",
+    runtime: null,
+    blockedEvents: NO_EVENTS,
+    staleEvents: NO_EVENTS,
+  };
+  let runtime: Promise<SharingRuntime> | null = null;
+  // Every name this tab has made read-only as a follower, and those of them
+  // that have since left the room links. Both live as long as the tab: this
+  // tab does not reload its events when another tab renames or deletes one.
+  const followed = new Set<string>();
+  const stale = new Set<string>();
+
+  const set = (next: SharingBridgeState): void => {
+    state = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const adopt = (runtimeState: SharingRuntimeState): void => {
+    const blockedNow = editBlockedEventNames(
+      runtimeState.links,
+      runtimeState.lock,
+    );
+    for (const name of blockedNow) followed.add(name);
+    const linksKnown = runtimeState.database === "ready";
+    if (linksKnown) {
+      const linked = linkedEventNames(runtimeState.links);
+      for (const name of followed) if (!linked.has(name)) stale.add(name);
+    }
+    let blockedEvents: ReadonlySet<string>;
+    // The tab in charge edits the shared events; only what it still shows
+    // under a name that is no longer linked stays read-only.
+    if (runtimeState.lock.role === "owner") blockedEvents = new Set(stale);
+    else if (linksKnown) blockedEvents = new Set([...blockedNow, ...stale]);
+    // The links cannot be read: nothing that was read-only is released.
+    else blockedEvents = new Set(followed);
+    const followedRooms = new Map<string, SharingRole | null>();
+    if (linksKnown && runtimeState.lock.role === "owner")
+      for (const link of runtimeState.links)
+        if (link.state === "linked")
+          followedRooms.set(link.eventName, link.role);
+    roles = followedRooms.size ? followedRooms : NO_ROLES;
+    checked = followedRooms.size ? new Set(followedRooms.keys()) : NO_EVENTS;
+    ensureSync();
+    set({
+      status: "running",
+      runtime: runtimeState,
+      blockedEvents,
+      staleEvents: new Set(stale),
+    });
+  };
+  const apply = (target: SharingRuntime, change: EventIdentityChange): void => {
+    // A failure leaves the link naming the old event. The next resolution
+    // finds no such event and offers to relink by item ID (SHR-ID-007).
+    void target.applyEventIdentityChange(change).catch(() => {});
+  };
+  const running = (): Promise<SharingRuntime> =>
+    runtime ??
+    Promise.reject(
+      new SharingError("sharing-disabled", "共有機能は無効です。"),
+    );
+
+  return {
+    start() {
+      if (!open || runtime) return;
+      set({ ...state, status: "starting" });
+      const loading = importRuntime().then((module) => {
+        const target = module.startSharingRuntime();
+        started = target;
+        target.subscribe(adopt);
+        adopt(target.getState());
+        return target;
+      });
+      runtime = loading;
+      loading.catch(() => {
+        if (runtime !== loading) return;
+        runtime = null;
+        set({
+          status: "failed",
+          runtime: null,
+          blockedEvents: NO_EVENTS,
+          staleEvents: NO_EVENTS,
+        });
+      });
+    },
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    editGuard: {
+      blockedEventNames: () => state.blockedEvents,
+      blockedReason: (eventName) =>
+        state.staleEvents.has(eventName)
+          ? SHARED_EVENT_RELOAD_REASON
+          : SHARED_EVENT_READ_ONLY_REASON,
+      onEditBlocked(eventName, reason) {
+        for (const listener of [...blockListeners]) listener(eventName, reason);
+      },
+      checkedEventNames: () => checked,
+      itemChangeBlockedReason: (eventName, previous, next) =>
+        roles.has(eventName)
+          ? sharedItemChangeBlockedReason(
+              roles.get(eventName) ?? null,
+              previous,
+              next,
+            )
+          : null,
+    },
+    onEditBlocked(listener) {
+      blockListeners.add(listener);
+      return () => blockListeners.delete(listener);
+    },
+    notifyEventIdentityChange(change) {
+      // This tab made the change itself, so it no longer shows the event
+      // under the old name. (It can only have done so as the tab in charge:
+      // a read-only event is neither renamed nor deleted.)
+      followed.delete(
+        change.kind === "rename" ? change.previousName : change.name,
+      );
+      // Changes saved while the runtime is still loading wait for it, in
+      // order. With no runtime the link is repaired by item ID later.
+      if (!runtime) return;
+      void runtime.then(
+        (target) => apply(target, change),
+        () => {},
+      );
+    },
+    relinkRoom: (roomId, eventName) =>
+      running().then((target) => target.relinkRoom(roomId, eventName)),
+    removeRoom: (roomId) =>
+      running().then((target) => target.removeRoom(roomId)),
+    saveRoomLink: (link, replicas) =>
+      running().then((target) => target.saveRoomLink(link, replicas)),
+    putReplicas: (records) =>
+      running().then((target) => target.putReplicas(records)),
+    listOutbox: (roomId) =>
+      running().then((target) => target.listOutbox(roomId)),
+    refresh: () => running().then((target) => target.refresh()),
+    takeOverLock() {
+      void runtime?.then(
+        (target) => target.takeOverLock(),
+        () => {},
+      );
+    },
+    attachApplication(port) {
+      if (!open) return () => {};
+      application = port;
+      ensureSync();
+      return () => {
+        if (application !== port) return;
+        application = null;
+        endSync();
+      };
+    },
+    notifySnapshotApplied(snapshot) {
+      sync?.notifyCommitted(
+        snapshot.eventLists as Readonly<
+          Record<string, readonly ShoppingItem[]>
+        >,
+      );
+    },
+    getSyncState: () => sync?.getState() ?? EMPTY_SYNC_STATE,
+    subscribeSync(listener) {
+      syncListeners.add(listener);
+      return () => syncListeners.delete(listener);
+    },
+    resolveAttention(roomId, itemId, choice) {
+      sync?.resolveAttention(roomId, itemId, choice);
+    },
+    dismissNotice(id) {
+      sync?.dismissNotice(id);
+    },
+    setNoticesMuted(muted) {
+      sync?.setNoticesMuted(muted);
+    },
+    refreshRoom: (roomId) => sync?.refresh(roomId) ?? Promise.resolve(),
+    watchRoutes(roomId, memberUids) {
+      if (!open) return;
+      if (memberUids.length) routeWatch.set(roomId, [...memberUids]);
+      else routeWatch.delete(roomId);
+      sync?.watchRoutes(roomId, memberUids);
+    },
+  };
+}
+
+// The flag is tested here as a build constant, so a build with sharing off
+// contains neither these imports nor their chunks.
+const importSharingRuntime =
+  import.meta.env.VITE_SHARING_ENABLED === "true"
+    ? (): Promise<SharingRuntimeModule> => import("../data/sharingRuntime")
+    : null;
+const importSharingSync =
+  import.meta.env.VITE_SHARING_ENABLED === "true"
+    ? (): Promise<SharingSyncModule> => import("../data/sharingSyncStart")
+    : null;
+
+export const sharingBridge = createSharingBridge(
+  sharingAvailability,
+  importSharingRuntime,
+  importSharingSync,
+);

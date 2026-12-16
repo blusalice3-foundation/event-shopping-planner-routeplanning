@@ -1,6 +1,8 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { acquireBodyScrollLock } from "../../../utils/bodyScrollLock";
+import SharingEntry from "../../sharing/components/SharingEntry";
+import type { SharingAvailability } from "../../sharing/domain/featureGate";
 import type { LayoutMode } from "../types";
 
 export type AppSideMenuEventSummary = {
@@ -20,6 +22,12 @@ export type AppSideMenuMapTools = {
   readonly onImportMap: () => void;
 };
 
+// 共有の入口。機能フラグがONで接続設定が揃っている版だけ、項目を表示する。
+export type AppSideMenuSharingEntry = {
+  readonly availability: SharingAvailability;
+  readonly onOpen: () => void;
+};
+
 export type AppSideMenuProps = {
   readonly open: boolean;
   readonly layoutMode: LayoutMode;
@@ -29,6 +37,7 @@ export type AppSideMenuProps = {
   readonly showSimpleHallDefinition: boolean;
   readonly showHallOrder: boolean;
   readonly mapTools?: AppSideMenuMapTools | null;
+  readonly sharingEntry?: AppSideMenuSharingEntry | null;
   readonly onClose: () => void;
   readonly onShowEventList: () => void;
   readonly onSelectEvent: (eventName: string) => void;
@@ -67,6 +76,7 @@ const AppSideMenu: React.FC<AppSideMenuProps> = ({
   showSimpleHallDefinition,
   showHallOrder,
   mapTools = null,
+  sharingEntry = null,
   onClose,
   onShowEventList,
   onSelectEvent,
@@ -337,6 +347,13 @@ const AppSideMenu: React.FC<AppSideMenuProps> = ({
               </svg>
               ホール間移動順序
             </button>
+          )}
+          {sharingEntry && (
+            <SharingEntry
+              availability={sharingEntry.availability}
+              onOpen={run(sharingEntry.onOpen)}
+              className={secondaryButtonClass}
+            />
           )}
           <button
             type="button"

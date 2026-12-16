@@ -88,4 +88,63 @@ describe("MapVisitListPanel", () => {
     expect(screen.getAllByText("A-1A")).toHaveLength(2);
     expect(screen.getByText("優先")).toBeInTheDocument();
   });
+
+  it("says whose visits it lists when a heading is given, and puts the focus on its close button", () => {
+    const onClose = vi.fn();
+    render(
+      <MapVisitListPanel
+        isOpen={true}
+        onClose={onClose}
+        items={[makeItem({ id: "one", number: "1a" })]}
+        executeModeItemIds={["one"]}
+        blocks={blocks}
+        onJumpToCell={vi.fn()}
+        heading="ほしさんの回る順番（表示のみ）"
+      />,
+    );
+
+    const panel = screen.getByRole("complementary", {
+      name: "ほしさんの回る順番（表示のみ）",
+    });
+    expect(
+      within(panel).getByRole("heading", {
+        name: "ほしさんの回る順番（表示のみ）",
+      }),
+    ).toBeInTheDocument();
+    const close = within(panel).getByRole("button", {
+      name: "ほしさんの回る順番（表示のみ）を閉じる",
+    });
+    expect(close).toHaveFocus();
+    close.click();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its usual heading without one, and shows nothing while closed", () => {
+    const { rerender } = render(
+      <MapVisitListPanel
+        isOpen={true}
+        onClose={vi.fn()}
+        items={[]}
+        executeModeItemIds={[]}
+        blocks={blocks}
+        onJumpToCell={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("complementary", { name: "訪問先リスト" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("訪問先がありません")).toBeInTheDocument();
+
+    rerender(
+      <MapVisitListPanel
+        isOpen={false}
+        onClose={vi.fn()}
+        items={[]}
+        executeModeItemIds={[]}
+        blocks={blocks}
+        onJumpToCell={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
 });

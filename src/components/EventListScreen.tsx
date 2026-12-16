@@ -52,6 +52,10 @@ interface EventListScreenProps {
   onImportExportFile?: () => void;
   onExportBackup?: () => void;
   onRestoreBackup?: () => void;
+  /** 共有の状態の1行。共有が無効な版では渡されない。 */
+  sharingRow?: React.ReactNode;
+  /** イベントごとの「共有」。共有が無効な版では渡されない。 */
+  onShare?: (name: string) => void;
 }
 
 const importActionColorClassName =
@@ -81,6 +85,8 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
   onImportExportFile,
   onExportBackup,
   onRestoreBackup,
+  sharingRow,
+  onShare,
 }) => {
   const [menuVisibleFor, setMenuVisibleFor] = useState<string | null>(null);
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
@@ -122,6 +128,7 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
   if (eventNames.length === 0) {
     return (
       <div className="text-center py-12 animate-fade-in">
+        {sharingRow && <div className="text-left">{sharingRow}</div>}
         <h2 className="text-xl font-semibold text-slate-800 dark:text-slate-200 mb-2">
           保存されたリストはありません
         </h2>
@@ -164,6 +171,7 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {sharingRow}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
           保存済みの即売会リスト
@@ -307,6 +315,19 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
                   <span className="esp-event-menu-action-text">
                     マップデータ取り込み
                   </span>
+                </button>
+              )}
+              {onShare && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onShare(menuVisibleFor);
+                    setMenuVisibleFor(null);
+                  }}
+                  className="flex items-center space-x-3 w-full px-4 py-3 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                >
+                  <span className="shrink-0 text-lg">👥</span>
+                  <span className="esp-event-menu-action-text">共有</span>
                 </button>
               )}
               <div className="border-t border-slate-200 dark:border-slate-700 my-2" />

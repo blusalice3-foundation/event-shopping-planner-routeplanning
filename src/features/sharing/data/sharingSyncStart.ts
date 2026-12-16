@@ -1,0 +1,37 @@
+/**
+ * Starts the sync session with this tab's connection to the server. Loaded
+ * by the sharing bridge when this tab has a room to follow.
+ */
+import type { ExternalMapLayoutPort } from "../../../app/ports/ExternalMapLayoutPort";
+import type { SharingApplicationPort } from "../bridge/sharingBridge";
+import type { SharingSync } from "../domain/syncState";
+import type { SharingRuntime } from "../types";
+import { sharedMapCodec } from "./mapCodecClient";
+import { sharingClient } from "./sharingClient";
+import { createSharingSync } from "./sharingSync";
+
+export function startSharingSync(
+  runtime: SharingRuntime,
+  application: SharingApplicationPort,
+): SharingSync {
+  // Maps and routes are shared when the application offers their port.
+  const maps =
+    application.readEventMaps && application.applyMapLayout
+      ? (application as ExternalMapLayoutPort)
+      : null;
+  return createSharingSync({
+    runtime,
+    session: () => sharingClient.session(),
+    subscribeSession: (listener) => sharingClient.subscribe(listener),
+    application,
+    ...(maps
+      ? {
+          shared: {
+            application: maps,
+            codec: sharedMapCodec(),
+            store: runtime,
+          },
+        }
+      : {}),
+  });
+}

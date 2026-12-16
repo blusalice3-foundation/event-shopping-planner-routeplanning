@@ -2,6 +2,7 @@ import {
   isPersistenceWriteStopReason,
   type PersistenceWriteStopReason,
 } from "../ports/PersistenceCommandPort";
+import type { EventIdentityChange } from "../ports/EventEditGuardPort";
 import { registerItemGuardGenerations } from "../../utils/itemContentGuard";
 import { dayMutationScope } from "../../features/consistency/domain/dayScope";
 import { scopeDaySnapshot } from "../../features/consistency/domain/dayMutation";
@@ -81,6 +82,8 @@ export interface MutationPlan {
   snapshot: PersistenceSnapshot;
   confirmation?: MutationConfirmation;
   invalidatedEvents?: string[];
+  /** Set by the rename and delete planners; reported once the save commits. */
+  eventIdentityChange?: EventIdentityChange;
 }
 // Test runs freeze every shared day map, so a planner that writes into one
 // fails there instead of silently changing the read it was planned from.
@@ -220,6 +223,8 @@ export interface MutationCoordinatorPorts {
     phase: "start" | "success" | "failure",
   ): void;
   onApplyFailure?(error: PersistenceWriteStopReason): void;
+  /** An event was renamed or deleted and the change is saved. */
+  onEventIdentityCommitted?(change: EventIdentityChange): void;
   onExpired?(operationIds: string[]): void;
   onPendingStateChanged?(operationId: string): void;
 }
@@ -622,6 +627,13 @@ export function createApplicationMutationCoordinator(
       };
       completed.add(id);
       deletePending(id);
+      if (plan.eventIdentityChange) {
+        try {
+          ports.onEventIdentityCommitted?.(plan.eventIdentityChange);
+        } catch {
+          // An observer cannot change the result of a save that is committed.
+        }
+      }
       try {
         notifyApplyLifecycle(id, "start");
         ports.apply(plan.snapshot, plan.invalidatedEvents ?? []);

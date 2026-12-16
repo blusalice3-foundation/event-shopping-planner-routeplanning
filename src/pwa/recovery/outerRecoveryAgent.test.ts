@@ -111,6 +111,12 @@ const verifiedWorkerIdentity = (
   identity: value,
 });
 
+const identityResponse = (bytes: string) => ({
+  ok: true,
+  status: 200,
+  text: async () => bytes,
+});
+
 const registration = (
   waiting: ServiceWorker | null = null,
   installing: ServiceWorker | null = null,
@@ -377,23 +383,258 @@ describe("outer recovery runtime identity gate", () => {
     );
   });
 
-  it("fails closed for unavailable first-install identity and role entry", async () => {
+  it("retries a failed first-install identity request and starts the role", async () => {
+    vi.useFakeTimers();
+    const bytes = canonicalize(identity);
+    const fetcher = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(identityResponse(bytes));
+    const loadRoleEntry = vi.fn(async () => undefined);
+    const bound = dependencies({
+      serviceWorker: serviceWorkerContainer({ controller: null }),
+      fetch: fetcher as unknown as typeof fetch,
+      loadRoleEntry,
+    });
+
+    const started = startOuterRecoveryAgent(bound);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(bound.root).not.toHaveAttribute("data-pwa-recovery");
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(started).resolves.toEqual({
+      status: "role-started",
+      identity,
+      source: "network-first-install",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      "/release-identity.json",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(fetcher).toHaveBeenNthCalledWith(
+      3,
+      getVersionedIdentityPath(identity),
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(loadRoleEntry).toHaveBeenCalledExactlyOnceWith(identity);
+    expect(bound.root).not.toHaveAttribute("data-pwa-recovery");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("retries a first-install identity response that is a server error or loses its body", async () => {
+    vi.useFakeTimers();
+    const bytes = canonicalize(identity);
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(identityResponse(bytes))
+      .mockResolvedValueOnce({ ok: false, status: 503, text: async () => "" })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new TypeError("network error");
+        },
+      })
+      .mockResolvedValue(identityResponse(bytes));
+    const bound = dependencies({
+      serviceWorker: serviceWorkerContainer({ controller: null }),
+      fetch: fetcher as unknown as typeof fetch,
+    });
+
+    const started = startOuterRecoveryAgent(bound);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(started).resolves.toEqual({
+      status: "role-started",
+      identity,
+      source: "network-first-install",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    for (const call of [2, 3, 4]) {
+      expect(fetcher).toHaveBeenNthCalledWith(
+        call,
+        getVersionedIdentityPath(identity),
+        expect.anything(),
+      );
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts a stalled first-install identity request as one failed attempt", async () => {
+    vi.useFakeTimers();
+    const bytes = canonicalize(identity);
+    const signals: AbortSignal[] = [];
+    const fetcher = vi.fn((_url: string, init?: RequestInit) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error("The request has no abort signal.");
+      signals.push(signal);
+      if (signals.length > 1) return Promise.resolve(identityResponse(bytes));
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
+    const bound = dependencies({
+      serviceWorker: serviceWorkerContainer({ controller: null }),
+      fetch: fetcher as unknown as typeof fetch,
+    });
+
+    const started = startOuterRecoveryAgent(bound);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(signals[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(300);
+
+    await expect(started).resolves.toEqual({
+      status: "role-started",
+      identity,
+      source: "network-first-install",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(signals[1]?.aborted).toBe(false);
+    expect(signals[2]?.aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("renders first-install recovery once both identity files have used up the shared retries", async () => {
+    vi.useFakeTimers();
+    const bytes = canonicalize(identity);
     const currentRegistration = registration();
+    const fetcher = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(identityResponse(bytes))
+      .mockRejectedValue(new TypeError("Failed to fetch"));
+    const loadRoleEntry = vi.fn(async () => undefined);
+    const bound = dependencies({
+      serviceWorker: serviceWorkerContainer({
+        controller: null,
+        currentRegistration,
+      }),
+      fetch: fetcher as unknown as typeof fetch,
+      loadRoleEntry,
+    });
+
+    const started = startOuterRecoveryAgent(bound);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(started).resolves.toEqual({
+      status: "recovery",
+      reasonCode: "first-install-identity-unavailable",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(loadRoleEntry).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    {
+      name: "a client error status",
+      responses: [{ ok: false, status: 404, text: async () => "" }],
+    },
+    {
+      name: "bytes that are not a canonical identity",
+      responses: [identityResponse("{}")],
+    },
+    {
+      name: "versioned bytes that differ from the stable bytes",
+      responses: [
+        identityResponse(canonicalize(identity)),
+        identityResponse(
+          canonicalize({ ...identity, outerAgentSha256: "d".repeat(64) }),
+        ),
+      ],
+    },
+    {
+      name: "an identity that differs from the runtime",
+      responses: [
+        identityResponse(canonicalize(identity)),
+        identityResponse(canonicalize(identity)),
+      ],
+      document: runtimeDocument({ variantId: "d".repeat(64) }),
+    },
+  ])(
+    "fails closed without another request for $name",
+    async ({ responses, document: runtime }) => {
+      vi.useFakeTimers();
+      const fetcher = vi.fn();
+      responses.forEach((response) => fetcher.mockResolvedValueOnce(response));
+      const loadRoleEntry = vi.fn(async () => undefined);
+      const bound = dependencies({
+        ...(runtime ? { document: runtime } : {}),
+        serviceWorker: serviceWorkerContainer({ controller: null }),
+        fetch: fetcher as unknown as typeof fetch,
+        loadRoleEntry,
+      });
+
+      await expect(startOuterRecoveryAgent(bound)).resolves.toEqual({
+        status: "recovery",
+        reasonCode: "first-install-identity-unavailable",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(responses.length);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetcher).toHaveBeenCalledTimes(responses.length);
+      expect(loadRoleEntry).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fails closed for unavailable first-install identity and role entry", async () => {
+    vi.useFakeTimers();
+    const currentRegistration = registration();
+    const fetcher = vi.fn(async () => ({
+      ok: false,
+      status: 503,
+      text: async () => "",
+    }));
     const unavailable = dependencies({
       serviceWorker: serviceWorkerContainer({
         controller: null,
         currentRegistration,
       }),
-      fetch: vi.fn(async () => ({
-        ok: false,
-        status: 503,
-        text: async () => "",
-      })) as unknown as typeof fetch,
+      fetch: fetcher as unknown as typeof fetch,
     });
-    await expect(startOuterRecoveryAgent(unavailable)).resolves.toEqual({
+    const started = startOuterRecoveryAgent(unavailable);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(unavailable.root).not.toHaveAttribute("data-pwa-recovery");
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(unavailable.root).not.toHaveAttribute("data-pwa-recovery");
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(started).resolves.toEqual({
       status: "recovery",
       reasonCode: "first-install-identity-unavailable",
     });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    for (const call of [1, 2, 3]) {
+      expect(fetcher).toHaveBeenNthCalledWith(
+        call,
+        "/release-identity.json",
+        expect.anything(),
+      );
+    }
+    expect(unavailable.root).toHaveAttribute("data-pwa-recovery", "true");
+    expect(
+      unavailable.root.querySelector(
+        '[data-diagnostic-code="first-install-identity-unavailable"]',
+      ),
+    ).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetcher).toHaveBeenCalledTimes(3);
     unavailable.root.querySelector("button")?.click();
     await Promise.resolve();
     expect(currentRegistration.update).toHaveBeenCalledOnce();

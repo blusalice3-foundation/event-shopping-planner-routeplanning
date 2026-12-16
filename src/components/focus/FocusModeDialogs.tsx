@@ -3,6 +3,10 @@ import type React from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
 import { useModalFocusBoundary } from "../../hooks/useModalFocusBoundary";
+import {
+  entryTextAccepted,
+  useItemEntryRules,
+} from "../../app/state/itemEntryRules";
 import { createPortal } from "react-dom";
 import type { FocusPhase } from "../../types/focus";
 import type { ShoppingItem } from "../../types/item";
@@ -621,6 +625,8 @@ export function AddItemDialogView({
   onSubmit: () => void;
 }) {
   const idPrefix = useId();
+  // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
+  const entryScope = useItemEntryRules();
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
     isOpen: dialog.isOpen,
     onEscape: onClose,
@@ -685,9 +691,10 @@ export function AddItemDialogView({
               id={ids.circle}
               label="サークル名"
               value={form.circle}
-              onChange={(value) =>
-                setForm((prev) => ({ ...prev, circle: value }))
-              }
+              onChange={(value) => {
+                if (!entryTextAccepted(entryScope, "circle", value)) return;
+                setForm((prev) => ({ ...prev, circle: value }));
+              }}
               required
               list={ids.circleSuggestions}
               placeholder="サークル名"
@@ -704,9 +711,10 @@ export function AddItemDialogView({
               id={ids.title}
               label="タイトル"
               value={form.title}
-              onChange={(value) =>
-                setForm((prev) => ({ ...prev, title: value }))
-              }
+              onChange={(value) => {
+                if (!entryTextAccepted(entryScope, "title", value)) return;
+                setForm((prev) => ({ ...prev, title: value }));
+              }}
               placeholder="新刊セット"
             />
           </div>
@@ -728,9 +736,10 @@ export function AddItemDialogView({
               id={ids.number}
               label="ナンバー"
               value={dialog.number}
-              onChange={(value) =>
-                setDialog((prev) => ({ ...prev, number: value }))
-              }
+              onChange={(value) => {
+                if (!entryTextAccepted(entryScope, "number", value)) return;
+                setDialog((prev) => ({ ...prev, number: value }));
+              }}
               placeholder="01a"
             />
           </div>
@@ -807,9 +816,10 @@ export function AddItemDialogView({
               id={ids.remarks}
               label="利用者メモ"
               value={form.remarks}
-              onChange={(value) =>
-                setForm((prev) => ({ ...prev, remarks: value }))
-              }
+              onChange={(value) => {
+                if (!entryTextAccepted(entryScope, "remarks", value)) return;
+                setForm((prev) => ({ ...prev, remarks: value }));
+              }}
               placeholder="スケブお願い"
             />
             <TextField

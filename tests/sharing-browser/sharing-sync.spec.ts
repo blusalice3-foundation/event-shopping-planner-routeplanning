@@ -1,0 +1,592 @@
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import {
+  EVENT,
+  MEMBER_NAME,
+  closePanel,
+  hostSharesEvent,
+  newDevice,
+  openApp,
+  openInviteAndSignIn,
+  panelOf,
+  resetServer,
+  restoreEvent,
+} from "./sharingDevices";
+
+// The online sync of a shared event between two browsers, against the
+// Authentication and Firestore emulators with the real rules. Run with
+// `npm run test:sharing-browser`.
+//
+// Each browser context is one device with its own storage. Both hold the
+// event before the room exists, as two people who imported the same sheet.
+
+const MEMBER_CONTENT_REASON =
+  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度）の変更は、共有を作成した人だけができます。";
+
+const MEMBER_ADD_REASON =
+  "共有中のイベントでは、品目の追加は、共有を作成した人だけができます。";
+const MEMBER_DELETE_REASON =
+  "共有中のイベントでは、品目の削除は、共有を作成した人だけができます。";
+
+const card = (page: Page, itemId: string): Locator =>
+  page.locator(`[data-item-id="${itemId}"]`).first();
+const strip = (page: Page): Locator => page.getByTestId("sharing-sync-strip");
+const statusButton = (page: Page, itemId: string, label: string): Locator =>
+  card(page, itemId).getByRole("button", {
+    name: `Current status: ${label}. Click to change.`,
+    exact: true,
+  });
+const setStatus = async (
+  page: Page,
+  itemId: string,
+  from: string,
+  to: string,
+): Promise<void> => {
+  await statusButton(page, itemId, from).click();
+  await page.getByRole("radio", { name: `${to}に変更`, exact: true }).click();
+};
+// The app asks the person who marked an item as sold out whether it will be
+// sold later. It belongs to that person's operation, not to the change.
+const distributionCheck = (page: Page): Locator =>
+  page.getByRole("dialog", { name: "事後通販･頒布可否確認" });
+const closeDistributionCheck = async (page: Page): Promise<void> => {
+  const dialog = distributionCheck(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toBeHidden();
+};
+const synced = (page: Page) =>
+  expect(strip(page)).toHaveAttribute("data-sync-tone", "synced");
+// A refusal at an entry is shown as the application's notice and is put into
+// the region that a screen reader announces.
+const refusalShown = async (page: Page, reason: string): Promise<void> => {
+  await expect(page.getByTestId("item-entry-refusal-announcer")).toContainText(
+    reason,
+  );
+  await expect(page.getByText(reason).first()).toBeVisible();
+};
+// The notices of what the other members did (not the warnings).
+const othersNotices = (page: Page): Locator =>
+  page
+    .getByTestId("sharing-sync-notices")
+    .locator('li[data-notice-tone="info"]');
+// Runs in the page: whether the device has stored that the notices are off.
+const storedNoticesMuted = (): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    const open = indexedDB.open("EventShoppingPlannerSharingDB");
+    open.onerror = () => reject(new Error("the sharing database did not open"));
+    open.onsuccess = () => {
+      const db = open.result;
+      const request = db
+        .transaction("sharingRoomState", "readonly")
+        .objectStore("sharingRoomState")
+        .get("device/settings");
+      request.onerror = () => reject(new Error("the settings were not read"));
+      request.onsuccess = () => {
+        const record = request.result as { noticesMuted?: unknown } | undefined;
+        db.close();
+        resolve(record?.noticesMuted === true);
+      };
+    };
+  });
+
+test.beforeEach(resetServer);
+
+/**
+ * Two devices that hold the same event: the host shares it, and the member
+ * joins the room and links it to its own copy. Both end with the event open.
+ */
+const shareBetweenTwoDevices = async (browser: Browser, withMap = false) => {
+  const host = await newDevice(browser, "google-host");
+  const member = await newDevice(browser, "google-member");
+  for (const device of [host, member])
+    await device.context.addInitScript(() =>
+      localStorage.setItem("purchaseStatusControlMode", "radial"),
+    );
+  const errors: string[] = [];
+  for (const device of [host, member])
+    device.page.on("pageerror", (error) => errors.push(error.message));
+
+  // The host shares the event; the member holds the same items and links
+  // the room to them.
+  const invite = await hostSharesEvent(host.page, true, withMap);
+  await closePanel(host.page);
+  await openApp(member.page);
+  await restoreEvent(member.page, EVENT, "item", true, withMap);
+  await openInviteAndSignIn(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  await member.page
+    .getByTestId("sharing-attach-room")
+    .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
+    .click();
+  // The member's copy holds maps of the same names as the room's: replacing
+  // them is asked first (M4b).
+  if (withMap)
+    await member.page
+      .getByTestId("sharing-attach-room")
+      .getByRole("button", { name: "置き換えて結び付ける" })
+      .click();
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible();
+  await closePanel(member.page);
+  await member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await expect(member.page.getByRole("heading", { name: EVENT })).toBeVisible();
+  return { host, member, errors };
+};
+
+test("two browsers converge on purchase records, and a received change asks nothing", async ({
+  browser,
+}) => {
+  // Two devices, a cut connection and a reload: longer than the default.
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+
+  // Both devices say, in words, that they are up to date.
+  await synced(host.page);
+  await synced(member.page);
+  await expect(strip(host.page)).toContainText("共有：同期済み");
+  await expect(
+    strip(host.page)
+      .getByRole("list", { name: "メンバー" })
+      .getByRole("listitem"),
+  ).toHaveCount(2);
+
+  // The member records a purchase; the host's screen follows.
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  const mark = card(host.page, "item-1").getByTestId("sharing-purchase-mark");
+  await expect(mark).toContainText(
+    `購入記録を最後に変えたのは${MEMBER_NAME}さん`,
+  );
+  await expect(host.page.getByTestId("sharing-sync-notices")).toContainText(
+    MEMBER_NAME,
+  );
+  // A received change is not an operation of this device's user: nothing is
+  // asked, and the item's protection is not changed by it.
+  await expect(host.page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    card(host.page, "item-1").getByRole("button", {
+      name: "保護なし",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await synced(host.page);
+  await synced(member.page);
+
+  // The other way round, with the memo and the price of another item.
+  await setStatus(host.page, "item-2", "未購入", "SoldOut");
+  await closeDistributionCheck(host.page);
+  await card(host.page, "item-3")
+    .getByRole("textbox", { name: "利用者メモ", exact: true })
+    .fill("列が長い");
+  await card(host.page, "item-3")
+    .getByRole("textbox", { name: "利用者メモ", exact: true })
+    .blur();
+  await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
+  await expect(
+    card(member.page, "item-3").getByRole("textbox", {
+      name: "利用者メモ",
+      exact: true,
+    }),
+  ).toHaveValue("列が長い");
+  await expect(member.page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    card(member.page, "item-2").getByTestId("sharing-purchase-mark"),
+  ).toBeVisible();
+
+  // The planned quantity is the host's to change. The member's device shows
+  // it without a control and says why; the host's change reaches the member.
+  await expect(
+    card(member.page, "item-3").getByRole("combobox", {
+      name: "購入予定数量",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  const memberQuantity = card(member.page, "item-3").getByTestId(
+    "quantity-locked",
+  );
+  await expect(memberQuantity).toHaveAccessibleName(
+    "購入予定数量 1（この端末では変更できません）",
+  );
+  await memberQuantity.click();
+  await refusalShown(member.page, MEMBER_CONTENT_REASON);
+  await card(host.page, "item-3")
+    .getByRole("combobox", { name: "購入予定数量", exact: true })
+    .selectOption("3");
+  await expect(memberQuantity).toHaveAccessibleName(
+    "購入予定数量 3（この端末では変更できません）",
+  );
+  // Both changed the same item while the member was cut off: the later one
+  // is not written over the other; its user decides.
+  await member.context.setOffline(true);
+  await setStatus(member.page, "item-1", "購入済", "Postpone");
+  await setStatus(host.page, "item-1", "購入済", "Absent");
+  await synced(host.page);
+  await member.context.setOffline(false);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-tone",
+    "attention",
+    { timeout: 90_000 },
+  );
+  await expect(statusButton(member.page, "item-1", "欠席")).toBeVisible();
+  await member.page.getByTestId("sharing-attention-open").click();
+  const attention = member.page.getByRole("dialog", { name: "要確認の変更" });
+  const row = attention.getByRole("row", { name: /購入の状態/ });
+  await expect(row.getByRole("cell").nth(0)).toHaveText("後回し");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("欠席");
+  await attention
+    .getByRole("button", { name: "この端末の変更をもう一度送る" })
+    .click();
+  await expect(attention).toBeHidden();
+  // The list closed with its last change, and the button that opened it is
+  // gone: the keyboard focus is on a control of the line, not lost.
+  const recheck = member.page.getByTestId("sharing-sync-refresh");
+  await expect(recheck).toBeFocused();
+  await expect(statusButton(host.page, "item-1", "後回し")).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
+  await synced(host.page);
+  await synced(member.page);
+  // Checking again from the keyboard keeps the focus on the button.
+  await member.page.keyboard.press("Enter");
+  await expect(recheck).toHaveAttribute("aria-disabled", "false");
+  await expect(recheck).toBeFocused();
+  await synced(member.page);
+
+  // The member turns the notices of the others off; the device keeps that.
+  const muted = member.page.getByTestId("sharing-notices-muted");
+  await expect(othersNotices(member.page)).not.toHaveCount(0);
+  await muted.check();
+  await expect(othersNotices(member.page)).toHaveCount(0);
+  await expect.poll(() => member.page.evaluate(storedNoticesMuted)).toBe(true);
+
+  // After a reload the device starts from what it stored and agrees again.
+  await openApp(member.page);
+  await member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await synced(member.page);
+  await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
+  // The notices are still off: a change of the host arrives without one.
+  await expect(muted).toBeChecked();
+  await setStatus(host.page, "item-2", "売切", "Postpone");
+  await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
+  await synced(member.page);
+  await expect(othersNotices(member.page)).toHaveCount(0);
+  // Turning them back on from the keyboard, with no notice in sight, leaves
+  // the checkbox where it is.
+  await muted.focus();
+  await member.page.keyboard.press("Space");
+  await expect(muted).not.toBeChecked();
+  await expect(muted).toBeFocused();
+  await expect.poll(() => member.page.evaluate(storedNoticesMuted)).toBe(false);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// The decisions of 2026-12-13 (plan 5.5).
+test("a question about a sold-out item closes when another member changes the status, and a memo sent again leaves the other's status alone", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  await synced(host.page);
+  await synced(member.page);
+  const memo = (page: Page, itemId: string): Locator =>
+    card(page, itemId).getByRole("textbox", {
+      name: "利用者メモ",
+      exact: true,
+    });
+
+  // The host marks an item as sold out and is asked about it. Before the
+  // host answers, the member finds the item and records the purchase.
+  await setStatus(host.page, "item-2", "未購入", "SoldOut");
+  await expect(distributionCheck(host.page)).toBeVisible();
+  await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
+  await setStatus(member.page, "item-2", "売切", "Purchased");
+  // The question no longer applies: it closes, says why, and writes nothing.
+  await expect(distributionCheck(host.page)).toBeHidden();
+  await expect(
+    host.page
+      .getByText(
+        "購入の状態が変わったため、事後通販･頒布可否の確認を閉じました。",
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(statusButton(host.page, "item-2", "購入済")).toBeVisible();
+  await expect(memo(host.page, "item-2")).toHaveValue("");
+  await synced(host.page);
+  await synced(member.page);
+
+  // While the member is cut off it writes a memo only; the host records the
+  // purchase of the same item.
+  await member.context.setOffline(true);
+  await memo(member.page, "item-3").fill("売り場が奥");
+  await memo(member.page, "item-3").blur();
+  await setStatus(host.page, "item-3", "未購入", "Purchased");
+  await synced(host.page);
+  await member.context.setOffline(false);
+  await expect(strip(member.page)).toHaveAttribute(
+    "data-sync-tone",
+    "attention",
+    { timeout: 90_000 },
+  );
+  await member.page.getByTestId("sharing-attention-open").click();
+  const attention = member.page.getByRole("dialog", { name: "要確認の変更" });
+  const row = attention.getByRole("row", { name: /備考/ });
+  await expect(row.getByRole("cell").nth(0)).toHaveText("売り場が奥");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("（空）");
+  // The status is not the member's change, so it is not listed as one.
+  await expect(attention.getByRole("row", { name: /購入の状態/ })).toHaveCount(
+    0,
+  );
+  await attention
+    .getByRole("button", { name: "この端末の変更をもう一度送る" })
+    .click();
+  await expect(attention).toBeHidden();
+  // The memo arrives, and the purchase the host recorded stays.
+  await expect(memo(host.page, "item-3")).toHaveValue("売り場が奥");
+  await expect(statusButton(host.page, "item-3", "購入済")).toBeVisible();
+  await expect(statusButton(member.page, "item-3", "購入済")).toBeVisible();
+  await expect(memo(member.page, "item-3")).toHaveValue("売り場が奥");
+  await synced(host.page);
+  await synced(member.page);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// Design 5.1: an event that holds none of the room's items is not the room's.
+test("a host who restores other items over the shared event stops sharing it until the room's items are back", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  await synced(host.page);
+  await synced(member.page);
+
+  // The host restores a backup of the same name that holds other items.
+  await openApp(host.page);
+  await restoreEvent(host.page, EVENT, "other", true, false, true);
+  await expect(card(host.page, "other-1")).toBeVisible();
+  await expect(strip(host.page)).toHaveAttribute("data-sync-phase", "stopped");
+  await expect(strip(host.page)).toContainText("共有：共有停止中");
+  await expect(strip(host.page)).toContainText(
+    "共有していた品目が1件も含まれていないため、送受信を止めています",
+  );
+
+  // Nothing of it reaches the room: the member keeps the room's items, and
+  // what the member records does not change the host's other event.
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await synced(member.page);
+  await expect(card(member.page, "item-2")).toBeVisible();
+  await expect(card(member.page, "other-1")).toHaveCount(0);
+  await host.page.getByTestId("sharing-sync-refresh").click();
+  await expect(strip(host.page)).toHaveAttribute("data-sync-phase", "stopped");
+  await expect(statusButton(host.page, "other-1", "未購入")).toBeVisible();
+  await expect(card(host.page, "item-1")).toHaveCount(0);
+
+  // The room's items come back: sharing starts again by itself, and what the
+  // member recorded meanwhile arrives.
+  await openApp(host.page);
+  await restoreEvent(host.page, EVENT, "item", true, false, true);
+  await synced(host.page);
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+  await synced(member.page);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// A refusal at the entry that updates an event from a sheet is shown like the
+// refusals of the other entries.
+test("a member who starts an update of the shared event from a sheet is told why it does not start", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  await synced(host.page);
+  await synced(member.page);
+
+  const sourceUrl = (page: Page): Locator =>
+    page.getByRole("textbox", { name: "スプレッドシートURL", exact: true });
+  const startUpdate = async (page: Page): Promise<void> => {
+    await openApp(page);
+    await expect(page.getByTestId("sharing-account-row-rooms")).toHaveText(
+      `共有中: ${EVENT}`,
+    );
+    // The rule applies once this tab is in charge of sharing.
+    await page
+      .getByTestId("sharing-account-row")
+      .getByRole("button", { name: "共有を開く" })
+      .click();
+    await expect(panelOf(page)).toContainText(
+      "このタブが共有の送受信を担当します。",
+    );
+    await closePanel(page);
+    await page
+      .locator("li[data-menu-owner]")
+      .getByRole("button", { name: "メニュー", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: `${EVENT}の操作` })
+      .getByRole("button", { name: "🔄 アイテム更新", exact: true })
+      .click();
+  };
+
+  await startUpdate(member.page);
+  await refusalShown(member.page, MEMBER_CONTENT_REASON);
+  await expect(sourceUrl(member.page)).toHaveCount(0);
+  await expect(member.page.getByRole("dialog")).toHaveCount(0);
+
+  // On the host's device the update starts as before.
+  await startUpdate(host.page);
+  await expect(sourceUrl(host.page)).toBeVisible();
+  await expect(
+    host.page.getByTestId("item-entry-refusal-announcer"),
+  ).toBeEmpty();
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+test("purchases recorded in focus mode and from the map reach the other device, and a member is stopped at the entry", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser, true);
+  await synced(host.page);
+  await synced(member.page);
+
+  // Focus mode: the member records the purchase of the space it stands at.
+  await member.page.getByTitle("集中モード", { exact: true }).click();
+  await expect(member.page.locator("#focus-mode-footer")).toBeVisible();
+  await setStatus(member.page, "item-1", "未購入", "Purchased");
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await expect(
+    card(host.page, "item-1").getByTestId("sharing-purchase-mark"),
+  ).toContainText(`購入記録を最後に変えたのは${MEMBER_NAME}さん`);
+  await expect(host.page.getByRole("dialog")).toHaveCount(0);
+
+  // The map: the member opens the space and edits the item from its popup.
+  await member.page.getByTitle("実行モード", { exact: true }).click();
+  await expect(member.page.locator("#focus-mode-footer")).toBeHidden();
+  await member.page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await member.page.locator("canvas").click({ position: { x: 42, y: 42 } });
+  const popup = member.page.getByRole("dialog", {
+    name: "東A-1のアイテム一覧",
+  });
+  await expect(popup).toBeVisible();
+  const popupRow = popup
+    .getByText("サークル1", { exact: true })
+    .locator('xpath=ancestor::div[contains(@class,"cursor-pointer")][1]');
+  const longPress = async (): Promise<void> => {
+    await popupRow.dispatchEvent("pointerdown", {
+      button: 0,
+      isPrimary: true,
+      pointerType: "mouse",
+    });
+    await expect(
+      member.page.getByRole("button", { name: "✏️ 編集", exact: true }),
+    ).toBeVisible();
+    await popupRow.dispatchEvent("pointerup", {
+      button: 0,
+      isPrimary: true,
+      pointerType: "mouse",
+    });
+  };
+  await longPress();
+  await member.page
+    .getByRole("button", { name: "✏️ 編集", exact: true })
+    .click();
+  const editor = member.page.getByRole("dialog", { name: "アイテム編集" });
+  // The content is the host's: its fields are closed, with the reason.
+  await expect(editor.getByTestId("item-content-lock-note")).toContainText(
+    MEMBER_CONTENT_REASON,
+  );
+  await expect(
+    editor.getByRole("textbox", { name: "サークル名", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    editor.getByRole("combobox", { name: "数量", exact: true }),
+  ).toBeDisabled();
+  // The purchase record is the member's to change.
+  await editor
+    .getByRole("combobox", { name: "購入状態", exact: true })
+    .selectOption("Postpone");
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(statusButton(host.page, "item-1", "後回し")).toBeVisible();
+
+  // Adding and deleting are stopped where they start, with the reason.
+  await popup.getByRole("button", { name: "新規アイテム追加" }).click();
+  await refusalShown(member.page, MEMBER_ADD_REASON);
+  await expect(member.page.getByRole("dialog")).toHaveCount(1);
+  await longPress();
+  await member.page
+    .getByRole("button", { name: "🗑️ 削除", exact: true })
+    .click();
+  await refusalShown(member.page, MEMBER_DELETE_REASON);
+  await expect(member.page.getByRole("dialog")).toHaveCount(1);
+  await expect(popup.getByText("サークル1", { exact: true })).toBeVisible();
+
+  // The host changes the item of its first space from its own focus mode;
+  // the member's list follows.
+  await popup
+    .getByRole("button", { name: "東A-1のアイテム一覧を閉じる", exact: true })
+    .click();
+  await member.page.getByTitle("リスト表示に切り替え", { exact: true }).click();
+  await host.page.getByTitle("集中モード", { exact: true }).click();
+  await expect(host.page.locator("#focus-mode-footer")).toBeVisible();
+  await setStatus(host.page, "item-1", "後回し", "Purchased");
+  await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+  await expect(statusButton(member.page, "item-2", "未購入")).toBeVisible();
+  await expect(member.page.getByRole("dialog")).toHaveCount(0);
+  await synced(member.page);
+
+  // The question about a sold-out item, asked in focus mode, closes as well
+  // when the member records the purchase of that item (plan 5.5, decision 2).
+  await setStatus(host.page, "item-1", "購入済", "SoldOut");
+  await expect(distributionCheck(host.page)).toBeVisible();
+  await expect(statusButton(member.page, "item-1", "売切")).toBeVisible();
+  await setStatus(member.page, "item-1", "売切", "Purchased");
+  await expect(distributionCheck(host.page)).toBeHidden();
+  await expect(
+    host.page
+      .getByText(
+        "購入の状態が変わったため、事後通販･頒布可否の確認を閉じました。",
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(host.page.locator("#focus-mode-footer")).toBeVisible();
+  await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await synced(host.page);
+  await synced(member.page);
+  // Nothing was written to the remarks: the member's memo stays empty.
+  await expect(
+    card(member.page, "item-1").getByRole("textbox", {
+      name: "利用者メモ",
+      exact: true,
+    }),
+  ).toHaveValue("");
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});

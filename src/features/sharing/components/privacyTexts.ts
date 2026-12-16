@@ -1,0 +1,72 @@
+/**
+ * The privacy texts of the sharing screens (design 16.1). The wording is
+ * fixed there; the numbers come from the settings, not from the text.
+ */
+import { ROOM_SETTINGS } from "../domain/roomDocuments";
+
+export interface PrivacyText {
+  lead: string;
+  points: readonly string[];
+}
+
+export const ROOM_LIFETIME_HOURS = Math.round(
+  ROOM_SETTINGS.lifetimeMs / 3_600_000,
+);
+
+export const SIGN_IN_PRIVACY: PrivacyText = {
+  lead: "共有を使うには、Google アカウントでのログインが必要です。",
+  points: [
+    "ログインすると、認証のために、Google アカウントを識別する番号だけがサーバー（Google の Firebase）へ保存されます。メールアドレスと名前は保存されません。",
+    "識別する番号は、他の参加者の画面には表示されません。運用者は、管理画面で見ることができます。",
+    "共有を使わない場合、ログインは要りません。",
+  ],
+};
+
+export const CREATE_ROOM_PRIVACY: PrivacyText = {
+  lead: "共有を始める前に、確認してください。",
+  points: [
+    "共有されるもの: このイベントのすべての品目の、サークル名、参加日、ブロック、番号、タイトル、数量、優先度、購入状態（買えた数を含む）、価格、備考。マップとホールの設定。",
+    "共有されないもの: 品目の URL と、この端末だけの表示の設定。",
+    "参加者は全員、購入状態、価格、備考を書き換えられます。品目の追加、削除、内容の変更ができるのは、共有を始めたあなただけです。",
+    "参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
+    `招待の URL または QR コードを受け取った人は、誰でも参加できます（あなたを含めて ${ROOM_SETTINGS.maxMembers} 人まで）。信頼できる相手にだけ渡してください。漏れたときは、招待を作り直すと、古い招待は使えなくなります。`,
+    "マップは参加者の端末へ配られ、退出や共有の終了の後も、その端末に残ります。",
+    "備考とニックネームには、本名や連絡先など、個人を特定できる内容を書かないでください。",
+    `共有の内容は、サーバーに保存されます。期限（${ROOM_LIFETIME_HOURS} 時間）を過ぎると読み書きできなくなり、あなたが共有を終了すると削除されます。終了しないまま期限が切れた共有は、運用者が後日まとめて削除します。`,
+    "運用者は、管理画面で、共有の内容とニックネームを見ることができます。メールアドレスと名前は、サーバーに保存されないので、運用者にも見えません。",
+    "通信が切れている間や、サーバーが止まっている間は、変更が他の参加者へ届かないことがあります。この端末の買い物リストは、そのまま使えます。",
+  ],
+};
+
+export const JOIN_ROOM_PRIVACY: PrivacyText = {
+  lead: "参加する前に、確認してください。",
+  points: [
+    "ニックネームは、この共有の参加者全員に表示されます。本名など、個人を特定できる名前は避けてください。",
+    "あなたが変えた購入状態、価格、備考は、参加者全員に届きます。誰が変えたかは、ニックネームで表示されます。",
+    "あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
+    "共有の品目とマップが、この端末に取り込まれます。退出した後も、この端末に残ります。",
+    "Google アカウントのメールアドレスと名前は、サーバーに保存されず、他の参加者にも運用者にも見えません。運用者は、管理画面で、共有の内容とニックネームを見ることができます。",
+    "共有の内容は、サーバーに保存されます。期限を過ぎるか、共有を始めた人が終了すると、使えなくなります。",
+    "通信が切れている間や、サーバーが止まっている間は、変更が他の参加者へ届かないことがあります。この端末の買い物リストは、そのまま使えます。",
+  ],
+};
+
+const DATE_TIME = new Intl.DateTimeFormat("ja-JP", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** A moment as the user reads it, in the device's time zone. */
+export const formatDateTime = (time: number): string =>
+  DATE_TIME.format(new Date(time));
+
+/** How long until `time`, in the largest unit that fits. */
+export function formatRemaining(time: number, now: number): string {
+  const minutes = Math.floor((time - now) / 60_000);
+  if (minutes <= 0) return "期限切れ";
+  if (minutes < 60) return `あと${minutes}分`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `あと${hours}時間` : `あと${Math.floor(hours / 24)}日`;
+}

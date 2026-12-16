@@ -1,0 +1,265 @@
+/**
+ * Records of the sharing database. Every record carries `schemaVersion`; a
+ * record this code does not recognise is never repaired or guessed at.
+ */
+export const SHARING_RECORD_SCHEMA_VERSION = 1;
+
+export type SharingRole = "host" | "member";
+
+/**
+ * `linked`: the room follows the local event named `eventName`.
+ * `event-deleted`: that event was deleted on this device; sending and
+ * receiving stay stopped until the user decides what to do with the room.
+ * `event-missing`: the linked name was known to name no event (another event
+ * was renamed to it), so the link must not be read as pointing at that one.
+ */
+export type RoomLinkState = "linked" | "event-deleted" | "event-missing";
+
+/** One room and the local event it is linked to (store `sharingRoomLinks`). */
+export interface RoomLinkRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  eventName: string;
+  state: RoomLinkState;
+  /** Set once the user has signed in (M3). Never a token or a secret. */
+  uid: string | null;
+  role: SharingRole | null;
+  linkedAt: number;
+  updatedAt: number;
+}
+
+export interface NewRoomLink {
+  roomId: string;
+  eventName: string;
+  uid?: string | null;
+  role?: SharingRole | null;
+}
+
+/**
+ * A server-confirmed state of one item (store `sharingReplicas`): the last
+ * one the local event was brought in line with. `item` holds the shared
+ * fields as the server confirmed them. M3 stores a record at creation and
+ * at joining; the sync session (M4) stores one each time the local item and
+ * the server's item agree, so a difference between this record and the
+ * local item after a restart is a change of this device that was not sent.
+ *
+ * The fields after `item` are absent on a record that M3 stored.
+ */
+export interface ReplicaRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  itemId: string;
+  rowVersion: number;
+  item: unknown;
+  /** True for an item the host deleted (the server keeps a tombstone). */
+  deleted?: boolean;
+  /** The server's time of this version; the receive cursor is their latest. */
+  updatedAt?: { seconds: number; nanoseconds: number } | null;
+  /** Who last changed the purchase record, and when (milliseconds). */
+  purchaseUpdatedByUid?: string | null;
+  purchaseUpdatedAt?: number | null;
+}
+
+/**
+ * What this device did with one map of a room (store `sharingMapState`):
+ * the version of the body a member last put into its event (for the host:
+ * last sent), or the version it refused, so that a refused body is not
+ * fetched again and again.
+ */
+export interface MapStateRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  mapId: string;
+  mapKey: string;
+  contentVersion: number;
+  contentHash: string;
+  state: "applied" | "rejected";
+  /** Why the body was refused (a `MapCodecFailure`). */
+  failure?: string;
+}
+
+/**
+ * This account's route of one day as the server last took it (store
+ * `sharingRouteState`): its version, its content as ordered JSON, and
+ * whether the device holds a newer one that has not been sent.
+ */
+export interface RouteStateRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: string;
+  dayKey: string;
+  /** 0: the server holds no route of the day. */
+  rowVersion: number;
+  sent: string | null;
+  unsent: boolean;
+}
+
+/**
+ * Where a change of this device stands that the server has not confirmed
+ * (protocol 4.3). The states an operation ends in (`confirmed`, `conflict`,
+ * `failed`, `discarded`) are not stored: the record is deleted then.
+ */
+export type OutboxState =
+  /** Not sent yet. */
+  | "queued"
+  /** A request carrying it is on its way. */
+  | "sending"
+  /** Sent, and no answer came: the server may or may not hold it. */
+  | "outcome_unknown"
+  /** Not sent while the room is stopped (see `blockedCode`). */
+  | "blocked";
+
+/**
+ * One change of a purchase record this device made and the server has not
+ * confirmed (store `sharingOutbox`). Only purchase records are kept here
+ * (SHR-OFF-001). The operation is sent again with the same `operationId`
+ * and the same `fields`, by the account that made it and no other.
+ */
+export interface OutboxRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  operationId: string;
+  roomId: string;
+  /** The account that made the change. */
+  uid: string;
+  itemId: string;
+  kind: "purchase";
+  /** The four fields of the purchase record after the change. */
+  fields: unknown;
+  /** The `rowVersion` the change was made on. */
+  expectedVersion: number;
+  state: OutboxState;
+  /** Why it is blocked: an error code of the protocol, or "link". */
+  blockedCode: string | null;
+  createdAt: number;
+  /** How many requests have carried it. */
+  attempts: number;
+  lastAttemptAt: number | null;
+}
+
+/**
+ * The key of this device's settings in the store `sharingRoomState`. A room
+ * ID is a Firestore document ID, which cannot contain "/", so no room has it.
+ */
+export const SHARING_DEVICE_SETTINGS_KEY = "device/settings";
+
+/** What the user chose for sharing on this device, whatever the room. */
+export interface SharingDeviceSettings {
+  /** Notices of what the other members did are not shown. */
+  noticesMuted: boolean;
+}
+
+export const DEFAULT_SHARING_DEVICE_SETTINGS: SharingDeviceSettings = {
+  noticesMuted: false,
+};
+
+/** The stored form of the settings (store `sharingRoomState`). */
+export interface DeviceSettingsRecord extends SharingDeviceSettings {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: typeof SHARING_DEVICE_SETTINGS_KEY;
+  updatedAt: number;
+}
+
+/** Which tab may send and receive. */
+export type SharingTabRole =
+  /** The lock request has not been answered yet. */
+  | "pending"
+  /** This tab holds the lock. */
+  | "owner"
+  /** Another tab holds the lock; shared events are read-only here. */
+  | "follower"
+  /** The browser has no safe lock; no sharing session starts. */
+  | "unsupported";
+
+export interface SharingTabLockState {
+  role: SharingTabRole;
+  /** True when this tab was a follower and took the lock over later. */
+  takenOver: boolean;
+  /** True when this tab held the lock and another tab took it. */
+  movedAway?: boolean;
+}
+
+export type SharingDatabaseStatus = "opening" | "ready" | "unavailable";
+
+/** What this tab knows about sharing on this device. */
+export interface SharingRuntimeState {
+  database: SharingDatabaseStatus;
+  /** Why the database is unavailable, for display. */
+  databaseMessage: string | null;
+  lock: SharingTabLockState;
+  links: readonly RoomLinkRecord[];
+  /** The item IDs of each room's server replica, by room ID. */
+  replicaItemIds: Readonly<Record<string, readonly string[]>>;
+}
+
+/** A committed change of a local event's identity. */
+export type LocalEventIdentityChange =
+  | { kind: "rename"; previousName: string; nextName: string }
+  | { kind: "delete"; name: string };
+
+/**
+ * The local half of sharing in one tab: the sharing database, the room links
+ * and the tab lock. It performs no network communication and does not load
+ * the Firebase SDK (that is the sharing client's part). It runs only while the feature gate is open.
+ */
+export interface SharingRuntime {
+  getState(): SharingRuntimeState;
+  subscribe(listener: (state: SharingRuntimeState) => void): () => void;
+  /** Settles when the first read of the database has finished or failed. */
+  whenStarted(): Promise<void>;
+  /**
+   * Links a room to an event. The room's server replica, when given, is
+   * stored in the same transaction, so a link never exists without it.
+   */
+  saveRoomLink(
+    link: NewRoomLink,
+    replicas?: readonly ReplicaRecord[],
+  ): Promise<RoomLinkRecord>;
+  /** Stores the server-confirmed state of items of a linked room. */
+  putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /** Every stored record of one room. */
+  listReplicas(roomId: string): Promise<ReplicaRecord[]>;
+  /**
+   * Stores records while a room is being followed. Unlike `putReplicas` it
+   * neither reads the room links again nor tells the other tabs: only the
+   * tab in charge follows a room, and it does so many times a minute.
+   */
+  storeReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /** What this device recorded about the maps and its routes of one room. */
+  listMapStates(roomId: string): Promise<MapStateRecord[]>;
+  storeMapStates(
+    records: readonly MapStateRecord[],
+    removedMapIds?: readonly { roomId: string; mapId: string }[],
+  ): Promise<void>;
+  listRouteStates(roomId: string): Promise<RouteStateRecord[]>;
+  storeRouteStates(records: readonly RouteStateRecord[]): Promise<void>;
+  /**
+   * The changes of one room the server has not confirmed, as stored. A
+   * record this version cannot read is returned as it is: the caller leaves
+   * it alone and never sends it (see `readOutboxRecord`).
+   */
+  listOutbox(roomId: string): Promise<unknown[]>;
+  /** Stores `records` and deletes those of `removedOperationIds`, in one step. */
+  storeOutbox(
+    records: readonly OutboxRecord[],
+    removedOperationIds?: readonly string[],
+  ): Promise<void>;
+  /** The settings of this device; the defaults when none were stored. */
+  readDeviceSettings(): Promise<SharingDeviceSettings>;
+  storeDeviceSettings(settings: SharingDeviceSettings): Promise<void>;
+  applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
+  relinkRoom(roomId: string, eventName: string): Promise<void>;
+  removeRoom(roomId: string): Promise<void>;
+  /** Reads the room links again, reopening the database if it was lost. */
+  refresh(): Promise<void>;
+  /**
+   * Takes the sharing lock from the tab that holds it. Does nothing unless
+   * this tab is a follower.
+   */
+  takeOverLock(): void;
+  stop(): void;
+}
+
+/** What the sharing panel was opened for. Null: nothing in particular. */
+export type SharingPanelIntent = {
+  /** The event whose "share" entry was used. */
+  readonly eventName: string;
+} | null;

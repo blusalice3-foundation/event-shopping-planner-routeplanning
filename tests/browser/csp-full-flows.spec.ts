@@ -378,6 +378,31 @@ test.describe("enforced CSP full runtime flows", () => {
     await assertNoCspViolations(page, "forced recovery document");
   });
 
+  test("starts after one dropped first-install identity request without a CSP violation", async ({
+    page,
+  }) => {
+    let stableIdentityRequests = 0;
+    await page.route(
+      (url) =>
+        url.origin === applicationOrigin &&
+        url.pathname === "/release-identity.json",
+      async (route) => {
+        stableIdentityRequests += 1;
+        if (stableIdentityRequests === 1) {
+          await route.abort("connectionreset");
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    await installCspViolationCollector(page);
+    await openApplication(page);
+    await expect(page.locator("#root[data-pwa-recovery]")).toHaveCount(0);
+    expect(stableIdentityRequests).toBe(2);
+    await assertNoCspViolations(page, "retried first-install document");
+  });
+
   test("handles a same-origin API error response without a CSP violation", async ({
     page,
   }) => {

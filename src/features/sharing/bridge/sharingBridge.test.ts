@@ -1,0 +1,637 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
+import { shoppingItem } from "../../../test/sharingFakes";
+import {
+  disabledSharingAvailability as flagOff,
+  enabledSharingAvailability as enabled,
+  incompleteSharingAvailability,
+} from "../../../test/sharingFixtures";
+import { MEMBER_CONTENT_REASON } from "../domain/itemChangeGuard";
+import { EMPTY_SYNC_STATE, type SharingSync } from "../domain/syncState";
+import type {
+  LocalEventIdentityChange,
+  RoomLinkRecord,
+  SharingRuntime,
+  SharingRuntimeState,
+  SharingTabRole,
+} from "../types";
+import {
+  SHARED_EVENT_READ_ONLY_REASON,
+  SHARED_EVENT_RELOAD_REASON,
+  createSharingBridge,
+  sharingBridge,
+  type SharingRuntimeModule,
+} from "./sharingBridge";
+
+const link = (eventName: string): RoomLinkRecord => ({
+  schemaVersion: 1,
+  roomId: `room-${eventName}`,
+  eventName,
+  state: "linked",
+  uid: null,
+  role: null,
+  linkedAt: 1,
+  updatedAt: 1,
+});
+
+/** A runtime whose state the test sets. */
+function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
+  let state: SharingRuntimeState = {
+    database: "ready",
+    databaseMessage: null,
+    lock: { role, takenOver: false },
+    links,
+    replicaItemIds: {},
+  };
+  const listeners = new Set<(state: SharingRuntimeState) => void>();
+  const changes: LocalEventIdentityChange[] = [];
+  const runtime: SharingRuntime = {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    whenStarted: () => Promise.resolve(),
+    saveRoomLink: vi.fn((input) => Promise.resolve(link(input.eventName))),
+    putReplicas: vi.fn(() => Promise.resolve()),
+    listReplicas: vi.fn(() => Promise.resolve([])),
+    storeReplicas: vi.fn(() => Promise.resolve()),
+    listOutbox: vi.fn(() => Promise.resolve([])),
+    storeOutbox: vi.fn(() => Promise.resolve()),
+    readDeviceSettings: vi.fn(() => Promise.resolve({ noticesMuted: false })),
+    storeDeviceSettings: vi.fn(() => Promise.resolve()),
+    listMapStates: vi.fn(() => Promise.resolve([])),
+    storeMapStates: vi.fn(() => Promise.resolve()),
+    listRouteStates: vi.fn(() => Promise.resolve([])),
+    storeRouteStates: vi.fn(() => Promise.resolve()),
+    applyEventIdentityChange: (change) => {
+      changes.push(change);
+      return Promise.resolve();
+    },
+    relinkRoom: vi.fn(() => Promise.resolve()),
+    removeRoom: vi.fn(() => Promise.resolve()),
+    refresh: vi.fn(() => Promise.resolve()),
+    takeOverLock: vi.fn(),
+    stop: () => {},
+  };
+  return {
+    runtime,
+    changes,
+    set(patch: Partial<SharingRuntimeState>) {
+      state = { ...state, ...patch };
+      for (const listener of listeners) listener(state);
+    },
+  };
+}
+
+const settle = async () => {
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+};
+
+describe("with the feature gate closed", () => {
+  // 完了条件：feature flag OFFまたは設定欠落で、共有のcodeを読み込まない。
+  it.each([
+    ["the flag is off", flagOff],
+    ["a setting is missing", incompleteSharingAvailability],
+  ])("never loads the runtime when %s", async (_name, availability) => {
+    const importRuntime = vi.fn<() => Promise<SharingRuntimeModule>>();
+    const bridge = createSharingBridge(availability, importRuntime);
+    bridge.start();
+    bridge.notifyEventIdentityChange({ kind: "delete", name: "即売会" });
+    await settle();
+    expect(importRuntime).not.toHaveBeenCalled();
+    expect(bridge.getState()).toEqual({
+      status: "off",
+      runtime: null,
+      blockedEvents: new Set(),
+      staleEvents: new Set(),
+    });
+    expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+    await expect(bridge.relinkRoom("room", "即売会")).rejects.toMatchObject({
+      code: "sharing-disabled",
+    });
+  });
+
+  it("stays off when the build carries no runtime import", () => {
+    const bridge = createSharingBridge(enabled, null);
+    bridge.start();
+    expect(bridge.getState().status).toBe("off");
+  });
+
+  it("is off in a build without the flag", () => {
+    expect(import.meta.env.VITE_SHARING_ENABLED).not.toBe("true");
+    sharingBridge.start();
+    expect(sharingBridge.getState().status).toBe("off");
+  });
+});
+
+describe("with the feature gate open", () => {
+  it("loads the runtime once, on start", async () => {
+    const fake = fakeRuntime("owner");
+    const importRuntime = vi.fn(() =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    const bridge = createSharingBridge(enabled, importRuntime);
+    expect(bridge.getState().status).toBe("idle");
+    expect(importRuntime).not.toHaveBeenCalled();
+    const listener = vi.fn();
+    bridge.subscribe(listener);
+
+    bridge.start();
+    bridge.start();
+    expect(bridge.getState().status).toBe("starting");
+    await settle();
+
+    expect(importRuntime).toHaveBeenCalledOnce();
+    expect(bridge.getState()).toMatchObject({
+      status: "running",
+      runtime: { database: "ready", lock: { role: "owner" } },
+    });
+    expect(listener).toHaveBeenCalled();
+  });
+
+  // lockを取れないtabでは、共有中のeventだけを編集不可にし、理由を表示する。
+  it("makes the shared events read-only while another tab holds the lock", async () => {
+    const fake = fakeRuntime("follower", [link("即売会")]);
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    bridge.start();
+    await settle();
+    expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+    expect(bridge.editGuard.blockedReason("即売会")).toBe(
+      SHARED_EVENT_READ_ONLY_REASON,
+    );
+
+    fake.set({ links: [link("即売会"), link("夏")] });
+    expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会", "夏"]);
+
+    fake.set({ lock: { role: "owner", takenOver: true } });
+    expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+  });
+
+  // 2026-12-13の決定：担当が別のtabへ移ったtabでは、共有中のeventを編集不可にする。
+  it("makes the shared events read-only when another tab takes the lock, and asks the runtime to take it", async () => {
+    const fake = fakeRuntime("owner", [link("即売会")]);
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    // Nothing is running yet: nothing to take.
+    bridge.takeOverLock();
+    bridge.start();
+    await settle();
+    expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+
+    fake.set({
+      lock: { role: "follower", takenOver: false, movedAway: true },
+    });
+    expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+    expect(fake.runtime.takeOverLock).not.toHaveBeenCalled();
+
+    bridge.takeOverLock();
+    await settle();
+    expect(fake.runtime.takeOverLock).toHaveBeenCalledOnce();
+  });
+  // 担当のtabが共有中のeventを改名・削除しても、古い名前を表示したままのtabでは、
+  // 再読み込みまでその名前を編集不可のままにする。
+  describe("when another tab renames or deletes a shared event", () => {
+    const followerWith = async (links: RoomLinkRecord[]) => {
+      const fake = fakeRuntime("follower", links);
+      const bridge = createSharingBridge(enabled, () =>
+        Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      );
+      bridge.start();
+      await settle();
+      return { fake, bridge };
+    };
+
+    it("keeps the old name read-only and asks for a reload", async () => {
+      const { fake, bridge } = await followerWith([link("即売会"), link("夏")]);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+
+      // The tab in charge renamed 即売会. The link follows the new name.
+      fake.set({
+        links: [{ ...link("即売会"), eventName: "冬の即売会" }, link("夏")],
+      });
+      expect([...bridge.editGuard.blockedEventNames()].sort()).toEqual(
+        ["即売会", "冬の即売会", "夏"].sort(),
+      );
+      expect([...bridge.getState().staleEvents]).toEqual(["即売会"]);
+      expect(bridge.editGuard.blockedReason("即売会")).toBe(
+        SHARED_EVENT_RELOAD_REASON,
+      );
+      expect(bridge.editGuard.blockedReason("夏")).toBe(
+        SHARED_EVENT_READ_ONLY_REASON,
+      );
+    });
+
+    it("keeps a deleted event read-only", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ links: [{ ...link("即売会"), state: "event-deleted" }] });
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect([...bridge.getState().staleEvents]).toEqual(["即売会"]);
+    });
+
+    it("keeps the old name read-only after this tab takes the lock over", async () => {
+      const { fake, bridge } = await followerWith([link("即売会"), link("夏")]);
+      fake.set({
+        links: [{ ...link("即売会"), eventName: "冬の即売会" }, link("夏")],
+      });
+      fake.set({ lock: { role: "owner", takenOver: true } });
+      // 夏 is still linked, so the tab in charge edits it. 即売会 is not.
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect([...bridge.getState().staleEvents]).toEqual(["即売会"]);
+    });
+
+    it("keeps the old name read-only when the event is renamed back", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ links: [{ ...link("即売会"), eventName: "冬の即売会" }] });
+      fake.set({ links: [link("即売会")] });
+      fake.set({ lock: { role: "owner", takenOver: true } });
+      // Both names left the links at some point while this tab followed them.
+      expect([...bridge.editGuard.blockedEventNames()].sort()).toEqual(
+        ["即売会", "冬の即売会"].sort(),
+      );
+    });
+
+    it("releases nothing, and reports nothing as changed, while the links cannot be read", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ database: "unavailable", links: [] });
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+      expect(bridge.editGuard.blockedReason("即売会")).toBe(
+        SHARED_EVENT_READ_ONLY_REASON,
+      );
+
+      fake.set({ database: "ready", links: [link("即売会")] });
+      expect([...bridge.editGuard.blockedEventNames()]).toEqual(["即売会"]);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+    });
+
+    it("does not hold a name this tab renamed itself after taking the lock over", async () => {
+      const { fake, bridge } = await followerWith([link("即売会")]);
+      fake.set({ lock: { role: "owner", takenOver: true } });
+      bridge.notifyEventIdentityChange({
+        kind: "rename",
+        previousName: "即売会",
+        nextName: "冬の即売会",
+      });
+      fake.set({ links: [{ ...link("即売会"), eventName: "冬の即売会" }] });
+      expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+      expect(bridge.getState().staleEvents.size).toBe(0);
+    });
+  });
+
+  it("blocks nothing in the tab that holds the lock", async () => {
+    const fake = fakeRuntime("owner", [link("即売会")]);
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    bridge.start();
+    await settle();
+    expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+  });
+
+  it("tells every listener about a refused edit", () => {
+    const bridge = createSharingBridge(enabled, () => new Promise(() => {}));
+    const first = vi.fn();
+    const second = vi.fn();
+    const stop = bridge.onEditBlocked(first);
+    bridge.onEditBlocked(second);
+    bridge.editGuard.onEditBlocked?.("即売会", "理由");
+    stop();
+    bridge.editGuard.onEditBlocked?.("即売会", "理由");
+    expect(first).toHaveBeenCalledOnce();
+    expect(first).toHaveBeenCalledWith("即売会", "理由");
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  // renameとdeleteの確定を受けて、room linkを付け替える。
+  it("passes committed renames and deletes to the runtime, in order", async () => {
+    const fake = fakeRuntime("owner");
+    let loaded: (module: SharingRuntimeModule) => void = () => {};
+    const bridge = createSharingBridge(
+      enabled,
+      () =>
+        new Promise((resolve) => {
+          loaded = resolve;
+        }),
+    );
+    bridge.start();
+    // The runtime chunk is still loading when the first changes are saved.
+    bridge.notifyEventIdentityChange({
+      kind: "rename",
+      previousName: "即売会",
+      nextName: "冬の即売会",
+    });
+    bridge.notifyEventIdentityChange({ kind: "delete", name: "別" });
+    expect(fake.changes).toEqual([]);
+    loaded({ startSharingRuntime: () => fake.runtime });
+    await settle();
+    bridge.notifyEventIdentityChange({ kind: "delete", name: "冬の即売会" });
+    await settle();
+    expect(fake.changes).toEqual([
+      { kind: "rename", previousName: "即売会", nextName: "冬の即売会" },
+      { kind: "delete", name: "別" },
+      { kind: "delete", name: "冬の即売会" },
+    ]);
+  });
+
+  it("survives a runtime that cannot follow a change", async () => {
+    const fake = fakeRuntime("owner");
+    fake.runtime.applyEventIdentityChange = () =>
+      Promise.reject(new Error("storage failed"));
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    bridge.start();
+    await settle();
+    expect(() =>
+      bridge.notifyEventIdentityChange({ kind: "delete", name: "即売会" }),
+    ).not.toThrow();
+    await settle();
+    expect(bridge.getState().status).toBe("running");
+  });
+
+  it("can be started again after the runtime failed to load", async () => {
+    const fake = fakeRuntime("owner");
+    const importRuntime = vi
+      .fn<() => Promise<SharingRuntimeModule>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ startSharingRuntime: () => fake.runtime });
+    const bridge = createSharingBridge(enabled, importRuntime);
+    bridge.start();
+    await settle();
+    expect(bridge.getState()).toEqual({
+      status: "failed",
+      runtime: null,
+      blockedEvents: new Set(),
+      staleEvents: new Set(),
+    });
+    // 読み込めなかった間の改名は捨てる（次回、item IDの一致で結び直す）。
+    bridge.notifyEventIdentityChange({ kind: "delete", name: "即売会" });
+
+    bridge.start();
+    await settle();
+    expect(bridge.getState().status).toBe("running");
+    expect(fake.changes).toEqual([]);
+  });
+
+  it("forwards relink, removal and refresh to the runtime", async () => {
+    const fake = fakeRuntime("owner");
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    await expect(bridge.refresh()).rejects.toMatchObject({
+      code: "sharing-disabled",
+    });
+    bridge.start();
+    await bridge.relinkRoom("room", "即売会");
+    await bridge.removeRoom("room");
+    await bridge.refresh();
+    expect(fake.runtime.relinkRoom).toHaveBeenCalledWith("room", "即売会");
+    expect(fake.runtime.removeRoom).toHaveBeenCalledWith("room");
+    expect(fake.runtime.refresh).toHaveBeenCalledOnce();
+  });
+
+  // 共有ルームとの結び付けと、受け取った品目の控えは、担当のruntimeが保存する。
+  it("forwards a new room link and its replicas to the runtime", async () => {
+    const fake = fakeRuntime("owner");
+    const bridge = createSharingBridge(enabled, () =>
+      Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+    );
+    const input = {
+      roomId: "room-即売会",
+      eventName: "即売会",
+      uid: "uid-a",
+      role: "host" as const,
+    };
+    await expect(bridge.saveRoomLink(input)).rejects.toMatchObject({
+      code: "sharing-disabled",
+    });
+    bridge.start();
+    await expect(bridge.saveRoomLink(input, [])).resolves.toMatchObject({
+      roomId: "room-即売会",
+    });
+    await bridge.putReplicas([]);
+    expect(fake.runtime.saveRoomLink).toHaveBeenCalledWith(input, []);
+    expect(fake.runtime.putReplicas).toHaveBeenCalledWith([]);
+  });
+});
+
+// 同期の本体は、このtabがルームを担当するときだけ読み込む。
+describe("the sync session", () => {
+  const port: ExternalItemChangePort = {
+    readItems: () => null,
+    applyItemChanges: () => Promise.resolve(),
+  };
+  const fakeSync = () => {
+    const listeners = new Set<() => void>();
+    const sync: SharingSync = {
+      getState: vi.fn(() => ({ ...EMPTY_SYNC_STATE, noticesMuted: true })),
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      notifyCommitted: vi.fn(),
+      resolveAttention: vi.fn(),
+      dismissNotice: vi.fn(),
+      setNoticesMuted: vi.fn(),
+      refresh: vi.fn(() => Promise.resolve()),
+      watchRoutes: vi.fn(),
+      stop: vi.fn(),
+    };
+    return { sync, emit: () => listeners.forEach((listener) => listener()) };
+  };
+  const setup = (
+    role: SharingTabRole,
+    links: RoomLinkRecord[],
+    importFails = false,
+  ) => {
+    const fake = fakeRuntime(role, links);
+    const session = fakeSync();
+    const startSharingSync = vi.fn(() => session.sync);
+    const importSync = vi.fn(() =>
+      importFails
+        ? Promise.reject(new Error("chunk"))
+        : Promise.resolve({ startSharingSync }),
+    );
+    const bridge = createSharingBridge(
+      enabled,
+      () => Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      importSync,
+    );
+    return { fake, session, startSharingSync, importSync, bridge };
+  };
+  const shared = (role: "host" | "member"): RoomLinkRecord => ({
+    ...link("即売会"),
+    uid: "uid-a",
+    role,
+  });
+
+  it("is not loaded while this device has no shared room", async () => {
+    const { bridge, importSync } = setup("owner", []);
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    expect(importSync).not.toHaveBeenCalled();
+    expect(bridge.getSyncState()).toBe(EMPTY_SYNC_STATE);
+    // Reporting a save costs nothing.
+    bridge.notifySnapshotApplied({ eventLists: {} });
+    expect(bridge.editGuard.checkedEventNames?.().size).toBe(0);
+  });
+
+  it("is not loaded in a tab that is not in charge", async () => {
+    const { bridge, importSync } = setup("follower", [shared("member")]);
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    expect(importSync).not.toHaveBeenCalled();
+    expect(bridge.editGuard.checkedEventNames?.().size).toBe(0);
+  });
+
+  it("is not loaded before the application can take received changes", async () => {
+    const { bridge, importSync } = setup("owner", [shared("member")]);
+    bridge.start();
+    await settle();
+    expect(importSync).not.toHaveBeenCalled();
+    bridge.attachApplication(port);
+    await settle();
+    expect(importSync).toHaveBeenCalledOnce();
+  });
+
+  it("starts once for a room this tab is in charge of, and forwards to it", async () => {
+    const { bridge, fake, session, startSharingSync, importSync } = setup(
+      "owner",
+      [shared("member")],
+    );
+    const listener = vi.fn();
+    bridge.subscribeSync(listener);
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    fake.set({ links: [shared("member"), link("夏")] });
+    await settle();
+
+    expect(importSync).toHaveBeenCalledOnce();
+    expect(startSharingSync).toHaveBeenCalledExactlyOnceWith(
+      fake.runtime,
+      port,
+    );
+    expect(listener).toHaveBeenCalled();
+    expect(bridge.getSyncState().noticesMuted).toBe(true);
+
+    const eventLists = { 即売会: [] };
+    bridge.notifySnapshotApplied({ eventLists });
+    expect(session.sync.notifyCommitted).toHaveBeenCalledWith(eventLists);
+    bridge.resolveAttention("room", "a", "reapply");
+    expect(session.sync.resolveAttention).toHaveBeenCalledWith(
+      "room",
+      "a",
+      "reapply",
+    );
+    bridge.dismissNotice(3);
+    bridge.setNoticesMuted(false);
+    await bridge.refreshRoom("room");
+    expect(session.sync.dismissNotice).toHaveBeenCalledWith(3);
+    expect(session.sync.setNoticesMuted).toHaveBeenCalledWith(false);
+    expect(session.sync.refresh).toHaveBeenCalledWith("room");
+
+    listener.mockClear();
+    session.emit();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  // 他の member の route を見る選択は、同期の本体が無い間も覚えておく。
+  it("remembers whose routes are looked at until the session is loaded, and forwards later choices", async () => {
+    const { bridge, session, importSync } = setup("owner", [shared("host")]);
+    bridge.start();
+    await settle();
+    bridge.watchRoutes("room", ["uid-b"]);
+    bridge.watchRoutes("other", ["uid-c"]);
+    // Ended before the session exists: not handed over.
+    bridge.watchRoutes("other", []);
+    expect(importSync).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    await settle();
+    expect(session.sync.watchRoutes).toHaveBeenCalledExactlyOnceWith("room", [
+      "uid-b",
+    ]);
+
+    bridge.watchRoutes("room", ["uid-c"]);
+    bridge.watchRoutes("room", []);
+    expect(vi.mocked(session.sync.watchRoutes).mock.calls.slice(1)).toEqual([
+      ["room", ["uid-c"]],
+      ["room", []],
+    ]);
+  });
+
+  it("follows no routes in a build without sharing", () => {
+    const bridge = createSharingBridge(flagOff, null, null);
+    expect(() => bridge.watchRoutes("room", ["uid-b"])).not.toThrow();
+    expect(bridge.getSyncState()).toBe(EMPTY_SYNC_STATE);
+  });
+
+  it("stops when the application is taken away", async () => {
+    const { bridge, session } = setup("owner", [shared("host")]);
+    const detach = bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    detach();
+    expect(session.sync.stop).toHaveBeenCalledOnce();
+    expect(bridge.getSyncState()).toBe(EMPTY_SYNC_STATE);
+  });
+
+  it("asks for the code again after it could not be loaded", async () => {
+    const { bridge, fake, importSync } = setup(
+      "owner",
+      [shared("member")],
+      true,
+    );
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    expect(importSync).toHaveBeenCalledOnce();
+    fake.set({ links: [shared("member")] });
+    await settle();
+    expect(importSync).toHaveBeenCalledTimes(2);
+  });
+
+  // SHR-DATA-008：member の品目内容の編集を、入口で止める。
+  it("checks the item changes of the events it follows, by this device's role", async () => {
+    const { bridge, fake } = setup("owner", [shared("member")]);
+    bridge.start();
+    await settle();
+    const guard = bridge.editGuard;
+    const item = shoppingItem("a");
+    expect([...(guard.checkedEventNames?.() ?? [])]).toEqual(["即売会"]);
+    expect(
+      guard.itemChangeBlockedReason?.("即売会", item, {
+        ...item,
+        title: "改題",
+      }),
+    ).toBe(MEMBER_CONTENT_REASON);
+    expect(
+      guard.itemChangeBlockedReason?.("即売会", item, {
+        ...item,
+        purchaseStatus: "Purchased",
+      }),
+    ).toBeNull();
+    // An event that is not shared is never refused.
+    expect(
+      guard.itemChangeBlockedReason?.("夏", item, { ...item, title: "改題" }),
+    ).toBeNull();
+
+    fake.set({ links: [shared("host")] });
+    expect(
+      guard.itemChangeBlockedReason?.("即売会", item, {
+        ...item,
+        title: "改題",
+      }),
+    ).toBeNull();
+
+    fake.set({ links: [{ ...shared("member"), state: "event-deleted" }] });
+    expect(guard.checkedEventNames?.().size).toBe(0);
+  });
+});

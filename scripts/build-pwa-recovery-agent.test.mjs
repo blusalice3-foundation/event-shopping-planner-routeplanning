@@ -110,6 +110,52 @@ test("builds a reproducible self-contained outer agent graph", async () => {
   }
 });
 
+test("tells the outer agent whether the build has sharing", async () => {
+  const roots = await Promise.all([
+    mkdtemp(path.join(os.tmpdir(), "outer-agent-sharing-unset-")),
+    mkdtemp(path.join(os.tmpdir(), "outer-agent-sharing-off-")),
+    mkdtemp(path.join(os.tmpdir(), "outer-agent-sharing-on-")),
+  ]);
+  const before = process.env.VITE_SHARING_ENABLED;
+  try {
+    // One after the other: the flag is read from the environment.
+    const builds = [];
+    for (const [index, flag] of [undefined, "false", "true"].entries()) {
+      if (flag === undefined) delete process.env.VITE_SHARING_ENABLED;
+      else process.env.VITE_SHARING_ENABLED = flag;
+      builds.push(
+        await buildIndependentOuterAgent({
+          outputDirectory: roots[index],
+          sourceSha,
+        }),
+      );
+    }
+    const [unset, off, on] = builds;
+    // Anything but exactly "true" is a build without sharing.
+    assert.equal(unset.outerAgentSha256, off.outerAgentSha256);
+    assert.notEqual(on.outerAgentSha256, off.outerAgentSha256);
+    for (const build of builds) {
+      assert.equal(
+        build.graph.modules.some(
+          (module) => module.id === "src/pwa/recovery/launchFragment.ts",
+        ),
+        true,
+      );
+      // The flag's name does not reach the bundle, only its value.
+      assert.equal(
+        build.outerAgentBytes.includes(Buffer.from("VITE_SHARING_ENABLED")),
+        false,
+      );
+    }
+  } finally {
+    if (before === undefined) delete process.env.VITE_SHARING_ENABLED;
+    else process.env.VITE_SHARING_ENABLED = before;
+    await Promise.all(
+      roots.map((root) => rm(root, { recursive: true, force: true })),
+    );
+  }
+});
+
 test("rejects outer agent byte and source-graph tampering", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "outer-agent-tamper-"));
   try {

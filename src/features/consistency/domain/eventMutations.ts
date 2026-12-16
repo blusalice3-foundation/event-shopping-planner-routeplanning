@@ -100,6 +100,7 @@ export function planEventDelete(
   return {
     snapshot: next,
     invalidatedEvents: [name],
+    eventIdentityChange: { kind: "delete", name },
   };
 }
 export function planEventRename(
@@ -129,6 +130,11 @@ export function planEventRename(
   return {
     snapshot: next,
     invalidatedEvents: [oldName, newName],
+    eventIdentityChange: {
+      kind: "rename",
+      previousName: oldName,
+      nextName: newName,
+    },
     confirmation: {
       title: "イベント名を変更",
       details: [

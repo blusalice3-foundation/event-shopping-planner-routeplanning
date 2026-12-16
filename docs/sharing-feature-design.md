@@ -1,9 +1,16 @@
 # 共有・連携機能 設計
 
-> 状態: Draft／未着手
+> 状態: M5まで実装済み（M6は進行中。2026-12-10 改訂。2026-12-14に、M4までの実装と
+> 照合し、M4bとM5の実装を記載した。同じ日に、M6で足した、起動を止めた画面でのfragmentの除去
+> （15章）と、診断情報（16章）を記載した）
 >
-> 本書は`event-shopping-planner-routeplanning-1.9.6.7`へ新規実装するための設計案であり、
-> 既存schema、migration、RPC、共有runtimeが存在することを示さない。
+> 本書は`event-shopping-planner-routeplanning-1.9.6.7`の共有機能の設計である。各章の、日付と
+> milestoneを付けた段落（「M3で作った」「M4で決めた」など）が、実装した内容である。それ以外は設計で
+> あり、実装済みであることを示さない。実装が本書と違う点は、[実行計画](./sharing-feature-plan.md) 9章に
+> まとめた。共有は、feature flagを有効にしたbuildだけで動く。通常のrelease buildには入っていない。
+>
+> 2026-12-10の利用者決定により、基盤をFirebase（Authentication、Firestore、Security Rules。
+> Cloud Functionsなし）へ変更し、現行ソースの構成に合わせて全体を見直した。
 
 ## 1. 設計目標
 
@@ -11,90 +18,161 @@
 - server正本、server replica、楽観的変更、outboxの境界を明確にする。
 - 二重実行、通信断、順序逆転、同時更新、資格失効を安全に扱う。
 - 共有不能時にlocal eventを失わず、明示的なfallbackへ移れるようにする。
-- MVP対象外の将来機能をschemaや状態管理へ先行投入しない。
+- 既存の買い物操作の反応の速さを変えない。
+- MVP対象外の将来機能を文書構成や状態管理へ先行投入しない。
 
 ## 2. 現行コードから見た制約
 
-### 2.1 状態管理
+2026-12-10時点のソースで確認した内容である。実装の着手時に、変わっていないことを確認し直す。
 
-`src/App.tsx`が次の主要stateを個別の`useState`で保持し、
-`src/hooks/useIndexedDbPersistence.ts`が保存と復元を行う。
+### 2.1 状態管理と操作の経路
 
-- `eventLists`
-- `eventMetadata`
-- `executeModeItems`
-- `dayModes`
-- `mapData`
-- `mapRotationSettings`
-- `mapViewportSettings`
-- `routeSettings`
-- `hallDefinitions`
-- `hallRouteSettings`
+- 主状態はapplication snapshotとして持ち、変更はmutation coordinator
+  （`src/app/commands/applicationMutationCoordinator.ts`）への依頼として1か所を通る。
+- 購入状態、価格、数量、remarksの変更は、`src/app/commands/useShoppingItemMutationCommands.ts`の
+  `updateItem`／`updateItems`から、`src/app/state/useApplicationSnapshot.ts`の`updateItemFields`
+  （入力の型は`src/app/state/itemFieldMutation.ts`）へ集まる。
+- 例外がある。品目の編集dialogは別の経路（編集の計画を直接依頼する）を通る。追加、削除、並べ替えは
+  event listを置き換える経路を通る。
+- 利用者の操作には付随する処理がある。購入済みにするには価格が要る。売切では事後通販の回答を
+  remarksへ書くことがある。編集mode以外で状態、価格、数量を変えると`protectionLevel`が自動で変わる。
 
-共有機能の状態をこれらへ直接混在させると、server snapshotやoutboxの反映で既存保存処理が
-意図せず上書きされる。共有session、server replica、outboxは`src/features/sharing/`へ隔離し、
-`App.tsx`とは明示的なadapterで接続する。
+共有機能は、この経路の外から状態を直接書き換えない。送信は、変更が確定した後に同じ境界で拾う。
+受信は、専用の依頼として同じcoordinatorへ渡し、利用者の操作に付随する処理を起こさない。
 
 ### 2.2 local永続化
 
-現行IndexedDBはversion 5で、通常10 storeと汎用`syncQueue`を持つ。`syncQueue`は
-`saveSyncQueue`／`loadSyncQueue`以外から利用されず、要素型は`unknown[]`である。
+- IndexedDB `EventShoppingPlannerDB`はversion 11（`src/persistence/db/constants.ts`）。保存はworkerで行う。
+- eventごとに1 recordで、`ShoppingItem[]`全体を持つ。itemごとのversionはない。
+- `syncQueue` storeは、現在は永続化の制御情報（世代、checkpointなど）を持つ。共有には使わず、触らない。
 
 共有実装では次を行う。
 
-- version 5から次versionへの前方migrationを追加する。
-- 既存storeと`syncQueue`は破壊しない。
-- 型付きの共有専用storeを新設する。
-- 共有storeはlocalStorage fallback対象にしない。
-- migration失敗時は共有だけを無効化し、既存local storeを初期化しない。
+- 共有専用のdataは、既存とは別のIndexedDB databaseへ置く（5.2）。既存databaseのversionを上げない。
+- 共有databaseを開けない、または壊れている場合は、共有だけを無効化する。既存storeを初期化しない。
+- 共有databaseはlocalStorage fallbackの対象にしない。
 
-### 2.3 Supabase
+### 2.3 buildと配信の制約
 
-現行production graphにはSupabase SDK、`src/lib/supabase.ts`、Auth、RPC、Realtimeを呼ぶ
-consumerは存在しない。共有機能を実装するphaseで、SDK、型付きadapter、環境変数allowlist、
-通信先CSPを同じcompatibility clusterとして追加する。
+- client向けの環境変数は、`vite.config.ts`の`envPrefix`の設定により、自動ではclientへ渡らない。
+  `vite.config.ts`の`define`へ1つずつ書いた定数だけが渡る（build IDと同じ方法）。
+- buildの入力にする`VITE_*`の環境変数は、許可された名前だけである
+  （`scripts/lib/artifact-builder-core.mjs`の一覧。Vercelのbuildへ渡す名前は
+  `scripts/provider/vercel-command-environment.mjs`の一覧）。feature flagとFirebaseの接続設定を
+  足すときは、これらの一覧も同じ変更で更新する。
+- `config/provider-policy.json`は、server側とVercelの実行時の環境変数の名前を固定するものである。
+  client向けの定数は対象ではない。
+- CSPの正本は`config/csp-policy.json`で、`connect-src 'self'`、`script-src 'self'`である。`connect-src`を
+  変えるときに同じ変更で直す必要があるのは、`config/csp-policy.json`、`vercel.json`（描画済みの
+  CSP文字列）、`src/pwa/cspPolicy.test.ts`の3つである。ほかの検査と試験は、正本を読んで追従する。
+- 依存の追加は`config/direct-dependency-usage.json`への登録が要る（`npm run verify:dependency-usage`）。
+- `config/architecture-policy.json`に、起動経路から特定のSDKへ到達しないことを検査する規則がある。
+  Firebase SDKにも同種の規則を追加する。
+- Service Worker（`src/sw.ts`）は、別originへの通信とGET以外を素通しする。
+- 既存のSupabaseは、計測とCSP reportの受け口としてserver側（`api/`）だけで使っている。共有機能とは
+  関係を持たせない。
 
-共有有効化は、client生成の可否だけではなく次の全条件を満たす場合だけとする。
+### 2.4 Firebase
 
-1. `VITE_SHARING_ENABLED === "true"`
-2. URLとanon keyが設定されている
-3. clientが対応protocolを取得できる
-4. server側release gateが有効である
+共有有効化は、次の全条件を満たす場合だけとする。
 
-### 2.4 識別子
+1. client feature flag（build時の定数）が有効である
+2. Firebaseの接続設定が揃っている
+3. `sharingConfig/runtime`を取得でき、clientのprotocol versionが受け付けられている
+4. 利用者がGoogle loginしている
 
-eventは`eventName`をRecord keyとしており、rename時に複数storeのkeyを移動する。表示名を
-server連携のidentityにできないため、`EventMetadata`へ`localEventId`を追加する。
+1と2を満たさない場合、Firebase SDKを読み込まない。4は、利用者が共有の入口を開いたときに初めて
+確認する。3は、roomの作成、招待のpreviewと参加、同期を始めるときに確認する（2026-12-14決定。
+共有を使わない利用者の起動時に通信しない）。
 
-itemはIDを持つが、UUIDと時刻＋乱数が混在する。既存IDを一括変換するとimport、update、
-map参照へ影響するため、次の方針を採る。
+M5の実装（2026-12-14。実行計画9.3のNo. 2）: 3を読むのは、roomの作成、招待のpreviewと参加、同期を
+始めるとき、書込がserverに拒否された後である。同期のsessionは、roomごとに、同期を始めるときに
+1回だけ読む（つなぎ直しのたびには読まない）。`writesEnabled`が閉じているか、文書が無ければ、
+listenerを付けずに`sharing_disabled`で止め、理由を同期の帯に示す。受け付けるprotocol versionに
+clientのversionが無ければ、`protocol_mismatch`で止める。止まったroomで利用者が「もう一度つなぐ」を
+押すと、もう1回読む。同期中に3が閉じられた場合は、次の書込が拒否された時点で止まる（それまでは
+受信が続く。開いている端末へ、閉じたことを知らせる通信は無い）。
 
-- 既存item IDはそのまま維持する。
-- 新規発番だけを`crypto.randomUUID()`へ統一する。
-- server itemは独自UUIDを持つ。
-- `(room_id, source_item_id)`でlocal itemとの対応を一意にする。
-- source IDは`text`とし、既存IDがUUIDであることを要求しない。
+使うのはFirebase AuthenticationとFirestoreだけとする。Cloud Functions、Realtime Database、Storage、
+Hosting、Analyticsは使わない。
+
+### 2.5 識別子
+
+- eventは変更可能な`eventName`をkeyにしている。安定IDはない。
+- `EventMetadata`（`src/types/item.ts`）の記録は、spreadsheetのURLを持つeventにしかない。全eventに
+  あるとは限らない。
+- item IDは、一括追加（貼り付け、CSV、Google Sheet）、sheet更新では`crypto.randomUUID()`、XLSX取り込み
+  ではfileのID列の値（空ならUUID）である。手動の1件追加（`src/features/events/itemOps/crud.ts`）だけが、
+  時刻と乱数を組み合わせた文字列で発番していた。M1で`crypto.randomUUID()`へ変えた。それより前に
+  手動で追加したitemには、元の形式のIDが残る。
+- XLSXのID列には、形式、長さ、文字の検査がない（空でないこと、event内で重複しないことだけ）。
+- 同じXLSXを取り込んだ端末どうしは、item IDが一致する。同じGoogle Sheetを別々に取り込んだ端末は、
+  item IDが一致しない。
+
+方針（2026-12-10決定）:
+
+- eventへ固定IDを追加しない。roomとlocal eventの結び付け（room link）は、共有専用databaseで持つ（5.1）。
+- 既存item IDはそのまま維持し、room内のitem文書のIDに使う。
+- 手動の1件追加の発番を`crypto.randomUUID()`へ変える（既存のitemのIDは変えない）。
+- Firestoreの文書IDに使えない値（`/`を含む、長すぎるなど）は、room作成前に検出して案内する。
+- 参加した端末では、hostのitem IDを正とする。item IDが一致するlocal eventだけを紐付け候補にする。
+
+### 2.6 複数tabの現在の動作
+
+- 共有以外のdataについて、tabの間で調整する仕組み（lock、tab間の通知）はない。共有については、
+  M1で、送受信を1 tabに限るlockと、room linkの変更を他のtabへ知らせる通知を追加した（11章）。
+- 保存は、storeごとの版の比較で守られている。別のtabが先に保存していた場合、後から保存するtabは
+  競合を検出し、最新の内容を読み直して、自分の変更だけをeventごと・fieldごとに重ね直す。そのため、
+  別のtabで別のeventを編集しても、共有中のeventの保存内容を上書きしない。
+- 後から保存したtabの画面は、次に読み直すまで、先のtabの変更を表示しない。
+- eventのitem listは、eventごとに1 recordで保存される（変更のあったeventだけを書く）。
+
+### 2.7 地図とrouteの現在の持ち方
+
+- 地図は画像ではなく、XLSXから取り込んだマス目のdataである（`src/types/map.ts`の`DayMapData`。
+  マス目、結合、block定義）。入手の経路はXLSXの取り込みだけである
+  （`src/xlsx/engine/mapWorkbookEngine.ts`）。
+- 地図は、event名と地図の名前（例: `1日目マップ`）ごとに1 recordで保存される。保存のときは、中身の
+  ないマス目を落とした詰めた形にする（`src/utils/mapDataPersistence.ts`）。
+- 取り込みの後に地図を変える操作は、block定義の編集とhall定義の編集だけである
+  （`src/app/commands/useMapEditorCommands.ts`）。マス目は変えない。block定義の編集は、地図1枚の
+  record全体を書き直す。
+- 地図の再取り込み（`src/features/consistency/domain/mapReimport.ts`）は、地図を置き換え、その地図の
+  hall定義を削除し、回転と表示位置を初期化する。
+- hallのIDは、作った端末が時刻と乱数から発番する。別々の端末で作ったhallのIDは一致しない。
+- routeの線は保存されない。実行列の並び、hallの順番、hall定義、itemの場所（itemの`block`と`number`を
+  地図のblock定義と照合したもの）、地図のマス目から、workerが毎回計算する
+  （`src/features/map/routing/`、`src/utils/pathfinding.ts`）。回る順番を自動で決める処理と、出発地点の
+  指定はない。
+- 回る順番は、`executeModeItems`（日ごとのitem IDの並び）と`eventConsistency`（日ごとの、使う地図の
+  選択、itemのhallへの手動割り当て、hallの順番、hallごとの訪問順。`src/types/consistency.ts`）に
+  保存される。`eventConsistency`の日ごとの1 recordには、hostが管理するもの（地図の選択、割り当て）と
+  本人のもの（hallの順番、訪問順）が一緒に入っている。
+- 日の操作（実行列の並べ替えなど）は、地図を変更できない作りになっている。
+- 大きさ: 実際の地図1枚が、JSONで約7.5〜10 MB、詰めた形で約3.3 MB、gzipで約200〜250 KBだった。
+  取り込みの上限は500万マス（`config/xlsx-limits.json`）であり、試験には15万マスの地図がある。
 
 ## 3. 論理architecture
 
 ```text
-既存UI / App state
-        │ 明示的なcommand・projection
-        ▼
-sharing UI / hooks
+既存UI / application snapshot / mutation coordinator
+        │ 送信: 確定した変更を拾う     ▲ 受信: 専用の依頼として渡す
+        ▼                              │
+sharing bridge（既存との唯一の接点）
         │
         ▼
-sharing domain ── optimistic overlay
+sharing domain ── optimistic overlay（未確定の端末変更）
         │
-        ├── IndexedDB server replica
-        ├── IndexedDB typed outbox
-        └── Supabase adapter ── RPC ── Postgres transaction / RLS
-                                ▲
-                                └── Realtime invalidation
+        ├── 共有専用IndexedDB: server replica
+        ├── 共有専用IndexedDB: outbox
+        └── Firebase adapter ── Firestore（rulesが検査）
+                    │              ▲
+                    │              └── listener（serverからの確定snapshot）
+                    └── Firebase Authentication（Google login）
 ```
 
-Realtime payloadを直接React stateの正本にしない。通知を受けたsync coordinatorがrevisionを比較し、
-差分またはsnapshotを取得してserver replicaを更新する。
+listenerが届けたsnapshotのうち、serverから届いた確定分だけをserver replicaへ反映する。SDKの
+local cacheを正本にしない（SDKのoffline永続化は有効にしない）。
 
 ## 4. module構成
 
@@ -103,6 +181,8 @@ Realtime payloadを直接React stateの正本にしない。通知を受けたsy
 ```text
 src/features/sharing/
   components/
+    SharingEntry.tsx
+    SignInPanel.tsx
     CreateRoomDialog.tsx
     JoinRoomDialog.tsx
     SharingStatus.tsx
@@ -117,61 +197,392 @@ src/features/sharing/
   data/
     sharingDb.ts
     sharingRepository.ts
-    supabaseSharingApi.ts
+    firebaseSharingApi.ts
+    firebaseAuthApi.ts
+  bridge/
+    sharingBridge.ts
   hooks/
     useSharingSession.ts
     useSharingSync.ts
   types.ts
+firebase/
+  firebase.json
+  firestore.rules
+  firestore.indexes.json
+  tests/
 ```
+
+M1で作ったのは、次の部分である（2026-12-10）。loginより後の部分（`SignInPanel`、`CreateRoomDialog`、
+`JoinRoomDialog`、`SyncConflictDialog`、`commands`、`projection`、`roomState`、`syncState`、
+`firebaseSharingApi`、`firebaseAuthApi`、`useSharingSync`）は、まだない。`firebase/`はM2で作った（下）。
+
+```text
+src/features/sharing/
+  components/  SharingEntry.tsx、SharingPanel.tsx、SharingStatus.tsx
+  domain/      featureGate.ts、errors.ts、roomLink.ts、shareability.ts
+  data/        sharingDb.ts、sharingRepository.ts、sharingTabLock.ts、sharingRuntime.ts、
+               sharingSdkLoader.ts、firebaseRuntime.ts
+  bridge/      sharingBridge.ts
+  hooks/       useSharingSession.ts
+  sharingBuildConfig.ts、types.ts
+src/app/ports/EventEditGuardPort.ts
+src/app/state/eventEditGuard.ts
+```
+
+M2で作ったのは、次の部分である。
+
+```text
+firebase/
+  firebase.json                 CLIとemulatorの設定（emulatorは127.0.0.1の8085番）
+  firestore.rules               rulesの正本
+  firestore.indexes.json        index定義（複合indexはない。byte列などを索引から外す指定だけ）
+  sharing-runtime.initial.json  sharingConfig/runtimeの最初の値（全gate OFF）
+  tests/                        rulesの試験（node --test）と、共通の準備（support/harness.mjs）
+  measure/                      emulatorでの測定のscript
+scripts/sharing/
+  run-firestore-emulator.mjs    emulatorを起動し、渡されたcommandを実行して止める
+```
+
+M3で作ったのは、次の部分である（2026-12-11）。`SyncConflictDialog`、`commands`、`projection`、
+`syncState`、`useSharingSync`は、まだない（M4以降）。
+
+```text
+src/features/sharing/
+  components/  SharingAccountRow.tsx（event一覧の1行）、SignInPanel.tsx、CreateRoomDialog.tsx、
+               JoinRoomDialog.tsx（参加previewと、local eventへの取り込み）、RoomDetail.tsx（roomの画面）、
+               InviteQr.tsx、privacyTexts.ts（16.1の文面）、sharingUi.tsx（共通の小さな部品）
+  domain/      signInHandoff.ts（loginの往復）、inviteLink.ts（招待URL）、roomDocuments.ts（文書の形と
+               設定値）、sharedItem.ts（itemの共有field）、attachCandidates.ts（紐付け候補）、
+               serverErrors.ts（安定codeと表示の文）
+  data/        sharingServerApi.ts（serverの操作の型。SDKの名前を含まない）、firebaseAuthApi.ts、
+               firebaseSharingApi.ts、firebaseErrors.ts、roomService.ts（作成、再開、招待、参加、取得、
+               退出、終了）、sharingRoomActions.ts（room操作と端末への保存の組み合わせ）、
+               sharingClient.ts（SDKの読み込みとloginの状態）、sharingLaunch.ts（起動時のfragmentの
+               読み取りと除去）、signInHandoffStorage.ts（loginの間の控え）
+  hooks/       useSharingBridgeState.ts（起動時に要るhook）
+  qr/          encodeQr.ts（`uqr`の呼び出し）
+src/test/      sharingFakes.ts、sharingFakeServer.ts（試験用の作り物）
+```
+
+M4で作ったのは、次の部分である（2026-12-12）。最初の構成例にあった`SyncConflictDialog`、`commands`、
+`projection`、`useSharingSync`は、下の名前のfileになった。outboxと、退出・終了・期限切れの扱いは、
+M5で作った（下の「M5で作ったのは」の段落）。
+
+```text
+src/features/sharing/
+  components/  SharingSyncStrip.tsx（headerの同期の帯）、SharingSyncAttention.tsx（要確認の一覧）、
+               SharingPurchaseMark.tsx（itemの「誰が」の印と、その範囲を伝える部品）
+  domain/      syncOperations.ts（操作の種類、差分の取り出し、transactionの中の判定）、syncState.ts
+               （画面が読む同期の状態と、その1行の文）、itemChangeGuard.ts（共有中のeventで保存を
+               止める判定と理由）、memberDisplay.ts（memberの色と頭文字）
+  data/        sharingSync.ts（同期のsession。送信、受信、競合、通知）、sharingSyncStart.ts（sessionを
+               loginの状態へつなぐ入口。動的importの別chunk）
+src/app/ports/ExternalItemChangePort.ts          受信した変更を反映する境界
+src/app/state/externalItemChangeAdapter.ts
+src/features/consistency/domain/externalItemChanges.ts   受信した変更をlocal eventへ反映する計画
+src/test/      sharingSyncHarness.ts（試験用の端末と、試験が進める時計）
+```
+
+上の一覧に無かったfile（2026-12-14に、実装と照合して足した）:
+
+```text
+src/features/sharing/
+  data/        firebaseEmulatorRuntime.ts（emulatorへつなぐruntime。VITE_SHARING_EMULATORのbuildだけが
+               含む）
+  domain/      itemEntryRules.ts（共有中のeventで、品目を入力する画面が従う規則）
+src/app/ports/ItemEntryRulesPort.ts   入力の規則を画面へ渡す境界
+src/app/state/itemEntryRules.ts
+src/components/ItemEntryNotice.tsx    断った理由の読み上げ用の領域と、欄の近くの理由の表示
+src/test/      sharingFixtures.ts、sharingFakeLockManager.ts（試験用の作り物）
+scripts/sharing/run-sharing-browser-tests.mjs    共有のbrowser試験の起動
+playwright.sharing.config.ts、tests/sharing-browser/    共有のbrowser試験
+.github/workflows/sharing-rules.yml   rulesとroom操作の試験のworkflow
+firebase/measure/measure-emulator.mjs  emulatorでの測定
+```
+
+共有の規則を読むようにした既存の画面（M4。fileの名前を本書に書いていなかった。動きは10.3）:
+`ShoppingItemCard.tsx`、`ShoppingList.tsx`、`ItemEditDialog.tsx`、`LimitedPurchaseDialog.tsx`、
+`ImportScreen.tsx`、`FocusMode.tsx`、`focus/FocusModeDialogs.tsx`、
+`focus/LimitedPurchaseMissingListView.tsx`、`map/CellItemsPopup.tsx`（どれも`src/components/`）。
+`src/features/app-shell/components/AppMainContent.tsx`は、event一覧の1行と、eventごとの「共有」を
+`EventListScreen`へ渡すだけである。
+
+M4bで作ったのは、次の部分である（2026-12-14）。
+
+```text
+src/features/sharing/
+  components/  SharingRouteViewBar.tsx（地図の画面の、回る順番を表示する人の選択）
+  domain/      sharedMap.ts（roomが持つ地図・hall・日ごとの設定・routeの形、受け取った値の検査、
+               端末の形との変換）、mapCodec.ts（詰める、圧縮、切り分け、展開、検査、hash）、
+               mapWrites.ts（serverの内容と端末の内容を比べて、書くものを決める）、routeView.ts
+               （受け取ったrouteを、地図の画面へ渡す形にする）
+  worker/      mapCodec.worker.ts、mapCodecProtocol.ts（workerとのやり取りの形）
+  data/        mapCodecClient.ts（workerの呼び出し）、sharingMapRouteSync.ts（同期のsessionのうち、
+               地図・hall・日ごとの設定の送受信と、routeの送信と監視）
+src/app/ports/ExternalMapLayoutPort.ts   受け取った地図・hall・日ごとの設定を反映する境界
+src/app/ports/RouteViewPort.ts           自分のものでないrouteを地図の画面へ渡す境界
+src/app/state/externalMapLayoutAdapter.ts
+src/features/consistency/domain/externalMapLayout.ts   反映の計画（地図の再取り込みとは別の処理）
+tests/sharing-browser/sharing-maps-routes.spec.ts      地図とrouteのbrowser試験
+```
+
+M4bで変えた既存のfile: `App.tsx`（入口を止める判定、帯の配置、routeの差し替え）、
+`features/app-shell/components/AppMainContent.tsx`（`MapView`へ渡す回る順番の差し替え）、
+`components/map/MapView.tsx`と`components/map/MapVisitListPanel.tsx`（表示のみの一覧を、外から
+開けるようにした。共有していないときの動きは変えていない）、`components/ItemEditDialog.tsx`
+（hallの選択を止める）、`app/ports/ItemEntryRulesPort.ts`と`app/state/itemEntryRules.ts`。
+共有の中では、作成・参加・終了・退出の手順（`data/roomService.ts`、`data/sharingRoomActions.ts`）、
+serverとの境界（`data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`）、保存領域
+（`data/sharingRepository.ts`）、同期（`data/sharingSync.ts`、`data/sharingSyncStart.ts`）、画面
+（`CreateRoomDialog.tsx`、`JoinRoomDialog.tsx`、`RoomDetail.tsx`、`SharingPanel.tsx`、
+`SharingSyncStrip.tsx`）を変えた。
+
+M5で作ったのは、次の部分である（2026-12-14）。新しいfileは少なく、多くは既存のfileへ足した。
+
+```text
+src/features/sharing/
+  domain/      outbox.ts（outboxの記録の読み取りと検査、続けて送れる停止かどうかの判定、件数の集計）
+tests/sharing-browser/sharing-offline-lifecycle.spec.ts   つながらない間の記録、再読み込み、外す操作の
+                                                           browser試験
+```
+
+M5で変えた既存のfile: 同期（`data/sharingSync.ts`。outboxの保存と復元、結果が分からない送信、止まった
+roomの扱い、server gate、無料枠の待ち、jitter、接続の検出。`data/sharingMapRouteSync.ts`は待ち時間
+だけ）、serverとの境界（`data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`。memberを外す書込と、
+送る前に失敗したことの印）、手順（`data/roomService.ts`、`data/sharingRoomActions.ts`。memberを外す、
+招待を止める）、保存領域（`data/sharingRepository.ts`、`data/sharingRuntime.ts`、`types.ts`。outboxの
+読み書き）、画面が読む状態（`domain/syncState.ts`、`domain/serverErrors.ts`）、画面への橋
+（`bridge/sharingBridge.ts`、`hooks/useSharingSession.ts`、`hooks/useSharingBridgeState.ts`）、画面
+（`RoomDetail.tsx`、`SharingSyncStrip.tsx`、`SharingSyncAttention.tsx`）。共有の外のfileは、変えて
+いない。共有databaseのversionとstoreも、変えていない（outboxのstoreは、M1で作ってある）。
+
+`firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
+
+- Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
+  する。Firebase CLIとemulatorの設定は`firebase/firebase.json`に置く。rulesの試験は`firebase/tests/`に
+  置き、実行するcommandを`package.json`へ追加する（`scripts/`・`api/`の試験と同じく、書き足さないと
+  実行されない）。
+- projectとの対応付け（`.firebaserc`）はcommitしない。projectは、実行のたびに指定する。接続設定の
+  実値をrepositoryへ入れない方針（[運用計画](./sharing-feature-operations.md) 2.1）と同じ扱いである。
+- `firebase/`は、clientのbuildの出力（`dist`）へ入らない。
+- M0の下書き（`artifacts/sharing-m0-rules-spike-20261210/`）は記録として残す。正本にはしない。
 
 責務:
 
-- `components`: 表示と利用者操作。Supabaseを直接呼ばない。
+- `components`: 表示と利用者操作。Firebaseを直接呼ばない。
 - `domain`: 純粋な型、validation、状態遷移、conflict判断。
-- `data`: IndexedDBとSupabaseのI/O。
-- `hooks`: lifecycle、購読、outbox sender、既存Appとの接続。
-- `sharingRepository`: UIから見た唯一のdata access境界。
+- `data`: IndexedDBとFirebaseのI/O。Firebase SDKをimportしてよいのはここだけとする。M1で、importして
+  よいfileを`data/firebaseRuntime.ts`、`data/firebaseAuthApi.ts`、`data/firebaseSharingApi.ts`の3つに
+  限る規則を`config/architecture-policy.json`へ追加した。その後、emulatorへつなぐ
+  `data/firebaseEmulatorRuntime.ts`を足し、4つになった（計画5.4）。
+- `bridge`: 既存のcoordinatorとの接続。送信する変更の抽出と、受信した変更の反映。
+- `hooks`: lifecycle、listener、outbox sender。M4までの実装では、hooksは画面の状態だけを持つ
+  （`useSharingBridgeState.ts`、`useSharingSession.ts`）。listener、送信、outboxの保存と復元は、
+  `data/sharingSync.ts`にある（M5）。
+- `sharingRepository`: UIから見た唯一のdata access境界。M4までの実装では、`components`は`data`を
+  importせず（規則がある。下の表）、`components`と`hooks`は`sharingRepository`を直接は呼ばない。
 
-共有中の購入状態更新は`SharingCommandPort`相当の共通入口へ集約する。現行のedit、execute、
-focus、map popup、bulk操作から直接`setEventLists`だけを更新する経路を残さず、共通commandが
-local反映とoutbox作成を一つの操作として扱う。
+Firebase SDKを含む部分は、共有の入口を開いたときに初めて読み込む（起動時のbundleへ入れない）。
+
+M1の実装では、読み込みを2段に分けた。
+
+- 共有database、room link、tabのlockを扱う部分（SDKを含まない）は、feature gateが開いているbuildで、
+  appの起動時に読み込む。lockを持たないtabで共有中のeventを編集不可にする判定が、共有の入口を
+  開く前から要るためである。
+- SDKを含む部分は、lockを持つtabで共有の画面を開いたときにだけ読み込む。M1では通信しない。
+- どちらも動的importの別chunkで、feature gateが閉じているbuildの出力には入らない。gateが開いている
+  buildでは、2つのchunkがPWAのprecacheに入る。
+- 起動経路から到達しないことの検査（`npm run verify:architecture`）は、静的importだけを辿る
+  （`entryGraphRules`の`importKinds: "static"`）。動的importを起動経路に数えると、この規則を
+  書けないためである。
+
+M3で、読み込みは次のようになった（2026-12-11）。
+
+- 起動時に読み込む部分に、event一覧の1行、起動時のfragmentの読み取り（招待URLと、loginからの戻り）、
+  loginの状態を持つ部品（`sharingClient`）が加わった。どれもSDKを含まない。fragmentの読み取りは、
+  画面を描く前に行う（`src/index.tsx`）。feature gateが閉じているbuildでは、読み取らない。
+- 共有の画面（`SharingPanel`と、その中の作成、参加、roomの画面）は、動的importの別chunkにした。
+  共有の画面を開いたときに読み込む。feature gateが閉じているbuildの出力には入らない。
+- SDKを含む部分を読み込むのは、次のときである。lockを持つtabで共有の画面を開いたとき。loginから
+  戻ったとき、または招待URLを開いたとき（共有の画面も開く）。room linkのある端末で、lockを持つtabを
+  開いたとき（画面は開かず、loginの状態だけを確かめる）。
+- QRの符号化（`uqr`）は、招待を表示するときに読み込む、別のchunkである。
+- 共有の画面、room操作、QRが起動経路から到達しない規則
+  （`application-startup-no-sharing-screens`）を、`config/architecture-policy.json`へ足した。
+
+M4で、読み込みは次のようになった（2026-12-12）。
+
+- 同期のsession（`data/sharingSyncStart.ts`と`data/sharingSync.ts`）は、動的importの別chunkである。
+  読み込むのは、lockを持つtabに、結び付いたroom（`linked`）が1つ以上あるときだけである。共有を
+  使っていない端末と、lockを持たないtabでは、読み込まない。起動経路から到達しない規則
+  （`application-startup-no-sharing-sync`）を足した。
+- headerの同期の帯（`SharingSyncStrip`。要確認の一覧を含む）は、動的importの別chunkである。共有中の
+  eventを、lockを持つtabで開いたときに読み込む。
+- itemの「誰が」の印（`SharingPurchaseMark`）は、買い物listの行から静的にimportする。起動経路に
+  入るので、上の規則（`application-startup-no-sharing-screens`）の例外へ足した。この部品は、同期の
+  状態の型と、bridgeの読み取りだけを使う。feature gateが閉じているbuildでは、行の中の分岐ごと
+  取り除かれる（build時の定数で分けている。gateを閉じたbuildの出力に、印、同期の帯、同期のsessionの
+  文字列と、Firebaseの通信先が無いことを確かめた）。
+
+共有のために`config/architecture-policy.json`へ足した規則は、次の10個である（2026-12-14に照合。
+`npm run verify:architecture`が検査する）。
+
+| 規則                                     | 内容                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `firebase-sdk-only-in-sharing-adapter`   | Firebase SDKをimportしてよいのは、`data`の4つのfileだけ                         |
+| `application-startup-no-firebase-sdk`    | 起動経路（静的import）から、その4つのfileへ到達しない                           |
+| `application-startup-no-sharing-runtime` | 起動経路から、`data/sharingRuntime.ts`へ到達しない                              |
+| `application-startup-no-sharing-screens` | 起動経路から、共有の画面、room操作、QRへ到達しない（1行、入口、状態、印は例外） |
+| `application-startup-no-sharing-sync`    | 起動経路から、同期のsessionへ到達しない                                         |
+| `service-worker-no-sharing`              | Service Workerから、共有moduleへ到達しない                                      |
+| `containment-entry-no-sharing`           | 起動を止める部分（`src/pwa/containment/`）から、共有moduleへ到達しない          |
+| `sharing-no-existing-persistence`        | 共有moduleは、既存の保存（`src/persistence/`など）をimportしない                |
+| `sharing-ui-no-data-adapter`             | 共有の画面（`components`）は、`data`をimportしない                              |
+| `sharing-no-local-storage`               | `localStorage`の名前を書けるのは、`data/signInHandoffStorage.ts`だけ            |
 
 ## 5. local data model
 
-### 5.1 event identity
+### 5.1 room link
 
-`EventMetadata`へ次を追加する。
+roomとlocal eventの結び付けは、共有専用databaseの`sharingRoomLinks`で持つ。keyはroom IDとし、
+結び付け先のevent名を値に持つ。既存の`EventMetadata`、XLSX、backupの形式は変えない
+（`SHR-DEC-021`）。
 
-```ts
-localEventId: string;
-```
+規則:
 
-migration規則:
+- 1つのlocal eventに結び付けられるroomは、同時に1つまで。
+- eventのrenameとdeleteは、1か所の計画（`src/features/consistency/domain/eventMutations.ts`）を通る。
+  共有moduleが動いているときは、sharing bridgeがその確定を受けて、room linkのevent名を付け替える
+  （deleteのときは、送受信を止めて利用者へ示す）。
+- 共有moduleが動いていない間（feature flagがOFFの版、logout中など）にrenameされた場合、room linkの
+  event名が指すeventは見つからない。次に共有moduleが動いたとき、server replicaのitem IDと一致する
+  local eventを探し、利用者の確認のうえで結び直す。
+- 一致するeventがない、または候補が複数ある場合は、自動で結び付けない。送受信を止めて利用者へ示す
+  （`SHR-ID-007`）。候補が複数ある場合は、利用者が共有の画面で候補から1つを選び、確認したものへ
+  結び直す（2026-12-10決定）。他のroomに結び付いているeventは、候補にしない。
+- eventを別のeventへ置き換える操作（backupの復元、XLSXの復元）の後は、item IDが一致しているかを
+  確かめてから送受信を再開する。
 
-- 既存eventは起動後のmigrationで一度だけUUIDを付与する。
-- metadataがないeventにも既定metadataを作成する。
-- renameではmetadataとIDを維持する。
-- duplicateは新IDを発行する。
-- version付きXLSXの「同一eventへrestore」はIDを維持し、「別copyとしてimport」は新IDを発行する。
-- legacy XLSXはevent名だけで暗黙にrestoreせず、更新対象を利用者が明示しない場合は新IDを発行する。
-- 通常のspreadsheet更新やCSV追加ではevent IDを変更しない。
+M1の実装で決まった点（2026-12-10）:
 
-### 5.2 共有専用IndexedDB store
+- room linkは、保存する状態を3つ持つ。`linked`（結び付いている）、`event-deleted`（結び付け先のeventが
+  削除された）、`event-missing`（結び付け先の名前のeventが無いと分かっている）である。`event-missing`は、
+  宙に浮いたroom linkが、後から同じ名前になった別のeventを拾わないために置いた。あるeventを、
+  room linkが指している名前へrenameしたときに、そのroom linkをこの状態にする。
+- 送受信を止める場合は3つある。結び付け先のeventが削除された、結び付け先の名前のeventが無い、
+  同じ名前のeventはあるがserver replicaのitemを1件も含まない、である。
+  - 3つ目の判定（`domain/roomLink.ts`の`resolveRoomLink`）は、共有の画面
+    （`hooks/useSharingSession.ts`）と、同期のsession（`data/sharingSync.ts`）の両方が使う
+    （2026-12-14決定。実行計画9.3のNo. 1）。
+  - 同期のsessionは、次の時点で判定する。roomへ接続する前（端末に保存したreplicaのitem IDで
+    判定する。serverへは何も問い合わせない）、最初の照合の前（serverから受け取ったitem IDで
+    判定する。端末にreplicaが無い場合のため）、保存されたeventの内容が変わるたび（backupやXLSXの
+    復元による置き換えを含む。変わった内容をroomと比べる前に判定する）。当てはまれば、そのroomの
+    listenerを外し、送信も、受信した内容のeventへの反映も行わない。開いていた「要確認」は閉じる。
+    同期の帯は「共有停止中」と、理由を表示する。結び付け先の名前のeventが無い場合も、接続する前に
+    止める。
+  - 同期のsessionが「roomのitem」として数えるのは、serverが確定したitem（削除済みを含む）と、
+    そのsessionがroomへ送っている途中の、追加のitemである。serverにitemが1件も無いroomは、どの
+    eventとも一致するものとする。共有の画面は、端末に保存したreplicaだけで判定するので、送っている
+    途中の追加だけがroomと重なるevent（通信が切れている間に、品目を追加し、元の品目をすべて削除した
+    場合）では、追加がserverへ届くまで、画面だけが「止めています」と表示する。
+  - 止まったroomは、eventの保存内容が変わったときと、利用者が同期の帯の「もう一度つなぐ」を押した
+    ときに、もう一度判定する。一致すれば、そのroomのsessionを最初から始め直す。その時点でserverと
+    違う内容は、sessionを始める前の変更として「要確認」に入り、利用者が確かめるまで送らない（上の
+    規則の「確かめてから再開する」に当たる）。一致しない間は、「もう一度つなぐ」を押しても、serverへ
+    接続しない。
+  - memberの端末でも同じである。roomで追加・変更・削除されたitemを、一致しないeventへ反映しない。
+    memberが共有中のeventを別の内容へ置き換えた場合、そのeventをroomの内容へ戻さず、置き換えた
+    ままにして止める。
+  - 規則のとおり、品目が1件も無くなったevent（hostが最後の1件を削除した、全件をまとめて削除した）も
+    「1件も含まない」に当たる。その削除は送らずに止まり、roomのitemを含む内容へ戻す（backupの復元
+    など）か、roomを終了するまで、再開しない。この場合も、止める対象とする（2026-12-14決定。
+    対象から外すと、空のbackupを復元した場合にも、roomの全itemの削除が送られるため。実行計画9.5）。
+- renameとdeleteの保存と、room linkの付け替えは、別のdatabaseへの書込であり、1つのtransactionでは
+  ない。既存databaseへの保存が確定した後に、room linkを付け替える。その間でappが止まった場合、
+  room linkは古い名前を指したまま残り、次の起動で上の「item IDの一致で探して結び直す」手順に入る。
+- room linkを端末から取り除く操作（結び付けの解除）の画面は、M3で、roomからの退出と一緒に作る。
 
-名称は実装時に確定するが、最低限次を分離する。
+M3の実装で決まった点（2026-12-11）:
 
-| store              | key                   | 内容                                          |
-| ------------------ | --------------------- | --------------------------------------------- |
-| `sharingRoomLinks` | `localEventId`        | room ID、member ID、非秘密のsession metadata  |
-| `sharingReplicas`  | `roomId:sourceItemId` | 最後にserverで確定したitem rowとversion       |
-| `sharingRoomState` | `roomId`              | room、member、revision、最終同期情報          |
-| `sharingOutbox`    | `operationId`         | command、request hash、状態、attempt metadata |
+- room linkは、serverでroom文書を作った直後に保存する。itemの登録の途中で止まっても、端末に
+  room linkが残り、次に開いたときに再開または終了できる。端末にroom linkがない場合（別の端末、
+  cacheを消した後）は、`sharingUsers`の一覧からroomを見つける（7.4）。
+- 作成と参加のときに、serverで確定したitemの共有fieldと`rowVersion`を`sharingReplicas`へ保存する。
+- 参加で受け取ったroomを、どのlocal eventへ結び付けるかは、item IDで決める。roomのitem IDを1件でも
+  含むeventを候補に出し、一致した件数を表示する。利用者が候補を選ぶか、別のeventとして取り込むかを
+  決める。名前が同じでも、item IDが一致しないeventは候補にしない。別のeventとして取り込む場合、
+  同じ名前のeventがあれば、名前の後ろに「（共有）」を付ける（それもあれば「（共有2）」と続ける）。
+- 結び付けの解除は、端末のroom linkとserver replicaを削除する。serverのroomとmemberの資格は
+  変えない。roomの画面から、確認のうえで行う。memberの退出とhostの終了は、serverでの操作が
+  成功した後に、同じ削除を行う。
 
-共有専用storeの禁止事項:
+event名はserverへ送るevent label（表示用）とは別に扱う。hostのevent名を、参加者のlocal eventの名前に
+強制しない。
 
-- 招待token、Auth access tokenのapplication独自copy、service secretを保存しない。
+### 5.2 共有専用IndexedDB database
+
+既存とは別のdatabase `EventShoppingPlannerSharingDB`（version 1。M1で確定）へ、最低限次を分離する。
+
+| store               | key                | 内容                                                                 |
+| ------------------- | ------------------ | -------------------------------------------------------------------- |
+| `sharingRoomLinks`  | `roomId`           | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata       |
+| `sharingReplicas`   | `[roomId, itemId]` | 最後にserverで確定したitemと`rowVersion`                             |
+| `sharingRoomState`  | `roomId`           | room、member、確定済みの最大`updatedAt`、最終同期情報                |
+| `sharingOutbox`     | `operationId`      | command、expected version、状態、attempt metadata                    |
+| `sharingMapState`   | `[roomId, mapId]`  | 最後に反映（hostは最後に送信）した`contentVersion`とhash、反映の状態 |
+| `sharingRouteState` | `[roomId, dayKey]` | 自分のrouteの、最後に送った`rowVersion`と、未送信の有無              |
+
+2つの値を組にしたkeyは、文字列をつないだものではなく配列とする（M1で確定）。区切りの文字を含むIDが
+あっても、別のkeyと衝突しないためである。`roomId`を持つstoreのうち、room単位で読むもの
+（`sharingReplicas`、`sharingOutbox`、`sharingMapState`、`sharingRouteState`）には、`roomId`のindexを置く。
+M1で中身を使っているのは`sharingRoomLinks`と、`sharingReplicas`のitem IDだけである。ほかのstoreは、
+器だけを作ってある（中身の形はM3以降で決める）。M3で、`sharingRoomLinks`へ自分のuidとroleを、
+`sharingReplicas`へitemの共有fieldと`rowVersion`を、保存するようになった。ほかのstoreは、M3でも
+使っていない。
+
+M4で、`sharingRoomState`へ、この端末の設定を1件だけ置いた（key `device/settings`。今あるのは、
+「通知を止める」だけである）。roomのIDはFirestoreの文書IDで、`/`を含められないので、roomのkeyと
+衝突しない。databaseのversionとstoreの構成は変えていない。roomごとの記録（room、member、確定済みの
+最大`updatedAt`、最終同期情報）は、まだ置いていない。このstoreをroomごとに読む処理を作るときは、
+このkeyを除く。読めない形の設定は、選んでいないものとして扱い、書き換えない（共有は使える）。
+
+M4で、`sharingReplicas`の1件の形が決まった（2026-12-14に照合して記載）。`schemaVersion`、`roomId`、
+`itemId`、`rowVersion`、`item`（共有field）のほかに、`deleted`（hostが削除したitem。serverのtombstoneと
+同じく、記録を残す）、`updatedAt`（serverの時刻。秒とnanosecond）、`purchaseUpdatedByUid`、
+`purchaseUpdatedAt`を持つ。M3が保存した記録には、`item`より後のfieldが無い。
+
+- 受信の起点（確定済みの最大`updatedAt`）は、`sharingRoomState`ではなく、このstoreの記録の`updatedAt`の
+  最大値から求める。
+- 作成と参加の直後に保存する記録には、`updatedAt`が無い。このため、その後の最初の同期は、起点なしで
+  全itemを受け取り直す（参加では、取得と合わせて、全itemを2回読む。read回数の見積もりに入れる）。
+- databaseを開く待ちは10秒までである。開けない場合、他のtabが古い版を開いたままの場合、知らない版
+  からの更新になる場合は、共有を使えない状態にする（既存のdataには触れない）。room linkまたは
+  replicaに読めない記録が1件でもあると、共有database全体を使えない状態として扱う。
+
+地図の本体は共有databaseへ二重に持たない。反映した地図は、既存databaseの地図として保存される。
+他のmemberのrouteは保存せず、見ている間だけmemoryに持つ。
+
+M4bで、`sharingMapState`と`sharingRouteState`の1件の形が決まった（2026-12-14。databaseのversionと
+storeの構成は変えていない）。
+
+- `sharingMapState`: `schemaVersion`、`roomId`、`mapId`、`mapKey`、`contentVersion`、`contentHash`、
+  `state`（`applied`: 反映した。`rejected`: 検査に通らず、反映していない）、`failure`（通らなかった
+  理由の種類）。memberの端末だけが書く。`rejected`の記録は、同じ版の本体をもう一度取得しないために
+  使う。「サーバーと照合する」を選ぶと、`rejected`の記録を無いものとして取得し直す。hostの端末は、
+  このstoreを使わない（送る前に、serverの目録と端末の内容を比べるため、最後に送った版を覚える必要が
+  ない）。
+- `sharingRouteState`: `schemaVersion`、`roomId`、`dayKey`、`rowVersion`（serverが持つ版。無ければ0）、
+  `sent`（最後に送った内容を、keyを並べ替えたJSONにしたもの）、`unsent`（端末の内容が、送った内容と
+  違う）。
+- どちらも、読めない形の記録は、無いものとして扱う（手がかりにすぎないため。地図は取得し直し、
+  routeはserverの文書を読んで版を合わせる）。roomの結び付けを消すときに、そのroomの記録を消す。
+
+禁止事項:
+
+- 招待秘密、Auth tokenのapplication独自copy、管理用credentialを保存しない。
 - optimistic overlayをserver replicaへ上書きしない。
-- 共有storeをlocalStorageへfallbackしない。
+- localStorageへfallbackしない。
 - outboxを認識できない旧形式から推測で再送しない。
 
 ### 5.3 client state
@@ -179,12 +590,12 @@ migration規則:
 session状態:
 
 - `disabled`
+- `signed_out`
 - `connecting`
 - `joining`
 - `syncing`
 - `ready`
 - `degraded`
-- `closing`
 - `closed`
 
 outbox状態:
@@ -198,215 +609,950 @@ outbox状態:
 - `failed`
 - `discarded`
 
-`session.ready`はclient UIが操作可能であることを表し、後述の`room.open`とは別の型とする。
-個別operationの同期完了は、outboxとserver revisionを別に確認して表示する。
+`session.ready`はclient UIが操作可能であることを表し、`room.open`とは別の型とする。個別operationの
+同期完了は、outboxとserver replicaを別に確認して表示する。
+
+M4までの実装の状態（2026-12-14に照合）。上のsession状態の名前は、実装では使っていない。状態は、
+次のように分かれている。
+
+| 対象           | 値                                            | 場所                    |
+| -------------- | --------------------------------------------- | ----------------------- |
+| roomごとの同期 | `starting`、`live`、`reconnecting`、`stopped` | `domain/syncState.ts`   |
+| SDKの読み込み  | `idle`、`loading`、`ready`、`failed`          | `data/sharingClient.ts` |
+| login          | `unknown`、`signed-out`、`signed-in`          | `data/sharingClient.ts` |
+| 共有database   | `opening`、`ready`、`unavailable`             | `types.ts`              |
+| tabの役割      | `pending`、`owner`、`follower`、`unsupported` | `types.ts`              |
+
+- `stopped`の理由は`stopCode`に入る（protocol 8章のcode）。`stopCode`が`null`の場合は、結び付け先の
+  eventがこの端末に無いことを表す。
+- 要確認の種類は、`conflict`、`held`、`unshareable`、`failed`、`offline`（M5。つながっていない間の、
+  hostの商品内容の変更）である。もう一度送れるのは、`conflict`、`held`、`offline`である。
+- outbox状態（M5の実装）。共有databaseへ保存するのは、`queued`、`sending`、`outcome_unknown`、
+  `blocked`の4つである。`confirmed`、`discarded`は、記録を削除することで表す。`conflict`と`failed`は、
+  記録を削除して、memoryの中の「要確認」へ移す（再読み込みで失われた場合は、次の起動で、端末と
+  serverの差として、もう一度「要確認」に出る）。記録の形と、起動時の扱いは、10.2の「M5の実装」に
+  ある。
 
 ## 6. server data model
 
-初期MVPの最小候補は次のとおりである。列、index、constraintの規範は
+Firestoreの文書構成は次のとおりである。field、制約、rulesの規範は
 [protocol](./sharing-feature-protocol.md)で確定する。
 
-| table                          | 役割                                                                     |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| `sharing_rooms`                | lifecycle、host、期限、protocol、全体revision                            |
-| `sharing_invites`              | 招待秘密のhash／HMAC、期限、失効、試行制御                               |
-| `sharing_members`              | member ID、nickname、role、status、last seen。生Auth user IDは公開しない |
-| `sharing_items`                | 共有projection、source item ID、row version、tombstone                   |
-| `sharing_item_events`          | 購入状態変更と取消のappend-only記録                                      |
-| `sharing_operation_receipts`   | 冪等operationのrequest hashと最小結果                                    |
-| `sharing_runtime_control`      | 作成、参加、業務writeのserver gate                                       |
-| `sharing_creator_grants`       | pilotのroom作成を許可する一回限りcodeのHMAC、期限、使用状態              |
-| `sharing_member_auth_bindings` | privateなAuth userとroom memberの対応                                    |
+| 文書                                                   | 役割                                                                 |
+| ------------------------------------------------------ | -------------------------------------------------------------------- |
+| `sharingConfig/runtime`                                | 作成、参加、業務writeのserver gateと、受け付けるprotocol             |
+| `sharingRooms/{roomId}`                                | lifecycle、host、期限、protocol、memberのuid一覧                     |
+| `sharingRooms/{roomId}/members/{uid}`                  | nickname、色、role、最終確認時刻                                     |
+| `sharingRooms/{roomId}/joinProofs/{uid}`               | 参加時に示した招待（本人だけが読める）                               |
+| `sharingRooms/{roomId}/items/{itemId}`                 | 共有projection、`rowVersion`、最後の変更者、tombstone                |
+| `sharingInvites/{inviteId}`                            | 招待。文書IDが招待秘密。参加previewの写しを持つ                      |
+| `sharingUsers/{uid}`                                   | そのaccountが作成・参加しているroomの一覧                            |
+| `sharingRooms/{roomId}/maps/{mapId}`                   | 地図1枚の目録（名前、版、hash、分割数）と、その地図のhall定義        |
+| `sharingRooms/{roomId}/maps/{mapId}/parts/{partIndex}` | 圧縮した地図の本体を切り分けたもの                                   |
+| `sharingRooms/{roomId}/layout/current`                 | 日ごとの設定（使う地図の選択、簡易hall、itemのhallへの手動割り当て） |
+| `sharingRooms/{roomId}/members/{uid}/routes/{dayId}`   | memberごと、日ごとの回る順番                                         |
 
-将来機能用のassignment、route、delegation、budget、host takeover tableや列は追加しない。
+将来機能用の、memberへの担当の割り当て、delegation、budget、host takeoverの文書やfieldは追加しない。
+
+旧版にあった次のものは持たない。
+
+- 操作ごとの受付記録（receipt）とrequest hash
+- 購入状態変更の追記記録（履歴）。item文書には最後の変更だけが残る
+- room全体のrevision
+- creator codeとその記録
 
 ## 7. 認証と招待
 
 ### 7.1 Auth
 
-- Supabase Anonymous Authを初期候補とする。
-- actorはRPC内の`auth.uid()`から決める。
-- clientから渡されたuser IDやroleを認可に使わない。
-- Anonymous Authが作れない場合、共有だけを利用不可にしてlocal機能を維持する。
-- 現行`persistSession: true`を維持する場合、sessionはSupabase SDKが選んだstorageだけに保存し、
-  application独自のtoken copyを作らない。
-- reload回復と引き換えにbrowser storageへsessionが残るriskをM0でreviewし、logout時にSDK sessionと
-  非秘密room linkの扱いを試験する。
+- 全員がGoogle accountでloginする（Firebase Authentication）。
+- actorはrulesの`request.auth.uid`から決める。clientから渡されたuser IDやroleを認可に使わない。
+- loginできない場合、共有だけを利用不可にしてlocal機能を維持する。
+- sessionはFirebase SDKが管理するstorageだけに保存し、application独自のtoken copyを作らない。
+- Google accountの氏名、mail address、画像を、共有の文書へ書かず、画面にも他のmember向けには出さない。
+- logout時は、SDK sessionを削除し、送受信を止める。room linkとoutboxは端末に残す。同じaccountで
+  loginし直したら再開する。別のaccountでloginした場合は、残っているoutboxを送らない（`SHR-DEC-020`）。
+
+login方式（`SHR-DEC-015`。2026-12-10決定。同じ日に実機で確認した。結果は下の「実機確認の結果」）:
+
+- appが自分で、画面全体をGoogleのlogin画面へ移す。戻ってきたID tokenを、Firebaseの
+  `signInWithCredential`へ渡す。Firebaseの公式文書が、Firebase Hosting以外で配信するappの対処方法の
+  1つとして挙げている方式である。
+- Firebaseのpopup／redirectの仕組みを使わない。そのため、外部scriptの読み込み（`script-src`の変更）も、
+  Firebaseのlogin補助pageのiframe（`frame-src`の追加）も要らない。CSPの変更は、`connect-src`への
+  通信先の追加だけで済む見込みである（7.5）。
+- Authの初期化は、popup／redirectの部品を含めない方法（`initializeAuth`）で行う。既定の初期化
+  （`getAuth`）は、mobileのbrowserで補助pageのiframeを先に開くことがある。
+- ID tokenの受け取り方は、browserだけで受け取る方式（URLのfragmentで受け取る）を先に試す。Googleの
+  文書は、この方式を推奨しない古い方式としているが、廃止の予告はなく、現在も提供されている。
+  実機で動かない場合や、提供が終わる場合は、既存の`api/`にserver側の関数を足して受け取る方式へ
+  切り替える（Googleの秘密の値をVercelの環境設定で管理することになる）。
+- login画面へ移る前に乱数（nonce）を作って端末に置き、戻ってきたID tokenの中の値と照合する
+  （Firebase側では照合されない）。
+- Googleへ求める情報は、本人の識別だけ（`openid`）とする。Firebaseはこの形のID tokenを受け付け、
+  Firebase Authenticationにmail addressと氏名は保存されない（実機で確認した）。
+- login画面へ移る間の控えは、次のように置く（`SHR-DEC-033`。2026-12-10決定）。
+  - 照合用の値（state、nonce）は、端末で共通の置き場（`localStorage`）へ置く。有効期間を短くし
+    （仮置きは10分）、戻った直後に消す。期限を過ぎた控えは、起動時に消す。
+  - 招待秘密は、tabごとの置き場（`sessionStorage`）だけに置く（7.2）。
+  - 理由は、下の実機確認の結果である。install済みの端末のChromeで始めたloginは、installした画面へ
+    戻り、tabごとの置き場は引き継がれない。照合用の値まで失うと、loginそのものが失敗する。
+  - 同時に2つのloginを始めた場合は、後から始めたものだけを通す（M3で決めた）。控えは1つだけ持ち、
+    後から始めたloginが上書きする。先に始めたloginが戻ってきたときは、照合が一致しないので
+    loginを成立させず、案内を表示する。このとき、後から始めたloginの控えは消さない。
+
+M3の実装で決まった点（2026-12-11）:
+
+- 有効期間は10分で確定した。控えのkeyは、`localStorage`の`esp-sharing-sign-in-v1`と、
+  `sessionStorage`の`esp-sharing-sign-in-invite-v1`である。この2つを読み書きするのは
+  `data/signInHandoffStorage.ts`だけで、共有moduleのほかのfileが`localStorage`に触れないことを、
+  architectureの検査で確かめる。
+- 戻ってきたID tokenについて、state、nonce、発行先（`aud`）、発行元（`iss`）を照合してから、
+  Firebaseへ渡す。fragmentは、読み取った直後にaddress barと履歴から除く（招待URLと同じ処理）。
+- 戻り先は、配信元の直下（`<origin>/`）とする。Google側のclientへ登録する戻り先は、これと完全に
+  一致させる（[運用計画](./sharing-feature-operations.md) 3章）。
+- Googleのlogin画面では、毎回accountを選ばせる（`prompt=select_account`）。共有の端末で、前の人の
+  accountのまま進まないためである。
+- loginしているaccountは、「ログイン中」とだけ表示する。名前とmail addressは受け取っていない。
+- logoutは、event一覧の1行と、共有の画面から行える。logoutの後は、roomの内容と招待URLを画面に
+  表示しない。
+
+実機確認の結果（2026-12-10。test用project。確認用のpageと結果は
+`artifacts/sharing-m0-login-spike-20261210/`）:
+
+- 環境: PCのChrome 158（Windows）と、AndroidのChrome 158（browserのままと、installした画面）。
+  配信元は`http://localhost:4195`で、AndroidはUSB接続のport転送で開いた。productionの配信先（HTTPS）
+  での確認は、loginの画面を作るM3で行う。
+- どの環境でも、login画面へ移って戻ってこられた。state、nonce、発行先（`aud`）の照合は、すべて一致した。
+- `openid`だけのID tokenで、Firebaseのloginが成功した。ID tokenにmail address、氏名、画像は含まれず、
+  Firebaseのuserのmail address、氏名、画像も空だった。
+- Auth tokenの更新が成功した。reloadの後もloginが続いた（browserと、installした画面の両方）。
+- 未installのbrowserで始めたloginは、同じtabへ戻り、tabごとの置き場の控えも残っていた（PC、Android）。
+- installした画面の中で始めたloginは、installした画面の中へ戻り、控えも残っていた（Android、2回）。
+- install済みの端末のChromeのtabで始めたloginは、Chromeのtabではなく、installした画面へ戻った。
+  このとき、tabごとの置き場の控えは消え、端末で共通の置き場の控えは残っていた（Android、1回）。
+- 実際の通信先は、7.5の3つだけだった。予定しているCSP（今のCSPへ7.5の3つを足したもの）で止まる
+  通信はなかった。
+- Firebase consoleのuserの一覧にも、mail addressは出ていなかった（利用者が確認した）。
+
+HTTPSの配信先での確認（2026-12-12。test用projectのFirebase Hostingのpreview channel。記録は
+`artifacts/sharing-m3-https-check-20261212/`）:
+
+- 環境: PCのChromeと、AndroidのChrome（browserのままと、installした画面）。配信には、実際の配信と
+  同じCSPなどのheaderを付けた。Vercelの配信先ではない。
+- PCのChrome: loginが成立し、reloadの後も続いた。logoutできた。招待を開いたままloginすると、同じtabへ
+  戻り、招待が引き継がれた。2つのtabで始めたloginは、後から始めたものだけが通った。通信先は、
+  7.5のうちの2つ（token更新用のhostへの通信は、時期ではないので起きていない）で、実際のCSPの下で
+  違反は起きなかった。
+- AndroidのChrome（未install）: loginが成立し、reloadの後も続いた。logoutできた。
+- Androidで、installした画面の中で始めたloginは、installした画面へ戻り、成立した。
+- Androidで、install済みの端末のChromeのtabで始めたloginは、installした画面へ戻り、成立した。
+  `localhost`での結果と同じである。
+- 起きた問題（どちらも記録にある）: Chromeが、loginで戻る先のURLを、「危険なサイト」として止める
+  ことがあった（PCでは1回目だけ。Androidでも出て、利用者が警告を越えて確かめた）。理由は
+  切り分けていない。Androidでは、端末のAdGuardが有効な間、appが起動を止めた。原因は、AdGuardが
+  `sw.js`へ足すcodeが、Cache Storageを消すことである。loginの仕組みとは関係がない。Service Workerが
+  precacheを入れ直すように直した（計画書5.4）。
+
+確認していないこと:
+
+- productionの配信先（HTTPSのVercel）での動作。上の確認は、別の配信の仕組み（Firebase Hosting）で
+  行った。
+- Edge、iOS。
 
 ### 7.2 招待URL／QR
 
-- clientがCSPRNGで高entropy tokenを生成し、serverにはhashだけを保存する。
-- URLのfragmentへtokenを入れ、queryやRefererへ流さない。
-- clientはfragment読取直後に`history.replaceState`を行い、join RPCに必要な間だけtokenをmemoryで
-  保持する。
+- clientがCSPRNGで128 bit以上の招待秘密を生成し、それを文書IDとする招待文書を作る。
+- URLのfragmentへ招待秘密を入れ、queryやRefererへ流さない。
+- clientはfragment読取直後に`history.replaceState`を行い、参加に必要な間だけmemoryで保持する。
+  - browserの側に残るもの（2026-12-16に、`19abf29`のbuildとdesktop Chromeで見た）: そのpageの読み込みの
+    計測記録（`performance.getEntriesByType("navigation")`の`name`）には、開いたときのURL（fragmentを含む）が、
+    pageを閉じるか読み込み直すまで残る。`history.replaceState`では変わらず、appから消す手段は無い。
+    同じoriginのscriptだけが読め、保存はされない。appのcodeは、この記録を読まず、保存も送信もしない。
+    利用者の決定（2026-12-16）で、記録して受け入れる。この記録を読むcodeを、足さない。
+- アプリを開いたままのtabで招待URLを開いた場合は、pageが読み込み直されず、fragmentだけが変わる。
+  この変化（`hashchange`）も見張り、起動時と同じように取り込んでaddress barから除く
+  （`data/sharingLaunch.ts`の`watchSharingAddress`）。feature gateが閉じているbuildでは、見張らない。
+- loginのために画面を移るので、未loginの利用者が招待URLを開いた場合は、戻ってくるまでの間だけ、
+  招待秘密を`sessionStorage`へ一時的に置く。戻った直後に消す。
+- install済みの端末のChromeのtabで招待URLを開いてloginした場合は、installした画面へ戻るため、
+  `sessionStorage`の招待秘密は引き継がれない（7.1の実機確認の結果）。この場合、loginは成功させ、
+  「招待のURLをもう一度開いてください」と案内する。login済みなので、2度目は画面を移らずに参加の
+  previewへ進める。招待秘密を`localStorage`へは置かない（`SHR-DEC-033`）。
 - QRは同じ招待URLを表す。アプリ内camera scannerはMVP対象外とする。
-- 再発行時は旧credentialを失効する。
+- QRの描画方法（`SHR-DEC-019`。2026-12-10決定）:
+  - QRの符号化（誤り訂正、maskの選択）は、依存を持たない小さなlibraryを1つ追加して行う。自前では
+    書かない。読めないQRを作る不具合は、試験で見つけにくく、会場で参加できない結果になるためである。
+  - 第1候補は`uqr`とする（2026-12-10に確認した時点で、依存なし、MIT、0.1.3）。導入するM3で、
+    その時点の版、license、`npm run verify:audit`の結果を確かめて版を固定する。条件を満たさない場合は
+    `qrcode-generator`（依存なし、MIT）を使う。依存を持つ`qrcode`は使わない。
+  - 描画は自前で行う。libraryからマス目（黒か白かの2次元の配列）を受け取り、SVGの図形として描く。
+    canvas、`data:`のURL、外部のQR生成serviceは使わない。CSPを変えずに済み、招待秘密が端末の外へ
+    出ない。
+  - libraryは、roomの画面を開いたときに動的importで読み込む。起動経路から到達しない規則を、
+    Firebase SDKと同じ形で`config/architecture-policy.json`へ追加する。依存の登録
+    （`config/direct-dependency-usage.json`、`config/toolchain-versions.json`）も同じ変更で行う。
+    M3の実装では、`uqr`と`jsqr`を`config/direct-dependency-usage.json`へ登録した。
+    `config/toolchain-versions.json`の版の一覧には、入れていない（2026-12-14に照合）。
+  - QRの内容がcopyできる招待URLと一致することの試験方法（試験だけで使う復号の部品を足すか、など）は、
+    M3で決める。
+  - M3で、`uqr` 0.1.3に固定した（依存なし、MIT）。誤り訂正の水準はMとし、周りに4マスの余白を置く。
+    試験では、描いたマス目を画像に直し、試験だけで使う復号の部品（`jsqr` 1.4.0。開発用の依存）で
+    読み戻して、招待URLと一致することを確かめる。
+- 招待URLの形は`<origin>/#join=<招待秘密>`とする（M3で確定）。招待秘密は24 byteの乱数で、
+  URLで使える文字の32文字で表す。
+- hostの端末は、招待秘密を保存しない。roomの画面を開くたびに、自分が作った招待をserverから読んで、
+  URLとQRを表示する。
+- 招待URLを開けない場合（installした画面で受け取ったURLを開けない、など）のために、共有の画面に
+  招待URLを貼り付ける欄を置く。
+- 再発行時は旧招待文書を削除する。
+- 招待秘密は、serverではhash化されない（文書IDそのもの）。一覧取得はrulesで拒否する。
 
 ### 7.3 手入力code
 
-- clientがtokenとは別の短期codeをCSPRNGで生成する。
-- server秘密を使ったHMACだけを保存する。
-- room単位と送信元単位のrate limit、attempt上限、期限を設ける。
-- codeのentropyとUXはM0で決定し、protocolへ固定する。
+MVP対象外とする。短いcodeは総当たりに弱く、serverでの回数制限がないと安全に作れない。追加する場合は、
+回数制限の手段（server側programの導入を含む）を決めてからprotocolを改める。
 
-### 7.4 秘密を伴うoperationの応答喪失
+### 7.4 作成と再発行の応答喪失
 
-- createとinvite rotationはoffline outboxへ入れず、online時だけ実行する。
-- clientは秘密を含まないoperation IDを送信前に永続化し、token／codeはmemoryだけに保持する。
-- 応答喪失後もmemoryが残る間は同じoperation IDと同じ秘密で冪等再送する。
-- reloadで秘密を失った場合、同じAuth sessionとoperation IDでhost roomの非秘密結果だけを取得し、
-  新しいtoken／codeへrotateする。
-- rotateの応答を失った場合も、さらに新しいcredentialへrotateして不明なcredentialを失効する。
+- createとinvite再発行はoffline outboxへ入れず、online時だけ実行する。
+- room作成が途中で止まった場合、hostは`sharingUsers`の一覧から`initializing`のroomを見つけ、再開または
+  終了できる。
+- 招待は、roomごとに同時に1つとする（2026-12-14決定）。作成結果が不明な場合と、reloadで招待秘密を
+  失った場合は、招待を作り直す（今までの招待を削除して、新しく作る）。複数の招待の一覧と、作成結果の
+  確認は作らない。
+- M5の実装（2026-12-14。実行計画9.3のNo. 7）: roomの画面は、開いたときに自分の招待を読み、最初の
+  1件を表示する。操作は「招待を作る」「招待を作り直す」「招待を止める」である。「招待を止める」は、
+  確認の後に、そのroomの自分の招待を削除するだけで、新しい招待は作らない。今のmemberは、そのまま
+  共有を続けられる。止めた後は、「使える招待がありません。新しい人は参加できません。」と表示し、
+  「招待を作る」だけを出す。どの操作も、onlineのときだけ行う。
+
+### 7.5 CSPへ追加する通信先
+
+7.1のlogin方式では、`connect-src`へ次の3つを追加する。`script-src`と`frame-src`は変えない。
+
+| 通信先                                   | 用途                           |
+| ---------------------------------------- | ------------------------------ |
+| `https://firestore.googleapis.com`       | Firestoreの読み書きとlistener  |
+| `https://identitytoolkit.googleapis.com` | Firebase Authenticationのlogin |
+| `https://securetoken.googleapis.com`     | Auth tokenの更新               |
+
+Firebaseには、web app向けのCSPの公式の一覧がない。上の一覧はSDKのsourceから読み取ったものであり、
+2026-12-10の実機確認で、実際の通信がこの3つだけであることを確かめて確定した（`SHR-DEC-016`。7.1）。
+確かめたのは、login、Auth tokenの更新、Firestoreへの書込である。Firestoreのlistenerの通信は、M4の
+test用projectでの確認（2026-12-13）で確かめた。同じ`https://firestore.googleapis.com`への長い接続
+（SDKのWebChannel）であり、CSPの違反は出なかった。Googleのlogin画面へ移ること自体は、画面全体の
+移動なので、CSPの対象ではない。
+
+上の3つは、接続できている間の通信先である。Firestoreへ接続できない間は、SDK（WebChannel）が、
+接続の診断のために`https://www.google.com/images/cleardot.gif`を画像として読もうとする（2026-12-13の
+確認で分かった）。`img-src`へは追加していないので、CSPが止め、この通信は出ない。止めた状態で、
+再接続とその後の同期が行われることは確かめた。違反のたびに、CSPの報告先への送信が起きる。
 
 ## 8. 認可
 
-- browser roleによる共有tableの直接INSERT／UPDATE／DELETEを禁止する。
-- activeな同一room memberに必要最小限のSELECTだけをRLSで許可する。
-- 招待、receipt、runtime controlの秘密列をbrowserからSELECTできない領域に置く。
-- hostだけがitem構造、招待、参加受付、room終了を変更できる。
-- hostはmemberをremoveでき、対象memberの資格を同じtransactionで失効する。
-- active memberは購入状態と限数購入数だけを変更できる。
-- 退出、block、期限切れ、closed後はread、write、Realtimeを拒否する。
-- `SECURITY DEFINER` RPCを使う場合は空の`search_path`と完全修飾object名を使用する。
+- rulesで許可していない文書と操作は、既定で拒否される。
+- activeな同一room memberに必要最小限のreadだけを許可する。
+- hostだけが商品内容、追加、削除、招待、参加受付、room終了を変更できる。
+- hostはmemberをremoveでき、同じ書込で対象memberの資格を失効する。
+- active memberは購入の記録（4 field）だけを変更できる。
+- 退出、remove、期限切れ、closed後は、itemとmemberのread、writeを拒否する。
+- rulesは、writeのたびにroom状態、member資格、role、期限、gate、payloadの型と上限を検査する。
 
-RLSだけでRPCの業務条件を省略しない。RPCでもroom、member、role、期限、gate、rate、
-payload上限を同じtransaction内で検査する。
+M5の実装（2026-12-14。実行計画9.3のNo. 8）: hostは、roomの画面のmemberの一覧の「外す」で、memberを
+外せる。確認の後に、1回の書込で、roomの`memberUids`からそのmemberを除き、そのmemberの文書、参加の
+証明、routeを削除する（protocol 5.7）。外した後に、「外した人が、招待のURLやQRコードを持っていると、
+もう一度参加できる」ことと、防ぐには「招待を作り直す」か「招待を止める」を使うことを示す。招待
+そのものは、外す操作では変えない。「外す」は、hostの端末で、roomが共有中で、そのtabが共有を担当して
+いるときだけ出る。自分（host）には出ない。外されたmemberの端末は、次の受信または送信で
+`member_inactive`となり、送受信を止める（11章の「M5の実装」）。そのmemberの`sharingUsers`の一覧は、
+本人の端末が、次に共有の画面を開いたときに直す（rulesが、本人だけに書込を許すため）。
+
+serverでの回数制限はない。rulesで守れるのは、1件ごとの正しさと、配列の長さで表せる上限だけである。
 
 ## 9. commandと冪等性
 
-共有mutationは次を共通fieldとして持つ。room ID、target ID、expected versionは、対象が既に存在する
-operationでだけ必須とする。
+共有mutationは次を持つ。
 
-- `operation_id`
-- operation種別
-- room ID
-- target ID
-- expected version
-- payload
-- protocol version
+- operation ID
+- operation種別（`create`／`content`／`purchase`／`delete`）
+- room ID、item ID
+- expected version（対象が既に存在する場合）
+- payload（変更後の値）
 
-serverはcanonical payloadからrequest hashを計算する。
+手順（[protocol](./sharing-feature-protocol.md) 5.4）:
 
-1. Authとoperation envelopeを検査し、request hashを計算する。
-2. `(actor, operation_id, operation_kind)`のreceiptを確認する。
-3. 同じhashのreceiptがあれば、現在のgate、rate、room状態より先に保存済み結果を返す。
-4. hashが違えば`idempotency_conflict`で拒否する。
-5. 新規実行だけmember、room、gate、rate、expected version、業務不変条件を検査する。
-6. 業務row、event、revision、receiptを同じtransactionで確定する。
+1. transactionでitem文書を読む。
+2. `lastOperationId`が自分のIDなら、適用済みとして終える。
+3. `rowVersion`がexpectedと違い、server値が自分の変更後と同じなら成功、違えば競合として終える。
+4. 同じなら、変更と`rowVersion + 1`、operation IDを書く。
 
-client timeout後は同じoperation IDと同じpayloadで再送する。新しいoperation IDを発行して
-結果不明の操作を重複実行しない。
+client timeout後は、同じoperation IDで同じ手順をやり直す。新しいoperation IDを発行して結果不明の
+操作を重複実行しない。自分の変更が適用された後に他のmemberが上書きした場合と、適用されなかった場合は
+区別できないが、どちらもserverの新しい確定値を表示して競合として扱う。
 
 ## 10. 同期
 
 ### 10.1 初期同期
 
 - hostはroomを`initializing`で作成する。
-- itemを上限付きchunkで登録する。
-- 件数とhashを検査して`open`へ遷移する。
+- itemを上限付きのbatchで登録する。
+- hostのclientが件数を照合して`open`へ遷移する。
 - memberは`open`になるまで参加できない。
-- join後にroom、member、itemのsnapshotを取得してlocal linkを作る。
+- join後にroom、member、itemを全件取得して、server replicaとlocal linkを作る。
+- 参加した端末では、item IDが一致するlocal eventがあれば紐付け候補として示す。なければ、hostのlistから
+  新しいlocal eventを作る。
 
-### 10.2 通常同期
+### 10.2 通常同期（送信）
 
-1. UIがdomain commandを発行する。
-2. commandをoutboxへ永続化する。
-3. optimistic overlayをUIへ表示する。
-4. senderが同じoperationをRPCへ送る。
-5. server結果をreplicaへ保存する。
-6. confirmedになったoutbox entryを安全に削除する。
-7. overlayを除去し、server replicaから既存App stateへprojectionする。
+1. 利用者の操作が、既存の経路でlocalへ確定する（表示はここで変わる）。
+2. sharing bridgeが、確定した変更から共有対象の差分を取り出す。
+3. commandをoutboxへ保存する（操作の反応の中では待たない）。
+4. senderがFirestoreのtransactionで送る。
+5. 成功したらserver replicaを更新し、outbox entryを`confirmed`にして削除する。
+6. 拒否・競合のときは、server replicaの値をlocalへ戻し、利用者へ示す。
 
-Realtimeはroom revisionの変化を通知する。受信漏れ、重複、順序逆転を前提とし、clientは
-現在revisionとの差を確認して差分またはsnapshotを取得する。
+3の保存が終わる前にtabが終了した場合に備え、共有sessionの開始時に、local eventの共有fieldと
+（server replica＋outbox）を比べる。差があれば、未送信の端末変更として利用者へ示し、確認のうえで
+新しいoperationとして送る（元のoperationが存在しないため、二重実行にはならない）。
 
-`sharing_rooms.revision`をroom全体revisionとする。member／itemの公開変更rowには、そのtransactionで
-採番した同じ値を`change_revision`として記録する。差分取得は最新room controlと
-`change_revision > last_revision`のmember／item upsert／tombstoneを返し、保持範囲を超えた場合だけ
-snapshotへ切り替える。
+M5の実装（2026-12-14。outbox）:
 
-### 10.3 競合
+- outboxへ保存するのは、購入の記録の操作（`purchase`）だけである（`SHR-OFF-001`）。商品内容の変更・
+  追加・削除は保存しない（下の「つながっていない間の商品内容の変更」）。
+- 記録の形（共有databaseの`sharingOutbox`。keyは`operationId`、indexは`roomId`）:
+  `schemaVersion`、`operationId`、`roomId`、`uid`（作ったaccount）、`itemId`、`kind`（`purchase`）、
+  `fields`（購入の記録の4 field。送る値そのもの）、`expectedVersion`、`state`、`blockedCode`
+  （`blocked`の理由。それ以外は`null`）、`createdAt`、`attempts`（送った回数）、`lastAttemptAt`。
+- 保存の時機: 同期の状態が変わるたびに、memoryの中の未確定の操作と、保存済みの記録を比べ、違う分
+  だけを1つのtransactionで書く（操作の反応の中では待たない）。送る直前には、書き終わるのを待つ
+  （requestが出る前に、記録が`sending`になっている）。書込に失敗した場合は、memoryの中で続ける
+  （再起動の後は、下の「差」として見つかる）。
+- 状態の動き: 作ったとき`queued`。requestを出す直前に`sending`。応答が成功・同じ状態なら削除。
+  競合・無効なら削除して「要確認」へ。応答が無いまま20秒が過ぎるか、送った後に通信の失敗が返ると
+  `outcome_unknown`（transactionの読取の段階で失敗した場合は、書込が起きていないので`queued`の
+  まま）。roomが止まっている間は`blocked`（`blockedCode`は止まった理由のcode）。
+- 開始時の扱い（roomごと）:
+  - 読めない形の記録は、送らず、消さず、件数だけを数える（`unreadable`）。
+  - 別のaccountの記録は、送らず、消さない（`SHR-DEC-033`。そのaccountがloginし直したときに使う）。
+  - この端末がroomを結び付けた時刻（`linkedAt`）より前の記録は、消す（前の結び付けの残り）。
+  - `blocked`で、理由が、待てば解ける停止（`not_authenticated`、`sharing_disabled`、
+    `room_initializing`）でない記録は、送らない。端末とserverの比較が済むまで置いておき、比較の後に
+    消す。その変更が端末に残っていれば、差として「要確認」に出る（protocol 4.4）。
+  - 残りは、memoryの操作へ戻す。`sending`、`outcome_unknown`、送った後の`blocked`は、結果が
+    分からない操作として、同じoperation IDで最初に送る（9章の手順が、適用済みかどうかを決める）。
+    `queued`は、送信待ちへ戻す。
+- 開始時の比較は、serverへつながる前に、保存してあるserver replicaとoutboxを使って行う（replicaを
+  全件読めた場合。1件も無い、または読めない記録がある場合は、serverの最初の応答を待つ）。outboxの
+  操作で説明が付く違いは、その操作のまま続ける。説明が付かない違いは、outboxの操作を捨てて、
+  「要確認」（`held`）へ入れる。serverへつながった時点で、`held`の質問は、serverの今の内容で
+  もう一度判定する（serverが既に同じ内容なら消える）。
+- 開始時の比較が済んだ後の変更は、serverへつながる前でも、通常の変更として集める。つながらない
+  まま再読み込みした後の購入の記録も、outboxへ入り、つながった後に自動で送る。
+- 結果が分からない操作は、画面では「結果不明」として、未送信とも同期済みとも別に数える（13章）。
 
-- stale expected versionは`revision_conflict`で拒否する。
-- item内容の競合はserver値とhostの端末変更を比較して再適用／破棄を選ぶ。
-- 購入状態の競合は黙って再適用せず、server確定状態を表示する。
-- serverで既に同じ意味の状態になっている場合だけ、明示的なno-op成功を返せる。
+つながっていない間の商品内容の変更（M5の実装。`SHR-OFF-001`）:
+
+- hostの商品内容の変更・追加・削除が、同期が`live`でない間（開始前、接続待ち）に行われた場合は、
+  自動では送らない。「要確認」（種類は`offline`）へ入れ、「サーバーとつながっていない間に行った
+  変更です」と通知する。hostは、つながった後に、serverの内容と並べて確かめ、「この端末の変更を送る」
+  または「サーバーの内容にする」を選ぶ。outboxへは保存しない（再起動の後は、`held`として出る）。
+- `live`の間に行い、送信の途中で通信が切れた商品内容の変更は、M4までと同じく、memoryの中で
+  送り直す。
+
+### 10.3 通常同期（受信）
+
+1. listenerが、serverで確定したitemの変更を届ける。
+2. `rowVersion`がreplicaより新しいものだけをserver replicaへ保存する。
+3. そのitemに未確定の端末変更（outbox）がなければ、sharing bridgeが専用の依頼としてlocal eventへ
+   反映する。この反映は、利用者の操作に付随する処理（`protectionLevel`の自動変更、確認dialog、
+   価格の必須検査）を起こさず、outboxも作らない。
+4. 未確定の端末変更があれば、送信の結果（成功または競合）が出るまでlocalの表示を保つ。
+
+listenerが切れている間は「同期済み」と表示しない。再接続後は、確定済みの最大`updatedAt`より後を
+取り直す。利用者の再読込操作と、listenerを付けた後の最初のsnapshotでは、件数と`rowVersion`の合計を
+照合し、合わなければ全件を取り直す（[protocol](./sharing-feature-protocol.md) 5.3）。
+
+M4の実装（2026-12-12）:
+
+- 拾う場所は1つである。application stateの、確定した変更を反映する口（coordinatorの`apply`）と、
+  起動時の読み込みが、保存後の`eventLists`をsharing bridgeへ渡す（`onSnapshotApplied`）。bridgeは、
+  同期のsessionへ渡して、すぐ戻る。差分の取り出しは、その後の別の順番で行う。配列と品目の参照が
+  前回と同じなら、比べない（変わっていないeventと品目は、参照が保たれる）。画面の入口（edit、
+  execute、focus、地図のpopup、一括、取り込み、復元）ごとの接続は持たない。
+- 同期のsessionは、itemごとに、serverの最新の確定値（`server`）、端末と合意した値と版（`view`）、
+  送信中の操作（`inflight`）、送信待ちの値（`queued`）、利用者の判断を待つ変更（`held`）を別に持つ。
+  共有databaseのserver replicaへ書くのは、端末の値とserverの確定値が一致したときである。
+- 送信は、roomごとに1つのtransactionだけを同時に行う。1回に入れるのは最大100件で、itemごとに1操作で
+  ある。通信の失敗では、同じ操作（同じoperation ID）を、間隔を延ばしながら送り直す（2秒から60秒）。
+  無料枠の超過では、10分待つ。理由の分からない拒否では、2回まで送り直し、次にserverの停止とroomの
+  状態を読んで原因を調べ、それでも分からなければ、1件ずつに分けて送る。1件でも拒否された操作は、
+  serverの値へ戻して「要確認」へ入れる。
+- 受信した変更は、`ExternalItemChangePort`を通る専用の依頼で反映する。この依頼は、利用者の操作の
+  依頼（`requestAccepted`）とは別の入口で、保存待ちの件数、失敗の表示、確認dialogを持たない。確認が
+  必要になる計画は、捨てて、後で試し直す。計画は、共有fieldの値をそのまま置く
+  （`externalItemChanges.ts`）。`protectionLevel`と価格の必須検査は、利用者の操作の入口にあるので、
+  通らない。
+- 自分が反映した変更が、送信の対象として戻ってこないように、反映の間は印を付け、反映後の値を
+  合意した値として記録する。
+- 売切・限定購入にした本人へ出す確認（事後通販･頒布可否確認）は、開いている間に、他のmemberの変更で
+  対象の品目が売切でも限定購入でもなくなったら、閉じて、理由をアプリの通知で知らせる。備考へは何も
+  書かない（2026-12-13、利用者の決定）。複数の品目が対象のときは、どれか1件でも対象のままなら
+  開いたままにし、「記録」のときに、対象でなくなった品目へは書かず、その件数を知らせる。
+  - 画面は、共有を知らない。確認の対象の品目を、listの今の内容と見比べるだけである
+    （`src/hooks/usePostEventCheckStaleTargets.ts`。listとfocus modeの両方が使う）。確認はmodalなので、
+    開いている間にlistが変わるのは、外からの変更だけである。
+  - 確認を開いた変更が、まだlistへ反映されていない間は、閉じない（listで一度、売切・限定購入として
+    見えた品目だけを、対象でなくなったと判定する）。
+- 起動時に、端末の値が、合意した値ともserverの確定値とも違うitemは、自動では送らず、「要確認」へ
+  入れる（10.2の末尾の規則）。M5でoutboxを作ったので、ここへ入るのは、outboxの操作で説明が付かない
+  違いだけである（10.2の「M5の実装」）。
+- hostではないmemberの、商品内容の変更・追加・削除は、操作の入口で止めて理由を表示する
+  （`SHR-DATA-008`）。共有fieldの上限を超える入力は、入力の時点で断って理由を表示する
+  （`SHR-DATA-010`。値は切り詰めず、入力前の値のままにする）。
+  - 画面は、共有を知らない。application shellが、開いているeventの「入力の規則」
+    （`ItemEntryRulesPort`）をcontextで渡し、品目を入力する画面がそれを読む。規則は、共有moduleが
+    この端末の役割から作る（`domain/itemEntryRules.ts`）。共有していないeventでは、規則がない。
+  - 編集の画面（品目の編集dialog、地図のpopupの編集、限数の入力、限数の未入力の一覧）: memberの
+    端末では、内容の欄（サークル名、参加日、block、number、title、数量、優先度、購入予定量）を
+    変更できない状態にし、理由を欄の上に示す。購入の記録（購入状態、金額、備考、実購入数）は
+    変更できる。
+  - 買い物listの行: memberの端末では、数量の選択を、数量の表示に替える。押すと理由を表示する。
+  - 追加（listのspaceの「＋」、地図のpopup、focus mode、追加の画面）、削除（行のmenu、地図の
+    popup）、優先度の変更、表からのeventの更新: memberの端末では、入力の画面や確認を開かず、理由を
+    表示する。追加の画面は、入力欄の代わりに理由を示す。
+  - 上限: サークル名、title、備考、block、number、参加日の文字数と、数量、金額。hostの端末でも
+    memberの端末でも、上限を超える入力を断る。編集dialog、追加の画面、限数の入力では、理由を欄の
+    近くに示す。行の備考と、追加のdialogでは、appの通知で示す。
+  - 入口で止めるのは、品目を1件ずつ入力・変更・追加・削除する画面と、表からの更新である。backupや
+    XLSXからの復元、日の統合、blockの定義の変更のように、eventをまとめて書き換える操作は、次の
+    保存の時点の検査で止まる。地図とblockの編集の入口は、M4bで止める（`SHR-MAP-002`）。
+- 入口の後ろに、保存の時点の検査を残している（application stateのguard。`itemChangeGuard.ts`）。
+  memberの商品内容の変更・追加・削除と、共有fieldの上限を超える値を、保存の前に止めて理由を
+  表示する。guardを通らない経路で入った変更に備えて、同期のsessionも、memberの商品内容の変更を
+  元へ戻して知らせる。
+- M4では、通信の失敗の間は、商品内容の変更も、購入の記録と同じく、memoryの中で送信を待った。
+  offlineでqueueしてよい操作を購入の記録だけに限る規則（`SHR-OFF-001`）は、M5で、outboxと一緒に
+  作った（10.2の「つながっていない間の商品内容の変更」）。
+- 2026-12-14に、M4までの実装と照合して、書いていなかった動きを足す。
+  - 1つのtransactionの中に、競合または無効の操作が1件でもあれば、何も書かない。競合した操作は
+    「要確認」へ入る。残りの操作（結果は`not-attempted`）は、送信待ちの先頭へ戻して、次の
+    transactionで送る。
+  - 書込は、すべて、SDKの再試行なしのtransaction（`maxAttempts: 1`）である。roomの作成、参加、退出、
+    itemの登録と削除、最終確認時刻の更新も同じである。読取は、serverからの取得だけを使う。1つの
+    transactionの中の最大100件は、並行に読む。
+  - 1回の操作が、商品内容と購入の記録の両方を変えた場合は、2つの操作に分け、続く2つのtransactionで
+    送る（itemごとに、送信中の操作は1つである）。2つの間は、原子的ではない。
+  - serverの文書（item、room、member）が、clientの知らない形だった場合は、そのroomの同期を
+    `protocol_mismatch`で止め、appの更新を求める文を表示する。
+  - roomを、端末に前からあるeventへ結び付けた場合（10.1の紐付け）は、起動時の規則が働く。端末の
+    値とserverの値が違うfield、端末だけにあるitem、roomだけにあるitemは、すべて「要確認」へ入る。
+    memberの端末では、商品内容の違いと、余分なitemは送り直せない。
+  - 役割の分からないroom link（`role`が空）のeventでは、内容の変更、追加、削除を止め、「この端末の
+    役割を確認できていません」と表示する。同期のsessionは、そのroomを追わない。
+  - 無料枠の超過（`quota_exceeded`）の後は、送信も、受信のつなぎ直しも、10分待つ（M5の実装。
+    実行計画9.3のNo. 3）。待っている間、同期の帯は「上限のため待機中」と、次に試すおよその時刻を
+    示す。この10分には、jitterを付けない。画面へ戻った、通信が戻った、という合図では、待ちを
+    切り上げない。利用者が「再確認」を押すと、1回だけ試す（同じ理由で失敗すれば、また10分待つ）。
+    地図・hall・routeの送信も、同じ待ちに従う。
+  - 最終確認時刻の更新は、同期が`live`で、画面が見えている間だけ行う。接続の目安は、最終確認時刻が
+    5分以内かどうかで決める（`MEMBER_SEEN_RECENTLY_MS`）。
+
+### 10.4 競合
+
+- 古い`rowVersion`からの更新は、rulesが拒否する（transactionの読取で先に分かる）。
+- 商品内容の競合は、server値とhostの端末変更を比較して再適用／破棄を選ぶ。
+- 購入の記録の競合は、黙って再適用せず、server確定状態と変更したmemberを表示する。
+- serverで既に同じ状態になっている場合は、成功として扱う。
 - client clockによるlast-write-winsを採用しない。
+- 競合と、起動時に見つけた未送信の変更では、端末が実際に変えた項目だけを示し、「もう一度送る」も
+  その項目だけを、serverの今の内容へ重ねて送る（2026-12-13、利用者の決定。規則は
+  [protocol](./sharing-feature-protocol.md) 4.3）。備考だけを書いた端末の再送で、他のmemberが変えた
+  購入の状態が戻ることはない。
+  - 端末が変えた項目の値を、serverがすでに持っている場合は、要確認にしない。
+  - 変えた項目を項目ごとに分けられない場合（限定購入の購入数のように、他の項目と組でしか成り立たない値。
+    端末に「serverと最後に一致した内容」が無い場合）は、その種類の全項目を示し、全項目を送る。
+  - 判定は`domain/syncOperations.ts`の`touchedItemChanges`にある。同期のsessionは、要確認の1件ごとに、
+    再送する変更（項目の一部）を持つ。
+
+### 10.5 一括操作
+
+- 一括の購入状態変更は、protocolの件数上限ごとにtransactionを分ける。
+- 1つのtransactionは、全件が通るか全件が通らないかのどちらかになる。
+- 結果を対象別に示す。通らなかった分を、検査なしの上書きへ切り替えない。
+
+### 10.6 地図とhallの配布
+
+送信（host）:
+
+1. 端末の地図を、保存用の詰めた形のJSONにし、gzipで圧縮する。browserの標準機能
+   （`CompressionStream`）を使い、依存を追加しない。圧縮とhashの計算はworkerで行う。
+2. 圧縮後のbyte列を、1 partの上限ごとに切り分ける。上限（`SHR-DEC-029`）を超える地図は、room作成前に
+   検出して示す。
+3. 目録と全partを、1つのbatchで書く（[protocol](./sharing-feature-protocol.md) 3.8、3.9、5.8）。
+4. block定義を変えたときは、本体全体を送り直す。hallだけを変えたときは、目録だけを書く。続けて
+   行った編集はまとめ、編集が落ち着いてから送る。
+
+受信（member）:
+
+1. 目録をlistenerで監視する。`contentVersion`が、端末に反映済みの版より進んでいたら、partを取得する。
+2. 全partの版が目録と一致することを確かめ、つなげて展開する。展開は、上限を超えた時点で打ち切る。
+3. 展開した内容のhashを目録と照合し、形式と件数の上限を検査する（既存の地図の検査を使う）。
+4. 専用の依頼としてcoordinatorへ渡し、room linkの先のlocal eventの地図とhall定義を置き換える。
+   この反映は、地図の再取り込みの処理（2.7）を使わない。hall定義はhostのものをIDごと受け取り、
+   表示位置と回転は、マス目の範囲が変わった場合を除いて保つ。
+5. 検査に通らない場合は反映せず、利用者へ示す。購入の記録の共有は続ける。
+
+日ごとの設定（使う地図の選択、簡易hall、itemのhallへの手動割り当て）も、同じく専用の依頼で反映する。
+`eventConsistency`の日ごとのrecordには本人の回る順番も入っているため（2.7）、hostが管理する部分だけを
+置き換え、本人のhallの順番と訪問順は、既存の整合の処理（`src/features/consistency/`）で組み直す。
+参照先のないhallが本人の回る順番に残らないことを、M4bで試験する。
+
+参加時に、同じ名前の地図が端末に既にある場合は、置き換えることを示して確認を得る（`SHR-MAP-003`）。
+memberの端末では、共有中のeventの、block定義とhall定義の編集、地図の再取り込み、地図の選択の変更、
+hallへの手動割り当てを、操作の入口で止める（`SHR-MAP-002`）。
+
+M4bで作ったもの（2026-12-14）:
+
+- 詰める、圧縮する、切り分ける、つなげる、展開する、検査する処理は、`domain/mapCodec.ts`にあり、
+  専用のworker（`worker/mapCodec.worker.ts`）で動く。workerとのやり取りは`data/mapCodecClient.ts`が
+  行う。圧縮と展開は、browserの`CompressionStream`と`DecompressionStream`（gzip）で、依存は足して
+  いない。展開は、読みながら大きさを数え、上限（64 MiB）を超えた時点で打ち切る。詰めた形と、その
+  検査は、既存の地図の保存の処理（`persistence/internal/persistenceCore`）のものを使う。
+- hashは、本体のJSONを、objectのkeyを並べ替えた形にして計算する（protocol 3.8）。memberの端末は、
+  端末の地図のhashが目録と同じなら、本体を取得しない。
+- 反映は、coordinatorへの専用の依頼（`ExternalMapLayoutPort`、`externalMapLayoutAdapter`）で行う。
+  依頼の中身を決めるのは`features/consistency/domain/externalMapLayout.ts`である。地図とhall定義を
+  置き換え、日ごとの設定のうちhostが管理する部分（使う地図、簡易hall、割り当て）を置き換え、本人の
+  hallの順番と訪問順は、既存の整合の処理で組み直す。地図の再取り込みの処理は通らない。表示位置と
+  回転の保存内容には触れない。端末に無いhallへの割り当ては捨てる（同じ内容を保存し直さないため）。
+  結果が今の保存内容と同じなら、保存しない。
+- 参照先のないhallが本人の回る順番に残らないことは、`externalMapLayout.test.ts`で試験した。
+- 送信と受信は、同期のsessionの一部（`data/sharingMapRouteSync.ts`）である。hostは、保存が終わる
+  たびに、地図、hall定義、日ごとの設定、品目が変わったかを、保存内容のobjectが同じかどうかで見る
+  （中身の比較は、変わっていたときだけ行う）。変わっていたら、3秒待ってから送る。
+- 参加の手順では、地図を受け取らない。取り込み（eventとの結び付け）が終わった後に、同期のsessionが
+  受け取る。取り込みの画面に、共有の地図の枚数と名前を示す。結び付ける先のeventに、同じ名前の地図が
+  ある場合だけ、置き換えの確認を出す（新しいeventとして取り込む場合は、出さない）。受信の進み具合は、
+  同期の帯に出る。
+- memberの端末で止めた入口: 地図の取り込み、block定義・hall定義・簡易hallの編集、その日に使う地図の
+  選択、品目の編集dialogのhallの選択（保存の時点でも、割り当ての変更を外す）。理由を、アプリの通知と
+  読み上げ用の領域で示す。日の統合と、旧形式の解決のdialogは、止めていない。入口を通らない経路で
+  地図やhallが変わった場合は、保存の時点では止めず、同期がhostの内容へ戻す（protocol 5.8）。
+- hostの端末に無くなった地図は、roomから外れる。memberの端末の地図は消さない。
+- 配布しない地図（名前が長い、hallが範囲に収まらない、大きい、7枚目以降）と、配れない日（11日目
+  以降、名前が長い）は、hostの端末の同期の帯に、理由と一緒に出る。
+
+### 10.7 routeの共有
+
+送信（本人）:
+
+1. 実行列の並べ替え、列の間の移動、hallの順番や訪問順の変更が、既存の経路でlocalへ確定する。
+   共有中も、この動作は変えない。
+2. sharing bridgeが、確定した変更から、対象の日のrouteが変わったことを記録する（未送信の印を付ける
+   だけで、操作の反応の中では送らない）。
+3. 最後の変更から一定の時間が過ぎたら、その日の現在の回る順番を1文書として送る
+   （[protocol](./sharing-feature-protocol.md) 3.11、5.9）。途中の経過は送らない。
+4. offline、logout中、別のtabが送受信を担当している間は、未送信の印を残す。再開したときに送る。
+
+閲覧（他のmember）:
+
+1. 利用者が、地図の画面でmemberを選ぶ。選んだmemberのroute文書を監視する。
+2. 受け取った回る順番を、既存のrouteの計算（worker）へ、自分の順番の代わりに渡して、線と訪問地点を
+   描く。端末の実行列と`eventConsistency`へは書き込まない。
+3. 場所を決められないitemは、欠けているものとして示す（`SHR-ROUTE-007`）。最後に更新された時刻を
+   示す（`SHR-ROUTE-006`）。
+4. 選択をやめたら監視を止め、自分のrouteの表示へ戻す。
+
+routeの計算のcacheは、memoryに4件だけである。他のmemberのrouteを見ることで自分のrouteの再計算が
+増えないかを、M4bで測る。
+
+M4bで作ったもの（2026-12-14）:
+
+- 送る値は、実行列の並び、hallの順番、hallごとの訪問順である（protocol 3.11）。端末の形
+  （`executeModeItems`と、`eventConsistency`のその日の文脈）との変換は`domain/sharedMap.ts`、受け取った
+  routeを地図の画面へ渡す形にする変換は`domain/routeView.ts`にある。
+- 送信は、保存が終わるたびに、実行列と日ごとの設定が変わったかを見て、変わっていたら3秒待ってから、
+  日ごとに今の内容を作り、最後に送った内容と違う日だけを送る。操作の反応の中では、何も計算しない
+  （保存内容のobjectが同じかどうかを見るだけである）。
+- 閲覧の入口は、地図の画面の上の帯（`SharingRouteViewBar`）である。自分以外のmemberがいるときだけ
+  出る。memberを選ぶと、そのmemberのrouteを監視し、その日のrouteを、既存のrouteの計算へ、自分の
+  順番の代わりに渡す（`RouteViewPort`。`AppMainContent`が、`MapView`へ渡す実行列、hallの順番、
+  訪問順を差し替える）。端末の実行列と`eventConsistency`は読まず、書かない。
+- 選んでいる間、帯は、破線の枠と、【○○さんの回る順番を表示中。あなたの回る順番ではありません】の
+  文で、自分のrouteでないことを示す（`SHR-ROUTE-009`）。件数、最後の更新の時刻、「その後の変更が、
+  まだ届いていないことがあります」、場所を決められないitemの件数を示す（`SHR-ROUTE-006`、
+  `SHR-ROUTE-007`）。
+- 一覧（`SHR-ROUTE-002`）: 帯の「一覧で見る」で、そのmemberの訪問先を、回る順番のとおりに並べた一覧
+  （表示のみ。`MapVisitListPanel`）を地図の横に出す。見出しに、誰の回る順番かを入れる。一覧の行を
+  選ぶと、地図の上でその場所を強調する。選んでいる間は、headerの「訪問リスト」も、自分の訪問先
+  リスト（並べ替えができる）ではなく、この一覧を開く。自分の訪問先リストを開いたままmemberを選ぶと、
+  自分の訪問先リストを閉じる（保存していない並べ替えがあれば、閉じる前の確認が出る）。
+- 選んでいる間、地図からの実行列の変更（追加、削除、並べ替え）、hallの順番の変更は行わず、理由を
+  示す。受け取る前と、そのmemberがその日のrouteを共有していない間は、routeを描かない（自分のrouteを、
+  その人のものとして見せないため）。
+- 選んだmemberが退出すると、自分のrouteの表示へ戻る。帯の中のbuttonが消えるときは、focusを、帯の
+  選択の欄へ移す。
+- 退出では自分のrouteを、終了では全員のrouteを、serverから削除する（protocol 5.7）。hostがmemberを
+  外すときは、そのmemberのrouteを、外す書込の中で削除する（M5）。
+- offlineの間に変わった自分のrouteと、hostの未送信の地図・hall・日ごとの設定は、未送信の印が共有
+  databaseに残り、再読み込みの後でも、つながった後に、その時点の最後の状態を1回送る（M4bの仕組み。
+  M5で、再読み込みを挟む場合の試験を足した）。
+- routeの計算のcacheへの影響は、測っていない（性能は未確認。実行計画5.5b）。
 
 ## 11. offlineと複数tab
 
-- offline queueのallowlistは購入状態と限数購入数だけとする。
-- network errorはbackoffとjitterを使って再試行する。
-- 401はsession refresh後に同一operationを再送する。
-- 403、room closed、member inactive、protocol mismatch、server write停止は`blocked`にする。
-- 応答を受ける前に接続が切れた場合は`outcome_unknown`とし、receipt確認または同一operationの
-  冪等再送で解決する。
-- Web Locks等でapplication全体のwriterを1 tabに限定する。
-- 現行永続化は`eventLists`等をstore単位で丸ごと保存するため、senderだけを限定しても安全ではない。
-- lockを取れないtabはread-only表示にし、共有event以外の編集によるstaleな全体state保存も行わない。
-- 安全なexclusive lockを提供できないbrowserでは共有sessionを開始しない。
-- browser storageが利用できない場合、offline mutationを受け付けない。
+- offline queueのallowlistは購入の記録（4 field）だけとする。
+- network errorはbackoffとjitterを使って再試行する。待ち時間は、2秒から倍にして60秒までで、毎回、
+  その±20%の範囲でずらす（M5の実装。実行計画9.3のNo. 4）。倍にする元の値は、ずらす前の値である。
+- Auth errorは、SDKのtoken更新後に同じoperationをやり直す。
+- room closed、member inactive、protocol mismatch、server write停止は`blocked`にする。
+- 応答を受ける前に接続が切れた場合は`outcome_unknown`とし、9章の手順のやり直しで解決する。
+- FirestoreのSDKのoffline書込queueには頼らない（transactionはofflineで動かず、再起動後は拒否された
+  書込の結果が分からないため）。
+- 共有の送受信は、Web Locksで1 tabに限定する。
+- lockを取れないtabでは、共有中のeventだけを編集不可にし、理由を表示する。他のeventと共有以外の
+  機能は使える。現行の保存は、別のtabの変更を上書きせず、自分の変更だけを重ね直す（2.6）。
+  この動作を、共有中のeventについてM1で試験した（実際の保存経路を使う統合試験）。
+- lockを持たないtabの画面は、共有中のeventの最新の内容を自動では表示しない（2.6）。そのtabでは、
+  共有中のeventに「別のtabで共有中」と表示し、内容が古い可能性があることを示す。
+
+M5の実装（2026-12-14）:
+
+- 送信のtimeout: 20秒の間に応答が無ければ、その操作を「結果不明」とし、接続待ちへ移って、同じ
+  operation IDで送り直す。遅れて届いた応答は、そのまま結果として使う。
+- Auth error（`not_authenticated`）: 同じaccountでloginしている間は、SDKのtoken更新を待って、
+  間隔を延ばしながら3回まで試す。それでも拒否されれば、`not_authenticated`で止める（操作は
+  `blocked`で残る）。logoutすると、そのroomのsessionは終わり、outboxは端末に残る。同じaccountで
+  loginし直すと、sessionを最初から始め、残っていた操作を同じoperation IDで送る。別のaccountの
+  操作は、送らない（`SHR-DEC-033`）。
+- 止まったroom: 理由が`not_authenticated`、`sharing_disabled`、`room_initializing`の場合は、待てば
+  解けるので、操作をそのまま持ち、「もう一度つなぐ」で続きから送る。それ以外の理由（終了、期限
+  切れ、roomが無い、memberでない、protocolの不一致、など）で止まったroomでは、つなぎ直しも送信も
+  行わず、その後の端末の変更を、そのroomの操作として集めない（local eventは、そのまま編集できる）。
+  持っていた操作は`blocked`として残す。利用者が「もう一度つなぐ」を押すと、sessionを最初から
+  始める。前に持っていた操作は送らず、端末とserverの違いを「要確認」に示す（protocol 4.4）。
+- 切断に早く気づく方法（2026-12-14に、利用者が、90秒ごとの確認を足すと決めた。実行計画5.6）:
+  - 画面を開いていて、roomがつながっている（`live`）間、90秒ごとに、room文書を1回読んで確かめる
+    （15秒で打ち切る）。読めなければ、接続待ちへ移る。操作が無くても、最長105秒ほどで気づく。
+    画面を開いていない間、接続待ちの間（無料枠の超過の後の待ちを含む）、止まったroomでは、読まない。
+    通信量は、1台あたり1時間に40 readである（計算。測ってはいない）。
+  - browserが「通信が切れた」と知らせたとき（`offline`）: room文書を1回読んで確かめる（15秒で
+    打ち切る）。読めなければ、接続待ちへ移る。
+  - browserが「通信が戻った」と知らせたとき（`online`）と、画面へ戻ったとき（`visibilitychange`）:
+    接続待ちのroomを、待ち時間を切り上げて、すぐつなぎ直す。
+  - 画面へ戻ったときに`live`のroom: 前の確認から30秒以上たっていれば、room文書を1回読んで確かめる。
+  - 2分ごとの最終確認時刻の更新（既存）が通信の失敗で終わったとき: 接続待ちへ移る。
+- 端末単位のfallback（protocol 4.4）: 「この端末の結び付けを外す」が、これに当たる。serverのroomと
+  memberの資格は変えず、この端末のroom link、server replica、そのroomのoutboxを消す。local eventは
+  残る。退出や終了が通信の失敗でできなかったときは、この操作と、「Excel形式で出力」（event一覧の、
+  eventのmenu）を案内する。自動では切り替えない。
+- 退出、結び付けの解除、hostの終了の前の送信（2026-12-14、利用者の決定。実行計画5.6）: 未送信の
+  変更があって、roomが送れる状態（`live`、または開始の途中）なら、先に送り切るのを待つ（最長20秒）。
+  送り切れたら、退出・解除・終了を行う。送り切れなかった場合（時間切れ、途中で接続待ちになった、
+  途中で変更が「要確認」になった）は、行わずに、そのことを示す。利用者は、もう一度試すか、送らずに
+  続けるかを選ぶ。roomが送れない状態（接続待ち、止まっている）なら、待たずに、送られない件数を
+  示して確認する。接続待ちの場合の結び付けの解除では、外さずに待てば自動で送られることも示す。
+  hostの終了も対象にするのは、memberの端末に、それまでに受け取った内容が残るためである（hostの
+  最後の変更を、つながっているmemberへ届けてから終了する）。待つ対象は、商品の変更（購入の記録と、
+  hostの商品内容）だけで、地図・hall・routeの未送信は待たない（利用者の決定）。待つ処理は`domain/syncState.ts`の
+  `waitForRoomSent`、画面は`components/RoomDetail.tsx`にある。
+- 「要確認」が残っている間の退出・解除・終了（同じ決定）: roomが送れる状態で、「要確認」が1件でも
+  あれば、確認の問いを出す前に、「要確認」に確認待ちの変更があることと、先に確かめることを示す。
+  利用者が「確かめずに進む」を押したときだけ、確認の問いへ進む。「要確認」の変更は、利用者が選ぶまで
+  送れないので、待っても送られない。roomが送れない状態では、確かめても送れないので、この段を
+  挟まない。この版では読めない記録は、件数だけを示す。
+
+M1の実装で決まった点（2026-12-10）:
+
+- lockはWeb Locksの排他lock（名前は`esp-sharing-sync-v1`）で、最初に取れたtabが持つ。そのtabを
+  閉じると、待っていたtabのどれかが引き継ぐ。引き継いだtabには、表示が古い場合は再読み込みするよう
+  示す。room linkの変更は、BroadcastChannel（`esp-sharing-local-v1`）で他のtabへ知らせる。
+  - 引き継いだtabの表示が古い場合の動き（2026-12-15に、commit `19abf29`のbuildとemulatorで見た。
+    利用者の決定で、直さずに記録する。実行計画5.7）: lockを持たないtabは、lockを持つtabが保存した
+    内容を、表示へ取り込まない。そのtabがlockを引き継ぐと、送受信は、そのtabが表示している内容を
+    端末の内容として始める。このため、lockを持っていたtabが変えた品目は、再読み込みの前に、「前回
+    この端末で行い、まだ送っていない変更」として「要確認」に出る（「この端末の変更」の欄は、
+    引き継いだtabの古い表示の値である）。
+    - 利用者が選ぶまで、serverへは、何も送らない。再読み込みすると、表示が保存済みの内容になり、
+      「要確認」は消える。
+    - 「この端末の変更をもう一度送る」を選ぶと、古い値が送られ、lockを持っていたtabの変更が
+      取り消される（codeを読んだ限り。動かしては、確かめていない）。この場面では、選ばずに、
+      再読み込みする。
+    - 再読み込みを求める案内は、共有の画面の中にだけ出る。eventの画面には、出ない。
+    - 直す場合の案（引き継いだときに、保存済みのeventを読み直す。または、再読み込みまで編集不可の
+      ままにする）は、M6では行わない。行うかどうかは、決めていない。
+- 招待を開いたtabがlockを持っていない場合は、そのtabがlockを取る（2026-12-13、利用者の決定）。
+  招待のURLやQRコードは新しいtabで開くことが多く、先に開いたtabがlockを持っていると、参加の操作が
+  できなかったためである。
+  - Web Locksの`steal`で取る。lockを持っていたtabは、閉じたときと同じ扱いになる。送受信を止め、
+    共有中のeventを編集不可にし、共有の画面に「担当が別のタブへ移りました」と示す。そのtabは待つ側へ
+    戻り、lockを取ったtabが閉じると、引き継ぐ。
+  - lockを取るのは、共有の画面が、招待を開いていて、lockを持っていないと分かったときの1回である。
+    lockを取られたtabは、招待を開いていても、自分からは取り返さない（2つのtabが取り合わないように
+    するため）。
+  - loginのためにGoogleの画面へ移ると、そのtabのlockは外れ、先のtabが一度引き継ぐ。戻ってきたtabが、
+    もう一度lockを取る。
+  - lockを持っていたtabに未送信の変更があった場合は、そのtabを閉じたときと同じく、次に送受信を始めた
+    tabで「前回この端末で行い、まだ送っていない変更」として要確認に出る。
+  - lockを取ったtabの表示は、先のtabが後から保存した内容を含まないことがある。引き継いだときと同じ
+    案内（表示が古い場合は再読み込み）を示す。
+  - `steal`を使えないbrowserでは、何も起きず、これまでの案内（担当のタブで行う）のままになる。
+- 編集不可は、application stateの保存の入口（`src/app/state/useApplicationSnapshot.ts`）で判定する。
+  共有moduleは「このtabで編集してはいけないeventの名前」を渡すだけで、application stateは理由を
+  知らない（`src/app/ports/EventEditGuardPort.ts`）。
+- 編集不可の対象は、eventごとに保存する内容（item、実行列など）の保存、eventのrenameとdeleteである。
+  その端末だけの表示の状態（日ごとのmode、地図の回転、地図の表示位置）は対象外とし、lockを持たない
+  tabでも変えられる。
+- 拒否した入力は保存せず、理由を通知する。行に表示していた入力は、保存済みの値へ戻す。入力欄
+  そのものは無効にしない。
+- lockを持たないtabは、一度編集不可にしたevent名を、再読み込みまで編集不可のままにする
+  （2026-12-10決定）。lockを持つtabがそのeventをrenameまたはdeleteすると、room linkは新しい名前へ
+  移るが、lockを持たないtabは古い名前のまま表示しており、そのままでは古い名前への入力が通るため
+  である。
+  - room linkから外れた名前には「再読み込みが必要」と表示し、拒否の通知も再読み込みを求める。
+  - そのtabが後からlockを引き継いでも、room linkから外れた名前は編集不可のままとする。
+  - 共有databaseを読めない間は、編集不可にした名前を解放しない。
+  - 再読み込みが必要なtabでは、共有の画面で結び直しを示さない（古い表示から候補を選ぶと、rename前の
+    名前へ結び直せてしまうため）。
+- 残る制限: 古い表示のtabで、共有していない別のeventを、lockを持つtabが付けた新しい名前へrenameすると、
+  room linkが`event-missing`になり、送受信が止まる。別のtabでの同時編集にあたるため、対処していない。
+- 安全なlockを提供できないbrowserでは共有sessionを開始しない。
+- 共有databaseが利用できない場合、offlineでの変更を受け付けない。
 
 ## 12. room lifecycle
 
 room状態:
 
 ```text
-initializing → open → closing → closed
-       └──────────────→ closed
+initializing → open → closed
+       └────────────→ closed
 ```
 
 - `initializing`: hostが初期dataを登録中。参加不可。
 - `open`: 参加と通常同期が可能。
-- `closing`: 新規通常mutationを停止し、hostが未送信／結果不明を確認する。
-- `closed`: 参加、read、write、Realtimeを停止する。local copyは残せる。
-- 期限切れはserver時刻から導出し、通常writeを拒否して終了導線を表示する。
+- `closed`: 参加、itemとmemberのread、writeを停止する。local copyは残る。
+- 期限切れはserver時刻から判定し、itemとmemberのread、writeを拒否して終了導線を表示する。
+
+hostは終了の前に、自端末の未送信と結果不明を確認する。終了では、hostのclientが、招待を先に削除して
+からroomを`closed`にし、その後にitemとmemberを削除する（protocol 5.7）。
+削除が途中で止まった場合は、次にhostが開いたときに続きを行う。残ったものは運用者が
+削除する（[運用計画](./sharing-feature-operations.md)）。
 
 MVPのfallbackは端末単位であり、server roomや他memberを一括変更しない。clientがsenderを停止し、
-local eventを独立運用へ切り替える。onlineの一般memberは先に退出RPC、hostはroom closeを試みる。
+local eventを独立運用へ切り替える。onlineの一般memberは先に退出、hostはroom終了を試みる。
 offlineではserver資格を変更できないためlocalで即時停止し、その旨を表示する。fallback後の変更を
 旧roomへ自動mergeせず、再接続しても自動復帰しない。
 
-## 13. error model
+## 13. 画面
 
-UIで分岐が必要なerrorは、message文字列ではなく安定codeで返す。
+| 場所                                   | 追加するもの                                                                             |
+| -------------------------------------- | ---------------------------------------------------------------------------------------- |
+| event一覧（`EventListScreen`）の上部   | login状態の1行と「Googleでログイン」／logout、参加中のroomの一覧                         |
+| event一覧のeventごとのmenu             | 「共有」。未共有ならroomを作成、共有中ならroomの画面を開く                               |
+| side menu（`AppSideMenu`）             | 開いているeventの「共有」                                                                |
+| header（`AppHeaderShell`の通知枠）     | 共有中のmemberの帯（色、頭文字、接続の目安）、offline、未送信件数、競合                  |
+| roomの画面（新規のdialog）             | 招待URLのcopyとQR、member一覧、残り時間、退出／終了                                      |
+| 招待URLを開いたとき                    | 参加preview（event名、host nickname、商品数、期限、人数の上限）とnickname入力            |
+| item                                   | 購入の記録を最後に変えたmemberの表示（`SHR-UX-007`）                                     |
+| 地図の画面                             | routeを見るmemberの選択（自分／他のmember）、見ているのが誰のrouteかと最終更新時刻の表示 |
+| 地図の編集、hallの編集、地図の取り込み | memberの端末では、共有中のeventの入口を止めて理由を表示。hostの端末では、未送信の表示    |
+| room作成の確認                         | 共有されるもの（item、価格とremarks、地図とhall）の表示、上限を超える地図の表示          |
+| 参加の途中                             | 地図の受信の進み具合、同じ名前の地図を置き換える確認                                     |
+| 通知                                   | 他のmemberの変更、参加、退出（`SHR-UX-008`）                                             |
+| overlay（`AppOverlayLayer`）           | 作成、参加、競合、終了のdialog                                                           |
 
-- `not_authenticated`
-- `not_authorized`
-- `sharing_disabled`
-- `room_not_found`
-- `room_initializing`
-- `room_closing`
-- `room_closed`
-- `room_expired`
-- `room_full`
-- `invite_invalid`
-- `invite_expired`
-- `invite_revoked`
-- `rate_limited`
-- `payload_too_large`
-- `invalid_request`
-- `idempotency_conflict`
-- `revision_conflict`
-- `member_inactive`
-- `protocol_mismatch`
-- `operation_in_progress`
+既存の通知は、1件のmessageを表示する形である。続けて届いた通知を失わない表示（まとめる、または
+待ち行列にする）へ拡張する。
 
-各errorはretry可否、outbox状態、利用者向け表示、log levelを
-[protocol](./sharing-feature-protocol.md)へ定義する。
+M3で作った画面（2026-12-11）:
 
-## 14. PWA、version、rollback
+- event一覧の上部の1行: loginの状態と、「Googleでログイン」または「ログアウト」。共有中のeventの
+  数も表示する。SDKを読み込む前は、loginの状態を確かめていないことを表示し、共有の画面を開く
+  buttonを置く。参加中のroomの一覧は、この行ではなく、共有の画面に置いた。
+- event一覧のeventごとのmenuの「共有」と、side menuの「共有」: どちらも共有の画面（1つのdialog）を
+  開く。未共有のeventなら作成の確認、共有中のeventならroomの画面になる。
+- 共有の画面: loginの案内、共有中のeventの一覧、accountが参加しているroomのうち、この端末にまだ
+  ないもの（「この端末へ取り込む」）、招待URLを貼り付ける欄。
+- 作成の確認: 16.1の文面、nicknameの入力、商品数、共有できないitemの一覧（理由つき）、登録の
+  進み具合。
+- 参加preview: event名、hostのnickname、商品数、期限、人数の上限、16.1の文面、nicknameの入力。
+  参加の後に、紐付け候補の選択、または別のeventとしての取り込みへ進む。
+- roomの画面: 状態、期限と残り時間、人数、memberの一覧、招待URLのcopyとQR、招待の作り直し、
+  退出（member）、終了（host）、結び付けの解除。作成の途中で止まったroomでは、再開と終了を示す。
+  内容は、画面を開いたときに1回読む。人数とmemberの一覧だけは、このtabの同期がそのroomを追って
+  いる間、同期が受け取っているmemberの一覧を表示する（M4、2026-12-13。開いたままの画面でも、参加と
+  退出が分かる。serverの読取は増やさない）。
+- 参加できない理由は、招待が無効、招待の期限切れ、満員または受付停止、serverでの受付停止、を
+  別の文で表示する。満員と、hostによる受付停止は、区別できない
+  （[実行計画](./sharing-feature-plan.md) 5.4）。作成の途中のroomには招待を作れないので、
+  参加の入口がない。roomの期限が切れると、招待の期限も切れている。
 
-- clientとroomは`protocol_version`を持つ。
+M3で作っていないもの: headerのmemberの帯、未送信件数、競合、itemの「誰が」表示、通知、地図に関する
+表示、地図の受信の進み具合。
+
+M4で作った画面（2026-12-12）:
+
+- headerの同期の帯: 共有中のeventを、lockを持つtabで開いている間、headerの通知枠に出る。状態を、
+  記号と文で示す（同期済み、確認中、送信中と件数、接続待ちと未送信の件数、要確認の件数、共有停止中と
+  その理由）。色だけでは区別しない。memberの帯（色、頭文字、最終確認時刻から導いた接続の目安）、
+  serverを最後に確認した時刻、「再確認」（件数と版の合計を照合し、合わなければ全件を取り直す。
+  止まったroomでは、つなぎ直す）を置く。同期のsessionがそのroomを追っていないときは、理由
+  （loginしていない、別のaccount、接続中）を表示する。
+- 通知: 帯の下に、他のmemberの変更、参加、退出を並べる（`aria-live="polite"`）。同時に届いた変更は、
+  1件にまとめる。同じ文は重ねない。20件まで保ち、1件ずつ閉じられる。並べるのは新しい2件で、
+  それより前の分は「前の通知を表示」で開く（headerが画面を覆わないようにするため）。まとめて
+  閉じるbuttonを置く。「通知を止める」を選ぶと、
+  他のmemberの変更・参加・退出は出さない（注意の通知は出す）。この設定は、端末ごとに、共有専用の
+  databaseへ保存する（5.2。roomが変わっても、tabを開き直しても有効である。2026-12-13、利用者の決定）。
+  保存できなかった場合は、そのtabを閉じるまで有効である。既存の通知（1件を表示する形）は、変えて
+  いない。
+- 要確認の一覧（dialog）: 競合、起動時に見つかった未送信の変更、共有できる範囲を超える変更、
+  serverが理由を示さず拒否した変更を、itemごとに示す。この端末が変えたfield（10.4）について、
+  この端末の変更と、serverが確定した内容を並べ、serverの購入記録を最後に変えた人を示す。「この端末の変更をもう一度
+  送る」（serverの今の値の上へ、新しい操作として送る）と、「サーバーの内容にする」を選べる。
+- itemの「誰が」の印: 購入状態が未購入以外のitemに、購入の記録を最後に変えたmemberの色と頭文字を
+  表示する。自分は「自」と枠で区別する。読み上げ用の文を持つ。
+- 一括の結果: 一度に送った変更のうち、同期できなかったものがあれば、件数を通知し、対象を要確認の
+  一覧に示す。
+- memberの端末の入口: 内容の欄を変更できない状態にして理由を示す表示、数量の表示、追加の画面の
+  理由の表示、上限を超えた入力の理由の表示（10.3）。変更できない欄は、色だけでなく、理由の文と、
+  読み上げ用の名前（「この端末では変更できません」）でも示す。
+- 入口で断った理由のうち、アプリの通知（画面の上に数秒出る表示）で示すものは、同じ文を、読み上げ用の
+  領域（`role="alert"`。画面には描かない）へも入れる。アプリの通知そのものは、出たときに読み上げ
+  られないためである。領域は、共有がONのbuildで常に文書の中にあり、文だけが入れ替わる。同じ理由が
+  続いても、そのたびに読み上げられる。共有がOFFのbuildには入らず、アプリの通知の部品は変えていない。
+- keyboardのfocusを失わない（`SHR-UX-006`）。「再確認」は、確認の間も無効にしない（無効にすると
+  focusが外れる。確認の間の2回目の操作は無視する）。通知を閉じると、focusは次の通知の閉じるbuttonへ、
+  無ければ「再確認」へ移る。要確認の最後の1件を決めて一覧が閉じると、focusは「再確認」へ移る
+  （開いたbuttonが、要確認が無くなると消えるため）。「通知を止める」の欄は、その画面で一度操作したら、
+  通知が無くても消さない。
+
+M4で作っていないもの: 地図に関する表示（M4b）。退出・終了・期限切れの後の画面の全体（M5。下の
+「M5で作った画面」）。
+
+M5で作った画面（2026-12-14）:
+
+- 同期の帯の1行目:
+  - 結果が分からない変更がある間は、`接続待ち（未送信 N件・結果不明 M件）`、つながっている間は
+    `結果を確認中（結果不明 N件）`と出す。「同期済み」「送信中」とは出さない。帯の下に、「送った
+    変更のうち、サーバーへ届いたかどうかを確かめられていないものがあります。同じ変更を、もう一度
+    確かめながら送ります（二重には反映されません）」と出す。
+  - 無料枠の超過で待っている間は、`上限のため待機中`（未送信・結果不明の件数を添える）と出し、
+    「サーバーを利用できる量の上限に達したため、送受信を止めています。約10分ごとに、自動でもう一度
+    試します。この端末の変更は、この端末に残っています」と、次に試すおよその時刻を示す。
+  - 止まったroom: 理由の文に、送っていない変更の件数と、「この端末のイベントには残っています」を
+    添える。終了、期限切れ、roomが無い、memberでない、の場合は、「この端末のイベントは、そのまま
+    見たり、変更したりできます」と、「Excel形式で出力」の場所を添える。
+  - 前の接続で送れなかった変更が残っている間（比較が済むまで）は、「自動では送りません。サーバーの
+    内容と違うものは、サーバーの確認が済むと「要確認」に出ます」と出す。
+- 要確認の一覧: 種類`offline`の説明文と、button「この端末の変更を送る」。
+- roomの画面:
+  - 招待の欄に「招待を止める」と、その確認（7.4）。止めた後は「使える招待がありません。」と出す。
+  - memberの一覧の「外す」（名前は「○○さんを外す」）と、その確認、外した後の案内（8章）。外した
+    後のfocusは、案内の文へ移す。
+  - 退出・終了・結び付けの解除の確認の文の先頭に、送っていない変更の件数、結果が分からない変更の
+    件数、読めない記録の件数、要確認の件数を示す（どれも0件なら、何も足さない）。roomが送れる
+    状態なら「続けると、先にこれらをサーバーへ送ります」、送れない状態なら「続けると、これらは
+    サーバーへ送られません（この端末のイベントには残ります）」と続ける（11章）。
+  - 先に送っている間は、「送っていない変更を、サーバーへ送っています…」と出す。送り切れなかった
+    ときは、確認の文を「送っていない変更を、サーバーへ送り切れませんでした。…」へ替え、buttonを
+    「送らずに退出する」「送らずに結び付けを外す」「送らずに終了する」にする（「やめる」で、元の
+    画面へ戻る）。
+  - roomが送れる状態で「要確認」が残っているときは、確認の問いの前に、「「要確認」に、確認待ちの
+    変更がN件あります。（退出する／結び付けを外す／終了する）前に、確かめてください（…）。確かめずに
+    （…）と、これらはサーバーへ送られません（この端末のイベントには残ります）。」と出す。buttonは
+    「確かめずに進む」と「やめる」である。「確かめずに進む」で、確認の問いへ替わる。
+  - 退出または終了が通信の失敗でできなかったときに、端末単位のfallbackの案内を出し、確認を閉じて、
+    「この端末の結び付けを外す」を押せる状態へ戻す。
+  - 終了または期限切れのroom（この端末に結び付いているもの）に、「送受信を行いません。この端末の
+    イベントは、そのまま見たり、変更したりできます」と、「Excel形式で出力」の場所を出す。
+- 招待を止めた後、作り直した後は、招待の欄が読み直され、focusは共有の画面の見出しへ移る（画面の
+  ほかのbuttonが結果へ置き換わるときと同じ動き）。
+
+M4bで作った画面（2026-12-14）:
+
+- 作成の確認: 「地図とホール」の欄。配る地図（名前、hallの件数、圧縮後のおよその大きさ）と、配らない
+  地図とその理由を、作成の前に示す（`SHR-MAP-005`、`SHR-MAP-009`）。地図の準備（圧縮）が終わる前に
+  「共有を始める」を押した場合は、準備を待ってから作る。準備に失敗した場合は、地図なしで始めることを
+  示す。作成の進み具合に、地図の枚数を加えた。
+- 取り込み（参加の後）: 共有の地図の枚数と名前。結び付ける先のeventに同じ名前の地図がある場合の、
+  置き換えの確認（`SHR-MAP-003`）。
+- 同期の帯: 地図の送受信の進み具合（枚数）、未送信（地図・block・hall・日ごとの設定、自分の回る順番）、
+  送れない・取り込めないものの説明を、帯の下の行に出す。帯の1行目は、購入の記録が同期済みでも、
+  地図や回る順番に未送信や問題がある間は「同期済み」と出さない（「地図を送信中」「地図を受信中」
+  「未送信あり」「地図・回る順番を確認」）。購入の記録の状態（共有停止中、要確認、接続待ち、確認中、
+  送信中）を先に示す。
+- 地図の画面の帯と一覧: 10.7のとおり。
+- memberの端末の入口: 10.6のとおり。
+
+2026-12-14に、M4までの実装と照合して、次を足す。
+
+- 上の表の最後の行（`AppOverlayLayer`）は、当初の予定である。実装では、`AppOverlayLayer`を変えて
+  いない。共有の画面（1つのdialog）は`App.tsx`が置き、要確認の一覧は同期の帯が開く。
+- event一覧の上部の1行は、共有中のeventの数ではなく、名前を並べる（「共有中: A、B」）。この行の
+  「Googleでログイン」は、共有の画面を開く。loginは、共有の画面の中で、16.1の文面を示した後の
+  buttonから始まる。
+- 「誰が」の印を描く部品は、買い物listの行（`ShoppingItemCard`）だけにある。地図のpopupには出ない。
+  印は、今のmemberの一覧にいるmemberだけに出る。購入の記録を最後に変えたmemberが退出すると、その
+  印は消える。nicknameは、印の補足と、読み上げ用の文にだけ入る。これを仕様とする（2026-12-14決定。
+  `SHR-UX-007`を、色と頭文字の印へ直した）。
+- 担当でないtab（lockを持たないtab）でも、eventの「共有」から、roomの画面を開ける（共有の画面の
+  一覧の「共有ルームを開く」は、担当のtabだけに出る）。そのtabのroomの画面は、「別のタブが共有を
+  担当しています。このタブでは、サーバーの状態の確認と、結び付けの解除はできません。担当のタブで
+  行ってください。」と表示する（loginを求める文は、このtabでは出さない）。「この端末の結び付けを
+  外す」は、表示したまま押せなくし、上の文をその理由として結び付ける。serverの状態は読まないので、
+  招待、終了、退出、取り込みの操作も出ない。roomの画面を見ることは、そのまま許す。画面を開いている
+  間に担当が別のtabへ移った場合は、開いていた確認を閉じ、同じ表示へ切り替える。担当が戻ると、
+  serverの状態を読み直す（2026-12-14決定。実行計画9.3のNo. 9）。
+- roomの画面は、開いたときに、room文書とmemberの一覧をserverから読む（hostの端末は、招待も読む）。
+  roomのitemは読まない。この画面はitemを表示しないためである。まだ端末のeventに結び付いていない
+  roomでは、「この端末へ取り込む」を、roomの内容を読める状態（memberは共有中、hostは常に）のときに
+  出す。itemは、その先の取り込みの画面が1回読む（2026-12-14決定。protocol 5.3、実行計画9.5）。
+- 終了または期限切れのroomを開いたmemberには、退出のbuttonが「一覧から外す」になる。
+- 参加済みのaccountで招待を開くと、参加previewは「このアカウントは、この共有に既に参加しています。」
+  と表示し、buttonは「この端末へ取り込む」になる。
+- 作成の確認は、event名が100文字を超える場合と、商品数が上限を超える場合に、共有できないことを
+  表示する。共有できないitemは、最初の何件かを示し、残りは件数で示す。
+- 編集不可の通知は、3秒に1回までに抑える。読み上げ用の領域の文は、5秒後に消す。「通知を止める」を
+  選ぶと、すでに出ている、他のmemberの変更・参加・退出の通知も消える。
+- memberの端末の「表からのeventの更新」（event一覧のmenuの「アイテム更新」）を断った理由は、ほかの
+  入口と同じ関数で出す。アプリの通知に出て、読み上げ用の領域へも入る（2026-12-14決定。実行計画9.3の
+  No. 10）。
+
+## 14. error model
+
+UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱う。rulesによる拒否は原因を区別できない
+形で届くため、clientが関連する文書を読んで原因を判定する。code、判定方法、retry可否、outbox状態は
+[protocol](./sharing-feature-protocol.md) 8章に定義する。
+
+M4までの実装（2026-12-14に照合）: SDKのerrorから安定codeへの対応は、`data/firebaseErrors.ts`にある。
+端末の中だけのerror code（共有databaseを開けない、など）は、`domain/errors.ts`にある。protocol 8章の
+表と違う扱いと、その決定は、protocol 8章の末尾と、実行計画9.3に書いた。
+
+## 15. PWA、version、rollback
+
+- clientとroomはprotocol versionを持つ。
 - 非互換clientは通常mutationを送らず、updateまたはlocal fallbackを案内する。
-- Supabase APIと招待URLはWorkboxでcacheしない。
+- Firebaseの通信と招待URLは、Service Workerでcacheしない。
 - Service Worker更新中の旧client／新client混在をbrowser試験する。
-- migrationはforward-onlyとする。
-- rollbackはserver gate OFF、送信停止、互換clientの再配備を先に行う。
-- IndexedDB versionを下げず、旧clientが新storeを無視できるようにする。
-- schemaを破壊的に戻すdown migrationを通常rollbackにしない。
+- rulesの変更は、直前のclientが安全に拒否されるか動き続けるかを確認してからdeployする。
+- rollbackは、server gate OFF、送信停止、互換clientの再配備を先に行う。
+- 共有databaseは既存databaseと別であり、既存databaseのversionに影響しない。
+- 起動を止めた画面（`src/pwa/recovery/`）は、共有を有効にしたbuildでは、addressのfragmentが
+  loginの戻り（`id_token`、`error`）または招待（`join`）のときに、fragmentを取り除く（2026-12-14の
+  利用者の決定。M6）。この画面の後ろではappが動かないので、appがfragmentを取り除く処理
+  （`data/sharingLaunch.ts`）が働かないためである。取り除いたloginと招待は、引き継がない。appが
+  起動した後に、利用者がloginまたは招待をやり直す。共有を無効にしたbuildでは、addressを読まず、
+  変えない。
+  - 起動を止める部分は、共有moduleを読み込めない（`scripts/lib/outer-agent-contract.mjs`）。そのため、
+    fragmentの見分け方（3つのparameterの名前）は、`src/pwa/recovery/launchFragment.ts`に別に書いて
+    ある。`domain/inviteLink.ts`の`classifyLaunchFragment`と同じ結果になることを、
+    `launchFragment.test.ts`で照合する。
+  - 起動を止める部分のbuild（`scripts/build-pwa-recovery-agent.mjs`）へ、`VITE_SHARING_ENABLED`を
+    定数として渡す（`vite.config.ts`と同じ規則。`"true"`のときだけ有効）。
 
-## 15. privacyと診断
+## 16. privacyと診断
 
 診断へ含めてよい候補:
 
@@ -414,7 +1560,6 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで返�
 - protocol version
 - session状態
 - 非秘密のroom ID短縮表現
-- server revision
 - outbox状態別件数
 - 最後に成功した同期時刻
 - 安定error code
@@ -422,22 +1567,176 @@ UIで分岐が必要なerrorは、message文字列ではなく安定codeで返�
 含めないもの:
 
 - Auth token
-- 招待URL、QR payload、手入力code
-- service role key、DB password
+- 招待URL、QR payload
+- 管理用credential
 - 商品名、remarks、URL、価格などの業務data
-- nicknameや生のuser ID
-- request payloadとrequest hash
+- nickname、uid、Google accountの情報
 
 保持期間、削除処理、監視項目は[運用計画](./sharing-feature-operations.md)で確定する。
 
-## 16. 主要な採用判断
+M6の実装（2026-12-14。利用者が、作ると決めた）:
 
-| 判断                              | 採用理由                                          | 再検討条件                                    |
-| --------------------------------- | ------------------------------------------------- | --------------------------------------------- |
-| local stateとserver replicaを分離 | 既存local機能とoffline dataを守るため             | 共有専用appへ全面移行する場合                 |
-| Realtimeはinvalidateだけ          | 欠落、重複、順序逆転へ耐えるため                  | 別transportで完全順序と再送が保証される場合   |
-| RPC経由mutation                   | 認可、冪等性、不変条件をtransactionへ集約するため | 同等のserver command層を採用する場合          |
-| eventへ安定UUIDを追加             | rename可能な表示名をidentityにしないため          | event store全体をID keyへ移行する場合         |
-| 既存item IDをtextで保持           | 破壊的なID一括変換を避けるため                    | 全import形式と参照を安全にmigrationできる場合 |
-| offline operationを限定           | 誤再送と構造競合を抑えるため                      | pilot実測と追加競合設計が完了した場合         |
-| assignment等を対象外              | 現行の`assignedTo`が安定member IDではないため     | member identityと権限設計を別途追加した場合   |
+- 共有の画面の一番下に「診断情報」の節がある。「診断情報を表示」を押したときに作り、文字として画面へ
+  表示する。「診断情報をコピー」を押したときだけ、clipboardへ写す。appは、診断情報をどこへも送らず、
+  保存もしない。
+- 値を組み立てる関数は`domain/diagnostics.ts`、画面の部品は`components/SharingDiagnosticsSection.tsx`に
+  ある。共有の部品を読み込めなかった画面と、共有用の保存領域を使えない画面にも、同じ節を出す。
+- 出す値は、次のとおりである。上の「含めてよい候補」の範囲に収まる。
+  - 作った時刻、appのbuild元のcommit（`VITE_APP_BUILD_ID`）、protocol version。
+  - 共有の部品の状態、保存領域の状態、tabの役割、接続の状態、loginの状態（`signed-in`などの状態の
+    名前だけ）。
+  - roomごとに、room IDの先頭6文字、役割（`host`／`member`）、結び付けの状態、同期の状態
+    （`live`など）、停止の理由の安定code、未確定・結果不明・送らない記録の件数、「要確認」の種類別の
+    件数、最後にserverが確定した時刻、無料枠の待ちの次の時刻、地図の問題の件数、routeの問題の有無、
+    端末に保存中の変更（outbox）の状態別の件数と、最も古いものの時刻。
+- 出さないもの: uid、nickname、event名、itemのIDと内容、operation ID、room IDの全体、招待、token。
+  地図とrouteの問題は、文面にevent名や地図名が入ることがあるので、件数と有無だけを出す。
+- room IDの先頭6文字は、同じ端末の中のroomを見分けるためのものである。room IDは秘密ではなく
+  （roomへ入るには、memberであることが要る）、先頭6文字からroomを開くことはできない。
+- 試験: `domain/diagnostics.test.ts`（`A-NFR-005`。出す値と、上の「出さないもの」が出力に無いこと）、
+  `SharingPanel.integration.test.tsx`（表示、コピー、コピーできないときの表示、保存領域を使えない
+  画面）。
+
+### 16.1 privacy表示の文面
+
+状態: 確定（2026-12-10。利用者が案のとおりで確定とした）。同じ日の実機確認の結果を受けて、mail addressと
+名前の記述を改めた（下の「実機確認の結果で改めた箇所」）。画面の部品と配置はM3で作った。文面は
+`components/privacyTexts.ts`に置き、人数と期限の数字は設定の値から表示する。
+
+- 文面は、画面の他の表示に合わせて、アプリの言葉（イベント、品目、マップ、ホール）で書く。
+- 人数と期限の数字は、文面へ固定せず、設定の値（`SHR-DEC-001`、`SHR-DEC-003`）から表示する。下の文面の
+  数字は、今の決定の値である。
+- 「運用者」は、Firebase projectを管理する人を指す。
+
+loginの前（共有の入口。`SHR-UX-009`、`SHR-FLG-004`）:
+
+> 共有を使うには、Google アカウントでのログインが必要です。
+>
+> - ログインすると、認証のために、Google アカウントを識別する番号だけがサーバー（Google の Firebase）へ
+>   保存されます。メールアドレスと名前は保存されません。
+> - 識別する番号は、他の参加者の画面には表示されません。運用者は、管理画面で見ることができます。
+> - 共有を使わない場合、ログインは要りません。
+
+共有を始める前（host。`SHR-ROOM-002`、`SHR-DATA-001`、`SHR-MAP-009`）:
+
+> 共有を始める前に、確認してください。
+>
+> - 共有されるもの: このイベントのすべての品目の、サークル名、参加日、ブロック、番号、タイトル、数量、
+>   優先度、購入状態（買えた数を含む）、価格、備考。マップとホールの設定。
+> - 共有されないもの: 品目の URL と、この端末だけの表示の設定。
+> - 参加者は全員、購入状態、価格、備考を書き換えられます。品目の追加、削除、内容の変更ができるのは、
+>   共有を始めたあなただけです。
+> - 参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。
+> - 招待の URL または QR コードを受け取った人は、誰でも参加できます（あなたを含めて 5 人まで）。
+>   信頼できる相手にだけ渡してください。漏れたときは、招待を作り直すと、古い招待は使えなくなります。
+> - マップは参加者の端末へ配られ、退出や共有の終了の後も、その端末に残ります。
+> - 備考とニックネームには、本名や連絡先など、個人を特定できる内容を書かないでください。
+> - 共有の内容は、サーバーに保存されます。期限（72 時間）を過ぎると読み書きできなくなり、あなたが共有を
+>   終了すると削除されます。終了しないまま期限が切れた共有は、運用者が後日まとめて削除します。
+> - 運用者は、管理画面で、共有の内容とニックネームを見ることができます。メールアドレスと名前は、
+>   サーバーに保存されないので、運用者にも見えません。
+> - 通信が切れている間や、サーバーが止まっている間は、変更が他の参加者へ届かないことがあります。
+>   この端末の買い物リストは、そのまま使えます。
+
+参加する前（member。`SHR-JOIN-004`、`SHR-JOIN-005`）:
+
+> 参加する前に、確認してください。
+>
+> - ニックネームは、この共有の参加者全員に表示されます。本名など、個人を特定できる名前は避けて
+>   ください。
+> - あなたが変えた購入状態、価格、備考は、参加者全員に届きます。誰が変えたかは、ニックネームで表示
+>   されます。
+> - あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。
+> - 共有の品目とマップが、この端末に取り込まれます。退出した後も、この端末に残ります。
+> - Google アカウントのメールアドレスと名前は、サーバーに保存されず、他の参加者にも運用者にも
+>   見えません。運用者は、管理画面で、共有の内容とニックネームを見ることができます。
+> - 共有の内容は、サーバーに保存されます。期限を過ぎるか、共有を始めた人が終了すると、使えなく
+>   なります。
+> - 通信が切れている間や、サーバーが止まっている間は、変更が他の参加者へ届かないことがあります。
+>   この端末の買い物リストは、そのまま使えます。
+
+[要件](./sharing-feature-requirements.md) 5章が求める6項目との対応:
+
+| 求められている内容                                   | 文面                       |
+| ---------------------------------------------------- | -------------------------- |
+| nicknameに個人を特定できる文字列を入力しない案内     | 共有を始める前、参加する前 |
+| 共有される商品名、価格、数量、remarksの確認          | 共有を始める前             |
+| 招待URL／QRを受け取った人が参加できること            | 共有を始める前             |
+| Google accountの情報がFirebaseの認証に保存されること | loginの前、参加する前      |
+| 通信断やserver停止時に共有が完全でない可能性         | 共有を始める前、参加する前 |
+| serverに保存する情報、保持期間、削除の契機           | 共有を始める前、参加する前 |
+
+文面に入れていないもの:
+
+- 同じroomのmemberには、互いのFirebase user ID（意味を持たない文字列）が技術的には見える（要件5章の
+  残余risk）。画面には表示しないので、文面には入れていない。
+- 期限切れの共有を運用者が削除する頻度（月1回。`SHR-DEC-008`）は、運用の都合で変わりうるので、
+  「後日まとめて」と書いている。
+
+実機確認の結果で改めた箇所（2026-12-10）:
+
+- Googleへ求める情報を本人の識別だけ（`openid`）にでき、Firebaseの認証にmail addressと氏名が
+  保存されないことを確かめた（7.1）。確定のときに決めてあったとおり、loginの前と参加する前の文面から
+  mail addressと名前の記述を外し、「識別する番号だけが保存されます」に改めた。
+- 共有を始める前の文面にあった「運用者はログインしたアカウントのメールアドレスを見ることができます」も、
+  事実と合わなくなったので、同じ形に改めた（確定のときには挙げていなかった箇所である）。
+- Firebase consoleのuserの一覧にもmail addressが出ないことを、利用者が確認した（7.1）。「運用者にも
+  見えません」という記述は、この確認に基づく。
+
+## 17. 性能
+
+- 買い物操作の反応（操作から表示まで）の中で、送信、outbox保存、listenerの処理を待たない。
+- 受信した変更の反映は、利用者の操作と同じcoordinatorを通るため、操作と重なると待ちが生じうる。
+  まとめて反映する間隔と1回の件数を、実測で決める。
+- 共有OFFと共有中のそれぞれで、既存の性能試験（`AGENTS.md`の基準）を満たすことを確認する。
+  測定するまでは性能未確認とする。
+- 実行列の並べ替えと列の間の移動は、性能試験の対象（`range`、`drag`、`transfer`）である。routeの
+  送信の印を付ける処理を、その反応の中へ入れない。
+- 地図の圧縮、展開、hashの計算、検査はworkerで行う。地図1枚の反映は、既存の地図の保存と同じく
+  record全体の書き込みになる。反映にかかる時間を実測する。
+
+M4で既存の経路へ足した処理（2026-12-12。共有がOFFのbuildの性能は、2026-12-13に各5回で測って
+合格した。共有がONのbuildと、共有中の性能は未確認。実行計画5.5）:
+
+- 確定した変更を反映する口で、関数を1回呼ぶ（共有がOFFのbuildと、同期のsessionがないときは、何も
+  しない関数である）。同期のsessionがあるときも、参照を控えて戻るだけで、差分の取り出しは、反応の
+  外で行う。
+- 保存の依頼ごとに、検査の対象のevent（共有中で、このtabが担当しているもの）の集合を1回読む。
+  対象のeventへの変更だけ、変更前の品目を写し取り（`structuredClone`）、計画の後で比べる。共有して
+  いないeventと、共有がOFFのbuildでは、写し取らない。
+- 買い物listの行（`ShoppingItemCard`）へ、「誰が」の印を足した。行は、同期の状態を読まない。印の
+  部品が自分で読むので、同期の状態が変わっても、行は描き直さない。共有がONのbuildで、eventを共有して
+  いないとき: 行ごとに、contextの値を1回読む（何も描かず、購読もしない）。共有中: 行ごとに、同期の
+  状態の購読が1つ増える。状態が変わるたびに、行の数だけ、Mapからの読み取りが走る。印を描き直すのは、
+  そのitemの印が変わったときだけである。
+- 受信した変更の反映は、まとめる間隔を設けていない。listenerの1回の配信を、1回の依頼で反映する。
+- 入力の規則（10.3）を、買い物listの行と、品目を入力する画面が読む。共有がOFFのbuildでは、
+  contextを読まず、入口の表示（数量の表示、理由の注記）もbuildに入らない（buildの定数で分ける）。
+  規則の文（上限の理由）は、保存の時点の検査の文と同じく、buildに入るが、呼ばれない。共有がONの
+  buildでは、行ごとに、contextの値を1回
+  読む。規則は、役割ごとに同じobjectで、application shellは、役割が変わったときだけ新しい値を
+  渡す。同期の状態が変わっても、規則は変わらないので、行は描き直さない。行の備考の入力では、
+  1回の入力ごとに、文字数を上限と比べる。限数の入力のdialogは、行ごとに常にあるので、規則を読む
+  処理を、開いているときだけ描く部品（購入予定量の欄）へ置いた。
+
+## 18. 主要な採用判断
+
+| 判断                                                           | 採用理由                                                                                                                    | 再検討条件                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| local stateとserver replicaを分離                              | 既存local機能とoffline dataを守るため                                                                                       | 共有専用appへ全面移行する場合                 |
+| Firebase、rulesだけ（2026-12-10決定）                          | 無料planで運用し、server側programを持たないため                                                                             | 回数制限や短い合言葉が必要になった場合        |
+| 全員Google login（2026-12-10決定）                             | 端末を替えてもroomへ戻れ、作成者を制限できるため                                                                            | loginなしの参加が必要になった場合             |
+| listenerの確定snapshotだけを反映                               | cacheや未確定の値を正本にしないため                                                                                         | ―                                             |
+| 自前のoutbox                                                   | SDKのoffline queueでは結果不明と拒否を扱えないため                                                                          | SDKが同等の保証を提供する場合                 |
+| receiptと履歴を持たない                                        | rulesの参照回数の上限と無料枠の中に収めるため                                                                               | 実測で余裕があり、履歴が必要になった場合      |
+| 共有dataを別databaseへ分離                                     | 既存databaseのversionと保存処理に影響させないため                                                                           | ―                                             |
+| room linkを共有databaseで持つ（2026-12-10決定）                | 既存のevent data、XLSX、backupの形式を変えないため                                                                          | event store全体をID keyへ移行する場合         |
+| loginはappが自分で行い、結果をFirebaseへ渡す（2026-12-10決定） | CSPの`script-src`を緩めず、補助pageのiframeも使わないため                                                                   | 実機で動かない場合                            |
+| 既存item IDをそのまま使う                                      | 破壊的なID一括変換を避けるため                                                                                              | 全import形式と参照を安全にmigrationできる場合 |
+| offline operationを限定                                        | 誤再送と構造競合を抑えるため                                                                                                | 利用実績と追加競合設計が揃った場合            |
+| assignment等を対象外                                           | 現行の`assignedTo`が安定member IDではないため                                                                               | member identityと権限設計を別途追加した場合   |
+| 実行列のitemの受け渡しは後の版（2026-12-10決定）               | 最初の版は、routeを本人だけが書く形にして競合を作らないため。受け渡しは、申し出の文書を足せば、この形を保ったまま追加できる | 後の版の設計を始めるとき                      |
+| 他のmemberの実行列の印は後の版、排他にしない（2026-12-14決定） | 印はrouteから各端末が求められ、文書もrulesも増えないため。排他は、通信が切れる会場で買い逃しを作るため                      | 印だけでは重複を防げないと分かった場合        |
+| 地図を圧縮してFirestoreの文書へ置く（2026-12-10決定）          | file置き場（Cloud Storage）が無料planで使えず、圧縮後の地図は1文書に収まる大きさのため                                      | 地図が上限を超えることが多い場合              |
+| routeはmemberごと、本人だけが変更（2026-12-10決定）            | 実行列の今の動作を変えず、同時編集の競合を作らないため                                                                      | 全員で1本を共同編集する必要が出た場合         |
+| routeの線を送らない                                            | 同じ地図と同じ順番から、各端末が同じ線を計算できるため                                                                      | 計算の方法が端末ごとに変わる場合              |

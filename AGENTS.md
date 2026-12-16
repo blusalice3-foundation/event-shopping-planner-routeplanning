@@ -71,6 +71,11 @@ chcp 65001 > $null
 - ファイル名で project が決まる：`*.integration.test.ts(x)` は integration（jsdom）、`*.worker.test.ts(x)` は worker、それ以外の `*.test.ts(x)` は unit（node）。
 - テストの置き場所：Vitest は `src/**` だけを拾う（対象の隣に置く）。Playwright は `tests/browser/*.spec.ts`。`scripts/`・`api/` の `*.test.mjs` は `node --test` で、`package.json` の `test:foundation`／`test:api` などへパスを書き足さないと実行されない。
 - ブラウザテストは4173番で専用の preview を起動し、起動済みのサーバーを再利用しない。4173番を他の用途で塞がない。
+- 共有機能の試験は Firebase の emulator を使う（JDK 21 以上が必要。Firestore は8085番、Auth は9099番）。`quality`・`quality:local`・`test:browser:functional` には含まれないので、共有機能（`src/features/sharing/`・`firebase/`）を変えたら別に実行する。
+  - `npm run test:sharing-rules`：Security Rules の試験（`firebase/tests/*.test.mjs`）。
+  - `npm run test:sharing-client`：共有の client を emulator へつなぐ試験（`src/features/sharing/data/*.emulator.test.ts`）。emulator が無いと skip になるので、`test:unit` の通過を、この試験の通過へ読み替えない。
+  - `npm run test:sharing-browser`：共有を有効にした build での画面の試験（`tests/sharing-browser/*.spec.ts`、`playwright.sharing.config.ts`、4174番）。1ファイルだけなら `npm run test:sharing-browser -- <spec のパス>`。
+  - `test:sharing-rules`・`test:sharing-client` は、`package.json` へファイルのパスを書き足さないと実行されない。
 - `npm run quality:local`：手元用の一括検査。`quality` は Node の版が一致しないと止まり、カバレッジ検査も含む。
 - コマンドの一覧と実装場所の表は `README.md` の「開発者向けセットアップ」にある。
 
@@ -90,6 +95,20 @@ chcp 65001 > $null
 - 本アプリはPWAの単一画面で利用し、別タブ・別ウィンドウで同じデータを同時編集しないことを通常運用の前提とする。
 - N7・N11の「予定数量を再確認なしで上書きできる」という指摘のうち、別タブでの同時編集だけを再現条件とするケースは、次回以降の通常レビューでは対象外とする。このケースを未完了判定や修正必須の根拠にしない。
 - 同一画面内の操作、保存待ち、再試行、確認の再開によって生じる数量変更・競合・入力の消失は、引き続き確認対象とする。
+
+## screen reader と 200% zoom を利用の前提にしない（2026-12-13 ユーザー指定）
+
+- 本アプリは、screen reader（Windows のナレーター、Android の TalkBack、iOS の VoiceOver など）での運用を前提にしない。実際の screen reader で音声を聞く確認は行わない。読み上げの内容・順序・読まれないことについての指摘を、未完了判定や修正必須の根拠にしない。
+- browser の 200% zoom での運用も前提にしない（表示の大きさは、アプリ内の表示設定で変えるため）。200% zoom と、それに当たる画面の大きさでの reflow の確認は行わない。この条件だけで起きる表示の崩れを、未完了判定や修正必須の根拠にしない。
+- 既存の自動検査（`npm run test:a11y`、画面の試験の中の axe の検査）と、既存の名前・役割・読み上げ用の領域の実装は、取り除かない。自動検査は、引き続き通る状態を保つ。
+- keyboard での操作、focus の位置、狭い画面（スマートフォンの幅）での表示、色だけに頼らない状態の表示は、引き続き確認対象とする。
+- 本節は、アプリ全体（共有機能を含む）に適用する。設計文書や検証計画に、screen reader の実確認や 200% zoom の確認を求める記述が残っている場合は、本節を優先し、その文書を直す。
+
+## Android での keyboard の操作を利用の前提にしない（2026-12-16 ユーザー指定）
+
+- 本アプリは、Android の端末へ外付けの keyboard をつないで操作する運用を前提にしない（Android では、原則として keyboard で操作しない）。Android での keyboard の操作の確認は行わない。Android で keyboard を使ったときだけに起きる不具合を、未完了判定や修正必須の根拠にしない。
+- desktop の browser での keyboard の操作と focus の位置、Android での touch の操作、狭い画面での表示は、引き続き確認対象とする。
+- 本節は、アプリ全体（共有機能を含む）に適用する。設計文書や検証計画に、Android での keyboard の確認を求める記述が残っている場合は、本節を優先し、その文書を直す。
 
 ## 買い物操作の性能通過基準（2026-10-16 ユーザー指定）
 

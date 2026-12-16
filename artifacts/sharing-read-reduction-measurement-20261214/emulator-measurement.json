@@ -1,0 +1,402 @@
+{
+  "measuredOn": "Firestore emulator",
+  "generatedAt": "2026-12-14T02:23:24.614Z",
+  "sizes": {
+    "itemCreationBatch": [
+      {
+        "documents": 10,
+        "ok": true,
+        "milliseconds": 503
+      },
+      {
+        "documents": 50,
+        "ok": true,
+        "milliseconds": 471
+      },
+      {
+        "documents": 100,
+        "ok": true,
+        "milliseconds": 492
+      },
+      {
+        "documents": 200,
+        "ok": true,
+        "milliseconds": 714
+      },
+      {
+        "documents": 300,
+        "ok": true,
+        "milliseconds": 892
+      },
+      {
+        "documents": 400,
+        "ok": true,
+        "milliseconds": 1144
+      },
+      {
+        "documents": 500,
+        "ok": true,
+        "milliseconds": 1449
+      }
+    ],
+    "purchaseTransaction": [
+      {
+        "documents": 10,
+        "ok": true,
+        "milliseconds": 148
+      },
+      {
+        "documents": 50,
+        "ok": true,
+        "milliseconds": 332
+      },
+      {
+        "documents": 100,
+        "ok": true,
+        "milliseconds": 588
+      },
+      {
+        "documents": 200,
+        "ok": true,
+        "milliseconds": 1058
+      },
+      {
+        "documents": 300,
+        "ok": true,
+        "milliseconds": 1285
+      }
+    ],
+    "operations": [
+      {
+        "operation": "add a map: catalog, 4 parts of 900,000 bytes, room document (6 documents)",
+        "ok": true,
+        "milliseconds": 251
+      },
+      {
+        "operation": "leave: room, member, join proof, 10 routes, room lists (14 documents)",
+        "ok": true,
+        "milliseconds": 42
+      }
+    ]
+  },
+  "registration": [
+    {
+      "batchSize": 50,
+      "writes": 312,
+      "requests": 12,
+      "milliseconds": 822,
+      "itemMilliseconds": 705,
+      "countCheckMilliseconds": 99,
+      "steps": [
+        {
+          "step": "room, host member, room lists",
+          "writes": 3,
+          "milliseconds": 39
+        },
+        {
+          "step": "items 0 to 49",
+          "writes": 50,
+          "milliseconds": 144
+        },
+        {
+          "step": "items 50 to 99",
+          "writes": 50,
+          "milliseconds": 138
+        },
+        {
+          "step": "items 100 to 149",
+          "writes": 50,
+          "milliseconds": 108
+        },
+        {
+          "step": "items 150 to 199",
+          "writes": 50,
+          "milliseconds": 103
+        },
+        {
+          "step": "items 200 to 249",
+          "writes": 50,
+          "milliseconds": 117
+        },
+        {
+          "step": "items 250 to 299",
+          "writes": 50,
+          "milliseconds": 95
+        },
+        {
+          "step": "per-day settings",
+          "writes": 1,
+          "milliseconds": 12
+        },
+        {
+          "step": "map map-1: catalog, 1 part, room document",
+          "writes": 3,
+          "milliseconds": 28
+        },
+        {
+          "step": "map map-2: catalog, 1 part, room document",
+          "writes": 3,
+          "milliseconds": 26
+        },
+        {
+          "step": "open the room",
+          "writes": 1,
+          "milliseconds": 7
+        },
+        {
+          "step": "invite",
+          "writes": 1,
+          "milliseconds": 5
+        }
+      ]
+    },
+    {
+      "batchSize": 100,
+      "writes": 312,
+      "requests": 9,
+      "milliseconds": 816,
+      "itemMilliseconds": 732,
+      "countCheckMilliseconds": 14,
+      "steps": [
+        {
+          "step": "room, host member, room lists",
+          "writes": 3,
+          "milliseconds": 34
+        },
+        {
+          "step": "items 0 to 99",
+          "writes": 100,
+          "milliseconds": 293
+        },
+        {
+          "step": "items 100 to 199",
+          "writes": 100,
+          "milliseconds": 240
+        },
+        {
+          "step": "items 200 to 299",
+          "writes": 100,
+          "milliseconds": 199
+        },
+        {
+          "step": "per-day settings",
+          "writes": 1,
+          "milliseconds": 5
+        },
+        {
+          "step": "map map-1: catalog, 1 part, room document",
+          "writes": 3,
+          "milliseconds": 18
+        },
+        {
+          "step": "map map-2: catalog, 1 part, room document",
+          "writes": 3,
+          "milliseconds": 18
+        },
+        {
+          "step": "open the room",
+          "writes": 1,
+          "milliseconds": 6
+        },
+        {
+          "step": "invite",
+          "writes": 1,
+          "milliseconds": 3
+        }
+      ]
+    },
+    {
+      "batchSize": 300,
+      "writes": 312,
+      "requests": 7,
+      "milliseconds": 917,
+      "itemMilliseconds": 839,
+      "countCheckMilliseconds": 10,
+      "steps": [
+        {
+          "step": "room, host member, room lists",
+          "writes": 3,
+          "milliseconds": 27
+        },
+        {
+          "step": "items 0 to 299",
+          "writes": 300,
+          "milliseconds": 839
+        },
+        {
+          "step": "per-day settings",
+          "writes": 1,
+          "milliseconds": 5
+        },
+        {
+          "step": "map map-1: catalog, 1 part, room document",
+          "writes": 3,
+          "milliseconds": 18
+        },
+        {
+          "step": "map map-2: catalog, 1 part, room document",
+          "writes": 3,
+          "milliseconds": 19
+        },
+        {
+          "step": "open the room",
+          "writes": 1,
+          "milliseconds": 5
+        },
+        {
+          "step": "invite",
+          "writes": 1,
+          "milliseconds": 4
+        }
+      ]
+    }
+  ],
+  "day": {
+    "assumptions": {
+      "people": 5,
+      "items": 300,
+      "days": 2,
+      "sessionsPerPerson": 5,
+      "purchaseUpdates": 330,
+      "hostContentEdits": 10,
+      "hostTombstones": 3,
+      "lastSeenUpdatesPerPerson": 180,
+      "routeUpdatesPerPerson": 40,
+      "mapReplacements": 2,
+      "mapPartBytes": 250000,
+      "roomScreenOpensPerPerson": 3
+    },
+    "registration": {
+      "writes": 312,
+      "milliseconds": 738
+    },
+    "cleanup": {
+      "deletes": 320,
+      "milliseconds": 171
+    },
+    "itemReception": {
+      "listener": "items with updatedAt later than the newest time the device holds; all items while it holds no time (the host before its first start; a member keeps the times it read when it joined)",
+      "check": "one aggregation (count and sum of rowVersion) after the first result of each listener; all items are read when it differs from what the device holds",
+      "fullReadsAfterCheck": {
+        "host": 0,
+        "member-1": 0,
+        "member-2": 0,
+        "member-3": 0,
+        "member-4": 0
+      }
+    },
+    "phases": {
+      "setup: registration by the host": {
+        "writes": 312,
+        "deletes": 0,
+        "readsByGet": 3,
+        "readsByListener": 0,
+        "rulesLookups": 21,
+        "requests": 11
+      },
+      "setup: 4 joins": {
+        "writes": 16,
+        "deletes": 0,
+        "readsByGet": 4,
+        "readsByListener": 0,
+        "rulesLookups": 24,
+        "requests": 8
+      },
+      "day: first load of 5 people": {
+        "writes": 0,
+        "deletes": 0,
+        "readsByGet": 1242,
+        "readsByListener": 345,
+        "rulesLookups": 46,
+        "requests": 60
+      },
+      "day: purchase records": {
+        "writes": 330,
+        "deletes": 0,
+        "readsByGet": 330,
+        "readsByListener": 1625,
+        "rulesLookups": 990,
+        "requests": 660
+      },
+      "day: content edits and deletions by the host": {
+        "writes": 13,
+        "deletes": 0,
+        "readsByGet": 13,
+        "readsByListener": 65,
+        "rulesLookups": 39,
+        "requests": 26
+      },
+      "day: last-seen updates": {
+        "writes": 900,
+        "deletes": 0,
+        "readsByGet": 0,
+        "readsByListener": 4520,
+        "rulesLookups": 900,
+        "requests": 900
+      },
+      "day: routes": {
+        "writes": 200,
+        "deletes": 0,
+        "readsByGet": 0,
+        "readsByListener": 180,
+        "rulesLookups": 600,
+        "requests": 200
+      },
+      "day: map replacements": {
+        "writes": 4,
+        "deletes": 0,
+        "readsByGet": 8,
+        "readsByListener": 35,
+        "rulesLookups": 14,
+        "requests": 10
+      },
+      "day: 4 more starts of the app": {
+        "writes": 0,
+        "deletes": 0,
+        "readsByGet": 40,
+        "readsByListener": 200,
+        "rulesLookups": 120,
+        "requests": 160
+      },
+      "day: the room's screen is opened": {
+        "writes": 0,
+        "deletes": 0,
+        "readsByGet": 90,
+        "readsByListener": 0,
+        "rulesLookups": 15,
+        "requests": 30
+      },
+      "end: close and delete": {
+        "writes": 6,
+        "deletes": 320,
+        "readsByGet": 0,
+        "readsByListener": 0,
+        "rulesLookups": 10,
+        "requests": 11
+      }
+    },
+    "totals": {
+      "writes": 1781,
+      "deletes": 320,
+      "readsByGet": 1730,
+      "readsByListener": 6970,
+      "rulesLookups": 2779,
+      "reads": 8700,
+      "readsWithLookups": 11479
+    },
+    "shareOfFreeTierPercent": {
+      "reads": 17.4,
+      "readsWithRulesLookups": 23,
+      "writes": 8.9,
+      "deletes": 1.6
+    },
+    "notes": [
+      "readsByGet and readsByListener count the documents that the server sent to the clients.",
+      "rulesLookups is calculated: requests times the documents that the rules reference.",
+      "An aggregation is counted as one read (up to 1,000 index entries); the emulator does not report what a real project charges.",
+      "The room's screen reads the room and its members each time it is opened, and no item.",
+      "Not included: the small reads around a join (the gate, the room lists, the members for the colour), the invite the host's room screen reads, and a room that is taken in on a second device.",
+      "A real project may count differently (for example a listener that resumes within 30 minutes)."
+    ]
+  }
+}

@@ -299,8 +299,14 @@ export const buildArtifactDrillReleaseContext = ({
 export const collectPublicBuildEnvironment = (environment = process.env) => {
   const allowedNames = new Set([
     "VITE_APP_BUILD_ID",
+    "VITE_FIREBASE_API_KEY",
+    "VITE_FIREBASE_APP_ID",
+    "VITE_FIREBASE_AUTH_DOMAIN",
+    "VITE_FIREBASE_PROJECT_ID",
     "VITE_PERSISTENCE_LEGACY_CLEANUP",
     "VITE_PERSISTENCE_RELEASE_CHANNEL",
+    "VITE_SHARING_ENABLED",
+    "VITE_SHARING_GOOGLE_CLIENT_ID",
   ]);
   const values = {};
   for (const [name, value] of Object.entries(environment)) {

@@ -1,0 +1,60 @@
+// M0 spike: the same cases as ../sharing-m0-rules-spike-20261210/probe.mjs, for a
+// real (test) project. Publish only while the check runs, then put deny-all.rules
+// back. Every rule requires a logged-in user. Synthetic documents only.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The documents the rules below look up. No access call here.
+    match /probeDocs/{id} {
+      allow create, update, delete: if request.auth != null;
+    }
+
+    // One write, 10 different documents looked up.
+    match /single10/{id} {
+      allow create, update: if request.auth != null
+        && exists(/databases/$(database)/documents/probeDocs/d0)
+        && exists(/databases/$(database)/documents/probeDocs/d1)
+        && exists(/databases/$(database)/documents/probeDocs/d2)
+        && exists(/databases/$(database)/documents/probeDocs/d3)
+        && exists(/databases/$(database)/documents/probeDocs/d4)
+        && exists(/databases/$(database)/documents/probeDocs/d5)
+        && exists(/databases/$(database)/documents/probeDocs/d6)
+        && exists(/databases/$(database)/documents/probeDocs/d7)
+        && exists(/databases/$(database)/documents/probeDocs/d8)
+        && exists(/databases/$(database)/documents/probeDocs/d9);
+      allow delete: if request.auth != null;
+    }
+
+    // One write, 11 different documents looked up.
+    match /single11/{id} {
+      allow create, update: if request.auth != null
+        && exists(/databases/$(database)/documents/probeDocs/d0)
+        && exists(/databases/$(database)/documents/probeDocs/d1)
+        && exists(/databases/$(database)/documents/probeDocs/d2)
+        && exists(/databases/$(database)/documents/probeDocs/d3)
+        && exists(/databases/$(database)/documents/probeDocs/d4)
+        && exists(/databases/$(database)/documents/probeDocs/d5)
+        && exists(/databases/$(database)/documents/probeDocs/d6)
+        && exists(/databases/$(database)/documents/probeDocs/d7)
+        && exists(/databases/$(database)/documents/probeDocs/d8)
+        && exists(/databases/$(database)/documents/probeDocs/d9)
+        && exists(/databases/$(database)/documents/probeDocs/d10);
+      allow delete: if request.auth != null;
+    }
+
+    // A batch in which every write looks up a different document.
+    match /perWriteDistinct/{id} {
+      allow create, update: if request.auth != null
+        && exists(/databases/$(database)/documents/probeDocs/$(request.resource.data.k));
+      allow delete: if request.auth != null;
+    }
+
+    // A batch in which every write looks up the same two documents.
+    match /perWriteSame/{id} {
+      allow create, update: if request.auth != null
+        && exists(/databases/$(database)/documents/probeDocs/d0)
+        && get(/databases/$(database)/documents/probeDocs/d1).data.v == 1;
+      allow delete: if request.auth != null;
+    }
+  }
+}

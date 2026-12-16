@@ -1,0 +1,244 @@
+{
+  "reportId": "V6lgnl2z_0ouzbgl",
+  "attempts": [
+    {
+      "at": "2026-12-10T13:37:46.664Z",
+      "scope": "openid",
+      "displayModeAtStart": "browser",
+      "displayModeAtReturn": "browser",
+      "sessionStorageSurvived": true,
+      "localStorageSurvived": true,
+      "returnTargetRecovered": true,
+      "roundTripSeconds": 16,
+      "stateMatches": true,
+      "tokenClaimNames": [
+        "aud",
+        "azp",
+        "exp",
+        "iat",
+        "iss",
+        "jti",
+        "nbf",
+        "nonce",
+        "sub"
+      ],
+      "nonceMatches": true,
+      "audienceMatches": true,
+      "issuerIsGoogle": true,
+      "tokenHasEmail": false,
+      "tokenHasName": false,
+      "tokenHasPicture": false,
+      "firebase": {
+        "ok": true,
+        "user": {
+          "uidLength": 28,
+          "emailIsNull": true,
+          "displayNameIsNull": true,
+          "photoUrlIsNull": true,
+          "providerData": [
+            {
+              "providerId": "google.com",
+              "emailIsNull": true,
+              "displayNameIsNull": true,
+              "photoUrlIsNull": true
+            }
+          ]
+        },
+        "tokenRefreshOk": true
+      }
+    }
+  ],
+  "probeRuns": [
+    {
+      "at": "2026-12-10T13:38:42.703Z",
+      "results": [
+        {
+          "name": "single write, 10 distinct documents read by rules",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "single write, 11 distinct documents read by rules",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "emulator": "REJECTED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 10 writes, each reading a different document",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 20 writes, each reading a different document",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 21 writes, each reading a different document",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "emulator": "REJECTED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 30 writes, each reading a different document",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "emulator": "REJECTED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 10 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 11 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 21 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 100 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 400 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        }
+      ],
+      "seeded": true,
+      "allMatchEmulator": true,
+      "cleanedUp": 665
+    },
+    {
+      "at": "2026-12-10T13:39:12.193Z",
+      "results": [
+        {
+          "name": "single write, 10 distinct documents read by rules",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "single write, 11 distinct documents read by rules",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "emulator": "REJECTED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 10 writes, each reading a different document",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 20 writes, each reading a different document",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 21 writes, each reading a different document",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "emulator": "REJECTED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 30 writes, each reading a different document",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "emulator": "REJECTED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 10 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 11 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 21 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 100 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        },
+        {
+          "name": "batch of 400 writes, each reading the same two documents",
+          "outcome": "ALLOWED",
+          "code": "",
+          "emulator": "ALLOWED",
+          "matchesEmulator": true
+        }
+      ],
+      "seeded": true,
+      "allMatchEmulator": true,
+      "cleanedUp": 665
+    }
+  ],
+  "page": {
+    "builtAt": "2026-12-10T13:36:03.957Z",
+    "origin": "http://localhost:4195",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+  },
+  "origins": {
+    "expected": [
+      "https://firestore.googleapis.com",
+      "https://identitytoolkit.googleapis.com",
+      "https://securetoken.googleapis.com"
+    ],
+    "unexpected": [
+      "http://local.adguard.org"
+    ]
+  },
+  "cspReportOnlyViolations": [],
+  "settings": {
+    "featureGate": "enabled"
+  },
+  "updatedAt": "2026-12-10T13:39:15.800Z",
+  "sessionRestoredOnLoad": true
+}

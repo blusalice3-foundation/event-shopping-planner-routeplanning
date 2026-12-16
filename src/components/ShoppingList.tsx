@@ -15,6 +15,12 @@ import type {
   ShoppingDragPresentation,
 } from "../features/shopping-list/drag/shoppingDrag";
 import { ItemGuardContext } from "../features/shopping-list/renderers/ViewportRowState";
+import {
+  entryPriceAccepted,
+  entryRefused,
+  entryTextAccepted,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
 import type { ItemContentGuard } from "../app/ports/PersistenceCommandPort";
 import {
   rememberItemUpdateGuard,
@@ -99,6 +105,11 @@ import {
   type PostEventDistributionAnswer,
   upsertPostEventDistributionRemark,
 } from "../utils/postEventDistributionCheck";
+import {
+  POST_EVENT_CHECK_CLOSED_NOTICE,
+  postEventCheckSkippedNotice,
+  usePostEventCheckStaleTargets,
+} from "../hooks/usePostEventCheckStaleTargets";
 import {
   useExecutionSpaceNavigator,
   type ExecutionNavigationGuardFeedback,
@@ -648,6 +659,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const latestItemsRef = useRef(items);
   const captureItemGuard = useContext(ItemGuardContext);
+  // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
+  const entryScope = useItemEntryRules();
   const limitedTargetsRef = useRef(
     new Map<string, { item: ShoppingItem; guard?: ItemContentGuard }>(),
   );
@@ -1139,14 +1152,29 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     ],
   );
 
+  // Another member's change of a shared event can take the status the
+  // question was asked for away while the question is open.
+  const isStalePostEventTarget = usePostEventCheckStaleTargets(
+    postEventDistributionCheckContext?.targets ?? null,
+    items,
+    () => {
+      setPostEventDistributionCheckContext(null);
+      showLimitedMessage(POST_EVENT_CHECK_CLOSED_NOTICE);
+    },
+  );
   const handlePostEventDistributionCheckApply = useCallback(
     (answers: { itemId: string; answer: PostEventDistributionAnswer }[]) => {
       if (isInspecting || !postEventDistributionCheckEnabled) {
         setPostEventDistributionCheckContext(null);
         return;
       }
+      let skipped = 0;
       const updates = answers.flatMap(({ itemId, answer }) => {
         const latestItem = getLatestItemById(itemId);
+        if (latestItem && isStalePostEventTarget(itemId, latestItem)) {
+          skipped += 1;
+          return [];
+        }
         return latestItem
           ? [
               {
@@ -1161,11 +1189,14 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       });
       updateItemsWithDeferredCleanup(updates, true);
       setPostEventDistributionCheckContext(null);
+      if (skipped > 0) showLimitedMessage(postEventCheckSkippedNotice(skipped));
     },
     [
       getLatestItemById,
       isInspecting,
+      isStalePostEventTarget,
       postEventDistributionCheckEnabled,
+      showLimitedMessage,
       updateItemsWithDeferredCleanup,
     ],
   );
@@ -1582,6 +1613,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     spaceItems: readonly ShoppingItem[] = [],
   ) => {
     if (isInspecting) return;
+    // 品目を追加できない端末では、入力の画面を開かずに理由を出す。
+    if (entryRefused(entryScope, "add")) return;
     addDialogReturnFocusRef.current =
       returnFocusTarget ??
       (typeof document !== "undefined" &&
@@ -4978,12 +5011,20 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                         type="text"
                         required
                         value={newItemForm.circle}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (
+                            !entryTextAccepted(
+                              entryScope,
+                              "circle",
+                              e.target.value,
+                            )
+                          )
+                            return;
                           setNewItemForm((prev) => ({
                             ...prev,
                             circle: e.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                         className={formInputClass}
                         placeholder="サークル名"
                         ref={addDialogInputRef}
@@ -5008,12 +5049,20 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                         id={addDialogIds.itemTitle}
                         type="text"
                         value={newItemForm.title}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (
+                            !entryTextAccepted(
+                              entryScope,
+                              "title",
+                              e.target.value,
+                            )
+                          )
+                            return;
                           setNewItemForm((prev) => ({
                             ...prev,
                             title: e.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                         className={formInputClass}
                         placeholder="新刊セット"
                       />
@@ -5046,12 +5095,20 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                         id={addDialogIds.block}
                         type="text"
                         value={newItemForm.block}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (
+                            !entryTextAccepted(
+                              entryScope,
+                              "block",
+                              e.target.value,
+                            )
+                          )
+                            return;
                           setNewItemForm((prev) => ({
                             ...prev,
                             block: e.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                         className={formInputClass}
                         placeholder="A"
                       />
@@ -5067,12 +5124,20 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                         id={addDialogIds.number}
                         type="text"
                         value={newItemForm.number}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (
+                            !entryTextAccepted(
+                              entryScope,
+                              "number",
+                              e.target.value,
+                            )
+                          )
+                            return;
                           setNewItemForm((prev) => ({
                             ...prev,
                             number: e.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                         className={formInputClass}
                         placeholder="01a"
                       />
@@ -5133,6 +5198,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                         value={newItemForm.price}
                         onChange={(e) => {
                           const value = e.target.value.replace(/[^0-9]/g, "");
+                          if (!entryPriceAccepted(entryScope, value)) return;
                           setNewItemForm((prev) => ({
                             ...prev,
                             price: value,
@@ -5250,12 +5316,20 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                         id={addDialogIds.remarks}
                         type="text"
                         value={newItemForm.remarks}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (
+                            !entryTextAccepted(
+                              entryScope,
+                              "remarks",
+                              e.target.value,
+                            )
+                          )
+                            return;
                           setNewItemForm((prev) => ({
                             ...prev,
                             remarks: e.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                         className={formInputClass}
                         placeholder="スケブお願い"
                       />

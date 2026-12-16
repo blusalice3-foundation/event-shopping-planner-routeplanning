@@ -40,6 +40,11 @@ import ClockIcon from "./icons/ClockIcon";
 import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
+import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
+import {
+  ITEM_ENTRY_RULES_BUILT_IN,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
 import {
   ShoppingItemBackgroundProvider,
   ShoppingItemSelectionCheckbox,
@@ -88,6 +93,9 @@ const ExternalLinkIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     />
   </svg>
 );
+
+// ビルド時の定数。共有がOFFの版では、共有の印を描く分岐ごと取り除かれる。
+const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
 
 export interface ShoppingItemCardProps {
   item: ShoppingItem;
@@ -575,6 +583,9 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   const [menuVisible, setMenuVisible] = useState(false);
   recordShoppingRender("card");
   const captureItemGuard = useContext(ItemGuardContext);
+  // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
+  const entryScope = useItemEntryRules();
+  const contentLockedReason = entryScope?.rules.contentBlockedReason ?? null;
   const limitedGuardRef = useRef<ItemContentGuard>();
   const readAcceptedItem = useContext(AcceptedItemContext);
   const [optimisticItem, setOptimisticItem] = useState(
@@ -1065,6 +1076,13 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   }, [item.url]);
 
   const handleRemarksChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // 上限を超える入力は、その場で断って理由を出す（値は変えない）。
+    const refusal =
+      entryScope?.rules.textRefusal("remarks", e.target.value) ?? null;
+    if (refusal !== null) {
+      entryScope?.refuse(refusal);
+      return;
+    }
     commitItemUpdate({ ...optimisticItemRef.current, remarks: e.target.value });
   };
 
@@ -1300,6 +1318,21 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       >
         {formatDisplayQuantity(item)}
       </button>
+    ) : ITEM_ENTRY_RULES_BUILT_IN &&
+      contentLockedReason !== null &&
+      !readOnly ? (
+      // 数量は品目の内容なので、変更できない端末では、選択の代わりに値を示す。
+      // 押すと理由を出す（押せる部品なので、無効の印は付けない）。
+      <button
+        type="button"
+        aria-label={`購入予定数量 ${item.quantity}（この端末では変更できません）`}
+        data-testid="quantity-locked"
+        onClick={() => entryScope?.refuse(contentLockedReason)}
+        className="flex h-8 flex-none items-center rounded-md bg-slate-100 pl-1.5 pr-1.5 text-[13px] font-semibold tabular-nums text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+      >
+        <span aria-hidden="true">×</span>
+        {item.quantity}
+      </button>
     ) : (
       <span className="flex h-8 flex-none items-center rounded-md bg-slate-100 pl-1.5 pr-1 text-[13px] font-semibold focus-within:ring-2 focus-within:ring-blue-500 dark:bg-slate-700">
         <span aria-hidden="true" className="text-slate-600 dark:text-slate-300">
@@ -1408,6 +1441,11 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       className="h-5 w-auto flex-none object-contain"
     />
   ));
+  // 共有中のイベントで、購入記録を最後に変えた人の印。機能フラグがOFFの版には入らない。
+  // 印は自分で同期の状態を読むので、変わってもこのカードは描き直さない。
+  const purchaseMark = SHARING_UI_ENABLED ? (
+    <SharingPurchaseMark itemId={item.id} />
+  ) : null;
   if (layoutMode === "smartphone") {
     const warningStripe = hasWarningTags ? (
       <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-32 opacity-30 [background-image:repeating-linear-gradient(45deg,#fef08a_0px,#fef08a_10px,#000_10px,#000_20px)] [background-size:28.28px_28.28px]" />
@@ -1552,6 +1590,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                 }`,
               )}
               {warningTagImages}
+              {purchaseMark}
               {itemUrlHref && (
                 <a
                   href={itemUrlHref}
@@ -1682,6 +1721,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                   }`,
                 )}
                 {warningTagImages}
+                {purchaseMark}
                 {itemUrlHref && (
                   <a
                     href={itemUrlHref}
@@ -1952,6 +1992,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           </div>
           {/* 3段目: リンク / 備考 */}
           <div className="relative z-10 flex min-w-0 items-center justify-end gap-1.5">
+            {purchaseMark}
             {pcUrlLink}
             {pcMemo}
           </div>
@@ -1968,6 +2009,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
           </div>
           <div className="relative z-10 ml-auto flex flex-none items-center gap-1.5">
             {warningTagImages}
+            {purchaseMark}
             {pcUrlLink}
           </div>
           {pcMemo}

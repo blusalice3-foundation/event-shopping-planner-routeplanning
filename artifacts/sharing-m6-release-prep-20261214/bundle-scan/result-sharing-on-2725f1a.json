@@ -1,0 +1,39 @@
+{
+  "label": "sharing-on-demo-config-2725f1a",
+  "expectation": "sharing on",
+  "fileCount": 47,
+  "totalBytes": 7204993,
+  "sourceMapFiles": [],
+  "forbidden": {
+    "private key block": [],
+    "service account document": [],
+    "service account address": [],
+    "private_key field": [],
+    "emulator runtime chunk": [],
+    "Firestore emulator address": [],
+    "Authentication emulator address": [],
+    "emulator build constant": [],
+    "source map reference": []
+  },
+  "sharingAddresses": {
+    "Firestore address": [
+      "assets/firebaseRuntime-CudtLNIX.js"
+    ],
+    "Authentication address": [
+      "assets/firebaseRuntime-CudtLNIX.js"
+    ],
+    "token address": [
+      "assets/firebaseRuntime-CudtLNIX.js"
+    ],
+    "Firebase SDK marker": [
+      "assets/firebaseRuntime-CudtLNIX.js",
+      "release-role-graph.json"
+    ]
+  },
+  "noted": {
+    "Google login address": [
+      "assets/release-role.js"
+    ]
+  },
+  "passed": true
+}

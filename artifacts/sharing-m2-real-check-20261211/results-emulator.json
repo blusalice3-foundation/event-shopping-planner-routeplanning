@@ -1,0 +1,698 @@
+{
+  "environment": "Firestore emulator",
+  "generatedAt": "2026-12-10T15:34:13.811Z",
+  "phases": [
+    {
+      "phase": "A: gates closed",
+      "results": [
+        {
+          "name": "read the runtime document",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 253,
+          "matches": true,
+          "detail": "create false, join false, writes false"
+        },
+        {
+          "name": "write the runtime document from a client",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 36,
+          "matches": true
+        },
+        {
+          "name": "create a room while the create gate is closed",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 194,
+          "matches": true
+        }
+      ]
+    },
+    {
+      "phase": "B: host, first half",
+      "results": [
+        {
+          "name": "create a room with another account as its host",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 67,
+          "matches": true
+        },
+        {
+          "name": "create the room, the host member, the room lists",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 65,
+          "matches": true
+        },
+        {
+          "name": "read the room as its host",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 24,
+          "matches": true
+        },
+        {
+          "name": "register items 0 to 99 in one batch",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 790,
+          "matches": true
+        },
+        {
+          "name": "register items 100 to 199 in one batch",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 376,
+          "matches": true
+        },
+        {
+          "name": "register items 200 to 299 in one batch",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 379,
+          "matches": true
+        },
+        {
+          "name": "register 300 more items in one batch",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 914,
+          "matches": true
+        },
+        {
+          "name": "count the items",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 96,
+          "matches": true,
+          "detail": 600
+        },
+        {
+          "name": "item with 200 hiragana in one field",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 14,
+          "matches": true
+        },
+        {
+          "name": "item with 201 hiragana in one field",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "item with 100 emoji (200 UTF-16 units) in one field",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 27,
+          "matches": true
+        },
+        {
+          "name": "item with 101 emoji (202 UTF-16 units) in one field",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 8,
+          "matches": true
+        },
+        {
+          "name": "item with 150 emoji (300 UTF-16 units) in one field",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 12,
+          "matches": true
+        },
+        {
+          "name": "item with an unknown field",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 10,
+          "matches": true
+        },
+        {
+          "name": "item with a quantity of 1000",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 16,
+          "matches": true
+        },
+        {
+          "name": "item in limited purchase without the bought quantity",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 15,
+          "matches": true
+        },
+        {
+          "name": "write the per-day settings",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 19,
+          "matches": true
+        },
+        {
+          "name": "per-day settings with 11 days",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "add a map with 4 parts of 900,000 bytes in one batch",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 268,
+          "matches": true
+        },
+        {
+          "name": "write a part of 900,001 bytes",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 30,
+          "matches": true
+        },
+        {
+          "name": "write a part whose version differs from the catalog's",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "add map-2 (6 maps at most)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 28,
+          "matches": true
+        },
+        {
+          "name": "add map-3 (6 maps at most)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 12,
+          "matches": true
+        },
+        {
+          "name": "add map-4 (6 maps at most)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "add map-5 (6 maps at most)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 13,
+          "matches": true
+        },
+        {
+          "name": "add map-6 (6 maps at most)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 13,
+          "matches": true
+        },
+        {
+          "name": "add a 7th map",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "write a catalog that the room's map list does not have",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "open the room",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "create the invite",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 6,
+          "matches": true
+        },
+        {
+          "name": "write the own route under the lower-case hash of its day",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 10,
+          "matches": true
+        },
+        {
+          "name": "write a route under the upper-case hash",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 6,
+          "matches": true
+        },
+        {
+          "name": "write a route under the hash of another day",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 8,
+          "matches": true
+        },
+        {
+          "name": "write a route for a day that the settings do not have",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 15,
+          "matches": true
+        },
+        {
+          "name": "update the own route (row version 2)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 14,
+          "matches": true
+        },
+        {
+          "name": "record a purchase in a transaction",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 29,
+          "matches": true
+        },
+        {
+          "name": "record a purchase from a stale row version",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 6,
+          "matches": true
+        },
+        {
+          "name": "record a purchase with another account as the writer",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 7,
+          "matches": true
+        },
+        {
+          "name": "record purchases of 100 items in one transaction",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 686,
+          "matches": true
+        },
+        {
+          "name": "edit the content of an item as the host",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "delete an item as a tombstone",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 6,
+          "matches": true
+        },
+        {
+          "name": "record a purchase on the deleted item",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 7,
+          "matches": true
+        },
+        {
+          "name": "read a path that the rules do not list",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "list every room",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 15,
+          "matches": true
+        }
+      ]
+    },
+    {
+      "phase": "C: member",
+      "results": [
+        {
+          "name": "read the invite by its ID",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "read the room before joining",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 16,
+          "matches": true
+        },
+        {
+          "name": "read an item before joining",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 16,
+          "matches": true
+        },
+        {
+          "name": "join with an invite ID that does not exist",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 35,
+          "matches": true
+        },
+        {
+          "name": "join with the invite",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 26,
+          "matches": true
+        },
+        {
+          "name": "read the room as a member",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 17,
+          "matches": true
+        },
+        {
+          "name": "read the member list",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 15,
+          "matches": true,
+          "detail": 2
+        },
+        {
+          "name": "read 5 items",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 32,
+          "matches": true,
+          "detail": 5
+        },
+        {
+          "name": "read the own join proof",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 15,
+          "matches": true
+        },
+        {
+          "name": "record a purchase as a member",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 13,
+          "matches": true
+        },
+        {
+          "name": "edit the content of an item as a member",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 7,
+          "matches": true
+        },
+        {
+          "name": "create an item as a member",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "write a map catalog as a member",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "write a map part as a member",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 15,
+          "matches": true
+        },
+        {
+          "name": "write the per-day settings as a member",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 8,
+          "matches": true
+        },
+        {
+          "name": "read a map catalog",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 17,
+          "matches": true
+        },
+        {
+          "name": "read a map part of 900,000 bytes",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 48,
+          "matches": true,
+          "detail": 900000
+        },
+        {
+          "name": "write the own route as a member",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 9,
+          "matches": true
+        },
+        {
+          "name": "write the host's route as a member",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 3,
+          "matches": true
+        },
+        {
+          "name": "read the host's route",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 18,
+          "matches": true
+        },
+        {
+          "name": "update the own last-seen time",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 7,
+          "matches": true
+        },
+        {
+          "name": "change the own role to host",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 5,
+          "matches": true
+        },
+        {
+          "name": "leave, with the own route deleted in the same batch",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 35,
+          "matches": true
+        },
+        {
+          "name": "read an item after leaving",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 15,
+          "matches": true
+        },
+        {
+          "name": "write the own route after leaving",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 5,
+          "matches": true
+        }
+      ]
+    },
+    {
+      "phase": "D: host, second half and clean-up",
+      "results": [
+        {
+          "name": "read the member list as the host",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 41,
+          "matches": true,
+          "detail": 1
+        },
+        {
+          "name": "close the room",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 10,
+          "matches": true
+        },
+        {
+          "name": "record a purchase after the room closed",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 5,
+          "matches": true
+        },
+        {
+          "name": "register an item after the room closed",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 23,
+          "matches": true
+        },
+        {
+          "name": "open the room again",
+          "expected": "REJECTED",
+          "outcome": "REJECTED",
+          "code": "permission-denied",
+          "milliseconds": 18,
+          "matches": true
+        },
+        {
+          "name": "delete the invite",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 11,
+          "matches": true
+        },
+        {
+          "name": "delete the items in batches of 100 (610 documents)",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 493,
+          "matches": true,
+          "detail": 610
+        },
+        {
+          "name": "delete the maps, their parts and the per-day settings",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 30,
+          "matches": true
+        },
+        {
+          "name": "delete the routes, the member documents and the join proofs",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 6,
+          "matches": true
+        },
+        {
+          "name": "take the closed room out of the host's room lists",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 22,
+          "matches": true
+        },
+        {
+          "name": "count the items after the clean-up",
+          "expected": "ALLOWED",
+          "outcome": "ALLOWED",
+          "code": "",
+          "milliseconds": 9,
+          "matches": true,
+          "detail": 0
+        }
+      ]
+    }
+  ]
+}

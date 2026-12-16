@@ -70,6 +70,17 @@
         }
       ]
     },
+    "@firebase/rules-unit-testing": {
+      "scope": "devDependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "release-tool",
+          "file": "firebase/tests/support/harness.mjs",
+          "specifier": "@firebase/rules-unit-testing"
+        }
+      ]
+    },
     "@playwright/test": {
       "scope": "devDependencies",
       "evidence": [
@@ -332,6 +343,37 @@
         }
       ]
     },
+    "firebase": {
+      "scope": "dependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "production",
+          "file": "src/features/sharing/data/firebaseRuntime.ts",
+          "specifier": "firebase/app"
+        }
+      ]
+    },
+    "firebase-tools": {
+      "scope": "devDependencies",
+      "evidence": [
+        {
+          "kind": "package-bin-path",
+          "graph": "release-tool",
+          "consumerFile": "scripts/sharing/run-firestore-emulator.mjs",
+          "script": "test:sharing-rules",
+          "binary": "firebase",
+          "variable": "firebaseEntry",
+          "pathSegments": [
+            "node_modules",
+            "firebase-tools",
+            "lib",
+            "bin",
+            "firebase.js"
+          ]
+        }
+      ]
+    },
     "globals": {
       "scope": "devDependencies",
       "evidence": [
@@ -353,6 +395,17 @@
           "configFile": "vitest.integration.config.ts",
           "configValue": "jsdom",
           "activationScript": "test:integration"
+        }
+      ]
+    },
+    "jsqr": {
+      "scope": "devDependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "test",
+          "file": "src/features/sharing/qr/encodeQr.test.ts",
+          "specifier": "jsqr"
         }
       ]
     },
@@ -453,6 +506,17 @@
           "graph": "build",
           "file": "eslint.config.js",
           "specifier": "typescript-eslint"
+        }
+      ]
+    },
+    "uqr": {
+      "scope": "dependencies",
+      "evidence": [
+        {
+          "kind": "module-import",
+          "graph": "production",
+          "file": "src/features/sharing/qr/encodeQr.ts",
+          "specifier": "uqr"
         }
       ]
     },

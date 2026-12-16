@@ -11,6 +11,8 @@ import {
   validateLimitedPurchasePlannedQuantity,
   type LimitedPurchaseValidationError,
 } from "../utils/purchaseQuantity";
+import { useItemEntryGate } from "../app/state/itemEntryRules";
+import { ItemEntryNotice } from "./ItemEntryNotice";
 
 type LimitedPurchaseDialogProps = {
   isOpen: boolean;
@@ -45,6 +47,43 @@ const stopDialogEvent = (event: React.SyntheticEvent) => {
   event.nativeEvent.stopImmediatePropagation?.();
 };
 
+/**
+ * The planned quantity. It is part of the item's content, so the rules of
+ * the open event may keep it from changing here. This is drawn only while
+ * the dialog is open: a closed dialog (one per row of the list) reads no
+ * rules.
+ */
+function PlannedQuantityField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const entryGate = useItemEntryGate();
+  const locked = entryGate.contentBlockedReason !== null;
+  return (
+    <>
+      <label className="mt-3 block text-sm font-medium text-slate-700 dark:text-slate-200">
+        購入予定量
+        <input
+          value={value}
+          readOnly={locked}
+          aria-readonly={locked || undefined}
+          onChange={(e) => {
+            if (locked || !entryGate.acceptQuantity(e.target.value)) return;
+            onChange(e.target.value);
+          }}
+          className="min-h-11 mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm read-only:cursor-not-allowed read-only:bg-slate-100 read-only:text-slate-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:read-only:bg-slate-700 dark:read-only:text-slate-300"
+          inputMode="numeric"
+        />
+      </label>
+      <div className="mt-3 empty:hidden">
+        <ItemEntryNotice gate={entryGate} showContentLock />
+      </div>
+    </>
+  );
+}
 export default function LimitedPurchaseDialog({
   isOpen,
   itemId,
@@ -305,19 +344,14 @@ export default function LimitedPurchaseDialog({
               inputMode="numeric"
             />
           </label>
-          <label className="mt-3 block text-sm font-medium text-slate-700 dark:text-slate-200">
-            購入予定量
-            <input
-              value={plannedText}
-              onChange={(e) => {
-                plannedEdited.current = true;
-                setPlannedText(e.target.value);
-                setError(null);
-              }}
-              className="min-h-11 mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-              inputMode="numeric"
-            />
-          </label>
+          <PlannedQuantityField
+            value={plannedText}
+            onChange={(value) => {
+              plannedEdited.current = true;
+              setPlannedText(value);
+              setError(null);
+            }}
+          />
           {error ? (
             <p className="mt-3 text-sm text-red-600 dark:text-red-300">
               {error}

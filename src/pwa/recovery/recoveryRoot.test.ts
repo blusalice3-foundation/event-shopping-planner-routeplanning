@@ -43,6 +43,31 @@ describe("outer recovery root", () => {
     expect(root.querySelector("button")).toBeNull();
   });
 
+  it("takes a sharing secret out of the address in a build with sharing", () => {
+    const address = "/?from=home#state=abc&id_token=aaaa.bbbb.cccc";
+    try {
+      window.history.replaceState(null, "", address);
+      renderRecoveryRoot(document.createElement("div"), "html-meta-invalid");
+      // Without sharing the address is left as it is.
+      expect(window.location.hash).toBe("#state=abc&id_token=aaaa.bbbb.cccc");
+
+      vi.stubEnv("VITE_SHARING_ENABLED", "true");
+      const root = document.createElement("div");
+      renderRecoveryRoot(root, "first-install-identity-unavailable");
+
+      expect(window.location.hash).toBe("");
+      expect(window.location.pathname + window.location.search).toBe(
+        "/?from=home",
+      );
+      expect(root.querySelector("[data-diagnostic-code]")).toHaveTextContent(
+        "first-install-identity-unavailable",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("disables the retry action until its asynchronous check settles", async () => {
     const root = document.createElement("div");
     let resolveCheck: (() => void) | undefined;

@@ -1,0 +1,99 @@
+{
+  "group": "drag",
+  "phase": "after",
+  "runId": "2026-12-15T18-24-01-317Z-3e6722f3-61cf-4dbf-bbfa-61b24935e03d",
+  "status": "passed",
+  "acceptanceScope": "dnd-selection-rendering",
+  "acceptanceCriteriaId": "dnd-selection-rendering-160-160-2026-10-28",
+  "acceptanceCriteriaDate": "2026-10-28",
+  "acceptanceThresholds": {
+    "minimumCount": 5,
+    "medianMs": 160,
+    "p95Ms": 160
+  },
+  "samplingPolicyId": "performance-samples-2026-10-26",
+  "samplingProfile": {
+    "id": "short",
+    "sampleCount": 5,
+    "policyDate": "2026-12-08",
+    "completionEligible": true
+  },
+  "errors": [],
+  "artifacts": [
+    {
+      "key": "response:[[\"count\",150],[\"input\",\"native\"],[\"grouped\",true]]",
+      "condition": {
+        "count": 150,
+        "input": "native",
+        "grouped": true
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",150],[\"input\",\"native\"],[\"grouped\",false]]",
+      "condition": {
+        "count": 150,
+        "input": "native",
+        "grouped": false
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",150],[\"input\",\"touch\"],[\"grouped\",true]]",
+      "condition": {
+        "count": 150,
+        "input": "touch",
+        "grouped": true
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",150],[\"input\",\"touch\"],[\"grouped\",false]]",
+      "condition": {
+        "count": 150,
+        "input": "touch",
+        "grouped": false
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",500],[\"input\",\"native\"],[\"grouped\",true]]",
+      "condition": {
+        "count": 500,
+        "input": "native",
+        "grouped": true
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",500],[\"input\",\"native\"],[\"grouped\",false]]",
+      "condition": {
+        "count": 500,
+        "input": "native",
+        "grouped": false
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",500],[\"input\",\"touch\"],[\"grouped\",true]]",
+      "condition": {
+        "count": 500,
+        "input": "touch",
+        "grouped": true
+      },
+      "measurementKind": "response"
+    },
+    {
+      "key": "response:[[\"count\",500],[\"input\",\"touch\"],[\"grouped\",false]]",
+      "condition": {
+        "count": 500,
+        "input": "touch",
+        "grouped": false
+      },
+      "measurementKind": "response"
+    }
+  ],
+  "hashes": {
+    "report.json": "78ea0a536c8b460446cdf4df6c7b61470f3155b30e7dfa373f530ccca98466f5"
+  }
+}

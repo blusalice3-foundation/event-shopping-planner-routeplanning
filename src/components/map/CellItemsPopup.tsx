@@ -31,6 +31,13 @@ import {
 } from "../quantityOptions";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
 import { useBackdropDismiss } from "../../hooks/useBackdropDismiss";
+import {
+  entryPriceAccepted,
+  entryRefused,
+  entryTextAccepted,
+  useItemEntryRules,
+} from "../../app/state/itemEntryRules";
+import { ItemContentLockNote } from "../ItemEntryNotice";
 
 interface SpaceGroup {
   baseNumber: string;
@@ -150,6 +157,10 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     url: `${fieldIdPrefix}-add-url`,
   } as const;
   const popupRef = useRef<HTMLDivElement>(null);
+  // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
+  const entryScope = useItemEntryRules();
+  const contentLockedReason = entryScope?.rules.contentBlockedReason ?? null;
+  const contentLocked = contentLockedReason !== null;
   const [longPressItem, setLongPressItem] = useState<ShoppingItem | null>(null);
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
   const editViewportRef = useDialogViewport(isOpen && editingItem !== null);
@@ -263,9 +274,10 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   const handlePriceInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const value = e.target.value.replace(/[^0-9]/g, "");
+      if (!entryPriceAccepted(entryScope, value)) return;
       setNewItemForm((prev) => ({ ...prev, price: value }));
     },
-    [],
+    [entryScope],
   );
 
   const handlePriceSelectChange = useCallback(
@@ -276,6 +288,8 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   );
 
   const openAddDialog = useCallback(() => {
+    // 品目を追加できない端末では、入力の画面を開かずに理由を出す。
+    if (entryRefused(entryScope, "add")) return;
     const initialForm: typeof newItemForm = {
       circle: "",
       title: "",
@@ -290,7 +304,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     setNewItemForm(initialForm);
     setAddQuantityError(null);
     setAddDialogOpen(true);
-  }, [number]);
+  }, [entryScope, number]);
 
   const closeAddDialog = useCallback(() => {
     setAddDialogOpen(false);
@@ -932,6 +946,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
             ) : (
               <>
                 <div className="p-4 space-y-3 max-h-[60vh] overflow-y-auto">
+                  <ItemContentLockNote reason={contentLockedReason} />
                   <div>
                     <label
                       htmlFor={editDialogIds.circle}
@@ -943,13 +958,22 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                       id={editDialogIds.circle}
                       type="text"
                       value={editingItem.circle}
-                      onChange={(e) =>
+                      disabled={contentLocked}
+                      onChange={(e) => {
+                        if (
+                          !entryTextAccepted(
+                            entryScope,
+                            "circle",
+                            e.target.value,
+                          )
+                        )
+                          return;
                         setEditingItem({
                           ...editingItem,
                           circle: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                        });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                     />
                   </div>
                   <div>
@@ -963,13 +987,22 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                       id={editDialogIds.itemTitle}
                       type="text"
                       value={editingItem.title}
-                      onChange={(e) =>
+                      disabled={contentLocked}
+                      onChange={(e) => {
+                        if (
+                          !entryTextAccepted(
+                            entryScope,
+                            "title",
+                            e.target.value,
+                          )
+                        )
+                          return;
                         setEditingItem({
                           ...editingItem,
                           title: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                        });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                     />
                   </div>
                   {/* 購入金額: ドロップダウン + 直接入力 */}
@@ -1044,6 +1077,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                             value={editingItem.price ?? ""}
                             onChange={(e) => {
                               const raw = e.target.value.replace(/[^0-9]/g, "");
+                              if (!entryPriceAccepted(entryScope, raw)) return;
                               setEditingItem({
                                 ...editingItem,
                                 price: raw === "" ? null : parseInt(raw, 10),
@@ -1072,12 +1106,13 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                       </label>
                       <select
                         id={editDialogIds.quantity}
+                        disabled={contentLocked}
                         value={editingQuantityText}
                         onChange={(e) => {
                           setQuantityError(null);
                           setEditingQuantityText(e.target.value);
                         }}
-                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                       >
                         {buildQuantityOptions(
                           getPlannedQuantity(editingItem),
@@ -1111,7 +1146,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                             purchaseStatus: e.target.value as PurchaseStatus,
                           })
                         }
-                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                       >
                         {PurchaseStatuses.filter(
                           (status) => status !== "LimitedPurchase",
@@ -1133,6 +1168,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                       </label>
                       <select
                         id={editDialogIds.priority}
+                        disabled={contentLocked}
                         value={editingItem.priorityLevel || "none"}
                         onChange={(e) =>
                           setEditingItem({
@@ -1143,7 +1179,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                               | "highest",
                           })
                         }
-                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                        className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                       >
                         <option value="none">なし（通常）</option>
                         <option value="priority">優先</option>
@@ -1176,14 +1212,22 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     <textarea
                       id={editDialogIds.remarks}
                       value={editingItem.remarks}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        if (
+                          !entryTextAccepted(
+                            entryScope,
+                            "remarks",
+                            e.target.value,
+                          )
+                        )
+                          return;
                         setEditingItem({
                           ...editingItem,
                           remarks: e.target.value,
-                        })
-                      }
+                        });
+                      }}
                       rows={2}
-                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                     />
                   </div>
                   <div>
@@ -1204,7 +1248,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                         })
                       }
                       placeholder="https://example.com"
-                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                     />
                     {editingItem.url && (
                       <a
@@ -1282,12 +1326,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     type="text"
                     required
                     value={newItemForm.circle}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (
+                        !entryTextAccepted(entryScope, "circle", e.target.value)
+                      )
+                        return;
                       setNewItemForm((prev) => ({
                         ...prev,
                         circle: e.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className={formInputClass}
                     placeholder="サークル名"
                     list={addDialogIds.circleSuggestions}
@@ -1315,12 +1363,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     id={addDialogIds.itemTitle}
                     type="text"
                     value={newItemForm.title}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (
+                        !entryTextAccepted(entryScope, "title", e.target.value)
+                      )
+                        return;
                       setNewItemForm((prev) => ({
                         ...prev,
                         title: e.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className={formInputClass}
                     placeholder="新刊セット"
                   />
@@ -1362,12 +1414,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     id={addDialogIds.number}
                     type="text"
                     value={newItemForm.numberOverride}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (
+                        !entryTextAccepted(entryScope, "number", e.target.value)
+                      )
+                        return;
                       setNewItemForm((prev) => ({
                         ...prev,
                         numberOverride: e.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className={formInputClass}
                     placeholder="01a"
                   />
@@ -1485,12 +1541,20 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     id={addDialogIds.remarks}
                     type="text"
                     value={newItemForm.remarks}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (
+                        !entryTextAccepted(
+                          entryScope,
+                          "remarks",
+                          e.target.value,
+                        )
+                      )
+                        return;
                       setNewItemForm((prev) => ({
                         ...prev,
                         remarks: e.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className={formInputClass}
                     placeholder="スケブお願い"
                   />

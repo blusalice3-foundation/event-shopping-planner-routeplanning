@@ -1,0 +1,61 @@
+{
+  "diagnosticOnly": true,
+  "acceptanceMeasurement": false,
+  "date": "2026-12-14",
+  "commit": "2725f1a",
+  "build": "sharing off, built in a clean worktree",
+  "dynamicPortRange": {
+    "start": 49152,
+    "count": 16384
+  },
+  "samplerIntervalSeconds": 2,
+  "note": "The watched-port columns of the sampler are 0 because the port list was not passed as numbers; the other columns are valid.",
+  "startupLoop": {
+    "workers": 1,
+    "starts": 2000,
+    "counts": {
+      "started": 2000,
+      "recovery": 0,
+      "loading": 0,
+      "other": 0
+    },
+    "startMs": {
+      "median": 684,
+      "p95": 710,
+      "max": 748
+    },
+    "identityMs": {
+      "median": 5,
+      "p95": 7,
+      "max": 10
+    },
+    "tcp": {
+      "samples": 448,
+      "from": "2026-12-14T22:40:24",
+      "to": "2026-12-14T23:06:23",
+      "maxTotal": 2310,
+      "maxEstablished": 238,
+      "maxTimeWait": 1549,
+      "maxBound": 354,
+      "maxDynamicRangeLocalPorts": 1930
+    }
+  },
+  "functionalRun": {
+    "command": "npm run test:browser:functional",
+    "workers": 4,
+    "passed": 626,
+    "skipped": 54,
+    "failed": 0,
+    "minutes": 15.3,
+    "tcp": {
+      "samples": 320,
+      "from": "2026-12-14T23:06:26",
+      "to": "2026-12-14T23:22:13",
+      "maxTotal": 2109,
+      "maxEstablished": 238,
+      "maxTimeWait": 1751,
+      "maxBound": 141,
+      "maxDynamicRangeLocalPorts": 1930
+    }
+  }
+}

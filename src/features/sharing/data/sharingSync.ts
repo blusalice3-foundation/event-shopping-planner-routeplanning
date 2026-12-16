@@ -1,0 +1,2292 @@
+/**
+ * The sync session of the tab in charge (design chapter 10): for every room
+ * linked to a local event it follows the server, sends the changes of this
+ * device and brings the changes of the other members into the local event.
+ *
+ * Three states are kept apart for each item:
+ *
+ * - `server`: the newest state the server confirmed (the listener, the
+ *   answer of a write, a full read). Never changed by anything else.
+ * - `view`: the server-confirmed state the local event was last in line
+ *   with, and its `rowVersion`. A change of this device is the difference
+ *   between `view` and the local item, and it is sent with that version, so
+ *   a change made on top of an older state is never applied blindly. This
+ *   is what the sharing database stores.
+ * - `inflight` and `queued`: the changes of this device the server has not
+ *   answered. While there is one, a received change of that item waits.
+ *   Those of the purchase record are kept in the sharing database as well
+ *   (the outbox, design 10.2), so that a reload, a sleep or a new login
+ *   sends the same operation again, under the same ID.
+ *
+ * This file does not name the SDK. It is loaded when this tab is in charge
+ * of a linked room and an account is signed in.
+ */
+import type {
+  ExternalItemChangePort,
+  ExternalItemChanges,
+} from "../../../app/ports/ExternalItemChangePort";
+import type { ShoppingItem } from "../../../types/item";
+import {
+  isResumableBlock,
+  isResumableStop,
+  operationOfRecord,
+  readOutboxRecord,
+  type ReadOutboxRecord,
+} from "../domain/outbox";
+import {
+  ROOM_SETTINGS,
+  SHARING_PROTOCOL_VERSION,
+  type MemberDocument,
+  type RoomDocument,
+} from "../domain/roomDocuments";
+import { resolveRoomLink, type RoomLinkStopCause } from "../domain/roomLink";
+import {
+  isSharingServerError,
+  SharingServerError,
+  type SharingServerErrorCode,
+} from "../domain/serverErrors";
+import { SHARING_LIMITS } from "../domain/shareability";
+import {
+  compareServerTime,
+  isServerTime,
+  parseSharedItemFields,
+  sharedItemFieldsEqual,
+  toLocalItem,
+  toSharedItemFields,
+  type ServerItemRecord,
+  type ServerTime,
+  type SharedItemFields,
+} from "../domain/sharedItem";
+import {
+  applyItemChange,
+  diffItemChanges,
+  isValidSharedItem,
+  purchaseFieldsOf,
+  touchedItemChanges,
+  type ItemFieldChange,
+  type ItemOperation,
+  type ItemOperationChange,
+} from "../domain/syncOperations";
+import {
+  PURCHASE_STATUS_LABELS,
+  type PurchaseMark,
+  type RoomSyncPhase,
+  type RoomSyncView,
+  type SharingSync,
+  type SharingSyncState,
+  type SyncAttention,
+  type SyncAttentionKind,
+  type SyncNotice,
+} from "../domain/syncState";
+import {
+  SHARING_RECORD_SCHEMA_VERSION,
+  type ReplicaRecord,
+  type RoomLinkRecord,
+  type SharingRole,
+  type SharingRuntime,
+} from "../types";
+import type { SharingClientSession } from "./sharingClient";
+import {
+  createMapRouteSession,
+  type MapRouteDependencies,
+  type MapRouteSession,
+} from "./sharingMapRouteSync";
+import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
+
+export const MEMBER_CONTENT_NOTICE =
+  "共有中のイベントでは、品目の内容の変更・追加・削除は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
+export const UNSHAREABLE_NOTICE =
+  "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
+export const OFFLINE_CONTENT_NOTICE =
+  "サーバーとつながっていない間に行った、品目の内容の変更・追加・削除は、自動では送りません。つながってから、「要確認」で内容を確かめて送ってください。";
+
+const HEARTBEAT_MS = 2 * 60_000;
+const RETRY_FIRST_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+export const QUOTA_RETRY_MS = 10 * 60_000;
+/** A retry waits its time give or take this share of it. */
+const RETRY_JITTER = 0.2;
+/** A send without an answer for this long counts as an answer that was lost. */
+export const SEND_TIMEOUT_MS = 20_000;
+/** A read that asks whether the server can be reached, and the heartbeat. */
+export const PROBE_TIMEOUT_MS = 15_000;
+/** Coming back to the app asks the server at most this often. */
+const PROBE_MIN_GAP_MS = 30_000;
+/**
+ * While the screen is open and the room is connected, the server is asked
+ * this often whether it can still be reached: one read of the room
+ * (2026-12-14, the user's decision; plan 5.6). A lost connection that the
+ * browser does not report is noticed within this time and the time a read
+ * may take.
+ */
+export const PROBE_INTERVAL_MS = 90_000;
+/** A refused login is tried again this often; the SDK renews it meanwhile. */
+const AUTH_RETRY_LIMIT = 3;
+const NOTICE_LIMIT = 20;
+
+/**
+ * What the browser says about the connection and the screen. A hint only:
+ * it starts a request, and the request's result decides (SHR-OFF-007).
+ */
+export type ConnectivityHint = "online" | "offline" | "visible";
+
+function browserConnectivity(
+  listener: (hint: ConnectivityHint) => void,
+): () => void {
+  if (typeof window === "undefined" || typeof document === "undefined")
+    return () => {};
+  const online = (): void => listener("online");
+  const offline = (): void => listener("offline");
+  const shown = (): void => {
+    if (document.visibilityState === "visible") listener("visible");
+  };
+  window.addEventListener("online", online);
+  window.addEventListener("offline", offline);
+  document.addEventListener("visibilitychange", shown);
+  return () => {
+    window.removeEventListener("online", online);
+    window.removeEventListener("offline", offline);
+    document.removeEventListener("visibilitychange", shown);
+  };
+}
+
+export interface SharingSyncDependencies {
+  runtime: Pick<
+    SharingRuntime,
+    | "getState"
+    | "subscribe"
+    | "listReplicas"
+    | "storeReplicas"
+    | "listOutbox"
+    | "storeOutbox"
+    | "readDeviceSettings"
+    | "storeDeviceSettings"
+  >;
+  /** The signed-in account and the server; null while signed out. */
+  session(): SharingClientSession | null;
+  subscribeSession(listener: () => void): () => void;
+  application: ExternalItemChangePort;
+  /**
+   * What the sharing of maps, halls, per-day settings and routes needs.
+   * Without it a room shares its items only.
+   */
+  shared?: Omit<MapRouteDependencies, "newId">;
+  now?(): number;
+  newId?(): string;
+  /** Runs `work` after `ms`; returns the function that cancels it. */
+  schedule?(work: () => void, ms: number): () => void;
+  /** Whether the app is in front; the heartbeat runs only then. */
+  visible?(): boolean;
+  /** A number from 0 up to 1, for the jitter of the retries. */
+  random?(): number;
+  /** Tells `listener` the browser's hints; returns the function that ends it. */
+  connectivity?(listener: (hint: ConnectivityHint) => void): () => void;
+}
+
+export type { SharingSync };
+
+type ItemState = SharedItemFields | null;
+
+interface ItemSync {
+  itemId: string;
+  server: ServerItemRecord | null;
+  view: { fields: ItemState; version: number };
+  /** What the sharing database holds for the item. */
+  storedVersion: number | null;
+  storedTime: boolean;
+  /** Sent, and the answer is not known yet. A retry sends it unchanged. */
+  inflight: ItemOperation | null;
+  queued: ItemOperation[];
+  /** Waiting for the user's answer; nothing is sent or applied meanwhile. */
+  held: boolean;
+  /** A change of this device that must be undone in the local event. */
+  revert: boolean;
+  /** What a request in progress is writing into the local event. */
+  applying: { fields: ItemState; version: number } | null;
+}
+
+interface Room {
+  roomId: string;
+  eventName: string;
+  /** The room link this session was started from. */
+  link: RoomLinkRecord;
+  uid: string;
+  role: SharingRole;
+  server: SharingServerApi;
+  alive: boolean;
+  phase: RoomSyncPhase;
+  stopCode: SharingServerErrorCode | null;
+  /**
+   * Set while the room is stopped because the event is not the one the room
+   * was shared from. Such a room is not connected again as it is: when the
+   * event fits again, the session of the room starts anew.
+   */
+  linkStop: RoomLinkStopCause | null;
+  /** The first comparison with the server and with the local event is done. */
+  ready: boolean;
+  /**
+   * The local event has been compared with what this device knows of the
+   * room: at the start with the stored records and the outbox (design 10.2),
+   * otherwise with the first answer of the server. From then on the changes
+   * of this device are collected, also while the server is not yet reached.
+   */
+  scanned: boolean;
+  items: Map<string, ItemSync>;
+  /** Items with a change to send. */
+  active: Set<string>;
+  attention: Map<string, SyncAttention>;
+  members: readonly MemberDocument[];
+  membersKnown: boolean;
+  lastList: readonly ShoppingItem[] | null;
+  lastSeen: Map<string, ShoppingItem>;
+  needsApply: Set<string>;
+  reapply: Map<string, ItemState>;
+  toStore: Map<string, ReplicaRecord>;
+  detach: Array<() => void>;
+  timers: Set<() => void>;
+  sending: boolean;
+  /** One operation per request, to find the one the server refuses. */
+  solo: boolean;
+  denials: number;
+  sendDelay: number;
+  connectDelay: number;
+  /** False while a listener reported that it lost the server. */
+  listening: boolean;
+  applyRunning: boolean;
+  applyAgain: boolean;
+  applyDelay: number;
+  scanScheduled: boolean;
+  pumpScheduled: boolean;
+  storeScheduled: boolean;
+  burst: { sent: number; synced: number; rejected: number };
+  marks: ReadonlyMap<string, PurchaseMark>;
+  marksDirty: boolean;
+  lastConfirmedAt: number | null;
+  /** The maps and routes of the room; null where they are not shared. */
+  shared: MapRouteSession | null;
+  /** The outbox as the sharing database holds it, by operation ID. */
+  outbox: Map<string, ReadOutboxRecord>;
+  /** The writes of the outbox, one after the other. */
+  outboxWork: Promise<void>;
+  outboxScheduled: boolean;
+  /**
+   * Records of an earlier session that are not sent again (the room had
+   * stopped for good). They stay until this session has compared the event
+   * with the server; what still differs is then shown to the user.
+   */
+  isolated: Set<string>;
+  /** Stored records this version cannot read. Never sent, never deleted. */
+  unreadableOutbox: number;
+  /**
+   * The operations a request has carried: `flying` while it is on its way,
+   * `unknown` once it ended without an answer.
+   */
+  sent: Map<string, "flying" | "unknown">;
+  tries: Map<
+    string,
+    { createdAt: number; attempts: number; lastAttemptAt: number | null }
+  >;
+  /**
+   * The room stopped for a reason after which nothing is sent again as it
+   * is. The session of the room starts anew when the user asks.
+   */
+  frozen: boolean;
+  /** The server's switch was read for this connection. */
+  gateChecked: boolean;
+  /** Until when the session waits because the free quota ran out. */
+  quotaUntil: number | null;
+  authRetries: number;
+  probing: boolean;
+  lastProbeAt: number;
+  cancelConnect: (() => void) | null;
+  cancelSend: (() => void) | null;
+  connectAttempt: number;
+}
+
+/** A request that got no answer in time. */
+const timedOut = (): SharingServerError => new SharingServerError("network");
+
+const sameState = (a: ItemState, b: ItemState): boolean =>
+  a === null || b === null ? a === b : sharedItemFieldsEqual(a, b);
+const localState = (item: ShoppingItem | null | undefined): ItemState =>
+  item ? toSharedItemFields(item) : null;
+const serverState = (sync: ItemSync): ItemState =>
+  sync.server && !sync.server.deleted ? sync.server.fields : null;
+const labelOf = (fields: ItemState): string =>
+  fields
+    ? [fields.circle, fields.title].filter((part) => part !== "").join(" / ") ||
+      `${fields.block}-${fields.number}`
+    : "（品目）";
+/** The change an operation carries, without what belongs to one request. */
+const changeOf = (operation: ItemOperation): ItemOperationChange =>
+  operation.kind === "delete"
+    ? { kind: "delete" }
+    : operation.kind === "create"
+      ? { kind: "create", fields: operation.fields }
+      : operation.kind === "content"
+        ? { kind: "content", fields: operation.fields }
+        : { kind: "purchase", fields: operation.fields };
+const codeOf = (error: unknown): SharingServerErrorCode =>
+  isSharingServerError(error) ? error.code : "network";
+
+/** Why a room cannot be followed, from its document; null when it can. */
+export function roomStopCode(
+  room: RoomDocument | null,
+  uid: string,
+  now: number,
+): SharingServerErrorCode | null {
+  if (!room) return "room_not_found";
+  if (!room.memberUids.includes(uid)) return "member_inactive";
+  if (room.protocolVersion !== SHARING_PROTOCOL_VERSION)
+    return "protocol_mismatch";
+  if (room.status === "closed") return "room_closed";
+  if (room.expiresAt <= now) return "room_expired";
+  if (room.status === "initializing") return "room_initializing";
+  return null;
+}
+
+export function createSharingSync(
+  dependencies: SharingSyncDependencies,
+): SharingSync {
+  const { runtime, application } = dependencies;
+  const now = dependencies.now ?? Date.now;
+  const newId = dependencies.newId ?? (() => crypto.randomUUID());
+  const schedule =
+    dependencies.schedule ??
+    ((work: () => void, ms: number) => {
+      const timer = setTimeout(work, ms);
+      return () => clearTimeout(timer);
+    });
+  const visible =
+    dependencies.visible ??
+    (() =>
+      typeof document === "undefined" ||
+      document.visibilityState === "visible");
+  const random = dependencies.random ?? Math.random;
+  /** A retry's wait, give or take a fifth, so devices do not retry in step. */
+  const jittered = (ms: number): number =>
+    Math.round(ms * (1 - RETRY_JITTER + 2 * RETRY_JITTER * random()));
+
+  const rooms = new Map<string, Room>();
+  /**
+   * The operations of rooms that stopped for good in this tab, by room: a
+   * session that follows such a room again does not send them.
+   */
+  const gaveUp = new Map<string, Set<string>>();
+  /** The members whose routes the user looks at, by room. */
+  const routeWatch = new Map<string, readonly string[]>();
+  const listeners = new Set<() => void>();
+  let notices: SyncNotice[] = [];
+  let noticeSequence = 0;
+  let noticesMuted = false;
+  /** The user set it in this tab; the stored setting no longer applies. */
+  let mutedChosenHere = false;
+  let state: SharingSyncState = { rooms: [], notices, noticesMuted };
+  let stopped = false;
+  let publishQueued = false;
+
+  // ── publishing ────────────────────────────────────────────────────────
+  const buildMarks = (room: Room): ReadonlyMap<string, PurchaseMark> => {
+    const members = new Map(room.members.map((member) => [member.uid, member]));
+    const marks = new Map<string, PurchaseMark>();
+    for (const sync of room.items.values()) {
+      const record = sync.server;
+      if (!record || record.deleted || !record.purchaseUpdatedByUid) continue;
+      if (record.fields.purchaseStatus === "None") continue;
+      const member = members.get(record.purchaseUpdatedByUid);
+      if (!member) continue;
+      const previous = room.marks.get(sync.itemId);
+      const self = member.uid === room.uid;
+      // The same object while nothing changed: a row reads it by identity.
+      marks.set(
+        sync.itemId,
+        previous &&
+          previous.uid === member.uid &&
+          previous.nickname === member.nickname &&
+          previous.color === member.color
+          ? previous
+          : {
+              uid: member.uid,
+              nickname: member.nickname,
+              color: member.color,
+              self,
+            },
+      );
+    }
+    return marks;
+  };
+  const viewOf = (room: Room): RoomSyncView => {
+    if (room.marksDirty) {
+      room.marks = buildMarks(room);
+      room.marksDirty = false;
+    }
+    let pendingCount = 0;
+    let unknownCount = 0;
+    for (const itemId of room.active) {
+      const sync = room.items.get(itemId);
+      if (!sync) continue;
+      pendingCount += sync.queued.length + (sync.inflight ? 1 : 0);
+      if (
+        sync.inflight &&
+        room.sent.get(sync.inflight.operationId) === "unknown"
+      )
+        unknownCount += 1;
+    }
+    return {
+      roomId: room.roomId,
+      eventName: room.eventName,
+      role: room.role,
+      uid: room.uid,
+      phase: room.phase,
+      stopCode: room.stopCode,
+      linkStop: room.linkStop,
+      pendingCount,
+      unknownCount,
+      isolatedCount: room.isolated.size + room.unreadableOutbox,
+      quotaRetryAt: room.phase === "reconnecting" ? room.quotaUntil : null,
+      attention: [...room.attention.values()],
+      members: room.members,
+      marks: room.marks,
+      lastConfirmedAt: room.lastConfirmedAt,
+      ...(room.shared
+        ? { maps: room.shared.maps(), routes: room.shared.routes() }
+        : {}),
+    };
+  };
+  const publish = (): void => {
+    if (publishQueued || stopped) return;
+    publishQueued = true;
+    queueMicrotask(() => {
+      publishQueued = false;
+      if (stopped) return;
+      // Whatever changed may have changed what the outbox has to hold.
+      for (const room of rooms.values()) scheduleOutbox(room);
+      state = {
+        rooms: [...rooms.values()].map(viewOf),
+        notices,
+        noticesMuted,
+      };
+      for (const listener of [...listeners]) listener();
+    });
+  };
+  const notify = (text: string, tone: SyncNotice["tone"]): void => {
+    if (noticesMuted && tone === "info") return;
+    if (notices.some((entry) => entry.text === text)) return;
+    notices = [
+      ...notices.slice(-(NOTICE_LIMIT - 1)),
+      { id: ++noticeSequence, text, tone },
+    ];
+    publish();
+  };
+  const muteNotices = (muted: boolean): void => {
+    noticesMuted = muted;
+    if (muted) notices = notices.filter((notice) => notice.tone !== "info");
+    publish();
+  };
+  const setPhase = (room: Room, phase: RoomSyncPhase): void => {
+    if (room.phase === phase) return;
+    room.phase = phase;
+    publish();
+    // The maps and routes that waited for the server are handled now.
+    if (phase === "live" && room.ready) room.shared?.resume();
+  };
+  const later = (room: Room, work: () => void, ms: number): (() => void) => {
+    const cancel = schedule(() => {
+      room.timers.delete(cancel);
+      if (room.alive) work();
+    }, ms);
+    room.timers.add(cancel);
+    return () => {
+      room.timers.delete(cancel);
+      cancel();
+    };
+  };
+  /**
+   * `work`, given up after `ms`: the returned promise then rejects as a
+   * failure of the network. An answer that still comes goes to `late`.
+   */
+  const withTimeout = <T>(
+    room: Room,
+    work: Promise<T>,
+    ms: number,
+    late?: (value: T) => void,
+  ): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      let over = false;
+      const cancel = later(
+        room,
+        () => {
+          over = true;
+          reject(timedOut());
+        },
+        ms,
+      );
+      work.then(
+        (value) => {
+          if (over) {
+            if (room.alive) late?.(value);
+            return;
+          }
+          cancel();
+          resolve(value);
+        },
+        (error: unknown) => {
+          if (over) return;
+          cancel();
+          reject(error);
+        },
+      );
+    });
+
+  // ── the sharing database ──────────────────────────────────────────────
+  /** What the outbox has to hold now: the unconfirmed purchase changes. */
+  const outboxOf = (room: Room): Map<string, ReadOutboxRecord> => {
+    const wanted = new Map<string, ReadOutboxRecord>();
+    // Kept as they are until this session has compared the event.
+    for (const operationId of room.isolated) {
+      const record = room.outbox.get(operationId);
+      if (record) wanted.set(operationId, record);
+    }
+    const blocked = room.phase === "stopped";
+    for (const itemId of room.active) {
+      const sync = room.items.get(itemId);
+      if (!sync) continue;
+      const operations = sync.inflight
+        ? [sync.inflight, ...sync.queued]
+        : sync.queued;
+      for (const operation of operations) {
+        // Only the purchase record is kept for later (SHR-OFF-001).
+        if (operation.kind !== "purchase") continue;
+        const tries = room.tries.get(operation.operationId) ?? {
+          createdAt: now(),
+          attempts: 0,
+          lastAttemptAt: null,
+        };
+        room.tries.set(operation.operationId, tries);
+        const sent = room.sent.get(operation.operationId);
+        wanted.set(operation.operationId, {
+          schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+          operationId: operation.operationId,
+          roomId: room.roomId,
+          uid: room.uid,
+          itemId: operation.itemId,
+          kind: "purchase",
+          fields: operation.fields,
+          expectedVersion: operation.expectedVersion,
+          state: blocked
+            ? "blocked"
+            : sent === "flying"
+              ? "sending"
+              : sent === "unknown"
+                ? "outcome_unknown"
+                : "queued",
+          blockedCode: blocked ? (room.stopCode ?? "link") : null,
+          ...tries,
+        });
+      }
+    }
+    return wanted;
+  };
+  /** Brings the stored outbox in line; resolves when it has been written. */
+  const flushOutbox = (room: Room): Promise<void> => {
+    room.outboxScheduled = false;
+    const wanted = outboxOf(room);
+    const records: ReadOutboxRecord[] = [];
+    const removed: string[] = [];
+    for (const [operationId, record] of wanted) {
+      const stored = room.outbox.get(operationId);
+      if (
+        !stored ||
+        stored.state !== record.state ||
+        stored.blockedCode !== record.blockedCode ||
+        stored.expectedVersion !== record.expectedVersion ||
+        stored.attempts !== record.attempts
+      )
+        records.push(record);
+    }
+    for (const operationId of room.outbox.keys())
+      if (!wanted.has(operationId)) {
+        removed.push(operationId);
+        room.sent.delete(operationId);
+        room.tries.delete(operationId);
+      }
+    if (!records.length && !removed.length) return room.outboxWork;
+    room.outbox = wanted;
+    // A write that fails leaves the changes in this session's memory. After
+    // a restart they are found as a difference and shown to the user.
+    room.outboxWork = room.outboxWork
+      .then(() => runtime.storeOutbox(records, removed))
+      .catch(() => {});
+    return room.outboxWork;
+  };
+  function scheduleOutbox(room: Room): void {
+    if (room.outboxScheduled || !room.alive) return;
+    room.outboxScheduled = true;
+    later(room, () => void flushOutbox(room), 0);
+  }
+
+  const flushStore = (room: Room): void => {
+    room.storeScheduled = false;
+    if (!room.toStore.size) return;
+    const records = [...room.toStore.values()];
+    room.toStore.clear();
+    // A record that could not be stored is stored at the item's next change;
+    // until then a restart treats the item as not yet compared.
+    void runtime.storeReplicas(records).catch(() => {
+      for (const record of records) {
+        const sync = room.items.get(record.itemId);
+        if (sync) sync.storedVersion = null;
+      }
+    });
+  };
+  const store = (room: Room, sync: ItemSync): void => {
+    const record = sync.server;
+    if (!record || record.rowVersion !== sync.view.version) return;
+    const timed = record.updatedAt !== null;
+    if (sync.storedVersion === record.rowVersion && (sync.storedTime || !timed))
+      return;
+    sync.storedVersion = record.rowVersion;
+    sync.storedTime = timed;
+    room.toStore.set(sync.itemId, {
+      schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+      roomId: room.roomId,
+      itemId: sync.itemId,
+      rowVersion: record.rowVersion,
+      item: record.fields,
+      deleted: record.deleted,
+      updatedAt: record.updatedAt,
+      purchaseUpdatedByUid: record.purchaseUpdatedByUid,
+      purchaseUpdatedAt: record.purchaseUpdatedAt,
+    });
+    if (room.storeScheduled) return;
+    room.storeScheduled = true;
+    later(room, () => flushStore(room), 0);
+  };
+
+  // ── one item ──────────────────────────────────────────────────────────
+  const itemOf = (room: Room, itemId: string): ItemSync => {
+    let sync = room.items.get(itemId);
+    if (!sync) {
+      sync = {
+        itemId,
+        server: null,
+        view: { fields: null, version: 0 },
+        storedVersion: null,
+        storedTime: false,
+        inflight: null,
+        queued: [],
+        held: false,
+        revert: false,
+        applying: null,
+      };
+      room.items.set(itemId, sync);
+    }
+    return sync;
+  };
+  const dropQueued = (room: Room, sync: ItemSync): void => {
+    sync.queued = [];
+    if (!sync.inflight) room.active.delete(sync.itemId);
+  };
+  const liveItemCount = (room: Room): number => {
+    let count = 0;
+    for (const sync of room.items.values())
+      if (serverState(sync) || sync.inflight?.kind === "create") count += 1;
+    return count;
+  };
+  const attend = (
+    room: Room,
+    sync: ItemSync,
+    kind: SyncAttentionKind,
+    device: ItemState,
+    changes: readonly ItemFieldChange[],
+  ): void => {
+    const sendable =
+      room.role === "host"
+        ? changes
+        : changes.filter((change) => change.kind === "purchase");
+    room.attention.set(sync.itemId, {
+      roomId: room.roomId,
+      itemId: sync.itemId,
+      kind,
+      label: labelOf(device ?? serverState(sync) ?? sync.view.fields),
+      device,
+      server: serverState(sync),
+      serverChangedByUid: sync.server?.purchaseUpdatedByUid ?? null,
+      changes: sendable,
+      canReapply:
+        (kind === "conflict" || kind === "held" || kind === "offline") &&
+        sendable.length > 0,
+    });
+  };
+  /** Attention kinds whose changes are told from `view` each time. */
+  const followsView = (kind: SyncAttentionKind | undefined): boolean =>
+    kind === "held" || kind === "offline";
+  /** Nothing is sent for the item until the user has answered. */
+  const hold = (
+    room: Room,
+    sync: ItemSync,
+    kind: SyncAttentionKind,
+    device: ItemState,
+    changes: readonly ItemFieldChange[],
+  ): void => {
+    sync.held = true;
+    dropQueued(room, sync);
+    attend(room, sync, kind, device, changes);
+  };
+  const applyChanges = (
+    fields: ItemState,
+    changes: readonly ItemFieldChange[],
+  ): ItemState =>
+    changes.reduce<ItemState>(
+      (state, change) => applyItemChange(state, change),
+      fields,
+    );
+  /**
+   * A change from before this session, as the fields in which the local item
+   * differs from `view`: the state in which the item last agreed with the
+   * server (the stored record). Without that state, or when those fields do
+   * not fit what the server holds now, the whole difference from the server.
+   */
+  const heldChanges = (sync: ItemSync, local: ItemState): ItemFieldChange[] =>
+    touchedItemChanges(sync.view.fields, local, serverState(sync)) ??
+    diffItemChanges(serverState(sync), local);
+  const scheduleApply = (room: Room): void => {
+    if (room.applyRunning) {
+      room.applyAgain = true;
+      return;
+    }
+    room.applyRunning = true;
+    later(room, () => void runApply(room), 0);
+  };
+  const schedulePump = (room: Room): void => {
+    if (room.pumpScheduled) return;
+    room.pumpScheduled = true;
+    later(
+      room,
+      () => {
+        room.pumpScheduled = false;
+        void pump(room);
+      },
+      0,
+    );
+  };
+
+  /**
+   * Brings the local item in line with the server when this device has no
+   * change of its own for it, and records that they agree when they do.
+   */
+  const reconcile = (room: Room, sync: ItemSync, local: ItemState): void => {
+    if (sync.inflight || sync.queued.length || sync.held) return;
+    const server = serverState(sync);
+    if (!sync.revert && sameState(local, server)) {
+      room.needsApply.delete(sync.itemId);
+      sync.applying = null;
+      sync.view = { fields: server, version: sync.server?.rowVersion ?? 0 };
+      store(room, sync);
+      return;
+    }
+    // A difference from `view` is a change of this device the next look at
+    // the saved items turns into an operation; it is not overwritten here.
+    if (!sync.revert && !sameState(local, sync.view.fields)) return;
+    room.needsApply.add(sync.itemId);
+    scheduleApply(room);
+  };
+
+  /** A change of this device, found in the saved items: what to send. */
+  const generate = (
+    room: Room,
+    sync: ItemSync,
+    base: ItemState,
+    local: ItemState,
+  ): void => {
+    let changes = diffItemChanges(base, local);
+    if (room.role !== "host") {
+      const purchases = changes.filter((change) => change.kind === "purchase");
+      if (purchases.length !== changes.length) {
+        // Only the host changes the content: this part is undone here.
+        const kept =
+          base &&
+          local &&
+          isValidSharedItem({ ...base, ...purchaseFieldsOf(local) });
+        changes = kept ? purchases : [];
+        sync.revert = true;
+        room.needsApply.add(sync.itemId);
+        scheduleApply(room);
+        notify(MEMBER_CONTENT_NOTICE, "warning");
+      }
+    } else if (
+      (local !== null && !isValidSharedItem(local)) ||
+      (base === null &&
+        local !== null &&
+        !sync.inflight &&
+        liveItemCount(room) >= SHARING_LIMITS.roomItemCount)
+    ) {
+      hold(room, sync, "unshareable", local, []);
+      notify(UNSHAREABLE_NOTICE, "warning");
+      return;
+    } else if (
+      room.phase !== "live" &&
+      changes.some((change) => change.kind !== "purchase")
+    ) {
+      // Only the purchase record waits for the server by itself
+      // (SHR-OFF-001). A change of the content made while the server cannot
+      // be reached is sent once the user has seen it next to the server's.
+      hold(room, sync, "offline", local, heldChanges(sync, local));
+      notify(OFFLINE_CONTENT_NOTICE, "warning");
+      return;
+    }
+    sync.queued = changes.map((change) => ({
+      ...change,
+      operationId: newId(),
+      itemId: sync.itemId,
+      // Set when the operation is sent: the version `view` has then.
+      expectedVersion: 0,
+    }));
+    if (sync.queued.length) {
+      room.active.add(sync.itemId);
+      schedulePump(room);
+    } else if (!sync.inflight) room.active.delete(sync.itemId);
+  };
+
+  /** Looks at one saved item (null: the event has no such item). */
+  const evaluate = (
+    room: Room,
+    itemId: string,
+    item: ShoppingItem | null,
+    startup: boolean,
+  ): void => {
+    if (!item && !room.items.has(itemId)) return;
+    const sync = itemOf(room, itemId);
+    const local = localState(item);
+    if (sync.applying && sameState(local, sync.applying.fields)) {
+      // The request of this session has landed.
+      sync.view = sync.applying;
+      sync.applying = null;
+    }
+    if (sync.held) {
+      const attention = room.attention.get(itemId);
+      if (sameState(local, serverState(sync))) {
+        sync.held = false;
+        room.attention.delete(itemId);
+        reconcile(room, sync, local);
+        return;
+      }
+      if (
+        attention?.kind === "unshareable" &&
+        (local === null || isValidSharedItem(local))
+      ) {
+        // The user corrected the value: it is looked at like a new change.
+        sync.held = false;
+        room.attention.delete(itemId);
+      } else {
+        if (attention && followsView(attention.kind))
+          attend(room, sync, attention.kind, local, heldChanges(sync, local));
+        else if (attention)
+          room.attention.set(itemId, {
+            ...attention,
+            device: local,
+            label: labelOf(local ?? attention.server),
+          });
+        return;
+      }
+    }
+    const base = sync.inflight
+      ? applyItemChange(sync.view.fields, sync.inflight)
+      : sync.view.fields;
+    if (sameState(local, base)) {
+      dropQueued(room, sync);
+      sync.revert = false;
+      reconcile(room, sync, local);
+      return;
+    }
+    if (startup) {
+      if (sync.inflight || sync.queued.length) {
+        // The operations of the stored outbox account for what this device
+        // holds: they go on as they are, under their own IDs.
+        if (sameState(local, applyChanges(base, sync.queued))) {
+          room.active.add(itemId);
+          return;
+        }
+        // The outbox does not hold the device's last change (the tab ended
+        // before it was stored): nothing of it is sent before the user has
+        // seen both values.
+        sync.inflight = null;
+        dropQueued(room, sync);
+      }
+      // The server already holds what this device holds: nothing to send.
+      if (sameState(local, serverState(sync))) reconcile(room, sync, local);
+      else {
+        const changes = heldChanges(sync, local);
+        if (
+          sameState(applyChanges(serverState(sync), changes), serverState(sync))
+        ) {
+          // What this device changed is what the server holds as well (the
+          // change arrived, and its answer was lost): the rest of the item
+          // follows the server like an item this device did not change.
+          sync.view = { fields: local, version: sync.view.version };
+          reconcile(room, sync, local);
+        }
+        // A change from before this session: the operation that carried it
+        // is gone, so it is sent only after the user has seen both values.
+        else hold(room, sync, "held", local, changes);
+      }
+      return;
+    }
+    generate(room, sync, base, local);
+  };
+
+  // ── the event the room is linked to ───────────────────────────────────
+  /**
+   * Why the saved event cannot be the one the room was shared from; null
+   * when it can (design 5.1, the rule of `resolveRoomLink`). The room's
+   * items are those the server confirmed to this device, deleted ones
+   * included, and the items this session itself is adding to the room.
+   */
+  const linkStopOf = (
+    room: Room,
+    list: readonly ShoppingItem[] | null,
+  ): RoomLinkStopCause | null => {
+    const known: string[] = [];
+    let confirmed = false;
+    for (const sync of room.items.values())
+      if (sync.server) {
+        confirmed = true;
+        known.push(sync.itemId);
+      } else if (
+        sync.inflight?.kind === "create" ||
+        sync.queued.some((operation) => operation.kind === "create")
+      )
+        known.push(sync.itemId);
+    const resolution = resolveRoomLink(
+      room.link,
+      // A room the server holds no item of fits any event.
+      confirmed ? known : [],
+      list ? { [room.eventName]: list.map((item) => item.id) } : {},
+      [room.link],
+    );
+    return resolution.status === "stopped" ? resolution.cause : null;
+  };
+  /**
+   * Checks the saved event against the room's items. When they do not fit,
+   * sending and receiving stop here, before anything of that event is
+   * compared with the room, and false is returned.
+   */
+  const linkHolds = (
+    room: Room,
+    list: readonly ShoppingItem[] | null,
+  ): boolean => {
+    const cause = linkStopOf(room, list);
+    if (cause === null) {
+      room.linkStop = null;
+      return true;
+    }
+    room.linkStop = cause;
+    room.lastList = list;
+    // The open questions compare the room with an event that is not its own.
+    room.attention.clear();
+    stopRoom(room, null);
+    return false;
+  };
+
+  /** Looks at the saved items of the room's event. */
+  const scan = (room: Room, startup = false): boolean => {
+    room.scanScheduled = false;
+    if (room.linkStop) return false;
+    const list = application.readItems(room.eventName);
+    if (!list) {
+      // At the start, a room whose event is not here stops. Later the room
+      // link follows a rename or a delete, and this session follows the link.
+      if (startup) linkHolds(room, null);
+      return false;
+    }
+    if (list === room.lastList && !startup) return true;
+    // An event that was replaced as a whole (a restored backup, for example)
+    // is not compared with the room: its differences would be sent as
+    // changes of this device.
+    if (!linkHolds(room, list)) return false;
+    if (room.frozen) {
+      // The room ended for this device: what changes here from now on is not
+      // collected for it. If the room is ever followed again, the session
+      // starts anew and shows what differs.
+      room.lastList = list;
+      return true;
+    }
+    const seen = new Map<string, ShoppingItem>();
+    for (const item of list) {
+      seen.set(item.id, item);
+      if (startup || room.lastSeen.get(item.id) !== item)
+        evaluate(room, item.id, item, startup);
+    }
+    for (const itemId of startup ? room.items.keys() : room.lastSeen.keys())
+      if (!seen.has(itemId)) evaluate(room, itemId, null, startup);
+    room.lastSeen = seen;
+    room.lastList = list;
+    publish();
+    return true;
+  };
+
+  // ── applying to the local event ───────────────────────────────────────
+  const computeChanges = (
+    room: Room,
+    items: readonly ShoppingItem[],
+    reapplied: string[],
+  ): ExternalItemChanges | null => {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const changes: {
+      updates: Array<{ itemId: string; fields: SharedItemFields }>;
+      additions: ShoppingItem[];
+      removals: string[];
+    } = { updates: [], additions: [], removals: [] };
+    const add = (itemId: string, local: ItemState, target: ItemState): void => {
+      if (sameState(local, target)) return;
+      if (target === null) changes.removals.push(itemId);
+      else if (local === null)
+        changes.additions.push(toLocalItem(itemId, target));
+      else changes.updates.push({ itemId, fields: target });
+    };
+    reapplied.length = 0;
+    // Nothing of the room is written into an event that is not the room's.
+    if (room.linkStop) return null;
+    for (const [itemId, target] of room.reapply) {
+      // The device's change again, as a change of the local event: the next
+      // look at the saved items sends it.
+      reapplied.push(itemId);
+      add(itemId, localState(byId.get(itemId)), target);
+    }
+    for (const itemId of room.needsApply) {
+      const sync = room.items.get(itemId);
+      if (!sync || sync.held || room.reapply.has(itemId)) continue;
+      const local = localState(byId.get(itemId));
+      if (sync.revert) {
+        const base = sync.view.fields;
+        const keepPurchase =
+          base !== null &&
+          local !== null &&
+          (sync.queued.length > 0 || sync.inflight !== null);
+        add(
+          itemId,
+          local,
+          keepPurchase ? { ...base, ...purchaseFieldsOf(local) } : base,
+        );
+        continue;
+      }
+      if (sync.inflight || sync.queued.length) continue;
+      // The item changed here since it was marked: that change comes first.
+      if (!sameState(local, sync.view.fields)) continue;
+      const target = serverState(sync);
+      sync.applying = { fields: target, version: sync.server?.rowVersion ?? 0 };
+      add(itemId, local, target);
+    }
+    return changes.updates.length ||
+      changes.additions.length ||
+      changes.removals.length
+      ? changes
+      : null;
+  };
+  const runApply = async (room: Room): Promise<void> => {
+    room.applyAgain = false;
+    if (room.linkStop) {
+      room.applyRunning = false;
+      return;
+    }
+    const reapplied: string[] = [];
+    let failed = false;
+    try {
+      await application.applyItemChanges(room.eventName, (items) =>
+        computeChanges(room, items, reapplied),
+      );
+      for (const itemId of reapplied) room.reapply.delete(itemId);
+    } catch {
+      failed = true;
+    }
+    if (!room.alive) return;
+    room.applyRunning = false;
+    // What was saved is looked at now, so the items that landed are settled
+    // before the next round is decided.
+    scan(room);
+    for (const itemId of [...room.needsApply]) {
+      const sync = room.items.get(itemId);
+      if (!sync) room.needsApply.delete(itemId);
+      else if (
+        !sync.revert &&
+        (sync.inflight || sync.queued.length || sync.held)
+      )
+        room.needsApply.delete(itemId);
+    }
+    if (failed) {
+      // The saved state could not be changed now (a save of the user's own
+      // is waiting, for example). Tried again later, never shown as an error.
+      room.applyDelay = Math.min(
+        RETRY_MAX_MS,
+        room.applyDelay ? room.applyDelay * 2 : RETRY_FIRST_MS,
+      );
+      if (room.needsApply.size || room.reapply.size)
+        later(room, () => scheduleApply(room), room.applyDelay);
+      return;
+    }
+    room.applyDelay = 0;
+    if (room.applyAgain) scheduleApply(room);
+    publish();
+  };
+
+  // ── sending ───────────────────────────────────────────────────────────
+  const finishBurst = (room: Room): void => {
+    const { sent, synced, rejected } = room.burst;
+    room.burst = { sent: 0, synced: 0, rejected: 0 };
+    room.solo = false;
+    if (sent > 1 && rejected > 0)
+      notify(
+        `この端末の${sent}件の変更のうち、${synced}件を同期しました。${rejected}件は同期できなかったため、サーバーの内容へ戻しました。「要確認」で対象を確かめられます。`,
+        "warning",
+      );
+  };
+  const settle = (room: Room, result: ItemOperationResult): void => {
+    const sync = room.items.get(result.itemId);
+    const operation = sync?.inflight;
+    if (!sync || operation?.operationId !== result.operationId) return;
+    // The server has answered for it: the outcome is known.
+    room.sent.delete(operation.operationId);
+    if (result.outcome === "not-attempted") {
+      sync.inflight = null;
+      sync.queued.unshift(operation);
+      return;
+    }
+    sync.inflight = null;
+    if (result.server && mergeRecord(sync, result.server) !== "older")
+      room.marksDirty = true;
+    const local = localState(room.lastSeen.get(sync.itemId));
+    room.burst.sent += 1;
+    if (result.outcome === "conflict" || result.outcome === "invalid") {
+      const changes = [operation, ...sync.queued].map(changeOf);
+      dropQueued(room, sync);
+      // For sending again, a lost change is kept as the fields this device
+      // changed since `view`. An operation names every field of its kind, and
+      // sent again as it is, it would undo what another member changed in
+      // the fields this device left alone.
+      const touched =
+        result.outcome === "conflict"
+          ? touchedItemChanges(
+              sync.view.fields,
+              applyChanges(sync.view.fields, changes),
+              serverState(sync),
+            )
+          : null;
+      if (
+        touched &&
+        sameState(applyChanges(serverState(sync), touched), serverState(sync))
+      )
+        // The server holds what this device changed: nothing is left to ask.
+        room.burst.synced += 1;
+      else {
+        room.burst.rejected += 1;
+        attend(
+          room,
+          sync,
+          result.outcome === "conflict" ? "conflict" : "failed",
+          local,
+          touched ?? changes,
+        );
+      }
+      // The change is given up: the local item follows the server next.
+      sync.view = { fields: local, version: sync.server?.rowVersion ?? 0 };
+      sync.revert = false;
+      reconcile(room, sync, local);
+      return;
+    }
+    room.burst.synced += 1;
+    sync.view = {
+      fields: applyItemChange(sync.view.fields, operation),
+      version:
+        result.outcome === "applied" && result.server
+          ? result.server.rowVersion
+          : result.outcome === "confirmed"
+            ? operation.expectedVersion + 1
+            : sync.view.version,
+    };
+    if (!sync.queued.length) room.active.delete(sync.itemId);
+    reconcile(room, sync, local);
+  };
+  const findStopCause = async (
+    room: Room,
+  ): Promise<SharingServerErrorCode | null> => {
+    try {
+      // The rules let every account that is logged in read the switch. A
+      // refusal here means the server lets nothing through (the rules that
+      // deny everything, deployed for a stop): the room is not over for this
+      // member, and it is named as the operator's stop.
+      const gate = await room.server.getRuntimeGate().catch((error) => {
+        throw codeOf(error) === "not_authorized"
+          ? new SharingServerError("sharing_disabled")
+          : error;
+      });
+      if (!gate?.writesEnabled) return "sharing_disabled";
+      if (!gate.protocolVersions.includes(SHARING_PROTOCOL_VERSION))
+        return "protocol_mismatch";
+      return roomStopCode(
+        await room.server.getRoom(room.roomId),
+        room.uid,
+        now(),
+      );
+    } catch (error) {
+      const code = codeOf(error);
+      return code === "not_authorized" ? "member_inactive" : code;
+    }
+  };
+  /** Waits, then sends again: the same operations, under the same IDs. */
+  const retrySend = (room: Room, quota: boolean): void => {
+    if (quota) room.quotaUntil = now() + QUOTA_RETRY_MS;
+    room.sendDelay = quota
+      ? QUOTA_RETRY_MS
+      : Math.min(
+          RETRY_MAX_MS,
+          room.sendDelay ? room.sendDelay * 2 : RETRY_FIRST_MS,
+        );
+    setPhase(room, "reconnecting");
+    room.cancelSend?.();
+    room.cancelSend = later(
+      room,
+      () => {
+        room.cancelSend = null;
+        void pump(room);
+      },
+      quota ? room.sendDelay : jittered(room.sendDelay),
+    );
+    publish();
+  };
+  /** Whether the account of the room is still the one logged in. */
+  const sameAccount = (room: Room): boolean =>
+    dependencies.session()?.uid === room.uid;
+  const sendFailed = async (
+    room: Room,
+    error: unknown,
+    operations: readonly ItemOperation[],
+    unknownBefore: ReadonlySet<string>,
+  ): Promise<void> => {
+    // A failure of the network after the request left: the server may hold
+    // the operations or not. Any other failure wrote nothing.
+    const lost = !isSharingServerError(error)
+      ? true
+      : error.code === "network" && !error.notApplied;
+    for (const { operationId } of operations) {
+      // An answer that came late has settled it meanwhile.
+      if (room.sent.get(operationId) !== "flying") continue;
+      if (lost || unknownBefore.has(operationId))
+        room.sent.set(operationId, "unknown");
+      else room.sent.delete(operationId);
+    }
+    publish();
+    // A room that stopped while the request was on its way stays stopped.
+    if (room.phase === "stopped") return;
+    let code = codeOf(error);
+    if (
+      code === "not_authenticated" &&
+      sameAccount(room) &&
+      room.authRetries < AUTH_RETRY_LIMIT
+    ) {
+      // The SDK renews an expired login by itself: the same operations are
+      // sent again after it.
+      room.authRetries += 1;
+      retrySend(room, false);
+      return;
+    }
+    if (
+      code === "not_authorized" ||
+      code === "revision_conflict" ||
+      code === "invalid_request"
+    ) {
+      // A write that lost against another one can arrive as a refusal: the
+      // same operations are sent again, and the read inside decides.
+      room.denials += 1;
+      if (room.denials <= 2) {
+        schedulePump(room);
+        return;
+      }
+      room.denials = 0;
+      const cause = await findStopCause(room);
+      if (!room.alive) return;
+      if (cause === null) {
+        const waiting = [...room.active].filter(
+          (itemId) => room.items.get(itemId)?.inflight,
+        );
+        if (waiting.length > 1 && !room.solo) {
+          room.solo = true;
+          schedulePump(room);
+          return;
+        }
+        // One operation the server refuses for a reason it does not give.
+        const sync = room.items.get(waiting[0] ?? "");
+        if (sync?.inflight)
+          settle(room, {
+            operationId: sync.inflight.operationId,
+            itemId: sync.itemId,
+            outcome: "invalid",
+            server: sync.server,
+          });
+        publish();
+        schedulePump(room);
+        return;
+      }
+      code = cause;
+    }
+    if (code === "network" || code === "quota_exceeded") {
+      retrySend(room, code === "quota_exceeded");
+      return;
+    }
+    stopRoom(room, code);
+  };
+  async function pump(room: Room): Promise<void> {
+    if (room.sending || !room.ready || !room.alive || room.phase === "stopped")
+      return;
+    // After the free quota ran out nothing is sent before the wait is over,
+    // whatever the user changes meanwhile; the timer of the wait sends it.
+    if (room.quotaUntil !== null && room.quotaUntil > now()) return;
+    const operations: ItemOperation[] = [];
+    const limit = room.solo ? 1 : ROOM_SETTINGS.itemBatchSize;
+    for (const itemId of room.active) {
+      const sync = room.items.get(itemId);
+      if (!sync) {
+        room.active.delete(itemId);
+        continue;
+      }
+      if (!sync.inflight) {
+        const next = sync.queued.shift();
+        if (!next) {
+          room.active.delete(itemId);
+          continue;
+        }
+        next.expectedVersion = next.kind === "create" ? 0 : sync.view.version;
+        sync.inflight = next;
+      }
+      operations.push(sync.inflight);
+      if (operations.length >= limit) break;
+    }
+    if (!operations.length) {
+      // What waited for a retry was settled in another way (an answer that
+      // came late): with the listeners attached, nothing is waited for.
+      if (room.listening && room.phase === "reconnecting") {
+        room.cancelSend?.();
+        room.cancelSend = null;
+        room.sendDelay = 0;
+        room.quotaUntil = null;
+        setPhase(room, "live");
+      }
+      finishBurst(room);
+      publish();
+      return;
+    }
+    room.sending = true;
+    const unknownBefore = new Set<string>();
+    const time = now();
+    for (const operation of operations) {
+      const { operationId } = operation;
+      if (room.sent.get(operationId) === "unknown")
+        unknownBefore.add(operationId);
+      room.sent.set(operationId, "flying");
+      if (operation.kind !== "purchase") continue;
+      const tries = room.tries.get(operationId);
+      room.tries.set(operationId, {
+        createdAt: tries?.createdAt ?? time,
+        attempts: (tries?.attempts ?? 0) + 1,
+        lastAttemptAt: time,
+      });
+    }
+    const landed = (operationId: string): void => {
+      if (room.sent.get(operationId) !== "flying") return;
+      if (unknownBefore.has(operationId)) room.sent.set(operationId, "unknown");
+      else room.sent.delete(operationId);
+    };
+    publish();
+    // The outbox says "on its way" before the request leaves: a tab that
+    // ends now finds the operation again as one without an answer.
+    await flushOutbox(room);
+    if (!room.alive) return;
+    // The room may have stopped while the outbox was being written.
+    if ((room.phase as RoomSyncPhase) === "stopped") {
+      room.sending = false;
+      for (const operation of operations) landed(operation.operationId);
+      publish();
+      return;
+    }
+    let results: ItemOperationResult[];
+    try {
+      results = await withTimeout(
+        room,
+        room.server.commitItemOperations(room.roomId, room.uid, operations),
+        SEND_TIMEOUT_MS,
+        (late) => {
+          // The answer came after all: it settles what it names.
+          for (const result of late) settle(room, result);
+          publish();
+          schedulePump(room);
+        },
+      );
+    } catch (error) {
+      room.sending = false;
+      if (room.alive) await sendFailed(room, error, operations, unknownBefore);
+      return;
+    }
+    room.sending = false;
+    if (!room.alive) return;
+    room.denials = 0;
+    room.sendDelay = 0;
+    room.authRetries = 0;
+    room.cancelSend?.();
+    room.cancelSend = null;
+    for (const result of results) settle(room, result);
+    if (room.listening) {
+      room.quotaUntil = null;
+      setPhase(room, "live");
+    }
+    publish();
+    schedulePump(room);
+  }
+
+  // ── receiving ─────────────────────────────────────────────────────────
+  function mergeRecord(
+    sync: ItemSync,
+    record: ServerItemRecord,
+  ): "newer" | "time" | "older" {
+    const current = sync.server;
+    if (current) {
+      if (record.rowVersion < current.rowVersion) return "older";
+      if (record.rowVersion === current.rowVersion) {
+        // The same version again; it may bring the server's time of a write
+        // of this device.
+        if (current.updatedAt !== null || record.updatedAt === null)
+          return "older";
+        sync.server = record;
+        return "time";
+      }
+    }
+    sync.server = record;
+    return "newer";
+  }
+  const nameOf = (room: Room, uid: string): string =>
+    room.members.find((member) => member.uid === uid)?.nickname ??
+    "ほかのメンバー";
+  const announce = (
+    room: Room,
+    changed: Array<{
+      record: ServerItemRecord;
+      before: ServerItemRecord | null;
+    }>,
+  ): void => {
+    const byAuthor = new Map<string, typeof changed>();
+    for (const entry of changed) {
+      const list = byAuthor.get(entry.record.updatedByUid) ?? [];
+      list.push(entry);
+      byAuthor.set(entry.record.updatedByUid, list);
+    }
+    for (const [uid, entries] of byAuthor) {
+      const name = nameOf(room, uid);
+      if (entries.length > 1) {
+        notify(
+          `${name}さんが${entries.length}件の品目を変更しました。`,
+          "info",
+        );
+        continue;
+      }
+      const { record, before } = entries[0];
+      const label = labelOf(record.fields);
+      const kind = record.lastOperationKind;
+      const status = record.fields.purchaseStatus;
+      notify(
+        kind === "delete"
+          ? `${name}さんが「${label}」を削除しました。`
+          : kind === "create"
+            ? `${name}さんが「${label}」を追加しました。`
+            : kind === "content"
+              ? `${name}さんが「${label}」の内容を変更しました。`
+              : before && before.fields.purchaseStatus === status
+                ? `${name}さんが「${label}」の金額またはメモを変更しました。`
+                : `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+        "info",
+      );
+    }
+  };
+  const itemsArrived = (
+    room: Room,
+    records: readonly ServerItemRecord[],
+    quiet: boolean,
+  ): void => {
+    const changed: Array<{
+      record: ServerItemRecord;
+      before: ServerItemRecord | null;
+    }> = [];
+    for (const record of records) {
+      const sync = itemOf(room, record.itemId);
+      const before = sync.server;
+      const merged = mergeRecord(sync, record);
+      if (merged === "older") continue;
+      room.marksDirty = true;
+      if (merged === "newer" && !quiet && record.updatedByUid !== room.uid)
+        changed.push({ record, before });
+      if (!room.ready) continue;
+      const local = localState(room.lastSeen.get(record.itemId));
+      const attention = room.attention.get(record.itemId);
+      if (sync.held && sameState(local, serverState(sync))) {
+        sync.held = false;
+        room.attention.delete(record.itemId);
+      } else if (sync.held && attention && followsView(attention.kind))
+        // The fields that fit depend on what the server holds.
+        attend(room, sync, attention.kind, local, heldChanges(sync, local));
+      else if (attention)
+        room.attention.set(record.itemId, {
+          ...attention,
+          server: serverState(sync),
+          serverChangedByUid: record.purchaseUpdatedByUid,
+        });
+      reconcile(room, sync, local);
+    }
+    if (changed.length) announce(room, changed);
+    publish();
+  };
+  const membersArrived = (
+    room: Room,
+    members: readonly MemberDocument[],
+  ): void => {
+    if (room.membersKnown) {
+      const before = new Map(
+        room.members.map((member) => [member.uid, member]),
+      );
+      const after = new Set(members.map((member) => member.uid));
+      for (const member of members)
+        if (!before.has(member.uid) && member.uid !== room.uid)
+          notify(`${member.nickname}さんが参加しました。`, "info");
+      for (const member of room.members)
+        if (!after.has(member.uid) && member.uid !== room.uid)
+          notify(`${member.nickname}さんが退出しました。`, "info");
+    }
+    room.members = members;
+    room.membersKnown = true;
+    room.marksDirty = true;
+    publish();
+  };
+
+  // ── the connection of one room ────────────────────────────────────────
+  const detach = (room: Room): void => {
+    for (const release of room.detach.splice(0)) release();
+  };
+  const cancelRetries = (room: Room): void => {
+    room.cancelConnect?.();
+    room.cancelConnect = null;
+    room.cancelSend?.();
+    room.cancelSend = null;
+  };
+  function stopRoom(room: Room, code: SharingServerErrorCode | null): void {
+    detach(room);
+    cancelRetries(room);
+    room.stopCode = code;
+    room.listening = false;
+    room.quotaUntil = null;
+    // After a stop that is not lifted by waiting, nothing this session holds
+    // is sent as it is (SHR-OFF-006): the outbox keeps it as blocked, and a
+    // session that follows the room again starts from the beginning.
+    if (!isResumableStop(code)) room.frozen = true;
+    setPhase(room, "stopped");
+    publish();
+  }
+  const retryConnect = (room: Room, quota: boolean): void => {
+    detach(room);
+    room.listening = false;
+    // Several listeners end together: one wait serves them all.
+    if (room.cancelConnect && !quota) return;
+    if (quota) room.quotaUntil = now() + QUOTA_RETRY_MS;
+    // After the free quota ran out, receiving waits as long as sending does.
+    room.connectDelay = quota
+      ? QUOTA_RETRY_MS
+      : Math.min(
+          RETRY_MAX_MS,
+          room.connectDelay ? room.connectDelay * 2 : RETRY_FIRST_MS,
+        );
+    setPhase(room, "reconnecting");
+    room.cancelConnect?.();
+    room.cancelConnect = later(
+      room,
+      () => {
+        room.cancelConnect = null;
+        void connect(room);
+      },
+      quota ? room.connectDelay : jittered(room.connectDelay),
+    );
+    publish();
+  };
+  const connectionFailed = async (
+    room: Room,
+    error: unknown,
+  ): Promise<void> => {
+    if (!room.alive || room.phase === "stopped") return;
+    detach(room);
+    let code = codeOf(error);
+    if (code === "not_authorized") {
+      // The server does not say why: the room is read to find out.
+      const cause = await findStopCause(room);
+      if (!room.alive) return;
+      code = cause ?? "network";
+    }
+    if (
+      code === "not_authenticated" &&
+      sameAccount(room) &&
+      room.authRetries < AUTH_RETRY_LIMIT
+    ) {
+      // The SDK renews an expired login by itself; tried again after it.
+      room.authRetries += 1;
+      code = "network";
+    }
+    if (code === "network" || code === "quota_exceeded")
+      retryConnect(room, code === "quota_exceeded");
+    else stopRoom(room, code);
+  };
+  const latestTime = (room: Room): ServerTime | null => {
+    let latest: ServerTime | null = null;
+    for (const sync of room.items.values()) {
+      const time = sync.server?.updatedAt;
+      if (time && (!latest || compareServerTime(time, latest) > 0))
+        latest = time;
+    }
+    return latest;
+  };
+  /** Compares with the server by count and sum of versions; reads all when they differ. */
+  const verify = async (room: Room): Promise<void> => {
+    const summary = await room.server.summarizeItems(room.roomId);
+    if (!room.alive || room.linkStop) return;
+    let count = 0;
+    let versionSum = 0;
+    for (const sync of room.items.values())
+      if (sync.server) {
+        count += 1;
+        versionSum += sync.server.rowVersion;
+      }
+    if (summary.count !== count || summary.versionSum !== versionSum) {
+      const records = await room.server.listItems(room.roomId);
+      if (!room.alive || room.linkStop) return;
+      itemsArrived(room, records, true);
+    }
+    room.lastConfirmedAt = now();
+    room.connectDelay = 0;
+    room.authRetries = 0;
+    room.listening = true;
+    if (!room.ready) {
+      // Compared at the start with the stored records, before the server was
+      // reached.
+      const early = room.scanned;
+      if (!early) {
+        // The event is not here (deleted in another way than through the
+        // app), or it holds none of the items the server holds: the room has
+        // stopped.
+        if (!scan(room, true)) return;
+        room.scanned = true;
+      }
+      room.ready = true;
+      // What an earlier session left blocked for good is given up now: the
+      // event has just been compared with the server, and what still differs
+      // waits for the user's answer.
+      room.isolated.clear();
+      gaveUp.delete(room.roomId);
+      for (const sync of room.items.values()) {
+        const item = room.lastSeen.get(sync.itemId) ?? null;
+        const attention = room.attention.get(sync.itemId);
+        if (early && sync.held && attention?.kind === "held") {
+          // A question asked from the stored records: it is asked again of
+          // what the server holds now, which may have settled it.
+          sync.held = false;
+          room.attention.delete(sync.itemId);
+          evaluate(room, sync.itemId, item, true);
+          continue;
+        }
+        const local = localState(item);
+        if (early && sync.held && attention && followsView(attention.kind))
+          attend(room, sync, attention.kind, local, heldChanges(sync, local));
+        reconcile(room, sync, local);
+      }
+    }
+    if (!room.sendDelay) {
+      room.quotaUntil = null;
+      setPhase(room, "live");
+    }
+    publish();
+    schedulePump(room);
+  };
+  async function connect(room: Room): Promise<void> {
+    detach(room);
+    room.cancelConnect?.();
+    room.cancelConnect = null;
+    // Before the server is asked: the event must be the room's (design 5.1).
+    // A room that stopped for its event starts anew (`recheckLink`), not here.
+    // So does one that stopped for good (`refresh`).
+    if (room.linkStop || room.frozen) return;
+    if (!linkHolds(room, application.readItems(room.eventName))) return;
+    // A later call takes over from one that is still waiting for the server.
+    const attempt = ++room.connectAttempt;
+    const current = (): boolean =>
+      room.alive && !room.linkStop && attempt === room.connectAttempt;
+    let document: RoomDocument | null;
+    try {
+      if (!room.gateChecked) {
+        // Once for each start of the sync: with the server's switch closed,
+        // nothing is received either, and the reason is shown.
+        const gate = await room.server.getRuntimeGate();
+        if (!current()) return;
+        if (!gate?.writesEnabled) {
+          stopRoom(room, "sharing_disabled");
+          return;
+        }
+        if (!gate.protocolVersions.includes(SHARING_PROTOCOL_VERSION)) {
+          stopRoom(room, "protocol_mismatch");
+          return;
+        }
+        room.gateChecked = true;
+      }
+      document = await room.server.getRoom(room.roomId);
+    } catch (error) {
+      if (current()) await connectionFailed(room, error);
+      return;
+    }
+    if (!current()) return;
+    const stop = roomStopCode(document, room.uid, now());
+    if (stop) {
+      stopRoom(room, stop);
+      return;
+    }
+    room.stopCode = null;
+    if (room.phase === "stopped") setPhase(room, "starting");
+    const failed = (error: unknown): void => {
+      void connectionFailed(room, error);
+    };
+    let first = true;
+    room.detach.push(
+      room.server.watchRoom(room.roomId, {
+        next: (current) => {
+          const code = roomStopCode(current, room.uid, now());
+          if (code) stopRoom(room, code);
+        },
+        error: failed,
+      }),
+      room.server.watchMembers(room.roomId, {
+        next: (members) => membersArrived(room, members),
+        error: failed,
+      }),
+      room.server.watchItems(room.roomId, latestTime(room), {
+        next: (records) => {
+          itemsArrived(room, records, !room.ready);
+          room.lastConfirmedAt = now();
+          if (first) {
+            first = false;
+            verify(room).catch(failed);
+          } else if (room.ready && !room.sendDelay) {
+            room.listening = true;
+            setPhase(room, "live");
+          }
+        },
+        error: failed,
+        stale: () => {
+          room.listening = false;
+          setPhase(room, "reconnecting");
+        },
+      }),
+    );
+    if (room.shared) room.detach.push(room.shared.connect());
+  }
+  /**
+   * A request made anyway (the heartbeat) or for this purpose (one read of
+   * the room) that did not reach the server: the room waits for the
+   * connection, and says so, without waiting for the listeners to notice.
+   */
+  const unreachable = (room: Room, error: unknown): void => {
+    if (!room.alive || room.phase !== "live") return;
+    if (codeOf(error) === "network") void connectionFailed(room, error);
+  };
+  const heartbeat = (room: Room): void => {
+    later(
+      room,
+      () => {
+        if (room.phase === "live" && visible())
+          void withTimeout(
+            room,
+            room.server.touchMember(room.roomId, room.uid),
+            PROBE_TIMEOUT_MS,
+          ).catch((error: unknown) => unreachable(room, error));
+        heartbeat(room);
+      },
+      HEARTBEAT_MS,
+    );
+  };
+  /** Asks the server whether it can be reached, with one read of the room. */
+  const probe = (room: Room): void => {
+    if (!room.alive || room.phase !== "live" || room.probing) return;
+    room.probing = true;
+    room.lastProbeAt = now();
+    void withTimeout(room, room.server.getRoom(room.roomId), PROBE_TIMEOUT_MS)
+      .then(
+        (document) => {
+          if (!room.alive || room.phase !== "live") return;
+          const code = roomStopCode(document, room.uid, now());
+          if (code) stopRoom(room, code);
+        },
+        (error: unknown) => {
+          // A refusal is the listeners' to explain; only the network counts.
+          unreachable(room, error);
+        },
+      )
+      .then(() => {
+        room.probing = false;
+      });
+  };
+  /** Asks every `PROBE_INTERVAL_MS`, while the screen is open. */
+  const watchConnection = (room: Room): void => {
+    later(
+      room,
+      () => {
+        if (visible()) probe(room);
+        watchConnection(room);
+      },
+      PROBE_INTERVAL_MS,
+    );
+  };
+  /** The server may be reachable again: the waiting is cut short. */
+  const retryNow = (room: Room): void => {
+    if (!room.alive || room.phase !== "reconnecting") return;
+    // The wait after the free quota ran out is not cut short.
+    if (room.quotaUntil !== null && room.quotaUntil > now()) return;
+    cancelRetries(room);
+    room.connectDelay = 0;
+    room.sendDelay = 0;
+    if (room.listening) void pump(room);
+    else void connect(room);
+  };
+  const hinted = (hint: ConnectivityHint): void => {
+    for (const room of [...rooms.values()]) {
+      if (hint === "offline") probe(room);
+      else if (room.phase === "reconnecting") retryNow(room);
+      else if (
+        hint === "visible" &&
+        now() - room.lastProbeAt >= PROBE_MIN_GAP_MS
+      )
+        // After a sleep the timers and the listeners may be behind.
+        probe(room);
+    }
+  };
+  const startRoom = (
+    link: RoomLinkRecord,
+    session: SharingClientSession,
+  ): void => {
+    const room: Room = {
+      roomId: link.roomId,
+      eventName: link.eventName,
+      link,
+      uid: session.uid,
+      role: link.role ?? "member",
+      server: session.server,
+      alive: true,
+      phase: "starting",
+      stopCode: null,
+      linkStop: null,
+      ready: false,
+      scanned: false,
+      items: new Map(),
+      active: new Set(),
+      attention: new Map(),
+      members: [],
+      membersKnown: false,
+      lastList: null,
+      lastSeen: new Map(),
+      needsApply: new Set(),
+      reapply: new Map(),
+      toStore: new Map(),
+      detach: [],
+      timers: new Set(),
+      sending: false,
+      solo: false,
+      denials: 0,
+      sendDelay: 0,
+      connectDelay: 0,
+      listening: false,
+      applyRunning: false,
+      applyAgain: false,
+      applyDelay: 0,
+      scanScheduled: false,
+      pumpScheduled: false,
+      storeScheduled: false,
+      burst: { sent: 0, synced: 0, rejected: 0 },
+      marks: new Map(),
+      marksDirty: false,
+      lastConfirmedAt: null,
+      shared: null,
+      outbox: new Map(),
+      outboxWork: Promise.resolve(),
+      outboxScheduled: false,
+      isolated: new Set(),
+      unreadableOutbox: 0,
+      sent: new Map(),
+      tries: new Map(),
+      frozen: false,
+      gateChecked: false,
+      quotaUntil: null,
+      authRetries: 0,
+      probing: false,
+      lastProbeAt: 0,
+      cancelConnect: null,
+      cancelSend: null,
+      connectAttempt: 0,
+    };
+    if (dependencies.shared) {
+      room.shared = createMapRouteSession(
+        {
+          roomId: room.roomId,
+          eventName: room.eventName,
+          uid: room.uid,
+          role: room.role,
+          server: room.server,
+          live: () => room.alive && room.ready && room.phase === "live",
+          now,
+          later: (work, ms) => void later(room, work, ms),
+          retryWait: (error, backoff) => {
+            if (!isSharingServerError(error, "quota_exceeded"))
+              return jittered(backoff);
+            room.quotaUntil = now() + QUOTA_RETRY_MS;
+            publish();
+            return QUOTA_RETRY_MS;
+          },
+          publish,
+          notify,
+          listenerFailed: (error) => void connectionFailed(room, error),
+        },
+        { ...dependencies.shared, newId },
+      );
+      room.shared.watchRoutes(routeWatch.get(room.roomId) ?? []);
+    }
+    rooms.set(room.roomId, room);
+    publish();
+    void (async () => {
+      // Whether this device holds what it last knew of every item of the
+      // room: only then is the event compared before the server is reached.
+      let stored = 0;
+      let complete = true;
+      try {
+        for (const record of await runtime.listReplicas(room.roomId)) {
+          const fields = parseSharedItemFields(record.item);
+          // A record this version cannot read is not used; the item is read
+          // from the server like one that was never stored.
+          if (!fields) {
+            complete = false;
+            continue;
+          }
+          stored += 1;
+          const sync = itemOf(room, record.itemId);
+          const deleted = record.deleted === true;
+          sync.view = {
+            fields: deleted ? null : fields,
+            version: record.rowVersion,
+          };
+          sync.storedVersion = record.rowVersion;
+          sync.storedTime = isServerTime(record.updatedAt);
+          sync.server = {
+            itemId: record.itemId,
+            rowVersion: record.rowVersion,
+            deleted,
+            fields,
+            updatedAt: isServerTime(record.updatedAt) ? record.updatedAt : null,
+            updatedByUid: "",
+            purchaseUpdatedByUid: record.purchaseUpdatedByUid ?? null,
+            purchaseUpdatedAt: record.purchaseUpdatedAt ?? null,
+            lastOperationId: "",
+            lastOperationKind: "create",
+          };
+        }
+      } catch {
+        // Without the stored records everything is read from the server.
+        complete = false;
+      }
+      if (!room.alive) return;
+      try {
+        const restored: ReadOutboxRecord[] = [];
+        const stale: string[] = [];
+        for (const value of await runtime.listOutbox(room.roomId)) {
+          const record = readOutboxRecord(value, room.roomId);
+          // A record this version cannot read is left where it is, and
+          // nothing is sent from it.
+          if (!record) room.unreadableOutbox += 1;
+          // Another account's change is never sent by this one.
+          else if (record.uid !== room.uid) continue;
+          // From before this device took the room in (again): given up.
+          else if (record.createdAt < link.linkedAt)
+            stale.push(record.operationId);
+          else {
+            room.outbox.set(record.operationId, record);
+            // Blocked for good by an earlier session: not sent again.
+            if (
+              isResumableBlock(record) &&
+              !gaveUp.get(room.roomId)?.has(record.operationId)
+            )
+              restored.push(record);
+            else room.isolated.add(record.operationId);
+          }
+        }
+        if (stale.length) void runtime.storeOutbox([], stale).catch(() => {});
+        restored.sort((a, b) => a.createdAt - b.createdAt);
+        for (const record of restored) {
+          const sync = itemOf(room, record.itemId);
+          const operation = operationOfRecord(record);
+          room.tries.set(record.operationId, {
+            createdAt: record.createdAt,
+            attempts: record.attempts,
+            lastAttemptAt: record.lastAttemptAt,
+          });
+          // A request carried it and no answer is known: it is sent again as
+          // it is, and the read inside the transaction decides (protocol 7).
+          const carried =
+            record.state === "sending" ||
+            record.state === "outcome_unknown" ||
+            (record.state === "blocked" && record.attempts > 0);
+          if (carried && !sync.inflight && !sync.queued.length) {
+            sync.inflight = operation;
+            room.sent.set(record.operationId, "unknown");
+          } else sync.queued.push(operation);
+          room.active.add(record.itemId);
+        }
+      } catch {
+        // Without the outbox the unsent changes are found as differences,
+        // and shown to the user before anything is sent.
+      }
+      if (!room.alive) return;
+      room.marksDirty = true;
+      // The event is compared with the stored records and the outbox now
+      // (design 10.2): what differs is shown, and what the user changes from
+      // here on is collected, whether or not the server can be reached.
+      if (complete && stored > 0 && scan(room, true)) room.scanned = true;
+      heartbeat(room);
+      watchConnection(room);
+      await connect(room);
+    })();
+  };
+  /**
+   * `keep`: the room link is still there (a logout, another tab in charge),
+   * so the outbox is brought up to date for the session that follows the
+   * room next. Without the link the stored records are gone with it.
+   */
+  const endRoom = (room: Room, keep = false): void => {
+    if (keep) {
+      // Whatever the database holds by the time the room is followed again,
+      // the operations of a room that stopped for good are not sent again.
+      if (room.frozen) gaveUp.set(room.roomId, new Set(outboxOf(room).keys()));
+      void flushOutbox(room);
+    }
+    room.alive = false;
+    detach(room);
+    for (const cancel of [...room.timers]) cancel();
+    room.timers.clear();
+    rooms.delete(room.roomId);
+  };
+
+  /** Starts and ends the sessions as the room links and the login change. */
+  const follow = (sessionChanged = false): void => {
+    if (stopped) return;
+    const session = dependencies.session();
+    const current = runtime.getState();
+    const wanted = new Map<string, RoomLinkRecord>();
+    if (
+      session &&
+      current.database === "ready" &&
+      current.lock.role === "owner"
+    )
+      for (const link of current.links)
+        if (link.state === "linked" && link.uid === session.uid && link.role)
+          wanted.set(link.roomId, link);
+    for (const room of [...rooms.values()]) {
+      const link = wanted.get(room.roomId);
+      if (!link || link.eventName !== room.eventName || link.role !== room.role)
+        endRoom(
+          room,
+          current.database === "ready" &&
+            current.links.some((entry) => entry.roomId === room.roomId),
+        );
+      // A room this device is still setting up: looked at again when the
+      // stored records change (the setup stores them when it is done). A
+      // room that stopped for its login: looked at again when the login did.
+      else if (
+        room.phase === "stopped" &&
+        (room.stopCode === "room_initializing" ||
+          (sessionChanged && room.stopCode === "not_authenticated"))
+      )
+        void connect(room);
+    }
+    for (const link of wanted.values())
+      if (!rooms.has(link.roomId) && session) startRoom(link, session);
+    publish();
+  };
+  /**
+   * A room stopped for its event is looked at again when the saved items
+   * changed and when the user asks. When the event fits, the session of the
+   * room starts from the beginning: what differs from the server by then is
+   * a change from before the session, so the user is asked before it is sent.
+   */
+  const recheckLink = (room: Room): void => {
+    room.scanScheduled = false;
+    if (!room.linkStop) return;
+    const list = application.readItems(room.eventName);
+    const cause = linkStopOf(room, list);
+    room.lastList = list;
+    if (cause === null) {
+      endRoom(room);
+      follow();
+      return;
+    }
+    if (cause === room.linkStop) return;
+    room.linkStop = cause;
+    publish();
+  };
+
+  const releaseRuntime = runtime.subscribe(() => follow());
+  const releaseSession = dependencies.subscribeSession(() => follow(true));
+  const releaseConnectivity = (
+    dependencies.connectivity ?? browserConnectivity
+  )(hinted);
+  follow();
+
+  // What the user chose on this device before. A choice made in this tab
+  // while the settings were being read stands.
+  void runtime.readDeviceSettings().then(
+    (settings) => {
+      if (stopped || mutedChosenHere || !settings.noticesMuted) return;
+      muteNotices(true);
+    },
+    () => {},
+  );
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    notifyCommitted(eventLists) {
+      for (const room of rooms.values()) {
+        // Only notes what changed; the sending is done later.
+        if (room.ready && !room.linkStop) room.shared?.committed();
+        if ((!room.scanned && !room.linkStop) || room.scanScheduled) continue;
+        const list = Object.prototype.hasOwnProperty.call(
+          eventLists,
+          room.eventName,
+        )
+          ? eventLists[room.eventName]
+          : null;
+        if (list === room.lastList) continue;
+        // Looked at after the screen has been updated, not inside the save.
+        room.scanScheduled = true;
+        later(
+          room,
+          () => {
+            if (room.linkStop) recheckLink(room);
+            else scan(room);
+          },
+          0,
+        );
+      }
+    },
+    resolveAttention(roomId, itemId, choice) {
+      const room = rooms.get(roomId);
+      const attention = room?.attention.get(itemId);
+      const sync = room?.items.get(itemId);
+      if (!room || !attention) return;
+      room.attention.delete(itemId);
+      publish();
+      if (!sync) return;
+      const item =
+        application
+          .readItems(room.eventName)
+          ?.find((entry) => entry.id === itemId) ?? null;
+      const local = localState(item);
+      if (!sync.held) {
+        if (choice !== "reapply" || !attention.canReapply) return;
+        room.reapply.set(
+          itemId,
+          applyChanges(serverState(sync), attention.changes),
+        );
+        scheduleApply(room);
+        return;
+      }
+      sync.held = false;
+      if (choice === "reapply" && attention.canReapply) {
+        // The user has seen the server's value: the change is made on it.
+        sync.view = {
+          fields: serverState(sync),
+          version: sync.server?.rowVersion ?? 0,
+        };
+        const target = applyChanges(serverState(sync), attention.changes);
+        if (sameState(target, local)) evaluate(room, itemId, item, false);
+        else {
+          // Only what this device changed is sent: the other fields of the
+          // local item take the server's values first, and the look at the
+          // saved items after that sends the difference.
+          room.reapply.set(itemId, target);
+          scheduleApply(room);
+        }
+      } else {
+        sync.view = { fields: local, version: sync.server?.rowVersion ?? 0 };
+        reconcile(room, sync, local);
+      }
+      publish();
+    },
+    dismissNotice(id) {
+      notices = notices.filter((notice) => notice.id !== id);
+      publish();
+    },
+    setNoticesMuted(muted) {
+      mutedChosenHere = true;
+      muteNotices(muted);
+      // Kept for the next start on this device. When it cannot be stored the
+      // choice holds for this tab only.
+      void runtime.storeDeviceSettings({ noticesMuted: muted }).catch(() => {});
+    },
+    async refresh(roomId) {
+      const room = rooms.get(roomId);
+      if (!room) return;
+      if (room.linkStop) {
+        recheckLink(room);
+        return;
+      }
+      if (room.frozen) {
+        // The room had ended for this device. Its session starts from the
+        // beginning: what the device changed meanwhile is not sent as it
+        // is, but shown next to what the server holds (protocol 4.4).
+        endRoom(room, true);
+        follow();
+        return;
+      }
+      if (room.phase === "stopped" || room.phase === "reconnecting") {
+        cancelRetries(room);
+        room.connectDelay = 0;
+        room.sendDelay = 0;
+        room.authRetries = 0;
+        // The user asked: one try is made now, also during the wait after
+        // the free quota ran out. If it fails the same way, the wait starts
+        // again.
+        room.quotaUntil = null;
+        // The server's switch is read again: the user asked.
+        if (room.phase === "stopped") room.gateChecked = false;
+        await connect(room);
+        void pump(room);
+        return;
+      }
+      try {
+        await verify(room);
+        room.shared?.refresh();
+      } catch (error) {
+        await connectionFailed(room, error);
+      }
+    },
+    watchRoutes(roomId, memberUids) {
+      if (memberUids.length) routeWatch.set(roomId, [...memberUids]);
+      else routeWatch.delete(roomId);
+      rooms.get(roomId)?.shared?.watchRoutes(memberUids);
+    },
+    stop() {
+      stopped = true;
+      releaseRuntime();
+      releaseSession();
+      releaseConnectivity();
+      for (const room of [...rooms.values()]) endRoom(room, true);
+      listeners.clear();
+    },
+  };
+}

@@ -15,6 +15,18 @@ import { renderRecoveryRoot, renderWaitingUpdateNotice } from "./recoveryRoot";
 const OUTER_AGENT_HOST_ID = "pwa-outer-agent-host";
 const WAITING_IDENTITY_RETRY_INITIAL_MS = 1000;
 const WAITING_IDENTITY_RETRY_MAX_MS = 30_000;
+// A first install has no worker to answer for the release identity, so one
+// dropped request used to end the start in the recovery screen. Both identity
+// files share these two retries: the first comes quickly because a dropped
+// connection usually works again at once, the second leaves a short
+// disturbance time to pass. A start that cannot succeed reaches the recovery
+// screen at most 1.3 s later than without retries.
+const FIRST_INSTALL_IDENTITY_RETRY_DELAYS_MS: readonly number[] = [300, 1000];
+// The identity file is under 1 KB and is requested after the document and
+// this script have already arrived from the same origin. A request that is
+// still open after 15 s is treated as stalled and counts as one failed
+// attempt, so a slow but working connection is not cut off.
+const FIRST_INSTALL_IDENTITY_REQUEST_TIMEOUT_MS = 15_000;
 
 type WaitingWorkerOwnership = Readonly<{
   generation: number;
@@ -179,20 +191,86 @@ export const appendRoleEntryModule = (
     document.head.appendChild(script);
   });
 
+type CanonicalIdentityRequestResult =
+  | { status: "received"; bytes: string }
+  | { status: "transport-failure"; message: string }
+  | { status: "rejected"; message: string };
+
+const requestCanonicalIdentityBytes = async (
+  fetcher: typeof fetch,
+  url: string,
+): Promise<CanonicalIdentityRequestResult> => {
+  const abortController = new AbortController();
+  const timeout = setTimeout(
+    () => abortController.abort(),
+    FIRST_INSTALL_IDENTITY_REQUEST_TIMEOUT_MS,
+  );
+  try {
+    let response: Response;
+    try {
+      response = await fetcher(url, {
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        signal: abortController.signal,
+      });
+    } catch {
+      return {
+        status: "transport-failure",
+        message: "Release identity request did not complete.",
+      };
+    }
+    if (response.status >= 500) {
+      return {
+        status: "transport-failure",
+        message: `Release identity request returned ${response.status}.`,
+      };
+    }
+    if (!response.ok) {
+      return {
+        status: "rejected",
+        message: `Release identity request returned ${response.status}.`,
+      };
+    }
+    try {
+      return { status: "received", bytes: await response.text() };
+    } catch {
+      return {
+        status: "transport-failure",
+        message: "Release identity response body could not be read.",
+      };
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+// Only a request that did not complete (network error, timeout, 5xx) is
+// repeated. A completed answer is never asked for again: a 4xx status,
+// malformed bytes, and an identity that differs from the runtime all fail
+// closed on the first response.
 const fetchCanonicalIdentity = async (
   fetcher: typeof fetch,
   url: string,
+  remainingRetryDelaysMs: number[],
 ): Promise<{ bytes: string; identity: ReleaseIdentity }> => {
-  const response = await fetcher(url, {
-    cache: "no-store",
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`Release identity request returned ${response.status}.`);
+  for (;;) {
+    const result = await requestCanonicalIdentityBytes(fetcher, url);
+    if (result.status === "received") {
+      return {
+        bytes: result.bytes,
+        identity: parseCanonicalReleaseIdentity(result.bytes),
+      };
+    }
+    const retryDelayMs =
+      result.status === "transport-failure"
+        ? remainingRetryDelaysMs.shift()
+        : undefined;
+    if (retryDelayMs === undefined) throw new Error(result.message);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, retryDelayMs);
+    });
   }
-  const bytes = await response.text();
-  return { bytes, identity: parseCanonicalReleaseIdentity(bytes) };
 };
 
 const verifyWorkerEnvelope = (
@@ -303,13 +381,18 @@ export const startOuterRecoveryAgent = async (
     }
   } else {
     try {
+      const remainingRetryDelaysMs = [
+        ...FIRST_INSTALL_IDENTITY_RETRY_DELAYS_MS,
+      ];
       const stable = await fetchCanonicalIdentity(
         dependencies.fetch,
         "/release-identity.json",
+        remainingRetryDelaysMs,
       );
       const versioned = await fetchCanonicalIdentity(
         dependencies.fetch,
         getVersionedIdentityPath(stable.identity),
+        remainingRetryDelaysMs,
       );
       if (stable.bytes !== versioned.bytes) {
         throw new Error("Stable and versioned release identity bytes differ.");

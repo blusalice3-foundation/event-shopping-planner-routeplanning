@@ -1,0 +1,448 @@
+# 共有・連携機能 要件trace matrix
+
+> 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
+> 反映した（2026-12-12）。M4bとM5で追加した試験と、M5の決定（実行計画5.6）で足した試験を反映した（2026-12-14）。
+> M6で追加した試験を反映した（2026-12-14）
+>
+> [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
+> 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
+> release記録に置く）。
+
+## 1. 読み方
+
+- 対象は、要件の4章から6章の122件である。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
+- 「期待結果」は、検証計画の節の番号である。その節の箇条が、期待結果の正本である。
+- 試験case IDは、要件IDから機械的に作る。`SHR-FLG-001`の自動試験は`A-FLG-001`、手動試験は`M-FLG-001`と
+  する。1つのcaseが複数の試験fileや手順にまたがってよい。試験を書くときは、試験名かcommentに要件IDを
+  入れて、この表から辿れるようにする。
+- 「自動」は、repositoryのcommandで実行できる試験である。種別の意味:
+  - unit、integration、worker: Vitest
+  - rules: emulator上のrules試験（`firebase/tests/`。`npm run test:sharing-rules`）
+  - emulator: clientのroom操作を、emulatorの実際のrulesに対して動かす試験
+    （`npm run test:sharing-client`。M3で追加）
+  - E2E: 複数のbrowser contextを使うbrowser試験（`tests/sharing-browser/`。
+    `npm run test:sharing-browser`。M3の作成、招待、参加、取り込みの分を、2026-12-12に追加した。
+    同期の分（`sharing-sync.spec.ts`）を、M4で追加した。地図とrouteの分
+    （`sharing-maps-routes.spec.ts`）を、M4bで追加した。offline、lifecycleの分
+    （`sharing-offline-lifecycle.spec.ts`）を、M5で追加した）
+  - 既にある試験は、file名を書く。
+- 「手動」は、人が画面や端末で確かめる確認である。「（利用者）」と書いたものは、実際のGoogle account、
+  実機、test用projectのどれかが要り、利用者が行う。それ以外は、実装者がpreviewで行う。
+- 「段階」は、その試験が揃うmilestoneである（[実行計画](./sharing-feature-plan.md) 5章）。自動試験の担当は、
+  その段階の実装者とする。
+- 「状態」は、検証計画1章の判定語で書く。
+  - `NOT RUN`: 試験があり、実行できる。release候補のcommitでは、まだ判定していない。
+  - `PASS`: release候補のcommit（`d983eb8`と、改めた後の`19abf29`）で、その行の試験をすべて実行し、通った（2026-12-15。
+    環境は、開発機のunit／integration／worker、Firebaseのemulator、emulatorにつないだChromium）。
+    自動試験だけで確かめる行（「手動」が「―」の行）に限って付けた。下の「release候補での判定」。
+    例外は`SHR-FLG-004`で、手動の確認も`19abf29`のbuildで行ったので、付けた（下の「G1の残りの手動の
+    確認」）。2026-12-16に、同じ理由で、`SHR-FLG-003`、`SHR-JOIN-001`、`SHR-LIFE-002`、`SHR-LIFE-007`、
+    `SHR-UX-009`にも付けた（下の「G3〜G6の、test用projectでの確認」。環境は、test用project、実際の
+    Google login、desktop Chrome、desktop Edge、Android）。同じ日に、`SHR-NFR-001`にも付けた（下の
+    「性能の測定の2回目」。利用者の決定による）。同じ日に、`SHR-JOIN-002`、`SHR-JOIN-008`、`SHR-SEC-008`、
+    `SHR-SEC-009`にも付けた（下の「devtoolsでの確認」。環境は、test用projectと、desktop Chrome）。
+  - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
+  - `NOT AVAILABLE`: 実装または試験の基盤が、まだない。
+- M1で追加した試験は、commit `b4088bb`で通っている。これは開発中の確認であり、release gateの`PASS`には
+  数えない。
+- M2で追加したrulesの試験は、emulatorで通っている。これも開発中の確認であり、release gateの`PASS`には
+  数えない。rulesの試験が確かめるのは、serverが受け付ける／拒否する内容である。同じ要件のclient側の
+  動き（表示、再試行など）は、その行の他の種別の試験で確かめる。
+- M2で追加したemulatorでの測定（`npm run measure:sharing-emulator`）は、件数と、read／writeの回数を測る。
+  時間と、実際のFirestoreでの回数は、測っていない。このため`SHR-NFR-002`と`SHR-NFR-009`は、`NOT RUN`（一部）
+  とする。測定は、M4で変えた受信の方式を、まだ反映していない（運用計画8.6）。
+- M4で追加した試験（同期、競合、「誰が」の表示、通知）は、unit、integration、emulator、E2Eで通っている。
+  これも開発中の確認であり、release gateの`PASS`には数えない。
+- M4bで追加した試験（地図・hall・日ごとの設定の配布と反映、memberの入口、routeの送信と閲覧、退出と
+  終了でのrouteの削除）は、unit、worker、integration、emulator、E2Eで通っている。これも開発中の確認で
+  あり、release gateの`PASS`には数えない。rulesは変えていない（M2の`rules-maps-routes.test.mjs`の
+  まま）。共有中の性能は、測っていない。実際の大きさの地図での確認、実機での確認は、まだない
+  （removeのときのrouteの削除は、M5で作った）。
+- M5で追加した試験（outbox、結果不明、止まったroom、server gate、無料枠の超過の後の待ち、jitter、
+  切断に気づく合図、招待の停止、memberのremove、終了の削除のやり直し）は、unit、integration、
+  emulator、E2Eで通っている。これも開発中の確認であり、release gateの`PASS`には数えない。rulesは
+  変えていない。E2Eの「通信が切れた」は、emulatorへのrequestを止めて模擬している（実際の回線の
+  切断、sleep、PWAのbackgroundからの復帰は、手動の行のままである）。診断の出力（`SHR-NFR-005`）は、
+  M5の実施項目に無く、作っていない。`SHR-MAP-008`の退出とremoveの後の分の試験は、足していない
+  （どちらも、M6で足した。次の項）。
+- M6で追加した試験（2026-12-14）: 同時に走らせて競合させる試験（`sharingRaces.emulator.test.ts`。
+  検証計画8.4）、`SHR-MAP-008`の退出とremoveの後の分（`sharing-maps-routes.spec.ts`）、診断の出力
+  （`SHR-NFR-005`。`diagnostics.test.ts`、`SharingPanel.integration.test.tsx`）、起動を止めた画面での
+  fragmentの除去（`SHR-JOIN-002`。`launchFragment.test.ts`、`sharing-blocked-startup.spec.ts`、
+  `tests/browser/recovery-launch-fragment.spec.ts`）、取り込みが失敗した後のfocus
+  （`SharingMapDistribution.integration.test.tsx`）。通った検査は、実行計画5.7の実施記録にある。
+  これも開発中の確認であり、release gateの`PASS`には数えない。rulesは変えていない。
+- M6のtest用projectでの確認（2026-12-15。実行計画5.7の「承認の後に行った作業」の2）: 実際のGoogle
+  accountとtest用projectで、3人の作成、参加、取り込み、購入の記録、価格と数量の変更、routeの送信、
+  再読み込み、退出、終了を、commit `d4471f9`のbuildで1回通した。実際のFirestoreでの回数
+  （`SHR-NFR-009`）は、この12分の利用の合計（read 1,540、write 379）だけを読んだ。5人での利用、1日を
+  通した利用、時間（`SHR-NFR-002`）は、測っていない。これも開発中の確認であり、release候補のcommit
+  での判定ではないので、手動の行の状態は変えていない。
+- M6の、対象browserと実際の端末での確認と、停止手順のrehearsal（2026-12-15。実行計画5.7の「承認の
+  後に行った作業」の6と7）: test用projectのHTTPSの配信先で、desktop Chrome、desktop Edge、Android
+  Chrome、Androidのinstallした画面を、検証計画12章の項目で見た。3人のroomで、server gateの開閉
+  （`M-FLG-003`）、全拒否のrulesへの切替と復帰、共有OFFのbuildの配信と、共有ONのbuildへの戻し
+  （`M-NFR-004`）を行った。buildは、commit `2c2501d`と`2361f33`である。hostに外されたmemberが
+  参加し直せない不具合を1件見つけ、`2361f33`で直した。これも開発中の確認であり、release候補の
+  commitでの判定ではないので、手動の行の状態は変えていない。
+- release候補での判定（2026-12-15。実行計画5.7の「release候補のcommitと、その上での検査」）: release
+  候補は、commit `d983eb8`である。未commitの変更が無い作業ツリーで、unit、integration、worker
+  （`npm run quality:local`の中）、rulesの試験（201件）、emulatorにつなぐclientの試験（40件）、共有の
+  browser試験（21件）を実行し、どれも通った。この表に書いた自動試験のfileは、すべて、この中に入って
+  いる（fileごとに、ある場所と、実行するcommandに入っていることを確かめた）。
+  - 「手動」が「―」で、状態が`NOT RUN`だった50行は、`PASS`へ変えた。
+  - 「手動」の確認がある行は、変えていない。手動の確認は、release候補のbuildでは行っていない
+    （test用projectでの確認は、`d4471f9`、`2c2501d`、`2361f33`のbuildで行った。`2361f33`から
+    `d983eb8`までに変わった製品のcodeは、止まった理由を調べる処理だけである）。自動試験の分は、
+    これらの行でも、`d983eb8`で通っている。
+  - `NOT RUN`（一部）と`NOT AVAILABLE`の行は、変えていない。
+  - 既存の機能のbrowser試験（共有OFFのbuild。`SHR-LOC-001`の自動の一部）は、3回流した。1回目は
+    portの取り合いで実行できず、2回目は1件が失敗し、3回目は通った（実行計画5.7）。`SHR-LOC-001`は、
+    手動の確認がある行なので、状態は変えていない。
+- release候補を改めた後（2026-12-15）: 利用者の決定で、起動の修正とService Workerの修正を取り込み、
+  release候補を、commit `19abf29`に改めた（実行計画5.7）。`19abf29`でも、同じ検査（unit、
+  integration、worker、rulesの試験201件、emulatorにつなぐclientの試験40件、共有のbrowser試験21件）を
+  実行し、どれも通った。`PASS`の50行は、`19abf29`でも通っているので、そのままにした。既存の機能の
+  browser試験（`SHR-LOC-001`の自動の一部）は、`19abf29`では、1回で通った（628件）。手動の確認が
+  ある行は、変えていない。
+- release候補のbuildでの短い確認（2026-12-15）: `19abf29`のbuildを、test用projectとHTTPSの配信先で、
+  3人で短く確かめた（作成、参加、取り込み、購入の記録の同期、2回の更新、全拒否の間の表示と再開、
+  退出、終了。どれも期待どおり。検証計画4章と、`artifacts/sharing-m6-recheck-20261215/README.md`）。
+  手動の確認がある行は、その行の手動の確認の一部だけを行ったものなので、状態は変えていない
+  （`NOT RUN`、または`NOT RUN`（一部）のまま）。`M-FLG-001`と`M-LOC-001`は、この時点では、行っていない。
+- G1の残りの手動の確認（2026-12-15。上の短い確認の後）: `19abf29`の、共有OFFのbuildと共有ONのbuildを、
+  手元で動かして、`M-FLG-001`、`M-FLG-004`、`M-LOC-001`、`M-NFR-001`を行った（開発機のChrome。作り物の
+  data。loginと、共有の画面を開く操作は、行っていない。記録は
+  `artifacts/sharing-m6-g1-manual-20261215/README.md`、検証計画4章、実行計画5.7）。どれも、期待どおり
+  だった。
+  - `SHR-FLG-004`は、自動試験も、手動の確認も、`19abf29`で行って通ったので、`PASS`へ変えた。
+  - `SHR-FLG-001`と`SHR-LOC-001`は、`NOT RUN`（一部）のままにした。手動の確認は行ったが、同じcommitの
+    共有OFFのbuildと共有ONのbuildが、Service Workerのcacheを共有する点を見つけた。その後、利用者の
+    決定で、直さずに記録することになり、検証計画4章のG1は、`PASS`になった（実行計画5.7）。この2行の
+    状態は、変えていない（「一部」の区分は、見直していない）。
+  - `SHR-NFR-001`は、`NOT RUN`のままにした。既存の操作は行ったが、性能4群は、`19abf29`では測っていない
+    （性能未確認）。
+  - EdgeとAndroidでは、行っていない。
+- G2〜G6の残りのうち、手元だけでできる確認（2026-12-15。上の確認の後）: `19abf29`の、emulator用の
+  buildを、emulatorとPlaywrightのchromiumで動かし、確認用のscriptで、次の手動の確認の一部を行った
+  （記録は`artifacts/sharing-m6-g2-g6-local-20261215/README.md`、検証計画4章、実行計画5.7）。どれも、
+  期待どおりだった。
+  - `M-OFF-005`（2つのtab）: 編集不可と理由、入力の拒否、引き継ぎ、再読み込みの後の同期。古い表示の
+    まま引き継いだtabに「要確認」が出る点に気づいた（その後、利用者の決定で、直さずに記録することに
+    なった。設計書11章、運用計画9章）。
+  - `M-UX-001`（色以外での区別）: 同期済み、接続待ち、要確認、共有停止中の表示。結果不明と、上限の
+    ための待機は、見ていない。
+  - `M-UX-003`（keyboardでdialogを操作する）と、`M-UX-006`のうちkeyboardと狭幅: login、作成、招待、
+    退出、終了。幅320pxと375px。縦横、reduced motion、地図とrouteの画面は、見ていない。
+  - `M-LIFE-008`（終了の後にXLSXへ出力する）: memberの端末で、出力できた。中身は、見ていない。
+  - `M-LIFE-002`（退出する）と`M-LIFE-006`（fallbackの手順）は、上の中で、退出と、終了の後の案内を
+    通った。
+  - 状態は、どの行も変えていない。行ったのは、それぞれの行の手動の確認の一部で、相手はemulator、
+    操作はscriptである（人が、実際のaccountと端末で行った確認ではない）。`SHR-UX-003`と`SHR-UX-006`は、
+    共有の画面を対象にした`test:a11y`の試験が無いので、`NOT AVAILABLE`のままである。
+  - rulesの83件の照合の、emulatorの側と、共有中のService Workerの更新の試験も、`19abf29`で実行し、
+    通った。どちらも、この表の自動試験の行には無い確認である。
+- G2の、実際のFirestoreでの照合（2026-12-16）: `19abf29`のrulesをtest用projectへdeployし、同じ83件を、
+  実際のFirestoreで実行した。83件すべてが、emulatorと同じ結果だった（検証計画4章と8.5、
+  `artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`）。検証計画4章のG2は、`PASS`になった。
+  この表には、この照合だけを手動の確認とする行が無いので、行の状態は、変えていない。
+- G3〜G6の、test用projectでの確認（2026-12-16）: `19abf29`のbuildを、test用projectのHTTPSの配信先に置き、
+  実際のGoogle loginで、3人、3台（desktop Chrome、desktop Edge、Android）で確かめた（記録は
+  `artifacts/sharing-m6-g2-g6-test-project-20261215/README.md`、検証計画4章・11章・12章・16章、実行計画
+  5.7）。desktop Chrome（host）は、Claudeが操作して見た。EdgeとAndroidは、利用者が操作し、結果は、
+  利用者の回答による。
+  - その行の手動の確認を、`19abf29`のbuildで行い、期待どおりだった5行を、`PASS`へ変えた（自動試験は、
+    `19abf29`で通っている）:
+    - `SHR-FLG-003`（`M-FLG-003`）: 受付設定の3つを、それぞれ閉じて、開いた。送信、作成、参加が止まり、
+      戻した後に、通った。
+    - `SHR-JOIN-001`（`M-JOIN-001`）: EdgeはURL、AndroidはQRで、参加した。止めた招待と、作り直す前の
+      招待では、参加できなかった。
+    - `SHR-LIFE-002`（`M-LIFE-002`）: Edgeで、退出した（2回）。hostに、退出の通知が出て、人数が減った。
+    - `SHR-LIFE-007`（`M-LIFE-007`）: Edgeで、cacheとstorageを消した後、再loginで、roomが出て、eventを
+      取り込み直せた。
+    - `SHR-UX-009`（`M-UX-009`）: Edgeで、logoutし、もう一度loginした。roomが「共有中」へ戻った。
+  - 手動の確認の一部を行ったが、状態を変えていない行（残りがある、または、手動の確認の書き方と、
+    行った内容が、ぴったりとは合わない）:
+    - `M-ROOM-001`（実機で作成する）: 作成は、desktop Chromeで、Claudeが行った。Androidでは、作成して
+      いない。
+    - `M-JOIN-005`、`M-DATA-003`、`M-DATA-008`: 実際のaccountでの参加、行からの購入の記録、memberの
+      端末で購入予定数量を変えられないことは、見た。ほかの導線と入口は、見ていない。
+    - `M-SYNC-007`、`M-SYNC-008`: 「要確認」の画面で、「この端末の変更をもう一度送る」を選んだ（3台）。
+      未送信の件数の表示は、見た。ほかの人の変更と重なった場合と、結果不明の表示は、見ていない。
+    - `M-OFF-004`、`M-NFR-003`: Androidで、sleepと、別のappからの復帰を行った。installした画面を
+      backgroundから戻す操作として、分けては行っていない。
+    - `M-OFF-005`: Androidで、installした画面とChromeのtabの組み合わせを行った。desktopの2つのtabは、
+      実際のprojectでは、行っていない。
+    - `M-LIFE-006`、`M-LIFE-008`、`M-LIFE-010`、`M-NFR-007`: 期限切れのroomで、3台に、停止の表示と
+      案内が出た。運用者のconsoleでの削除を、1回行った。削除の後、roomを作ったaccountが、一覧から
+      外せなかった（期待と違った点。利用者の判断を待つ。検証計画16章）。XLSXへの出力は、行っていない。
+      削除の中断と再実行は、行っていない。
+    - `M-MAP-001`、`M-MAP-003`、`M-MAP-006`: 作り物の地図（4枚）の配布と、hostでの1枚の入れ替え
+      （確認の画面を通した）を行い、memberの2台に届いた。実際の地図では、行っていない。表示位置と
+      回転は、見ていない。
+    - `M-ROUTE-002`、`M-ROUTE-006`: hostの地図の画面で、memberの回る順番（3件）と、最後の更新の時刻を
+      見た。一覧では、見ていない。
+    - `M-NFR-004`: 共有OFFのbuildへの差し替えと、共有ONへの戻しを行った。
+    - `M-NFR-008`: 対象の3つのbrowserと端末で、検証計画12章の項目の多くを行った。Androidでのkeyboard
+      など、残りがある。
+    - `M-NFR-009`: 確認の前の使用量だけを読んだ（read 7,722、write 1,584、delete 1,422。1日の途中の
+      値）。確認の後の値は、まだ読んでいない。
+    - `M-UX-001`、`M-UX-003`、`M-UX-006`: 同期済み、共有停止中、要確認の表示を、実際のprojectで見た。
+      Edgeで、keyboardでの共有の画面の開閉と、狭い幅を行った。
+  - 行っていないもの: 5人での確認。性能（`SHR-NFR-001`、`SHR-NFR-010`、`SHR-NFR-011`、`SHR-ROUTE-004`。
+    性能未確認）。低速な回線での実測（`M-NFR-002`）。devtoolsでの確認（`M-JOIN-002`、`M-JOIN-008`、
+    `M-SEC-008`〜`M-SEC-011`）。consoleで文書の内容を確かめる確認（`M-SEC-012`）。診断の出力
+    （`M-NFR-005`）。
+- devtoolsでの確認（2026-12-16 09時台。`19abf29`の共有を有効にしたbuild、test用projectの配信先とFirestore、
+  開発機のdesktop Chrome。記録は`artifacts/sharing-m6-devtools-20261216/README.md`、検証計画4章）: 上で
+  「行っていないもの」に挙げた、devtoolsでの確認のうち、次を行い、期待どおりだった。
+  - `M-JOIN-002`: 招待のlinkを開いた後の、address、履歴（戻って進める）、`document.referrer`。
+    `SHR-JOIN-002`を`PASS`へ変えた。気づいた点が1件ある（browserの読み込みの計測記録に、開いたときの
+    URLが、pageを閉じるか読み込み直すまで残る。利用者の決定で、記録して受け入れる。設計7.2）。
+  - `M-JOIN-008`: 招待の秘密が、localStorage、sessionStorage、IndexedDBに無いこと。`SHR-JOIN-008`を
+    `PASS`へ変えた。
+  - `M-SEC-008`: consoleへの出力が0件であることと、通信先。`SHR-SEC-008`を`PASS`へ変えた。
+  - `M-SEC-009`: 実際の通信先が、設計7.5の3つだけであること。`SHR-SEC-009`を`PASS`へ変えた（操作と
+    読み取りは、Claudeが行った。Androidでは、見ていない）。
+  - `M-SEC-010`: Cache Storageに、実際のFirebaseの応答が無いこと。`SHR-SEC-010`は、`NOT RUN`（一部）の
+    ままにした（自動の欄の、emulatorを相手にした手での確認を、`19abf29`では、やり直していない）。
+  - 行っていないもの: `M-SEC-011`（logoutの後の保存場所）、`M-SEC-012`（consoleで文書の内容を確かめる）、
+    `M-NFR-005`（診断の出力）。EdgeとAndroidでの、同じ確認。
+  - `M-NFR-009`: 確認の後の使用量を、利用者が読んだ（read 9,641、write 3,076、delete 2,697。3人・約2時間の
+    確認を含む、1日の枠の途中の値）。5人・1日の利用での値は、測っていない。`SHR-NFR-009`は、`NOT RUN`
+    （一部）のままである。
+  - `M-NFR-008`のうち、Androidでのkeyboardは、利用者の指定（2026-12-16。`AGENTS.md`）で、確認の対象から
+    外した。
+- 性能の測定の1回目（2026-12-16）: `19abf29`の共有OFFのbuildで、`npm run test:browser:short`を実行した。
+  一般機能のbrowser試験（`SHR-LOC-001`と`SHR-NFR-001`の自動の一部）が、3件失敗し（起動の待ちの時間切れ。
+  開発機の全体が遅くなっていた1分ほどの間に起きた）、性能4群は、実行されなかった（記録は
+  `artifacts/sharing-m6-performance-20261216/README.md`、検証計画4章）。`SHR-LOC-001`は`NOT RUN`（一部）、
+  `SHR-NFR-001`は`NOT RUN`のままである（どちらも、もともと`PASS`ではない）。性能は、未確認のままである。
+  検証計画4章のG1は、`FAIL`と書いた（扱いは、利用者の判断を待つ）。
+- 性能の測定の2回目（2026-12-16）: 同じ条件でやり直し、全部通過した（一般機能のbrowser試験は628件。
+  性能4群は、全144ケース・各5回で、証拠の検証は4群とも`passed`）。`19abf29`の共有OFFのbuildは、各5回の
+  測定に合格した。`SHR-NFR-001`は、自動の検査（検証計画3章のcommandと、性能4群）も、手動の確認
+  （`M-NFR-001`。2026-12-15）も、`19abf29`で行ったことになるが、1回目の失敗の扱いが決まっていないので、
+  `NOT RUN`のままにした（G1の扱いと一緒に決める）。`SHR-NFR-010`、`SHR-NFR-011`、`SHR-ROUTE-004`
+  （共有中の性能）は、測っていない（性能未確認）。
+  - 決定（2026-12-16、利用者。2回目の結果を見たうえで）: 検証計画4章のG1を、`PASS`へ戻す。1回目の
+    失敗の記録は、残す。これに合わせて、`SHR-NFR-001`を`PASS`へ変えた（検証計画3章のcommandと、性能
+    4群の各5回の測定が、`19abf29`で通り、`M-NFR-001`も、`19abf29`のbuildで行った）。測ったのは、共有
+    OFFのbuildである。`SHR-LOC-001`は、`NOT RUN`（一部）のままである（「一部」の区分は、見直して
+    いない）。
+- M3で追加した試験（login、作成、招待、参加、紐付け）は、unit、integration、emulatorで通っている。
+  これも開発中の確認であり、release gateの`PASS`には数えない。画面の試験（integration）は、memory上の
+  作り物のserverを使う。E2E（複数のbrowserとemulator。`tests/sharing-browser/sharing-rooms.spec.ts`）は、
+  作成、招待、参加、取り込み、別の端末での取り直しの分を、2026-12-12に足した。E2Eに試験file名を書いた
+  行が、その対象である。E2Eがまだない行は、`NOT RUN`（一部）のままにしてある。実際のGoogle accountと
+  test用projectでの作成から終了までは、開発中の確認として1回通した（計画5.4）。release候補のcommitでの
+  判定ではないので、手動の行の状態は変えていない。実機が要る確認は、まだ行っていない。
+
+この表を変えるとき:
+
+- 要件IDを足す、消す、分けるときは、同じ変更でこの表を直す。
+- 試験を足したときは、file名を書き、状態を`NOT RUN`へ変える。
+- 検証計画の節の番号を変えたときは、「期待結果」を直す。
+
+## 2. 起動と既存機能の保護
+
+| 要件ID        | 期待結果 | 自動                                                                                                                                                       | 手動                                                                 | 段階                                   | 状態              |
+| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------- | ----------------- |
+| `SHR-FLG-001` | 6.3      | `A-FLG-001`: unit、integration（`featureGate.test.ts`、`sharingBridge.test.ts`、`sharingSdkLoader.test.ts`、`AppSideMenu.integration.test.tsx`）           | `M-FLG-001`: gate OFFのbuildで、入口が出ず、通信がないことを確かめる | M1（Auth、listener、送信の分はM3〜M5） | `NOT RUN`（一部） |
+| `SHR-FLG-002` | 6.3      | `A-FLG-002`: unit（`featureGate.test.ts`、`sharingBridge.test.ts`）                                                                                        | ―                                                                    | M1                                     | `PASS`            |
+| `SHR-FLG-003` | 8.1、8.6 | `A-FLG-003`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）                                                                                            | `M-FLG-003`: test用projectでgateを切り替える（利用者。16章）         | M2（手動はM6）                         | `PASS`            |
+| `SHR-FLG-004` | 6.3、12  | `A-FLG-004`: unit、integration（`sharingClient.test.ts`、`SharingEntry.integration.test.tsx`。共有を開かない操作で、SDKを読み込まず、loginの画面が出ない） | `M-FLG-004`: gate ONのbuildを、共有を開かずに使う                    | M3                                     | `PASS`            |
+| `SHR-LOC-001` | 6.3、7   | `A-LOC-001`: 既存のunit／integration／worker／browser試験、`useApplicationSnapshot.sharedEventTabs.integration.test.tsx`、`sharingDb.integration.test.ts`  | `M-LOC-001`: gate OFFとONのbuildで、既存の操作とXLSXの出し入れを行う | M1（共有中の分はM4）                   | `NOT RUN`（一部） |
+
+## 3. 識別子とroom link
+
+| 要件ID       | 期待結果 | 自動                                                                                                                                                                              | 手動                                                 | 段階                     | 状態              |
+| ------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------ | ----------------- |
+| `SHR-ID-001` | 6.1、7   | `A-ID-001`: integration（`sharingRepository.integration.test.ts`、`sharingDb.integration.test.ts`）                                                                               | ―                                                    | M1                       | `PASS`            |
+| `SHR-ID-002` | 6.1      | `A-ID-002`: unit、integration（`roomLink.test.ts`、`eventMutations.test.ts`、`sharingRuntime.integration.test.ts`、`SharingPanel.integration.test.tsx`）                          | `M-ID-002`: rename、delete、復元の後の表示を確かめる | M1                       | `NOT RUN`         |
+| `SHR-ID-003` | 6.1、9   | `A-ID-003`: unit（`itemOps.regression.test.ts`、`shareability.test.ts`、`roomService.test.ts`）、rules（`rules-items.test.mjs`）、emulator（`roomService.emulator.test.ts`）、E2E | ―                                                    | M1（serverの分はM2、M3） | `NOT RUN`（一部） |
+| `SHR-ID-004` | 6.1      | `A-ID-004`: unit（`itemOps.regression.test.ts`）                                                                                                                                  | ―                                                    | M1                       | `PASS`            |
+| `SHR-ID-005` | 6.1、9   | `A-ID-005`: unit（`roomLink.test.ts`、`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                            | ―                                                    | M1（参加の分はM3）       | `PASS`            |
+| `SHR-ID-006` | 6.1      | `A-ID-006`: unit（`shareability.test.ts`）、integration（`SharingFlows.integration.test.tsx`。作成前の案内）                                                                      | `M-ID-006`: 作成の画面で案内を確かめる               | M1（案内の画面はM3）     | `NOT RUN`         |
+| `SHR-ID-007` | 6.1      | `A-ID-007`: unit、integration（`roomLink.test.ts`、`SharingPanel.integration.test.tsx`）、unit（`sharingSync.test.ts`）、E2E（`sharing-sync.spec.ts`）                            | ―                                                    | M1                       | `PASS`            |
+
+## 4. room作成
+
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                      | 手動                                         | 段階   | 状態              |
+| -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------ | ----------------- |
+| `SHR-ROOM-001` | 9        | `A-ROOM-001`: unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、emulator（`roomService.emulator.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`） | `M-ROOM-001`: 実機で作成する（利用者。12章） | M3     | `NOT RUN`         |
+| `SHR-ROOM-002` | 9、13    | `A-ROOM-002`: integration（`SharingFlows.integration.test.tsx`。作成の画面）                                                                                                                              | `M-ROOM-002`: 作成の画面の表示を確かめる     | M3     | `NOT RUN`         |
+| `SHR-ROOM-003` | 8.2、8.3 | `A-ROOM-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`）、unit（`roomService.test.ts`）、emulator（`roomService.emulator.test.ts`）、E2E                                                   | ―                                            | M2、M3 | `NOT RUN`（一部） |
+| `SHR-ROOM-004` | 8.1、8.5 | `A-ROOM-004`: rules（`rules-rooms.test.mjs`）                                                                                                                                                             | ―                                            | M2     | `PASS`            |
+| `SHR-ROOM-005` | 8.3、9   | `A-ROOM-005`: rules（`rules-rooms.test.mjs`）、unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）                                            | ―                                            | M2、M3 | `PASS`            |
+
+## 5. 招待と参加
+
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                                                                              | 手動                                                         | 段階       | 状態              |
+| -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------- | ----------------- |
+| `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`encodeQr.test.ts`、`sharingRoomActions.test.ts`。招待を止める）、integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`、`sharing-offline-lifecycle.spec.ts`。止めた招待では参加できない）                                          | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3、M5 | `PASS`            |
+| `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（`inviteLink.test.ts`、`sharingLaunch.test.ts`。fragmentの読み取りと除去。`src/pwa/recovery/launchFragment.test.ts`、`recoveryRoot.test.ts`。起動を止めた画面での除去）、E2E（`sharing-rooms.spec.ts`。`sharing-blocked-startup.spec.ts`。起動を止めた画面。共有を無効にしたbuildでaddressを変えないことは、`tests/browser/recovery-launch-fragment.spec.ts`） | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3、M6     | `PASS`            |
+| `SHR-JOIN-003` | 8.2      | `A-JOIN-003`: rules（`rules-members.test.mjs`）                                                                                                                                                                                                                                                                                                                                   | ―                                                            | M2         | `PASS`            |
+| `SHR-JOIN-004` | 9        | `A-JOIN-004`: integration（`SharingFlows.integration.test.tsx`。人数は上限だけを表示する。2026-12-12決定）、E2E（`sharing-rooms.spec.ts`。狭い幅での表示と、keyboardだけでの参加を含む）                                                                                                                                                                                          | `M-JOIN-004`: 参加previewの表示を確かめる                    | M3         | `NOT RUN`         |
+| `SHR-JOIN-005` | 8.1、9   | `A-JOIN-005`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`roomDocuments.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                                                                                                                                                                  | `M-JOIN-005`: 実際のGoogle accountで参加する（利用者。12章） | M2、M3     | `NOT RUN`（一部） |
+| `SHR-JOIN-006` | 6.2、8.2 | `A-JOIN-006`: unit（`roomService.test.ts`、`serverErrors.test.ts`。原因の判定。満員と受付停止は区別しない。2026-12-12決定）、rules（`rules-members.test.mjs`）、integration（`SharingFlows.integration.test.tsx`）                                                                                                                                                                | ―                                                            | M2、M3     | `NOT RUN`（一部） |
+| `SHR-JOIN-007` | 9        | `A-JOIN-007`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                              | ―                                                            | M3         | `PASS`            |
+| `SHR-JOIN-008` | 9、14    | `A-JOIN-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`。address barと、localStorage、sessionStorage、IndexedDBの走査）                                                                                                                            | `M-JOIN-008`: devtoolsで保存場所を確かめる                   | M3         | `PASS`            |
+| `SHR-JOIN-009` | 8.2、10  | `A-JOIN-009`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、emulator（`sharingRaces.emulator.test.ts`。再発行と、古い招待での参加を同時に走らせる）                                                                                                                                                       | ―                                                            | M2、M3     | `PASS`            |
+| `SHR-JOIN-010` | 9        | `A-JOIN-010`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                              | ―                                                            | M3         | `PASS`            |
+
+## 6. 共有商品
+
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                                                                          | 手動                                                   | 段階           | 状態              |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------- | ----------------- |
+| `SHR-DATA-001` | 9、13    | `A-DATA-001`: integration（`SharingFlows.integration.test.tsx`。作成の画面）                                                                                                                                                                                                                                                                                                  | `M-DATA-001`: 共有前の表示を確かめる                   | M3             | `NOT RUN`         |
+| `SHR-DATA-002` | 6.4、8.1 | `A-DATA-002`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`itemChangeGuard.test.ts`、`sharingSync.test.ts`）                                                                                                                                                                                                                           | ―                                                      | M2、M4         | `PASS`            |
+| `SHR-DATA-003` | 6.4、9   | `A-DATA-003`: unit（`useApplicationSnapshot.sharedItemChanges.test.tsx`。拾う場所が1つであること）、E2E（`sharing-sync.spec.ts`。executeの行、focus mode、地図のpopupの編集）。一括の操作とeditのlistは、browserでは操作していない                                                                                                                                            | `M-DATA-003`: 各導線から購入の記録を変える             | M4             | `NOT RUN`（一部） |
+| `SHR-DATA-004` | 6.1      | `A-DATA-004`: unit（`sharedItem.test.ts`。payload）                                                                                                                                                                                                                                                                                                                           | ―                                                      | M3             | `PASS`            |
+| `SHR-DATA-005` | 8.1、8.5 | `A-DATA-005`: rules（`rules-items.test.mjs`）                                                                                                                                                                                                                                                                                                                                 | ―                                                      | M2             | `PASS`            |
+| `SHR-DATA-006` | 8.4、9   | `A-DATA-006`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`sharingSync.test.ts`）                                                                                                                                                                                                                                                      | ―                                                      | M2、M4         | `PASS`            |
+| `SHR-DATA-007` | 6.4      | `A-DATA-007`: unit（`externalItemChanges.test.ts`、`useApplicationSnapshot.sharedItemChanges.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                                                                                                                                                                                                       | ―                                                      | M4             | `PASS`            |
+| `SHR-DATA-008` | 6.4      | `A-DATA-008`: unit（`itemEntryRules.test.ts`、`itemChangeGuard.test.ts`、`useApplicationSnapshot.sharedItemChanges.test.tsx`）、integration（`SharingItemEntry.integration.test.tsx`。行の数量、編集dialog、限数の入力、追加の画面）、E2E（`sharing-sync.spec.ts`。行の数量、地図のpopupの編集・追加・削除）。eventをまとめて書き換える操作は、保存の時点で止める（設計10.3） | `M-DATA-008`: memberの端末で入口が止まることを確かめる | M4             | `NOT RUN`         |
+| `SHR-DATA-009` | 6.1      | `A-DATA-009`: unit（`shareability.test.ts`）、integration（`SharingFlows.integration.test.tsx`。作成前の表示）                                                                                                                                                                                                                                                                | `M-DATA-009`: 作成の画面で該当itemの表示を確かめる     | M1（表示はM3） | `NOT RUN`         |
+| `SHR-DATA-010` | 6.1      | `A-DATA-010`: unit（`itemEntryRules.test.ts`。上限ちょうどと1つ超え、`itemChangeGuard.test.ts`。保存の時点）、integration（`SharingItemEntry.integration.test.tsx`。行の備考、編集dialog、限数の入力、追加の画面）                                                                                                                                                            | `M-DATA-010`: 入力欄で確かめる                         | M4             | `NOT RUN`         |
+
+## 7. 同期、冪等性、競合
+
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                         | 手動                                           | 段階   | 状態      |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ------ | --------- |
+| `SHR-SYNC-001` | 6.2、9   | `A-SYNC-001`: unit（`sharingSync.test.ts`）、E2E（`sharing-sync.spec.ts`）                                                                                                                                                                                   | ―                                              | M4     | `PASS`    |
+| `SHR-SYNC-002` | 6.2、8.3 | `A-SYNC-002`: unit（`syncOperations.test.ts`）、rules（`rules-items.test.mjs`）                                                                                                                                                                              | ―                                              | M2、M4 | `PASS`    |
+| `SHR-SYNC-003` | 8.3      | `A-SYNC-003`: rules（`rules-items.test.mjs`）、unit（`sharingSync.test.ts`。同じIDでの再送）                                                                                                                                                                 | ―                                              | M2、M4 | `PASS`    |
+| `SHR-SYNC-004` | 8.3、10  | `A-SYNC-004`: unit（`sharingSync.offline.test.ts`。結果不明の操作を、同じoperation IDで送り直す）、emulator（`sharingSync.emulator.test.ts`。再読み込みの後。適用済みでも未適用でも1回だけ）                                                                 | ―                                              | M5     | `PASS`    |
+| `SHR-SYNC-005` | 6.2、9   | `A-SYNC-005`: unit（`firebaseSharingApi.test.ts`。cache由来と書込待ちのsnapshotを渡さない、`sharingSync.test.ts`。listenerがcacheだけを持つ間は同期済みにしない）、emulator（`sharingSync.emulator.test.ts`）                                                | ―                                              | M4     | `PASS`    |
+| `SHR-SYNC-006` | 8.4      | `A-SYNC-006`: rules（`rules-items.test.mjs`）                                                                                                                                                                                                                | ―                                              | M2     | `PASS`    |
+| `SHR-SYNC-007` | 9        | `A-SYNC-007`: integration（`SharingSync.integration.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                                                                                                                               | `M-SYNC-007`: 競合の画面を操作する             | M4     | `NOT RUN` |
+| `SHR-SYNC-008` | 6.2、10  | `A-SYNC-008`: unit（`sharingSync.test.ts`、`sharingSync.offline.test.ts`、`syncState.test.ts`）、integration（`SharingSync.integration.test.tsx`。結果不明の表示を含む）、E2E（`sharing-offline-lifecycle.spec.ts`。未送信が残る間は「同期済み」と出さない） | `M-SYNC-008`: 未送信と結果不明の表示を確かめる | M4、M5 | `NOT RUN` |
+| `SHR-SYNC-009` | 6.2、8.1 | `A-SYNC-009`: unit（`syncOperations.test.ts`）、rules（`rules-items.test.mjs`）                                                                                                                                                                              | ―                                              | M2     | `PASS`    |
+| `SHR-SYNC-010` | 8.1、9   | `A-SYNC-010`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`sharingSync.test.ts`）                                                                                                                                     | ―                                              | M2、M4 | `PASS`    |
+| `SHR-SYNC-011` | 8.4      | `A-SYNC-011`: rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、unit（`sharingSync.test.ts`）                                                                                                                                     | ―                                              | M2、M4 | `PASS`    |
+| `SHR-SYNC-012` | 6.2      | `A-SYNC-012`: unit（`syncOperations.test.ts`、`sharingSync.test.ts`）                                                                                                                                                                                        | ―                                              | M4     | `PASS`    |
+
+## 8. offlineと複数tab
+
+| 要件ID        | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                    | 手動                                          | 段階                     | 状態              |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------ | ----------------- |
+| `SHR-OFF-001` | 10       | `A-OFF-001`: unit（`sharingSync.offline.test.ts`。outboxへ入るのは購入の記録だけ。つながっていない間の商品内容の変更は、自動では送らない）、integration（`SharingSync.integration.test.tsx`）                                                                                                                           | ―                                             | M5                       | `PASS`            |
+| `SHR-OFF-002` | 7        | `A-OFF-002`: integration（`sharingDb.integration.test.ts`、`sharingRepository.integration.test.ts`。outboxの保存と読み出し）、E2E（`sharing-offline-lifecycle.spec.ts`。共有databaseの`sharingOutbox`に残る）。SDKのofflineの書込queueに依存しないことの試験は、まだない                                                | ―                                             | M1、M5                   | `NOT RUN`（一部） |
+| `SHR-OFF-003` | 8.3、10  | `A-OFF-003`: unit（`sharingSync.offline.test.ts`。timeout、応答喪失、遅れて届いた応答）、emulator（`sharingSync.emulator.test.ts`）、integration（`SharingSync.integration.test.tsx`。表示）                                                                                                                            | ―                                             | M5                       | `PASS`            |
+| `SHR-OFF-004` | 10       | `A-OFF-004`: unit（`sharingSync.offline.test.ts`。reload、遅れたtimer、Auth更新、logoutと再login）、emulator（`sharingSync.emulator.test.ts`）、E2E（`sharing-offline-lifecycle.spec.ts`。reloadの後も同じoperation IDで1回だけ適用される）                                                                             | `M-OFF-004`: sleepとPWAの復帰（利用者。12章） | M5                       | `NOT RUN`         |
+| `SHR-OFF-005` | 11       | `A-OFF-005`: unit、integration（`sharingTabLock.test.ts`、`sharingRuntime.integration.test.ts`、`eventEditGuard.test.ts`、`useApplicationSnapshot.eventEditGuard.test.tsx`、`useApplicationSnapshot.sharedEventTabs.integration.test.tsx`、`sharingBridge.test.ts`、`ShoppingItemCard.rendering.integration.test.tsx`） | `M-OFF-005`: 2つのtabで確かめる               | M1（送受信の分はM4、M5） | `NOT RUN`（一部） |
+| `SHR-OFF-006` | 10       | `A-OFF-006`: unit（`sharingSync.offline.test.ts`、`outbox.test.ts`。止まった理由ごとの扱い）、emulator（`sharingSync.emulator.test.ts`。removeの後、server gateが閉じているとき）、E2E（`sharing-offline-lifecycle.spec.ts`。removeの後）                                                                               | ―                                             | M5                       | `PASS`            |
+| `SHR-OFF-007` | 10       | `A-OFF-007`: unit（`sharingSync.offline.test.ts`。browserの合図は、serverへ確かめるきっかけにだけ使う。画面を開いている間の、90秒ごとの確認）                                                                                                                                                                           | ―                                             | M5                       | `PASS`            |
+
+## 9. memberとroom lifecycle
+
+| 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                                                                                                                | 手動                                                   | 段階        | 状態              |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------- | ----------------- |
+| `SHR-LIFE-001` | 9、13    | `A-LIFE-001`: integration（`SharingFlows.integration.test.tsx`。nicknameとroleだけ。最終確認時刻と接続の目安はM4）、E2E                                                                                                                                                                                                                                                                                             | `M-LIFE-001`: member一覧をscreen readerで確かめる      | M3、M4      | `NOT RUN`（一部） |
+| `SHR-LIFE-002` | 8.1、9   | `A-LIFE-002`: rules（`rules-members.test.mjs`、`rules-items.test.mjs`）、unit（`syncState.test.ts`。未送信を送り終わるのを待つ）、integration（`SharingFlows.integration.test.tsx`。退出の確認に、未送信の件数を示す。送れる場面では、送ってから退出する。「要確認」が残っていれば、先に示す）、E2E（`sharing-maps-routes.spec.ts`。退出）、emulator（`sharingRaces.emulator.test.ts`。退出と送信を同時に走らせる） | `M-LIFE-002`: 退出する                                 | M2、M5      | `PASS`            |
+| `SHR-LIFE-003` | 9        | `A-LIFE-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`）、E2E                                                                                                                                                                                                                                                                                                                                        | ―                                                      | M2、M5      | `NOT RUN`（一部） |
+| `SHR-LIFE-004` | 8.1、8.4 | `A-LIFE-004`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）、emulator（`sharingRaces.emulator.test.ts`。終了とpurchaseの変更を同時に走らせる）                                                                                                                                                                                                                                                            | ―                                                      | M2、M6      | `PASS`            |
+| `SHR-LIFE-005` | 8.1      | `A-LIFE-005`: rules（`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                                                                                                                                                                                                                                                                         | ―                                                      | M2          | `PASS`            |
+| `SHR-LIFE-006` | 10、16   | `A-LIFE-006`: unit（`sharingSync.offline.test.ts`。止まったroomへ自動で送らない）、integration（`SharingFlows.integration.test.tsx`。通信の失敗の後の案内。結び付けの解除とhostの終了は、送れる場面では送ってから行い、送れない場面では件数を示して確認する。「要確認」が残っていれば、先に示す）、E2E（`sharing-offline-lifecycle.spec.ts`。removeの後。未送信を送ってから結び付けを外す）                         | `M-LIFE-006`: fallbackの手順を行う                     | M5          | `NOT RUN`         |
+| `SHR-LIFE-007` | 9、12    | `A-LIFE-007`: unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                                                                     | `M-LIFE-007`: cacheを消した後に再loginする（利用者）   | M3          | `PASS`            |
+| `SHR-LIFE-008` | 10、16   | `A-LIFE-008`: integration（`SharingFlows.integration.test.tsx`、`SharingSync.integration.test.tsx`。案内の表示）、E2E（`sharing-offline-lifecycle.spec.ts`。removeの後も、通信が切れている間も、端末のeventを変更できる）、既存の回帰試験（XLSX exportそのもの）。終了の後にexportする試験は、まだない                                                                                                              | `M-LIFE-008`: 終了の後にXLSXへ出力する                 | M5          | `NOT RUN`（一部） |
+| `SHR-LIFE-009` | 8.4      | `A-LIFE-009`: rules（`rules-members.test.mjs`、`rules-maps-routes.test.mjs`）、unit（`roomService.test.ts`、`sharingRoomActions.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`、`sharingSync.emulator.test.ts`、`sharingRaces.emulator.test.ts`。removeと送信を同時に走らせる）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-offline-lifecycle.spec.ts`）                       | ―                                                      | M2、M5、M6  | `PASS`            |
+| `SHR-LIFE-010` | 9、16    | `A-LIFE-010`: unit（`roomService.test.ts`。終了の削除と、止まった場所ごとのやり直し）、emulator（`sharingMapRouteSync.emulator.test.ts`。終了での削除）。期限切れroomの削除はM6                                                                                                                                                                                                                                     | `M-LIFE-010`: 期限切れroomの削除を行う（利用者。16章） | M4b、M5、M6 | `NOT RUN`（一部） |
+| `SHR-LIFE-011` | 8.1、9   | `A-LIFE-011`: rules（`rules-rooms.test.mjs`）、unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                                                                                                                                                                                                                               | ―                                                      | M2、M3      | `NOT RUN`（一部） |
+
+## 10. 状態表示とaccessibility
+
+共有の画面の手動の確認は、loginの前の画面（共有の入口、loginの案内、招待URLの入力）だけを、開発中の
+previewで行った（keyboard、focus、幅320px、200% zoomに当たる幅。計画5.4）。loginの後の画面（作成、
+room、取り込み）は、test用projectで、keyboard、focus、幅320px、200% zoomに当たる幅を見た（計画5.4）。
+参加previewの画面のこの確認と、screen readerでの確認（音声で聞く確認）は、まだである。このため、
+`M-UX-003`、`M-UX-004`、`M-UX-006`は`NOT RUN`のままである。screen readerでの確認の手順は、検証計画
+13.1にある。名前、役割、構造（読み上げに渡る内容）は、画面の試験の中で、axeで検査している
+（`SharingFlows.integration.test.tsx`。8つの状態。色のcontrastは対象外）。共有の画面は、既存のdialogの部品を使っており、focusの
+扱いはその部品による（開いた直後のfocusは、見出しへ置く）。画面が切り替わってfocusがpageへ落ちた
+ときは、見出しへ戻し、内容を先頭から表示する。画面の中の確認は、開いたときに何も変えない答えへ
+focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面は、アプリ共通の保存の確認より1段下の層に置く
+（取り込みの保存の確認が、上に出るようにするため）。共有の画面を対象にした`test:a11y`の試験
+（実際のbrowserでのaxeの検査）は、まだない。
+
+| 要件ID       | 期待結果 | 自動                                                                                                                                                                                                                                                                             | 手動                                                        | 段階   | 状態              |
+| ------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------ | ----------------- |
+| `SHR-UX-001` | 13       | `A-UX-001`: unit（`syncState.test.ts`）、integration（`SharingSync.integration.test.tsx`。同期の状態の表示。結果不明、上限のための待機、止まったroomを含む）                                                                                                                     | `M-UX-001`: 色以外で区別できることを確かめる                | M4、M5 | `NOT RUN`         |
+| `SHR-UX-002` | 10、13   | `A-UX-002`: unit（`syncState.test.ts`、`outbox.test.ts`）、integration（`SharingSync.integration.test.tsx`、`SharingFlows.integration.test.tsx`。未送信と結果不明の件数、止まった理由）                                                                                          | `M-UX-002`: screen readerで件数と理由を確かめる             | M5     | `NOT RUN`         |
+| `SHR-UX-003` | 13       | `A-UX-003`: integration、`test:a11y`                                                                                                                                                                                                                                             | `M-UX-003`: keyboardでdialogを操作する                      | M3     | `NOT AVAILABLE`   |
+| `SHR-UX-004` | 13       | `A-UX-004`: integration、`test:a11y`                                                                                                                                                                                                                                             | `M-UX-004`: screen readerで通知とerrorを確かめる            | M3〜M5 | `NOT AVAILABLE`   |
+| `SHR-UX-005` | 9、13    | `A-UX-005`: integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E                                                                                                                                                                         | `M-UX-005`: URLをcopyして参加する                           | M3     | `NOT RUN`（一部） |
+| `SHR-UX-006` | 12、13   | `A-UX-006`: `test:a11y`                                                                                                                                                                                                                                                          | `M-UX-006`: keyboard、200% zoom、狭幅、縦横、reduced motion | M6     | `NOT AVAILABLE`   |
+| `SHR-UX-007` | 9、13    | `A-UX-007`: integration（`SharingSync.integration.test.tsx`）、E2E（`sharing-sync.spec.ts`）                                                                                                                                                                                     | `M-UX-007`: 色以外で分かることを確かめる                    | M4     | `NOT RUN`         |
+| `SHR-UX-008` | 9、13    | `A-UX-008`: unit（`sharingSync.test.ts`。通知、止める設定の保存と読み込み）、integration（`SharingSync.integration.test.tsx`、`sharingRepository.integration.test.ts`、`sharingRuntime.integration.test.ts`）、E2E（`sharing-sync.spec.ts`。止めた設定が、再読み込みの後も有効） | `M-UX-008`: 通知がfocusを奪わないことを確かめる             | M4     | `NOT RUN`         |
+| `SHR-UX-009` | 12       | `A-UX-009`: integration（`SharingEntry.integration.test.tsx`、`SharingFlows.integration.test.tsx`。accountの名前は表示しない。実行計画5.4）                                                                                                                                      | `M-UX-009`: login、logout、再loginを行う（利用者）          | M3     | `PASS`            |
+
+## 11. 地図とhallの共有
+
+| 要件ID        | 期待結果  | 自動                                                                                                                                                                                                                                                                           | 手動                                                | 段階        | 状態              |
+| ------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- | ----------- | ----------------- |
+| `SHR-MAP-001` | 6.2b、9   | `A-MAP-001`: unit（`sharedMap.test.ts`、`mapCodec.test.ts`、`mapWrites.test.ts`、`roomService.test.ts`、`sharingMapRouteSync.test.ts`）、worker（`mapCodecProtocol.worker.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`） | `M-MAP-001`: 実際の地図で配布と反映を確かめる       | M4b         | `NOT RUN`         |
+| `SHR-MAP-002` | 8.1、9    | `A-MAP-002`: rules（`rules-maps-routes.test.mjs`）、unit（`itemEntryRules.test.ts`）、integration（`ItemEditDialog.sharedHall.integration.test.tsx`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`）                                | ―                                                   | M2、M4b     | `PASS`            |
+| `SHR-MAP-003` | 9         | `A-MAP-003`: integration（`SharingMapDistribution.integration.test.tsx`）、E2E（`sharing-maps-routes.spec.ts`）                                                                                                                                                                | `M-MAP-003`: 置き換えの確認を操作する               | M4b         | `NOT RUN`         |
+| `SHR-MAP-004` | 6.2b      | `A-MAP-004`: unit（`mapCodec.test.ts`、`sharedMap.test.ts`、`sharingMapRouteSync.test.ts`）、worker（`mapCodecProtocol.worker.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`）                                                                                   | ―                                                   | M4b         | `PASS`            |
+| `SHR-MAP-005` | 6.2b、8.5 | `A-MAP-005`: unit（`mapCodec.test.ts`、`mapWrites.test.ts`、`roomService.test.ts`）、integration（`SharingMapDistribution.integration.test.tsx`）、rules（`rules-maps-routes.test.mjs`）、emulator（`sharingMapRouteSync.emulator.test.ts`。2つに分かれる地図）                | ―                                                   | M2、M4b     | `PASS`            |
+| `SHR-MAP-006` | 6.2b、9   | `A-MAP-006`: unit（`externalMapLayout.test.ts`、`externalMapLayoutAdapter.test.ts`、`sharingMapRouteSync.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`。hostの地図の選択が届く分）                                        | `M-MAP-006`: 表示位置と回転が保たれることを確かめる | M4b         | `NOT RUN`         |
+| `SHR-MAP-007` | 9         | `A-MAP-007`: unit（`sharedMap.test.ts`、`roomService.test.ts`）、E2E（`sharing-rooms.spec.ts`、`sharing-sync.spec.ts`。地図を持たないevent。地図なしの日のE2Eはない）                                                                                                          | ―                                                   | M4b         | `NOT RUN`（一部） |
+| `SHR-MAP-008` | 9         | `A-MAP-008`: E2E（`sharing-maps-routes.spec.ts`。終了の後、退出の後、removeの後。退出とremoveの後の分は、M6で足した）                                                                                                                                                          | ―                                                   | M4b、M5、M6 | `PASS`            |
+| `SHR-MAP-009` | 9、13     | `A-MAP-009`: integration（`SharingFlows.integration.test.tsx`、`SharingMapDistribution.integration.test.tsx`）、E2E（`sharing-maps-routes.spec.ts`）                                                                                                                           | `M-MAP-009`: 作成の画面の表示を確かめる             | M3、M4b     | `NOT RUN`         |
+| `SHR-MAP-010` | 10、15    | `A-MAP-010`: worker（`mapCodecProtocol.worker.test.ts`）、unit（`mapCodecClient.test.ts`、`sharingMapRouteSync.test.ts`、`syncState.test.ts`）、integration（`SharingMapStatus.integration.test.tsx`、`SharingMapDistribution.integration.test.tsx`）                          | `M-MAP-010`: 進み具合の表示と、その間の画面の反応   | M4b         | `NOT RUN`         |
+
+## 12. memberごとのroute
+
+| 要件ID          | 期待結果  | 自動                                                                                                                                                                                                                                                                     | 手動                                                   | 段階    | 状態      |
+| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------- | --------- |
+| `SHR-ROUTE-001` | 6.2b、8.1 | `A-ROUTE-001`: unit（`sharedMap.test.ts`、`sharingMapRouteSync.test.ts`）、rules（`rules-maps-routes.test.mjs`）、emulator（`sharingMapRouteSync.emulator.test.ts`）                                                                                                     | ―                                                      | M2、M4b | `PASS`    |
+| `SHR-ROUTE-002` | 6.2b、9   | `A-ROUTE-002`: unit（`routeView.test.ts`、`sharingMapRouteSync.test.ts`）、integration（`SharingRouteViewBar.integration.test.tsx`、`MapVisitListPanel.integration.test.tsx`）、emulator（`sharingMapRouteSync.emulator.test.ts`）、E2E（`sharing-maps-routes.spec.ts`） | `M-ROUTE-002`: 他のmemberのrouteを地図と一覧で見る     | M4b     | `NOT RUN` |
+| `SHR-ROUTE-003` | 6.1、6.2b | `A-ROUTE-003`: unit（`sharedMap.test.ts`。payload）                                                                                                                                                                                                                      | ―                                                      | M4b     | `PASS`    |
+| `SHR-ROUTE-004` | 6.2b、15  | `A-ROUTE-004`: unit（`sharingMapRouteSync.test.ts`）                                                                                                                                                                                                                     | `M-ROUTE-004`: 性能の手動測定（`A-NFR-011`と同じ記録） | M4b     | `NOT RUN` |
+| `SHR-ROUTE-005` | 10        | `A-ROUTE-005`: unit（`sharingMapRouteSync.test.ts`。切れている間の未送信の印と、戻った後の送信。再読み込みを挟む場合を含む）                                                                                                                                             | ―                                                      | M4b、M5 | `PASS`    |
+| `SHR-ROUTE-006` | 9、13     | `A-ROUTE-006`: integration（`SharingRouteViewBar.integration.test.tsx`）、E2E（`sharing-maps-routes.spec.ts`）                                                                                                                                                           | `M-ROUTE-006`: 最終更新時刻の表示を確かめる            | M4b     | `NOT RUN` |
+| `SHR-ROUTE-007` | 6.2b      | `A-ROUTE-007`: unit（`routeView.test.ts`）、integration（`SharingRouteViewBar.integration.test.tsx`）                                                                                                                                                                    | ―                                                      | M4b     | `PASS`    |
+| `SHR-ROUTE-008` | 9         | `A-ROUTE-008`: unit（`roomService.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`。退出、終了、remove）、E2E（`sharing-maps-routes.spec.ts`。退出）                                                                                                         | ―                                                      | M4b、M5 | `PASS`    |
+| `SHR-ROUTE-009` | 13        | `A-ROUTE-009`: integration（`SharingRouteViewBar.integration.test.tsx`）                                                                                                                                                                                                 | `M-ROUTE-009`: 色以外の表現で分かることを確かめる      | M4b     | `NOT RUN` |
+
+## 13. Securityとprivacy
+
+| 要件ID        | 期待結果 | 自動                                                                                                                                                                                                              | 手動                                                                        | 段階   | 状態              |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------ | ----------------- |
+| `SHR-SEC-001` | 14       | `A-SEC-001`: buildの成果物の走査（`artifacts/sharing-m6-release-prep-20261214/bundle-scan/scan-dist.mjs`。手で実行する。共有OFFのbuildと、作り物の接続設定のbuild）                                               | `M-SEC-001`: buildの成果物と注入した定数を確かめる（実際の接続設定のbuild） | M3、M6 | `NOT RUN`（一部） |
+| `SHR-SEC-002` | 14       | `A-SEC-002`: buildの成果物の走査（`artifacts/sharing-m6-release-prep-20261214/bundle-scan/scan-dist.mjs`。手で実行する）。repositoryの走査は、作っていない                                                        | ―                                                                           | M6     | `NOT RUN`（一部） |
+| `SHR-SEC-003` | 8.1      | `A-SEC-003`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`）                                                                                                                    | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-004` | 8.1      | `A-SEC-004`: rules（`rules-rooms.test.mjs`）                                                                                                                                                                      | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-005` | 8.1      | `A-SEC-005`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                      | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-006` | 8.1      | `A-SEC-006`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                      | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-007` | 8.1、8.5 | `A-SEC-007`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）                                                                                                                                              | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-008` | 14       | `A-SEC-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`serverErrors.test.ts`）、E2E（consoleの監視）                                                                                               | `M-SEC-008`: devtoolsでconsoleとnetworkを確かめる                           | M3、M6 | `PASS`            |
+| `SHR-SEC-009` | 14       | `A-SEC-009`: `verify:csp-policy`、`verify:provider-policy`                                                                                                                                                        | `M-SEC-009`: 実際の通信先を確かめる（利用者。実機）                         | M3     | `PASS`            |
+| `SHR-SEC-010` | 12、14   | `A-SEC-010`: 実際のService Workerを通した確認（`artifacts/sharing-m6-release-prep-20261214/pwa-update/`。手で実行する。Cache Storageに、appのorigin以外の応答が無い。相手はemulator）                             | `M-SEC-010`: Cache Storageを確かめる（実際のFirebaseの応答）                | M3、M6 | `NOT RUN`（一部） |
+| `SHR-SEC-011` | 6.3、14  | `A-SEC-011`: unit（`sharingClient.test.ts`、`signInHandoffStorage.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                             | `M-SEC-011`: logoutの後の保存場所を確かめる                                 | M3     | `NOT RUN`（一部） |
+| `SHR-SEC-012` | 8.1、14  | `A-SEC-012`: unit（`sharedItem.test.ts`、`roomDocuments.test.ts`。payload）、rules（`rules-members.test.mjs`）                                                                                                    | `M-SEC-012`: Firebase consoleで文書を確かめる（利用者）                     | M2、M3 | `NOT RUN`         |
+| `SHR-SEC-013` | 8.2      | `A-SEC-013`: rules（`rules-members.test.mjs`）                                                                                                                                                                    | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-014` | 8.1      | `A-SEC-014`: rules（`rules-maps-routes.test.mjs`）                                                                                                                                                                | ―                                                                           | M2     | `PASS`            |
+| `SHR-SEC-015` | 6.2b     | `A-SEC-015`: unit（`sharedMap.test.ts`、`mapCodec.test.ts`、`routeView.test.ts`、`sharingMapRouteSync.test.ts`）、worker（`mapCodecProtocol.worker.test.ts`）、emulator（`sharingMapRouteSync.emulator.test.ts`） | ―                                                                           | M4b    | `PASS`            |
+
+## 14. 非機能
+
+`SHR-NFR-001`の自動試験は、検証計画3章のcommandの全部である。M1の時点で通ったものは、実行計画5.2に
+ある。性能は測定していない。
+
+| 要件ID        | 期待結果   | 自動                                                                                                                                                                                                                                  | 手動                                                                    | 段階       | 状態              |
+| ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------- | ----------------- |
+| `SHR-NFR-001` | 3、6.3、15 | `A-NFR-001`: 検証計画3章のcommand（gate OFFのbuild）、性能4群の測定（手動で起動）                                                                                                                                                     | `M-NFR-001`: gate OFFのbuildで既存の操作を行う                          | 各段階     | `PASS`            |
+| `SHR-NFR-002` | 15         | `A-NFR-002`: 件数の計測（emulator。`measure-emulator.mjs`）。時間は未実装                                                                                                                                                             | `M-NFR-002`: 低速なmobile回線で実測する（利用者）                       | M2、M6     | `NOT RUN`（一部） |
+| `SHR-NFR-003` | 7、10      | `A-NFR-003`: integration（`sharingRepository.integration.test.ts`。replicaとoutbox。databaseを開き直した後も残る）、unit（`sharingSync.offline.test.ts`）、E2E（`sharing-offline-lifecycle.spec.ts`。再読み込みの後）                 | `M-NFR-003`: PWAをbackgroundから戻す（利用者）                          | M1、M5     | `NOT RUN`         |
+| `SHR-NFR-004` | 10、16     | `A-NFR-004`: rules（`rules-rooms.test.mjs`、`config.test.mjs`）、unit（`sharingSync.offline.test.ts`。同期を始めるときに、server gateとprotocol versionを確かめる）、emulator（`sharingSync.emulator.test.ts`。gateが閉じているとき） | `M-NFR-004`: 旧clientの停止をrehearsalする（利用者）                    | M2、M5、M6 | `NOT RUN`（一部） |
+| `SHR-NFR-005` | 14         | `A-NFR-005`: unit（`diagnostics.test.ts`。診断へ出す値と、出さない値）、integration（`SharingPanel.integration.test.tsx`。表示とコピー）                                                                                              | `M-NFR-005`: 診断の出力を確かめる                                       | M5、M6     | `NOT RUN`         |
+| `SHR-NFR-006` | 16         | ―                                                                                                                                                                                                                                     | `M-NFR-006`: Firebase consoleと診断で、失敗率と消費を確かめる（利用者） | M6         | `NOT AVAILABLE`   |
+| `SHR-NFR-007` | 16         | `A-NFR-007`: unit（`roomService.test.ts`。終了の削除を、止まった場所ごとにやり直す）、integration（`sharingRepository.integration.test.ts`。roomを外すとoutboxも消える）。期限切れroomの削除はM6                                      | `M-NFR-007`: 削除の実行、中断、再実行（利用者）                         | M5、M6     | `NOT RUN`（一部） |
+| `SHR-NFR-008` | 12         | ―                                                                                                                                                                                                                                     | `M-NFR-008`: 対象のbrowserと端末のそれぞれで確かめる（利用者）          | M6         | `NOT AVAILABLE`   |
+| `SHR-NFR-009` | 15         | `A-NFR-009`: read／write回数の計測（emulator。`measure-emulator.mjs`）                                                                                                                                                                | `M-NFR-009`: test用projectで実測する（利用者）                          | M2、M6     | `NOT RUN`（一部） |
+| `SHR-NFR-010` | 15         | `A-NFR-010`: 性能4群の測定（共有中。手動で起動）                                                                                                                                                                                      | ―                                                                       | M4、M6     | `NOT AVAILABLE`   |
+| `SHR-NFR-011` | 15         | `A-NFR-011`: `range`、`drag`、`transfer`の測定（共有中。手動で起動）                                                                                                                                                                  | ―                                                                       | M4b、M6    | `NOT AVAILABLE`   |
+| `SHR-NFR-012` | 6.2b、15   | `A-NFR-012`: worker（`mapCodecProtocol.worker.test.ts`）、unit（`mapCodecClient.test.ts`）                                                                                                                                            | `M-NFR-012`: 地図の送受信の間の画面の反応を確かめる                     | M4b        | `NOT RUN`         |
