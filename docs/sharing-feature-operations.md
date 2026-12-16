@@ -1115,3 +1115,15 @@ repositoryへ書かない。
       - (c) 行わない。production用projectへのclientの接続は、最後の、共有が有効なbuildの配信（5-3、
         5-4）で、初めて確かめる。server gateが閉じているあいだは、共有の入口が見えても、作成と参加は
         通らない。合わなければ、環境変数を外して配信し直す。
+    - 決定（2026-12-16、利用者）: (a)の、開発機で確かめる。
+    - (a)の準備（同じ日。開発機のClaudeが行った）: commit `9e58307`を、`D:\`の一時作業ツリーで、
+      production用の設定fileの5つの値と`VITE_SHARING_ENABLED=true`でbuildした（`build:release-a`の
+      検証は通過。source clean）。buildの中に、production用のproject IDとclient IDがあり、test用の
+      project IDと、emulatorの通信先は無いことを見た（値は、表示していない）。このbuildを、開発機の
+      `http://localhost:4195`で配信した（`vite preview`。外へは公開していない）。共有の画面を開くと、
+      「ログインしていません」と「Googleでログイン」が出た。そこまでに、`localhost`以外への通信は
+      無かった。consoleのerrorは、`/api/persistence-release-a-metrics`の404だけである（手元の配信には、
+      `/api`の関数が無い）。loginは、まだ試していない（戻り先の登録と、loginの操作は、利用者が行う）。
+    - 確認の後に戻すもの: 足した戻り先（利用者）。一時作業ツリーと、配信のprocess（Claude）。確認に
+      使ったbrowserの、`localhost:4195`のdata。Authenticationにできるuserを消すかどうかは、利用者が
+      決める。
