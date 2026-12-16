@@ -586,6 +586,15 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               {view.lastConfirmedAt !== null && (
                 <span>サーバー確認 {timeText(view.lastConfirmedAt)}</span>
               )}
+              {view.placements && view.placements.asOf !== null && (
+                <span data-testid="sharing-sync-placements-time">
+                  他の人の実行リスト{" "}
+                  {view.placements.source === "restored"
+                    ? "この端末の控え"
+                    : "最後の受信"}{" "}
+                  {timeText(view.placements.asOf)}
+                </span>
+              )}
             </div>
             <div className={sectionClass}>
               <Members view={view} />

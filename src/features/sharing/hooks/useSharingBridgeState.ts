@@ -357,9 +357,14 @@ export interface PlacementFilterState {
    * content changes.
    */
   readonly hiddenItemIds: ReadonlySet<string>;
+  /**
+   * The items the filter hides when it is on, whatever the user chose: the
+   * button shows their number before it is pressed.
+   */
+  readonly hideableItemIds: ReadonlySet<string>;
 }
 
-type PlacementFilterSource = SharingSyncSource &
+export type PlacementFilterSource = SharingSyncSource &
   Pick<SharingBridge, "getState" | "subscribe">;
 
 /** The state of the filter of an event's candidate list (SHR-DEC-034). */
@@ -392,9 +397,9 @@ export function usePlacementFilterState(
       : "absent";
   };
   const readChosen = (): boolean => room()?.hideOthers ?? false;
-  const readHidden = (): ReadonlySet<string> => {
+  const readHideable = (): ReadonlySet<string> => {
     const view = room();
-    return view?.hideOthers && view.phase !== "stopped" && view.placements
+    return view && view.phase !== "stopped" && view.placements
       ? view.placements.hideable
       : NO_HIDDEN_ITEM_IDS;
   };
@@ -425,14 +430,15 @@ export function usePlacementFilterState(
     readChosen,
     readChosen,
   );
-  const hiddenItemIds = useSyncExternalStore(
+  const hideableItemIds = useSyncExternalStore(
     bridge.subscribeSync,
-    readHidden,
-    readHidden,
+    readHideable,
+    readHideable,
   );
+  const hiddenItemIds = chosen ? hideableItemIds : NO_HIDDEN_ITEM_IDS;
   return useMemo(
-    () => ({ roomId, availability, chosen, hiddenItemIds }),
-    [roomId, availability, chosen, hiddenItemIds],
+    () => ({ roomId, availability, chosen, hiddenItemIds, hideableItemIds }),
+    [roomId, availability, chosen, hiddenItemIds, hideableItemIds],
   );
 }
 

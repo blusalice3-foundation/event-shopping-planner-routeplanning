@@ -93,6 +93,7 @@ import {
   buildInitialExecuteItemsForBulkAdd,
 } from "./features/events/bulkAdd";
 import { sharingAvailability } from "./features/sharing/sharingBuildConfig";
+import { useCandidatePlacementFilter } from "./features/sharing/hooks/useCandidatePlacementFilter";
 import BackupRestoreDialog from "./components/BackupRestoreDialog";
 import PersistenceStatusIndicator from "./components/PersistenceStatusIndicator";
 import PersistenceRecoveryScreen from "./components/PersistenceRecoveryScreen";
@@ -187,6 +188,12 @@ const SharingSyncIndicator = SHARING_UI_ENABLED
 // 回る順番を表示する人の切り替えは、共有中のイベントの地図を開いたときに読み込む。
 const SharingRouteViewButton = SHARING_UI_ENABLED
   ? lazy(() => import("./features/sharing/components/SharingRouteViewButton"))
+  : null;
+// 候補列の「他の人の分を隠す」の行は、共有中のイベントの一覧を開いたときに読み込む。
+const SharingPlacementFilterRow = SHARING_UI_ENABLED
+  ? lazy(
+      () => import("./features/sharing/components/SharingPlacementFilterRow"),
+    )
   : null;
 const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
   Object.freeze({});
@@ -625,6 +632,15 @@ const App: React.FC = () => {
     selectionRevisionRef.current++;
     selectionRevisionInputsRef.current = selectionInputs;
   }
+  // 候補列の「他の人の分を隠す」（共有）。共有していないイベントと、切っている間は、
+  // いつも同じ空の集合になる。範囲選択の終点を選んでいる間は、他の人による変化の反映を待つ。
+  const placementFilter = useCandidatePlacementFilter(
+    activeEventName,
+    rangeStart !== null && rangeEnd === null,
+  );
+  const placementFilterState = placementFilter.state;
+  const hiddenCandidateItemIds = placementFilter.hiddenItemIds;
+  const setHiddenByOthers = placementFilter.setHidden;
 
   const pendingEventUpdateBaseItemsRef = useRef<ShoppingItem[] | null>(null);
   const eventUpdatePreviewEpochRef = useRef(0);
@@ -1109,6 +1125,7 @@ const App: React.FC = () => {
       items,
       selectedItemIds,
       selectedBlockFilters,
+      hiddenCandidateItemIds,
       executeModeItemsRef,
       spaceGroupDragItemIdsRef,
       eventUpdatePreviewEpochRef,
@@ -2325,12 +2342,14 @@ const App: React.FC = () => {
         activeEventDate,
         executeModeItems,
         currentTabItems,
+        hiddenItemIds: hiddenCandidateItemIds,
       }),
     [
       activeEventDate,
       activeEventName,
       currentTabItems,
       executeModeItems,
+      hiddenCandidateItemIds,
       listProjectors,
     ],
   );
@@ -2354,6 +2373,7 @@ const App: React.FC = () => {
         currentTabItems,
         selectedBlockFilters,
         candidateNumberSortDirection,
+        hiddenItemIds: hiddenCandidateItemIds,
       }),
     [
       activeEventDate,
@@ -2361,10 +2381,62 @@ const App: React.FC = () => {
       candidateNumberSortDirection,
       currentTabItems,
       executeModeItems,
+      hiddenCandidateItemIds,
       selectedBlockFilters,
       listProjectors,
     ],
   );
+
+  // 「他の人の分を隠す」が、表示している日の候補から隠している件数。切っている間は、
+  // 押すと隠れる件数（ボタンに併記する）。
+  const hiddenCandidateCount = useMemo(() => {
+    const ids = placementFilterState.chosen
+      ? hiddenCandidateItemIds
+      : placementFilterState.hideableItemIds;
+    if (!ids.size || !activeEventName) return 0;
+    const execute = new Set(
+      recordEntry(executeModeItems, activeEventName)?.[activeEventDate] ?? [],
+    );
+    let count = 0;
+    for (const item of currentTabItems)
+      if (ids.has(item.id) && !execute.has(item.id)) count++;
+    return count;
+  }, [
+    activeEventDate,
+    activeEventName,
+    currentTabItems,
+    executeModeItems,
+    hiddenCandidateItemIds,
+    placementFilterState.chosen,
+    placementFilterState.hideableItemIds,
+  ]);
+
+  // 選んでいた候補が隠れたら、選択から外す（見えない行を、移動などの対象に残さない）。
+  useEffect(() => {
+    if (
+      !hiddenCandidateItemIds.size ||
+      !selectedItemIds.size ||
+      !activeEventName
+    )
+      return;
+    const execute = new Set(
+      recordEntry(executeModeItems, activeEventName)?.[activeEventDate] ?? [],
+    );
+    const hiddenSelected = [...selectedItemIds].filter(
+      (id) => hiddenCandidateItemIds.has(id) && !execute.has(id),
+    );
+    if (!hiddenSelected.length) return;
+    removeSelectedItemIds(hiddenSelected);
+    clearRangeSelection();
+  }, [
+    activeEventDate,
+    activeEventName,
+    clearRangeSelection,
+    executeModeItems,
+    hiddenCandidateItemIds,
+    removeSelectedItemIds,
+    selectedItemIds,
+  ]);
 
   // 「全て折りたたむ」は、一覧に表示している見出しのキーで畳む（キーの作り方は一覧と共通）。
   // 今の作り方（その日の品目の「ブロック-番号［:優先度］」）のキーも合わせて入れる。
@@ -2505,8 +2577,16 @@ const App: React.FC = () => {
     setCurrentSearchIndex(-1);
     setHighlightedItemId(null);
   }, [searchContextKey, setCurrentSearchIndex, setHighlightedItemId]);
+  const searchAfterShowingHidden = useRef<string | null>(null);
+  useEffect(() => {
+    const keyword = searchAfterShowingHidden.current;
+    if (keyword === null || hiddenCandidateItemIds.size) return;
+    searchAfterShowingHidden.current = null;
+    setPendingSearchNext({ keyword, id: ++searchNextSequence.current });
+  }, [hiddenCandidateItemIds]);
   const handleSearchNext = useCallback(
     (keyword = searchKeyword) => {
+      searchAfterShowingHidden.current = null;
       setSearchKeyword(keyword);
       setPendingSearchNext({ keyword, id: ++searchNextSequence.current });
     },
@@ -2521,8 +2601,33 @@ const App: React.FC = () => {
       return;
     consumedSearchNext.current = pendingSearchNext.id;
     if (!deferredSearchKeyword.trim() || visibleSearchMatches.length === 0) {
-      if (searchMatches.length && !visibleSearchMatches.length)
-        alert("現在の絞り込み条件では一致する項目がありません。");
+      if (searchMatches.length && !visibleSearchMatches.length) {
+        // 行き先が「他の人の分を隠す」で隠れている場合は、理由を示し、切るかを選べるようにする。
+        const execute = new Set(
+          activeEventName
+            ? (recordEntry(executeModeItems, activeEventName)?.[
+                activeEventDate
+              ] ?? [])
+            : [],
+        );
+        const hiddenMatches =
+          currentMode === "edit" && hiddenCandidateItemIds.size
+            ? searchMatches.filter(
+                (id) => hiddenCandidateItemIds.has(id) && !execute.has(id),
+              ).length
+            : 0;
+        if (hiddenMatches === 0)
+          alert("現在の絞り込み条件では一致する項目がありません。");
+        else if (
+          window.confirm(
+            `一致する項目の${hiddenMatches}件は、他の人の実行リストにあるため隠しています。表示しますか？`,
+          )
+        ) {
+          // 切った結果が一覧へ反映されてから、同じ検索をもう一度進める（下の effect）。
+          searchAfterShowingHidden.current = pendingSearchNext.keyword;
+          setHiddenByOthers(false);
+        }
+      }
       return;
     }
     const nextIndex =
@@ -2535,7 +2640,13 @@ const App: React.FC = () => {
     pendingSearchNext,
     deferredSearchKeyword,
     visibleSearchMatches,
-    searchMatches.length,
+    searchMatches,
+    activeEventDate,
+    activeEventName,
+    currentMode,
+    executeModeItems,
+    hiddenCandidateItemIds,
+    setHiddenByOthers,
     currentSearchIndex,
     requestSearchScroll,
     setCurrentSearchIndex,
@@ -2558,12 +2669,14 @@ const App: React.FC = () => {
         items,
         selectedItemIds,
         selectedBlockFilters,
+        hiddenItemIds: hiddenCandidateItemIds,
       }),
     [
       activeEventDate,
       activeEventName,
       currentMode,
       executeModeItems,
+      hiddenCandidateItemIds,
       items,
       selectedItemIds,
       selectedBlockFilters,
@@ -3111,6 +3224,20 @@ const App: React.FC = () => {
           onPlacementRejected={showPlacementRejection}
           eventListSharing={eventListSharing}
           externalRouteView={mainExternalRouteView}
+          onDragActivityChange={placementFilter.reportDrag}
+          candidateFilterSlot={
+            SharingPlacementFilterRow &&
+            placementFilterState.availability !== "absent" ? (
+              <Suspense fallback={null}>
+                <SharingPlacementFilterRow
+                  state={placementFilterState}
+                  hiddenCount={hiddenCandidateCount}
+                  listEmpty={candidateColumnItems.length === 0}
+                  onChange={setHiddenByOthers}
+                />
+              </Suspense>
+            ) : null
+          }
           eventGeneration={
             activeEventName
               ? application.coordinator.generation(activeEventName)

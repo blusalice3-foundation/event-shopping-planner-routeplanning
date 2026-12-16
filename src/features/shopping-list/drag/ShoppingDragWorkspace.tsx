@@ -2,6 +2,7 @@ import { projectedMembership } from "../../consistency/domain/projection";
 import React, {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
@@ -85,6 +86,27 @@ export interface ShoppingDragWorkspace {
 const Context = createContext<ShoppingDragWorkspace | null>(null);
 export const useShoppingDragWorkspace = (): ShoppingDragWorkspace | null =>
   useContext(Context);
+
+/**
+ * Tells a caller above the provider whether a drag is under way. It draws
+ * nothing, and it reports the end of the drag when it is removed.
+ */
+export function ShoppingDragActivity({
+  onChange,
+}: {
+  onChange: (active: boolean) => void;
+}): null {
+  const workspace = useShoppingDragWorkspace();
+  useEffect(() => {
+    if (!workspace) return;
+    const release = workspace.subscribe(onChange);
+    return () => {
+      release();
+      onChange(false);
+    };
+  }, [workspace, onChange]);
+  return null;
+}
 
 /** Extends cross-column hit testing across headers and unused column space. */
 export function ShoppingDragColumnSurface({

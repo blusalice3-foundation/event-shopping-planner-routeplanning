@@ -354,6 +354,7 @@ describe("the state of the filter of the candidate list", () => {
       availability: "absent",
       chosen: false,
       hiddenItemIds: NO_HIDDEN_ITEM_IDS,
+      hideableItemIds: NO_HIDDEN_ITEM_IDS,
     });
     expect(stateOf(bridgeOf(a), null).result.current.availability).toBe(
       "absent",
@@ -373,6 +374,8 @@ describe("the state of the filter of the candidate list", () => {
     });
     // Not chosen: the very same empty set, whatever the marks are.
     expect(result.current.hiddenItemIds).toBe(NO_HIDDEN_ITEM_IDS);
+    // What the button would hide is known before it is pressed.
+    expect([...result.current.hideableItemIds].sort()).toEqual(["c", "d"]);
 
     act(() => a.sync.setHideOthers(ROOM_ID, true));
     await settle();
@@ -468,6 +471,7 @@ describe("the state of the filter of the candidate list", () => {
       availability: "other-tab",
       chosen: false,
       hiddenItemIds: NO_HIDDEN_ITEM_IDS,
+      hideableItemIds: NO_HIDDEN_ITEM_IDS,
     });
     expect(stateOf(bridge, "別のイベント").result.current.availability).toBe(
       "absent",

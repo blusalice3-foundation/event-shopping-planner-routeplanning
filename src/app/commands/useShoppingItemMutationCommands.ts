@@ -100,6 +100,8 @@ export interface ShoppingItemMutationStatePort {
   readonly selectedItemIds: ReadonlySet<string>;
   readonly getSelectionRevision?: () => number;
   readonly selectedBlockFilters: ReadonlySet<string>;
+  /** 候補列から隠している品目（共有の filter）。移動の対象にしない。 */
+  readonly hiddenCandidateItemIds?: ReadonlySet<string>;
   readonly blockSortDirection: BlockSortDirection | null;
   readonly candidateNumberSortDirection: BlockSortDirection | null;
   readonly itemToDelete: ShoppingItem | null;
@@ -345,6 +347,7 @@ export const useShoppingItemMutationCommands = ({
     dayModes,
     selectedItemIds,
     selectedBlockFilters,
+    hiddenCandidateItemIds,
     blockSortDirection,
     candidateNumberSortDirection,
     itemToDelete,
@@ -893,6 +896,7 @@ export const useShoppingItemMutationCommands = ({
           executeModeItems: currentExecuteItems,
           dayName: activeEventDate,
           selectedBlockFilters: new Set(selectedBlockFilters),
+          hiddenCandidateIds: hiddenCandidateItemIds,
           areItemsInSameHall: hallCheck,
           dragContext,
         });
@@ -1021,6 +1025,7 @@ export const useShoppingItemMutationCommands = ({
       getEventGeneration,
       executeModeItemsRef,
       selectedBlockFilters,
+      hiddenCandidateItemIds,
       selectedItemIds,
       setBlockSortDirection,
       setEventLists,
@@ -1281,9 +1286,12 @@ export const useShoppingItemMutationCommands = ({
       const plan = buildMovePlan({
         requestedIds: itemIds,
         sourceOrderedIds: getCandidateSourceOrderedIds(
-          selectedBlockFilters.size > 0
-            ? currentAllItems.filter((item) =>
-                selectedBlockFilters.has(item.block),
+          selectedBlockFilters.size > 0 || hiddenCandidateItemIds?.size
+            ? currentAllItems.filter(
+                (item) =>
+                  (selectedBlockFilters.size === 0 ||
+                    selectedBlockFilters.has(item.block)) &&
+                  !hiddenCandidateItemIds?.has(item.id),
               )
             : currentAllItems,
           activeEventDate,
@@ -1322,6 +1330,7 @@ export const useShoppingItemMutationCommands = ({
       executeModeItemsRef,
       queuePlacementButton,
       selectedBlockFilters,
+      hiddenCandidateItemIds,
     ],
   );
 

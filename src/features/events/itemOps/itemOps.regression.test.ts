@@ -838,6 +838,34 @@ describe("itemOps regressions", () => {
     expect(result.transferredItemIds).toEqual(["a1", "a2"]);
   });
 
+  // SHR-DEC-034：候補列から隠している品目は、同じスペースの兄弟でも一緒に移さない。
+  it("leaves a hidden same-space sibling in the candidates, and moves no hidden item", () => {
+    const allItems = [
+      makeItem("a1", "A", "01", "priority"),
+      makeItem("a2", "A", "01", "priority"),
+      makeItem("b1", "B", "01"),
+    ];
+    const move = (dragId: string) =>
+      computeMoveItem({
+        dragId,
+        hoverId: "b1",
+        targetColumn: "execute",
+        sourceColumn: "candidate",
+        mode: "edit",
+        effectiveSelectedIds: new Set(),
+        allItems,
+        executeModeItems: { [dayName]: ["b1"] },
+        dayName,
+        selectedBlockFilters: new Set(),
+        hiddenCandidateIds: new Set(["a2"]),
+      });
+
+    const result = move("a1");
+    expect(result.executeModeItems?.[dayName]).toEqual(["a1", "b1"]);
+    expect(result.transferredItemIds).toEqual(["a1"]);
+    expect(move("a2")).toEqual({});
+  });
+
   it.each(["b1", "__END_OF_LIST__"])(
     "merges a candidate into an existing noncontiguous visit and ignores anchor %s",
     (hoverId) => {

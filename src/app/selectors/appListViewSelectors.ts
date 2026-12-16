@@ -324,6 +324,8 @@ export interface BlockOptionsSelectorInput {
   readonly activeEventDate: string;
   readonly executeModeItems: AppExecuteModeStore;
   readonly currentTabItems: readonly ShoppingItem[];
+  /** 候補列から隠す品目。絞り込みのボタンの一覧と強調は、隠した後の候補から求める。 */
+  readonly hiddenItemIds?: ReadonlySet<string>;
 }
 
 export interface BlockOptionsSelection {
@@ -348,8 +350,9 @@ export const selectBlockOptions = (
       input.activeEventDate
     ] ?? [],
   );
+  const hidden = input.hiddenItemIds;
   const candidateItems = input.currentTabItems.filter(
-    (item) => !executeIds.has(item.id),
+    (item) => !executeIds.has(item.id) && !hidden?.has(item.id),
   );
   const availableBlocks = Array.from(
     new Set(candidateItems.map((item) => item.block).filter(Boolean)),
@@ -398,6 +401,8 @@ export interface CandidateColumnItemsSelectorInput {
   readonly currentTabItems: readonly ShoppingItem[];
   readonly selectedBlockFilters: ReadonlySet<string>;
   readonly candidateNumberSortDirection: "asc" | "desc" | null;
+  /** 候補列から隠す品目（ブロックの絞り込みと両方を満たす行だけを出す）。 */
+  readonly hiddenItemIds?: ReadonlySet<string>;
 }
 
 const candidateDisplayCollator = new Intl.Collator("ja", {
@@ -414,8 +419,9 @@ export const selectCandidateColumnItems = (
       input.activeEventDate
     ] ?? [],
   );
+  const hidden = input.hiddenItemIds;
   let filtered = input.currentTabItems.filter(
-    (item) => !executeIds.has(item.id),
+    (item) => !executeIds.has(item.id) && !hidden?.has(item.id),
   );
   if (input.selectedBlockFilters.size > 0) {
     filtered = filtered.filter((item) =>
@@ -554,6 +560,8 @@ export interface MovePlanStateSelectorInput {
   readonly selectedItemIds: ReadonlySet<string>;
   /** 指定があれば、候補列の移動計画は絞り込みで表示されている候補だけを対象にする。 */
   readonly selectedBlockFilters?: ReadonlySet<string>;
+  /** 候補列から隠している品目。候補列の移動計画の対象にしない。 */
+  readonly hiddenItemIds?: ReadonlySet<string>;
 }
 
 export interface MovePlanStateSelection {
@@ -575,9 +583,14 @@ export const selectMovePlanState = (
       ] ?? [])
     : [];
   const blockFilters = input.selectedBlockFilters;
+  const hidden = input.hiddenItemIds;
   const candidateSourceOrderedIds = getCandidateSourceOrderedIds(
-    blockFilters?.size
-      ? input.items.filter((item) => blockFilters.has(item.block))
+    blockFilters?.size || hidden?.size
+      ? input.items.filter(
+          (item) =>
+            (!blockFilters?.size || blockFilters.has(item.block)) &&
+            !hidden?.has(item.id),
+        )
       : input.items,
     input.activeEventDate,
     currentExecuteOrderedIds,
