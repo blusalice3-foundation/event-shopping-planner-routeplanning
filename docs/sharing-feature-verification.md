@@ -1320,7 +1320,9 @@ deployされない（deployは、mainを対象にした手動のworkflowだけ�
 `docs/各フェーズのFormal Exit達成.md`の16-2は、mainへのpushでVercelが自動で配布するのが従来の運用だ、と
 書いている。手動のworkflow（`Foundation release`）は、productionへの配布を、まだ実行していない
 （`docs/web-app-foundation-implementation-status.md`）。どちらが今の設定かは、利用者がVercelの画面で
-見るまで、分からない（運用計画13.1）。
+見るまで、分からない（運用計画13.1）。同じ日の、利用者の回答: Git連携の自動deployは、無効である。
+手動のworkflowは、1回も実行されていない（GitHubの実行の一覧を読んだ）。productionへ配信する方法は、
+決まっていない（運用計画13.5）。
 
 配信先は、test用projectのFirebase Hostingのpreview channelにする（2026-12-12に利用者が決めた）。
 Vercel CLIからdeployする案は、Vercelへのloginとdeploy先の指定が要り、previewのURLがdeployのたびに

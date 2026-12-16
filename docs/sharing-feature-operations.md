@@ -672,6 +672,7 @@ repositoryへ書かない。
     受け取らない（`.github/`の中に、`VITE_`の名前は無い）。今のままでは、この経路のbuildは、共有が
     無効になる。
   - どちらが今の設定かは、利用者がVercelの画面で見るまで、分からない（13.2の0-1）。
+  - 2026-12-16の回答（利用者）: Git連携の自動deployは、無効である。その帰結は、本節の末尾に書いた。
 - Vercelが`npm run build`でbuildする経路であれば、`vite.config.ts`が、buildの環境から2.1の6つの値を
   直接読む。VercelのProductionの環境変数へ6つを置くと、共有が有効なbuildになる、とみられる（codeを
   読んだだけである。Vercelでは、確かめていない）。
@@ -685,6 +686,26 @@ repositoryへ書かない。
 - Vercelの配信先では、次を確かめていない（確かめたのは、test用projectのFirebase Hostingである）:
   Google loginからの戻り、実際に付くCSP、`index.html`の`Cache-Control`、Service Workerの更新、
   CSPの違反の報告先（`/api/csp-report`）。
+
+自動deployが無効であることの帰結（2026-12-16。利用者の回答の後に、GitHubの記録を読んで分かったこと。
+読んだだけで、何も変えていない）:
+
+- mainへのmerge（13.2の2-3）は、productionへの配信にならない。branchのpush（2-1）でも、Vercelへは
+  届かない、とみられる（previewの自動deployの設定は、聞いていない）。
+- GitHubのdeploymentの記録では、Vercelがproductionへ配信した最後の記録は、2026-08-04の、commit
+  `806794d`である。`docs/web-app-foundation-implementation-plan.md`も、このcommitを、現状の説明の基準に
+  している。mainは、そこから598 commit進んでいる。共有のbranchは、さらに120 commit余り先である。
+- 正式なrelease workflow（`Foundation release`）は、1回も実行されていない（GitHubの実行の一覧が、空
+  だった）。
+- Vercelの画面やCLIからの手動の配信は、GitHubの記録に残らない。今のproductionが、どのcommitのbuildを
+  配信しているかは、利用者がVercelの画面で見るまで、分からない。
+- 上のとおりなら、いま、mainのbuildをproductionへ届ける、動いている経路が無い。共有を公開するには、
+  先に、配信の経路を決める必要がある（13.5、13.8の11）。
+- productionへの最初の配信は、共有だけでなく、前に配信したbuildより後の、mainのすべての変更を運ぶ。
+  M6の確認（検証計画4章）は、共有の機能と、共有が無効のbuildでの回帰を、新しい保存領域（`localhost`と、
+  test用の配信先）で見たものである。前に配信したbuildを使っている端末が、実際のdataを持ったまま、
+  mainのbuildへ更新される場合は、この作業では、確かめていない（基盤の計画
+  `docs/web-app-foundation-implementation-plan.md`の対象である）。
 
 ### 13.2 手順の一覧
 
@@ -720,7 +741,8 @@ repositoryへ書かない。
 - 2-1の注意: Vercelのpreviewの自動deployが有効なら、pushで、previewのdeploymentができる。
 - 2-2の注意: CIが作るbuildは、共有が無効のbuildだけである。共有を有効にしたbuildと、共有のbrowser試験
   （`npm run test:sharing-browser`）は、CIには無い。
-- 2-3の注意: Git連携の自動deployが有効なら、2-3と5-1は、同じ1回の操作になる。
+- 2-3の注意: Git連携の自動deployが有効なら、2-3と5-1は、同じ1回の操作になる。2026-12-16の回答では、
+  無効なので、2-3と5-1は、別の操作である。5-1の方法は、決まっていない（13.5）。
 - 3と4は、2と並べて進められる（rulesは、mergeの前でも後でも、同じ内容である）。ただし、5-3より前に、
   4-3まで済ませる。
 - 5-3の注意: 同じcommitのまま、共有が無効のbuildから有効なbuildへ置き換えると、端末は、更新を適用する
@@ -774,6 +796,24 @@ repositoryへ書かない。
 ### 13.5 clientの配信
 
 経路は、0-1の結果で決まる。
+
+2026-12-16の回答（Git連携の自動deployは、無効）で、下の経路Aは、今の設定ではない。経路Bは、今は
+使えない。productionへ配信する方法は、次の中から、利用者が決める（13.8の11。どれも、決めていない）。
+
+- (ア) 正式なrelease workflowを立ち上げてから、配信する（経路B）。基盤の計画の、外部の設定と承認の
+  作業（`docs/各フェーズのFormal Exit達成.md`）が、先に要る。共有の6つの値を渡す変更も要る。
+- (イ) Vercelの画面かCLIから、mainのcommitを、手動でproductionへ配信する。正式なworkflowを通らない
+  （基盤の計画は、正式な配布をworkflowから行う、としている）。buildへ6つの値が渡る形は、経路Aと同じに
+  なる、とみられる（確かめていない）。
+- (ウ) Git連携の自動deployを、有効に戻す（経路A）。`config/provider-policy.json`の
+  `gitProductionAutoDeploy: false`と、食い違う。
+- (エ) 今のproductionとは別の配信先（例: production用projectのFirebase Hosting）から、配信する。
+  addressが変わるので、今のproductionの端末のdataは、引き継がれない（XLSXやbackupで移す）。`/api`が
+  無いので、CSPの違反の報告先と、`api/`の機能（Googleスプレッドシートの取り込みなど）は、動かない。
+  M3からM6の確認で使った配信先と、同じ仕組みである。
+- (ア)〜(ウ)は、どれも、今のproductionのaddressへ、mainのすべての変更を届ける（13.1の末尾）。
+
+経路ごとの手順（回答の前に書いたもの。(イ)と(ウ)は経路A、(ア)は経路Bの形になる）:
 
 - 経路A（VercelのGit連携が、mainをbuildして配信する場合）:
   - 5-1は、2-3のmergeで起きる。mergeの前に、Productionの環境変数に`VITE_SHARING_ENABLED`が無いことを
@@ -867,3 +907,6 @@ repositoryへ書かない。
    - 案: 4-2のdeployのときに、所要時間を記録し、それを目安にする。
 9. Vercelのpreviewを使うか（3章の注記）。
 10. 正式なrelease workflowへ、共有の値を渡すか（13.5の経路B）。
+11. productionへ配信する方法（13.5の(ア)〜(エ)）。2026-12-16の回答で、自動deployが無効と分かり、これが、
+    ほかの点より先に要る判断になった。あわせて、今のproductionが配信しているbuildのcommitを、利用者が
+    Vercelの画面で見る。
