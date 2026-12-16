@@ -39,7 +39,8 @@
     確認」）。2026-12-16に、同じ理由で、`SHR-FLG-003`、`SHR-JOIN-001`、`SHR-LIFE-002`、`SHR-LIFE-007`、
     `SHR-UX-009`にも付けた（下の「G3〜G6の、test用projectでの確認」。環境は、test用project、実際の
     Google login、desktop Chrome、desktop Edge、Android）。同じ日に、`SHR-NFR-001`にも付けた（下の
-    「性能の測定の2回目」。利用者の決定による）。
+    「性能の測定の2回目」。利用者の決定による）。同じ日に、`SHR-JOIN-002`、`SHR-JOIN-008`、`SHR-SEC-008`、
+    `SHR-SEC-009`にも付けた（下の「devtoolsでの確認」。環境は、test用projectと、desktop Chrome）。
   - `NOT RUN`（一部）: 要件の一部だけに試験がある。残りは`NOT AVAILABLE`である。
   - `NOT AVAILABLE`: 実装または試験の基盤が、まだない。
 - M1で追加した試験は、commit `b4088bb`で通っている。これは開発中の確認であり、release gateの`PASS`には
@@ -192,6 +193,26 @@
     性能未確認）。低速な回線での実測（`M-NFR-002`）。devtoolsでの確認（`M-JOIN-002`、`M-JOIN-008`、
     `M-SEC-008`〜`M-SEC-011`）。consoleで文書の内容を確かめる確認（`M-SEC-012`）。診断の出力
     （`M-NFR-005`）。
+- devtoolsでの確認（2026-12-16 09時台。`19abf29`の共有を有効にしたbuild、test用projectの配信先とFirestore、
+  開発機のdesktop Chrome。記録は`artifacts/sharing-m6-devtools-20261216/README.md`、検証計画4章）: 上で
+  「行っていないもの」に挙げた、devtoolsでの確認のうち、次を行い、期待どおりだった。
+  - `M-JOIN-002`: 招待のlinkを開いた後の、address、履歴（戻って進める）、`document.referrer`。
+    `SHR-JOIN-002`を`PASS`へ変えた。気づいた点が1件ある（browserの読み込みの計測記録に、開いたときの
+    URLが、pageを閉じるか読み込み直すまで残る。利用者の決定で、記録して受け入れる。設計7.2）。
+  - `M-JOIN-008`: 招待の秘密が、localStorage、sessionStorage、IndexedDBに無いこと。`SHR-JOIN-008`を
+    `PASS`へ変えた。
+  - `M-SEC-008`: consoleへの出力が0件であることと、通信先。`SHR-SEC-008`を`PASS`へ変えた。
+  - `M-SEC-009`: 実際の通信先が、設計7.5の3つだけであること。`SHR-SEC-009`を`PASS`へ変えた（操作と
+    読み取りは、Claudeが行った。Androidでは、見ていない）。
+  - `M-SEC-010`: Cache Storageに、実際のFirebaseの応答が無いこと。`SHR-SEC-010`は、`NOT RUN`（一部）の
+    ままにした（自動の欄の、emulatorを相手にした手での確認を、`19abf29`では、やり直していない）。
+  - 行っていないもの: `M-SEC-011`（logoutの後の保存場所）、`M-SEC-012`（consoleで文書の内容を確かめる）、
+    `M-NFR-005`（診断の出力）。EdgeとAndroidでの、同じ確認。
+  - `M-NFR-009`: 確認の後の使用量を、利用者が読んだ（read 9,641、write 3,076、delete 2,697。3人・約2時間の
+    確認を含む、1日の枠の途中の値）。5人・1日の利用での値は、測っていない。`SHR-NFR-009`は、`NOT RUN`
+    （一部）のままである。
+  - `M-NFR-008`のうち、Androidでのkeyboardは、利用者の指定（2026-12-16。`AGENTS.md`）で、確認の対象から
+    外した。
 - 性能の測定の1回目（2026-12-16）: `19abf29`の共有OFFのbuildで、`npm run test:browser:short`を実行した。
   一般機能のbrowser試験（`SHR-LOC-001`と`SHR-NFR-001`の自動の一部）が、3件失敗し（起動の待ちの時間切れ。
   開発機の全体が遅くなっていた1分ほどの間に起きた）、性能4群は、実行されなかった（記録は
@@ -260,13 +281,13 @@
 | 要件ID         | 期待結果 | 自動                                                                                                                                                                                                                                                                                                                                                                              | 手動                                                         | 段階       | 状態              |
 | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------- | ----------------- |
 | `SHR-JOIN-001` | 8.2、9   | `A-JOIN-001`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`encodeQr.test.ts`、`sharingRoomActions.test.ts`。招待を止める）、integration（`SharingFlows.integration.test.tsx`、`SharingEntry.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`、`sharing-offline-lifecycle.spec.ts`。止めた招待では参加できない）                                          | `M-JOIN-001`: URLとQRで参加する（利用者。12章）              | M2、M3、M5 | `PASS`            |
-| `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（`inviteLink.test.ts`、`sharingLaunch.test.ts`。fragmentの読み取りと除去。`src/pwa/recovery/launchFragment.test.ts`、`recoveryRoot.test.ts`。起動を止めた画面での除去）、E2E（`sharing-rooms.spec.ts`。`sharing-blocked-startup.spec.ts`。起動を止めた画面。共有を無効にしたbuildでaddressを変えないことは、`tests/browser/recovery-launch-fragment.spec.ts`） | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3、M6     | `NOT RUN`         |
+| `SHR-JOIN-002` | 12、14   | `A-JOIN-002`: unit（`inviteLink.test.ts`、`sharingLaunch.test.ts`。fragmentの読み取りと除去。`src/pwa/recovery/launchFragment.test.ts`、`recoveryRoot.test.ts`。起動を止めた画面での除去）、E2E（`sharing-rooms.spec.ts`。`sharing-blocked-startup.spec.ts`。起動を止めた画面。共有を無効にしたbuildでaddressを変えないことは、`tests/browser/recovery-launch-fragment.spec.ts`） | `M-JOIN-002`: 履歴、address bar、Refererを確かめる           | M3、M6     | `PASS`            |
 | `SHR-JOIN-003` | 8.2      | `A-JOIN-003`: rules（`rules-members.test.mjs`）                                                                                                                                                                                                                                                                                                                                   | ―                                                            | M2         | `PASS`            |
 | `SHR-JOIN-004` | 9        | `A-JOIN-004`: integration（`SharingFlows.integration.test.tsx`。人数は上限だけを表示する。2026-12-12決定）、E2E（`sharing-rooms.spec.ts`。狭い幅での表示と、keyboardだけでの参加を含む）                                                                                                                                                                                          | `M-JOIN-004`: 参加previewの表示を確かめる                    | M3         | `NOT RUN`         |
 | `SHR-JOIN-005` | 8.1、9   | `A-JOIN-005`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`、`roomDocuments.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                                                                                                                                                                  | `M-JOIN-005`: 実際のGoogle accountで参加する（利用者。12章） | M2、M3     | `NOT RUN`（一部） |
 | `SHR-JOIN-006` | 6.2、8.2 | `A-JOIN-006`: unit（`roomService.test.ts`、`serverErrors.test.ts`。原因の判定。満員と受付停止は区別しない。2026-12-12決定）、rules（`rules-members.test.mjs`）、integration（`SharingFlows.integration.test.tsx`）                                                                                                                                                                | ―                                                            | M2、M3     | `NOT RUN`（一部） |
 | `SHR-JOIN-007` | 9        | `A-JOIN-007`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                              | ―                                                            | M3         | `PASS`            |
-| `SHR-JOIN-008` | 9、14    | `A-JOIN-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`。address barと、localStorage、sessionStorage、IndexedDBの走査）                                                                                                                            | `M-JOIN-008`: devtoolsで保存場所を確かめる                   | M3         | `NOT RUN`         |
+| `SHR-JOIN-008` | 9、14    | `A-JOIN-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`sharingRoomActions.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`。address barと、localStorage、sessionStorage、IndexedDBの走査）                                                                                                                            | `M-JOIN-008`: devtoolsで保存場所を確かめる                   | M3         | `PASS`            |
 | `SHR-JOIN-009` | 8.2、10  | `A-JOIN-009`: rules（`rules-members.test.mjs`）、unit（`roomService.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、emulator（`sharingRaces.emulator.test.ts`。再発行と、古い招待での参加を同時に走らせる）                                                                                                                                                       | ―                                                            | M2、M3     | `PASS`            |
 | `SHR-JOIN-010` | 9        | `A-JOIN-010`: unit（`attachCandidates.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`）                                                                                                                                                                                                                                              | ―                                                            | M3         | `PASS`            |
 
@@ -397,8 +418,8 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 | `SHR-SEC-005` | 8.1      | `A-SEC-005`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                      | ―                                                                           | M2     | `PASS`            |
 | `SHR-SEC-006` | 8.1      | `A-SEC-006`: rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-items.test.mjs`、`rules-maps-routes.test.mjs`）                                                                                      | ―                                                                           | M2     | `PASS`            |
 | `SHR-SEC-007` | 8.1、8.5 | `A-SEC-007`: rules（`rules-rooms.test.mjs`、`rules-items.test.mjs`）                                                                                                                                              | ―                                                                           | M2     | `PASS`            |
-| `SHR-SEC-008` | 14       | `A-SEC-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`serverErrors.test.ts`）、E2E（consoleの監視）                                                                                               | `M-SEC-008`: devtoolsでconsoleとnetworkを確かめる                           | M3、M6 | `NOT RUN`（一部） |
-| `SHR-SEC-009` | 14       | `A-SEC-009`: `verify:csp-policy`、`verify:provider-policy`                                                                                                                                                        | `M-SEC-009`: 実際の通信先を確かめる（利用者。実機）                         | M3     | `NOT RUN`         |
+| `SHR-SEC-008` | 14       | `A-SEC-008`: unit（`sharingLaunch.test.ts`、`sharingClient.test.ts`、`serverErrors.test.ts`）、E2E（consoleの監視）                                                                                               | `M-SEC-008`: devtoolsでconsoleとnetworkを確かめる                           | M3、M6 | `PASS`            |
+| `SHR-SEC-009` | 14       | `A-SEC-009`: `verify:csp-policy`、`verify:provider-policy`                                                                                                                                                        | `M-SEC-009`: 実際の通信先を確かめる（利用者。実機）                         | M3     | `PASS`            |
 | `SHR-SEC-010` | 12、14   | `A-SEC-010`: 実際のService Workerを通した確認（`artifacts/sharing-m6-release-prep-20261214/pwa-update/`。手で実行する。Cache Storageに、appのorigin以外の応答が無い。相手はemulator）                             | `M-SEC-010`: Cache Storageを確かめる（実際のFirebaseの応答）                | M3、M6 | `NOT RUN`（一部） |
 | `SHR-SEC-011` | 6.3、14  | `A-SEC-011`: unit（`sharingClient.test.ts`、`signInHandoffStorage.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E                                                                             | `M-SEC-011`: logoutの後の保存場所を確かめる                                 | M3     | `NOT RUN`（一部） |
 | `SHR-SEC-012` | 8.1、14  | `A-SEC-012`: unit（`sharedItem.test.ts`、`roomDocuments.test.ts`。payload）、rules（`rules-members.test.mjs`）                                                                                                    | `M-SEC-012`: Firebase consoleで文書を確かめる（利用者）                     | M2、M3 | `NOT RUN`         |

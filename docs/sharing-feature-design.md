@@ -765,6 +765,11 @@ HTTPSの配信先での確認（2026-12-12。test用projectのFirebase Hosting�
 - clientがCSPRNGで128 bit以上の招待秘密を生成し、それを文書IDとする招待文書を作る。
 - URLのfragmentへ招待秘密を入れ、queryやRefererへ流さない。
 - clientはfragment読取直後に`history.replaceState`を行い、参加に必要な間だけmemoryで保持する。
+  - browserの側に残るもの（2026-12-16に、`19abf29`のbuildとdesktop Chromeで見た）: そのpageの読み込みの
+    計測記録（`performance.getEntriesByType("navigation")`の`name`）には、開いたときのURL（fragmentを含む）が、
+    pageを閉じるか読み込み直すまで残る。`history.replaceState`では変わらず、appから消す手段は無い。
+    同じoriginのscriptだけが読め、保存はされない。appのcodeは、この記録を読まず、保存も送信もしない。
+    利用者の決定（2026-12-16）で、記録して受け入れる。この記録を読むcodeを、足さない。
 - アプリを開いたままのtabで招待URLを開いた場合は、pageが読み込み直されず、fragmentだけが変わる。
   この変化（`hashchange`）も見張り、起動時と同じように取り込んでaddress barから除く
   （`data/sharingLaunch.ts`の`watchSharingAddress`）。feature gateが閉じているbuildでは、見張らない。

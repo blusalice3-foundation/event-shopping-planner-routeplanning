@@ -2586,7 +2586,7 @@ accountは、appの「一覧から外す」で、そのroomを外せない。
 行っていないもの（この確認の後も残る）: 5人での確認。1日を通した利用。無料枠の超過時の表示と回復。
 rulesの逸脱時の封じ込め。期限切れroomの削除の、中断と再実行。止まった後の、実際の端末でのXLSXへの出力。
 所要時間の計測。性能（性能未確認。`npm run test:browser:short`は、実行していない）。確認の後の使用量の
-読み取り（確認の前の値は、read 7,722、write 1,584、delete 1,422。無料枠の1日の途中の値である）。
+読み取り（確認の前の値は、read 7,722、write 1,584、delete 1,422。無料枠の1日の途中の値である。確認の後の値は、2026-12-16の09時ごろに読んだ。下の「G5の小さい残り」）。
 
 gateの判定（検証計画4章）: G3、G5、G6は、`NOT RUN`のままにする（G3は5人、G5は性能など、G6は5人・1日の
 利用・無料枠の実測・16章の残りを、release候補で実行していない）。G4は、残りとして挙げていた項目を、
@@ -2655,6 +2655,46 @@ gateの判定（検証計画4章）: G3、G5、G6は、`NOT RUN`のままにす�
     開発機が遅くなった原因は、特定していない。5秒より後にappが起動したかどうかは、見ていない。
   - 元のrunの全体は、2つとも、作業ツリーの`artifacts/dnd-selection-rendering/after/`に写した（gitの
     管理の外）。一時作業ツリーは、その後に消した。
+
+G5の小さい残り（最小の道筋の3。2026-12-16 09時台。記録は`artifacts/sharing-m6-devtools-20261216/README.md`、
+検証計画4章の「devtoolsでの確認」）:
+
+- 利用者の承認と回答（2026-12-16）: test用projectへの`19abf29`のrulesとindexのdeployは、「deployしてよい」。
+  roomを1つ作って終了する操作は、「作って終了してよい」。全拒否へ戻す操作は、「戻してよい」。文書の削除は、
+  「sharingRooms、sharingUsersを削除して良い（sharingInvitesはそもそも存在しない為）」。使用量は、
+  「読み取り9641書き込み3076削除2697」。Androidの外付けのkeyboardは、「Androidでのキーボード操作は原則
+  しない」。
+- devtoolsでの確認（`19abf29`の共有を有効にしたbuild、test用projectの配信先、開発機のdesktop Chrome。
+  Claudeが操作して読んだ）: 作り物のevent（300件）でroomを1つ作り、招待のlinkを別のtabで開き、roomを
+  終了した。次のことを見て、どれも期待どおりだった。
+  - 配信先のorigin以外の通信先は、設計7.5の3つだけである。
+  - consoleへの出力と、CSPの違反は、0件である。
+  - Cache Storageは、配信先のoriginの44件だけである。
+  - 招待の秘密は、localStorage、sessionStorage、IndexedDBに、無い（hostの画面と、招待のlinkを開いた画面）。
+  - 招待のlinkを開いた後、addressにfragmentは無く、履歴を戻って進めても、戻らない。
+- 気づいた点（1件）: 招待のlinkを開いたpageでは、browserの読み込みの計測記録
+  （`performance.getEntriesByType("navigation")`）に、開いたときのURLが、pageを閉じるか読み込み直すまで
+  残る。appのcodeは、これを読まず、保存も送信もしない（`src/`と`public/`を検索して見た）。
+  - 決定（2026-12-16、利用者）: 「記録して受け入れる」。codeは変えず、設計7.2へ注記を足した。release
+    候補は、`19abf29`のままである。
+- Androidでのkeyboard: 行っていない。利用者の指定で、確認の対象から外した。
+  - 決定（2026-12-16、利用者）: `AGENTS.md`へ、利用の前提として「書き足す」。`AGENTS.md`へ、節を1つ足し、
+    検証計画12章の項目へ、注記を足した。
+- 使用量: 確認の前（09時ごろ）の値は、read 9,641、write 3,076、delete 2,697だった。前日からの3台での
+  確認の前の値（read 7,722、write 1,584、delete 1,422）と、同じ1日の枠の中である。無料枠の2割に
+  届かない。devtoolsでの確認の後の値は、読んでいない。
+- 片付け: rulesを全拒否へ戻し（exit 0）、`sharingRooms`と`sharingUsers`を消した（どちらもexit 0。消えた
+  ことは、読んでいない）。`sharingConfig`と、配信先（2026-12-22に、自動で消える）は、残してある。
+- 見ていないもの: 共有中の編集の通信。Chromeの履歴の画面。logoutの後の保存場所。EdgeとAndroidでの、
+  同じ確認。
+- 見込みの誤り（Claude）: 承認を伺うときに、書込を「数十件の見込み」と書いたが、eventは300件で、作成の
+  書込は300件を超える。
+- gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。G5に
+  残るのは、共有を有効にしたbuildの性能（`19abf29`では測っていない）、共有中の性能（行わない決定）、
+  地図とrouteの画面のkeyboardだけでの操作、desktop Chromeでのlogoutと再login・cacheの消去である。
+- 最小の道筋の1〜4は、これで終わった。残るのは、5（productionの準備を、別の作業として立てる）である。
+  M6では、production用projectの準備、productionへのdeploy、productionのclient gateを開くことは、
+  行っていない。
 
 ## 6. 主な変更予定箇所
 
