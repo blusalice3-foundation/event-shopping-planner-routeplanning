@@ -724,6 +724,25 @@ repositoryへ書かない。
   作っていない）。
 - 聞いていないもの: Vercelのbuildのcommandと、Nodeの版の設定の実際の値。Productionの環境変数に、
   `VITE_`で始まる名前があるか（確認の方法を、利用者へ伝えた）。
+- その後の回答（同じ日。利用者が、画面の写しで示した。値は、伏せられていた）:
+  - Nodeの版の設定は、`24.x`である。buildのcommandの設定は、聞いていない（`5f6cb9a`がbuildできて
+    いるので、止める理由にはしない）。
+  - 環境変数に、`VITE_`で始まる名前が、6つある: `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`、
+    `VITE_SUPABASE_PUBLISHABLE_KEY`（対象は、すべての環境）、`VITE_SHARING_EDGE_GUARD_URL`、
+    `VITE_SHARING_PUBLIC_GATE_ENABLED`、`VITE_SHARING_CONTRACT_VERSION`（対象は、ProductionとPreview）。
+    ほかに、`SHARING_PUBLIC_GUARD_`で始まる名前が、2つある（ProductionとPreview）。どれも、6月から
+    7月に置かれたもので、Firebaseへ書き直す前の、古い共有の試作のものとみられる。
+  - この8つの名前は、今のproductionのcommit（`5f6cb9a`）でも、共有のbranchでも、code、script、設定の
+    どこからも読まれていない（`git grep`で見た。`5f6cb9a`では、当時の本書に名前が出るだけである）。
+    通常のbuild（`npm run build`）は、知らない`VITE_`の名前があっても止まらない
+    （`scripts/build-release-vite.mjs`。`5f6cb9a`から変わっていない）。止まるのは、正式なworkflowが使う
+    配布物のbuild（`scripts/lib/artifact-builder-core.mjs`）だけである。
+  - 写しに出ていた範囲には、2.1の6つの名前（`VITE_SHARING_ENABLED`、`VITE_FIREBASE_`で始まる4つ、
+    `VITE_SHARING_GOOGLE_CLIENT_ID`）は、無かった。写しは一覧の一部なので、一覧の全体に無いことは、
+    利用者に確かめてもらう。
+  - 注意: 古い`VITE_SHARING_PUBLIC_GATE_ENABLED`は、今の`VITE_SHARING_ENABLED`とは、別の名前である。
+    13.2の5-2で6つを置くときに、取り違えない。古い8つを消すかどうかは、決めていない（消さなくても、
+    buildと動作には、影響しない）。
 
 ### 13.2 手順の一覧
 

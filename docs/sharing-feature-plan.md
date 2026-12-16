@@ -2804,6 +2804,20 @@ Vercelの自動deployについての回答と、その後に分かったこと�
 - 行ったこと: 運用計画13.1、13.5、13.8へ、上を書き足した。製品のcode、rules、index、試験、設定は、
   変えていない。productionとVercelには、触れていない。
 
+Vercelの設定の回答（2026-12-16。上のcommit `35e1c74`の後）:
+
+- 利用者の回答: Nodeの版の設定は、`24.x`。環境変数に、`VITE_`で始まる名前が「ある」（画面の写しで
+  示された。値は、伏せられていた）。
+- 写しにあったのは、古い共有の試作のものとみられる8つの名前（`VITE_SUPABASE_`で始まる3つ、
+  `VITE_SHARING_EDGE_GUARD_URL`、`VITE_SHARING_PUBLIC_GATE_ENABLED`、`VITE_SHARING_CONTRACT_VERSION`、
+  `SHARING_PUBLIC_GUARD_`で始まる2つ）である。今の6つの名前（運用計画2.1）は、写しの範囲には、無かった。
+- 手元で確かめたこと: この8つは、今のproductionのcommitでも、共有のbranchでも、どこからも読まれて
+  いない。通常のbuildは、知らない`VITE_`の名前で止まらない（運用計画13.1の末尾）。
+- 残っていること: 一覧の全体に、今の6つの名前が無いことの確認（利用者）。古い8つを消すかどうか
+  （決めていない。消さなくても、影響しない）。
+- 行ったこと: 運用計画13.1へ、上を書き足した。製品のcode、rules、index、試験、設定は、変えていない。
+  productionとVercelには、触れていない。
+
 gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。対象は、
 commit `19abf29`である。mainのcommitでは、検査も、性能の測定も、行っていない（性能未確認）。
 
