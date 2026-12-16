@@ -292,6 +292,31 @@ test("starts the updated release when the host lets the browser cache index.html
       )
       .toBe(true);
 
+    // The page now tells the user about the waiting update. The outer agent
+    // builds this notice without class names, so its look comes only from the
+    // application stylesheet (src/styles/pwa-update-notice.css). Soft, so that
+    // a failure here still reports how the update itself ends.
+    const updateNotice = page.locator("[data-pwa-update-notice]");
+    await expect.soft(updateNotice).toBeVisible({ timeout: 30_000 });
+    const updateNoticeLook = await page.evaluate(() => {
+      const notice = document.querySelector("[data-pwa-update-notice]");
+      const heading = notice?.querySelector("h2");
+      const button = notice?.querySelector("button");
+      if (!notice || !heading || !button) return null;
+      return {
+        display: getComputedStyle(notice).display,
+        headingWeight: getComputedStyle(heading).fontWeight,
+        buttonBackground: getComputedStyle(button).backgroundColor,
+        buttonHeight: Math.round(button.getBoundingClientRect().height),
+      };
+    });
+    expect.soft(updateNoticeLook).toEqual({
+      display: "flex",
+      headingWeight: "700",
+      buttonBackground: "rgb(37, 99, 235)",
+      buttonHeight: 44,
+    });
+
     // Every file of the next precache was requested from the host, although
     // the browser HTTP cache still held fresh copies from the previous release.
     const nextPrecache = await page.evaluate(
