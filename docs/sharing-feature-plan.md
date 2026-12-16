@@ -2832,15 +2832,33 @@ pushとPRの順についての方針（2026-12-16。上のcommit `e26fdd9`の後
   行っていない。製品のcode、rules、index、試験、設定は、変えていない。productionとVercelには、触れて
   いない。
 
+今のproductionのbuildからの更新の、手元の確認（2026-12-16。上のcommit `9b99f26`の後）:
+
+- 利用者の承認: 「手元で確かめる」。
+- 行ったこと: `D:\`の直下の一時作業ツリー2つで、`5f6cb9a`（今のproduction）と、`9b99f26`（作業branchの
+  先頭。共有は無効）を、`npm ci`と`npm run build:release-a`でbuildした（どちらも、buildの検証を通った）。
+  開発機の同じaddressで、前者へ、完全版のExcelからeventを1つ復元し、配信を後者へ差し替えた。browserは、
+  Playwrightのchromiumで、profileを残したまま、開く、閉じる、を繰り返した。
+- 結果: 2回行い（案内を使わずに閉じる場合と、案内の「保存して更新準備」を押してから閉じる場合）、
+  2回とも、閉じて開き直すと、新しいbuildが動いた。IndexedDBの12個の保存先は、記録の数も、中身の
+  SHA-256も、差し替えの前と同じだった。databaseの版は、11のままだった。復旧の画面、consoleのerror、
+  CSPの違反は、無かった。更新の後に、品目の購入の状態を1回変え、開き直しても、変えた後のままだった。
+- 行っていないこと: installしたPWAと実機での確認。Vercelでのbuildと配信。共有が有効なbuildへの更新。
+  2回目以降の繰り返し。性能の測定（性能未確認）。push、PRの作成。
+- 片付け: 一時作業ツリー、browserのprofile、画面の写しは、消した。
+- 記録: `artifacts/sharing-production-prep-20261216/update-check/`（script、結果、README）。製品のcode、
+  rules、index、試験、設定は、変えていない。production、Vercel、Firebaseには、触れていない。
+- 気づいたこと（直していない）: 更新の案内は、飾りの無い文字で、画面の上の端に出る。今のproductionの
+  buildでの表示で、共有の変更によるものではない。
+
 gateの状態（検証計画4章）: 変わらない。G0、G1、G2、G4が`PASS`、G3、G5、G6が`NOT RUN`である。対象は、
 commit `19abf29`である。mainのcommitでは、検査も、性能の測定も、行っていない（性能未確認）。
 
 利用者の判断を求める点（1の方法のほかは、どれも、決まっていない。案は、運用計画13.8）:
 
 1. productionへ配信する方法は、Vercelからの手動の配信に決まった（上）。今のproductionのbuildは、
-   `5f6cb9a`である（上）。残るのは、利用者がVercelの画面で見るもの（buildのcommandとNodeの版、
-   Productionの環境変数）と、今のproductionのbuild（`5f6cb9a`）からの更新を、配信の前に、手元で
-   確かめるかどうか（運用計画13.8の12）である。
+   `5f6cb9a`である（上）。そのbuildからの更新は、手元で確かめた（上）。残るのは、利用者がVercelの
+   環境変数の一覧の全体に、運用計画2.1の6つの名前が無いことを見ることである。
 2. `NOT RUN`のgateが3つ残る状態で、productionを有効にするかどうか。「行っていないものとして明記した
    まま受け入れる」という決定（5.7）はあるが、有効にするという決定は、記録に無い。検証計画17章の
    「releaseしない条件」のうち、「仮上限と無料枠の実測」は短い利用の分だけ、「rollbackまたは停止手順の

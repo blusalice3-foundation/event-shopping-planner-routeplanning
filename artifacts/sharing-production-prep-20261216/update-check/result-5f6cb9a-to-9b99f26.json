@@ -1,0 +1,330 @@
+{
+  "date": "2026-12-16",
+  "origin": "http://localhost:4195",
+  "buildA": "5f6cb9ab6bd330e82b06a58d4e50341d92de626f (sharing off)",
+  "buildB": "9b99f26c8ae72fa4497d661341387444b103f693 (sharing off)",
+  "variantId": {
+    "a": "830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+    "b": "830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+  },
+  "round1": {
+    "path": "close without using the update notice, then reopen",
+    "A after the restore": {
+      "buildId": "5f6cb9ab6bd330e82b06a58d4e50341d92de626f",
+      "controlled": true,
+      "worker": {
+        "active": "activated",
+        "waiting": null,
+        "installing": null
+      },
+      "precache": [
+        "event-shopping-planner-precache-5f6cb9ab6bd330e82b06a58d4e50341d92de626f-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "otherCaches": [],
+      "recoveryDiagnosticCode": null,
+      "databases": {
+        "EventShoppingPlannerDB": {
+          "version": 11,
+          "records": {
+            "dayModes": 4,
+            "eventConsistency": 4,
+            "eventLists": 2,
+            "eventMetadata": 2,
+            "executeModeItems": 4,
+            "hallDefinitions": 1,
+            "hallRouteSettings": 1,
+            "mapData": 2,
+            "mapRotationSettings": 4,
+            "mapViewportSettings": 4,
+            "routeSettings": 1,
+            "syncQueue": 38
+          }
+        }
+      },
+      "cspViolations": 0
+    },
+    "A reopened: stores that differ from the restore": [],
+    "B served, first open (A still runs, B waits)": {
+      "buildId": "5f6cb9ab6bd330e82b06a58d4e50341d92de626f",
+      "controlled": true,
+      "worker": {
+        "active": "activated",
+        "waiting": "installed",
+        "installing": null
+      },
+      "precache": [
+        "event-shopping-planner-precache-5f6cb9ab6bd330e82b06a58d4e50341d92de626f-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+        "event-shopping-planner-precache-9b99f26c8ae72fa4497d661341387444b103f693-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "otherCaches": [],
+      "recoveryDiagnosticCode": null,
+      "databases": {
+        "EventShoppingPlannerDB": {
+          "version": 11,
+          "records": {
+            "dayModes": 4,
+            "eventConsistency": 4,
+            "eventLists": 2,
+            "eventMetadata": 2,
+            "executeModeItems": 4,
+            "hallDefinitions": 1,
+            "hallRouteSettings": 1,
+            "mapData": 2,
+            "mapRotationSettings": 4,
+            "mapViewportSettings": 4,
+            "routeSettings": 1,
+            "syncQueue": 38
+          }
+        }
+      },
+      "cspViolations": 0
+    },
+    "first open: stores that differ from A": [],
+    "B after closing and reopening": {
+      "buildId": "9b99f26c8ae72fa4497d661341387444b103f693",
+      "controlled": true,
+      "worker": {
+        "active": "activated",
+        "waiting": null,
+        "installing": null
+      },
+      "precache": [
+        "event-shopping-planner-precache-9b99f26c8ae72fa4497d661341387444b103f693-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "otherCaches": [],
+      "recoveryDiagnosticCode": null,
+      "databases": {
+        "EventShoppingPlannerDB": {
+          "version": 11,
+          "records": {
+            "dayModes": 4,
+            "eventConsistency": 4,
+            "eventLists": 2,
+            "eventMetadata": 2,
+            "executeModeItems": 4,
+            "hallDefinitions": 1,
+            "hallRouteSettings": 1,
+            "mapData": 2,
+            "mapRotationSettings": 4,
+            "mapViewportSettings": 4,
+            "routeSettings": 1,
+            "syncQueue": 38
+          }
+        }
+      },
+      "cspViolations": 0
+    },
+    "reopened: stores that differ from A": [],
+    "after one status change on B: stores that changed": [
+      "eventLists",
+      "syncQueue"
+    ],
+    "reopened after the change: stores that differ from right after it": [],
+    "problems": {
+      "a3-restore": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 48
+        }
+      },
+      "a4-reopen-control": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 24
+        }
+      },
+      "b1-first-open-after-swap": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 24
+        }
+      },
+      "b2-reopen-after-close": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 48
+        }
+      },
+      "b4-edit": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 24
+        }
+      },
+      "b5-reopen-after-edit": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 24
+        }
+      }
+    }
+  },
+  "round2": {
+    "path": "new profile; save from the update notice, close, then reopen",
+    "A after the restore": {
+      "buildId": "5f6cb9ab6bd330e82b06a58d4e50341d92de626f",
+      "controlled": true,
+      "worker": {
+        "active": "activated",
+        "waiting": null,
+        "installing": null
+      },
+      "precache": [
+        "event-shopping-planner-precache-5f6cb9ab6bd330e82b06a58d4e50341d92de626f-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "otherCaches": [],
+      "recoveryDiagnosticCode": null,
+      "databases": {
+        "EventShoppingPlannerDB": {
+          "version": 11,
+          "records": {
+            "dayModes": 4,
+            "eventConsistency": 4,
+            "eventLists": 2,
+            "eventMetadata": 2,
+            "executeModeItems": 4,
+            "hallDefinitions": 1,
+            "hallRouteSettings": 1,
+            "mapData": 2,
+            "mapRotationSettings": 4,
+            "mapViewportSettings": 4,
+            "routeSettings": 1,
+            "syncQueue": 38
+          }
+        }
+      },
+      "cspViolations": 0
+    },
+    "notice before and after saving": [
+      "更新を適用する前に保存してください",
+      "更新の準備ができました"
+    ],
+    "B waits after saving": {
+      "buildId": "5f6cb9ab6bd330e82b06a58d4e50341d92de626f",
+      "controlled": true,
+      "worker": {
+        "active": "activated",
+        "waiting": "installed",
+        "installing": null
+      },
+      "precache": [
+        "event-shopping-planner-precache-5f6cb9ab6bd330e82b06a58d4e50341d92de626f-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611",
+        "event-shopping-planner-precache-9b99f26c8ae72fa4497d661341387444b103f693-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "otherCaches": [],
+      "recoveryDiagnosticCode": null,
+      "databases": {
+        "EventShoppingPlannerDB": {
+          "version": 11,
+          "records": {
+            "dayModes": 4,
+            "eventConsistency": 4,
+            "eventLists": 2,
+            "eventMetadata": 2,
+            "executeModeItems": 4,
+            "hallDefinitions": 1,
+            "hallRouteSettings": 1,
+            "mapData": 2,
+            "mapRotationSettings": 4,
+            "mapViewportSettings": 4,
+            "routeSettings": 1,
+            "syncQueue": 38
+          }
+        }
+      },
+      "cspViolations": 0
+    },
+    "after saving: stores that differ from A": [],
+    "B after closing and reopening": {
+      "buildId": "9b99f26c8ae72fa4497d661341387444b103f693",
+      "controlled": true,
+      "worker": {
+        "active": "activated",
+        "waiting": null,
+        "installing": null
+      },
+      "precache": [
+        "event-shopping-planner-precache-9b99f26c8ae72fa4497d661341387444b103f693-830c778527db396f98105dce5047c7e370da3d43dccd71b915dccc3e204b2611"
+      ],
+      "otherCaches": [],
+      "recoveryDiagnosticCode": null,
+      "databases": {
+        "EventShoppingPlannerDB": {
+          "version": 11,
+          "records": {
+            "dayModes": 4,
+            "eventConsistency": 4,
+            "eventLists": 2,
+            "eventMetadata": 2,
+            "executeModeItems": 4,
+            "hallDefinitions": 1,
+            "hallRouteSettings": 1,
+            "mapData": 2,
+            "mapRotationSettings": 4,
+            "mapViewportSettings": 4,
+            "routeSettings": 1,
+            "syncQueue": 38
+          }
+        }
+      },
+      "cspViolations": 0
+    },
+    "reopened: stores that differ from A": [],
+    "problems": {
+      "c2-restore": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 48
+        }
+      },
+      "c3-swap-save": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 24
+        }
+      },
+      "c4-reopen": {
+        "error": null,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedRequests": 0,
+        "cspReports": 0,
+        "apiRequestsAnswered404": {
+          "/api/persistence-release-a-metrics": 48
+        }
+      }
+    }
+  }
+}
