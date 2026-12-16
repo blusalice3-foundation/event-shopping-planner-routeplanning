@@ -866,6 +866,24 @@ repositoryへ書かない。
     `asia-northeast1`、作成は2026-12-16（この日の、利用者の操作の時刻）だった。削除の保護と、過去の
     時点への復旧は、無効（既定のまま）である。
   - 読んだだけで、何も変えていない。rulesの今の状態と、文書の有無は、この2つのcommandでは、読めない。
+- 4-2の実施（2026-12-16、利用者の承認「deployする」の後。開発機のClaudeが、scriptの
+  `deploy-rules --confirm production`で実行した）:
+  - 記録: 環境は、production。開始は2026-12-16 11:45（日本時間。02:45:42Z）、所要は12.0秒。commitは、
+    `8d21016`（未commitの変更は、無かった。`firebase/`は、`19abf29`と同じ）。`firestore.rules`の
+    SHA-256は`36a79a75…`、`firestore.indexes.json`のSHA-256は`3819673e…`（全体は、scriptの`check`の
+    出力）。CLIは、15.39.0。
+  - deployの前の確認: 環境の名前、commandが使うproject ID（production用の設定fileから読み、test用とは
+    違う）、commitと作業ツリーは、scriptの`check`で見た。設定fileのproject IDと画面のproject IDの
+    見比べ、`sharingConfig/runtime`がまだ無いことは、利用者へ見るよう頼み、利用者は、その後に、deployを
+    承認した（見た結果を、言葉では、受け取っていない）。
+  - commandの結果: 成功。rulesは、構文の検査を通り、置かれた。index定義は、既定のdatabaseへ反映された。
+  - 確かめたこと: index定義を読み戻し（`read-indexes`）、repositoryの定義と同じだった（索引から外す
+    指定が6つ、索引は0個）。1回目の比較は「違う」と出た。projectが返す定義には、各指定に、既定の値
+    （`ttl: false`）が付くためで、scriptの比較を直して、同じと出た。
+  - 確かめていないこと: 置かれたrulesの中身の読み戻し（CLIの成功の表示だけである。利用者に、画面で
+    見てもらう）。rulesが、実際に拒否と許可を正しく行うこと（productionでは、照合の文書を書かない）。
+  - この時点の状態: rulesは置かれたが、`sharingConfig/runtime`が無いので、作成、参加、業務writeは、
+    どれも通らない（2.2）。
 
 4-3の文書は、利用者が、Firebaseの画面で作る（clientからは書けない。test用projectでも、利用者が
 画面で作った）。値は、`firebase/sharing-runtime.initial.json`のとおりにする（`protocolVersions`は

@@ -2874,6 +2874,13 @@ production用projectの準備（2026-12-16。上のcommit `54f9101`の後）:
   CLIにloginしているaccountで、production用projectを読めた。databaseは、既定の1つで、`STANDARD`、
   `asia-northeast1`、この日の作成だった（運用計画13.4）。productionへつないだのは、この読み取りが
   初めてである。何も変えていない。4-2（deploy）は、まだ行っていない。
+- 4-2の実施（同じ日。利用者の承認「deployする」の後）: scriptの`deploy-rules --confirm production`で、
+  production用projectへ、`firebase/firestore.rules`と`firebase/firestore.indexes.json`をdeployした
+  （commit `8d21016`、12.0秒、成功）。productionを変えたのは、これが初めてである。index定義は、読み戻して、
+  repositoryの定義と同じだった。rulesの中身の読み戻しは、していない（利用者に、画面で見てもらう）。
+  受付設定の文書（4-3）は、まだ無いので、作成、参加、業務writeは、どれも通らない。記録は、運用計画13.4。
+- scriptの直し: index定義の比較が、projectの返す既定の値（`ttl: false`）で「違う」と出たので、比較を
+  直した。deployのcommandは、変えていない。
 - 行ったこと: 運用計画13.3へ、進み具合を書いた。test用の接続設定のfileは、項目の名前と形だけを読んだ
   （値は、表示していない）。製品のcode、rules、index、試験、設定は、変えていない。
 

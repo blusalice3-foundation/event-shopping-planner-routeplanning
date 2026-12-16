@@ -205,6 +205,15 @@ if (command === "check") {
       fail("the index definitions read from the project are not JSON");
     }
     const local = JSON.parse(readFileSync(indexesPath, "utf8"));
+    // The project returns `ttl: false` on a field override that does not set
+    // it. Both sides get that default before the comparison.
+    for (const definitions of [deployed, local]) {
+      definitions.fieldOverrides = (definitions.fieldOverrides ?? []).map((entry) => ({
+        ...entry,
+        ttl: entry.ttl ?? false,
+      }));
+      definitions.indexes ??= [];
+    }
     const same = JSON.stringify(normalize(deployed)) === JSON.stringify(normalize(local));
     print(`index definitions in the project equal firebase/firestore.indexes.json: ${same}\n`);
     if (!same) {
