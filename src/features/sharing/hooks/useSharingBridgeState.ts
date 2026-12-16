@@ -1,4 +1,11 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { NO_HIDDEN_ITEM_IDS } from "../../../app/ports/MemberPlacementPort";
 import {
   sharingBridge,
   type SharingBridge,
@@ -10,11 +17,16 @@ import {
   type SharingClientState,
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
+import type {
+  MemberPlacementMark,
+  RoomPlacementView,
+} from "../domain/otherMemberPlacements";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
   roomCanSendNow,
   type PurchaseMark,
   type ReceivedRoute,
+  type RoomSyncView,
   type SharingSyncState,
 } from "../domain/syncState";
 
@@ -263,6 +275,165 @@ export function usePurchaseMark(
       .rooms.find((room) => room.roomId === roomId)
       ?.marks.get(itemId) ?? null;
   return useSyncExternalStore(bridge.subscribeSync, read, read);
+}
+
+// ── the marks of other members' execute lists (SHR-DEC-034) ─────────────
+
+const NO_MARKS: readonly MemberPlacementMark[] = [];
+
+/**
+ * The other members who hold one item of a followed room in their execute
+ * lists. The value is the same array until one of the item's marks changes,
+ * so a row that reads it is drawn again only then.
+ */
+export function useItemPlacementMarks(
+  roomId: string,
+  itemId: string,
+  source: SharingSyncSource = sharingBridge,
+): readonly MemberPlacementMark[] {
+  const read = (): readonly MemberPlacementMark[] =>
+    source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)
+      ?.placements?.byItem.get(itemId) ?? NO_MARKS;
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/** Whether this device holds a marked item in an execute list of its own. */
+export function useItemPlacementOverlap(
+  roomId: string,
+  itemId: string,
+  source: SharingSyncSource = sharingBridge,
+): boolean {
+  const read = (): boolean =>
+    source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)
+      ?.placements?.overlap.has(itemId) ?? false;
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * The marks of a followed room with everything they show on request (when a
+ * member was last confirmed, when a route was last taken). It changes every
+ * few minutes: read it only where that is shown.
+ */
+export function useRoomPlacements(
+  roomId: string | null,
+  source: SharingSyncSource = sharingBridge,
+): RoomPlacementView | null {
+  const read = (): RoomPlacementView | null =>
+    roomId === null
+      ? null
+      : (source.getSyncState().rooms.find((room) => room.roomId === roomId)
+          ?.placements ?? null);
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * Whether the candidate list of an event can hide what other members hold:
+ *
+ * - `absent`: the event is not shared, the room is over or stopped, or this
+ *   device shares its items only. No button is shown.
+ * - `other-tab`: another tab is in charge of sharing. The button is shown and
+ *   cannot be pressed.
+ * - `waiting`: nothing is known of the other members' execute lists yet.
+ * - `ready`: the marks are known (received, or restored from the kept copy).
+ */
+export type PlacementFilterAvailability =
+  | "absent"
+  | "other-tab"
+  | "waiting"
+  | "ready";
+
+export interface PlacementFilterState {
+  readonly roomId: string | null;
+  readonly availability: PlacementFilterAvailability;
+  /** The user's choice for this room on this device. */
+  readonly chosen: boolean;
+  /**
+   * The items the candidate list hides now: `NO_HIDDEN_ITEM_IDS` unless the
+   * user chose to hide and the marks are known. The same object until its
+   * content changes.
+   */
+  readonly hiddenItemIds: ReadonlySet<string>;
+}
+
+type PlacementFilterSource = SharingSyncSource &
+  Pick<SharingBridge, "getState" | "subscribe">;
+
+/** The state of the filter of an event's candidate list (SHR-DEC-034). */
+export function usePlacementFilterState(
+  eventName: string | null,
+  bridge: PlacementFilterSource = sharingBridge,
+): PlacementFilterState {
+  const room = (): RoomSyncView | undefined =>
+    eventName === null
+      ? undefined
+      : bridge
+          .getSyncState()
+          .rooms.find((entry) => entry.eventName === eventName);
+  const readRoomId = (): string | null => room()?.roomId ?? null;
+  const readAvailability = (): PlacementFilterAvailability => {
+    if (eventName === null) return "absent";
+    const view = room();
+    if (view) {
+      if (view.phase === "stopped" || view.placements === undefined)
+        return "absent";
+      return view.placements === null ? "waiting" : "ready";
+    }
+    const runtime = bridge.getState().runtime;
+    return runtime?.database === "ready" &&
+      runtime.lock.role !== "owner" &&
+      runtime.links.some(
+        (link) => link.eventName === eventName && link.state === "linked",
+      )
+      ? "other-tab"
+      : "absent";
+  };
+  const readChosen = (): boolean => room()?.hideOthers ?? false;
+  const readHidden = (): ReadonlySet<string> => {
+    const view = room();
+    return view?.hideOthers && view.phase !== "stopped" && view.placements
+      ? view.placements.hideable
+      : NO_HIDDEN_ITEM_IDS;
+  };
+  const roomId = useSyncExternalStore(
+    bridge.subscribeSync,
+    readRoomId,
+    readRoomId,
+  );
+  // The role of this tab comes from the runtime, the rest from the session.
+  const subscribeBoth = useCallback(
+    (listener: () => void) => {
+      const releaseSync = bridge.subscribeSync(listener);
+      const releaseState = bridge.subscribe(listener);
+      return () => {
+        releaseSync();
+        releaseState();
+      };
+    },
+    [bridge],
+  );
+  const availability = useSyncExternalStore(
+    subscribeBoth,
+    readAvailability,
+    readAvailability,
+  );
+  const chosen = useSyncExternalStore(
+    bridge.subscribeSync,
+    readChosen,
+    readChosen,
+  );
+  const hiddenItemIds = useSyncExternalStore(
+    bridge.subscribeSync,
+    readHidden,
+    readHidden,
+  );
+  return useMemo(
+    () => ({ roomId, availability, chosen, hiddenItemIds }),
+    [roomId, availability, chosen, hiddenItemIds],
+  );
 }
 
 // The line above the event list takes this type from here: it is part of the

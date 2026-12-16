@@ -196,16 +196,19 @@ export interface MemberPlacementMark {
   readonly unconfirmed: boolean;
   /** The day of the member's route that holds the item. */
   readonly dayKey: string;
-  /** When the server took that route; null when not known. */
-  readonly routeUpdatedAt: number | null;
 }
+
+/** The key of `RoomPlacementView.routeUpdatedAt` for a member's day. */
+export const placementRouteKey = (uid: string, dayKey: string): string =>
+  `${uid}\n${dayKey}`;
 
 /** The marks of one room, as the screens read them. */
 export interface RoomPlacementView {
   /**
    * Item ID to the marks of the other members who hold the item, one mark a
    * member, in the order of the room. The array of an item stays the same
-   * object until one of its marks changes.
+   * object until one of its marks changes, and the map stays the same object
+   * until one of its arrays changes.
    */
   readonly byItem: ReadonlyMap<string, readonly MemberPlacementMark[]>;
   /**
@@ -215,12 +218,23 @@ export interface RoomPlacementView {
    */
   readonly hideable: ReadonlySet<string>;
   /**
+   * The marked items this device holds in an execute list of its own as
+   * well. The same object until its content changes.
+   */
+  readonly overlap: ReadonlySet<string>;
+  /**
    * Member to the moment the member was last confirmed (see
    * `memberConfirmedAt`); null when not known. It moves every few minutes,
    * so it is kept apart from the marks: a mark changes only when what a row
    * shows changes. The same object until its content changes.
    */
   readonly confirmedAt: ReadonlyMap<string, number | null>;
+  /**
+   * When the server took the route of a member's day (`placementRouteKey`);
+   * null when not known. Kept apart from the marks for the same reason. The
+   * same object until its content changes.
+   */
+  readonly routeUpdatedAt: ReadonlyMap<string, number | null>;
   /**
    * `live`: from what the server delivered in this session. `restored`: from
    * the copy this device kept of what it last received.
@@ -238,16 +252,15 @@ const sameMark = (a: MemberPlacementMark, b: MemberPlacementMark): boolean =>
   a.nickname === b.nickname &&
   a.color === b.color &&
   a.unconfirmed === b.unconfirmed &&
-  a.dayKey === b.dayKey &&
-  a.routeUpdatedAt === b.routeUpdatedAt;
+  a.dayKey === b.dayKey;
 
 const sameTimes = (
   a: ReadonlyMap<string, number | null>,
   b: ReadonlyMap<string, number | null>,
 ): boolean => {
   if (a.size !== b.size) return false;
-  for (const [uid, time] of a)
-    if (!b.has(uid) || b.get(uid) !== time) return false;
+  for (const [key, time] of a)
+    if (!b.has(key) || b.get(key) !== time) return false;
   return true;
 };
 
@@ -256,6 +269,8 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
   for (const value of a) if (!b.has(value)) return false;
   return true;
 };
+
+const NO_ITEMS: ReadonlySet<string> = new Set<string>();
 
 /**
  * Turns the index into what the screens show: who the members are, and
@@ -271,6 +286,8 @@ export function describeRoomPlacements(
     readonly members: readonly PlacementMember[];
     readonly asOf: number | null;
     readonly source: RoomPlacementView["source"];
+    /** The items in this device's own execute lists. */
+    readonly ownItemIds?: ReadonlySet<string>;
   },
   previous?: RoomPlacementView | null,
 ): { view: RoomPlacementView; changedItemIds: string[] } {
@@ -281,13 +298,21 @@ export function describeRoomPlacements(
       member.uid,
       isMemberUnconfirmed(member.confirmedAt, input.asOf),
     );
-  const byItem = new Map<string, readonly MemberPlacementMark[]>();
+  const own = input.ownItemIds ?? NO_ITEMS;
+  const built = new Map<string, readonly MemberPlacementMark[]>();
   const hideable = new Set<string>();
+  const overlap = new Set<string>();
+  const routeUpdatedAt = new Map<string, number | null>();
   for (const [itemId, placements] of input.index) {
     const marks: MemberPlacementMark[] = [];
+    const times: Array<number | null> = [];
     for (const placement of placements) {
       const member = members.get(placement.uid);
       if (!member) continue;
+      routeUpdatedAt.set(
+        placementRouteKey(placement.uid, placement.dayKey),
+        placement.routeUpdatedAt,
+      );
       const existing = marks.findIndex((mark) => mark.uid === placement.uid);
       const mark: MemberPlacementMark = {
         uid: member.uid,
@@ -295,38 +320,50 @@ export function describeRoomPlacements(
         color: member.color,
         unconfirmed: unconfirmed.get(member.uid) ?? true,
         dayKey: placement.dayKey,
-        routeUpdatedAt: placement.routeUpdatedAt,
       };
-      if (existing < 0) marks.push(mark);
-      else if (
-        (placement.routeUpdatedAt ?? -Infinity) >
-        (marks[existing].routeUpdatedAt ?? -Infinity)
-      )
+      if (existing < 0) {
+        marks.push(mark);
+        times.push(placement.routeUpdatedAt);
+      } else if (
+        (placement.routeUpdatedAt ?? -Infinity) > (times[existing] ?? -Infinity)
+      ) {
         marks[existing] = mark;
+        times[existing] = placement.routeUpdatedAt;
+      }
     }
     if (!marks.length) continue;
     const before = previous?.byItem.get(itemId);
-    byItem.set(itemId, sameList(before, marks, sameMark) ? before! : marks);
+    built.set(itemId, sameList(before, marks, sameMark) ? before! : marks);
     if (marks.some((mark) => !mark.unconfirmed)) hideable.add(itemId);
+    if (own.has(itemId)) overlap.add(itemId);
   }
+  const changedItemIds = changedKeys(previous?.byItem, built);
   const confirmedAt = new Map(
     input.members.map((member) => [member.uid, member.confirmedAt]),
   );
   return {
     view: {
-      byItem,
+      byItem: previous && !changedItemIds.length ? previous.byItem : built,
       hideable:
         previous && sameSet(previous.hideable, hideable)
           ? previous.hideable
           : hideable,
+      overlap:
+        previous && sameSet(previous.overlap, overlap)
+          ? previous.overlap
+          : overlap,
       confirmedAt:
         previous && sameTimes(previous.confirmedAt, confirmedAt)
           ? previous.confirmedAt
           : confirmedAt,
+      routeUpdatedAt:
+        previous && sameTimes(previous.routeUpdatedAt, routeUpdatedAt)
+          ? previous.routeUpdatedAt
+          : routeUpdatedAt,
       source: input.source,
       asOf: input.asOf,
     },
-    changedItemIds: changedKeys(previous?.byItem, byItem),
+    changedItemIds,
   };
 }
 
@@ -344,10 +381,18 @@ export interface PlacementSnapshot {
   readonly routes: ReadonlyArray<PlacementRoute & { readonly uid: string }>;
 }
 
-/** The view a kept copy gives: the marks and states of the moment it was made. */
+/**
+ * The view a kept copy gives: the marks and states of the moment it was
+ * made. `previous` (an earlier view of the same copy) keeps what did not
+ * change, as in `describeRoomPlacements`.
+ */
 export function restoreRoomPlacements(
   snapshot: PlacementSnapshot,
-  itemExists?: (itemId: string) => boolean,
+  options: {
+    readonly itemExists?: (itemId: string) => boolean;
+    readonly ownItemIds?: ReadonlySet<string>;
+  } = {},
+  previous?: RoomPlacementView | null,
 ): RoomPlacementView {
   const routes = new Map<string, PlacementRoute[]>();
   for (const route of snapshot.routes) {
@@ -359,16 +404,19 @@ export function restoreRoomPlacements(
     selfUid: snapshot.uid,
     activeUids: snapshot.members.map((member) => member.uid),
     routes,
-    itemExists,
+    itemExists: options.itemExists,
   });
-  return describeRoomPlacements({
-    index,
-    members: snapshot.members,
-    asOf: snapshot.asOf,
-    source: "restored",
-  }).view;
+  return describeRoomPlacements(
+    {
+      index,
+      members: snapshot.members,
+      asOf: snapshot.asOf,
+      source: "restored",
+      ownItemIds: options.ownItemIds,
+    },
+    previous?.source === "restored" ? previous : null,
+  ).view;
 }
-
 type Raw = Readonly<Record<string, unknown>>;
 const isRaw = (value: unknown): value is Raw =>
   value !== null && typeof value === "object" && !Array.isArray(value);

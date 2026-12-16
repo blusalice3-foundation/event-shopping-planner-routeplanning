@@ -23,11 +23,11 @@ import {
   type SyncDevice,
 } from "../../../test/sharingSyncHarness";
 import {
-  createEventConsistency,
-  type EventConsistencyV1,
-} from "../../../types/consistency";
+  SHARED_DAY,
+  sharedDayHostStores,
+  sharedDayMemberStores,
+} from "../../../test/sharingSharedDayFixtures";
 import type { ShoppingItem } from "../../../types/item";
-import type { DayMapData } from "../../../types/map";
 import {
   MEMBER_UNCONFIRMED_MS,
   type MemberPlacementMark,
@@ -36,62 +36,15 @@ import { SharingServerError } from "../domain/serverErrors";
 import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS, PLACEMENT_CHECK_MS } from "./sharingSync";
 
-const DAY = "1日目";
-const MAP = "1日目マップ";
+const DAY = SHARED_DAY;
+
 const ITEMS: ShoppingItem[] = [
   shoppingItem("a", { number: "01a" }),
   shoppingItem("b", { number: "02a" }),
   shoppingItem("c", { number: "02b" }),
   shoppingItem("d", { number: "03a" }),
 ];
-const borders = { top: null, right: null, bottom: null, left: null };
-const dayMap = (): DayMapData => ({
-  maxRow: 4,
-  maxCol: 4,
-  cells: [1, 2, 3].map((col) => ({
-    row: 2,
-    col,
-    value: col === 1 ? "入口" : col - 1,
-    backgroundColor: null,
-    borders,
-  })),
-  mergedCells: [],
-  blocks: [
-    {
-      name: "あ",
-      startRow: 2,
-      startCol: 1,
-      endRow: 2,
-      endCol: 3,
-      numberCells: [
-        { row: 2, col: 2, value: 1 },
-        { row: 2, col: 3, value: 2 },
-      ],
-    },
-  ],
-});
-const consistency = (): EventConsistencyV1 => ({
-  ...createEventConsistency(),
-  days: {
-    [DAY]: {
-      selectedMapKey: null,
-      mapless: null,
-      maps: {
-        [MAP]: {
-          assignments: {},
-          hallOrder: [],
-          hallVisitLists: [],
-          route: null,
-        },
-      },
-    },
-  },
-});
-const hostStores = (execute: string[] = ["a"]): SharedStores => ({
-  maps: { [MAP]: dayMap() },
-  consistency: consistency(),
-  executeModeItems: { [DAY]: execute },
-});
+const hostStores = sharedDayHostStores;
 
 let clock: ManualClock;
 let world: FakeSharingWorld;
@@ -108,7 +61,7 @@ afterEach(() => untrack());
 /** The device the tests look at: the host, with the marks worked out. */
 const host = (
   placements: PlacementStores = createPlacementStores(),
-  shared: SharedStores = hostStores(),
+  shared: SharedStores = hostStores(["a"]),
 ): SyncDevice =>
   createSyncDevice(world, clock, {
     uid: "host",
@@ -123,7 +76,7 @@ const member = (uid: string, execute: string[]): SyncDevice =>
     uid,
     role: "member",
     items: ITEMS,
-    shared: { executeModeItems: { [DAY]: execute } },
+    shared: sharedDayMemberStores(execute),
   });
 const calls = (call: string): number =>
   world.calls.filter((entry) => entry === call).length;
@@ -377,6 +330,15 @@ describe("the copy kept for a start without a connection", () => {
     // Time that passed on this device alone makes nobody unconfirmed.
     expect(marksOf(a, "c")[0].unconfirmed).toBe(false);
 
+    // An item taken into the own execute list while offline shows as held
+    // twice, and an item deleted here loses its mark.
+    setExecute(a, ["a", "c"]);
+    a.remove("b");
+    await clock.settle(PLACEMENT_CHECK_MS);
+    expect([...(a.room().placements?.overlap ?? [])]).toEqual(["c"]);
+    expect(holders(a)).toEqual({ c: ["member"] });
+    expect(a.room().placements?.source).toBe("restored");
+
     world.down = null;
     a.hint("online");
     await clock.settle(60_000);
@@ -503,6 +465,27 @@ describe("putting an item into the own execute list that another member holds", 
     expect(infoNotices(a)).toEqual([
       "「サークルc / 新刊c」は、メンバー1さんほか1人の実行リストにも入っています。",
     ]);
+  });
+
+  it("names the items held twice at once, and no longer when one side lets go", async () => {
+    const a = host(createPlacementStores(), hostStores(["a"]));
+    const b = member("member", ["a", "c"]);
+    await settleMarks();
+    expect([...(a.room().placements?.overlap ?? [])]).toEqual(["a"]);
+    const marks = a.room().placements?.byItem;
+
+    setExecute(a, ["a", "c"]);
+    await clock.settle();
+    expect([...(a.room().placements?.overlap ?? [])].sort()).toEqual([
+      "a",
+      "c",
+    ]);
+    // The marks themselves did not change.
+    expect(a.room().placements?.byItem).toBe(marks);
+
+    setExecute(b, ["c"]);
+    await settleMarks();
+    expect([...(a.room().placements?.overlap ?? [])]).toEqual(["c"]);
   });
 
   it("says the number when several items went in at once", async () => {

@@ -8,6 +8,7 @@ import {
   parsePlacementSnapshot,
   placementMarkLabel,
   placementOverlapNotice,
+  placementRouteKey,
   restoreRoomPlacements,
   type PlacementMember,
   type PlacementRoute,
@@ -361,10 +362,59 @@ describe("describeRoomPlacements", () => {
       source: "live",
     });
     expect(view.byItem.get("a")).toHaveLength(1);
-    expect(view.byItem.get("a")?.[0]).toMatchObject({
-      dayKey: "2日目",
-      routeUpdatedAt: 900,
-    });
+    expect(view.byItem.get("a")?.[0]).toMatchObject({ dayKey: "2日目" });
+    expect(view.routeUpdatedAt.get(placementRouteKey(BEE, "2日目"))).toBe(900);
+    expect(view.routeUpdatedAt.get(placementRouteKey(BEE, "1日目"))).toBe(500);
+  });
+
+  it("keeps the marks of a member whose route was sent again unchanged", () => {
+    const routes = (updatedAt: number) =>
+      buildOtherMemberPlacementIndex({
+        selfUid: SELF,
+        activeUids: [SELF, BEE],
+        routes: routesOf({ [BEE]: [route("1日目", ["a", "b"], updatedAt)] }),
+      }).index;
+    const input = {
+      members: [member(BEE, "ビー", NOW)],
+      asOf: NOW,
+      source: "live" as const,
+    };
+    const first = describeRoomPlacements({ index: routes(500), ...input });
+    // The same items in another order: the server took the route again.
+    const next = describeRoomPlacements(
+      { index: routes(900), ...input },
+      first.view,
+    );
+    expect(next.changedItemIds).toEqual([]);
+    expect(next.view.byItem).toBe(first.view.byItem);
+    expect(next.view.routeUpdatedAt).not.toBe(first.view.routeUpdatedAt);
+    expect(next.view.routeUpdatedAt.get(placementRouteKey(BEE, "1日目"))).toBe(
+      900,
+    );
+  });
+
+  it("names the marked items this device holds itself", () => {
+    const input = {
+      index,
+      members,
+      asOf: NOW,
+      source: "live" as const,
+    };
+    const none = describeRoomPlacements(input);
+    expect(none.view.overlap.size).toBe(0);
+    const some = describeRoomPlacements(
+      { ...input, ownItemIds: new Set(["both", "mine-only"]) },
+      none.view,
+    );
+    // An item nobody else holds is no overlap.
+    expect([...some.view.overlap]).toEqual(["both"]);
+    expect(some.changedItemIds).toEqual([]);
+    expect(some.view.byItem).toBe(none.view.byItem);
+    const same = describeRoomPlacements(
+      { ...input, ownItemIds: new Set(["both"]) },
+      some.view,
+    );
+    expect(same.view.overlap).toBe(some.view.overlap);
   });
 
   it("draws nothing for a placement whose member is not known", () => {
@@ -404,6 +454,24 @@ describe("the kept copy", () => {
     expect(view.byItem.get("b")?.[0].unconfirmed).toBe(true);
     expect(view.byItem.has("mine")).toBe(false);
     expect([...view.hideable]).toEqual(["a"]);
+    expect(view.overlap.size).toBe(0);
+  });
+
+  it("leaves out items this device no longer has, and names its own overlaps", () => {
+    const view = restoreRoomPlacements(snapshot, {
+      itemExists: (itemId) => itemId !== "b",
+      ownItemIds: new Set(["a"]),
+    });
+    expect([...view.byItem.keys()]).toEqual(["a"]);
+    expect([...view.overlap]).toEqual(["a"]);
+    // The same copy looked at again keeps what did not change.
+    const again = restoreRoomPlacements(
+      snapshot,
+      { itemExists: (itemId) => itemId !== "b", ownItemIds: new Set() },
+      view,
+    );
+    expect(again.byItem).toBe(view.byItem);
+    expect(again.overlap.size).toBe(0);
   });
 
   it("is read back as it was stored", () => {

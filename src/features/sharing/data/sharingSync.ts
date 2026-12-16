@@ -354,6 +354,8 @@ interface Room {
   contactAt: number | null;
   /** The execute lists of this device, to notice what is put into them. */
   ownExecute: { source: unknown; ids: ReadonlySet<string> } | null;
+  /** The kept copy on the screen until the server has delivered the routes. */
+  placementRestored: PlacementSnapshot | null;
 }
 
 /** A request that got no answer in time. */
@@ -633,6 +635,34 @@ export function createSharingSync(
       .storePlacementSnapshot(room.roomId, snapshot)
       .catch(() => {});
   };
+  /**
+   * Shows the kept copy: the marks and states of the moment it was made,
+   * without the items this device no longer has.
+   */
+  const showRestoredPlacements = (room: Room): void => {
+    const snapshot = room.placementRestored;
+    if (!snapshot) return;
+    const items = application.readItems(room.eventName);
+    const known = items ? new Set(items.map((item) => item.id)) : null;
+    const previous = room.placements;
+    const view = restoreRoomPlacements(
+      snapshot,
+      {
+        itemExists: known ? (itemId) => known.has(itemId) : undefined,
+        ownItemIds: room.ownExecute?.ids,
+      },
+      previous,
+    );
+    if (
+      previous &&
+      view.byItem === previous.byItem &&
+      view.hideable === previous.hideable &&
+      view.overlap === previous.overlap
+    )
+      return;
+    room.placements = view;
+    publish();
+  };
   const recomputePlacements = (room: Room): void => {
     room.placementScheduled = false;
     if (!placementStore || !room.shared || !room.alive) return;
@@ -652,10 +682,13 @@ export function createSharingSync(
       if (
         !room.membersKnown ||
         !others.every((member) => Array.isArray(watched.get(member.uid)))
-      )
+      ) {
+        showRestoredPlacements(room);
         return;
+      }
       room.placementLive = true;
       room.placementIndex = null;
+      room.placementRestored = null;
     }
     const members: PlacementMember[] = others.map((member) => ({
       uid: member.uid,
@@ -679,17 +712,25 @@ export function createSharingSync(
     const previous =
       room.placements?.source === "live" ? room.placements : null;
     const { view, changedItemIds } = describeRoomPlacements(
-      { index, members, asOf: room.contactAt, source: "live" },
+      {
+        index,
+        members,
+        asOf: room.contactAt,
+        source: "live",
+        ownItemIds: room.ownExecute?.ids,
+      },
       previous,
     );
     // While the room is live the moment of the last contact moves all the
-    // time: the screens are told only when a mark, the filter or the time a
-    // member was confirmed changed.
+    // time: the screens are told only when a mark, the filter, or a time the
+    // marks show on request changed.
     if (
       !previous ||
       changedItemIds.length > 0 ||
       view.hideable !== previous.hideable ||
+      view.overlap !== previous.overlap ||
       view.confirmedAt !== previous.confirmedAt ||
+      view.routeUpdatedAt !== previous.routeUpdatedAt ||
       (room.phase !== "live" && view.asOf !== previous.asOf)
     ) {
       room.placements = view;
@@ -728,8 +769,8 @@ export function createSharingSync(
     if (!room.alive || room.placementLive || room.phase === "stopped") return;
     // A copy made for another account is not this account's to see.
     if (!snapshot || snapshot.uid !== room.uid) return;
-    room.placements = restoreRoomPlacements(snapshot);
-    publish();
+    room.placementRestored = snapshot;
+    showRestoredPlacements(room);
   };
   /**
    * Looks at the execute lists of this device. An item put into them that
@@ -747,6 +788,8 @@ export function createSharingSync(
       for (const itemId of list) ids.add(itemId);
     const before = room.ownExecute?.ids;
     room.ownExecute = { source, ids };
+    // The rows of this device's own execute lists say "held twice" at once.
+    schedulePlacements(room, 0);
     const marks = room.placements?.byItem;
     if (!tell || !before || !marks) return;
     const added = [...ids].filter(
@@ -1870,6 +1913,7 @@ export function createSharingSync(
     room.placements = null;
     if (placementStore && roomHasEnded(code)) {
       room.placementLive = false;
+      room.placementRestored = null;
       room.placementIndex = null;
       room.placementCopy = null;
       void placementStore
@@ -2235,6 +2279,7 @@ export function createSharingSync(
       placementCopy: null,
       contactAt: null,
       ownExecute: null,
+      placementRestored: null,
     };
     if (dependencies.shared) {
       room.shared = createMapRouteSession(
