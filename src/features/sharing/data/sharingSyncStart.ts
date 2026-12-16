@@ -31,6 +31,9 @@ export function startSharingSync(
             codec: sharedMapCodec(),
             store: runtime,
           },
+          // The marks of the other members' execute lists come from their
+          // routes, so they exist where routes are shared.
+          placements: runtime,
         }
       : {}),
   });

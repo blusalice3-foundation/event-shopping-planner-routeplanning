@@ -298,6 +298,21 @@ export interface SharedStateStores {
   routes: Map<string, RouteStateRecord>;
 }
 
+/**
+ * What the sharing database holds for the marks of the other members'
+ * execute lists: the kept copies by room, and the rooms whose candidate list
+ * hides what other members hold.
+ */
+export interface PlacementStores {
+  snapshots: Map<string, unknown>;
+  hiddenRooms: Set<string>;
+}
+
+export const createPlacementStores = (): PlacementStores => ({
+  snapshots: new Map(),
+  hiddenRooms: new Set(),
+});
+
 export interface SyncDeviceOptions {
   uid: string;
   role: SharingRole;
@@ -325,6 +340,12 @@ export interface SyncDeviceOptions {
    * Handed to a second device, it is the same database after a reload.
    */
   sharedStates?: SharedStateStores;
+  /**
+   * With it (and `shared`) the device follows the routes of every other
+   * member and works out the marks of their execute lists. Handed to a
+   * second device, it is the same database after a reload.
+   */
+  placements?: PlacementStores;
   /**
    * Where in its range (0 to 1) a wait before a retry falls. Default: the
    * middle, so a wait is as long as its base.
@@ -579,6 +600,30 @@ export function createSyncDevice(
                 for (const record of records)
                   routeStates.set(record.dayKey, record);
               },
+            },
+          },
+        }
+      : {}),
+    ...(options.placements
+      ? {
+          placements: {
+            readPlacementSnapshot: async (room) =>
+              structuredClone(options.placements?.snapshots.get(room) ?? null),
+            storePlacementSnapshot: async (room, snapshot) => {
+              if (snapshot === null || snapshot === undefined)
+                options.placements?.snapshots.delete(room);
+              else
+                options.placements?.snapshots.set(
+                  room,
+                  structuredClone(snapshot),
+                );
+            },
+            readPlacementFilterRooms: async () => [
+              ...(options.placements?.hiddenRooms ?? []),
+            ],
+            storePlacementFilterRoom: async (room, hidden) => {
+              if (hidden) options.placements?.hiddenRooms.add(room);
+              else options.placements?.hiddenRooms.delete(room);
             },
           },
         }

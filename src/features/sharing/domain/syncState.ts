@@ -5,6 +5,7 @@
  */
 import type { PurchaseStatus, ShoppingItem } from "../../../types/item";
 import type { SharingRole } from "../types";
+import type { RoomPlacementView } from "./otherMemberPlacements";
 import type { MemberDocument } from "./roomDocuments";
 import type { RoomLinkStopCause } from "./roomLink";
 import {
@@ -148,6 +149,18 @@ export interface RoomSyncView {
   /** Absent where the session does not share maps and routes. */
   maps?: RoomMapShareView;
   routes?: RoomRouteShareView;
+  /**
+   * The marks of the items the other members hold in their execute lists
+   * (SHR-DEC-034). Null while nothing is known of them (nothing received in
+   * this session and no kept copy) and while the room is stopped. Absent
+   * where the session does not work them out.
+   */
+  placements?: RoomPlacementView | null;
+  /**
+   * The user's choice on this device for this room: the candidate list
+   * hides the items other members hold. Absent with `placements`.
+   */
+  hideOthers?: boolean;
 }
 
 export interface SharingSyncState {
@@ -199,6 +212,11 @@ export interface SharingSync {
    * never followed.
    */
   watchRoutes(roomId: string, memberUids: readonly string[]): void;
+  /**
+   * The user's choice whether the candidate list of a room's event hides the
+   * items other members hold. Kept on this device, room by room.
+   */
+  setHideOthers(roomId: string, hidden: boolean): void;
   stop(): void;
 }
 
@@ -237,6 +255,10 @@ const ROOM_ENDED_CODES: readonly SharingServerErrorCode[] = [
   "room_not_found",
   "member_inactive",
 ];
+
+/** Whether a room stopped because it is over for this device. */
+export const roomHasEnded = (code: SharingServerErrorCode | null): boolean =>
+  code !== null && ROOM_ENDED_CODES.includes(code);
 
 /**
  * Where the user finds the way to keep a copy of an event outside the app

@@ -119,6 +119,11 @@ export interface MapRouteRoom {
   notify: (text: string, tone: SyncNotice["tone"]) => void;
   /** A listener ended: the room's connection decides what follows. */
   listenerFailed: (error: unknown) => void;
+  /**
+   * The followed members changed, or the server delivered routes of one of
+   * them (`delivered`): for the marks worked out from them (SHR-DEC-034).
+   */
+  routesWatched?: (delivered: boolean) => void;
 }
 
 export interface MapRouteSession {
@@ -799,10 +804,12 @@ export function createMapRouteSession(
   let connected = false;
   const setWatched = (
     change: (map: Map<string, readonly ReceivedRoute[] | null>) => void,
+    delivered = false,
   ): void => {
     const next = new Map(routeView.watched);
     change(next);
     setRoutes({ watched: next });
+    room.routesWatched?.(delivered);
   };
   const followRoutes = (): void => {
     for (const [memberUid, release] of [...watchers])
@@ -824,11 +831,15 @@ export function createMapRouteSession(
         server.watchRoutes(roomId, memberUid, {
           next: (entries: RouteEntry[]) => {
             if (!wanted.has(memberUid)) return;
-            setWatched((map) =>
-              map.set(
-                memberUid,
-                entries.flatMap((entry) => (entry.route ? [entry.route] : [])),
-              ),
+            setWatched(
+              (map) =>
+                map.set(
+                  memberUid,
+                  entries.flatMap((entry) =>
+                    entry.route ? [entry.route] : [],
+                  ),
+                ),
+              true,
             );
           },
           error: (error) => {

@@ -152,6 +152,11 @@ export interface SharingBridge {
    * list ends it. Remembered while the sync session is not loaded.
    */
   watchRoutes(roomId: string, memberUids: readonly string[]): void;
+  /**
+   * The user's choice whether the candidate list of a room's event hides the
+   * items other members hold in their execute lists (SHR-DEC-034).
+   */
+  setHideOthers(roomId: string, hidden: boolean): void;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
@@ -395,6 +400,9 @@ export function createSharingBridge(
       if (memberUids.length) routeWatch.set(roomId, [...memberUids]);
       else routeWatch.delete(roomId);
       sync?.watchRoutes(roomId, memberUids);
+    },
+    setHideOthers(roomId, hidden) {
+      sync?.setHideOthers(roomId, hidden);
     },
   };
 }

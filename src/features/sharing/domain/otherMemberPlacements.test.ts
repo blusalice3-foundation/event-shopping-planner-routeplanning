@@ -236,8 +236,11 @@ describe("describeRoomPlacements", () => {
       uid: CEE,
       nickname: "シー",
       unconfirmed: true,
-      confirmedAt: NOW - MEMBER_UNCONFIRMED_MS - 1,
     });
+    expect([...view.confirmedAt]).toEqual([
+      [BEE, NOW - 60_000],
+      [CEE, NOW - MEMBER_UNCONFIRMED_MS - 1],
+    ]);
     // Held by an unconfirmed member only: not hidden (proposal 7.2).
     expect([...view.hideable].sort()).toEqual(["bee-only", "both"]);
     expect(view.source).toBe("live");
@@ -263,7 +266,35 @@ describe("describeRoomPlacements", () => {
     );
     expect(later.changedItemIds).toEqual([]);
     expect(later.view.hideable).toBe(first.view.hideable);
+    expect(later.view.confirmedAt).toBe(first.view.confirmedAt);
     expect(later.view.byItem.get("both")).toBe(first.view.byItem.get("both"));
+  });
+
+  it("keeps the marks when only the time a member was confirmed moved", () => {
+    const first = describeRoomPlacements({
+      index,
+      members: [member(BEE, "ビー", NOW), member(CEE, "シー", NOW)],
+      asOf: NOW,
+      source: "live",
+    });
+    // Two minutes later both members were seen again.
+    const next = describeRoomPlacements(
+      {
+        index,
+        members: [
+          member(BEE, "ビー", NOW + 120_000),
+          member(CEE, "シー", NOW + 120_000),
+        ],
+        asOf: NOW + 120_000,
+        source: "live",
+      },
+      first.view,
+    );
+    expect(next.changedItemIds).toEqual([]);
+    expect(next.view.hideable).toBe(first.view.hideable);
+    expect(next.view.byItem.get("both")).toBe(first.view.byItem.get("both"));
+    expect(next.view.confirmedAt).not.toBe(first.view.confirmedAt);
+    expect(next.view.confirmedAt.get(BEE)).toBe(NOW + 120_000);
   });
 
   it("reports the items of a member who turned unconfirmed, and back", () => {
@@ -290,12 +321,11 @@ describe("describeRoomPlacements", () => {
       },
       confirmed.view,
     );
-    // BEE's confirmation time moved too, so every mark of BEE is a new one.
-    expect(stale.changedItemIds.sort()).toEqual([
-      "bee-only",
-      "both",
-      "cee-only",
-    ]);
+    // BEE's time moved too, and that alone changes none of BEE's marks.
+    expect(stale.changedItemIds.sort()).toEqual(["both", "cee-only"]);
+    expect(stale.view.byItem.get("bee-only")).toBe(
+      confirmed.view.byItem.get("bee-only"),
+    );
     expect([...stale.view.hideable].sort()).toEqual(["bee-only", "both"]);
     const back = describeRoomPlacements(
       {

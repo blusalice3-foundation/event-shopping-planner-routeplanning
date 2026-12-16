@@ -208,6 +208,18 @@ export function startSharingRuntime(
       withRepository((repository) => repository.readDeviceSettings()),
     storeDeviceSettings: (settings) =>
       withRepository((repository) => repository.saveDeviceSettings(settings)),
+    readPlacementSnapshot: (roomId) =>
+      withRepository((repository) => repository.readPlacementSnapshot(roomId)),
+    storePlacementSnapshot: (roomId, snapshot) =>
+      withRepository((repository) =>
+        repository.savePlacementSnapshot(roomId, snapshot),
+      ),
+    readPlacementFilterRooms: () =>
+      withRepository((repository) => repository.readPlacementFilterRooms()),
+    storePlacementFilterRoom: (roomId, hidden) =>
+      withRepository((repository) =>
+        repository.savePlacementFilterRoom(roomId, hidden),
+      ),
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

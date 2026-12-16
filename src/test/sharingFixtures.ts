@@ -46,4 +46,5 @@ export const idleSharingSyncBridge = {
   setNoticesMuted: () => {},
   refreshRoom: () => Promise.resolve(),
   watchRoutes: () => {},
+  setHideOthers: () => {},
 };

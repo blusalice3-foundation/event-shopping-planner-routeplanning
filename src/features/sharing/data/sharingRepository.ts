@@ -5,13 +5,18 @@ import {
 } from "../domain/roomLink";
 import {
   DEFAULT_SHARING_DEVICE_SETTINGS,
+  PLACEMENT_FILTER_ROOM_LIMIT,
   SHARING_DEVICE_SETTINGS_KEY,
+  SHARING_PLACEMENT_FILTER_KEY,
   SHARING_RECORD_SCHEMA_VERSION,
+  placementSnapshotKey,
   type DeviceSettingsRecord,
   type LocalEventIdentityChange,
   type MapStateRecord,
   type NewRoomLink,
   type OutboxRecord,
+  type PlacementFilterRecord,
+  type PlacementSnapshotRecord,
   type ReplicaRecord,
   type RoomLinkRecord,
   type RouteStateRecord,
@@ -71,7 +76,48 @@ export interface SharingRepository {
    * read is left as it is, and nothing is stored.
    */
   saveDeviceSettings(settings: SharingDeviceSettings): Promise<void>;
+  /**
+   * The copy of the routes last received from the other members of a room
+   * (SHR-DEC-034), as stored; null when there is none or this version cannot
+   * read the record. It is a convenience: sharing works without it.
+   */
+  readPlacementSnapshot(roomId: string): Promise<unknown>;
+  /** Stores the copy; null deletes it. */
+  savePlacementSnapshot(roomId: string, snapshot: unknown): Promise<void>;
+  /** The rooms whose candidate list hides the items other members hold. */
+  readPlacementFilterRooms(): Promise<string[]>;
+  /**
+   * Remembers the user's choice for one room. A stored record this version
+   * cannot read is left as it is, and nothing is stored.
+   */
+  savePlacementFilterRoom(roomId: string, hidden: boolean): Promise<void>;
 }
+
+const isPlacementSnapshotRecord = (
+  value: unknown,
+  roomId: string,
+): value is PlacementSnapshotRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<PlacementSnapshotRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === placementSnapshotKey(roomId) &&
+    record.room === roomId
+  );
+};
+
+const isPlacementFilterRecord = (
+  value: unknown,
+): value is PlacementFilterRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<PlacementFilterRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === SHARING_PLACEMENT_FILTER_KEY &&
+    Array.isArray(record.hiddenRoomIds) &&
+    record.hiddenRoomIds.every((roomId) => typeof roomId === "string")
+  );
+};
 
 const isDeviceSettingsRecord = (
   value: unknown,
@@ -292,9 +338,12 @@ export function createSharingRepository(
             );
             for (const key of keys) await sharingRequest(store.delete(key));
           }
-          await sharingRequest(
-            transaction.objectStore(SHARING_STORES.roomState).delete(roomId),
-          );
+          const roomState = transaction.objectStore(SHARING_STORES.roomState);
+          await sharingRequest(roomState.delete(roomId));
+          // The copy of the other members' routes goes with the room. The
+          // user's choice of the filter stays: it is this device's own, and
+          // holds again when the device comes back to the room.
+          await sharingRequest(roomState.delete(placementSnapshotKey(roomId)));
           await sharingRequest(
             transaction.objectStore(SHARING_STORES.roomLinks).delete(roomId),
           );
@@ -473,6 +522,91 @@ export function createSharingRepository(
             schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
             roomId: SHARING_DEVICE_SETTINGS_KEY,
             noticesMuted: settings.noticesMuted,
+            updatedAt: now(),
+          };
+          await sharingRequest(store.put(record));
+        },
+      ),
+
+    readPlacementSnapshot: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.roomState)
+              .get(placementSnapshotKey(roomId)),
+          );
+          return isPlacementSnapshotRecord(stored, roomId)
+            ? stored.snapshot
+            : null;
+        },
+      ),
+
+    savePlacementSnapshot: (roomId, snapshot) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.roomState);
+          const key = placementSnapshotKey(roomId);
+          if (snapshot === null || snapshot === undefined) {
+            await sharingRequest(store.delete(key));
+            return;
+          }
+          const record: PlacementSnapshotRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: key,
+            room: roomId,
+            snapshot,
+            updatedAt: now(),
+          };
+          await sharingRequest(store.put(record));
+        },
+      ),
+
+    readPlacementFilterRooms: () =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.roomState)
+              .get(SHARING_PLACEMENT_FILTER_KEY),
+          );
+          return isPlacementFilterRecord(stored)
+            ? [...stored.hiddenRoomIds]
+            : [];
+        },
+      ),
+
+    savePlacementFilterRoom: (roomId, hidden) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.roomState);
+          const stored: unknown = await sharingRequest(
+            store.get(SHARING_PLACEMENT_FILTER_KEY),
+          );
+          if (stored !== undefined && !isPlacementFilterRecord(stored)) return;
+          const others = (stored?.hiddenRoomIds ?? []).filter(
+            (entry) => entry !== roomId,
+          );
+          // The latest choice last: the oldest rooms are forgotten first.
+          const hiddenRoomIds = (hidden ? [...others, roomId] : others).slice(
+            -PLACEMENT_FILTER_ROOM_LIMIT,
+          );
+          const record: PlacementFilterRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: SHARING_PLACEMENT_FILTER_KEY,
+            hiddenRoomIds,
             updatedAt: now(),
           };
           await sharingRequest(store.put(record));

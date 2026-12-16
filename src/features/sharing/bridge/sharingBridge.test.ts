@@ -60,6 +60,10 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     storeOutbox: vi.fn(() => Promise.resolve()),
     readDeviceSettings: vi.fn(() => Promise.resolve({ noticesMuted: false })),
     storeDeviceSettings: vi.fn(() => Promise.resolve()),
+    readPlacementSnapshot: vi.fn(() => Promise.resolve(null)),
+    storePlacementSnapshot: vi.fn(() => Promise.resolve()),
+    readPlacementFilterRooms: vi.fn(() => Promise.resolve([])),
+    storePlacementFilterRoom: vi.fn(() => Promise.resolve()),
     listMapStates: vi.fn(() => Promise.resolve([])),
     storeMapStates: vi.fn(() => Promise.resolve()),
     listRouteStates: vi.fn(() => Promise.resolve([])),
@@ -439,6 +443,7 @@ describe("the sync session", () => {
       setNoticesMuted: vi.fn(),
       refresh: vi.fn(() => Promise.resolve()),
       watchRoutes: vi.fn(),
+      setHideOthers: vi.fn(),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };
@@ -532,9 +537,11 @@ describe("the sync session", () => {
     );
     bridge.dismissNotice(3);
     bridge.setNoticesMuted(false);
+    bridge.setHideOthers("room", true);
     await bridge.refreshRoom("room");
     expect(session.sync.dismissNotice).toHaveBeenCalledWith(3);
     expect(session.sync.setNoticesMuted).toHaveBeenCalledWith(false);
+    expect(session.sync.setHideOthers).toHaveBeenCalledWith("room", true);
     expect(session.sync.refresh).toHaveBeenCalledWith("room");
 
     listener.mockClear();

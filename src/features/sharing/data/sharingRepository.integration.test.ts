@@ -3,7 +3,10 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveRoomLink } from "../domain/roomLink";
 import {
+  PLACEMENT_FILTER_ROOM_LIMIT,
   SHARING_DEVICE_SETTINGS_KEY,
+  SHARING_PLACEMENT_FILTER_KEY,
+  placementSnapshotKey,
   type MapStateRecord,
   type OutboxRecord,
   type ReplicaRecord,
@@ -449,6 +452,139 @@ describe("the settings of the device", () => {
     await repository.saveDeviceSettings({ noticesMuted: true });
     expect(await readRaw()).toEqual([unknown]);
     expect(await repository.listRoomLinks()).toEqual([]);
+  });
+});
+
+// SHR-DEC-034：他の member の route の控えと、候補列の filter の選択を、共有用の
+// 保存領域（既存の store）へ保存する。DB の版は上げない。
+describe("what a device keeps for the marks of other members' execute lists", () => {
+  const readRaw = () =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readonly",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).getAll(),
+        ),
+    );
+  const putRaw = (value: unknown) =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readwrite",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).put(value),
+        ),
+    );
+  const copy = { uid: "me", asOf: 50, members: [], routes: [] };
+
+  it("has no copy and no hidden room while nothing was stored", async () => {
+    expect(await repository.readPlacementSnapshot("room")).toBeNull();
+    expect(await repository.readPlacementFilterRooms()).toEqual([]);
+  });
+
+  it("stores the copy of a room in one record, replaces it and deletes it", async () => {
+    await repository.savePlacementSnapshot("room", copy);
+    await repository.savePlacementSnapshot("other", { ...copy, asOf: 60 });
+    expect(await repository.readPlacementSnapshot("room")).toEqual(copy);
+    expect(await readRaw()).toEqual([
+      {
+        schemaVersion: 1,
+        roomId: placementSnapshotKey("other"),
+        room: "other",
+        snapshot: { ...copy, asOf: 60 },
+        updatedAt: 100,
+      },
+      {
+        schemaVersion: 1,
+        roomId: placementSnapshotKey("room"),
+        room: "room",
+        snapshot: copy,
+        updatedAt: 100,
+      },
+    ]);
+
+    clock = 200;
+    await repository.savePlacementSnapshot("room", { ...copy, asOf: 150 });
+    expect(await repository.readPlacementSnapshot("room")).toEqual({
+      ...copy,
+      asOf: 150,
+    });
+    await repository.savePlacementSnapshot("room", null);
+    expect(await repository.readPlacementSnapshot("room")).toBeNull();
+    expect(await repository.readPlacementSnapshot("other")).toEqual({
+      ...copy,
+      asOf: 60,
+    });
+  });
+
+  it("does not use a copy this version cannot read", async () => {
+    await putRaw({
+      roomId: placementSnapshotKey("room"),
+      schemaVersion: 2,
+      room: "room",
+      snapshot: copy,
+    });
+    expect(await repository.readPlacementSnapshot("room")).toBeNull();
+  });
+
+  it("removes the copy with the room, and keeps the choice to hide", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.savePlacementSnapshot("room", copy);
+    await repository.savePlacementSnapshot("other", copy);
+    await repository.savePlacementFilterRoom("room", true);
+
+    await repository.removeRoom("room");
+
+    expect(await repository.readPlacementSnapshot("room")).toBeNull();
+    expect(await repository.readPlacementSnapshot("other")).toEqual(copy);
+    expect(await repository.readPlacementFilterRooms()).toEqual(["room"]);
+  });
+
+  it("stores the rooms whose candidate list hides other members' items", async () => {
+    await repository.savePlacementFilterRoom("one", true);
+    await repository.savePlacementFilterRoom("two", true);
+    await repository.savePlacementFilterRoom("one", true);
+    expect(await repository.readPlacementFilterRooms()).toEqual(["two", "one"]);
+
+    clock = 300;
+    await repository.savePlacementFilterRoom("two", false);
+    expect(await repository.readPlacementFilterRooms()).toEqual(["one"]);
+    expect(await readRaw()).toEqual([
+      {
+        schemaVersion: 1,
+        roomId: SHARING_PLACEMENT_FILTER_KEY,
+        hiddenRoomIds: ["one"],
+        updatedAt: 300,
+      },
+    ]);
+    // The settings of the device are another record.
+    expect(await repository.readDeviceSettings()).toEqual({
+      noticesMuted: false,
+    });
+  });
+
+  it("forgets the oldest rooms beyond the limit", async () => {
+    for (let index = 0; index < PLACEMENT_FILTER_ROOM_LIMIT + 2; index += 1)
+      await repository.savePlacementFilterRoom(`room-${index}`, true);
+    const rooms = await repository.readPlacementFilterRooms();
+    expect(rooms).toHaveLength(PLACEMENT_FILTER_ROOM_LIMIT);
+    expect(rooms[0]).toBe("room-2");
+    expect(rooms.at(-1)).toBe(`room-${PLACEMENT_FILTER_ROOM_LIMIT + 1}`);
+  });
+
+  it("counts as nothing hidden when the record cannot be read, and keeps the record", async () => {
+    const unknown = {
+      roomId: SHARING_PLACEMENT_FILTER_KEY,
+      schemaVersion: 2,
+      hidden: "all",
+    };
+    await putRaw(unknown);
+    expect(await repository.readPlacementFilterRooms()).toEqual([]);
+    await repository.savePlacementFilterRoom("room", true);
+    expect(await readRaw()).toEqual([unknown]);
   });
 });
 

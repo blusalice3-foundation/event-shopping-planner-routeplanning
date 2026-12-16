@@ -198,8 +198,6 @@ export interface MemberPlacementMark {
   readonly dayKey: string;
   /** When the server took that route; null when not known. */
   readonly routeUpdatedAt: number | null;
-  /** When the member was last confirmed; null when not known. */
-  readonly confirmedAt: number | null;
 }
 
 /** The marks of one room, as the screens read them. */
@@ -216,6 +214,13 @@ export interface RoomPlacementView {
    * changes.
    */
   readonly hideable: ReadonlySet<string>;
+  /**
+   * Member to the moment the member was last confirmed (see
+   * `memberConfirmedAt`); null when not known. It moves every few minutes,
+   * so it is kept apart from the marks: a mark changes only when what a row
+   * shows changes. The same object until its content changes.
+   */
+  readonly confirmedAt: ReadonlyMap<string, number | null>;
   /**
    * `live`: from what the server delivered in this session. `restored`: from
    * the copy this device kept of what it last received.
@@ -234,8 +239,17 @@ const sameMark = (a: MemberPlacementMark, b: MemberPlacementMark): boolean =>
   a.color === b.color &&
   a.unconfirmed === b.unconfirmed &&
   a.dayKey === b.dayKey &&
-  a.routeUpdatedAt === b.routeUpdatedAt &&
-  a.confirmedAt === b.confirmedAt;
+  a.routeUpdatedAt === b.routeUpdatedAt;
+
+const sameTimes = (
+  a: ReadonlyMap<string, number | null>,
+  b: ReadonlyMap<string, number | null>,
+): boolean => {
+  if (a.size !== b.size) return false;
+  for (const [uid, time] of a)
+    if (!b.has(uid) || b.get(uid) !== time) return false;
+  return true;
+};
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
   if (a.size !== b.size) return false;
@@ -282,7 +296,6 @@ export function describeRoomPlacements(
         unconfirmed: unconfirmed.get(member.uid) ?? true,
         dayKey: placement.dayKey,
         routeUpdatedAt: placement.routeUpdatedAt,
-        confirmedAt: member.confirmedAt,
       };
       if (existing < 0) marks.push(mark);
       else if (
@@ -296,6 +309,9 @@ export function describeRoomPlacements(
     byItem.set(itemId, sameList(before, marks, sameMark) ? before! : marks);
     if (marks.some((mark) => !mark.unconfirmed)) hideable.add(itemId);
   }
+  const confirmedAt = new Map(
+    input.members.map((member) => [member.uid, member.confirmedAt]),
+  );
   return {
     view: {
       byItem,
@@ -303,6 +319,10 @@ export function describeRoomPlacements(
         previous && sameSet(previous.hideable, hideable)
           ? previous.hideable
           : hideable,
+      confirmedAt:
+        previous && sameTimes(previous.confirmedAt, confirmedAt)
+          ? previous.confirmedAt
+          : confirmedAt,
       source: input.source,
       asOf: input.asOf,
     },

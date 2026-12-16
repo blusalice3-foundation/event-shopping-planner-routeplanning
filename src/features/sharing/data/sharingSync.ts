@@ -34,6 +34,18 @@ import {
   type ReadOutboxRecord,
 } from "../domain/outbox";
 import {
+  buildOtherMemberPlacementIndex,
+  describeRoomPlacements,
+  memberConfirmedAt,
+  parsePlacementSnapshot,
+  placementOverlapNotice,
+  restoreRoomPlacements,
+  type OtherMemberPlacementIndex,
+  type PlacementMember,
+  type PlacementSnapshot,
+  type RoomPlacementView,
+} from "../domain/otherMemberPlacements";
+import {
   ROOM_SETTINGS,
   SHARING_PROTOCOL_VERSION,
   type MemberDocument,
@@ -69,6 +81,7 @@ import {
 } from "../domain/syncOperations";
 import {
   PURCHASE_STATUS_LABELS,
+  roomHasEnded,
   type PurchaseMark,
   type RoomSyncPhase,
   type RoomSyncView,
@@ -123,6 +136,16 @@ export const PROBE_INTERVAL_MS = 90_000;
 /** A refused login is tried again this often; the SDK renews it meanwhile. */
 const AUTH_RETRY_LIMIT = 3;
 const NOTICE_LIMIT = 20;
+/**
+ * Changes of the marks of the other members' execute lists are gathered for
+ * this long before the screens see them (SHR-DEC-034; the first value, to be
+ * adjusted by measurement).
+ */
+export const PLACEMENT_BATCH_MS = 1_000;
+/** How often the states of the members ("unconfirmed") are looked at again. */
+export const PLACEMENT_CHECK_MS = 30_000;
+/** The kept copy is written again at least this often while it is in use. */
+export const PLACEMENT_STORE_GAP_MS = 2 * 60_000;
 
 /**
  * What the browser says about the connection and the screen. A hint only:
@@ -171,6 +194,19 @@ export interface SharingSyncDependencies {
    * Without it a room shares its items only.
    */
   shared?: Omit<MapRouteDependencies, "newId">;
+  /**
+   * Where the marks of the other members' execute lists are kept
+   * (SHR-DEC-034). With it (and `shared`) the routes of every other member
+   * of a room are followed all the time and the marks are worked out; without
+   * it only the members the user chose are followed, and there are no marks.
+   */
+  placements?: Pick<
+    SharingRuntime,
+    | "readPlacementSnapshot"
+    | "storePlacementSnapshot"
+    | "readPlacementFilterRooms"
+    | "storePlacementFilterRoom"
+  >;
   now?(): number;
   newId?(): string;
   /** Runs `work` after `ms`; returns the function that cancels it. */
@@ -301,6 +337,23 @@ interface Room {
   cancelConnect: (() => void) | null;
   cancelSend: (() => void) | null;
   connectAttempt: number;
+  /** The marks of the other members' execute lists, as published. */
+  placements: RoomPlacementView | null;
+  placementIndex: OtherMemberPlacementIndex | null;
+  /** The marks come from what the server delivered in this session. */
+  placementLive: boolean;
+  placementScheduled: boolean;
+  /** The time `placementCopy` was last written to the sharing database. */
+  placementStoredAt: number;
+  /** What was last written, to write only what differs. */
+  placementCopy: string | null;
+  /**
+   * When the server last answered or delivered anything for this room: the
+   * moment this device last knew itself in step with it.
+   */
+  contactAt: number | null;
+  /** The execute lists of this device, to notice what is put into them. */
+  ownExecute: { source: unknown; ids: ReadonlySet<string> } | null;
 }
 
 /** A request that got no answer in time. */
@@ -376,6 +429,15 @@ export function createSharingSync(
   /** The members whose routes the user looks at, by room. */
   const routeWatch = new Map<string, readonly string[]>();
   const listeners = new Set<() => void>();
+  /** Where the marks of the other members' execute lists are kept, or null. */
+  const placementStore =
+    dependencies.shared && dependencies.placements
+      ? dependencies.placements
+      : null;
+  /** The rooms whose candidate list hides what other members hold. */
+  let hiddenRooms: ReadonlySet<string> = new Set<string>();
+  /** Chosen in this tab; the stored choice no longer applies to these. */
+  const hiddenChosenHere = new Set<string>();
   let notices: SyncNotice[] = [];
   let noticeSequence = 0;
   let noticesMuted = false;
@@ -451,6 +513,12 @@ export function createSharingSync(
       ...(room.shared
         ? { maps: room.shared.maps(), routes: room.shared.routes() }
         : {}),
+      ...(placementStore && room.shared
+        ? {
+            placements: room.placements,
+            hideOthers: hiddenRooms.has(room.roomId),
+          }
+        : {}),
     };
   };
   const publish = (): void => {
@@ -484,13 +552,6 @@ export function createSharingSync(
     noticesMuted = muted;
     publish();
   };
-  const setPhase = (room: Room, phase: RoomSyncPhase): void => {
-    if (room.phase === phase) return;
-    room.phase = phase;
-    publish();
-    // The maps and routes that waited for the server are handled now.
-    if (phase === "live" && room.ready) room.shared?.resume();
-  };
   const later = (room: Room, work: () => void, ms: number): (() => void) => {
     const cancel = schedule(() => {
       room.timers.delete(cancel);
@@ -501,6 +562,215 @@ export function createSharingSync(
       room.timers.delete(cancel);
       cancel();
     };
+  };
+
+  // ── the marks of the other members' execute lists (SHR-DEC-034) ───────
+  /** The server answered or delivered something for the room just now. */
+  const contacted = (room: Room): void => {
+    room.contactAt = now();
+  };
+  /**
+   * The members whose routes are followed: those the user chose and, where
+   * the marks are worked out, every other member of the room.
+   */
+  const applyRouteWatch = (room: Room): void => {
+    if (!room.shared) return;
+    const chosen = routeWatch.get(room.roomId) ?? [];
+    room.shared.watchRoutes(
+      placementStore
+        ? [...new Set([...chosen, ...room.members.map((member) => member.uid)])]
+        : chosen,
+    );
+  };
+  /** Whether this device has the item (an ID of a deleted one is ignored). */
+  const itemKnown = (room: Room, itemId: string): boolean => {
+    const sync = room.items.get(itemId);
+    if (!sync) return false;
+    return sync.server ? !sync.server.deleted : sync.view.fields !== null;
+  };
+  /**
+   * Keeps a copy of what the marks were worked out from. Written when the
+   * routes or the members changed, and otherwise only now and then: the
+   * times of the members move every few minutes.
+   */
+  const keepPlacementCopy = (
+    room: Room,
+    members: readonly PlacementMember[],
+    watched: NonNullable<RoomSyncView["routes"]>["watched"],
+  ): void => {
+    if (!placementStore) return;
+    const snapshot: PlacementSnapshot = {
+      uid: room.uid,
+      asOf: room.contactAt,
+      members,
+      routes: members.flatMap((member) =>
+        (watched.get(member.uid) ?? []).map((route) => ({
+          uid: member.uid,
+          dayKey: route.dayKey,
+          itemIds: [...route.itemIds],
+          updatedAt: route.updatedAt,
+        })),
+      ),
+    };
+    const content = JSON.stringify([
+      snapshot.members.map(({ uid, nickname, color }) => [
+        uid,
+        nickname,
+        color,
+      ]),
+      snapshot.routes.map(({ uid, dayKey, itemIds }) => [uid, dayKey, itemIds]),
+    ]);
+    const time = now();
+    if (
+      content === room.placementCopy &&
+      time - room.placementStoredAt < PLACEMENT_STORE_GAP_MS
+    )
+      return;
+    room.placementCopy = content;
+    room.placementStoredAt = time;
+    // Without the copy the marks are simply not there after a restart.
+    void placementStore
+      .storePlacementSnapshot(room.roomId, snapshot)
+      .catch(() => {});
+  };
+  const recomputePlacements = (room: Room): void => {
+    room.placementScheduled = false;
+    if (!placementStore || !room.shared || !room.alive) return;
+    if (room.phase === "stopped") {
+      // No marks and no filter on a room that neither sends nor receives.
+      if (room.placements) {
+        room.placements = null;
+        publish();
+      }
+      return;
+    }
+    const watched = room.shared.routes().watched;
+    const others = room.members.filter((member) => member.uid !== room.uid);
+    if (!room.placementLive) {
+      // Until the routes of every other member have arrived once, the kept
+      // copy (if there is one) stays on the screen.
+      if (
+        !room.membersKnown ||
+        !others.every((member) => Array.isArray(watched.get(member.uid)))
+      )
+        return;
+      room.placementLive = true;
+      room.placementIndex = null;
+    }
+    const members: PlacementMember[] = others.map((member) => ({
+      uid: member.uid,
+      nickname: member.nickname,
+      color: member.color,
+      confirmedAt: memberConfirmedAt(
+        member.lastSeenAt,
+        watched.get(member.uid),
+      ),
+    }));
+    const { index } = buildOtherMemberPlacementIndex(
+      {
+        selfUid: room.uid,
+        activeUids: room.members.map((member) => member.uid),
+        routes: watched,
+        itemExists: (itemId) => itemKnown(room, itemId),
+      },
+      room.placementIndex,
+    );
+    room.placementIndex = index;
+    const previous =
+      room.placements?.source === "live" ? room.placements : null;
+    const { view, changedItemIds } = describeRoomPlacements(
+      { index, members, asOf: room.contactAt, source: "live" },
+      previous,
+    );
+    // While the room is live the moment of the last contact moves all the
+    // time: the screens are told only when a mark, the filter or the time a
+    // member was confirmed changed.
+    if (
+      !previous ||
+      changedItemIds.length > 0 ||
+      view.hideable !== previous.hideable ||
+      view.confirmedAt !== previous.confirmedAt ||
+      (room.phase !== "live" && view.asOf !== previous.asOf)
+    ) {
+      room.placements = view;
+      publish();
+    }
+    keepPlacementCopy(room, members, watched);
+  };
+  /** Works the marks out again, with the changes of a moment gathered. */
+  const schedulePlacements = (room: Room, ms = PLACEMENT_BATCH_MS): void => {
+    if (!placementStore || !room.shared || room.placementScheduled) return;
+    room.placementScheduled = true;
+    later(room, () => recomputePlacements(room), ms);
+  };
+  /** A member turns "unconfirmed" by time alone: looked at now and then. */
+  const watchPlacements = (room: Room): void => {
+    later(
+      room,
+      () => {
+        schedulePlacements(room, 0);
+        watchPlacements(room);
+      },
+      PLACEMENT_CHECK_MS,
+    );
+  };
+  /** Shows the kept copy until the server has delivered the routes. */
+  const restorePlacements = async (room: Room): Promise<void> => {
+    if (!placementStore || !room.shared) return;
+    let snapshot: PlacementSnapshot | null = null;
+    try {
+      snapshot = parsePlacementSnapshot(
+        await placementStore.readPlacementSnapshot(room.roomId),
+      );
+    } catch {
+      // Without the copy the marks appear once the server has answered.
+    }
+    if (!room.alive || room.placementLive || room.phase === "stopped") return;
+    // A copy made for another account is not this account's to see.
+    if (!snapshot || snapshot.uid !== room.uid) return;
+    room.placements = restoreRoomPlacements(snapshot);
+    publish();
+  };
+  /**
+   * Looks at the execute lists of this device. An item put into them that
+   * another member holds too is not refused and not asked about (SHR-DEC-035):
+   * one notice says so afterwards, whatever the number of items.
+   */
+  const noteOwnExecute = (room: Room, tell: boolean): void => {
+    if (!placementStore || !dependencies.shared) return;
+    const source = dependencies.shared.application.readEventMaps(
+      room.eventName,
+    )?.executeModeItems;
+    if (!source || room.ownExecute?.source === source) return;
+    const ids = new Set<string>();
+    for (const list of Object.values(source))
+      for (const itemId of list) ids.add(itemId);
+    const before = room.ownExecute?.ids;
+    room.ownExecute = { source, ids };
+    const marks = room.placements?.byItem;
+    if (!tell || !before || !marks) return;
+    const added = [...ids].filter(
+      (itemId) => !before.has(itemId) && marks.has(itemId),
+    );
+    if (!added.length) return;
+    const items = application.readItems(room.eventName) ?? [];
+    const text = placementOverlapNotice(
+      added.map((itemId) => ({
+        label: labelOf(localState(items.find((item) => item.id === itemId))),
+        marks: marks.get(itemId) ?? [],
+      })),
+    );
+    if (text) notify(text, "info");
+  };
+
+  const setPhase = (room: Room, phase: RoomSyncPhase): void => {
+    if (room.phase === phase) return;
+    room.phase = phase;
+    publish();
+    // The moment of the last contact is shown from now on, or no longer.
+    schedulePlacements(room, 0);
+    // The maps and routes that waited for the server are handled now.
+    if (phase === "live" && room.ready) room.shared?.resume();
   };
   /**
    * `work`, given up after `ms`: the returned promise then rejects as a
@@ -1540,6 +1810,8 @@ export function createSharingSync(
       reconcile(room, sync, local);
     }
     if (changed.length) announce(room, changed);
+    // An item that arrived or was deleted gets or loses its mark.
+    if (records.length) schedulePlacements(room);
     publish();
   };
   const membersArrived = (
@@ -1558,9 +1830,18 @@ export function createSharingSync(
         if (!after.has(member.uid) && member.uid !== room.uid)
           notify(`${member.nickname}さんが退出しました。`, "info");
     }
+    const uidsBefore = room.members.map((member) => member.uid).join("\n");
     room.members = members;
     room.membersKnown = true;
     room.marksDirty = true;
+    contacted(room);
+    // The routes of whoever joined are followed, those of whoever left not.
+    if (
+      placementStore &&
+      members.map((member) => member.uid).join("\n") !== uidsBefore
+    )
+      applyRouteWatch(room);
+    schedulePlacements(room);
     publish();
   };
 
@@ -1584,6 +1865,17 @@ export function createSharingSync(
     // is sent as it is (SHR-OFF-006): the outbox keeps it as blocked, and a
     // session that follows the room again starts from the beginning.
     if (!isResumableStop(code)) room.frozen = true;
+    // A stopped room shows no marks and hides nothing. Once the room is over
+    // for this device, the kept copy of the members' routes is deleted too.
+    room.placements = null;
+    if (placementStore && roomHasEnded(code)) {
+      room.placementLive = false;
+      room.placementIndex = null;
+      room.placementCopy = null;
+      void placementStore
+        .storePlacementSnapshot(room.roomId, null)
+        .catch(() => {});
+    }
     setPhase(room, "stopped");
     publish();
   }
@@ -1664,6 +1956,7 @@ export function createSharingSync(
       itemsArrived(room, records, true);
     }
     room.lastConfirmedAt = now();
+    contacted(room);
     room.connectDelay = 0;
     room.authRetries = 0;
     room.listening = true;
@@ -1771,6 +2064,7 @@ export function createSharingSync(
         next: (records) => {
           itemsArrived(room, records, !room.ready);
           room.lastConfirmedAt = now();
+          contacted(room);
           if (first) {
             first = false;
             verify(room).catch(failed);
@@ -1806,7 +2100,10 @@ export function createSharingSync(
             room,
             room.server.touchMember(room.roomId, room.uid),
             PROBE_TIMEOUT_MS,
-          ).catch((error: unknown) => unreachable(room, error));
+          ).then(
+            () => contacted(room),
+            (error: unknown) => unreachable(room, error),
+          );
         heartbeat(room);
       },
       HEARTBEAT_MS,
@@ -1821,6 +2118,7 @@ export function createSharingSync(
       .then(
         (document) => {
           if (!room.alive || room.phase !== "live") return;
+          contacted(room);
           const code = roomStopCode(document, room.uid, now());
           if (code) stopRoom(room, code);
         },
@@ -1929,6 +2227,14 @@ export function createSharingSync(
       cancelConnect: null,
       cancelSend: null,
       connectAttempt: 0,
+      placements: null,
+      placementIndex: null,
+      placementLive: false,
+      placementScheduled: false,
+      placementStoredAt: 0,
+      placementCopy: null,
+      contactAt: null,
+      ownExecute: null,
     };
     if (dependencies.shared) {
       room.shared = createMapRouteSession(
@@ -1951,10 +2257,20 @@ export function createSharingSync(
           publish,
           notify,
           listenerFailed: (error) => void connectionFailed(room, error),
+          routesWatched: (delivered) => {
+            if (delivered) contacted(room);
+            schedulePlacements(room);
+          },
         },
         { ...dependencies.shared, newId },
       );
-      room.shared.watchRoutes(routeWatch.get(room.roomId) ?? []);
+      applyRouteWatch(room);
+      if (placementStore) {
+        // What is in the execute lists now is not news.
+        noteOwnExecute(room, false);
+        watchPlacements(room);
+        void restorePlacements(room);
+      }
     }
     rooms.set(room.roomId, room);
     publish();
@@ -2153,6 +2469,21 @@ export function createSharingSync(
     },
     () => {},
   );
+  // The rooms the user chose to hide other members' items for. A choice
+  // made in this tab while they were being read stands.
+  if (placementStore)
+    void placementStore.readPlacementFilterRooms().then(
+      (roomIds) => {
+        if (stopped) return;
+        const next = new Set(hiddenRooms);
+        for (const roomId of roomIds)
+          if (!hiddenChosenHere.has(roomId)) next.add(roomId);
+        if (next.size === hiddenRooms.size) return;
+        hiddenRooms = next;
+        publish();
+      },
+      () => {},
+    );
 
   return {
     getState: () => state,
@@ -2164,6 +2495,9 @@ export function createSharingSync(
       for (const room of rooms.values()) {
         // Only notes what changed; the sending is done later.
         if (room.ready && !room.linkStop) room.shared?.committed();
+        // Looked at after the screen has been updated, not inside the save.
+        if (placementStore && room.shared && !room.linkStop)
+          later(room, () => noteOwnExecute(room, true), 0);
         if ((!room.scanned && !room.linkStop) || room.scanScheduled) continue;
         const list = Object.prototype.hasOwnProperty.call(
           eventLists,
@@ -2279,7 +2613,24 @@ export function createSharingSync(
     watchRoutes(roomId, memberUids) {
       if (memberUids.length) routeWatch.set(roomId, [...memberUids]);
       else routeWatch.delete(roomId);
-      rooms.get(roomId)?.shared?.watchRoutes(memberUids);
+      const room = rooms.get(roomId);
+      if (room) applyRouteWatch(room);
+    },
+    setHideOthers(roomId, hidden) {
+      if (!placementStore) return;
+      hiddenChosenHere.add(roomId);
+      if (hiddenRooms.has(roomId) !== hidden) {
+        const next = new Set(hiddenRooms);
+        if (hidden) next.add(roomId);
+        else next.delete(roomId);
+        hiddenRooms = next;
+        publish();
+      }
+      // Kept for the next start on this device. When it cannot be stored the
+      // choice holds for this tab only.
+      void placementStore
+        .storePlacementFilterRoom(roomId, hidden)
+        .catch(() => {});
     },
     stop() {
       stopped = true;

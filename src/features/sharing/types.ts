@@ -158,6 +158,42 @@ export interface DeviceSettingsRecord extends SharingDeviceSettings {
   updatedAt: number;
 }
 
+/**
+ * The key, in the store `sharingRoomState`, of the copy this device keeps of
+ * the routes it last received from the other members of a room (SHR-DEC-034).
+ * A room ID cannot contain "/", so no room has such a key.
+ */
+export const placementSnapshotKey = (roomId: string): string =>
+  `placements/${roomId}`;
+
+/** The stored form of that copy (store `sharingRoomState`). */
+export interface PlacementSnapshotRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  /** The key (`placementSnapshotKey`), not the room's ID. */
+  roomId: string;
+  room: string;
+  /** A `PlacementSnapshot`; read with `parsePlacementSnapshot`. */
+  snapshot: unknown;
+  updatedAt: number;
+}
+
+/**
+ * The key of the rooms whose candidate list hides the items other members
+ * hold, as the user chose on this device (store `sharingRoomState`).
+ */
+export const SHARING_PLACEMENT_FILTER_KEY = "device/placement-filter";
+
+/** How many rooms the choice is remembered for; the oldest are forgotten. */
+export const PLACEMENT_FILTER_ROOM_LIMIT = 20;
+
+/** The stored form of that choice. A room that is not listed hides nothing. */
+export interface PlacementFilterRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: typeof SHARING_PLACEMENT_FILTER_KEY;
+  hiddenRoomIds: string[];
+  updatedAt: number;
+}
+
 /** Which tab may send and receive. */
 export type SharingTabRole =
   /** The lock request has not been answered yet. */
@@ -245,6 +281,17 @@ export interface SharingRuntime {
   /** The settings of this device; the defaults when none were stored. */
   readDeviceSettings(): Promise<SharingDeviceSettings>;
   storeDeviceSettings(settings: SharingDeviceSettings): Promise<void>;
+  /**
+   * The copy this device keeps of the routes it last received from the
+   * other members of a room, as stored (a `PlacementSnapshot`, to be read
+   * with `parsePlacementSnapshot`); null when there is none.
+   */
+  readPlacementSnapshot(roomId: string): Promise<unknown>;
+  /** Stores the copy; null deletes it. */
+  storePlacementSnapshot(roomId: string, snapshot: unknown): Promise<void>;
+  /** The rooms whose candidate list hides the items other members hold. */
+  readPlacementFilterRooms(): Promise<string[]>;
+  storePlacementFilterRoom(roomId: string, hidden: boolean): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;
