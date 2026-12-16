@@ -2890,6 +2890,9 @@ production用projectの準備（2026-12-16。上のcommit `54f9101`の後）:
   設定で、共有を有効にしてbuildし、開発機の`http://localhost:4195`で配信した。共有の画面が、loginの前の
   表示まで出ることを見た。loginは、まだ試していない（Google側への、開発用の戻り先の一時的な登録と、
   loginの操作は、利用者が行う）。productionのappと、Vercelは、変えていない。記録は、運用計画13.8の13。
+- loginの結果（同じ日。利用者の報告）: 開発機の配信から、production用projectへ、loginできた。Vercelの
+  配信先からのlogin、Android、installしたPWAは、まだ確かめていない。一時的に足した戻り先と、開発機の
+  配信は、この時点では、まだ残っている。
 - 行ったこと: 運用計画13.3へ、進み具合を書いた。test用の接続設定のfileは、項目の名前と形だけを読んだ
   （値は、表示していない）。製品のcode、rules、index、試験、設定は、変えていない。
 

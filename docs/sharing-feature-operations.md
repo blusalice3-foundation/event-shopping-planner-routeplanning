@@ -1124,6 +1124,17 @@ repositoryへ書かない。
       「ログインしていません」と「Googleでログイン」が出た。そこまでに、`localhost`以外への通信は
       無かった。consoleのerrorは、`/api/persistence-release-a-metrics`の404だけである（手元の配信には、
       `/api`の関数が無い）。loginは、まだ試していない（戻り先の登録と、loginの操作は、利用者が行う）。
+    - loginの結果（同じ日。利用者の報告）: 利用者が、Google側のclientへ、開発用の戻り先を一時的に足し、
+      自分のChromeで、`http://localhost:4195/`から「Googleでログイン」を行った。loginできた、と報告を
+      受けた（戻り先の不一致のerrorや、Chromeの警告の報告は、無かった）。これで、production用projectの
+      client ID、loginの提供元の設定、appの接続設定の組が、loginの往復で通ることが分かった。
+      分かっていないこと: Vercelの配信先のURLを戻り先にしたlogin（登録は済んでいるが、試すのは、共有が
+      有効なbuildを配信した後である）。Android、installしたPWA。loginの後の画面の細部（開発機からは、
+      利用者のbrowserを見ていない）。
+    - 受付を止めている表示の確かめ方（codeを読んだ結果）: roomの作成は、何かを書く前に、受付設定の文書を
+      読み、`createEnabled`が`true`でなければ、「共有の受付を、運用側で止めています」と示して止まる
+      （`src/features/sharing/data/roomService.ts`の`requireGate`）。この確かめでは、productionへ何も
+      書かれない。文書が無い場合も、同じ表示になるので、この表示だけでは、文書の値までは分からない。
     - 確認の後に戻すもの: 足した戻り先（利用者）。一時作業ツリーと、配信のprocess（Claude）。確認に
       使ったbrowserの、`localhost:4195`のdata。Authenticationにできるuserを消すかどうかは、利用者が
       決める。
