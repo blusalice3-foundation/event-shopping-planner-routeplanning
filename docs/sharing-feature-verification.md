@@ -554,6 +554,7 @@ devtoolsでの確認（2026-12-16 09:11〜09:21。記録は`artifacts/sharing-m6
 | 共有data          | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
 | 地図とhall        | `SHR-MAP-*`                | unit、worker、rules、multi-client     | 実際の地図での配布と反映        |
 | route             | `SHR-ROUTE-*`              | unit、rules、multi-client             | 他のmemberのrouteの表示         |
+| 実行列の印        | `SHR-MARK-*`               | unit、integration、rules、E2E         | 実際の地図での印の見え方        |
 | 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
 | offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
 | lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
@@ -668,6 +669,66 @@ routeの閲覧の画面の試験の行は、それに合わせて直した（rou
 - マス目の範囲が変わった場合に表示位置を直すこと。反映の処理は、表示位置と回転の保存内容に触れない
   （範囲が変わった場合の扱いは、既存の地図の画面の処理のままである）。
 - 共有中の性能（15章）。
+
+### 6.2c 他のmemberの実行列の印とfilter
+
+2026-12-17に追加した（`SHR-MARK-001`〜`SHR-MARK-008`。
+[別紙](./sharing-feature-member-marks-proposal-20261214.md) 13章と15章）。
+
+索引と状態（unit）:
+
+- 索引は、他のactive memberのrouteだけから作る。自分の`uid`のroute、active memberではない`uid`の
+  route、端末にないitem（削除されたもの、届いていないもの）のIDは使わない。日が複数あっても、
+  どの日の実行列に入っていても、印が付く。
+- itemが1件も変わらない再計算（routeの並べ替えだけ、memberの最終確認時刻だけの変化）では、索引の
+  objectが同じ参照のまま返る。
+- memberを確認できた時刻が、この端末がserverと最後にやり取りできた時刻から数えて15分より古いと、
+  「未確認」になる。新しい時刻が届くと、元に戻る。この端末が通信できない間は、時間がたっても
+  変わらない。
+- 「未確認」のmemberだけが入れているitemは、filterで隠す対象に入らない。
+- 全員のrouteが届くまでは、控えから戻した印を出す。別のaccountの控え、終了したroomの控えは、
+  使わない。
+- 印の付いたitemを自分の実行列へ入れても、断らない。入れた後に、知らせを1件出す（まとめて入れた
+  場合も1件）。
+
+候補列と移動（unit）:
+
+- 隠すitemは、候補列、blockの絞り込みの一覧、移動の計画に入らない。同じ集合を渡している間は、
+  結果を作り直さない。共有していないeventでは、同じ参照の空の集合を渡す。
+- 同じspaceのitemを一緒に移す動きは、隠れているitemを移さない。
+
+画面（integration）:
+
+- 行の印は、共有中のeventの行にだけ出る。誰の実行列にあるか、重なり、未確認を、名前（`aria-label`、
+  `title`）と形で示す。押すと、memberの名前と時刻を示すdialogが開き、行のclickにはならない。
+- filterのbuttonは、押している状態（`aria-pressed`）と件数を示す。働かない間は押せず、理由を示す。
+  候補列が空になったら、理由と「表示する」を出す。
+- 他のmemberの操作による候補列の増減は、drag、範囲選択の途中、dialogやmenuが開いている間は反映せず、
+  終わってから、最後の内容で反映する。自分の切り替えと、room終了は、すぐに反映する。
+- 読み上げ用の領域（`aria-live`、`role="status"`）を、filterの行に置いていない。
+- 地図は、印のあるcellにだけ印を描く。重なりの判定は、他のmemberのrouteを表示している間も、自分の
+  実行列で行う。表示しているmemberの印は除く。cellを開いた一覧の行に、行と同じ印が出る。
+- privacyの文面に、印の1文がある。
+
+rules（emulator）:
+
+- active memberは、他のmemberの`routes`の一覧を読める。他のroomのmember、loginなし、退出または
+  removeされたaccount、終了または期限切れのroomのmemberは、読めない。
+
+2つのbrowser（E2E。`sharing-member-marks.spec.ts`）:
+
+- 相手が実行列に入れているitemに印が出る。両方が入れているitemは、両方の端末で「重複」になる。
+- filterを掛けると、印の付いた候補が消え、自分の実行列と、印のない候補は残る。再読み込みの後も
+  選択が残り、控えから戻した後、受信した内容へ切り替わる。memberの色は変わらない。
+- smartphoneの幅で読み込んだ画面で、filterの行、印、印を押して開く表示が、画面の中に収まる。
+- 地図のcellを開いた一覧の行に、同じ印が出る。
+
+確かめていないもの（2026-12-17）:
+
+- 性能4群（15章）と、読み書き回数（運用計画8.6）。
+- 実際の大きさの地図での、cellの印の見え方（小さいcellでの、中央の文字との重なり方、灰色の濃さ）。
+- 実機、実際のFirestore。
+- 2つのbrowserでの、外す、退出、remove、終了、通信断（外す、退出、終了、通信断は、unitで確かめた）。
 
 ### 6.3 feature gate
 

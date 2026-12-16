@@ -182,7 +182,8 @@ M6の後の、productionの準備は、milestoneには数えず、別の作業�
 - 現行ソースの前提（item IDの発番、入力の上限、複数tabの動作、buildの定数、CSPの固定箇所）の確認。
 - 共有対象fieldの最大長と値の上限の確定（M1で実際のdataと照合した。`SHR-DEC-022`）。
 - QRの描画方法の決定（`SHR-DEC-019`）と、rulesとindex定義の置き場所の決定（`firebase/`）。
-- 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件）。
+- 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件。
+  2026-12-17に、`SHR-MARK-*`の8件を足して、130件になった）。
 - privacy表示の文面の確定（[設計](./sharing-feature-design.md) 16.1）。loginの実機確認の結果を受けて、
   mail addressと名前の記述を改めた。
 - test用のFirebase projectの用意（利用者が作成した。Firestore、Googleのlogin、web appの登録まで）。
@@ -1006,6 +1007,9 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
   実行列の印のため。`SHR-DEC-034`、
   [設計案](./sharing-feature-member-marks-proposal-20261214.md) 11章）。最初の版で監視するのは、
   選んだmemberだけのままとする。
+  - 次の版で、全員の監視と、印とfilterを作った（2026-12-17。要件4.12の`SHR-MARK-001`〜
+    `SHR-MARK-008`。段ごとのcommit、案と違う点、実行した検査、確かめていないことは、同じ別紙の
+    15章にある）。性能と、読み書き回数は、測っていない。
 - 退出、remove、終了のときに、routeをserverから削除する。
 
 完了条件:

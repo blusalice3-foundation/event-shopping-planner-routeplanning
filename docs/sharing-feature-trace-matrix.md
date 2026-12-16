@@ -2,7 +2,8 @@
 
 > 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
 > 反映した（2026-12-12）。M4bとM5で追加した試験と、M5の決定（実行計画5.6）で足した試験を反映した（2026-12-14）。
-> M6で追加した試験を反映した（2026-12-14）
+> M6で追加した試験を反映した（2026-12-14）。他のmemberの実行列の印とfilter（`SHR-MARK-*`）の8件を
+> 足した（2026-12-17）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -10,7 +11,8 @@
 
 ## 1. 読み方
 
-- 対象は、要件の4章から6章の122件である。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
+- 対象は、要件の4章から6章の130件である（2026-12-17に、4.12の`SHR-MARK-*`の8件を足した。それまでは
+  122件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
 - 「期待結果」は、検証計画の節の番号である。その節の箇条が、期待結果の正本である。
 - 試験case IDは、要件IDから機械的に作る。`SHR-FLG-001`の自動試験は`A-FLG-001`、手動試験は`M-FLG-001`と
   する。1つのcaseが複数の試験fileや手順にまたがってよい。試験を書くときは、試験名かcommentに要件IDを
@@ -454,3 +456,21 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 | `SHR-NFR-010` | 15         | `A-NFR-010`: 性能4群の測定（共有中。手動で起動）                                                                                                                                                                                      | ―                                                                       | M4、M6     | `NOT AVAILABLE`   |
 | `SHR-NFR-011` | 15         | `A-NFR-011`: `range`、`drag`、`transfer`の測定（共有中。手動で起動）                                                                                                                                                                  | ―                                                                       | M4b、M6    | `NOT AVAILABLE`   |
 | `SHR-NFR-012` | 6.2b、15   | `A-NFR-012`: worker（`mapCodecProtocol.worker.test.ts`）、unit（`mapCodecClient.test.ts`）                                                                                                                                            | `M-NFR-012`: 地図の送受信の間の画面の反応を確かめる                     | M4b        | `NOT RUN`         |
+
+## 15. 他のmemberの実行列の印とfilter
+
+最初の公開の次の版で作った（2026-12-17。要件4.12）。試験は、commit `876cbed`までと、その次のcommitで
+追加し、開発機で通っている（[別紙](./sharing-feature-member-marks-proposal-20261214.md) 15.5）。これは
+開発中の確認であり、release gateの`PASS`には数えない。この版のrelease候補のcommitでは、まだ判定して
+いないので、状態は`NOT RUN`とする。性能と、読み書き回数は、測っていない。
+
+| 要件ID         | 期待結果  | 自動                                                                                                                                                                                                                                                                                         | 手動                                                             | 段階   | 状態      |
+| -------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------ | --------- |
+| `SHR-MARK-001` | 6.2c      | `A-MARK-001`: unit（`otherMemberPlacements.test.ts`、`cellMemberPlacements.test.ts`）、integration（`SharingPlacements.integration.test.tsx`、`MapCanvas.memberPlacements.integration.test.tsx`）、E2E（`sharing-member-marks.spec.ts`）                                                     | `M-MARK-001`: 実際の大きさの地図での、cellの印の見え方           | 次の版 | `NOT RUN` |
+| `SHR-MARK-002` | 6.2c、8.1 | `A-MARK-002`: unit（`otherMemberPlacements.test.ts`、`sharingSync.placements.test.ts`）、rules（`rules-maps-routes.test.mjs`。routeの一覧の取得）、E2E（`sharing-member-marks.spec.ts`）                                                                                                     | ―                                                                | 次の版 | `NOT RUN` |
+| `SHR-MARK-003` | 6.2c      | `A-MARK-003`: unit（`sharingSync.placements.test.ts`。断らないことと、知らせ。`otherMemberPlacements.test.ts`。知らせの文）                                                                                                                                                                  | ―                                                                | 次の版 | `NOT RUN` |
+| `SHR-MARK-004` | 6.2c      | `A-MARK-004`: unit（`otherMemberPlacements.test.ts`、`sharingSync.placements.test.ts`。15分の境目と、戻ること）、integration（`SharingPlacements.integration.test.tsx`）                                                                                                                     | ―                                                                | 次の版 | `NOT RUN` |
+| `SHR-MARK-005` | 6.2c      | `A-MARK-005`: unit（`appListViewSelectors.test.ts`、`incrementalAppListView.hidden.test.ts`、`sharingSync.placements.test.ts`。選択の保存）、integration（`SharingPlacementFilter.integration.test.tsx`、`sharingRepository.integration.test.ts`）、E2E（`sharing-member-marks.spec.ts`）    | ―                                                                | 次の版 | `NOT RUN` |
+| `SHR-MARK-006` | 6.2c      | `A-MARK-006`: unit（`itemOps.regression.test.ts`。同じspaceのitem）、integration（`SharingPlacementFilter.integration.test.tsx`。drag、範囲選択、dialogの間）                                                                                                                                | ―                                                                | 次の版 | `NOT RUN` |
+| `SHR-MARK-007` | 6.2c、10  | `A-MARK-007`: unit（`sharingSync.placements.test.ts`。通信断、控え、room終了、memberの退出）、integration（`sharingRepository.integration.test.ts`、`sharingRuntime.integration.test.ts`、`SharingPlacementFilter.integration.test.tsx`）、E2E（`sharing-member-marks.spec.ts`。再読み込み） | ―                                                                | 次の版 | `NOT RUN` |
+| `SHR-MARK-008` | 6.2c、15  | `A-MARK-008`: unit（`incrementalAppListView.hidden.test.ts`、`sharingSync.placements.test.ts`。同じ参照を保つこと）、integration（`SharingPlacements.integration.test.tsx`、`MapCanvas.memberPlacements.integration.test.tsx`）                                                              | `M-MARK-008`: 性能の手動測定（共有中。filterを掛けた状態を含む） | 次の版 | `NOT RUN` |

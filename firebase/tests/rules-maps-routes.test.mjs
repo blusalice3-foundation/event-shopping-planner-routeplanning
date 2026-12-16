@@ -649,6 +649,13 @@ describe("maps, settings and routes of another room, a past member, an ended roo
     await expectation(getDoc(partRef(db, roomId, "map-1", 0)));
     await expectation(getDoc(layoutRef(db, roomId)));
     await expectation(getDoc(routeRef(db, roomId, ownerUid, DAY)));
+    // The list of a member's routes: what a device watches for every other
+    // member, to mark the items they hold (SHR-MARK-002).
+    await expectation(
+      getDocs(
+        collection(db, `sharingRooms/${roomId}/members/${ownerUid}/routes`),
+      ),
+    );
   };
 
   it("lets members read them while the room is open", async () => {

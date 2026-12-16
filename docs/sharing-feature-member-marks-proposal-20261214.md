@@ -1,6 +1,6 @@
 # 共有機能: 他のmemberの実行列にあるitemの印とfilter（後の版の設計案）
 
-作成: 2026-12-14
+作成: 2026-12-14。2026-12-17に実装し、15章へ実装の記録を足した
 
 ## 1. 位置づけ
 
@@ -11,8 +11,10 @@
 - 作る時期は、最初の公開の次の版とし、その版で最初に作る（2026-12-14決定）。受け渡し
   （`SHR-DEC-032`）と、memberによるitemの追加（`SHR-DEC-028`）より先にする。受け渡しは、相手が
   持っていることが見えて初めて使えるためである。
-- 本書は案であり、実装していない。見積もりの数字は測った値ではない。実装を始めるときに、6文書
-  （要件、protocol、設計、計画、検証、運用）へ要件IDを付けて反映する。
+- 2章から14章は、実装の前に書いた案である。2026-12-17に実装した。案と違う点と、実装の記録は、
+  15章にある。2章から14章の本文は、案のまま残している（食い違う場合は、15章が実装の内容である）。
+  見積もりの数字は測った値ではない。6文書（要件、protocol、設計、計画、検証、運用）へは、要件ID
+  （`SHR-MARK-001`〜`SHR-MARK-008`）を付けて反映した。
 
 ## 2. 決めたこと
 
@@ -410,3 +412,139 @@ M4bへの申し送り（[計画](./sharing-feature-plan.md) 5.5b）:
 - 案Bへ切り替える基準（1日1万回）は、測った値と比べる。
 - 地図の印の灰色の濃さ、小さいcellでの中央の文字との重なり方は、実際の地図で確かめる。
 - 「未確認」の15分は、会場で使ってみて、長すぎる、短すぎると分かった場合に見直す。
+
+## 15. 実装の記録（2026-12-17）
+
+branch `claude/sharing-member-marks-impl`へ、段ごとにcommitした（`claude/sharing-sync-icon`の先頭
+`5e7911f`から作った。pushしていない）。性能と、読み書き回数は、測っていない（15.6）。
+
+### 15.1 実装の前にユーザーと決めた点（2026-12-17）
+
+案を書いた後に、同期の表示が、帯から、headerのiconとそのpanelへ変わった（2026-12-16）。また、
+screen readerを利用の前提にしないと決まっていた（`AGENTS.md`。2026-12-13）。案と合わなくなった点を、
+次のように決めた。
+
+| 事項                               | 案                                              | 決定                                                                                                                                           |
+| ---------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 起点                               | ―                                               | `claude/sharing-sync-icon`の先頭から、新しいbranchを作る                                                                                       |
+| 実行列へ入れた後の知らせを出す場所 | 同期の帯                                        | 同期のiconのpanelの「お知らせ」。未読の印を付けない設定に従う                                                                                  |
+| 「最後に受け取った時刻」を出す場所 | 同期の帯と、filterのbutton                      | 同期のiconのpanelと、filterのbuttonの行                                                                                                        |
+| 読み上げ                           | 件数の変化を読み上げる（7.3）。読み上げ用の文言 | 対象外。読み上げ用の領域（`aria-live`）は足していない。buttonと印の名前（`aria-label`、`aria-pressed`、`title`）は、自動検査のために付けている |
+| 進め方                             | ―                                               | 7段をすべて作り、段ごとにcommitする。pushとPRは行わない。性能の測定と、読み書き回数の実測を行うかは、実装の後に改めて決める                    |
+
+### 15.2 段ごとのcommit
+
+| 段  | commit             | 内容                                                                                      |
+| --- | ------------------ | ----------------------------------------------------------------------------------------- |
+| 1   | `41036fb`          | 索引の計算（`src/features/sharing/domain/otherMemberPlacements.ts`）                      |
+| 2   | `b2126c9`          | 全memberのrouteの監視、控えの保存と復元、filterの選択の保存                               |
+| 3   | `8cc8864`          | appへ渡す入口（`hooks/useSharingBridgeState.ts`、`src/app/ports/MemberPlacementPort.ts`） |
+| 4   | `2c50710`          | listの行の印（`SharingPlacementMark`）                                                    |
+| 5   | `6beaca6`          | 候補列のfilter                                                                            |
+| 6   | `876cbed`          | 地図のcellの印、cellの一覧の印                                                            |
+| 7   | 本章を足したcommit | 2つのbrowserでの試験、rulesの試験の追加、文書                                             |
+
+### 15.3 案と違う点
+
+dataと同期（4章、5章）:
+
+- 共有専用databaseのversionは上げず、storeも足していない。控えと、filterの選択は、
+  `sharingRoomState`へ、roomのIDと衝突しないkeyで置いた（控えは`placements/{roomId}`、filterの
+  選択は`device/placement-filter`の1件で、隠すと選んだroomを20件まで持つ）。
+- 索引の1件（`MemberPlacementMark`）は、`uid`、nickname、色、「未確認」かどうか、日を持つ。時刻
+  （routeの更新時刻、memberを確認できた時刻）は、索引とは別に持つ。memberの最終確認時刻は2分ごとに
+  変わるので、索引に入れると、印の付いた行を、そのたびに描き直すことになるためである。
+- 「最後に受け取った時刻」は、この端末が、serverと最後にやり取りできた時刻である。通信できない
+  間は進まない。「未確認」の判定も、その時刻で止まる。判定は、30秒ごとに見直す。
+- 送受信を止めているroom（別のtabが担当している、serverのgateが閉じている、止まったroom）では、
+  印もfilterも出さない。
+- 控えは、room終了と期限切れが分かったときと、roomを端末から外すとき（退出、remove）に消す。
+  filterの選択は消さない（同じroomへ戻ったときに、元に戻すため。7.1）。
+- 全員のrouteの監視は、M4bの「選んだmemberの監視」と同じ仕組みを使い、両方の集合を合わせて
+  指定する。
+- 印は、M4bがrouteを送る日の分だけになる（最初の10日で、日の名前が40文字以下のもの）。
+
+listの行（6.1）:
+
+- 印を押して開く表示は、画面の中央のdialogである。CSPが要素ごとのstyleを許さないので、押した
+  位置には出せない。Escと「閉じる」で閉じ、focusは印へ戻る。
+- 実行列へ入れた後の知らせの文には、itemの名前を入れた（同じ文の知らせは、1件にまとめられるため）。
+- 構成の決まり（`config/architecture-policy.json`）へ、起動の経路から直接読める共有の部品として、
+  `SharingPlacementMark`を足した（`SharingPurchaseMark`と同じ扱い）。共有がONのbuildでは、索引の
+  計算（`otherMemberPlacements.ts`）が、最初に読み込むbundleに入る。
+
+filter（7章）:
+
+- buttonの件数は、切っている間は「押すと隠れる件数」、掛けている間は「隠している件数」である。
+- 反映を待つのは、他のmemberの操作による変化だけである。自分でbuttonを押した、roomが終わった、
+  担当のtabが変わった、による変化は、すぐに反映する。待つのは、dragの間、範囲選択の始点だけを
+  選んでいる間、dialogかmenuが開いている間（`role`が`dialog`、`alertdialog`、`menu`の要素がある間）
+  で、250msごとに確かめる。
+- このappには、候補列の「全選択」と、候補列でまとめて購入状態を変える操作がない。確かめた入口は、
+  範囲選択、行のbuttonでの移動（同じspaceのitemを一緒に移す動きを含む）、dragである。同じspaceの
+  itemがfilterで隠れている場合は、一緒に移さない。
+- 候補列の番号順の並べ替え（保存する並び）は、隠れているitemも並べ替える。
+- 地図から候補列の行へ移る操作は、このappにない。検索の行き先が、すべてこのfilterで隠れている
+  場合に、確認を出し、filterを切るかを選べるようにした。
+- 選んでいたitemが隠れた場合は、選択から外す。読み上げはしない（15.1）。
+
+地図（6.2）:
+
+- 4つの値は、`cellStates`へ足さず、別の対応表（`cellMemberPlacements`）に持つ。印が変わっても、
+  `cellStates`を計算し直さない。`MapCanvas`には、cellの下地のcacheがない（cacheがあるのは、
+  focus modeの地図で、そこには印を出さない）。印が変わると、地図を1回描き直す。
+- `otherPlacedAllOpen`は、「通常」のmemberが入れているitemだけで判定する。自分の実行列に
+  入っていないitemがないcellは、塗りつぶさない（重なりの二重の枠だけになる）。
+- 二重の枠は、四角の内側に描く（外へ広げない）。
+- 頭文字は、cellに余白があるときだけ描く（右下の隅を空けるため）。100%の表示の小さいcellでは、
+  四角だけになる。
+- 他のmemberのrouteを見ている間も、重なりの判定には、自分の実行列を使う（表示しているrouteでは
+  ない）。このために、routeの閲覧の入口（`RouteViewPort`）へ、誰のrouteかを示す`ownerId`を足した。
+
+文言（6.4）:
+
+- filterのbuttonの行に、「最後の受信 HH:MM」または「この端末の控え HH:MM」を出す。同期のiconの
+  panelには、「他の人の実行リスト 最後の受信 HH:MM」を出す。
+- privacyの1文は、共有を始める前と、参加する前の文面へ足した（設計16.1）。
+
+### 15.4 追加した試験
+
+| 種別        | file                                                                                                  | 内容                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| unit        | `otherMemberPlacements.test.ts`                                                                       | 索引の計算、「未確認」の境目、控えからの復元、知らせの文                                                                          |
+| unit        | `sharingSync.placements.test.ts`                                                                      | 8章の表の一部（偽のserver）。入れる、外す、重なり、memberの退出、itemの削除、「未確認」、通信断、控えからの復元、room終了、知らせ |
+| unit        | `appListViewSelectors.test.ts`、`incrementalAppListView.hidden.test.ts`、`itemOps.regression.test.ts` | 隠すitemを、候補列、blockの一覧、移動の計画から外す。同じ集合なら結果を作り直さない                                               |
+| unit        | `cellMemberPlacements.test.ts`                                                                        | cellの4つの値と、描き方（一部、全部、重なり、未確認、色、頭文字）                                                                 |
+| integration | `SharingPlacements.integration.test.tsx`                                                              | 行の印、押して開く表示、filterの状態、地図へ渡す印、cellの一覧の印                                                                |
+| integration | `SharingPlacementFilter.integration.test.tsx`                                                         | filterの行、drag・範囲選択・dialogの間は反映を待つこと、privacyの文面                                                             |
+| integration | `MapCanvas.memberPlacements.integration.test.tsx`                                                     | 印を描くcell、自分の実行列の取り方、印がないときに描かないこと                                                                    |
+| integration | `sharingRepository.integration.test.ts`、`sharingRuntime.integration.test.ts`                         | 控えとfilterの選択の保存、読めない形の扱い、roomを外すときの削除                                                                  |
+| rules       | `rules-maps-routes.test.mjs`                                                                          | routeの一覧の取得を、他のroomのmember、loginなし、退出・removeされたmember、終了・期限切れのroomのmemberに拒否する                |
+| E2E         | `tests/sharing-browser/sharing-member-marks.spec.ts`                                                  | 2つのbrowserで、印、重なり、押して開く表示、filter、再読み込みの後の復元、smartphoneの幅、cellの一覧の印                          |
+
+### 15.5 実行した検査（2026-12-17。開発機）
+
+- `npm run typecheck`、`lint`、`format:check`、`test:encoding`、`verify:architecture`: 通った。
+- `npm run test:unit`: 4,183件が通った（40件はskip）。`test:integration`: 1,681件が通った（88件は
+  skip）。`test:worker`: 309件が通った。`test:foundation`: 1,569件が通った。
+- `npm run test:sharing-rules`: 201件が通った。`test:sharing-client`: 40件が通った。
+  `test:sharing-browser`: 23件が通った。
+- 画面は、E2Eの中で撮ったscreenshotで確かめた（PCの幅のlist、filterを掛けたlist、地図、
+  smartphoneの幅のlistと、印を押して開く表示）。
+
+これは開発中の確認であり、release gateの`PASS`には数えない。
+
+### 15.6 確かめていないこと
+
+- 性能4群は、測っていない（性能未確認）。7.4の「共有していないevent、filterを切っている場合は、
+  候補列の計算へ渡す値を変えない」は、unitで確かめたが、時間は測っていない。
+- 読み書き回数（12章）は、測っていない。`firebase/measure/measure-emulator.mjs`の想定は、選んだ
+  1人の監視のままである。
+- 実機、実際のFirestore、実際の大きさの地図では、確かめていない。小さいcellでの、中央の文字と印の
+  重なり方（6.2）は、試験用の小さい地図でしか見ていない。
+- 2つのbrowserで通したのは、「入れる」「重なり」「filter」「再読み込み」「cellの一覧」である。外す、
+  memberの退出、room終了、通信断は、偽のserverを使うunitで確かめた。8章の表のうち、remove、
+  同じaccountの2台、別のtabが担当している場合の印は、その行だけを確かめる試験を書いていない。
+- 暗い表示での見え方は、自動試験の対象にしていない（色の指定は、明るい表示と暗い表示の両方に
+  ある）。
+- 14章の「実装のときに、実物で確かめる点」の4件は、どれも、まだ確かめていない。
