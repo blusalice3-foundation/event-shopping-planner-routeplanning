@@ -4066,7 +4066,7 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
       保護設定を含む）の変更と削除ができます。」
     - 両方（足した1点）: 「品目には、追加した人を区別する値が残ります。誰が追加したかは、参加者
       全員に、ニックネームで表示されます。」
-- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0。このcommitの内容で流した）:
+- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0。段3のcommit `e08a479`の内容で流した）:
   - `npm run test:sharing-browser`: 8 spec、29件が通過、失敗0件（既にある25件と、新しい4件）。
   - `npm run test:sharing-client`（emulator）: 5 file、61件が通過、失敗0件。
   - `npm run test:sharing-rules`（emulator）: 358件が通過、失敗0件、skip 0件（rulesは変えていない）。
@@ -4081,9 +4081,13 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
   - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
     `npm run verify:test-project-membership`: 通過。
   - `npm run format:check`と同じ指定から`.claude/`を除いた`prettier --check`: 通過（11.8と同じ事情）。
-  - `npm run test:a11y`と`npm run test:browser:functional`: このcommitの前には、流せなかった（どちらも
-    `build:release-a`から始まり、commitしていない変更があると、buildの検証が「source dirty」で
-    止まる）。commitの後に流し、結果を、次のcommitで、この節の末尾へ書く。
+  - `npm run test:a11y`と`npm run test:browser:functional`: 段3のcommit（`e08a479`）の前には、
+    流せなかった（どちらも`build:release-a`から始まり、commitしていない変更があると、buildの検証が
+    「source dirty」で止まる）。commitの後、変更の無い作業ツリーで流した（buildが呼ぶgitに、長いpathを
+    読む設定を、環境変数で渡した。設定fileは、変えていない）。
+    - `npm run test:a11y`: 2件が通過、失敗0件（build `e08a479`）。
+    - `npm run test:browser:functional`（4並列、再試行なし）: 628件が通過、54件がskip、失敗0件
+      （build `e08a479`。共有を無効にしたbuildでの、一般機能の試験である）。
 - 流していない検査: `quality:local`、`measure:sharing-emulator`。性能4群は、測っていない
   （性能未確認）。
 - 確かめたこと（画面。2つのbrowserの試験の4件目と、integration）: 幅375pxで、追加の画面、編集の
