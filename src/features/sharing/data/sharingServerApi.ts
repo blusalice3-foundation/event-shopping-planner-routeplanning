@@ -7,6 +7,7 @@
  * arrives as `not_authorized`: the server does not say why, so the caller
  * reads the related documents to find the cause (protocol chapter 8).
  */
+import type { HostStateDocument, HostStateFields } from "../domain/hostState";
 import type {
   InviteDocument,
   MemberColor,
@@ -100,6 +101,9 @@ export interface MapCatalogEntry {
 
 /** The per-day settings; "unreadable" when not in the known shape. */
 export type LayoutRead = LayoutDocument | "unreadable" | null;
+
+/** The host's own document; "unreadable" when not in the known shape. */
+export type HostStateRead = HostStateDocument | "unreadable" | null;
 
 /** A route document; `route` null when it is not in the known shape. */
 export interface RouteEntry {
@@ -272,6 +276,17 @@ export interface SharingServerApi {
   ): Promise<void>;
   /** After the room has ended. */
   deleteLayout(roomId: string): Promise<void>;
+
+  /** Where the sheet of the event is. Only the host may read it (3.12). */
+  getHostState(roomId: string): Promise<HostStateRead>;
+  /** `rowVersion` 1 creates the document; a later one must follow the server's. */
+  putHostState(
+    roomId: string,
+    fields: HostStateFields,
+    rowVersion: number,
+  ): Promise<void>;
+  /** After the room has ended. */
+  deleteHostState(roomId: string): Promise<void>;
 
   listRoutes(roomId: string, memberUid: string): Promise<RouteEntry[]>;
   /** Every route of one member, again after each change of one of them. */

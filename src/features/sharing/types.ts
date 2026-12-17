@@ -2,6 +2,8 @@
  * Records of the sharing database. Every record carries `schemaVersion`; a
  * record this code does not recognise is never repaired or guessed at.
  */
+import type { HostStateMark } from "./domain/hostState";
+
 export const SHARING_RECORD_SCHEMA_VERSION = 1;
 
 export type SharingRole = "host" | "member";
@@ -210,6 +212,23 @@ export interface PlacementSnapshotRecord {
 }
 
 /**
+ * The key, in the store `sharingRoomState`, of what a host's device recorded
+ * about the room's document of the event's sheet (protocol 3.12, 5.10). A
+ * room ID cannot contain "/", so no room has such a key.
+ */
+export const hostStateMarkKey = (roomId: string): string =>
+  `hostState/${roomId}`;
+
+/** The stored form of that record (store `sharingRoomState`). */
+export interface HostStateMarkRecord extends HostStateMark {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  /** The key (`hostStateMarkKey`), not the room's ID. */
+  roomId: string;
+  room: string;
+  updatedAt: number;
+}
+
+/**
  * The key of the rooms whose candidate list hides the items other members
  * hold, as the user chose on this device (store `sharingRoomState`).
  */
@@ -324,6 +343,13 @@ export interface SharingRuntime {
   /** The rooms whose candidate list hides the items other members hold. */
   readPlacementFilterRooms(): Promise<string[]>;
   storePlacementFilterRoom(roomId: string, hidden: boolean): Promise<void>;
+  /**
+   * What this device, as the host's, recorded about the room's document of
+   * the event's sheet; null when there is none.
+   */
+  readHostStateMark(roomId: string): Promise<HostStateMark | null>;
+  /** Stores the record; null deletes it. */
+  storeHostStateMark(roomId: string, mark: HostStateMark | null): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;

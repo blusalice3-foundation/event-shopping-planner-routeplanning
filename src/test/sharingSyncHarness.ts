@@ -7,7 +7,12 @@ import type {
   ExternalMapLayoutChanges,
   ExternalMapLayoutPort,
 } from "../app/ports/ExternalMapLayoutPort";
+import type { ExternalEventSheetSource } from "../app/ports/ExternalEventSheetSourcePort";
 import type { PersistenceSnapshot } from "../app/ports/PersistenceCommandPort";
+import {
+  planExternalEventSheetSource,
+  readExternalEventSheetSource,
+} from "../features/consistency/domain/externalEventSheetSource";
 import {
   planExternalMapLayout,
   readExternalEventMapSource,
@@ -17,6 +22,7 @@ import {
   type ConnectivityHint,
   type SharingSync,
 } from "../features/sharing/data/sharingSync";
+import type { HostStateMark } from "../features/sharing/domain/hostState";
 import {
   inPlaceMapCodec,
   type MapCodec,
@@ -41,7 +47,7 @@ import {
   type SharingRuntimeState,
 } from "../features/sharing/types";
 import type { EventConsistencyV1 } from "../types/consistency";
-import type { ShoppingItem } from "../types/item";
+import type { EventMetadata, ShoppingItem } from "../types/item";
 import type { DayMapData, HallDefinition } from "../types/map";
 import { reuseEqualReferences } from "../utils/semanticEquality";
 import type { FakeSharingWorld } from "./sharingFakeServer";
@@ -300,6 +306,10 @@ export interface SyncDevice {
   routeStates(): RouteStateRecord[];
   /** The stores themselves, to hand to the device that stands for a reload. */
   sharedStates: SharedStateStores;
+  /** Where the sheet of the event is on this device; null without the event. */
+  sheetSource(): ExternalEventSheetSource | null;
+  /** What the device recorded about the host's document, by room. */
+  hostStateMarks: Map<string, HostStateMark>;
 }
 
 /** The maps, halls, per-day settings and execute lists of a device's event. */
@@ -377,6 +387,17 @@ export interface SyncDeviceOptions {
    */
   placements?: PlacementStores;
   /**
+   * With it the device keeps the room's document of the event's sheet when
+   * it is the host's (SHR-DEV-004). `source`: where the sheet of the event
+   * is on this device (default: the event was not made from a sheet).
+   * `marks`: what the sharing database recorded, by room; handed to a second
+   * device, it is the same database after a reload.
+   */
+  sheet?: {
+    source?: EventMetadata;
+    marks?: Map<string, HostStateMark>;
+  };
+  /**
    * Where in its range (0 to 1) a wait before a retry falls. Default: the
    * middle, so a wait is as long as its base.
    */
@@ -445,7 +466,7 @@ export function createSyncDevice(
   // Everything but the items, which `lists` holds.
   let saved: PersistenceSnapshot = {
     eventLists: {},
-    eventMetadata: {},
+    eventMetadata: ofEvent(options.sheet?.source),
     executeModeItems: ofEvent(stores?.executeModeItems),
     dayModes: {},
     mapData: ofEvent(stores?.maps),
@@ -464,6 +485,8 @@ export function createSyncDevice(
   const routeStates =
     options.sharedStates?.routes ?? new Map<string, RouteStateRecord>();
   const outbox = options.outbox ?? new Map<string, unknown>();
+  const hostStateMarks =
+    options.sheet?.marks ?? new Map<string, HostStateMark>();
   const hintListeners = new Set<(hint: ConnectivityHint) => void>();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
@@ -545,6 +568,9 @@ export function createSyncDevice(
     mapsSeeded: () => mapStates.has(MAPS_SEEDED_STATE_ID),
     routeStates: () => [...routeStates.values()],
     sharedStates: { maps: mapStates, routes: routeStates },
+    sheetSource: () =>
+      readExternalEventSheetSource(device.snapshot(), eventName),
+    hostStateMarks,
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
@@ -661,6 +687,34 @@ export function createSyncDevice(
             storePlacementFilterRoom: async (room, hidden) => {
               if (hidden) options.placements?.hiddenRooms.add(room);
               else options.placements?.hiddenRooms.delete(room);
+            },
+          },
+        }
+      : {}),
+    ...(options.sheet
+      ? {
+          hostState: {
+            application: {
+              readEventSheetSource: (name) =>
+                readExternalEventSheetSource(device.snapshot(), name),
+              async applyEventSheetSource(name, compute) {
+                const draft = structuredClone(device.snapshot());
+                const current = readExternalEventSheetSource(draft, name);
+                const next = current ? compute(current) : null;
+                if (!next) return;
+                const plan = planExternalEventSheetSource(draft, name, next);
+                if (!plan.skipCommit) adopt(plan.snapshot);
+              },
+            },
+            store: {
+              readHostStateMark: async (room) => {
+                const mark = hostStateMarks.get(room);
+                return mark ? { ...mark } : null;
+              },
+              storeHostStateMark: async (room, mark) => {
+                if (mark) hostStateMarks.set(room, { ...mark });
+                else hostStateMarks.delete(room);
+              },
             },
           },
         }

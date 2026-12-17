@@ -220,6 +220,12 @@ export function startSharingRuntime(
       withRepository((repository) =>
         repository.savePlacementFilterRoom(roomId, hidden),
       ),
+    readHostStateMark: (roomId) =>
+      withRepository((repository) => repository.readHostStateMark(roomId)),
+    storeHostStateMark: (roomId, mark) =>
+      withRepository((repository) =>
+        repository.saveHostStateMark(roomId, mark),
+      ),
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

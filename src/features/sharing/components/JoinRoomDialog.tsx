@@ -296,6 +296,11 @@ export const AttachRoomView: React.FC<{
           <p className={noteClass}>
             同じ品目を持つイベントが、この端末にあります。結び付けるイベントを選ぶか、新しいイベントとして取り込んでください（自動では結び付けません）。
           </p>
+          <p className={noteClass} data-testid="sharing-attach-replaced-values">
+            {snapshot.role === "host"
+              ? "結び付けると、そのイベントの表（スプレッドシート）の URL とシート名は、共有に保存されている内容に置き換わります。"
+              : "結び付けると、そのイベントの品目の URL と保護設定は、共有の内容に置き換わります。"}
+          </p>
           <ul>
             {candidates.map((candidate) => (
               <li key={candidate.eventName} className={cardClass}>

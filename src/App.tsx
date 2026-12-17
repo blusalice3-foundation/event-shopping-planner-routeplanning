@@ -65,6 +65,7 @@ import AppHeaderShell from "./features/app-shell/components/AppHeaderShell";
 import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
 import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
+import { createExternalEventSheetSourcePort } from "./app/state/externalEventSheetSourceAdapter";
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
 import { createExternalMapLayoutPort } from "./app/state/externalMapLayoutAdapter";
 import type { ExternalRouteView } from "./app/ports/RouteViewPort";
@@ -753,6 +754,11 @@ const App: React.FC = () => {
         requestExternal,
       ),
       ...createExternalMapLayoutPort(
+        () => applicationRawRef.current,
+        requestExternal,
+      ),
+      // 表（spreadsheet）の場所。共有を作成した人の端末だけが使う。
+      ...createExternalEventSheetSourcePort(
         () => applicationRawRef.current,
         requestExternal,
       ),

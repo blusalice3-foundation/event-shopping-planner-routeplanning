@@ -2,6 +2,7 @@ import type {
   EventEditGuardPort,
   EventIdentityChange,
 } from "../../../app/ports/EventEditGuardPort";
+import type { ExternalEventSheetSourcePort } from "../../../app/ports/ExternalEventSheetSourcePort";
 import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
 import type { ExternalMapLayoutPort } from "../../../app/ports/ExternalMapLayoutPort";
 import type { ShoppingItem } from "../../../types/item";
@@ -63,10 +64,12 @@ export interface SharingRuntimeModule {
 /**
  * How the sync session reaches the application: the items of an event, and
  * (for the sharing of maps and routes) its maps, halls and per-day settings.
- * Without the second half a room shares its items only.
+ * Without the second half a room shares its items only. With the third a
+ * host's devices keep where the sheet of the event is (SHR-DEV-004).
  */
 export type SharingApplicationPort = ExternalItemChangePort &
-  Partial<ExternalMapLayoutPort>;
+  Partial<ExternalMapLayoutPort> &
+  Partial<ExternalEventSheetSourcePort>;
 
 /** The sync session's code, loaded when this tab follows a room. */
 export interface SharingSyncModule {

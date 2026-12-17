@@ -1,3 +1,7 @@
+import {
+  isHostStateSendable,
+  type HostStateDocument,
+} from "../features/sharing/domain/hostState";
 import type {
   InviteDocument,
   MemberDocument,
@@ -44,6 +48,8 @@ export interface FakeSharingWorld {
   /** Room ID to map ID to the catalog and its parts. */
   maps: Map<string, Map<string, FakeMap>>;
   layouts: Map<string, LayoutDocument>;
+  /** Room ID to the document only the host reads. */
+  hostStates: Map<string, HostStateDocument>;
   /** Room ID to member to day ID to the route. */
   routes: Map<string, Map<string, Map<string, RouteDocument>>>;
   /** Every call, in order: `uid method`. */
@@ -214,6 +220,7 @@ export function createFakeSharingWorld(
     users: new Map(),
     maps: new Map(),
     layouts: new Map(),
+    hostStates: new Map(),
     routes: new Map(),
     calls: [],
     down: null,
@@ -831,6 +838,31 @@ export function createFakeSharingWorld(
         deleteLayout: async (roomId) => {
           if (!ended(hostOf(roomId))) throw denied();
           world.layouts.delete(roomId);
+        },
+        getHostState: async (roomId) => {
+          hostOf(roomId);
+          return copy(world.hostStates.get(roomId) ?? null);
+        },
+        putHostState: async (roomId, fields, rowVersion) => {
+          const room = hostOf(roomId);
+          const current = world.hostStates.get(roomId);
+          if (
+            ended(room) ||
+            !world.gate?.writesEnabled ||
+            !isHostStateSendable(fields) ||
+            rowVersion !== (current ? current.rowVersion + 1 : 1)
+          )
+            throw denied();
+          world.hostStates.set(roomId, {
+            spreadsheetUrl: fields.spreadsheetUrl,
+            spreadsheetSheetName: fields.spreadsheetSheetName,
+            lastImportDate: fields.lastImportDate,
+            rowVersion,
+          });
+        },
+        deleteHostState: async (roomId) => {
+          if (!ended(hostOf(roomId))) throw denied();
+          world.hostStates.delete(roomId);
         },
         listRoutes: async (roomId, memberUid) => {
           readable(roomId);

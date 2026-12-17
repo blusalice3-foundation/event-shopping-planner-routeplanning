@@ -103,6 +103,11 @@ import {
 } from "../types";
 import type { SharingClientSession } from "./sharingClient";
 import {
+  createHostStateSession,
+  type HostStateDependencies,
+  type HostStateSession,
+} from "./sharingHostStateSync";
+import {
   createMapRouteSession,
   type MapRouteDependencies,
   type MapRouteSession,
@@ -197,6 +202,11 @@ export interface SharingSyncDependencies {
    * Without it a room shares its items only.
    */
   shared?: Omit<MapRouteDependencies, "newId">;
+  /**
+   * What a host's device needs to keep the room's document of the event's
+   * sheet (SHR-DEV-004). Without it the document is neither sent nor received.
+   */
+  hostState?: HostStateDependencies;
   /**
    * Where the marks of the other members' execute lists are kept
    * (SHR-DEC-034). With it (and `shared`) the routes of every other member
@@ -303,6 +313,8 @@ interface Room {
   lastConfirmedAt: number | null;
   /** The maps and routes of the room; null where they are not shared. */
   shared: MapRouteSession | null;
+  /** The host's document of the event's sheet; null on a member's device. */
+  hostState: HostStateSession | null;
   /** The outbox as the sharing database holds it, by operation ID. */
   outbox: Map<string, ReadOutboxRecord>;
   /** The writes of the outbox, one after the other. */
@@ -816,7 +828,10 @@ export function createSharingSync(
     // The moment of the last contact is shown from now on, or no longer.
     schedulePlacements(room, 0);
     // The maps and routes that waited for the server are handled now.
-    if (phase === "live" && room.ready) room.shared?.resume();
+    if (phase === "live" && room.ready) {
+      room.shared?.resume();
+      room.hostState?.resume();
+    }
   };
   /**
    * `work`, given up after `ms`: the returned promise then rejects as a
@@ -2285,6 +2300,7 @@ export function createSharingSync(
       marksDirty: false,
       lastConfirmedAt: null,
       shared: null,
+      hostState: null,
       outbox: new Map(),
       outboxWork: Promise.resolve(),
       outboxScheduled: false,
@@ -2311,6 +2327,13 @@ export function createSharingSync(
       ownExecute: null,
       placementRestored: null,
     };
+    const retryWait = (error: unknown, backoff: number): number => {
+      if (!isSharingServerError(error, "quota_exceeded"))
+        return jittered(backoff);
+      room.quotaUntil = now() + QUOTA_RETRY_MS;
+      publish();
+      return QUOTA_RETRY_MS;
+    };
     if (dependencies.shared) {
       room.shared = createMapRouteSession(
         {
@@ -2322,13 +2345,7 @@ export function createSharingSync(
           live: () => room.alive && room.ready && room.phase === "live",
           now,
           later: (work, ms) => void later(room, work, ms),
-          retryWait: (error, backoff) => {
-            if (!isSharingServerError(error, "quota_exceeded"))
-              return jittered(backoff);
-            room.quotaUntil = now() + QUOTA_RETRY_MS;
-            publish();
-            return QUOTA_RETRY_MS;
-          },
+          retryWait,
           publish,
           notify,
           listenerFailed: (error) => void connectionFailed(room, error),
@@ -2347,6 +2364,18 @@ export function createSharingSync(
         void restorePlacements(room);
       }
     }
+    if (dependencies.hostState && room.role === "host")
+      room.hostState = createHostStateSession(
+        {
+          roomId: room.roomId,
+          eventName: room.eventName,
+          server: room.server,
+          live: () => room.alive && room.ready && room.phase === "live",
+          later: (work, ms) => void later(room, work, ms),
+          retryWait,
+        },
+        dependencies.hostState,
+      );
     rooms.set(room.roomId, room);
     publish();
     void (async () => {
@@ -2569,7 +2598,10 @@ export function createSharingSync(
     notifyCommitted(eventLists) {
       for (const room of rooms.values()) {
         // Only notes what changed; the sending is done later.
-        if (room.ready && !room.linkStop) room.shared?.committed();
+        if (room.ready && !room.linkStop) {
+          room.shared?.committed();
+          room.hostState?.committed();
+        }
         // Looked at after the screen has been updated, not inside the save.
         if (placementStore && room.shared && !room.linkStop)
           later(room, () => noteOwnExecute(room, true), 0);

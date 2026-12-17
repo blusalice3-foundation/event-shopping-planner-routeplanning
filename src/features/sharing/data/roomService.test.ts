@@ -1563,11 +1563,23 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
     expect(heldMaps(world, roomId).every((entry) => entry.parts.size > 0)).toBe(
       true,
     );
+    // SHR-DEV-004：表の場所（ホストだけの文書）も、終了で消える。
+    await host.server.putHostState(
+      roomId,
+      {
+        spreadsheetUrl: "https://docs.google.com/spreadsheets/d/abc/edit",
+        spreadsheetSheetName: "1日目",
+        lastImportDate: "2026-12-05T08:42:00.000Z",
+      },
+      1,
+    );
 
     await closeRoom(host, roomId);
     expect(world.rooms.get(roomId)?.status).toBe("closed");
     expect(world.maps.get(roomId)?.size).toBe(0);
     expect(world.layouts.has(roomId)).toBe(false);
+    expect(world.hostStates.has(roomId)).toBe(false);
+    expect(callsOf(world, "deleteHostState")).toBe(1);
     for (const uid of ["host", "guest", "other"])
       expect(routeCount(world, roomId, uid)).toBe(0);
     expect(world.members.get(roomId)?.size).toBe(0);
@@ -1637,6 +1649,7 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
     "deleteItems",
     "deleteMap",
     "deleteLayout",
+    "deleteHostState",
     "deleteRoutes",
     "deleteMembers",
     "setUserRoomLists",
