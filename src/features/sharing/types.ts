@@ -235,6 +235,30 @@ export interface HostStateMarkRecord extends HostStateMark {
 }
 
 /**
+ * The key, in the store `sharingRoomState`, of the items a member's device
+ * added one at a time and the room has not confirmed yet (SHR-ADD-007,
+ * SHR-DEC-066). With it such an item is still told from the extra items of an
+ * event that was linked to the room (SHR-ADD-011) after the tab was reopened.
+ * A room ID cannot contain "/", so no room has such a key.
+ */
+export const memberAddsKey = (roomId: string): string => `memberAdds/${roomId}`;
+
+/** How many IDs the record keeps; a member adds at most 50 items to a room. */
+export const MEMBER_ADDS_RECORD_LIMIT = 50;
+
+/** The stored form of that list (store `sharingRoomState`). */
+export interface MemberAddsRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  /** The key (`memberAddsKey`), not the room's ID. */
+  roomId: string;
+  room: string;
+  /** The account that added them; another account's list is not used. */
+  uid: string;
+  itemIds: string[];
+  updatedAt: number;
+}
+
+/**
  * The key of the rooms whose candidate list hides the items other members
  * hold, as the user chose on this device (store `sharingRoomState`).
  */
@@ -356,6 +380,18 @@ export interface SharingRuntime {
   readHostStateMark(roomId: string): Promise<HostStateMark | null>;
   /** Stores the record; null deletes it. */
   storeHostStateMark(roomId: string, mark: HostStateMark | null): Promise<void>;
+  /**
+   * The items the account added one at a time on this device, as a member,
+   * and the room has not confirmed yet; empty when none are recorded, the
+   * record is another account's or it cannot be read.
+   */
+  readMemberAdds(roomId: string, uid: string): Promise<string[]>;
+  /** Stores the list; an empty one deletes the record. */
+  storeMemberAdds(
+    roomId: string,
+    uid: string,
+    itemIds: readonly string[],
+  ): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;

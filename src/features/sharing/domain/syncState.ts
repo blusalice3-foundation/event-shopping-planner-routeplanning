@@ -228,6 +228,15 @@ export interface SharingSync {
     itemId: string,
     choice: SyncAttentionChoice,
   ): void;
+  /**
+   * The check before saving asks to let one new item of a member through
+   * (SHR-ADD-001). "open": taken; the item is sent as this account's add once
+   * it is saved, however many such adds are on their way (SHR-DEC-067), and
+   * it stays an add of this account after the tab is reopened (SHR-DEC-066).
+   * Any other value: why it is not taken. An item that was not taken here is
+   * never sent by a device that is not the host's.
+   */
+  admitMemberAdd(eventName: string, itemId: string): MemberAddState;
   dismissNotice(id: number): void;
   setNoticesMuted(muted: boolean): void;
   /**

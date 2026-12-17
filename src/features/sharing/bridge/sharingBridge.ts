@@ -367,13 +367,18 @@ export function createSharingBridge(
       itemAdditionsBlockedReason(eventName, added) {
         if (!roles.has(eventName)) return null;
         const role = roles.get(eventName) ?? null;
+        const one = role === "member" && added.length === 1 ? added[0] : null;
+        // A member's one new item of a save is put to the sync session: it
+        // takes the item as this account's add, to be sent by itself, or
+        // says why the room cannot take it now (SHR-DEC-067). Whatever is
+        // not put to it here (several new items of one save, a save that
+        // goes round this check) is never sent from a member's device.
         const reason = sharedItemAdditionsBlockedReason(
           role,
           added.length,
-          roomOf(eventName)?.memberAdd,
+          one ? sync?.admitMemberAdd(eventName, one.id) : undefined,
         );
-        if (reason === null && role === "member")
-          for (const item of added) admitted.add(item.id);
+        if (reason === null && one) admitted.add(one.id);
         return reason;
       },
     },

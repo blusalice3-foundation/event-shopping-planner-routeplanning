@@ -16,6 +16,7 @@ import {
 } from "../domain/itemChangeGuard";
 import {
   EMPTY_SYNC_STATE,
+  type MemberAddState,
   type RoomSyncView,
   type SharingSync,
 } from "../domain/syncState";
@@ -77,6 +78,8 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     storePlacementFilterRoom: vi.fn(() => Promise.resolve()),
     readHostStateMark: vi.fn(() => Promise.resolve(null)),
     storeHostStateMark: vi.fn(() => Promise.resolve()),
+    readMemberAdds: vi.fn(() => Promise.resolve([])),
+    storeMemberAdds: vi.fn(() => Promise.resolve()),
     listMapStates: vi.fn(() => Promise.resolve([])),
     storeMapStates: vi.fn(() => Promise.resolve()),
     listRouteStates: vi.fn(() => Promise.resolve([])),
@@ -452,6 +455,7 @@ describe("the sync session", () => {
       },
       notifyCommitted: vi.fn(),
       resolveAttention: vi.fn(),
+      admitMemberAdd: vi.fn((): MemberAddState => "open"),
       dismissNotice: vi.fn(),
       setNoticesMuted: vi.fn(),
       refresh: vi.fn(() => Promise.resolve()),
@@ -720,16 +724,22 @@ describe("the sync session", () => {
     const other = shoppingItem("a");
 
     // SHR-ADD-001、SHR-ADD-002：1回の保存で追加できるのは、1件まで。
+    // SHR-DEC-067：通した1件だけを、同期へ「memberの追加」として知らせる。
     it("lets a member's save add one item, and no more", async () => {
-      const { guard } = await following();
+      const { guard, session } = await following();
+      const admit = vi.mocked(session.sync.admitMemberAdd);
       expect(guard.itemChangeBlockedReason?.("即売会", null, own)).toBeNull();
+      expect(admit).not.toHaveBeenCalled();
       expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      expect(admit.mock.calls).toEqual([["即売会", "x"]]);
       expect(
         guard.itemAdditionsBlockedReason?.("即売会", [
           shoppingItem("y", { source: "app" }),
           shoppingItem("z", { source: "app" }),
         ]),
       ).toBe(MEMBER_BULK_ADD_REASON);
+      // まとめての追加は、同期へ知らせない（送られない）。
+      expect(admit.mock.calls).toEqual([["即売会", "x"]]);
       // アプリで追加したもの以外は、1件でも断る。
       expect(
         guard.itemChangeBlockedReason?.(
@@ -742,26 +752,24 @@ describe("the sync session", () => {
 
     // SHR-ADD-005：50件・300件に達したとき、roomの状態が分からないときは、追加を断る。
     it("refuses a member's add the room cannot take, with the reason", async () => {
-      const { guard, show } = await following();
-      show(roomView({ memberAdd: "own-limit" }));
+      // 同期が、その場で答える（画面へ出している状態の遅れに左右されない）。
+      const { guard, session } = await following();
+      const admit = vi.mocked(session.sync.admitMemberAdd);
+      admit.mockReturnValue("own-limit");
       expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
         MEMBER_ADD_OWN_LIMIT_REASON,
       );
-      show(roomView({ memberAdd: "room-limit" }));
+      admit.mockReturnValue("room-limit");
       expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
         MEMBER_ADD_ROOM_LIMIT_REASON,
       );
-      show(roomView({ memberAdd: "unready" }));
-      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
-        MEMBER_ADD_UNREADY_REASON,
-      );
-      // 同期がこのeventのroomを持たない（まだ始まっていない）。
-      show();
+      // roomが止まっている、または、同期がこのeventのroomを持たない。
+      admit.mockReturnValue("unready");
       expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
         MEMBER_ADD_UNREADY_REASON,
       );
       // 断った追加は、自分のitemとして覚えない。
-      show(roomView());
+      admit.mockReturnValue("open");
       expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBe(
         MEMBER_DELETE_REASON,
       );

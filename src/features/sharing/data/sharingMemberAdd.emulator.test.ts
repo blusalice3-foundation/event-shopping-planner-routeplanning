@@ -718,13 +718,84 @@ describe.skipIf(!emulatorHost)("a member's adds under the real rules", () => {
       await live(b);
       await eventually(() => expect(b.room().memberAdd).toBe("own-limit"));
 
-      b.add(appItem("item-new"));
+      // 保存の前の検査で断る：何も保存しない。
+      expect(b.add(appItem("item-new"))).toBe("own-limit");
+      expect(b.item("item-new")).toBeUndefined();
+      expect(await itemOf(roomId, "item-new")).toBeUndefined();
+      expect(b.room().attention).toEqual([]);
+    });
+
+    // SHR-DEC-067：続けて入った1件ずつの追加は、1件ずつ順に書く（rulesは、1回の書込で1件）。
+    it("write two adds of a member that land together one after the other", async () => {
+      const source = items(1);
+      const roomId = await openRoom(source);
+      const a = deviceOf("host", roomId, source);
+      const b = deviceOf("member", roomId, source);
+      await live(a, b);
+
+      expect(b.add(appItem("item-x"))).toBe("open");
+      expect(b.add(appItem("item-y"))).toBe("open");
+      await eventually(() => {
+        expect(a.item("item-x")).toBeDefined();
+        expect(a.item("item-y")).toBeDefined();
+      });
+      await live(a, b);
+      expect((await memberOf(roomId, "member"))?.addedItemIds).toEqual([
+        "item-x",
+        "item-y",
+      ]);
+      for (const itemId of ["item-x", "item-y"])
+        expect(await itemOf(roomId, itemId)).toMatchObject({
+          createdByUid: "member",
+          rowVersion: 1,
+        });
+      expect(b.room().ownItemIds).toEqual(new Set(["item-x", "item-y"]));
+      expect(b.room().attention).toEqual([]);
+      expect(b.memberAdds.size).toBe(0);
+    }, 30_000);
+
+    // SHR-DEC-066：送る前にtabが閉じた追加は、開き直した後に、memberの追加として送れる。
+    it("send a member's add that was recorded on the device after a reload", async () => {
+      const source = items(1);
+      const roomId = await openRoom(source);
+      const a = deviceOf("host", roomId, source);
+      // 前のtabが、検査を通して保存したが、送る前に閉じた。
+      const kept = [...source, appItem("item-late")];
+      const again = createSyncDevice(world, realClock, {
+        uid: "member",
+        role: "member",
+        items: kept,
+        replicas: replicasOf(source, roomId),
+        memberAdds: new Map([
+          [roomId, { uid: "member", itemIds: ["item-late"] }],
+        ]),
+        roomId,
+        eventName: EVENT,
+      });
+      stops.push(() => again.sync.stop());
+      await live(a, again);
       await eventually(() =>
-        expect(b.room().attention).toEqual([
-          expect.objectContaining({ itemId: "item-new", kind: "unshareable" }),
+        expect(again.room().attention).toEqual([
+          expect.objectContaining({
+            itemId: "item-late",
+            kind: "held",
+            canReapply: true,
+          }),
         ]),
       );
-      expect(await itemOf(roomId, "item-new")).toBeUndefined();
-    });
+      expect(await itemOf(roomId, "item-late")).toBeUndefined();
+
+      again.sync.resolveAttention(roomId, "item-late", "reapply");
+      await eventually(() => expect(a.item("item-late")).toBeDefined());
+      await live(a, again);
+      expect(await itemOf(roomId, "item-late")).toMatchObject({
+        createdByUid: "member",
+      });
+      expect((await memberOf(roomId, "member"))?.addedItemIds).toEqual([
+        "item-late",
+      ]);
+      expect(again.room().attention).toEqual([]);
+      expect(again.memberAdds.size).toBe(0);
+    }, 30_000);
   });
 });

@@ -226,6 +226,12 @@ export function startSharingRuntime(
       withRepository((repository) =>
         repository.saveHostStateMark(roomId, mark),
       ),
+    readMemberAdds: (roomId, uid) =>
+      withRepository((repository) => repository.readMemberAdds(roomId, uid)),
+    storeMemberAdds: (roomId, uid, itemIds) =>
+      withRepository((repository) =>
+        repository.saveMemberAdds(roomId, uid, itemIds),
+      ),
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

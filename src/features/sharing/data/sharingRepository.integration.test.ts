@@ -3,10 +3,12 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveRoomLink } from "../domain/roomLink";
 import {
+  MEMBER_ADDS_RECORD_LIMIT,
   PLACEMENT_FILTER_ROOM_LIMIT,
   SHARING_DEVICE_SETTINGS_KEY,
   SHARING_PLACEMENT_FILTER_KEY,
   mapsSeededRecord,
+  memberAddsKey,
   placementSnapshotKey,
   type MapStateRecord,
   type OutboxRecord,
@@ -586,6 +588,113 @@ describe("what a device keeps for the marks of other members' execute lists", ()
     expect(await repository.readPlacementFilterRooms()).toEqual([]);
     await repository.savePlacementFilterRoom("room", true);
     expect(await readRaw()).toEqual([unknown]);
+  });
+});
+
+// SHR-DEC-066：memberが1件ずつ追加し、roomがまだ受け取っていないitemのIDを、
+// 既存のstore（sharingRoomState）へ保存する。DBの版は上げない。
+describe("the adds of a member the room has not confirmed", () => {
+  const readRaw = () =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readonly",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).getAll(),
+        ),
+    );
+  const putRaw = (value: unknown) =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readwrite",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).put(value),
+        ),
+    );
+
+  it("are none while nothing was stored", async () => {
+    expect(await repository.readMemberAdds("room", "me")).toEqual([]);
+  });
+
+  it("are stored in one record per room, replaced, and deleted when empty", async () => {
+    await repository.saveMemberAdds("room", "me", ["x"]);
+    await repository.saveMemberAdds("other", "me", ["p", "q"]);
+    expect(await repository.readMemberAdds("room", "me")).toEqual(["x"]);
+    expect(await readRaw()).toEqual([
+      {
+        schemaVersion: 1,
+        roomId: memberAddsKey("other"),
+        room: "other",
+        uid: "me",
+        itemIds: ["p", "q"],
+        updatedAt: 100,
+      },
+      {
+        schemaVersion: 1,
+        roomId: memberAddsKey("room"),
+        room: "room",
+        uid: "me",
+        itemIds: ["x"],
+        updatedAt: 100,
+      },
+    ]);
+    // The key holds "/", which no room ID does.
+    expect(memberAddsKey("room")).toBe("memberAdds/room");
+
+    clock = 200;
+    await repository.saveMemberAdds("room", "me", ["x", "y"]);
+    expect(await repository.readMemberAdds("room", "me")).toEqual(["x", "y"]);
+    await repository.saveMemberAdds("room", "me", []);
+    expect(await repository.readMemberAdds("room", "me")).toEqual([]);
+    expect(await repository.readMemberAdds("other", "me")).toEqual(["p", "q"]);
+    expect(await readRaw()).toHaveLength(1);
+  });
+
+  it("are not those of another account", async () => {
+    await repository.saveMemberAdds("room", "me", ["x"]);
+    expect(await repository.readMemberAdds("room", "someone")).toEqual([]);
+    // The account that adds next replaces the record.
+    await repository.saveMemberAdds("room", "someone", ["z"]);
+    expect(await repository.readMemberAdds("room", "me")).toEqual([]);
+    expect(await repository.readMemberAdds("room", "someone")).toEqual(["z"]);
+  });
+
+  it("keeps no more than a member can add to a room", async () => {
+    const many = Array.from(
+      { length: MEMBER_ADDS_RECORD_LIMIT + 3 },
+      (_, index) => `item-${index}`,
+    );
+    await repository.saveMemberAdds("room", "me", many);
+    const stored = await repository.readMemberAdds("room", "me");
+    expect(stored).toHaveLength(MEMBER_ADDS_RECORD_LIMIT);
+    expect(stored.at(-1)).toBe(`item-${MEMBER_ADDS_RECORD_LIMIT + 2}`);
+  });
+
+  it("does not use a record this version cannot read", async () => {
+    for (const unknown of [
+      { schemaVersion: 2, room: "room", uid: "me", itemIds: ["x"] },
+      { schemaVersion: 1, room: "other", uid: "me", itemIds: ["x"] },
+      { schemaVersion: 1, room: "room", uid: "me", itemIds: "x" },
+      { schemaVersion: 1, room: "room", uid: "me", itemIds: ["x", 3] },
+      { schemaVersion: 1, room: "room", itemIds: ["x"] },
+    ]) {
+      await putRaw({ ...unknown, roomId: memberAddsKey("room") });
+      expect(await repository.readMemberAdds("room", "me")).toEqual([]);
+    }
+  });
+
+  it("go with the room when the device takes it off", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveMemberAdds("room", "me", ["x"]);
+    await repository.saveMemberAdds("other", "me", ["y"]);
+
+    await repository.removeRoom("room");
+
+    expect(await repository.readMemberAdds("room", "me")).toEqual([]);
+    expect(await repository.readMemberAdds("other", "me")).toEqual(["y"]);
   });
 });
 

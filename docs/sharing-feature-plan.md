@@ -3444,8 +3444,9 @@ production用projectには、触れていない。pushもしていない。
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
 最初の版に含めなかった2つの機能（3.3）を作る。段2まで（rulesと、追加のclientの土台）を作った
-（11.3の表の「状態」）。追加の画面（段3）と、受け渡し（段4から後）は、**未実装**である。この章は、
-段取りと、進み具合の記録を置く場所である。決定の経緯、現状の調べ（fileの場所と行番号）、決定の一覧は、
+（11.3の表の「状態」。段2の後に決まった点と、その実装は、11.9）。追加の画面（段3）と、受け渡し
+（段4から後）は、**未実装**である。この章は、段取りと、進み具合の記録を置く場所である。決定の経緯、
+現状の調べ（fileの場所と行番号）、決定の一覧は、
 [実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
 ある。
 
@@ -3491,20 +3492,20 @@ production用projectには、触れていない。pushもしていない。
 段ごとにcommitする。fileの名前は、`src/features/sharing/`からの相対のもの（`domain/`、`data/`）と、
 `src/`からの相対のものが混じる（計画書8章の表のまま）。新しいfileの名前は、案である。
 
-| 段  | 内容                                                                                                                         | 主なfile                                                                                                                                                    | 段の検査                                               | 状態       |
-| --- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------- |
-| 0   | 決定を、要件（ID、決定）、protocol（文書、遷移、rulesの条文）、設計、検証計画、trace matrix、運用計画、この文書へ反映する    | `docs/sharing-feature-*.md`                                                                                                                                 | `test:encoding`、`prettier --check`                    | 済（11.6） |
-| 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 済（11.7） |
-| 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 済（11.8） |
-| 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 未着手     |
-| 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手     |
-| 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手     |
-| 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 未着手     |
-| 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 未着手     |
-| 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 未着手     |
-| 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 未着手     |
-| 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 未着手     |
-| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.6）                                                                                                    | 運用計画の手順                                         | 未着手     |
+| 段  | 内容                                                                                                                         | 主なfile                                                                                                                                                    | 段の検査                                               | 状態             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------- |
+| 0   | 決定を、要件（ID、決定）、protocol（文書、遷移、rulesの条文）、設計、検証計画、trace matrix、運用計画、この文書へ反映する    | `docs/sharing-feature-*.md`                                                                                                                                 | `test:encoding`、`prettier --check`                    | 済（11.6）       |
+| 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 済（11.7）       |
+| 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 済（11.8、11.9） |
+| 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 未着手           |
+| 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手           |
+| 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手           |
+| 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 未着手           |
+| 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 未着手           |
+| 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 未着手           |
+| 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 未着手           |
+| 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 未着手           |
+| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.6）                                                                                                    | 運用計画の手順                                         | 未着手           |
 
 - 段1から段3（追加）と、段4から段6（受け渡し）は、段1のrulesを除けば、互いに独立している。
 - 段7から段9は、段6の後でないと作れない。段9は、買い物の操作の中心の計算（実行列の「残り」）に
@@ -3840,3 +3841,125 @@ production用projectには、触れていない。pushもしていない。
     文面、画面のintegrationの試験、2つのbrowserの試験。
   - 上の「計画書13章の確認」の注意が要る点（追加を断ったときのfocus modeの表示）と、
     「利用者の判断が要る点」の2と3。
+
+### 11.9 段2の続きの記録（2026-12-17）
+
+11.8の「利用者の判断が要る点」と「見つけた既存の問題」について、利用者が、2026-12-17に決めた。
+決定を要件8.1の`SHR-DEC-066`〜`070`へ書き、2と3を直し、6を調べた。画面は、作っていない（段3）。
+rulesは、変えていない。どのprojectへもdeployしていない。`sharingConfig/runtime`も、書き換えて
+いない。確認は、手元とemulatorだけで行った。pushしていない。
+
+- 利用者の決定（11.8の番号のまま）:
+  1. 購入済で追加したときの「誰が」の印は、今のままとする（memberの追加は本人のuidと時刻、hostの
+     追加は付けない）。protocol 5.5の記述を、実際の動きに合わせて直した（`SHR-DEC-068`）。
+  2. つながっていない間に追加したitemが、tabを開き直すと送れなくなる点は、直す。端末に印を保存
+     する。共有専用databaseのversionは、上げない。既にあるeventを結び付けた端末の余分なitemは、
+     今までどおり、送れないままにする（`SHR-DEC-066`）。
+  3. 1件ずつの追加が、続けて2回入ると、2件とも戻る点は、直す。1件ずつ順に送る。まとめての追加は、
+     memberには、今までどおり通さない（`SHR-DEC-067`）。
+  4. 端末が50件・300件に先に気付いた場合は、今のままとする（itemを消さず、「要確認」。
+     `SHR-DEC-069`）。
+  5. 断る文とお知らせの文は、案のまま、段3で画面へ入れ、文の一覧を利用者が確かめる
+     （`SHR-DEC-070`）。
+  6. 見つけた既存の同期の問題は、通常の操作から届く経路があるかを調べ、あれば直す。段2より前の
+     commit（`8ce3149`）でも再現するかを、試験で確かめる（下の「6の調査」）。
+- 設計（2と3。設計19.2の「段2の続きで作ったもの」、protocol 5.5の「段2の続きで確定した細部」）:
+  - 1件ずつの追加と、まとめての追加は、保存の前の検査が見分ける。検査は、memberの端末で、1回の
+    保存が増やすitemを1件と数えたとき、そのIDを、同期の`admitMemberAdd`へ渡す。同期は、50件と
+    300件を、その場で数えて答え、通したIDを覚える。同期は、覚えているIDの新しいitemだけを、
+    `create`として、1件ずつ順に送る。覚えていない新しいitemは、1件でも送らない。
+  - 覚えたIDの一覧は、共有専用databaseの`sharingRoomState`へ控える（key `memberAdds/{roomId}`）。
+    開き直した後、控えにあるitemは、自分の追加として扱い、「要確認」（`held`）から「送り直す」で
+    送る。自動では送らない（前のsessionの変更と同じ扱い）。
+  - 2と3を、同じ1つの仕組みで直した。段2の「1回見たときの新しいitemが1件」という判定と、その
+    ための値（`ItemSync.added`、`Room.arrivals`）は、取り除いた。
+- 変えたfile（`src/features/sharing/`からの相対）:
+  - `types.ts`（`memberAddsKey`、`MemberAddsRecord`、`MEMBER_ADDS_RECORD_LIMIT`、`SharingRuntime`の
+    2つの口）、`data/sharingRepository.ts`（`readMemberAdds`、`saveMemberAdds`、roomを外すときの
+    削除）、`data/sharingRuntime.ts`、`domain/syncState.ts`（`SharingSync.admitMemberAdd`）、
+    `data/sharingSync.ts`、`bridge/sharingBridge.ts`
+  - 試験の土台: `src/test/sharingSyncHarness.ts`（`add`を、appの1件追加と同じ形にした。端末の控え）
+  - 試験: `data/sharingSync.memberAdd.test.ts`（29件から45件）、`bridge/sharingBridge.test.ts`、
+    `data/sharingRepository.integration.test.ts`（6件を足した）、
+    `data/sharingMemberAdd.emulator.test.ts`（18件から20件）、
+    `hooks/useSharingSession.integration.test.tsx`（作り物のruntimeへ、2つの口を足しただけ）
+  - 文書: 要件（冒頭、4.14、8.1）、protocol（冒頭、5.5）、設計（19章の冒頭、19.2）、検証計画
+    （冒頭、6.2e）、trace matrix（冒頭、17章）、この文書。
+- 変えていないもの: `firebase/`（rulesとrulesの試験）、`scripts/`、`package.json`、`App.tsx`と画面の
+  component、共有専用のIndexedDBの版、outbox（購入の記録だけのまま）、`ShoppingItem`・XLSX・backupの
+  形、hostの端末の動き（`admitMemberAdd`は、hostの端末には`unready`と答えるだけで、hostの保存の
+  検査は、これを呼ばない）。
+- 既存の試験で、期待を変えたもの（`data/sharingSync.memberAdd.test.ts`の3件と、emulatorの1件。
+  検証計画6.2eの「改めた3件」）:
+  - 50件、300件に達しているときの追加は、「保存の後に、同期が『要確認』へ入れる」から、「保存の
+    前に断り、何も保存しない」へ変わった（検査が、その場で数えるようになったため）。「itemを
+    消さず、『要確認』」（決定の4）は、検査を通った後で上限を知った場合の試験として、残した。
+  - 追加と購入の記録の変更が1回で見つかる場合の試験は、検査を通らない書込（`replace`）で作って
+    いたのを、続けた2つの保存に改めた（検査を通らない追加は、送らなくなったため）。
+- 動きが変わった点（memberの端末だけ）:
+  - 検査を通っていない新しいitemは、1件でも送らない（段2は、1回見たときに1件だけなら、送って
+    いた）。通常の1件追加は、どれも検査を通る。検査を通らない保存（fileからの復元、`requestExternal`
+    を使う外からの反映）は、memberの追加として送られず、今までどおり、端末から消して、お知らせを
+    出す。
+  - 開き直した後の、送る前の追加は、「送り直す」を選べる（段2は、選べなかった）。
+- 6の調査（見つけた既存の同期の問題。11.8）:
+  - 段2より前のcommitでの再現: `8ce3149`のsource（`git archive`で取り出した写し。作業ツリーの
+    外に置き、確かめた後に消した）で、再現の試験を流し、**再現した**（memberの端末がつながり直して
+    いる間に、hostのitemの題名と購入状態を1つの保存で変えると、その後のhostによる題名の変更に
+    従わない。期待「hostの改題」に対し、端末は「新刊a」のままだった）。この問題は、段2より前
+    （`sharing-fs-v2`）からあった。
+  - 通常の操作から届く経路（sourceを読んで調べた。appを動かして再現したものではない）: memberの
+    端末で、他人のitemの内容の変更と、購入の記録の変更が、1つの保存に入る経路は、通常の1回の
+    操作には、無い。保存の前の検査と同期は、同じ規則で、購入の記録と内容を分けていて、購入の
+    操作は、購入の記録と、それに伴う保護設定の1段の引き上げだけを変える。ただし、次の、まれな
+    順序では、届く。
+    1. 購入に伴う保護設定の引き上げが、古い表示を元に受け付けられ、保存の計画までの間に、hostが
+       保護設定を変え、利用者が「競合する更新を確認」で続行した場合（引き上げが、hostの値を
+       上書きする変更として、購入と同じ保存に入る）。復旧の確認の後の、未保存の変更の再開でも、
+       同じ形になる。
+    2. 限数の購入のdialogで、予定数量の欄に触れて変えなかった場合に、hostによる数量の変更と
+       重なったとき（数量が、購入と同じ保存で、古い値に戻る）。
+    3. 同期の中: 「要確認」（競合）で「送り直す」を選んだ時点で、serverの内容が、まだ端末へ
+       書かれていなかった場合。
+    4. 上の1〜3の後、内容を戻す書込を待っている間に、次の購入の操作が入った場合。
+  - 届かないことを確かめた経路: 外からの反映と利用者の保存が、同じ1回に重なる場合。fileからの
+    復元、XLSX、表からの「アイテム更新」、まとめての追加、優先度、移動（どれも、保存の計画の
+    時点で検査を受けるか、共有する値を変えない）。
+  - 段3で入口を開けた後: 自分が追加したitemは、内容も送れる道を通るので、この枝へ入らない。
+    追加が拒否された直後の短い間だけ、検査が自分のitemとして通し、同期は自分のitemとして
+    扱わない、という食い違いが起こり得る（端末のitemが消えるまで）。
+  - 調べ切れていない点: 地図の配置と回る順番の、外からの反映が、itemの共有する値を変えることが
+    あるか（無い見込み）。「事後通販･頒布可否確認」のdialogの書き込み方。
+  - 結論: 届く経路は、まれだが、ある。直し（commit `aedd4b4`。内容を戻す印を、戻す内容が無く
+    なったときに下ろす）は、既に入っていて、上の1〜4のどれでも、その後のserverの変更に従う
+    ようになる。追加の修正は、していない。上の1と2で、hostの値が、利用者の気付かないうちに
+    一度上書きされかけて戻る動き（同期が内容を戻す）は、今までと同じで、変えていない。
+- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0）:
+  - `npm run test:sharing-client`（emulator）: 5 file、61件が通過、失敗0件。
+  - `npm run test:sharing-rules`（emulator）: 358件が通過、失敗0件、skip 0件（rulesは変えていない）。
+  - `npm run test:unit`: 290 fileが通過、5 fileがskip。4,395件が通過、61件がskip（skipは、emulatorが
+    要る5 fileの61件で、上の`test:sharing-client`で流した）。
+  - `npm run test:integration`: 99 fileが通過、1 fileがskip。1,715件が通過、88件がskip。
+  - `npm run test:worker`: 11 file、309件が通過。
+  - `npm run test:sharing-browser`: 7 spec、25件が通過、失敗0件（既にある試験だけである）。
+  - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
+    `npm run verify:test-project-membership`: 通過。
+  - `npm run format:check`と同じ指定から`.claude/`を除いた`prettier --check`: 通過（11.8と同じ事情）。
+- 流していない検査: `test:browser:functional`、`test:a11y`（画面を変えていない。段3で流す）、
+  `quality:local`、`measure:sharing-emulator`。性能4群は、測っていない（性能未確認）。
+- 確かめていないこと:
+  - 実際のbrowserで、tabを開き直した後に、控えから送り直せること（控えの保存は、作り物の
+    IndexedDBで、送り直しは、作り物のserverとemulatorで、端末を作り直す形で試した）。段3の
+    2つのbrowserの試験で、画面からの追加を確かめる。
+  - 控えの保存が終わる前にtabが閉じた場合（そのitemは、今までどおり、送れなくなる）。
+  - 実際のFirestoreでの動作（deployしていない。段11）。
+  - 性能（測っていない。性能未確認）。同期の、保存してあるitemを見る処理に、memberの端末でだけ
+    通る枝（控えの整理）を足した。hostの端末と、共有していないeventでは、通らない。
+- 段3へ送ったもの（11.8のものに加えて）:
+  - 画面からの1件追加が、検査（`admitMemberAdd`）を通って送られることの、integrationと
+    2つのbrowserの試験。続けての追加。50件の拒否が、保存の前に出ること。
+  - 開き直した後の「要確認」の文（今ある`held`の文のまま。送る前の追加にも、同じ文が出る）。
+- 利用者の判断が要る点:
+  1. 開き直した後の、送る前の追加を、自動では送らず、「要確認」から「送り直す」で送る形にした
+     （`SHR-ADD-007`と、前のsessionの変更の扱いに合わせた）。自動で送る形がよいかどうか。
+  2. 検査を通ったのに保存されなかった追加の枠は、60秒の後に戻る。その間、50件と300件に数える。

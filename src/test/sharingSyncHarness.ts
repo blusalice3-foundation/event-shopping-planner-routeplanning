@@ -35,7 +35,10 @@ import {
   type ServerItemRecord,
   type SharedItemFields,
 } from "../features/sharing/domain/sharedItem";
-import type { RoomSyncView } from "../features/sharing/domain/syncState";
+import type {
+  MemberAddState,
+  RoomSyncView,
+} from "../features/sharing/domain/syncState";
 import {
   MAPS_SEEDED_STATE_ID,
   mapsSeededRecord,
@@ -267,13 +270,27 @@ export interface SyncDevice {
   /** A change the user made on this device, already saved. */
   edit(itemId: string, patch: Partial<ShoppingItem>): void;
   editMany(patches: Readonly<Record<string, Partial<ShoppingItem>>>): void;
-  add(item: ShoppingItem): void;
+  /**
+   * The app's add of one item. On a device that is not the host's, the check
+   * before saving puts the item to the sync session first, as the bridge
+   * does (`admitMemberAdd`): what it answered is returned, and with any
+   * answer but "open" nothing is saved. The host's device saves and returns
+   * "open".
+   */
+  add(item: ShoppingItem): MemberAddState;
   remove(itemId: string): void;
   /**
    * The event is saved with other items in one step, as a restore from a
-   * backup does. Null: the event is gone from the device.
+   * backup does: nothing is put to the check before saving. Null: the event
+   * is gone from the device.
    */
   replace(items: readonly ShoppingItem[] | null): void;
+  /**
+   * The list of the sharing database with the adds of this account the room
+   * has not confirmed, by room. Handed to a second device, it is the same
+   * database after a reload.
+   */
+  memberAdds: Map<string, { uid: string; itemIds: string[] }>;
   /** Every change the sync session brought into the event. */
   applied: ExternalItemChanges[];
   /** While true the application refuses changes from outside. */
@@ -377,6 +394,12 @@ export interface SyncDeviceOptions {
   outbox?: Map<string, unknown>;
   /** While true the outbox store refuses writes. */
   refuseOutbox?: () => boolean;
+  /**
+   * The list of the sharing database with the adds of this account the room
+   * has not confirmed, by room. Handed to a second device, it is the same
+   * database after a reload. Default: empty.
+   */
+  memberAdds?: Map<string, { uid: string; itemIds: string[] }>;
   /**
    * What the sharing database holds about the maps and the own routes.
    * Handed to a second device, it is the same database after a reload.
@@ -494,6 +517,8 @@ export function createSyncDevice(
   const routeStates =
     options.sharedStates?.routes ?? new Map<string, RouteStateRecord>();
   const outbox = options.outbox ?? new Map<string, unknown>();
+  const memberAdds =
+    options.memberAdds ?? new Map<string, { uid: string; itemIds: string[] }>();
   const hostStateMarks =
     options.sheet?.marks ?? new Map<string, HostStateMark>();
   const hintListeners = new Set<(hint: ConnectivityHint) => void>();
@@ -515,7 +540,15 @@ export function createSyncDevice(
         }),
       );
     },
-    add: (item) => commit([...device.items(), item]),
+    add(item) {
+      const answer =
+        options.role === "host"
+          ? "open"
+          : device.sync.admitMemberAdd(eventName, item.id);
+      if (answer === "open") commit([...device.items(), item]);
+      return answer;
+    },
+    memberAdds,
     remove: (itemId) =>
       commit(device.items().filter((item) => item.id !== itemId)),
     replace(items) {
@@ -644,6 +677,15 @@ export function createSyncDevice(
       storeDeviceSettings: async (next) => {
         if (settings.refuseStore) throw new Error("refused");
         settings.stored = { ...next };
+      },
+      readMemberAdds: async (room, account) => {
+        const record = memberAdds.get(room);
+        return record?.uid === account ? [...record.itemIds] : [];
+      },
+      storeMemberAdds: async (room, account, itemIds) => {
+        if (itemIds.length)
+          memberAdds.set(room, { uid: account, itemIds: [...itemIds] });
+        else memberAdds.delete(room);
       },
     },
     session: () =>
