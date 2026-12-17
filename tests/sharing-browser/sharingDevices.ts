@@ -53,12 +53,21 @@ const hall = {
   ],
 };
 
+/** What a test adds to the event it restores. */
+export interface RestoredEventExtras {
+  /** More fields of each item (its number is 1 to 3), over the usual ones. */
+  item?: (index: number) => Record<string, unknown>;
+  /** Where the sheet of the event is, as the app saves it for an event. */
+  metadata?: Record<string, unknown>;
+}
+
 const backup = (
   eventName: string,
   idPrefix: string,
   executeMode: boolean,
   withMap = false,
   executeOrder: readonly number[] = [1, 2, 3],
+  extras: RestoredEventExtras = {},
 ) => ({
   kind: "event-shopping-planner-backup",
   version: 1,
@@ -79,9 +88,10 @@ const backup = (
         remarks: "",
         priorityLevel: "none",
         ...(executeMode ? { protectionLevel: "none" } : {}),
+        ...extras.item?.(index),
       })),
     },
-    eventMetadata: {},
+    eventMetadata: extras.metadata ? { [eventName]: extras.metadata } : {},
     executeModeItems: executeMode
       ? {
           [eventName]: {
@@ -362,6 +372,7 @@ export const signIn = async (page: Page): Promise<void> => {
  * device already holds items under that name: the app shows what will be
  * replaced and asks once more. `executeOrder` is the order of the items in
  * the list where purchases are recorded (the order the device visits them).
+ * `extras` adds fields to the items and the place of the event's sheet.
  */
 export const restoreEvent = async (
   page: Page,
@@ -371,6 +382,7 @@ export const restoreEvent = async (
   withMap = false,
   overExisting = false,
   executeOrder: readonly number[] = [1, 2, 3],
+  extras: RestoredEventExtras = {},
 ): Promise<void> => {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
@@ -379,7 +391,14 @@ export const restoreEvent = async (
       mimeType: "application/json",
       buffer: Buffer.from(
         JSON.stringify(
-          backup(eventName, idPrefix, executeMode, withMap, executeOrder),
+          backup(
+            eventName,
+            idPrefix,
+            executeMode,
+            withMap,
+            executeOrder,
+            extras,
+          ),
         ),
         "utf8",
       ),
