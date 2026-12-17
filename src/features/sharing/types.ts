@@ -66,6 +66,12 @@ export interface ReplicaRecord {
   /** Who last changed the purchase record, and when (milliseconds). */
   purchaseUpdatedByUid?: string | null;
   purchaseUpdatedAt?: number | null;
+  /**
+   * Who added the item to the room (`sharing-fs-v3`). Absent on a record
+   * from before it, and on one a host stored for the items it registered
+   * itself: the item then counts as one this device's account did not add.
+   */
+  createdByUid?: string | null;
 }
 
 /**

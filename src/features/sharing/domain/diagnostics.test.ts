@@ -127,7 +127,7 @@ const input = (
 ): SharingDiagnosticsInput => ({
   now: Date.UTC(2026, 11, 14, 3, 10, 0),
   appBuildId: "87ca1c4",
-  protocolVersion: "sharing-fs-v2",
+  protocolVersion: "sharing-fs-v3",
   bridgeStatus: "running",
   database: "ready",
   tabRole: "owner",
@@ -172,7 +172,7 @@ describe("buildSharingDiagnostics", () => {
     expect(diagnostics).toMatchObject({
       createdAt: Date.UTC(2026, 11, 14, 3, 10, 0),
       appBuildId: "87ca1c4",
-      protocolVersion: "sharing-fs-v2",
+      protocolVersion: "sharing-fs-v3",
       bridgeStatus: "running",
       database: "ready",
       tabRole: "owner",
@@ -266,7 +266,7 @@ describe("formatSharingDiagnostics", () => {
       "共有の診断情報",
       "作成: 2026-12-14T03:10:00.000Z",
       "アプリの版: 87ca1c4",
-      "protocol: sharing-fs-v2",
+      "protocol: sharing-fs-v3",
       "共有の部品: running",
       "保存領域: ready",
       "タブの役割: owner",

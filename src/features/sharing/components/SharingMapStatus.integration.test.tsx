@@ -41,6 +41,7 @@ const memberOf = (
   role: index === 0 ? "host" : "member",
   joinedAt: 1,
   lastSeenAt: Date.now(),
+  addedItemIds: [],
 });
 
 const mapsOf = (over: Partial<RoomMapShareView> = {}): RoomMapShareView => ({

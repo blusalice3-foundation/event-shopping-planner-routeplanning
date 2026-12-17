@@ -138,7 +138,7 @@ export function seedRoom(
 ): void {
   world.rooms.set(ROOM_ID, {
     roomId: ROOM_ID,
-    protocolVersion: "sharing-fs-v2",
+    protocolVersion: "sharing-fs-v3",
     eventLabel: EVENT_NAME,
     hostUid: "host",
     status: "open",
@@ -163,6 +163,7 @@ export function seedRoom(
           role: uid === "host" ? ("host" as const) : ("member" as const),
           joinedAt: now,
           lastSeenAt: now,
+          addedItemIds: [],
         },
       ]),
     ),
@@ -183,6 +184,8 @@ export function seedRoom(
           purchaseUpdatedAt: null,
           lastOperationId: `create-${item.id}`,
           lastOperationKind: "create",
+          // The host registered the items the room was opened with.
+          createdByUid: "host",
         },
       ]),
     ),

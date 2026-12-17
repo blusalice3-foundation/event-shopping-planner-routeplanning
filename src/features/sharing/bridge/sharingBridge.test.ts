@@ -6,8 +6,19 @@ import {
   enabledSharingAvailability as enabled,
   incompleteSharingAvailability,
 } from "../../../test/sharingFixtures";
-import { MEMBER_CONTENT_REASON } from "../domain/itemChangeGuard";
-import { EMPTY_SYNC_STATE, type SharingSync } from "../domain/syncState";
+import {
+  MEMBER_ADD_OWN_LIMIT_REASON,
+  MEMBER_ADD_ROOM_LIMIT_REASON,
+  MEMBER_ADD_UNREADY_REASON,
+  MEMBER_BULK_ADD_REASON,
+  MEMBER_CONTENT_REASON,
+  MEMBER_DELETE_REASON,
+} from "../domain/itemChangeGuard";
+import {
+  EMPTY_SYNC_STATE,
+  type RoomSyncView,
+  type SharingSync,
+} from "../domain/syncState";
 import type {
   LocalEventIdentityChange,
   RoomLinkRecord,
@@ -668,5 +679,163 @@ describe("the sync session", () => {
 
     fake.set({ links: [{ ...shared("member"), state: "event-deleted" }] });
     expect(guard.checkedEventNames?.().size).toBe(0);
+  });
+
+  describe("what a member adds itself (sharing-fs-v3)", () => {
+    const roomView = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
+      roomId: "room-即売会",
+      eventName: "即売会",
+      role: "member",
+      uid: "uid-a",
+      phase: "live",
+      stopCode: null,
+      linkStop: null,
+      pendingCount: 0,
+      unknownCount: 0,
+      isolatedCount: 0,
+      quotaRetryAt: null,
+      attention: [],
+      members: [],
+      marks: new Map(),
+      lastConfirmedAt: 1,
+      ownItemIds: new Set(),
+      memberAdd: "open",
+      ...patch,
+    });
+    const following = async (role: "host" | "member" = "member") => {
+      const made = setup("owner", [shared(role)]);
+      made.bridge.attachApplication(port);
+      made.bridge.start();
+      await settle();
+      const show = (...rooms: RoomSyncView[]): void => {
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms,
+        });
+      };
+      show(roomView());
+      return { ...made, guard: made.bridge.editGuard, show };
+    };
+    const own = shoppingItem("x", { source: "app" });
+    const other = shoppingItem("a");
+
+    // SHR-ADD-001、SHR-ADD-002：1回の保存で追加できるのは、1件まで。
+    it("lets a member's save add one item, and no more", async () => {
+      const { guard } = await following();
+      expect(guard.itemChangeBlockedReason?.("即売会", null, own)).toBeNull();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      expect(
+        guard.itemAdditionsBlockedReason?.("即売会", [
+          shoppingItem("y", { source: "app" }),
+          shoppingItem("z", { source: "app" }),
+        ]),
+      ).toBe(MEMBER_BULK_ADD_REASON);
+      // アプリで追加したもの以外は、1件でも断る。
+      expect(
+        guard.itemChangeBlockedReason?.(
+          "即売会",
+          null,
+          shoppingItem("s", { source: "spreadsheet" }),
+        ),
+      ).toBe(MEMBER_BULK_ADD_REASON);
+    });
+
+    // SHR-ADD-005：50件・300件に達したとき、roomの状態が分からないときは、追加を断る。
+    it("refuses a member's add the room cannot take, with the reason", async () => {
+      const { guard, show } = await following();
+      show(roomView({ memberAdd: "own-limit" }));
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_OWN_LIMIT_REASON,
+      );
+      show(roomView({ memberAdd: "room-limit" }));
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_ROOM_LIMIT_REASON,
+      );
+      show(roomView({ memberAdd: "unready" }));
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_UNREADY_REASON,
+      );
+      // 同期がこのeventのroomを持たない（まだ始まっていない）。
+      show();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_UNREADY_REASON,
+      );
+      // 断った追加は、自分のitemとして覚えない。
+      show(roomView());
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+    });
+
+    it("refuses an add before the sync session is loaded", async () => {
+      const { bridge } = setup("owner", [shared("member")]);
+      bridge.start();
+      await settle();
+      expect(
+        bridge.editGuard.itemAdditionsBlockedReason?.("即売会", [own]),
+      ).toBe(MEMBER_ADD_UNREADY_REASON);
+    });
+
+    // SHR-ADD-004：自分が追加したitemは、内容の変更と削除ができる。
+    it("lets a member change and delete what its account added", async () => {
+      const { guard, show } = await following();
+      const edited = { ...own, title: "改題" };
+      expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+      show(roomView({ ownItemIds: new Set(["x"]) }));
+      expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBeNull();
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBeNull();
+      // ほかの人のitemは、今までどおり。
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", other, {
+          ...other,
+          title: "改題",
+        }),
+      ).toBe(MEMBER_CONTENT_REASON);
+      expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+      // 別のevent（別のroom）の一覧は、見ない。
+      show(roomView({ eventName: "夏", ownItemIds: new Set(["x"]) }));
+      expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+    });
+
+    // 追加した直後（同期が保存を見る前）でも、通した追加は、自分のitemとして直せる。
+    it("takes an add it let through as the account's own at once", async () => {
+      const { guard } = await following();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", own, {
+          ...own,
+          title: "すぐに直した題",
+        }),
+      ).toBeNull();
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBeNull();
+    });
+
+    it("forgets the adds it let through when this tab follows no room as a member", async () => {
+      const { guard, fake } = await following();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      fake.set({ links: [] });
+      fake.set({ links: [shared("member")] });
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+    });
+
+    // hostの端末と、共有していないeventは、今までどおり。
+    it("does not limit the host, or an event that is not shared", async () => {
+      const { guard, show } = await following("host");
+      show(
+        roomView({ role: "host", memberAdd: undefined, ownItemIds: undefined }),
+      );
+      const many = [own, shoppingItem("y"), shoppingItem("z")];
+      expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
+      expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBeNull();
+      expect(guard.itemAdditionsBlockedReason?.("夏", many)).toBeNull();
+    });
   });
 });

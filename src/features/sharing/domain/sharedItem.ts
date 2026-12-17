@@ -124,7 +124,28 @@ export interface ServerItemRecord extends ServerItem {
   purchaseUpdatedAt: number | null;
   lastOperationId: string;
   lastOperationKind: ServerItemOperationKind;
+  /**
+   * Who added the item to the room (protocol 3.5, `sharing-fs-v3`): set by
+   * the server's rules to the writer at creation and never changed. Null
+   * when it is not known: a document, or a record this device stored, from
+   * before `sharing-fs-v3`. It is the server's record about the item and no
+   * field of the item itself: a local item never carries it
+   * (`toLocalItem`), and neither does a file the app writes.
+   */
+  createdByUid: string | null;
 }
+
+/**
+ * Reads who added an item, from a document of the server or from a record
+ * this device stored. Null: not recorded (before `sharing-fs-v3`).
+ * Undefined: not in the known shape.
+ */
+export const readItemCreator = (value: unknown): string | null | undefined =>
+  value === undefined || value === null
+    ? null
+    : typeof value === "string" && value !== ""
+      ? value
+      : undefined;
 
 /** The shared fields of a local item. The item is not changed. */
 export function toSharedItemFields(item: ShoppingItem): SharedItemFields {

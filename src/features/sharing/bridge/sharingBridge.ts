@@ -9,10 +9,14 @@ import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
-import { sharedItemChangeBlockedReason } from "../domain/itemChangeGuard";
+import {
+  sharedItemAdditionsBlockedReason,
+  sharedItemChangeBlockedReason,
+} from "../domain/itemChangeGuard";
 import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
 import {
   EMPTY_SYNC_STATE,
+  type RoomSyncView,
   type RouteRestoreChoice,
   type RouteRestoreOutcome,
   type SharingSync,
@@ -201,6 +205,18 @@ export function createSharingBridge(
   const publishSync = (): void => {
     for (const listener of [...syncListeners]) listener();
   };
+  // The items a member's device added through this tab (SHR-ADD-001). The
+  // sync session learns of an add only after the save: until then the check
+  // before saving takes the item as the account's own from here, so it can
+  // be changed right after it was added. An ID is made once and never used
+  // again, so one that stays here after its item is gone does no harm.
+  const admitted = new Set<string>();
+  const roomOf = (eventName: string): RoomSyncView | undefined =>
+    sync?.getState().rooms.find((room) => room.eventName === eventName);
+  /** Whether this device's account added the item (SHR-ADD-004). */
+  const ownsItem = (eventName: string, itemId: string): boolean =>
+    admitted.has(itemId) ||
+    (roomOf(eventName)?.ownItemIds?.has(itemId) ?? false);
   const endSync = (): void => {
     releaseSync?.();
     releaseSync = null;
@@ -277,6 +293,8 @@ export function createSharingBridge(
           followedRooms.set(link.eventName, link.role);
     roles = followedRooms.size ? followedRooms : NO_ROLES;
     checked = followedRooms.size ? new Set(followedRooms.keys()) : NO_EVENTS;
+    // Without a room this tab follows as a member there is nothing to keep.
+    if (![...followedRooms.values()].includes("member")) admitted.clear();
     ensureSync();
     set({
       status: "running",
@@ -334,14 +352,30 @@ export function createSharingBridge(
         for (const listener of [...blockListeners]) listener(eventName, reason);
       },
       checkedEventNames: () => checked,
-      itemChangeBlockedReason: (eventName, previous, next) =>
-        roles.has(eventName)
-          ? sharedItemChangeBlockedReason(
-              roles.get(eventName) ?? null,
-              previous,
-              next,
-            )
-          : null,
+      itemChangeBlockedReason(eventName, previous, next) {
+        if (!roles.has(eventName)) return null;
+        const role = roles.get(eventName) ?? null;
+        return sharedItemChangeBlockedReason(
+          role,
+          previous,
+          next,
+          role === "member" &&
+            previous !== null &&
+            ownsItem(eventName, previous.id),
+        );
+      },
+      itemAdditionsBlockedReason(eventName, added) {
+        if (!roles.has(eventName)) return null;
+        const role = roles.get(eventName) ?? null;
+        const reason = sharedItemAdditionsBlockedReason(
+          role,
+          added.length,
+          roomOf(eventName)?.memberAdd,
+        );
+        if (reason === null && role === "member")
+          for (const item of added) admitted.add(item.id);
+        return reason;
+      },
     },
     onEditBlocked(listener) {
       blockListeners.add(listener);

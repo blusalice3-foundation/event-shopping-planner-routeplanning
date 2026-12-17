@@ -297,7 +297,14 @@ describe("creating a room", () => {
       uid: string,
       nickname: string,
       role: MemberDocument["role"],
-    ): MemberDocument => ({ uid, nickname, color: "c1", role, joinedAt: 1 });
+    ): MemberDocument => ({
+      uid,
+      nickname,
+      color: "c1",
+      role,
+      joinedAt: 1,
+      addedItemIds: [],
+    });
     const following = (members: MemberDocument[]): SharingSyncState => {
       const room: RoomSyncView = {
         roomId: link!.roomId,
@@ -1437,6 +1444,7 @@ describe("the host stops the invite and takes a member out", () => {
       nickname: "げすと",
       color: "c2",
       role: "member",
+      addedItemIds: [],
       joinedAt: 2,
     });
     click("戻る");

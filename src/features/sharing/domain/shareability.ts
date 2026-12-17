@@ -28,6 +28,11 @@ export const SHARING_LIMITS = {
   eventLabelMin: 1,
   eventLabelMax: 100,
   roomItemCount: 300,
+  /**
+   * The items one member who is not the host may add to a room, deleted ones
+   * included (SHR-ADD-005). The rules hold the same number.
+   */
+  memberAddedItemCount: 50,
   /** Firestore: a document ID is at most 1,500 bytes of UTF-8. */
   itemIdMaxBytes: 1500,
 } as const;

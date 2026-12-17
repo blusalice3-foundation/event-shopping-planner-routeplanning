@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ROOM_SETTINGS,
+  SHARING_PROTOCOL_VERSION,
   normalizeNickname,
   parseInviteDocument,
   parseMemberDocument,
@@ -12,7 +13,7 @@ import {
 } from "./roomDocuments";
 
 const room = (over: Record<string, unknown> = {}) => ({
-  protocolVersion: "sharing-fs-v2",
+  protocolVersion: "sharing-fs-v3",
   eventLabel: "夏の即売会",
   hostUid: "host",
   status: "open",
@@ -37,6 +38,13 @@ const invite = (over: Record<string, unknown> = {}) => ({
   createdAt: 1_000,
   expiresAt: 9_000,
   ...over,
+});
+
+describe("SHARING_PROTOCOL_VERSION", () => {
+  // memberによるitemの追加と、道中での引き渡しの版（rulesは段1で確定）。
+  it("is the version of the rules that take a member's add", () => {
+    expect(SHARING_PROTOCOL_VERSION).toBe("sharing-fs-v3");
+  });
 });
 
 describe("ROOM_SETTINGS", () => {
@@ -122,10 +130,26 @@ describe("parseMemberDocument", () => {
     joinedAt: 1,
   };
 
-  it("reads a member", () => {
+  // SHR-ADD-005：memberが追加したitemの一覧（sharing-fs-v3）。
+  it("reads a member with the items it added", () => {
+    const addedItemIds = ["item-1", "item-2"];
+    const parsed = parseMemberDocument("guest", { ...member, addedItemIds });
+    expect(parsed).toEqual({ uid: "guest", ...member, addedItemIds });
+    expect(parsed?.addedItemIds).not.toBe(addedItemIds);
+    expect(
+      parseMemberDocument("guest", {
+        ...member,
+        addedItemIds: Array.from({ length: 50 }, (_, index) => `item-${index}`),
+      })?.addedItemIds,
+    ).toHaveLength(50);
+  });
+
+  // sharing-fs-v2以前のmember文書には、一覧が無い。空として読む（終わったroomの片付けで読むため）。
+  it("reads a member from before the list as one that added nothing", () => {
     expect(parseMemberDocument("guest", member)).toEqual({
       uid: "guest",
       ...member,
+      addedItemIds: [],
     });
   });
 
@@ -135,6 +159,13 @@ describe("parseMemberDocument", () => {
       { color: "red" },
       { role: "owner" },
       { joinedAt: "1" },
+      { addedItemIds: "item-1" },
+      { addedItemIds: [1] },
+      { addedItemIds: [""] },
+      { addedItemIds: ["item-1", "item-1"] },
+      {
+        addedItemIds: Array.from({ length: 51 }, (_, index) => `item-${index}`),
+      },
     ])
       expect(parseMemberDocument("guest", { ...member, ...over })).toBeNull();
     expect(parseMemberDocument("guest", undefined)).toBeNull();
@@ -170,18 +201,18 @@ describe("parseRuntimeGate", () => {
   it("keeps everything closed unless it is explicitly open", () => {
     expect(
       parseRuntimeGate({
-        protocolVersions: ["sharing-fs-v2"],
+        protocolVersions: ["sharing-fs-v3"],
         createEnabled: true,
         joinEnabled: "true",
         reason: "ignored",
       }),
     ).toEqual({
-      protocolVersions: ["sharing-fs-v2"],
+      protocolVersions: ["sharing-fs-v3"],
       createEnabled: true,
       joinEnabled: false,
       writesEnabled: false,
     });
-    expect(parseRuntimeGate({ protocolVersions: "sharing-fs-v2" })).toBeNull();
+    expect(parseRuntimeGate({ protocolVersions: "sharing-fs-v3" })).toBeNull();
     expect(parseRuntimeGate({ protocolVersions: [1] })).toBeNull();
     expect(parseRuntimeGate(null)).toBeNull();
   });

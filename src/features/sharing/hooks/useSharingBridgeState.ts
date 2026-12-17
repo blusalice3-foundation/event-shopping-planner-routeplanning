@@ -5,6 +5,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import type { ItemEntryOwnItems } from "../../../app/ports/ItemEntryRulesPort";
 import {
   NO_HIDDEN_ITEM_IDS,
   type ExternalMemberPlacements,
@@ -29,6 +30,7 @@ import { MEMBER_COLOR_HEX, memberInitial } from "../domain/memberDisplay";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
   roomCanSendNow,
+  type MemberAddState,
   type PurchaseMark,
   type ReceivedRoute,
   type RoomSyncView,
@@ -314,6 +316,47 @@ export function usePurchaseMark(
       .rooms.find((room) => room.roomId === roomId)
       ?.marks.get(itemId) ?? null;
   return useSyncExternalStore(bridge.subscribeSync, read, read);
+}
+
+// ── what a member adds itself (SHR-ADD-001 to SHR-ADD-005) ───────────────
+
+/**
+ * Whether this device, as a member who is not the host, can add an item to
+ * the room of an event now. Null: this tab follows no room for the event,
+ * or the device is the host's, which is not limited this way.
+ */
+export function useMemberAddState(
+  eventName: string | null,
+  source: SharingSyncSource = sharingBridge,
+): MemberAddState | null {
+  const read = (): MemberAddState | null =>
+    eventName === null
+      ? null
+      : (source
+          .getSyncState()
+          .rooms.find((room) => room.eventName === eventName)?.memberAdd ??
+        null);
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * The items of an event's room this device's account added, in the form the
+ * screens ask for them (`ItemEntryScope.ownItems`). It holds no state of its
+ * own: make it once per event and keep it (`useMemo`), so the rows that
+ * read it stay subscribed.
+ */
+export function sharedOwnItems(
+  eventName: string,
+  source: SharingSyncSource = sharingBridge,
+): ItemEntryOwnItems {
+  return {
+    has: (itemId) =>
+      source
+        .getSyncState()
+        .rooms.find((room) => room.eventName === eventName)
+        ?.ownItemIds?.has(itemId) ?? false,
+    subscribe: (listener) => source.subscribeSync(listener),
+  };
 }
 
 // ── the marks of other members' execute lists (SHR-DEC-034) ─────────────

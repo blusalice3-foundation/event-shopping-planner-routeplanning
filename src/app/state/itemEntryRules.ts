@@ -4,6 +4,7 @@ import {
   useContext,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type {
   ItemEntryScope,
@@ -31,6 +32,29 @@ const useNoScope = (): ItemEntryScope | null => null;
 /** The rules of the open event, or null when it has none. */
 export const useItemEntryRules: () => ItemEntryScope | null =
   ITEM_ENTRY_RULES_BUILT_IN ? useScopeFromContext : useNoScope;
+
+const noSubscription = (): (() => void) => () => {};
+
+function useOwnedFromScope(itemId: string | null): boolean {
+  const ownItems = useContext(ItemEntryRulesContext)?.ownItems;
+  const read = (): boolean =>
+    ownItems !== undefined && itemId !== null && ownItems.has(itemId);
+  return useSyncExternalStore(
+    ownItems?.subscribe ?? noSubscription,
+    read,
+    read,
+  );
+}
+const useNeverOwned = (): boolean => false;
+
+/**
+ * Whether the user of this device added the item (`ItemEntryScope.ownItems`;
+ * sharing: a member changes and deletes such an item). False without rules
+ * and where no item counts as the user's own. The row that reads it is drawn
+ * again only when the answer for its own item changes.
+ */
+export const useItemEntryOwned: (itemId: string | null) => boolean =
+  ITEM_ENTRY_RULES_BUILT_IN ? useOwnedFromScope : useNeverOwned;
 
 /**
  * The last refusal shown as the application's notice, for a screen reader.
@@ -138,6 +162,24 @@ export function entryRefused(
         ? scope.rules.deleteBlockedReason
         : scope.rules.contentBlockedReason;
   return !shown(scope, reason);
+}
+
+/**
+ * The same for one item: its content or its deletion. `own`: the user of
+ * this device added the item (`useItemEntryOwned`, or `scope.ownItems`).
+ */
+export function entryItemRefused(
+  scope: ItemEntryScope | null,
+  kind: "delete" | "content",
+  own: boolean,
+): boolean {
+  if (!scope) return false;
+  return !shown(
+    scope,
+    kind === "delete"
+      ? scope.rules.itemDeleteBlockedReason(own)
+      : scope.rules.itemContentBlockedReason(own),
+  );
 }
 
 export function useItemEntryGate(): ItemEntryGate {

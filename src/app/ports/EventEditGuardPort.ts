@@ -28,6 +28,17 @@ export interface EventEditGuardPort {
     previous: ShoppingItem | null,
     next: ShoppingItem | null,
   ): string | null;
+  /**
+   * Why a save that adds these items to the event is refused, or null.
+   * Asked once for a save that adds at least one item, after every single
+   * change of the save has passed `itemChangeBlockedReason` (sharing: a
+   * device that is not the host's adds one item at a time, and only while
+   * the room can take it). A save that passes is taken as made.
+   */
+  itemAdditionsBlockedReason?(
+    eventName: string,
+    added: readonly ShoppingItem[],
+  ): string | null;
 }
 
 /** A committed change of an event's name or existence. */

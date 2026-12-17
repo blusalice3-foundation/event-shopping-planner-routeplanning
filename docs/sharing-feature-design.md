@@ -2228,7 +2228,9 @@ memberによるitemの追加と、受け渡し（`sharing-fs-v3`。2026-12-17決
 
 ## 19. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`）
 
-2026-12-17決定。**未実装**。要件は4.14（`SHR-ADD-001`〜`012`）と4.15（`SHR-HAND-001`〜`018`）、決定は
+2026-12-17決定。rules（実行計画11章の段1）と、追加のclientの土台（段2。19.2の「段2で作ったもの」）
+だけを作った。追加の画面（段3）と、受け渡し（19.3から後）は、**未実装**である。要件は4.14
+（`SHR-ADD-001`〜`012`）と4.15（`SHR-HAND-001`〜`018`）、決定は
 `SHR-DEC-042`〜`064`、server契約は[protocol](./sharing-feature-protocol.md) 3.3、3.5、3.13、4.5、5.5、
 5.7、5.11にある。決定の経緯、現状の調べ（fileの場所と行番号）、段取りは、
 [実装計画](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）にある。
@@ -2307,6 +2309,73 @@ objectを1つ返し、itemごとの判定を持たない。
 | 追加した人が、自分のitemを削除した                      | tombstoneとして全員へ届く。ほかのmemberの実行列とrouteからは、今の受信の処理が外す                        |
 | 既にあるeventをroomへ結び付けた端末に、余分なitemがある | 今と同じ（memberの端末では、送れない）。必要なitemは、結び付けた後に、1件ずつ追加する                     |
 | `sharing-fs-v2`以前のclient                             | 追わない（protocol versionの不一致で止まり、appの更新を求める。今ある仕組み）                             |
+
+段2で作ったもの（2026-12-17。実行計画11.8。画面は作っていない。memberの端末の入口は、段3で画面を
+つなぐまで、今までどおり閉じている）:
+
+- 版: `domain/roomDocuments.ts`の`SHARING_PROTOCOL_VERSION`を`sharing-fs-v3`にした。member文書
+  （`MemberDocument`）は`addedItemIds`を持ち、作成と参加で、空の一覧を書く。
+- 作成者の値: serverのitem（`ServerItemRecord`）と端末の控え（`ReplicaRecord`）に`createdByUid`を
+  持つ。`sharing-fs-v2`のときに保存した控え（fieldが無い）は、`null`（誰が追加したか分からない）と
+  読む。その後、serverから届いた値で埋まる。hostが登録するitemは、hostの`uid`になる。
+- 同期の状態（`domain/syncState.ts`の`RoomSyncView`）に、memberの端末でだけ、2つの値を足した。
+  hostの端末と、共有していないeventでは、どちらも無い。
+  - `ownItemIds`: 自分が追加したitemのIDの集合。serverが`createdByUid`を自分と答えたもの（削除済みを
+    除く）と、この端末が今追加している途中のもの。
+  - `memberAdd`: 今、1件追加できるか。`open`（できる）、`own-limit`（自分の50件に達した）、
+    `room-limit`（roomが300件に達した）、`unready`（保存してあるitemをまだ見ていない、roomが止まって
+    いる、eventとroomが合っていない）。
+- 保存の時点の検査（`domain/itemChangeGuard.ts`、`app/state/eventEditGuard.ts`、
+  `bridge/sharingBridge.ts`）:
+  - `sharedItemChangeBlockedReason`に、4つ目の引数（自分が追加したitemか）を足した。memberの端末
+    では、`source`が`app`のitemの追加と、自分のitemの内容の変更・削除を通す。自分のitemでも、
+    `source`と`sheetIdentityFingerprint`の変更は断る（rulesが通さないため）。
+  - 追加の件数は、itemごとの判定では分からないので、保存の全体を見る口を足した
+    （`EventEditGuardPort.itemAdditionsBlockedReason`。任意の口で、共有を無効にしたbuildには無い）。
+    memberの端末では、1回の保存の追加が2件以上なら断り、1件なら`memberAdd`で断るかどうかを決める。
+  - 1件でも断ると保存の全部を捨てる動きは、変えていない。
+- 入力の規則（`app/ports/ItemEntryRulesPort.ts`、`domain/itemEntryRules.ts`、
+  `app/state/itemEntryRules.ts`）:
+  - 規則に、`bulkAddBlockedReason`（まとめての追加を断る理由）を足し、`itemContentBlockedReason`と
+    `itemDeleteBlockedReason`を、「自分が追加したitemか」を受け取る形にした。
+  - `sharedItemEntryRules(role, memberAdd)`は、役割と`memberAdd`の値ごとに、凍結した固定のobjectを
+    返す（追加のたびに作り直さない）。2つ目の引数を渡さない場合は、今までと同じ、閉じたobjectを返す。
+  - scopeに、自分のitemの集合を購読する口（`ItemEntryScope.ownItems`）を足した。行は、
+    `useItemEntryOwned(itemId)`で、自分のitemかどうかだけを購読する（集合が変わっても、値の変わった
+    行だけが描き直される）。押したときの判定は`entryItemRefused`で行う。
+  - 段3でつなぐための口: `hooks/useSharingBridgeState.ts`の`useMemberAddState(eventName)`と
+    `sharedOwnItems(eventName)`。`App.tsx`のscopeは、段2では変えていない。
+- 同期（`data/sharingSync.ts`）:
+  - memberの端末で、保存してあるitemを1回見たときに、新しいitemがちょうど1件で、`source`が`app`
+    なら、追加として送る。2件以上が同時に見つかった場合（取り込み、fileからの復元など）と、
+    `source`が`app`でないものは、今までどおり送らずに戻す。既にあるeventを結び付けた端末の余分な
+    itemは、今までどおり「要確認」（種類`held`、送り直せない）のままである。
+  - 自分のitem（`createdByUid`が自分）の内容の変更と削除は、hostの変更と同じ道（`content`、
+    `delete`）で送る。`source`と`sheetIdentityFingerprint`を変えた場合は、送らずに戻す。
+  - memberの`create`は、ほかの操作と分けて、1回の要求に1件だけ入れて、先に送る（rulesが、1回の
+    書込でmemberの一覧へ足せるIDを1件にしているため）。同じ保存に入った購入の記録の変更は、次の
+    要求で送る。
+  - 自分の50件、またはroomの300件に達しているときは、追加を始めず、「要確認」（種類`unshareable`）
+    へ入れる（端末のitemは残る。hostの300件のときと同じ）。serverが追加を拒否したとき（51件目など）
+    は、今の拒否と同じく、端末のitemを消し、「要確認」（種類`failed`）として示す。
+  - つながっていない間の追加と、自分のitemの変更・削除は、「要確認」（種類`offline`）へ入り、
+    outboxへは入らない（hostの内容の変更と同じ枝）。
+- serverとの境界（`data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`）:
+  `commitItemOperations`に、4つ目の引数（書く人の役割。省くと`host`）を足した。`member`で`create`を
+  含む要求は、transactionの中で本人のmember文書を読み、itemの作成と同じ書込で、`addedItemIds`の
+  末尾へIDを足し、`lastSeenAt`を進める（protocol 5.5の「段2で確定した細部」）。
+- 試験用の作り物のserver（`src/test/sharingFakeServer.ts`）に、rulesと同じ判定（memberの作成と一覧、
+  50件、作成者の変更・削除、`source`と`sheetIdentityFingerprint`）を入れた。
+
+段2で分かった、決めていない点（実行計画11.8の「利用者の判断が要る点」）:
+
+- つながっていない間にmemberが追加したitemは、tabを開き直すと、既にあるeventの余分なitemと区別が
+  付かなくなり、送れなくなる（「要確認」の種類`held`になる。捨てて、追加し直すことになる）。区別
+  するには、端末に印を保存する必要がある。
+- 「2件以上の追加は送らない」は、「保存してあるitemを1回見たときに、新しいitemが2件以上あった」と
+  いう判定である。1件ずつの追加が、続けて2回、同じ1回の中に入ると、2件とも戻る。
+- 断る文（`MEMBER_BULK_ADD_REASON`など4つ）と、戻したときのお知らせの文は、案である。画面を作る
+  段3で、利用者に確認を求める。
 
 ### 19.3 受け渡しの同期（申し出の監視と、実行列への反映）
 

@@ -3443,8 +3443,9 @@ production用projectには、触れていない。pushもしていない。
 
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
-最初の版に含めなかった2つの機能（3.3）を作る。**未実装**である。この章は、段取りと、進み具合の
-記録を置く場所である。決定の経緯、現状の調べ（fileの場所と行番号）、決定の一覧は、
+最初の版に含めなかった2つの機能（3.3）を作る。段2まで（rulesと、追加のclientの土台）を作った
+（11.3の表の「状態」）。追加の画面（段3）と、受け渡し（段4から後）は、**未実装**である。この章は、
+段取りと、進み具合の記録を置く場所である。決定の経緯、現状の調べ（fileの場所と行番号）、決定の一覧は、
 [実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
 ある。
 
@@ -3494,7 +3495,7 @@ production用projectには、触れていない。pushもしていない。
 | --- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------- |
 | 0   | 決定を、要件（ID、決定）、protocol（文書、遷移、rulesの条文）、設計、検証計画、trace matrix、運用計画、この文書へ反映する    | `docs/sharing-feature-*.md`                                                                                                                                 | `test:encoding`、`prettier --check`                    | 済（11.6） |
 | 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 済（11.7） |
-| 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 未着手     |
+| 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 済（11.8） |
 | 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 未着手     |
 | 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手     |
 | 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手     |
@@ -3681,3 +3682,143 @@ production用projectには、触れていない。pushもしていない。
     測っていない（性能未確認）。
   - 段4へ送ったもの: clientは、相手がmemberでない申し出を、書く前に断る（protocol 5.11の
     `handoff_target_gone`）。rulesが拒否した場合の扱いも、段4で決める。
+
+### 11.8 段2の記録（2026-12-17）
+
+- 行ったこと: clientを`sharing-fs-v3`に合わせ、memberによるitemの追加の、画面を除く土台を作った。
+  画面は作っていない。memberの端末の入口は、今までどおり閉じている（`App.tsx`のscopeを変えて
+  いないため）。rulesは、変えていない。どのprojectへもdeployしていない。`sharingConfig/runtime`も、
+  書き換えていない。確認は、手元とemulatorだけで行った。作業は、段1の後の決定のcommit
+  （`470de62`）から作ったbranch `claude/sharing-v3-add-client-306aef`で行った。pushしていない。
+  - 版: `SHARING_PROTOCOL_VERSION`を`sharing-fs-v3`にした。member文書の作成と参加で`addedItemIds`
+    （空）を書き、itemの作成で`createdByUid`を書く。
+  - 追加の土台: 作成者の値、保存の時点の検査、入力の規則、同期、serverとの境界、作り物のserver。
+    内容は、設計19.2の「段2で作ったもの」と、protocol 3.3、3.5、5.5の「段2で確定した細部」に書いた。
+- 変えたfile（`src/features/sharing/`からの相対のものは、`domain/`、`data/`などで始まる）:
+  - 版とfield: `domain/roomDocuments.ts`、`domain/sharedItem.ts`、`domain/shareability.ts`、
+    `domain/syncState.ts`、`types.ts`、`data/sharingRoomActions.ts`
+  - 保存の検査と入力の規則: `domain/itemChangeGuard.ts`、`domain/itemEntryRules.ts`、
+    `bridge/sharingBridge.ts`、`hooks/useSharingBridgeState.ts`、`src/app/ports/EventEditGuardPort.ts`、
+    `src/app/ports/ItemEntryRulesPort.ts`、`src/app/state/eventEditGuard.ts`、
+    `src/app/state/itemEntryRules.ts`
+  - 同期とserverとの境界: `data/sharingSync.ts`、`data/sharingServerApi.ts`、
+    `data/firebaseSharingApi.ts`
+  - 試験の土台: `src/test/sharingFakeServer.ts`、`src/test/sharingSyncHarness.ts`、
+    `tests/sharing-browser/sharingDevices.ts`（版の文字列だけ）
+  - 新しい試験: `data/sharingSync.memberAdd.test.ts`（29件）、
+    `hooks/memberAddEntry.integration.test.tsx`（7件）、`data/sharingMemberAdd.emulator.test.ts`
+    （18件。`package.json`の`test:sharing-client`へ足した）
+  - 直した試験: `domain/itemChangeGuard.test.ts`、`domain/itemEntryRules.test.ts`、
+    `domain/sharedItem.test.ts`、`domain/roomDocuments.test.ts`、`domain/diagnostics.test.ts`、
+    `bridge/sharingBridge.test.ts`、`src/app/state/eventEditGuard.test.ts`、
+    `data/sharingRoomActions.test.ts`、`data/roomService.test.ts`、`data/sharingSync.offline.test.ts`、
+    emulatorの4 file（`roomService`、`sharingSync`、`sharingMapRouteSync`、`sharingRaces`）、
+    `components/`のintegrationの5 file（member文書の形と、版の文字列だけ）
+  - 文書: 設計（19章の冒頭、19.2）、protocol（冒頭、2章、3.3、3.5、5.5、6章の末尾）、検証計画
+    （冒頭、6.2e）、trace matrix（冒頭、17章）、この文書。
+- 変えていないもの: `firebase/`（rules、rulesの試験、`firebase/measure/`。測定のscriptは、rulesの
+  試験のhelperを使うので、変えずにv3の形で動く）、`scripts/`、`App.tsx`と画面のcomponent、共有専用の
+  IndexedDBの版（上げていない。控えの`createdByUid`は、今あるrecordへ足した任意のfieldである）、
+  outbox（購入の記録だけのまま）、`ShoppingItem`・XLSX・backupの形。`firebase/tests/`に残る
+  `sharing-fs-v2`の文字列は、版の不一致の試験のもので、そのままでよい。
+- 既存の試験で、期待を変えたもの（弱めてはいない）:
+  - memberの追加を断る、としていた`itemChangeGuard.test.ts`の1件を、「`app`の追加は通り、`app`で
+    ない追加は断る」に改めた（決定のとおり）。
+  - 版を1つ進めた試験（`roomService.test.ts`、`diagnostics.test.ts`、`SharingPanel`のintegration、
+    emulatorの4 file）。前の版のroomを追わない試験（`sharingSync.offline.test.ts`、
+    `roomService.test.ts`）は、`sharing-fs-v1`と`sharing-fs-v2`の両方を確かめる形に広げた。
+  - 控えとserverの文書の形の試験へ、`createdByUid`と`addedItemIds`を足した
+    （`sharingRoomActions.test.ts`、`roomDocuments.test.ts`、`roomService.emulator.test.ts`）。
+  - 作り物のserverは、hostでない人の、購入の記録以外の操作を、入口で一律に断るのをやめ、rulesと
+    同じ判定（作成者かどうか）で答える。これに依存していた既存の試験は、無かった。
+- 計画書13章の確認（memberの1件追加の保存に、追加と、ほかの変更が同時に入る経路があるか）:
+  sourceを読んだ結果、通常の操作では、無い。
+  - 1件追加の保存の経路は2つである。listの「＋」・focus mode・地図のpopupは
+    `computeAddItemFromFocusMode`（`src/features/events/itemOps/crud.ts`）を、追加の画面の1件追加は
+    `applyBulkAdd`（`source`は`app`）を通る。どちらも、新しいitemを1件足すだけで、ほかのitemを
+    変えず、並べ替えや正規化もしない。新しいitemは、`source`が`app`、保護設定が「完全保護」、
+    `sheetIdentityFingerprint`が無い。
+  - 注意が要る点（今ある動きで、段2では変えていない）:
+    - 1つ目の経路は、描画の時点のitemの一覧に1件を足した配列で、全体を置き換える。直前の保存が
+      まだ描画に届いていないと、古い写しを書き戻すことがある（保存の検査は、それを、ほかのitemの
+      変更や削除として断る）。
+    - 保存の検査が追加を断ったとき、focus modeは、実行列への追加と「追加しました」の表示を、
+      そのまま行う（itemは保存されない）。段3で入口を開くときに、扱いを決める必要がある。
+    - 同じ名前のeventの確認のdialogからの追加と、表からの「アイテム更新」、fileからの復元は、
+      1回の保存に複数のitemが入ることがある（memberの端末では、今までどおり断る）。
+  - appを動かして確かめたものではない。
+- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0）:
+  - `npm run test:sharing-client`（emulator）: 5 file、59件が通過、失敗0件（段1の後は、41件が
+    すべて失敗していた）。
+  - `npm run test:sharing-rules`（emulator）: 358件が通過、失敗0件、skip 0件（段1の後と同じ件数）。
+  - `npm run test:unit`: 290 fileが通過、5 fileがskip。4,376件が通過、59件がskip（skipは、emulatorが
+    要る5 fileの59件で、上の`test:sharing-client`で流した）。
+  - `npm run test:integration`: 99 fileが通過、1 fileがskip。1,709件が通過、88件がskip（skipは、
+    段2より前からあるもので、段2では足していない）。
+  - `npm run test:worker`: 11 file、309件が通過。
+  - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
+    `npm run verify:test-project-membership`: 通過。
+  - `npm run format:check`: 未追跡の`.claude/launch.json`（appが置く設定。commitに含まれない）の
+    1件だけで止まった。同じ指定から`.claude/`を除いた`prettier --check`は、通過した。
+  - `npm run test:sharing-browser`（共有を有効にしたbuild、emulator、4174番）: 7 spec、25件が通過、
+    失敗0件。既にある試験だけである（memberの追加の画面の試験は、段3で足す）。hostの端末の追加・
+    変更・削除と、購入の記録の同期、別の端末での復旧が、v3のclientとrulesで、今までどおり通る
+    ことを見た。
+- 流していない検査: `test:browser:functional`、`test:a11y`、`quality:local`、
+  `measure:sharing-emulator`。性能4群は、測っていない（性能未確認）。上の検査の通過を、性能の合格に
+  読み替えない。段2は、同期の、保存してあるitemを見る処理（`scan`、`generate`）と、保存の時点の
+  検査に、memberの端末でだけ通る枝を足した。hostの端末と、共有していないeventでは、足した枝は
+  通らないが、測ってはいない。
+- 確かめていないこと:
+  - 実際のFirestoreでの動作（deployしていない。段11）。
+  - memberの端末の画面からの追加（入口は閉じている。段2の試験は、保存してあるitemを直接変える
+    形と、serverとの境界を直接呼ぶ形で行った）。段3で入口を開いたときに、保存の検査と同期が、
+    画面の保存の順序で、試験と同じに動くこと。
+  - removeされた人のitemを、clientで扱う場合（退出だけを試した。rulesの試験には、removeがある）。
+  - 2人が同時に追加して、roomの合計が300件を超える場合（rulesでは守れない）。
+  - 読み書きの回数（memberの追加は、読取が1件、書込が1件、今のitemの書込より多い。段10で測る）。
+- 見つけた既存の問題（段2の変更によるものではない。直していない）:
+  - memberの端末で、他人のitemの内容の変更と、購入の記録の変更が、1つの保存に入り、内容を戻す
+    書込が、購入の記録の送信が始まる前に終わると、そのitemは、tabを開き直すまで、serverの変更
+    （ほかの人の内容の変更、削除）に従わなくなる（同期の、内容を戻す印が、立ったままになる）。
+  - emulatorの試験を書いていて見つけた。作り物のserverでも、hostが登録したitemで、memberの端末が
+    つながり直している間にこの保存を行うと、再現した（再現の試験は、commitに含めていない）。
+    この枝のcodeは、段2で変えていないが、段2より前のcommitでは、実行して確かめていない。
+  - 通常の操作では、保存の時点の検査が、memberによる他人のitemの内容の変更を先に断るので、同期の
+    この枝へは届かない見込みである（届く経路があるかは、確かめていない）。直すかどうかは、
+    利用者の判断を待つ。段2のemulatorの試験は、2つの変更を別の保存にして、この経路を避けた。
+- 利用者の判断が要る点、仕様の文書と食い違った点:
+  1. 購入状態を付けた追加の「誰が」の印: protocol 5.5は「今のhostの追加と同じ」で
+     `purchaseUpdatedByUid`は本人、としていたが、今のhostの追加は、`purchaseUpdatedByUid`をnullで
+     書く。段2は、memberの追加だけ、本人のuidと時刻を書き、hostの追加は変えなかった（protocol 5.5の
+     「段2で確定した細部」）。hostの追加も揃えるかどうかは、決めていない。
+  2. つながっていない間（または、serverの答えを失ったまま）にmemberが追加し、tabを開き直した
+     場合、そのitemは、既にあるeventの余分なitem（`SHR-ADD-011`）と区別が付かず、送れなくなる
+     （「要確認」の種類`held`。捨てて、追加し直すことになる）。区別するには、端末へ印を保存する
+     必要がある。`SHR-ADD-007`の「つながった後に利用者が確かめて送る」は、tabを開いたままの場合に
+     だけ満たす。
+  3. 「2件以上の追加は送らない」の判定は、「保存してあるitemを1回見たときに、新しいitemが2件以上
+     あった」である。1件ずつの追加が、続けて2回、同じ1回の中に入ると、2件とも戻る。保存の時点の
+     検査の`memberAdd`も、保存の1回分だけ遅れるので、50件目の直後に、続けて51件目を追加すると、
+     51件目が保存の検査を通り、同期が「要確認」（`unshareable`）へ入れる。
+  4. 自分の50件、またはroomの300件に、端末が気付いて追加を始めなかった場合、itemは端末に残り、
+     「要確認」（`unshareable`）になる（hostの300件のときと同じ）。端末のitemを消して`failed`として
+     示すのは、serverが拒否した場合だけである。設計19.2の表の「追加が拒否された（50件の枠を
+     超えた、など）」は、serverが拒否した場合を指す、と読んだ。段3で入口を開くと、通常は、入口と
+     保存の検査が先に断るので、この状態には、ならない見込みである。
+  5. 断る文と、お知らせの文は、案である: `MEMBER_BULK_ADD_REASON`、
+     `MEMBER_ADD_OWN_LIMIT_REASON`、`MEMBER_ADD_ROOM_LIMIT_REASON`、`MEMBER_ADD_UNREADY_REASON`
+     （`domain/itemChangeGuard.ts`）と、言い回しを改めた`MEMBER_CONTENT_NOTICE`
+     （`data/sharingSync.ts`）。今ある`MEMBER_ADD_REASON`、`MEMBER_DELETE_REASON`、
+     `MEMBER_CONTENT_REASON`の文は、変えていない（「共有を作成した人だけ」のままで、自分のitemに
+     ついては、もう正しくない。入口を開く段3で直す）。
+  6. rulesを直さないと実現できない点は、無かった。
+- 段3へ送ったもの:
+  - `App.tsx`のscopeへ、`sharedItemEntryRules(role, useMemberAddState(eventName))`と
+    `ownItems: sharedOwnItems(eventName)`を渡す。行と編集の入口は、`useItemEntryOwned(itemId)`と
+    `entryItemRefused(scope, "content" | "delete", own)`で判定する。
+  - 4つの入口を開くこと、追加の画面のmember用の形（`bulkAddBlockedReason`で、まとめての追加を
+    出さない）、参加日の選択肢、断る文の表示と文面の確定、編集dialogの「追加した人」、privacyの
+    文面、画面のintegrationの試験、2つのbrowserの試験。
+  - 上の「計画書13章の確認」の注意が要る点（追加を断ったときのfocus modeの表示）と、
+    「利用者の判断が要る点」の2と3。

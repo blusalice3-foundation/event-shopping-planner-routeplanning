@@ -22,8 +22,21 @@ export interface ItemEntryRules {
   readonly contentBlockedReason: string | null;
   /** Why this device may not add an item, or null. */
   readonly addBlockedReason: string | null;
+  /**
+   * Why this device may not add several items at once (an import from a
+   * sheet or a file, a list that was pasted), or null.
+   */
+  readonly bulkAddBlockedReason: string | null;
   /** Why this device may not delete an item, or null. */
   readonly deleteBlockedReason: string | null;
+  /**
+   * The two questions above for one item. `own`: the user of this device
+   * added the item (`ItemEntryScope.ownItems`). `contentBlockedReason` and
+   * `deleteBlockedReason` are the answers for an item that is not the
+   * user's own.
+   */
+  itemContentBlockedReason(own: boolean): string | null;
+  itemDeleteBlockedReason(own: boolean): string | null;
   /**
    * Why this device may not change the maps of the event (import, blocks,
    * halls, the map of a day) or the hall chosen for an item, or null.
@@ -37,9 +50,23 @@ export interface ItemEntryRules {
   priceRefusal(value: number): string | null;
 }
 
+/**
+ * Which items of the open event the user of this device added (sharing: a
+ * member changes and deletes those). It is kept apart from the rules, so an
+ * added item does not make new rules: a row asks for its own item and is
+ * drawn again only when that answer changes.
+ */
+export interface ItemEntryOwnItems {
+  has(itemId: string): boolean;
+  /** Calls `listener` when the answer for any item may have changed. */
+  subscribe(listener: () => void): () => void;
+}
+
 /** The rules of the open event, with the way to show a refusal. */
 export interface ItemEntryScope {
   readonly rules: ItemEntryRules;
   /** Shows the reason to the user (a notice that does not take the focus). */
   refuse(reason: string): void;
+  /** Absent where no item counts as the user's own. */
+  readonly ownItems?: ItemEntryOwnItems;
 }

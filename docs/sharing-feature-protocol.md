@@ -14,8 +14,10 @@
 > [運用計画](./sharing-feature-operations.md) 14章にある。
 >
 > 次の版: `sharing-fs-v3`（2026-12-17決定。rules（`firebase/firestore.rules`）とrulesの試験は、
-> 2026-12-17に`sharing-fs-v3`にした（実行計画11章の段1）。**clientは未実装**で、まだ`sharing-fs-v2`で
-> ある。段2までの間、今のclientは、このrepositoryのrulesでは動かない。deployは、していない）。
+> 2026-12-17に`sharing-fs-v3`にした（実行計画11章の段1）。clientは、同じ日の段2で、版の定数を
+> `sharing-fs-v3`にし、v3の形の文書を書くようにした。memberによるitemの追加は、画面を除く土台まで
+> 作った（5.5の「段2で確定した細部」）。追加の画面と、申し出（3.13、5.11）のclientは、**未実装**で
+> ある。deployは、していない）。
 > 変える点（`SHR-DEC-042`）: memberの文書へ`addedItemIds`を加える（3.3）。itemの文書へ`createdByUid`を
 > 加え、active memberによるitemの作成と、作成者による内容の変更・削除を通す（3.5、5.5）。実行列の
 > itemの受け渡しを表す文書（申し出）を加える（3.13、4.5、5.11）。退出、remove、終了で、申し出を消す
@@ -111,7 +113,8 @@ itemを含むeventは、room作成前に検出して示す。
 | 日の数                         | 10                                             |
 | 地図1枚のhallの数              | 50                                             |
 
-`sharing-fs-v3`で加わる上限（2026-12-17決定。rulesは段1で実装した。clientは未実装）:
+`sharing-fs-v3`で加わる上限（2026-12-17決定。rulesは段1で実装した。clientは、1人が追加できるitemの
+上限だけを、段2で実装した。申し出の上限は、未実装）:
 
 | 対象                              | 上限                                                               |
 | --------------------------------- | ------------------------------------------------------------------ |
@@ -193,7 +196,7 @@ read: `memberUids`に含まれる利用者（終了・期限切れ後も、状�
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
 よらない）。
 
-`sharing-fs-v3`で加えるfield（2026-12-17決定。rulesは段1で実装した。clientは未実装。`SHR-ADD-005`、
+`sharing-fs-v3`で加えるfield（2026-12-17決定。rulesは段1で、clientは段2で実装した。`SHR-ADD-005`、
 `SHR-DEC-045`）:
 
 - `addedItemIds: string[]`（自分がこのroomへ追加したitemのID。50件以下）
@@ -224,6 +227,14 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 - hostの文書の一覧を空のままにすることは、rulesでは強制しない（hostも、自分の一覧へ足せる。hostの
   作成は一覧を使わないので、足しても、何も変わらない）。
 - `sharing-fs-v2`以前のmember文書（このfieldが無い）は、どの更新も通らない。
+
+段2で確定した細部（2026-12-17。clientのとおり）:
+
+- clientは、roomの作成（hostの文書）と参加で、`addedItemIds`に空の配列を書く。
+- clientが一覧へ足すのは、memberによるitemの作成の書込（5.5）の中だけである。itemを作らずにIDだけを
+  足す更新は、行わない。hostの端末は、一覧へ足さない。
+- clientは、member文書を読むとき、このfieldが無い文書を、空の一覧として読む（読むだけで、書き戻さ
+  ない）。50件を超える一覧と、文字列でない要素を持つ文書は、読めない文書として扱う。
 
 件数を、数だけのfieldではなく、IDの一覧で守る理由: rulesは、集合の文書数を数えられない（6.3）。数だけの
 fieldでは、1回の書込に複数のitemを入れたときに、どのitemの検査も「1増えた」を満たしてしまう。IDの
@@ -296,7 +307,7 @@ fieldでは、1回の書込に複数のitemを入れたときに、どのitemの
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（登録の照合と後始末のため、
 roomの状態によらない）。
 
-`sharing-fs-v3`で加えるfield（2026-12-17決定。rulesは段1で実装した。clientは未実装。`SHR-ADD-003`）:
+`sharing-fs-v3`で加えるfield（2026-12-17決定。rulesは段1で、clientは段2で実装した。`SHR-ADD-003`）:
 
 - `createdByUid: string`（このitemを追加した人。hostが登録したitemでは、hostのuid）
 
@@ -344,6 +355,16 @@ roomの状態によらない）。
 - hostは、memberの作成の条件（一覧へ足す）でも作成できるが、hostの条件が先に通るので、意味は無い。
 - `sharing-fs-v2`以前のitemの文書（`createdByUid`が無い）は、どの更新も通らない（`createdByUid`を
   足す更新も、「変えられない」に当たる）。
+
+段2で確定した細部（2026-12-17。clientのとおり）:
+
+- clientは、作成の書込（roomの作成のbatch、hostの追加、memberの追加）で、`createdByUid`に本人のuidを
+  書く。更新では、このfieldを送らない（今ある値が残る）。
+- clientは、itemの文書を読むとき、`createdByUid`が無い、またはnullの文書を、「誰が追加したか分から
+  ない」（どのmemberのitemでもない）として読む。空でない文字列以外の値を持つ文書は、読めない文書と
+  して扱う。端末の控えにも、同じ値を持つ（設計19.2）。
+- memberの端末が、`content`と`delete`を送るのは、`createdByUid`が自分のitemだけである。`source`と
+  `sheetIdentityFingerprint`を変える変更は、送らずに、serverの内容へ戻す。
 
 ### 3.6 `sharingInvites/{inviteId}`
 
@@ -989,7 +1010,7 @@ queueしない。
 `sharing-fs-v2`までのrulesは、memberによるitemの作成を拒否する（上の手順は、hostだけのものである）。
 
 memberによるitemの追加と、作成者による変更・削除（`sharing-fs-v3`。2026-12-17決定。rulesは段1で
-実装した。clientは未実装。
+実装した。clientは、段2で、画面を除く土台を実装した（下の「段2で確定した細部」）。
 `SHR-ADD-001`〜`012`、`SHR-DEC-043`〜`048`。文書の制約は3.3、3.5）:
 
 - 以前の「後の版の予定」に挙げていた4点は、次のとおり決まった。roomごとの許可の設定は、持たない
@@ -1018,6 +1039,35 @@ memberによるitemの追加と、作成者による変更・削除（`sharing-f
   ある余分なitem（既にあるeventを結び付けた端末）を、今までどおり送らない（`SHR-ADD-011`）。
 - `sharing-fs-v2`以前のclientは、追わない（protocol versionの不一致で止まる。8章の
   `protocol_mismatch`）。
+
+段2で確定した細部（2026-12-17。client（`data/firebaseSharingApi.ts`の`commitItemOperations`と、
+`data/sharingSync.ts`）のとおり）:
+
+- 要求の形: memberの端末は、`create`を、ほかの操作と分けて、1回の要求に1件だけ入れて、先に送る。
+  同じ保存に入った購入の記録の変更は、次の要求で送る。memberの要求に`create`が2件以上ある場合、
+  clientは、書かずに`invalid_request`で断る。
+- transaction: `create`を含むmemberの要求は、本人のmember文書と、対象のitem文書を読む。
+  member文書が無ければ、`not_authorized`で終える。itemを作る書込と同じtransactionで、member文書の
+  `addedItemIds`の末尾へitem IDを足し、`lastSeenAt`をserver時刻で書く。
+- 書かずに`invalid`と答える場合: 一覧が既に50件である。一覧に、そのitem IDが既にあり、item文書が
+  無い（rulesが、同じIDを2回足す書込を通さないため）。端末は、今の拒否と同じ扱いをする（端末の
+  itemを消し、「要確認」の種類`failed`として示す）。
+- やり直し: item文書が既にあり、`lastOperationId`が自分のoperation IDなら、何も書かずに、適用済み
+  （`confirmed`）と答える。このとき、member文書の一覧は、最初の書込で足されている（itemの作成と
+  同じ書込のため）。item文書が既にあり、別の操作のものなら、今までどおり`conflict`と答える。
+- 購入状態を付けた追加: memberの作成では、購入の記録が初期値（未購入）と違う場合に、
+  `purchaseUpdatedByUid`に本人のuid、`purchaseUpdatedAt`にserver時刻を書く。初期値のままなら、
+  どちらもnullである。hostの作成は、今までどおり、どちらもnullで書く（上の「今のhostの追加と同じ」
+  は、作成の書込が購入の記録も運ぶ、という点だけを指す。hostの追加の「誰が」の印は、段2では
+  変えていない）。
+- 件数: 端末は、自分の50件を、自分のmember文書の一覧の件数に、一覧にまだ無いitem（serverが
+  `createdByUid`を自分と答えたもの（削除済みを含む）と、この端末が送る途中の追加）を足して数える。
+  50件、またはroomの300件に達しているときは、追加を始めず、「要確認」（種類`unshareable`）へ入れる
+  （端末のitemは残る）。
+- 送らない変更: 保存してあるitemを1回見たときに、新しいitemが2件以上あった場合の追加、`source`が
+  `app`でない追加、他人のitemの内容の変更と削除、自分のitemの`source`と
+  `sheetIdentityFingerprint`の変更。どれも、serverの内容へ戻す。
+- hostの要求は、今までと同じである（1回の要求に、複数の`create`を入れられる。member文書を読まない）。
 
 ### 5.6 memberの最終確認時刻
 
@@ -1489,8 +1539,9 @@ M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`fi
   式の数の数え方が同じかどうかは、分からない）。
 - 式の数そのもの（数える手段が無い。emulatorでは、どの試験の書込も、式の数の上限によるerrorに
   ならなかった）。
-- clientからの書込（clientは、まだ`sharing-fs-v2`の形で書くので、このrulesでは、roomの作成から
-  拒否される。段2）。
+- clientからの書込のうち、申し出（3.13）のもの（clientは未実装。段4）。roomの作成、参加、itemの
+  書込、memberの追加は、段2で、clientがemulatorのこのrulesへ書けることを確かめた
+  （`npm run test:sharing-client`。実際のFirestoreでは、確かめていない）。
 
 ## 7. 冪等性と結果不明
 

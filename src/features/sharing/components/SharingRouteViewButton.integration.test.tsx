@@ -59,6 +59,7 @@ const memberOf = (
   role: index === 0 ? "host" : "member",
   joinedAt: 1,
   lastSeenAt: 1,
+  addedItemIds: [],
 });
 const ME = memberOf(SELF, "じぶん", 0);
 const BEE = memberOf("uid-b", "びー", 1);

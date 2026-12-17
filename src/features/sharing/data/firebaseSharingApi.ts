@@ -42,8 +42,10 @@ import {
   type UserRoomLists,
 } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
+import { SHARING_LIMITS } from "../domain/shareability";
 import {
   parseSharedItemFields,
+  readItemCreator,
   type ServerItemOperationKind,
   type ServerItemRecord,
 } from "../domain/sharedItem";
@@ -55,7 +57,10 @@ import {
   parseRouteDocument,
   type MapPart,
 } from "../domain/sharedMap";
-import { decideItemOperation } from "../domain/syncOperations";
+import {
+  decideItemOperation,
+  type OperationDecision,
+} from "../domain/syncOperations";
 import { toSharingServerError } from "./firebaseErrors";
 import type {
   ItemOperationResult,
@@ -100,8 +105,12 @@ function readItemRecord(itemId: string, data: DocumentData): ServerItemRecord {
   const purchaseUpdatedAt: unknown = data.purchaseUpdatedAt;
   const lastOperationId: unknown = data.lastOperationId;
   const lastOperationKind: unknown = data.lastOperationKind;
+  // Absent in a room from before `sharing-fs-v3`: read as not known, so the
+  // items of such a room can still be listed when the room is cleared away.
+  const createdByUid = readItemCreator(data.createdByUid);
   if (
     !fields ||
+    createdByUid === undefined ||
     typeof rowVersion !== "number" ||
     !Number.isInteger(rowVersion) ||
     rowVersion < 1 ||
@@ -130,7 +139,23 @@ function readItemRecord(itemId: string, data: DocumentData): ServerItemRecord {
       purchaseUpdatedAt === null ? null : purchaseUpdatedAt.toMillis(),
     lastOperationId,
     lastOperationKind: lastOperationKind as ServerItemOperationKind,
+    createdByUid,
   };
+}
+
+/**
+ * The items the account added to the room so far, from its own member
+ * document as a transaction read it. Without the document the account is no
+ * member any more, and the rules would refuse the write.
+ */
+function addedItemIdsOf(
+  uid: string,
+  snapshot: DocumentSnapshot,
+): readonly string[] {
+  if (!snapshot.exists()) throw new SharingServerError("not_authorized");
+  const member = parseMemberDocument(uid, plain(snapshot.data()));
+  if (!member) throw unreadable();
+  return member.addedItemIds;
 }
 
 const readCatalog = (entry: QueryDocumentSnapshot): MapCatalogEntry => ({
@@ -246,6 +271,7 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
           role: "host",
           joinedAt: serverTimestamp(),
           lastSeenAt: serverTimestamp(),
+          addedItemIds: [],
         });
         transaction.set(userRef(input.uid), listsData(input.lists));
       }),
@@ -282,6 +308,7 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
         for (const item of items)
           transaction.set(doc(itemsOf(roomId), item.itemId), {
             ...item.fields,
+            createdByUid: uid,
             rowVersion: 1,
             deleted: false,
             updatedByUid: uid,
@@ -366,7 +393,21 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
       );
     },
 
-    commitItemOperations: async (roomId, uid, operations) => {
+    commitItemOperations: async (roomId, uid, operations, author = "host") => {
+      // A device that is not the host's adds one item per write: the same
+      // write puts the item's ID into the account's own member document, and
+      // the rules let that list take one ID at a time (protocol 3.3, 5.5).
+      const adding =
+        author === "member" &&
+        operations.some((operation) => operation.kind === "create");
+      if (
+        adding &&
+        operations.filter((operation) => operation.kind === "create").length > 1
+      ) {
+        const failure = new SharingServerError("invalid_request");
+        failure.notApplied = true;
+        throw failure;
+      }
       // Until the reads are done nothing has been handed over for writing.
       let reading = true;
       try {
@@ -377,17 +418,35 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
             const references = operations.map((operation) =>
               doc(itemsOf(roomId), operation.itemId),
             );
-            const snapshots = await Promise.all(
-              references.map((reference) => transaction.get(reference)),
-            );
+            const [snapshots, ownMember] = await Promise.all([
+              Promise.all(
+                references.map((reference) => transaction.get(reference)),
+              ),
+              adding ? transaction.get(memberRef(roomId, uid)) : null,
+            ]);
             reading = false;
             const current = snapshots.map((snapshot) =>
               snapshot.exists()
                 ? readItemRecord(snapshot.id, snapshot.data())
                 : null,
             );
-            const decisions = operations.map((operation, index) =>
-              decideItemOperation(current[index], operation),
+            // The items this account added so far; null when the request adds
+            // none as a member.
+            const added = ownMember ? addedItemIdsOf(uid, ownMember) : null;
+            const decisions = operations.map(
+              (operation, index): OperationDecision => {
+                const decision = decideItemOperation(current[index], operation);
+                // The rules refuse the 51st item of one member, and an ID the
+                // list already holds. Answered here, where the reason is
+                // known, instead of by a refusal without one (SHR-ADD-005).
+                return added &&
+                  operation.kind === "create" &&
+                  decision.outcome === "write" &&
+                  (added.length >= SHARING_LIMITS.memberAddedItemCount ||
+                    added.includes(operation.itemId))
+                  ? { outcome: "invalid" }
+                  : decision;
+              },
             );
             const stopped = decisions.some(
               (decision) =>
@@ -412,15 +471,28 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
                 lastOperationId: operation.operationId,
                 lastOperationKind: operation.kind,
               };
-              if (operation.kind === "create")
+              // An item a member adds with a purchase status (the add of the
+              // focus mode) carries the purchase record with it, and so who
+              // recorded it (protocol 5.5). The host's adds are as before.
+              const bought =
+                operation.kind === "create" &&
+                added !== null &&
+                operation.fields.purchaseStatus !== "None";
+              if (operation.kind === "create") {
                 transaction.set(references[index], {
                   ...operation.fields,
                   ...management,
+                  createdByUid: uid,
                   deleted: false,
-                  purchaseUpdatedByUid: null,
-                  purchaseUpdatedAt: null,
+                  purchaseUpdatedByUid: bought ? uid : null,
+                  purchaseUpdatedAt: bought ? serverTimestamp() : null,
                 });
-              else if (operation.kind === "purchase")
+                if (added)
+                  transaction.update(memberRef(roomId, uid), {
+                    addedItemIds: [...added, operation.itemId],
+                    lastSeenAt: serverTimestamp(),
+                  });
+              } else if (operation.kind === "purchase")
                 transaction.update(references[index], {
                   ...operation.fields,
                   // The raise of the protection that goes with a purchase
@@ -443,7 +515,7 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
                   ...management,
                   deleted: true,
                 });
-              const purchase = operation.kind === "purchase";
+              const purchase = operation.kind === "purchase" || bought;
               return {
                 ...base,
                 outcome: "applied",
@@ -463,6 +535,10 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
                     : (before?.purchaseUpdatedAt ?? null),
                   lastOperationId: operation.operationId,
                   lastOperationKind: operation.kind,
+                  createdByUid:
+                    operation.kind === "create"
+                      ? uid
+                      : (before?.createdByUid ?? null),
                 },
               };
             });
@@ -607,6 +683,7 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
           role: "member",
           joinedAt: serverTimestamp(),
           lastSeenAt: serverTimestamp(),
+          addedItemIds: [],
         });
         transaction.set(userRef(input.uid), listsData(input.lists));
       }),

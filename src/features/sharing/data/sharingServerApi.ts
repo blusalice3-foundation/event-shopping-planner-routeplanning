@@ -31,6 +31,7 @@ import type {
   SharedRoute,
 } from "../domain/sharedMap";
 import type { ItemOperation } from "../domain/syncOperations";
+import type { SharingRole } from "../types";
 
 /** The signed-in account. The app holds no name or address of it. */
 export interface SharingUser {
@@ -195,11 +196,19 @@ export interface SharingServerApi {
    * Up to 100 changes of different items as one transaction (protocol 5.4):
    * every item is read first, and either all the changes that are still
    * needed are written or none is. A conflict is an answer, not a failure.
+   *
+   * `author` (default: the host) is what the device is in the room. A member
+   * who is not the host adds at most one item per request (protocol 5.5,
+   * `sharing-fs-v3`): the same write puts the item's ID into the account's
+   * own member document (`addedItemIds`). An add the account's limit of 50
+   * no longer takes is answered as `invalid`, and nothing is written
+   * (SHR-ADD-005). A request with more than one such add is rejected.
    */
   commitItemOperations(
     roomId: string,
     uid: string,
     operations: readonly ItemOperation[],
+    author?: SharingRole,
   ): Promise<ItemOperationResult[]>;
 
   /** Null: the room document does not exist. */

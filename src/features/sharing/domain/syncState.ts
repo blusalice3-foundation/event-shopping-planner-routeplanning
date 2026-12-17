@@ -117,6 +117,20 @@ export interface RoomRouteShareView {
   restoreDays: readonly string[];
 }
 
+/**
+ * Whether a member who is not the host can add an item to the room now
+ * (SHR-ADD-001, SHR-ADD-005):
+ *
+ * - `open`: it can. While the server cannot be reached, the add waits in the
+ *   attention list like every change of an item's content (SHR-ADD-007).
+ * - `own-limit`: the account has added its 50 items (deleted ones count).
+ * - `room-limit`: the room holds 300 items.
+ * - `unready`: the room has stopped, or the event has not been compared with
+ *   the room yet; an add made now could not be told from an item the device
+ *   holds beside the room (SHR-ADD-011).
+ */
+export type MemberAddState = "open" | "own-limit" | "room-limit" | "unready";
+
 export interface RoomSyncView {
   roomId: string;
   eventName: string;
@@ -152,6 +166,15 @@ export interface RoomSyncView {
   marks: ReadonlyMap<string, PurchaseMark>;
   /** When the server last confirmed that this device is up to date. */
   lastConfirmedAt: number | null;
+  /**
+   * The items of the room this device's account added (SHR-ADD-004): those
+   * the server holds as such and are not deleted, and the adds of this
+   * session the server has not answered yet. The same object until its
+   * content changes. Absent on the host's device, which changes every item.
+   */
+  ownItemIds?: ReadonlySet<string>;
+  /** Whether this device can add an item now. Absent on the host's device. */
+  memberAdd?: MemberAddState;
   /** Absent where the session does not share maps and routes. */
   maps?: RoomMapShareView;
   routes?: RoomRouteShareView;

@@ -83,15 +83,22 @@ export function findBlockedItemChange(
   if (!guard?.itemChangeBlockedReason || !previous || !next) return null;
   if (previous === next) return null;
   const before = new Map(previous.map((item) => [item.id, item]));
+  const added: ShoppingItem[] = [];
   for (const item of next) {
     const old = before.get(item.id) ?? null;
     before.delete(item.id);
     if (old === item) continue;
     const reason = guard.itemChangeBlockedReason(eventName, old, item);
     if (reason !== null) return { eventName, reason };
+    if (old === null) added.push(item);
   }
   for (const old of before.values()) {
     const reason = guard.itemChangeBlockedReason(eventName, old, null);
+    if (reason !== null) return { eventName, reason };
+  }
+  // Asked last: a save that passes here is not refused for this event.
+  if (added.length && guard.itemAdditionsBlockedReason) {
+    const reason = guard.itemAdditionsBlockedReason(eventName, added);
     if (reason !== null) return { eventName, reason };
   }
   return null;

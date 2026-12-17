@@ -82,7 +82,7 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
   const setGate = (over: Record<string, unknown> = {}) =>
     admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v2"],
+        protocolVersions: ["sharing-fs-v3"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,
@@ -183,6 +183,8 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
       [
         "block",
         "circle",
+        // sharing-fs-v3: who added the item (the host, for a room's first items).
+        "createdByUid",
         "deleted",
         "eventDate",
         "lastOperationId",
@@ -206,9 +208,10 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
         "url",
       ].sort(),
     );
+    expect(stored?.createdByUid).toBe("host");
     expect(
       await read(`sharingRooms/${created.roomId}/members/host`),
-    ).toMatchObject({ nickname: "ほすと", role: "host" });
+    ).toMatchObject({ nickname: "ほすと", role: "host", addedItemIds: [] });
     expect(await listAccountRooms(host)).toEqual({
       hostedRoomIds: [created.roomId],
       joinedRoomIds: [created.roomId],

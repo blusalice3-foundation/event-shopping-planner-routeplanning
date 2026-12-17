@@ -22,7 +22,11 @@ import {
   type MapPart,
   type RouteDocument,
 } from "../features/sharing/domain/sharedMap";
-import { decideItemOperation } from "../features/sharing/domain/syncOperations";
+import { SHARING_LIMITS } from "../features/sharing/domain/shareability";
+import {
+  decideItemOperation,
+  type OperationDecision,
+} from "../features/sharing/domain/syncOperations";
 import type {
   ItemOperationResult,
   MapCatalogEntry,
@@ -32,8 +36,10 @@ import type {
 } from "../features/sharing/data/sharingServerApi";
 
 /**
- * The server side of sharing, in memory, for tests. It refuses what the
- * rules refuse in the cases the client depends on; the rules themselves are
+ * The server side of sharing, in memory, for tests (`sharing-fs-v3`). It
+ * refuses what the rules refuse in the cases the client depends on (who may
+ * create an item, the 50 items of one member, who may change or delete an
+ * item); the rules themselves are
  * tested in the emulator (`npm run test:sharing-rules`,
  * `npm run test:sharing-client`). A refusal carries no reason, as on the
  * real server.
@@ -208,7 +214,7 @@ export function createFakeSharingWorld(
 
   const world: FakeSharingWorld = {
     gate: {
-      protocolVersions: ["sharing-fs-v2"],
+      protocolVersions: ["sharing-fs-v3"],
       createEnabled: true,
       joinEnabled: true,
       writesEnabled: true,
@@ -382,7 +388,7 @@ export function createFakeSharingWorld(
             throw new SharingServerError("revision_conflict");
           world.rooms.set(input.roomId, {
             roomId: input.roomId,
-            protocolVersion: "sharing-fs-v2",
+            protocolVersion: "sharing-fs-v3",
             eventLabel: input.eventLabel,
             hostUid: uid,
             status: "initializing",
@@ -402,6 +408,7 @@ export function createFakeSharingWorld(
             role: "host",
             joinedAt: now(),
             lastSeenAt: now(),
+            addedItemIds: [],
           });
           world.users.set(uid, input.lists);
         },
@@ -444,6 +451,7 @@ export function createFakeSharingWorld(
               purchaseUpdatedAt: null,
               lastOperationId: entry.operationId,
               lastOperationKind: "create",
+              createdByUid: uid,
             }),
           );
           for (const record of created) map.set(record.itemId, record);
@@ -490,27 +498,79 @@ export function createFakeSharingWorld(
                 .map((record) => ({ ...record }));
             },
           ),
-        commitItemOperations: async (roomId, author, requested) => {
+        commitItemOperations: async (
+          roomId,
+          author,
+          requested,
+          role = "host",
+        ) => {
           const room = readable(roomId);
           if (
             author !== uid ||
             room.status !== "open" ||
             !live(room) ||
             !world.gate?.writesEnabled ||
-            requested.length > 100 ||
-            // Only the host changes an item's content.
-            (room.hostUid !== uid &&
-              requested.some((operation) => operation.kind !== "purchase"))
+            requested.length > 100
           )
             throw denied();
           const map = itemsOf(roomId);
-          const decisions = requested.map((operation) =>
-            decideItemOperation(map.get(operation.itemId) ?? null, operation),
-          );
+          // As the client does it (protocol 5.5): a member's request carries
+          // one add at most, and the add is written together with the
+          // account's own member document.
+          const adding =
+            role === "member" &&
+            requested.some((operation) => operation.kind === "create");
+          if (
+            adding &&
+            requested.filter((operation) => operation.kind === "create")
+              .length > 1
+          )
+            throw new SharingServerError("invalid_request");
+          const own = membersOf(roomId).get(uid);
+          if (adding && !own) throw denied();
+          // The items this account added so far; null when the request adds
+          // none as a member.
+          const added = adding && own ? own.addedItemIds : null;
+          const decisions = requested.map((operation): OperationDecision => {
+            const decision = decideItemOperation(
+              map.get(operation.itemId) ?? null,
+              operation,
+            );
+            // The 51st item of one member, and an ID the list holds.
+            return added &&
+              operation.kind === "create" &&
+              decision.outcome === "write" &&
+              (added.length >= SHARING_LIMITS.memberAddedItemCount ||
+                added.includes(operation.itemId))
+              ? { outcome: "invalid" }
+              : decision;
+          });
           const stopped = decisions.some(
             (decision) =>
               decision.outcome === "conflict" || decision.outcome === "invalid",
           );
+          // What the rules refuse of the writes the request would make
+          // (protocol 3.3, 3.5). Every member changes the purchase record.
+          // Beyond that the host writes everything; another member adds an
+          // item of the app together with its own list, and changes or
+          // deletes what it added itself, but not where an item came from.
+          if (!stopped && room.hostUid !== uid)
+            requested.forEach((operation, index) => {
+              if (decisions[index].outcome !== "write") return;
+              if (operation.kind === "purchase") return;
+              const before = map.get(operation.itemId) ?? null;
+              const allowed =
+                operation.kind === "create"
+                  ? added !== null &&
+                    operation.fields.source === "app" &&
+                    operation.fields.sheetIdentityFingerprint === null
+                  : before?.createdByUid === uid &&
+                    (operation.kind === "delete" ||
+                      (operation.fields.source === before.fields.source &&
+                        operation.fields.sheetIdentityFingerprint ===
+                          before.fields.sheetIdentityFingerprint));
+              if (!allowed) throw denied();
+            });
           const { time, millis } = stamp();
           const written: ServerItemRecord[] = [];
           const results = requested.map((operation, index) => {
@@ -532,7 +592,13 @@ export function createFakeSharingWorld(
                 outcome: "not-attempted",
                 server: before ? { ...before } : null,
               } satisfies ItemOperationResult;
-            const purchase = operation.kind === "purchase";
+            // A member's add with a purchase status carries the purchase
+            // record with it; the host's add names nobody, as before.
+            const purchase =
+              operation.kind === "purchase" ||
+              (operation.kind === "create" &&
+                added !== null &&
+                operation.fields.purchaseStatus !== "None");
             const record: ServerItemRecord = {
               itemId: operation.itemId,
               rowVersion: decision.rowVersion,
@@ -548,6 +614,10 @@ export function createFakeSharingWorld(
                 : (before?.purchaseUpdatedAt ?? null),
               lastOperationId: operation.operationId,
               lastOperationKind: operation.kind,
+              createdByUid:
+                operation.kind === "create"
+                  ? uid
+                  : (before?.createdByUid ?? null),
             };
             written.push(record);
             // The request itself does not learn the server's times.
@@ -562,6 +632,18 @@ export function createFakeSharingWorld(
             } satisfies ItemOperationResult;
           });
           for (const record of written) map.set(record.itemId, record);
+          const addedNow = written.find(
+            (record) => record.lastOperationKind === "create",
+          );
+          if (added && own && addedNow) {
+            // The same write: the item's ID goes into the member's own list.
+            membersOf(roomId).set(uid, {
+              ...own,
+              addedItemIds: [...added, addedNow.itemId],
+              lastSeenAt: now(),
+            });
+            emitRoom(roomId);
+          }
           if (written.length) emitItems(roomId, written);
           return results;
         },
@@ -655,6 +737,7 @@ export function createFakeSharingWorld(
             role: "member",
             joinedAt: now(),
             lastSeenAt: now(),
+            addedItemIds: [],
           });
           world.users.set(uid, input.lists);
           emitRoom(input.roomId);

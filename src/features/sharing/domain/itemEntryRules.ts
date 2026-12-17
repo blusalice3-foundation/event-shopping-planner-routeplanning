@@ -4,6 +4,11 @@
  * before it changes the content, adds or deletes, and an entry over a limit
  * of the room is refused where it is typed. The check before saving
  * (`itemChangeGuard`) stays behind these as the last stop.
+ *
+ * Since `sharing-fs-v3` a member adds one item at a time and changes and
+ * deletes what its account added (SHR-ADD-001 to SHR-ADD-005). The rules
+ * for that are here; a screen gets them once it asks with the state of the
+ * room (`sharedItemEntryRules`).
  */
 import type {
   ItemEntryRules,
@@ -12,11 +17,14 @@ import type {
 import type { SharingRole } from "../types";
 import {
   MEMBER_ADD_REASON,
+  MEMBER_BULK_ADD_REASON,
   MEMBER_CONTENT_REASON,
   MEMBER_DELETE_REASON,
   UNKNOWN_ROLE_REASON,
+  memberAddBlockedReason,
 } from "./itemChangeGuard";
 import { SHARING_LIMITS } from "./shareability";
+import type { MemberAddState } from "./syncState";
 
 const FIELD_LABELS: Readonly<Record<ItemEntryTextField, string>> = {
   circle: "サークル名",
@@ -51,34 +59,86 @@ const limits = { textRefusal, quantityRefusal, priceRefusal };
 export const MEMBER_MAP_LAYOUT_REASON =
   "共有中のイベントでは、地図の取り込み、ブロックとホールの編集、使う地図の選択、ホールへの割り当ての変更は、共有を作成した人だけができます。";
 
+const allowed = (): null => null;
+
 const HOST_RULES: ItemEntryRules = Object.freeze({
   contentBlockedReason: null,
   addBlockedReason: null,
+  bulkAddBlockedReason: null,
   deleteBlockedReason: null,
+  itemContentBlockedReason: allowed,
+  itemDeleteBlockedReason: allowed,
   mapLayoutBlockedReason: null,
   ...limits,
 });
+/**
+ * A member's device with its entries closed, as they were before
+ * `sharing-fs-v3`: every item is taken as another account's.
+ */
 const MEMBER_RULES: ItemEntryRules = Object.freeze({
   contentBlockedReason: MEMBER_CONTENT_REASON,
   addBlockedReason: MEMBER_ADD_REASON,
+  bulkAddBlockedReason: MEMBER_ADD_REASON,
   deleteBlockedReason: MEMBER_DELETE_REASON,
+  itemContentBlockedReason: () => MEMBER_CONTENT_REASON,
+  itemDeleteBlockedReason: () => MEMBER_DELETE_REASON,
   mapLayoutBlockedReason: MEMBER_MAP_LAYOUT_REASON,
   ...limits,
 });
 const UNKNOWN_ROLE_RULES: ItemEntryRules = Object.freeze({
   contentBlockedReason: UNKNOWN_ROLE_REASON,
   addBlockedReason: UNKNOWN_ROLE_REASON,
+  bulkAddBlockedReason: UNKNOWN_ROLE_REASON,
   deleteBlockedReason: UNKNOWN_ROLE_REASON,
+  itemContentBlockedReason: () => UNKNOWN_ROLE_REASON,
+  itemDeleteBlockedReason: () => UNKNOWN_ROLE_REASON,
   mapLayoutBlockedReason: UNKNOWN_ROLE_REASON,
   ...limits,
 });
 
 /**
- * The rules for an event this device follows a room for. The same object is
- * returned for the same role, so a screen that reads it is not drawn again
- * without a change.
+ * A member's device with what `sharing-fs-v3` lets it do (SHR-ADD-001 to
+ * SHR-ADD-005): it adds one item at a time while the room can take it, and
+ * changes and deletes the items its account added. One object per state of
+ * the room, made once: adding an item makes no new rules.
  */
-export function sharedItemEntryRules(role: SharingRole | null): ItemEntryRules {
+const memberAddingRules = (state: MemberAddState): ItemEntryRules =>
+  Object.freeze({
+    contentBlockedReason: MEMBER_CONTENT_REASON,
+    addBlockedReason: memberAddBlockedReason(state),
+    bulkAddBlockedReason: MEMBER_BULK_ADD_REASON,
+    deleteBlockedReason: MEMBER_DELETE_REASON,
+    itemContentBlockedReason: (own: boolean) =>
+      own ? null : MEMBER_CONTENT_REASON,
+    itemDeleteBlockedReason: (own: boolean) =>
+      own ? null : MEMBER_DELETE_REASON,
+    mapLayoutBlockedReason: MEMBER_MAP_LAYOUT_REASON,
+    ...limits,
+  });
+const MEMBER_ADDING_RULES: Readonly<Record<MemberAddState, ItemEntryRules>> = {
+  open: memberAddingRules("open"),
+  "own-limit": memberAddingRules("own-limit"),
+  "room-limit": memberAddingRules("room-limit"),
+  unready: memberAddingRules("unready"),
+};
+
+/**
+ * The rules for an event this device follows a room for. The same object is
+ * returned for the same arguments, so a screen that reads it is not drawn
+ * again without a change.
+ *
+ * `memberAdd`: for a member who is not the host, whether the room can take
+ * an add now (`RoomSyncView.memberAdd`). With it the member's device adds
+ * and changes its own items; without it the entries of a member's device
+ * stay closed, as before `sharing-fs-v3`.
+ */
+export function sharedItemEntryRules(
+  role: SharingRole | null,
+  memberAdd?: MemberAddState,
+): ItemEntryRules {
   if (role === "host") return HOST_RULES;
-  return role === "member" ? MEMBER_RULES : UNKNOWN_ROLE_RULES;
+  if (role !== "member") return UNKNOWN_ROLE_RULES;
+  return memberAdd === undefined
+    ? MEMBER_RULES
+    : MEMBER_ADDING_RULES[memberAdd];
 }

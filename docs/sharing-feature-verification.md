@@ -5,8 +5,10 @@
 > 試験を6.2dに書いた）
 >
 > 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。**未実装**）の試験の
-> 計画を、6.2eと6.2fに書いた。同じ日に、rulesとrulesの試験だけを作った（実行計画11章の段1）。
-> clientの試験は、まだ無く、要件ごとの状態は`NOT AVAILABLE`のままである
+> 計画を、6.2eと6.2fに書いた。同じ日に、rulesとrulesの試験を作り（実行計画11章の段1）、追加の
+> clientの土台と、そのunit、integration、emulatorの試験を作った（段2。6.2e）。追加の画面の試験
+> （段3）と、受け渡しのclientの試験（段4から後）は、まだ無い。要件ごとの状態は、画面まで揃う
+> までは`NOT AVAILABLE`のままである（trace matrix 17章）
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -854,10 +856,12 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
 ### 6.2e memberによるitemの追加
 
 2026-12-17に追加した（`SHR-ADD-001`〜`SHR-ADD-012`。server契約は`sharing-fs-v3`。
-[protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。clientは**未実装**である。rulesと
-rulesの試験は、2026-12-17に作った（段1。下の「rules」の箇条は、作った試験の内容である）。unitから
-後は、作る試験の計画で、試験は、まだ無い（`NOT AVAILABLE`）。段は、実行計画11.3の段である。fileの
-名前は、既にあるものへ足す場合はそのfile、新しいものは案である。
+[protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。rulesとrulesの試験は、2026-12-17に
+作った（段1。下の「rules」の箇条は、作った試験の内容である）。clientの土台と、「unit（段2）」
+「clientとemulator（段2）」の試験は、同じ日に作った（段2。それぞれの末尾の「段2で作った試験」に、
+fileと内容を書いた）。画面（integration）と2つのbrowserの試験は、作る試験の計画で、試験は、まだ
+無い（`NOT AVAILABLE`。段3）。段は、実行計画11.3の段である。fileの名前は、既にあるものへ足す場合は
+そのfile、新しいものは案である。
 
 rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-items.test.mjs`、
 `rules-members.test.mjs`）:
@@ -907,11 +911,58 @@ unit（段2）:
   「要確認」（送れなかった変更）として示すこと。追加した人が退出・removeされた後、itemが残ること。
   hostの端末の、追加・変更・削除・「アイテム更新」の動きが変わらないこと。
 
+段2で作った試験（unitとintegration。2026-12-17）:
+
+- `domain/itemChangeGuard.test.ts`: 役割×自分のitemかどうか、での、追加・内容の変更・削除・購入の
+  記録。memberの追加は`source`が`app`のものだけ。自分のitemでも`source`と
+  `sheetIdentityFingerprint`は変えられない。`sharedItemAdditionsBlockedReason`（2件以上、50件、300件、
+  確認できていない）。
+- `app/state/eventEditGuard.test.ts`: 保存の全体の追加を、`itemAdditionsBlockedReason`へ渡すこと。
+  口が無い場合（共有を無効にしたbuild）は、今までどおりであること。
+- `domain/itemEntryRules.test.ts`: `memberAdd`の値ごとの追加の理由、まとめての追加の理由、itemごとの
+  内容の変更と削除、objectが同じ参照であること。
+- `domain/sharedItem.test.ts`、`domain/roomDocuments.test.ts`、`data/sharingRoomActions.test.ts`:
+  `createdByUid`の読み方（無い、null、文字列、それ以外）、`addedItemIds`の読み方（無い、50件、
+  51件、文字列でない要素）、版の定数、控えへ`createdByUid`を保存すること。
+- `bridge/sharingBridge.test.ts`: 保存の検査が、同期の状態の`ownItemIds`と`memberAdd`を使うこと。
+- `data/sharingSync.memberAdd.test.ts`（新規。作り物のserver。計画の`sharingSync.test.ts`へ足す
+  代わりに、fileを分けた）: memberの追加が1件だけの要求で送られ、全員へ届くこと。購入済の追加。
+  同じ保存の購入の記録の変更が、次の要求になること。続けて2回の追加。同時の2件以上と、`app`で
+  ない追加を、送らずに戻すこと。自分のitemの変更・削除と、serverの答えの前の変更。他人のitemの
+  変更の拒否。hostによる、memberのitemの変更。開き直した後も、自分のitemであること。追加した人が
+  抜けた後も、itemが残ること。50件（端末が始めない、serverが拒否したときは消して`failed`）と300件。
+  止まっている間は`unready`。つながっていない間の追加・変更・削除（`offline`、outboxは空）。答えを
+  失った追加の再送。結び付けた端末の余分なitemを送らないこと（`SHR-ADD-011`）。hostのまとめての
+  追加が、今までどおりであること。
+- `hooks/memberAddEntry.integration.test.tsx`（新規）: 自分のitemの集合の購読（値の変わった行だけが
+  描き直される）、itemごとの入口の判定、`useMemberAddState`。画面そのものの試験ではない。
+- 版の変更に合わせて直した既存の試験: `domain/diagnostics.test.ts`、`data/roomService.test.ts`、
+  `data/sharingSync.offline.test.ts`（前の版として、`sharing-fs-v1`と`sharing-fs-v2`の両方を確かめる
+  形にした）、`components/`の5つのintegrationの試験（member文書の形と、版の文字列だけ）。検査の
+  内容は、弱めていない。
+
 clientとemulator（`npm run test:sharing-client`。段2）:
 
 - memberの作成が、itemと、自分のmember文書の`addedItemIds`を、1つの書込で置くこと。50件を超える
   作成が拒否されること。作成者の更新と削除が通り、ほかのmemberのものは拒否されること。focus modeで
   「購入済」として追加したitemが、購入の記録を持って作られること。
+
+段2で作った試験（emulator。2026-12-17。`data/sharingMemberAdd.emulator.test.ts`を新しく作り、
+`package.json`の`test:sharing-client`へ足した）:
+
+- clientが作るroomが`sharing-fs-v3`で、member文書に空の一覧、itemに`createdByUid`があること
+  （`data/roomService.emulator.test.ts`にも、fieldの検査を足した）。
+- memberの作成（itemと一覧が1つの書込。`lastSeenAt`が進む）。購入済の追加の印。同じIDの再送が
+  `confirmed`になること。memberの要求に2件の作成があると`invalid_request`になること。追加と購入の
+  記録を、同じ要求で送れること。`app`でない`source`と、一覧へ足さない作成が、rulesで拒否される
+  こと。hostの追加が今までどおりであること。
+- 50件目が通り、51件目が`invalid`になること。削除しても枠が戻らないこと。別のmemberの枠は別で
+  あること。
+- 作成者の変更と削除。ほかのmemberの変更の拒否と、購入の記録の更新。作成者が、hostのitemを
+  変えられないこと。`source`を変えられないこと。hostによる、memberのitemの変更。
+- 追加した人が退出した後も、itemが残り、hostが変えられ、抜けた人は変えられないこと。
+- 3台の同期（host、追加するmember、別のmember）が、追加、変更、購入の記録、削除で揃うこと。
+  50件に達したaccountの端末が、追加を始めないこと。
 
 画面（integration。段3）:
 
@@ -938,6 +989,10 @@ clientとemulator（`npm run test:sharing-client`。段2）:
   未確認のままである。
 - 読み書き回数は、段10で、`npm run measure:sharing-emulator`の想定へ足して測る（運用計画8.6）。
 - 2人が同時に追加して、roomの合計が300件を超える場合（rulesでは守れない。要件4.14）。
+- 段2の時点で、試験が無いもの: memberの端末の画面からの追加（入口は、段3まで閉じている。段2の
+  試験は、保存してあるitemを直接変える形と、serverとの境界を直接呼ぶ形で行った）。removeされた
+  人のitem（退出だけを試した。rulesの試験には、removeがある）。つながっていない間に追加し、tabを
+  開き直した場合（送れなくなる。設計19.2の「決めていない点」）。
 - 実際のaccount、test用project、Androidの実機での確認は、段11で行う。
 - screen readerと、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、確認の対象に
   しない）。
