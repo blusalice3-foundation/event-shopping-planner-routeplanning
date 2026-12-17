@@ -31,7 +31,7 @@ import {
 // event before the room exists, as two people who imported the same sheet.
 
 const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度）の変更は、共有を作成した人だけができます。";
+  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した人だけができます。";
 
 const MEMBER_ADD_REASON =
   "共有中のイベントでは、品目の追加は、共有を作成した人だけができます。";
@@ -258,11 +258,19 @@ test("two browsers converge on purchase records, and a received change asks noth
   await closeSyncPanel(host.page);
   await unread(host.page, false);
   // A received change is not an operation of this device's user: nothing is
-  // asked, and the item's protection is not changed by it.
+  // asked. The member's purchase raised the item's protection by one step
+  // ("保護なし" to "削除のみ許可"), and the room carries that to this device
+  // as well (SHR-DEV-003): the receiving device does not raise it by itself.
   await expect(host.page.getByRole("dialog")).toHaveCount(0);
   await expect(
     card(host.page, "item-1").getByRole("button", {
-      name: "保護なし",
+      name: "削除のみ許可",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    card(member.page, "item-1").getByRole("button", {
+      name: "削除のみ許可",
       exact: true,
     }),
   ).toBeVisible();
