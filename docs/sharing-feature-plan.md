@@ -3276,16 +3276,17 @@ readの合計は8,700（無料枠の17.4%）、rulesの参照を足して11,479�
 
 ### 10.3 段ごとのcommit
 
-| 段  | commit             | 内容                                                                                |
-| --- | ------------------ | ----------------------------------------------------------------------------------- |
-| 1   | `2d41352`          | hostの別の端末が、roomの地図を消さないようにする（不具合の修正）                    |
-| 2   | `f5227f3`          | rulesとprotocolを`sharing-fs-v2`にする（itemの4 field、保護設定の引き上げ）         |
-| 3   | `ff2420e`          | itemのURL、保護設定、取り込み元、照合用の値を、clientで送受信する。URLのlinkの判定  |
-| 3   | `68fd05c`          | hostだけの文書（eventの表の場所）                                                   |
-| 4   | `8bea68e`          | 自分の回る順番を、別の端末へ戻す（判定、質問、button）                              |
-| 5   | `ff3e7b0`          | 2つのbrowserでの試験（`sharing-device-recovery.spec.ts`）                           |
-| 5   | `7e6839c`          | 既にあるbrowser試験（`sharing-sync.spec.ts`）の期待値を、変えた動作に合わせる       |
-| 6   | この章を含むcommit | 6つの文書（要件、protocol、設計、検証計画、trace matrix、運用計画）、README、この章 |
+| 段  | commit         | 内容                                                                                   |
+| --- | -------------- | -------------------------------------------------------------------------------------- |
+| 1   | `2d41352`      | hostの別の端末が、roomの地図を消さないようにする（不具合の修正）                       |
+| 2   | `f5227f3`      | rulesとprotocolを`sharing-fs-v2`にする（itemの4 field、保護設定の引き上げ）            |
+| 3   | `ff2420e`      | itemのURL、保護設定、取り込み元、照合用の値を、clientで送受信する。URLのlinkの判定     |
+| 3   | `68fd05c`      | hostだけの文書（eventの表の場所）                                                      |
+| 4   | `8bea68e`      | 自分の回る順番を、別の端末へ戻す（判定、質問、button）                                 |
+| 5   | `ff3e7b0`      | 2つのbrowserでの試験（`sharing-device-recovery.spec.ts`）                              |
+| 5   | `7e6839c`      | 既にあるbrowser試験（`sharing-sync.spec.ts`）の期待値を、変えた動作に合わせる          |
+| 6   | `3199033`      | 6つの文書（要件、protocol、設計、検証計画、trace matrix、運用計画）、README、この章    |
+| 7   | その次のcommit | 10.5へ、release buildを使う検査（アクセシビリティ、一般機能のbrowser試験）の結果を足す |
 
 `58efd93`からの差分は、文書を除いて93 file（6,646行の追加、288行の削除）である。
 `firebase/firestore.rules`は49行を足した。`firebase/firestore.indexes.json`は、変えていない。
@@ -3317,19 +3318,21 @@ memberの印）は、変えていない（下の検査で確かめた範囲で�
 対象は、commit `ff3e7b0`のcodeと、`7e6839c`の試験である（その後のcommitは、文書だけを変えた）。
 Node.js 24.19.0、npm 11.19.0。
 
-| 検査                                                                                                                              | 結果                                                                      |
-| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `npm run typecheck`                                                                                                               | 通過                                                                      |
-| `npm run lint`（warningも0件）                                                                                                    | 通過                                                                      |
-| `npm run format:check`                                                                                                            | 通過                                                                      |
-| `npm run test:encoding`                                                                                                           | 通過（1,460 file。LFが1,456、CRLFが3、改行なしが1。BOMなし）              |
-| `verify:architecture`、`verify:test-project-membership`、`verify:dependency-usage`、`verify:csp-policy`、`verify:provider-policy` | 通過                                                                      |
-| `npm run test:unit`                                                                                                               | 289 file、4,308件が通過（41件はskip。emulatorの試験は、ここでは動かない） |
-| `npm run test:integration`                                                                                                        | 98 file、1,702件が通過（88件はskip）                                      |
-| `npm run test:worker`                                                                                                             | 11 file、309件が通過                                                      |
-| `npm run test:sharing-rules`（emulator）                                                                                          | 231件が通過                                                               |
-| `npm run test:sharing-client`（emulator）                                                                                         | 4 file、41件が通過                                                        |
-| `npm run test:sharing-browser`（emulator、Chromium）                                                                              | 25件が通過（下の注）                                                      |
+| 検査                                                                                                                              | 結果                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run typecheck`                                                                                                               | 通過                                                                             |
+| `npm run lint`（warningも0件）                                                                                                    | 通過                                                                             |
+| `npm run format:check`                                                                                                            | 通過                                                                             |
+| `npm run test:encoding`                                                                                                           | 通過（1,460 file。LFが1,456、CRLFが3、改行なしが1。BOMなし）                     |
+| `verify:architecture`、`verify:test-project-membership`、`verify:dependency-usage`、`verify:csp-policy`、`verify:provider-policy` | 通過                                                                             |
+| `npm run test:unit`                                                                                                               | 289 file、4,308件が通過（41件はskip。emulatorの試験は、ここでは動かない）        |
+| `npm run test:integration`                                                                                                        | 98 file、1,702件が通過（88件はskip）                                             |
+| `npm run test:worker`                                                                                                             | 11 file、309件が通過                                                             |
+| `npm run test:sharing-rules`（emulator）                                                                                          | 231件が通過                                                                      |
+| `npm run test:sharing-client`（emulator）                                                                                         | 4 file、41件が通過                                                               |
+| `npm run test:sharing-browser`（emulator、Chromium）                                                                              | 25件が通過（下の注）                                                             |
+| `npm run test:a11y`（release build、Chromium）                                                                                    | 2件が通過（commit `3199033`のbuild）                                             |
+| `npm run test:browser:functional`（release build、Chromium、4並列）                                                               | 628件が通過、54件はskip（13.4分。commit `3199033`のbuild。失敗と、再試行は無い） |
 
 - 共有のbrowser試験は、最初の全体の実行で、`sharing-sync.spec.ts`の3件が失敗した（22件は通過）。
   3件とも、意図して変えた動作を、前の期待値で確かめていた: memberへの断りの文に「URL、保護設定」が
@@ -3338,6 +3341,10 @@ Node.js 24.19.0、npm 11.19.0。
   流し直して、25件が通った。製品のcodeは、変えていない。
 - 段3と段4のcommitの時点では、共有のbrowser試験の全体を流していなかった（新しいspecだけを
   流していた）。上の3件は、この最後の検査で見つかった。
+- release buildを使う2つの検査は、この作業ツリー（pathが長い）では、そのままでは「source dirty」で
+  止まった。gitが、long pathの設定なしでは、`artifacts/`の追跡fileを読めず、変更ありと返すためで
+  ある（追跡fileに、未commitの変更は無かった）。検査のprocessだけに`core.longpaths`を渡して
+  流した（設定fileと、検査の内容は、変えていない）。
 - 性能4群は、測っていない（性能未確認）。`npm run test:coverage`、`npm run verify:audit`、
   `npm run quality:local`の残りの検査は、流していない。
 
