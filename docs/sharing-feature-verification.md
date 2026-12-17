@@ -4,6 +4,9 @@
 > 足した試験と、gateの状態は、2026-12-14に書いた。2026-12-17に、別の端末での復旧（`sharing-fs-v2`）の
 > 試験を6.2dに書いた）
 >
+> 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。**未実装**）の試験の
+> 計画を、6.2eと6.2fに書いた。どちらの節の試験も、まだ無く、状態は`NOT AVAILABLE`である
+>
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
 >
@@ -559,6 +562,8 @@ devtoolsでの確認（2026-12-16 09:11〜09:21。記録は`artifacts/sharing-m6
 | route             | `SHR-ROUTE-*`              | unit、rules、multi-client               | 他のmemberのrouteの表示            |
 | 実行列の印        | `SHR-MARK-*`               | unit、integration、rules、E2E           | 実際の地図での印の見え方           |
 | 別の端末での復旧  | `SHR-DEV-*`                | unit、integration、rules、emulator、E2E | 実際のaccountの2つの端末、実際の表 |
+| memberによる追加  | `SHR-ADD-*`                | unit、integration、rules、emulator、E2E | 実際のaccountの2つの端末           |
+| 実行列の受け渡し  | `SHR-HAND-*`               | unit、integration、rules、emulator、E2E | 実際の地図、狭い画面、2つの端末    |
 | 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race               | conflict dialog                    |
 | offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab         | sleep／PWA復帰                     |
 | lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                    | leave／close／fallback             |
@@ -845,6 +850,192 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
   routeと表の場所について、unitだけで行った）。
 - 狭い画面での、質問とbuttonの収まり方（browser試験は、desktopの幅で行った）。
 
+### 6.2e memberによるitemの追加
+
+2026-12-17に追加した（`SHR-ADD-001`〜`SHR-ADD-012`。server契約は`sharing-fs-v3`。
+[protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。**未実装**である。この節は、作る
+試験の計画で、試験は、まだ1つも無い（`NOT AVAILABLE`）。段は、実行計画11.3の段である。fileの名前は、
+既にあるものへ足す場合はそのfile、新しいものは案である。
+
+rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-items.test.mjs`、
+`rules-members.test.mjs`）:
+
+- 通るもの: active memberによる、条件を満たすitemの作成（roomが`open`、`source`が`app`、
+  `sheetIdentityFingerprint`がnull、`createdByUid`が本人、同じ書込で、そのIDを自分の`addedItemIds`へ
+  1件足す）。50件目の作成。作成者による、自分のitemの`content`の更新と`delete`。hostによる、memberが
+  追加したitemの`content`の更新と`delete`。ほかのmemberによる、そのitemの購入の記録の更新。hostの、
+  今までの経路での作成（`initializing`と`open`。`addedItemIds`を使わない）。
+- 拒否されるもの（protocol 6.2）: memberでない人・退出した人による作成、`createdByUid`の詐称、
+  `addedItemIds`に載せない作成、51件目、1回の書込での複数の作成、`source`が`app`でない作成、
+  `sheetIdentityFingerprint`を持つ作成、`initializing`のroomでのmemberの作成、他人のitemの内容の
+  変更と削除、`createdByUid`の書き換え（hostによるものを含む）、作成者による`source`と
+  `sheetIdentityFingerprint`の変更、`addedItemIds`を減らす更新、他人の`addedItemIds`の書き換え、
+  `createdByUid`または`addedItemIds`の欠けた文書、終了・期限切れのroomとserver gateがOFFのときの作成。
+- 今までの試験のうち、「memberによる商品内容、追加、削除」の拒否は、「memberによる、他人のitemの
+  商品内容の変更と削除」「条件を満たさない追加」へ改める。member文書の更新（最終確認時刻、nickname、
+  色）が、`addedItemIds`を変えずに通ること。
+- 未決の点（追加した人によるURLと保護設定の変更、参加し直した人の扱い。要件4.14の末尾）は、
+  決まった内容で、試験を足す。
+
+unit（段2）:
+
+- 保存の時点の検査（`domain/itemChangeGuard.test.ts`）: 役割（host、member、未確認）×自分が追加した
+  itemかどうか、のそれぞれで、追加、内容の変更、削除、購入の記録の変更が、通る／断られること。
+  memberの追加が、1回の保存で1件までであること。1件でも断ると、保存の全部を捨てること（今までと
+  同じ）。
+- 入力の規則（`domain/itemEntryRules.test.ts`）: 追加の理由（まとめての追加はhostだけ、50件に
+  達した、roomが300件に達した、役割を確認できていない）。itemごとの、内容の変更と削除の判定。規則の
+  objectが、追加のたびに作り直されないこと。共有していないeventでは、今までと同じ参照の値を返す
+  こと。
+- 共有projection（`domain/sharedItem.ts`の試験）: `createdByUid`の送受信。`sharing-fs-v2`のときに
+  保存したreplica（`createdByUid`が無い）の読み方。端末のitemに、fieldを足さないこと。
+- 同期（`data/sharingSync.test.ts`。作り物のserver）: memberの端末が、`create`と、自分のitemの
+  `content`、`delete`を送ること。他人のitemの内容の変更と、2件以上の追加は、送らずに戻すこと。
+  roomの合計が300件のとき、送らないこと。つながっていない間の追加と、自分のitemの変更・削除が、
+  「要確認」（種類`offline`）へ入り、outboxへ入らないこと。serverが拒否したとき、端末のitemを消し、
+  「要確認」（送れなかった変更）として示すこと。追加した人が退出・removeされた後、itemが残ること。
+  hostの端末の、追加・変更・削除・「アイテム更新」の動きが変わらないこと。
+
+clientとemulator（`npm run test:sharing-client`。段2）:
+
+- memberの作成が、itemと、自分のmember文書の`addedItemIds`を、1つの書込で置くこと。50件を超える
+  作成が拒否されること。作成者の更新と削除が通り、ほかのmemberのものは拒否されること。focus modeで
+  「購入済」として追加したitemが、購入の記録を持って作られること。
+
+画面（integration。段3）:
+
+- memberの端末で、4つの入口（listの「＋」、focus mode、地図のpopup、追加の画面の1件追加）が開く
+  こと。追加の画面が、memberの端末では、1件追加だけを出すこと（貼り付け、CSV、表のURLを出さない）。
+  参加日に、そのeventにある日だけが出ること。
+- 断る文（理由ごと）。自分が追加したitemでは、編集と削除の入口が開き、他人のitemでは、今までどおり
+  止まること。品目の編集dialogの「追加した人」の1行。listの行と地図に、追加した人の印が増えない
+  こと。
+- 作成のdialogとroomの画面に、設定が増えていないこと。room作成前と参加前の文面（設計16.1）。
+- hostの端末と、共有していないeventの画面が、変わらないこと。
+
+2つのbrowser（`npm run test:sharing-browser`。段3。新しいspec）: 設計19.2の「場合ごとの扱い」の表の
+各行。
+
+- memberが追加したitemが、hostとほかのmemberの端末へ届き、お知らせに出る。追加した人が内容を変え、
+  削除できる。ほかのmemberは、購入の記録だけを変えられる。
+- 50件の枠を超えた追加が、断られる。hostの「アイテム更新」で、memberが追加したitemが消えない。
+- 追加した人が退出した後、itemが残り、hostが削除できる。
+
+確かめないもの、未確認のまま残るもの:
+
+- 性能4群は、測らない（`SHR-DEC-056`。15章）。行の描画と、入力の規則の購読に触れるので、性能は
+  未確認のままである。
+- 読み書き回数は、段10で、`npm run measure:sharing-emulator`の想定へ足して測る（運用計画8.6）。
+- 2人が同時に追加して、roomの合計が300件を超える場合（rulesでは守れない。要件4.14）。
+- 実際のaccount、test用project、Androidの実機での確認は、段11で行う。
+- screen readerと、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、確認の対象に
+  しない）。
+
+### 6.2f 実行列のitemの受け渡し
+
+2026-12-17に追加した（`SHR-HAND-001`〜`SHR-HAND-018`。server契約は`sharing-fs-v3`。
+[protocol](./sharing-feature-protocol.md) 3.13、4.5、5.7、5.11。設計19.3〜19.8）。**未実装**である。
+この節は、作る試験の計画で、試験は、まだ1つも無い（`NOT AVAILABLE`）。
+
+rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/tests/rules-handoffs.test.mjs`。
+`package.json`の`test:sharing-rules`へpathを書き足す）:
+
+- 通るもの: active memberによる`give`と`take`の作成。「誰でも」（`takerUid`がnull）の`give`。
+  protocol 4.5の表の各遷移（取り消す、受ける、断る、`done`、終わった申し出の開き直し）。active memberの
+  read。渡す側、受け取る側、hostによる削除（hostは、roomの状態によらない）。
+- 拒否されるもの（protocol 6.2）: memberでない人・退出した人・別のroomの人のread／write、IDと中身の
+  不一致、他人を名乗る申し出、相手でない人による受諾、2回目の受諾（2人が同時に受けたときの、後の
+  1人）、「誰でも」の申し出を断ること、終わった申し出への応答、`rowVersion`を進めない更新、未知fieldと
+  未知の`status`、`take`で`takerUid`がnullのもの、`holderUid`と`takerUid`が同じもの、`closed`／
+  期限切れのroomでのwrite、server gateがOFFのときのwrite、当事者でもhostでもない人による削除。
+- 退出とremoveの書込に、申し出の削除を足した後も、今までの退出とremoveの試験が通ること。
+- 未決の点（protocol 3.13の末尾）は、決まった内容で、試験を足す。rulesが、参照する文書の数と式の数の
+  制約に収まること、`handoffId`の長さと文字（protocol 6.3）も、ここで確かめる。
+
+unit（段4、5、7、8、9）:
+
+- 申し出の状態の計算（新しい`domain/handoffs.ts`の試験。段4）: 立場（渡す側、受け取る側、当事者で
+  ない人）と、`kind`と、`status`の組み合わせから、「自分宛ての申し出」「自分が出した申し出」
+  「受託アイテム」「申し出中の印を出すitem」「自分の端末がこれから行う出し入れ」が求まること。
+  開き直し。反映済みの記録（同じ版では1回だけ。渡した後にもう一度入れたitemを、外さないこと）。
+  active memberでない人の申し出と、削除されたitemの申し出を、無視すること。受託アイテムの数。
+- 同期（`data/sharingSync.test.ts`。作り物のserver。段4）: 申し出る、受ける、断る、取り消す、`done`の
+  書込。「誰でも」を2人が受けたとき、通るのは1人で、もう1人の実行列が変わらないこと。つながって
+  いない間は、理由を示して断り、outboxへ入れないこと。届いていた申し出が、最後に受け取った内容で
+  残ること。再読み込みの後も、反映済みの記録が残ること。その日のrouteを比べ終わっていない端末では、
+  出し入れを待つこと。itemが削除されたとき、当事者の端末が申し出を消すこと。
+- 実行列への出し入れ（`features/consistency/domain/externalRoutes.ts`の試験。段5）: IDを指定して、
+  足す（仮の位置。hallの順に合う位置）、外す、入れ直す。その日のmodeを変えないこと。eventに無いitem、
+  その日のものでないitemを、足さないこと。変わらないときは、保存しないこと。drag、範囲選択、
+  dialogの操作中は、待つこと。
+- 位置を決める計算（段7）: 地図で選んだ位置への入れ直し（`utils/mapSmartInsert.ts`。hallまたは優先度が
+  違う位置を断ること）。2列の画面での入れ直し。最初の表示位置（focus modeの記録。無ければ、実行列の
+  最初の「残り」のスペース）。
+- 限数（段8、9）: 残りの数。これまでの数と今回の購入数からの合計（`utils/purchaseQuantity.ts`）。
+  合計が予定の数量になったときの扱い。引継ぎ中でないitemの入力が、変わらないこと。引継ぎ中の限数の
+  itemが、受け取った側で「残り」になること（`utils/executionVisitIndex.ts`、
+  `features/space-navigation/domain/statusSegments.ts`）。引継ぎ中でない限数のitemと、共有していない
+  eventでは、今までどおり、済みとして数えること。
+
+clientとemulator（`npm run test:sharing-client`。段4）:
+
+- 申し出の作成、受諾、`done`、削除が、実際のrulesで通ること。2つのclientが同時に受けたとき、通るのは
+  1つであること。退出、remove、終了で、申し出が消えること。
+
+画面（integration。段6、7、8）:
+
+- 自分の実行列の行の「メンバーへ渡す」（相手の一覧、「誰でも」、「未確認」の表示。複数の行をまとめて
+  渡す）。印を押して開く表示の「このアイテムを引き受ける」。
+- 同期のpanelの「受け渡し」の節（受ける、断る、取り消す）。同期のiconの、自分宛ての申し出の印と、
+  受託アイテムの数（今の数字と色が、変わらないこと）。appの通知が、届いたときに1回だけ出ること。
+- listの行と地図のcellの、申し出中の印。候補列のfilterが、自分宛ての申し出のitemを隠さないこと。
+- 受託アイテムのwindow（一覧、購入状態の変更、「位置を決める」「受託を終える」「別のメンバーへ渡す」）。
+  購入状態か購入数を変えると、一覧から外れること。
+- 位置を決める画面（地図と、スペース一覧を元にした2列。buttonでの切り替え。keyboardとbuttonでの操作。
+  閉じても、itemが仮の位置に残ること。画面を開いている間に受けたitemが、足されること。listの画面が
+  「編集」modeでなくても開けること）。
+- 限数の入力の、引継ぎ中の形（これまでの数、今回の購入数）。「事後通販･頒布可否確認」の画面の「渡す」
+  （共有中で、対象に、限数で自分の実行列にあるitemが含まれるときだけ出ること。売切だけのときと、
+  共有していないeventでは、出ないこと）。
+- 送受信を担当していないtabでは、受け渡しの操作が出ないこと。
+- 新しい表示に、読み上げ用の領域（`role="status"`、`aria-live`）が無いこと。buttonとdialogの名前、
+  focusの位置。`npm run test:a11y`と、画面の試験の中のaxeの検査が通ること（段6、7）。
+
+2つ以上のbrowser（`npm run test:sharing-browser`。段6、7。新しいspec）: 設計19.8の表の各行。
+
+- 「渡す」: Aが渡し、Bが受けると、Bの実行列へ入り、Aの実行列から外れる。Bが断ると、どちらも
+  変わらない。Aが取り消せる。
+- 「引き受ける」: Bが申し出ると、すぐBの実行列へ入る。Aが応じると、Aの実行列から外れる。応じ
+  なければ、2人とも持ったままになり、今の印が出る。
+- 「誰でも」: 2人が受けたとき、通るのは1人である（3つのbrowser）。
+- Aがつながっていない間にBが受けたとき、Aがつながった時に外れる。それまで、Bの行に印が出る。
+- 再読み込みの後も、自分宛ての申し出と、受託アイテムが残る。
+- 退出、remove、終了で、申し出と受託アイテムの表示が消える。
+- 限数のitemを渡し、受け取った側が買い足すと、合計が全員へ届き、受託アイテムから外れる。
+
+回帰（段ごとと、段10）:
+
+- `test:unit`、`test:integration`、`test:worker`、`test:sharing-rules`、`test:sharing-client`、
+  `test:sharing-browser`、`test:a11y`、`test:browser:functional`（手元は4並列）。
+- 共有していないeventでの、地図のスマート挿入、スペース一覧、限数の入力、「事後通販･頒布可否確認」の
+  画面、実行列の「残り」の計算、listの列の移動と並べ替えの条件（`SHR-HAND-018`）。
+- 別の端末での復旧（6.2d）と、他のmemberの実行列の印とfilter（6.2c）の試験が、通ること。
+
+確かめないもの、未確認のまま残るもの:
+
+- 性能4群は、測らない（`SHR-DEC-056`。15章）。段9は、買い物の操作の中心の計算（実行列の「残り」）に
+  触れる。測らないことで残るriskを、実装の記録（実行計画11章）に書く。新しい画面のdragは、性能
+  試験群（`range`／`drag`／`transfer`）の測定の対象ではない。
+- 読み書き回数は、段10で測る（運用計画8.6）。
+- 狭い画面（スマートフォンの幅）での、2列の画面、受託アイテムのwindow、同期のiconの2つの数字の
+  収まり方は、段7で、実物で確かめる。
+- focus modeで、表示している場所のitemが、外からの変更で実行列を出入りしたときの動きは、段5で、
+  実物で確かめる。
+- 同じaccountを2台で使っているときの、受け渡しの動き（設計19.8）。
+- 実際のaccount、test用project、Androidの実機での確認は、段11で行う。
+- screen readerと、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、確認の対象に
+  しない）。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。
@@ -860,7 +1051,8 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
 - 受信した変更の反映で、`protectionLevel`の自動変更、確認dialog、価格の必須検査が起きない。
 - 受信した変更の反映で、outbox entryが作られない（送り返さない）。
 - 未確定の端末変更があるitemは、受信で上書きされない。
-- hostではないmemberの、商品内容の編集、追加、削除の入口が止まる。
+- hostではないmemberの、商品内容の編集、追加、削除の入口が止まる（`sharing-fs-v3`では、1件ずつの
+  追加と、自分が追加したitemの編集と削除は、開く。6.2e。未実装）。
 
 ## 7. local永続化
 
@@ -1827,6 +2019,12 @@ buildでの測定の結果は、実行計画5.7にある（commit `ec50cd5`で�
 release候補`19abf29`での測定（2026-12-16。4章の「性能の測定の1回目」と「2回目」）: 共有OFFのbuildで、
 各5回の測定が、2回目に合格した（1回目は、一般機能の部分の失敗で止まり、性能4群は実行されなかった）。
 共有を有効にしたbuildは、`19abf29`では、測っていない（性能未確認）。
+
+memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。未実装）について（2026-12-17、
+利用者の決定。`SHR-DEC-056`）: 性能の手動測定は、行わない。実装の記録には「性能未確認」と書き、通常の
+検査の通過を、性能の合格に読み替えない。既存の経路に触れる見込みの箇所は、設計17章と19章にある
+（行の印、入力の規則の購読、限数の入力、実行列の「残り」の計算）。読み書き回数は、実装のときに、
+`npm run measure:sharing-emulator`の想定へ足して測る（運用計画8.6に、見積もりだけがある）。
 
 emulatorを使って次を測った（`npm run measure:sharing-emulator`。M2で測り、itemの受信の方式をM4までの
 実装へ合わせて、2026-12-14に測り直した。同じ日に、読取を減らす変更の後で、もう一度測り直した。

@@ -6,6 +6,10 @@
 > 2026-12-17に、別の端末での復旧（server契約`sharing-fs-v2`）を実装した記録を、10章へ足した。
 > productionへは、入れていない
 >
+> 2026-12-17に、hostではないmemberによるitemの追加と、member同士（hostを含む）による実行列のitemの
+> 受け渡しを作ると決め（server契約`sharing-fs-v3`）、段取りを11章へ足した。**未実装**である（文書への
+> 反映だけを行った）
+>
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
 >
 > この文書は、現行ソースへ共有・連携機能を新規実装するための正本である。旧版向け文書にあった
@@ -121,8 +125,10 @@ M3（2026-12-11）で、次が変わった（内容は5.4）。
 - 「向かっています」などの作業状況、現在地
 - 各自のlistの相互閲覧、自分のdataのaccountへの保存
 - 地図の表示位置・拡大率・回転、日ごとのmode、表示設定の共有
-- hostではないmemberによる商品の追加（後の版で追加する予定）
-- member同士（hostを含む）による、実行列のitemの受け渡し（後の版で追加する予定）
+- hostではないmemberによる商品の追加（最初の版には含めなかった。2026-12-17に、`sharing-fs-v3`で
+  作ると決めた。未実装。11章）
+- member同士（hostを含む）による、実行列のitemの受け渡し（最初の版には含めなかった。2026-12-17に、
+  `sharing-fs-v3`で作ると決めた。未実装。11章）
 - 他のmemberの実行列に入っているitemの印と、候補列でそれを隠すfilter（後の版で追加する予定）
 - 全員で1本のrouteの共同編集、hostではないmemberによる地図・hallの編集
 - 担当者、委託、代理購入、再配分、個人予算、精算
@@ -3063,6 +3069,14 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 | CSPへ追加するorigin        | `connect-src`へ3つで確定（実際の通信で確かめた。listenerの通信もM4で確かめた）                     |
 | loginの間の控えの置き場所  | 照合用の値は端末で共通の置き場へ短時間だけ。招待秘密はtabごとの置き場だけ（設計7.1、7.2）          |
 
+2026-12-17の決定による注（上の表は、2026-12-10の決定の記録なので、書き換えない）:
+
+- 「商品の追加・編集・削除」は、`sharing-fs-v3`で改める。active memberは、itemを1件ずつ追加でき、
+  自分が追加したitemを編集・削除できる（要件4.14、`SHR-DEC-043`、`SHR-DEC-044`）。
+- 「memberによる商品の追加」と「実行列のitemの受け渡し」は、`sharing-fs-v3`で作ると決めた（要件4.14、
+  4.15、`SHR-DEC-042`〜`056`）。
+- どれも未実装である。段取りは、11章にある。
+
 ### 8.2 実装前に確定する事項
 
 設計を進めるための仮置きだった値である。2026-12-15に、どれも、仮置きの値のまま確定した（利用者の決定。
@@ -3426,3 +3440,128 @@ production用projectには、触れていない。pushもしていない。
   保護で消せずに残った）。受付設定の文書の`protocolVersions`は、`["sharing-fs-v2"]`のままである。
   2台の端末には、v2のbuildと、作り物のeventが残っている。
 - 性能は、測っていない（性能未確認）。読取と書込の回数も、測っていない。
+
+## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
+
+最初の版に含めなかった2つの機能（3.3）を作る。**未実装**である。この章は、段取りと、進み具合の
+記録を置く場所である。決定の経緯、現状の調べ（fileの場所と行番号）、決定の一覧は、
+[実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
+ある。
+
+- branch: `claude/sharing-member-add-handoff-6928b7`。`claude/sharing-multi-device-recovery`の先頭
+  （`8ce3149`）から作った（`SHR-DEC-056`）。pushしていない。
+- productionへの操作（rulesのdeploy、`sharingConfig/runtime`の書き換え、clientの配信）は、行って
+  いない。push、PR、mergeも、利用者の承認の後に、別に行う。
+- 記録用のbranch（`claude/sharing-production-records`）には、触れていない。mainへ入れるときに、
+  6文書で、手で合わせる箇所が出る見込みである（10章の冒頭と同じ事情）。
+
+### 11.1 作るもの
+
+| 機能                   | 要件                          | 決定                                | protocol                  | 設計       |
+| ---------------------- | ----------------------------- | ----------------------------------- | ------------------------- | ---------- |
+| memberによるitemの追加 | 4.14（`SHR-ADD-001`〜`012`）  | `SHR-DEC-042`〜`048`、`SHR-DEC-056` | 3.3、3.5、5.5、5.7        | 19.2       |
+| 実行列のitemの受け渡し | 4.15（`SHR-HAND-001`〜`018`） | `SHR-DEC-042`、`SHR-DEC-049`〜`056` | 3.13、4.5、5.7、5.9、5.11 | 19.3〜19.8 |
+
+検証は、検証計画6.2eと6.2f、trace matrix 17章と18章にある。運用（切り替えの方針）は、運用計画
+14.6にある。
+
+### 11.2 実装の前に決めたこと
+
+利用者が、2026-12-17に、24件（追加のA-1〜A-8、受け渡しのB-1〜B-11、進め方のC-1〜C-5）と、決定から
+生じた9点（D-1〜D-9）を決めた（計画書12章）。要件8.1の`SHR-DEC-042`〜`056`に、対応を書いた。
+段取りに関わるものは、次のとおりである。
+
+1. 2つの機能のserver契約を、`sharing-fs-v3`の1つにまとめる。productionは、`sharing-fs-v1`から
+   `sharing-fs-v3`へ、1回で切り替える。`sharing-fs-v2`だけの切り替えは、行わない（C-1。
+   `SHR-DEC-042`）。
+2. 前の版のroomは、移行しない。切り替えの前に、roomを終了してもらう（`SHR-DEC-037`と同じ考え方）。
+3. productionの切り替えは、追加と受け渡しの両方のclientが、emulatorとtest用projectで通った後に
+   する（受け渡しのclientを作る途中で、契約を直したくなった場合に備える）。
+4. 基準は、`claude/sharing-multi-device-recovery`の先頭（`8ce3149`）とする。mainへは、未mergeの
+   branchの鎖の順に入れる（C-2）。
+5. 作る順は、追加（段1〜3）が先、受け渡し（段4〜9）が後である（C-4）。
+6. 性能の手動測定は、行わない。実装の記録には「性能未確認」と書く。通常の検査の通過を、性能の
+   合格に読み替えない（C-3）。
+7. 要件IDは、追加が`SHR-ADD-001`から、受け渡しが`SHR-HAND-001`から、決定が`SHR-DEC-042`から
+   である（C-5）。
+
+### 11.3 段取り
+
+段ごとにcommitする。fileの名前は、`src/features/sharing/`からの相対のもの（`domain/`、`data/`）と、
+`src/`からの相対のものが混じる（計画書8章の表のまま）。新しいfileの名前は、案である。
+
+| 段  | 内容                                                                                                                         | 主なfile                                                                                                                                                    | 段の検査                                               | 状態       |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------- |
+| 0   | 決定を、要件（ID、決定）、protocol（文書、遷移、rulesの条文）、設計、検証計画、trace matrix、運用計画、この文書へ反映する    | `docs/sharing-feature-*.md`                                                                                                                                 | `test:encoding`、`prettier --check`                    | 済（11.6） |
+| 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 未着手     |
+| 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 未着手     |
+| 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 未着手     |
+| 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手     |
+| 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手     |
+| 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 未着手     |
+| 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 未着手     |
+| 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 未着手     |
+| 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 未着手     |
+| 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 未着手     |
+| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.6）                                                                                                    | 運用計画の手順                                         | 未着手     |
+
+- 段1から段3（追加）と、段4から段6（受け渡し）は、段1のrulesを除けば、互いに独立している。
+- 段7から段9は、段6の後でないと作れない。段9は、買い物の操作の中心の計算（実行列の「残り」）に
+  触れる。
+- 段7の画面（地図のスマート挿入の流用と、スペース一覧を元にした2列の画面）は、共有していない
+  利用者も使う画面に触れるので、共有していない場合の動きを変えないことを、段の検査で確かめる。
+- 段ごとに、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:encoding`、
+  `verify:architecture`、`verify:test-project-membership`を流す。共有の3つの試験
+  （`test:sharing-rules`、`test:sharing-client`、`test:sharing-browser`）は、`quality`に含まれない
+  ので、別に流す。`firebase/tests/`と`*.emulator.test.ts`の新しいfileは、`package.json`の
+  `test:sharing-rules`、`test:sharing-client`へpathを書き足さないと、実行されない。
+- 性能4群は、測らない（上の6）。段9まで作っても、性能は未確認のままである。測らないことで残る
+  riskは、段9と段10の記録に書く。
+
+### 11.4 productionの切り替えの方針
+
+- productionは、`sharing-fs-v1`のままである（2026-12-16に公開した版）。`sharing-fs-v2`（10章）は、
+  mainへ入れていない。
+- productionの切り替えは、`sharing-fs-v1`から`sharing-fs-v3`への1回とする。運用計画14章の、
+  `sharing-fs-v2`への切り替えの手順の案は、段11で、v3用に書き直す。test用projectでの
+  `sharing-fs-v2`のrehearsalの記録（10.9、運用計画14.5）は、そのまま残す。
+- 切り替えの前に、v3で、test用projectでのrehearsalを行う（段11）。10.8の3と4（v2の、残りの確認と、
+  productionの切り替え）は、v3の切り替えの中で扱う。`sharing-fs-v2`で足した動作（別の端末での
+  復旧）は、v3にも含まれるので、10.6の「確かめていないこと」は、そのまま残る。
+
+### 11.5 未決の点
+
+決定の一覧（計画書12章）から決められず、この段では決めていない点である。該当する段の前に、
+利用者へ確かめる。
+
+| No. | 点                                                                                                                        | 書いてある場所                    | 関わる段 |
+| --- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------- |
+| 1   | 追加した人が、自分のitemのURLと保護設定を変えられるか（`SHR-DEV-003`と`SHR-DATA-008`は、hostだけとしている）              | 要件4.14、protocol 3.5            | 1、2     |
+| 2   | 退出して参加し直した人が、前に自分が追加したitemを、また変更・削除できるか（`uid`が同じなので、何も足さなければ、できる） | 要件4.14、protocol 3.5            | 1        |
+| 3   | 受託アイテムを別のmemberへ渡して成立したときに、元の申し出を`done`にするか、誰の端末が行うか                              | 要件4.15、protocol 3.13、設計19.6 | 1、4、7  |
+| 4   | 同じ持ち主と同じitemの申し出が`accepted`の間に、新しい申し出を出せるか（開き直せる状態の範囲）                            | 要件4.15、protocol 3.13           | 1、4     |
+| 5   | 申し出が、当事者でないmemberにも読めることを、privacyの文面へ書くか、どう書くか                                           | 要件4.15、設計16.1                | 3、6     |
+| 6   | 「誰でも」の申し出を受けた人の`uid`を、`takerUid`へ書くか、`respondedByUid`だけで表すか                                   | protocol 3.13                     | 1        |
+| 7   | rulesで、申し出の`dayKey`が、日ごとの設定にあることを確かめるか（確かめると、参照する文書が増える）                       | protocol 3.13                     | 1        |
+| 8   | 終わった申し出を開き直すときの、`createdAt`の扱い                                                                         | protocol 3.13                     | 1        |
+| 9   | 反映済みの記録の、共有専用databaseでの置き場所の名前と形。申し出の控えを端末に持つか（再読み込みの後、つながる前の表示）  | 設計5.2、protocol 5.11            | 4        |
+| 10  | 受け渡しの拒否の、error codeの割り当て                                                                                    | protocol 5.11                     | 4        |
+
+### 11.6 段0の記録（2026-12-17）
+
+- 行ったこと: 計画書を`docs/`へ置き、決定を、要件（4.14、4.15、`SHR-DEC-042`〜`056`、
+  `SHR-DATA-002`、`SHR-DATA-008`、`SHR-DEC-010`、`SHR-DEC-028`、`SHR-DEC-032`、7章）、protocol
+  （3.3、3.5、3.13、4.5、5.5、5.7、5.9、5.11、6.2、6.3）、設計（19章ほか）、検証計画（6.2e、6.2f）、
+  trace matrix（17章、18章）、運用計画（14.6）、他のmemberの実行列の印の別紙（10章）、この文書へ
+  反映した。
+- 変えていないもの: `src/`、`firebase/`、`scripts/`、`tests/`。既にある記録（rehearsalの結果、
+  公開の記録、過去の検査の結果）。
+- 決定から直接は出てこないが、文書へ書いた帰結（実装の段で、違っていれば直す）:
+  - 自分が追加したitemを削除しても、50件の枠は戻らない（`addedItemIds`は減らせないため）。
+  - 2人が同時に追加すると、roomの合計が300件を超えることがある（合計は端末が確かめ、rulesでは
+    守れないため）。
+  - hostの`addedItemIds`は、空のままである（hostの作成は、今の経路のままで、枠を使わない）。
+  - rulesの必須の拒否の一覧を、計画書9章より少し広げた（protocol 6.2）。
+- 検査: `npm run test:encoding`と、変えたfileの`npx prettier --check`。codeを変えていないので、
+  ほかの検査は流していない。性能は、測っていない（性能未確認）。
+- 文書の内容は、sourceと文書を読んで書いたもので、appを動かして確かめたものは無い（設計19.10）。

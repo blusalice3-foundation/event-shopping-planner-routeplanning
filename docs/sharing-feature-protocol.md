@@ -13,6 +13,16 @@
 > 更新が通らない）。v1のroomは移行しない。productionの切り替えは未実施で、手順は
 > [運用計画](./sharing-feature-operations.md) 14章にある。
 >
+> 次の版: `sharing-fs-v3`（2026-12-17決定。**未実装**。rulesとclientは、まだ`sharing-fs-v2`である）。
+> 変える点（`SHR-DEC-042`）: memberの文書へ`addedItemIds`を加える（3.3）。itemの文書へ`createdByUid`を
+> 加え、active memberによるitemの作成と、作成者による内容の変更・削除を通す（3.5、5.5）。実行列の
+> itemの受け渡しを表す文書（申し出）を加える（3.13、4.5、5.11）。退出、remove、終了で、申し出を消す
+> （5.7）。本書で「`sharing-fs-v3`」と書いた箇所は、決定した契約であり、実装した内容ではない。式の形と
+> fieldの細部は、rulesを書くとき（[実装計画](./sharing-feature-member-add-and-handoff-plan-20261217.md)の
+> 段1。以下、この実装計画を「計画書」と書く）に確定し、本書を同じ変更で直す。`sharing-fs-v2`以前のroomとclientは、`sharing-fs-v3`のrulesでは
+> 動かない（memberとitemの文書に、新しいfieldが無いため）。前の版のroomは移行しない。productionは、
+> `sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの切り替えは、行わない）。
+>
 > 本書はserver／clientの契約である。rules（`firebase/firestore.rules`）とその試験、clientのroom操作と
 > 同期（購入の記録と商品内容）は、M4までに実装した。地図とrouteのclientはM4bで、outboxと4.3の状態、
 > 招待の停止、memberのremoveはM5で実装した。M5では、rulesとindexを変えていない。production用の
@@ -97,6 +107,16 @@ itemを含むeventは、room作成前に検出して示す。
 | 日の数                         | 10                                             |
 | 地図1枚のhallの数              | 50                                             |
 
+`sharing-fs-v3`で加わる上限（2026-12-17決定。未実装）:
+
+| 対象                              | 上限                                                               |
+| --------------------------------- | ------------------------------------------------------------------ |
+| 1人が1つのroomで追加できるitem数  | 50件（member文書の`addedItemIds`の長さ。`SHR-ADD-005`）            |
+| 1回の書込で、memberが作れるitem数 | 1件                                                                |
+| 申し出の文書ID（`handoffId`）     | `{渡す側のuid}_{item ID}`。長さと使える文字は、段1で確かめる       |
+| 申し出の数                        | 渡す側とitemの組に1つ（文書IDで決まる。人数×item数を超えない）     |
+| 1 roomのitem数                    | 300件のまま。memberの追加の分を含めた合計を、端末が確かめる（5.5） |
+
 ## 3. 文書構成
 
 ### 3.1 `sharingConfig/runtime`
@@ -169,6 +189,31 @@ read: `memberUids`に含まれる利用者（終了・期限切れ後も、状�
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
 よらない）。
 
+`sharing-fs-v3`で加えるfield（2026-12-17決定。未実装。`SHR-ADD-005`、`SHR-DEC-045`）:
+
+- `addedItemIds: string[]`（自分がこのroomへ追加したitemのID。50件以下）
+
+制約（`sharing-fs-v3`）:
+
+- 必須のfieldとする（無い文書は、作成も更新も通らない）。作成のときは、空の配列であること。
+- 更新では、変えないか、要素をちょうど1つ足すかの、どちらかだけが通る。今ある要素を外す更新、
+  2つ以上を足す更新、51件目を足す更新は通らない。同じIDを重ねて持てない。
+- 書けるのは本人だけである（今の「作成・更新は本人だけ」のまま）。他人の一覧は書き換えられない。
+- memberによるitemの作成（3.5）は、同じ書込の後の、本人のmember文書の`addedItemIds`に、そのitem IDが
+  あり、書込の前には無い場合だけ通る。足せるのは1回の書込で1つなので、1回の書込でmemberが作れる
+  itemは、1件になる。
+- 自分が追加したitemを削除しても、一覧からは外せない（50件の枠は戻らない）。退出またはremoveで
+  member文書は消えるので、参加し直すと、空の一覧から始まる（受容する。`SHR-DEC-045`）。
+- hostの文書も、このfieldを持つ。hostによるitemの作成は、今までの条件のままで、この一覧を使わない
+  （hostの文書では、空のままである）。
+- 一覧を足す更新も、member文書の更新なので、`lastSeenAt`をserver時刻で書く（今のrulesが、更新の
+  たびに求めるため）。
+
+件数を、数だけのfieldではなく、IDの一覧で守る理由: rulesは、集合の文書数を数えられない（6.3）。数だけの
+fieldでは、1回の書込に複数のitemを入れたときに、どのitemの検査も「1増えた」を満たしてしまう。IDの
+一覧なら、itemごとに「一覧に新しく入ったか」を検査できる。room文書に一覧や数を持つ方法は、採らない
+（全員が同じ文書を書くことになり、参加、退出、地図の変更と書込がぶつかる）。
+
 ### 3.4 `sharingRooms/{roomId}/joinProofs/{uid}`
 
 参加時に招待を示すための文書。他のmemberへ招待秘密を見せないために、member文書と分ける。
@@ -234,6 +279,42 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（登録の照合と後始末のため、
 roomの状態によらない）。
+
+`sharing-fs-v3`で加えるfield（2026-12-17決定。未実装。`SHR-ADD-003`）:
+
+- `createdByUid: string`（このitemを追加した人。hostが登録したitemでは、hostのuid）
+
+制約（`sharing-fs-v3`。上の制約のうち、「作成: hostだけ」と「`content`または`delete`の更新: hostだけ」を
+改める）:
+
+- `createdByUid`は必須のfieldとする。作成のときは、本人のuidであること。作成の後は、どの更新でも
+  変えられない（hostにも変えられない）。
+- 作成は、次のどちらかの場合に通る。`rowVersion == 1`、`deleted == false`、
+  `lastOperationKind == "create"`などの条件は、どちらも今までと同じである。
+  - host（今までどおり。roomが`initializing`または`open`のとき）。
+  - hostではないactive member（`SHR-ADD-001`）。roomが`open`で期限内で、本人が`memberUids`に含まれる
+    こと（`initializing`の間は作れない）。`source`が`app`、`sheetIdentityFingerprint`がnullであること。
+    同じ書込の後の、本人のmember文書の`addedItemIds`に、このitem IDがあり、書込の前には無いこと
+    （3.3）。
+- `lastOperationKind`が`content`または`delete`の更新は、次のどちらかの場合に通る。どちらも、購入の
+  記録と`purchaseUpdatedByUid`、`purchaseUpdatedAt`を変えない。
+  - host（今までどおり。全部のitem）。
+  - 作成者（`SHR-ADD-004`）。更新の前の`createdByUid`が本人で、本人がactive memberであること。
+    `source`、`sheetIdentityFingerprint`を変えないこと。
+- `lastOperationKind == "purchase"`の更新は、今までと同じである（active member全員。`createdByUid`は、
+  変えられるfieldに入らない）。
+- memberが作るitemの`protectionLevel`は、clientが`full`（「完全保護」）で作る（今の1件追加と同じ。
+  `SHR-ADD-002`）。
+- 作成者が退出またはremoveされた後は、作成者としての更新は通らない（active memberでないため）。
+  itemは残り、変更・削除できるのは、hostだけになる（`SHR-ADD-010`）。
+
+未決（2026-12-17。要件4.14の末尾と同じ点）:
+
+- 作成者の`content`の更新で、`url`と`protectionLevel`を変えられるか。上の条件は、計画書4.2のとおりで
+  あり、変えられる形である。`SHR-DEV-003`（保護設定を手で変えられるのはhostだけ）と食い違うので、
+  段1の前に利用者に確かめる。
+- 退出またはremoveの後に、同じuidで参加し直した人は、上の条件では、前に追加したitemの作成者として
+  また更新できる。それで良いかを、段1の前に確かめる。
 
 ### 3.6 `sharingInvites/{inviteId}`
 
@@ -457,6 +538,66 @@ hostの端末だけが使う文書（`sharing-fs-v2`。`SHR-DEV-004`、`SHR-DEC-
 運用者（Firebase projectの管理者）には、consoleで見える。そのことを、room作成の前の文面に書く
 （[設計](./sharing-feature-design.md) 16.1）。
 
+### 3.13 `sharingRooms/{roomId}/handoffs/{handoffId}`
+
+実行列のitemの受け渡しを表す文書（以下「申し出」。`sharing-fs-v3`。2026-12-17決定。未実装。
+`SHR-HAND-001`〜`003`、`SHR-DEC-049`、`SHR-DEC-050`）。1件の申し出は、1つのitemを対象にする。
+
+`handoffId`は、`{渡す側のuid}_{item ID}`とする（rulesで、中身との一致を検査する）。同じ人の同じitemの
+申し出は、いつも1つになり、文書の数が、人数×item数を超えない。終わった申し出は、同じ文書を開き直して
+使う。
+
+- `itemId: string`（対象のitem）
+- `dayKey: string`（対象の日のkey。3.10、3.11と同じ形）
+- `holderUid: string`（渡す側。そのitemを実行列に入れている人）
+- `takerUid: string | null`（受け取る側。「誰でも」のときはnull。nullにできるのは、`give`だけである）
+- `kind: "give" | "take"`（`give`: 渡す側が申し出る「渡す」。`take`: 受け取る側が申し出る「引き受ける」）
+- `status: "open" | "accepted" | "declined" | "cancelled" | "done"`（4.5）
+- `createdByUid: string`（申し出た本人。`give`では`holderUid`、`take`では`takerUid`と同じ）
+- `respondedByUid: string | null`（受けた人、または断った人。`open`と`cancelled`ではnull）
+- `rowVersion: integer`（作成時1）
+- `createdAt`、`updatedAt`: timestamp（server時刻）
+
+申し出に、文と期限のfieldは持たない（`SHR-DEC-050`）。残りの数は、itemから求めて示す。
+
+成立した申し出の「受け取った側」は、`give`では`respondedByUid`（相手を1人選んだ申し出では、`takerUid`と
+同じ人。「誰でも」の申し出では、最初に受けた人）、`take`では`takerUid`である。
+
+制約（rulesで検査）:
+
+- fieldは上記だけ（未知fieldを拒否）。型と値の範囲。`handoffId`が、`holderUid`、`_`、`itemId`を
+  つないだものと一致すること。
+- 作成、更新は、roomが`open`で期限内、本人が`memberUids`に含まれ、`writesEnabled`で、roomの
+  `protocolVersion`が受け付けられている場合だけ通る。
+- 作成: `createdByUid`が本人。`give`では`holderUid`が本人、`take`では`takerUid`が本人。`status`は
+  `open`、`respondedByUid`はnull、`rowVersion`は1。`holderUid`と`takerUid`は、同じ人にできない。
+- 更新: `rowVersion`がちょうど1増えること、`updatedAt`がserver時刻であること。`itemId`と`holderUid`は
+  変えられない。通る状態の遷移と、できる人は、4.5のとおりである。2人が同時に受けても、通るのは1人
+  だけになる（itemの購入の記録と同じ守り方）。
+- 削除: 渡す側、受け取る側、host（退出、remove、終了の後始末。roomの状態によらない）。
+- 申し出のときに、itemが渡す側のrouteに入っていることは、rulesでは検査しない（routeの送信は3秒
+  遅れるため）。端末が確かめる。
+
+read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
+よらない）。全員が、全部の申し出を読める。listenerで監視する（5.11）。
+
+operation IDと履歴は持たない。同じ操作のやり直しは、文書の今の状態を読んでから行えば、結果が変わら
+ない（7章の、room操作と同じ考え方）。
+
+未決（2026-12-17。段1でrulesを書く前に決める。計画書に書かれていない点である）:
+
+- 開き直せる状態に、`accepted`を含めるか。本書は、含めない形で書いた（4.5）。含めない場合、成立して
+  `done`になっていない申し出がある間は、同じ渡す側の同じitemについて、新しい申し出を作れない。
+- 受託アイテムを別のmemberへ渡し、相手が受けたとき（新しい申し出が、別の文書として成立する）、元の
+  申し出を`done`にするか。誰の端末が書くか。
+- 「誰でも」の申し出を受けた人のuidを、`takerUid`にも書くか。本書は、書かない形（受けた人は
+  `respondedByUid`）で書いた。
+- `dayKey`が3.10の`days`にあることを、rulesでも検査するか（routeの文書は検査している）。本書は、端末が
+  確かめる、と書いた（5.11）。
+- 開き直しのときに、`createdAt`を改めるか。
+- rulesが参照する文書の数と式の数が、制約（6.3）に収まること、`handoffId`の長さと使える文字は、
+  確かめていない（見込みでは収まる。段1で確かめる）。
+
 ## 4. 状態遷移
 
 ### 4.1 room
@@ -567,6 +708,32 @@ M5の実装（2026-12-14。上と違う点を含む）:
 - 終了、期限切れ、remove、roomが無い、protocolの不一致、で止まったroomでは、outboxを`blocked`として
   残し、つなぎ直しも送信もしない。利用者が「もう一度つなぐ」を押した場合も、前の操作は送らず、
   端末とserverの違いを「要確認」に示す。
+
+### 4.5 申し出（`sharing-fs-v3`）
+
+2026-12-17決定。未実装。文書は3.13、手順は5.11。
+
+`status`の意味: `open`（申し出中）、`accepted`（成立）、`declined`（断った）、`cancelled`（取り消した）、
+`done`（受け取った側が、用を済ませた）。
+
+| 遷移                           | できる人                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| 作成、終わった申し出の開き直し | `give`は渡す側、`take`は受け取る側（どちらも、active memberの本人）      |
+| `open` → `cancelled`           | 申し出た本人（`createdByUid`）                                           |
+| `open` → `accepted`            | `give`は受け取る側（「誰でも」のときは、最初に受けた人）。`take`は渡す側 |
+| `open` → `declined`            | `accepted`にできる人と同じ（「誰でも」の申し出は、断れない）             |
+| `accepted` → `done`            | 受け取った側                                                             |
+| 削除                           | 渡す側、受け取る側、host（退出、remove、終了の後始末）                   |
+
+- 「終わった申し出」は、`declined`、`cancelled`、`done`の申し出である。開き直しは、同じ文書を、
+  `rowVersion + 1`で`open`へ戻す更新で、`kind`、`takerUid`、`createdByUid`、`dayKey`を新しい申し出の
+  ものに改め、`respondedByUid`をnullにする（`accepted`を含めるかは未決。3.13）。
+- `accepted`と`declined`では、`respondedByUid`が本人であること。
+- 上の表に無い遷移（`accepted`から`open`へ、`done`からの遷移で開き直し以外のもの、など）は、通らない。
+- 相手を1人選んだ`give`を、選ばれていない人が受けること、`take`を、渡す側でない人が受けること、
+  2回目の受諾、終わった申し出への応答は、通らない。
+- 渡す側の実行列から外す、受け取る側の実行列へ入れる、という端末の動きは、`status`ではなく、端末が
+  持つ「反映済みの記録」で管理する（5.11）。serverは、どちらの端末が反映したかを持たない。
 
 ## 5. 操作の手順
 
@@ -737,7 +904,7 @@ transactionで次を行う。
   変更として送る。hostの端末が、既にあるeventへ結び付けたときに違っていた場合は、商品内容の違いと
   同じく、要確認として利用者に確かめる（自動では送らない）。
 
-### 5.5 商品内容の更新（hostだけ）
+### 5.5 商品内容の更新（host。`sharing-fs-v3`では、追加した人も）
 
 5.4と同じ手順で、`lastOperationKind`を`content`（追加は`create`、削除は`delete`）にする。offlineでは
 queueしない。
@@ -746,9 +913,37 @@ queueしない。
 送る（`sharing-fs-v2`）。表からの取り込みと「アイテム更新」が書く`source`と
 `sheetIdentityFingerprint`も、同じである。
 
-`sharing-fs-v2`のrulesも、memberによるitemの作成を拒否する。memberによる追加は後の版の予定である
-（`SHR-DEC-028`）。許可するときは、roomごとの許可の設定、itemの作成者のfield、作成者が自分の作った
-itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め、protocol versionを改める。
+`sharing-fs-v2`までのrulesは、memberによるitemの作成を拒否する（上の手順は、hostだけのものである）。
+
+memberによるitemの追加と、作成者による変更・削除（`sharing-fs-v3`。2026-12-17決定。未実装。
+`SHR-ADD-001`〜`012`、`SHR-DEC-043`〜`048`。文書の制約は3.3、3.5）:
+
+- 以前の「後の版の予定」に挙げていた4点は、次のとおり決まった。roomごとの許可の設定は、持たない
+  （active memberは、常に追加できる。room文書は変えない）。itemの作成者のfieldは、`createdByUid`と
+  する。作成者が直せる範囲は、自分が追加したitemの内容の変更と削除とする。`itemCount`を同じ書込で
+  進める規則は、設けない（`itemCount`は、今までどおり、`open`にした時の値のままである。3.6の招待の
+  `itemCount`も、開いた時の値のままになる）。
+- memberの追加（1件）: transactionで、本人のmember文書とitem文書を読み、item文書を作成し
+  （`lastOperationKind: "create"`、`createdByUid`は本人）、同じ書込で、member文書の`addedItemIds`へ
+  そのitem IDを足す。1つのtransactionに入れる追加は、1件だけである。購入状態を付けて追加した場合
+  （focus modeの追加など）は、作成の書込が、購入の記録も運ぶ（今のhostの追加と同じ。
+  `purchaseUpdatedByUid`は本人）。
+- やり直し: item文書が既にあり、`lastOperationId`が自分のoperation IDなら、適用済みとして終える
+  （5.4の手順2と同じ）。member文書の一覧に、そのitem IDが既にあれば、足さない。
+- 件数: 1人の50件は、rulesが守る（3.3）。clientは、自分のmember文書の一覧の長さから、通らないと
+  分かっている追加を始めず、理由を示す。roomの合計の300件は、rulesでは守れない（集合の文書数を
+  数えられない）。端末が、同期の持つ件数で確かめて断る（今のhostの端末と同じ検査）。2人が同時に
+  追加して300件を超える場合があることは、防げない。
+- 作成者による内容の変更と削除: 5.4と同じ手順で、`lastOperationKind`を`content`または`delete`に
+  する。削除はtombstoneとして全員へ届く（`SHR-DATA-006`）。`addedItemIds`は変えない。
+- offlineではqueueしない（hostと同じ。`SHR-OFF-001`、`SHR-ADD-007`）。つながっていない間の追加、変更、
+  削除は、端末の「要確認」へ入れ、つながった後に利用者が確かめて送る。
+- 追加が拒否された場合（51件目、memberでなくなっていた、など）は、今の拒否と同じく、端末のitemを
+  消し、「要確認」（送れなかった変更）として示す。
+- hostではないmemberの端末は、自分が追加したitem以外の商品内容の違い、まとめての追加、端末にだけ
+  ある余分なitem（既にあるeventを結び付けた端末）を、今までどおり送らない（`SHR-ADD-011`）。
+- `sharing-fs-v2`以前のclientは、追わない（protocol versionの不一致で止まる。8章の
+  `protocol_mismatch`）。
 
 ### 5.6 memberの最終確認時刻
 
@@ -796,6 +991,16 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
   とおり。M5で、止まる場所ごとの試験を足した）。
 - `sharing-fs-v2`: 終了では、日ごとの設定の後に、hostだけの文書（3.12）も削除する。文書が無い
   roomでは、何もしない。
+- `sharing-fs-v3`（2026-12-17決定。未実装。`SHR-HAND-016`）: 退出、remove、終了の削除に、申し出
+  （3.13）を足す。
+  - 退出: 自分が当事者（`holderUid`または`takerUid`が自分）の申し出を一覧で読み、退出の書込の中で
+    削除する。
+  - remove: hostが、対象のmemberが当事者の申し出を一覧で読み、removeの書込の中で削除する。
+  - 終了: hostの後始末で、roomの申し出を全部削除する（memberの削除より前に行う）。
+  - 退出とremoveで消し残った申し出は、当事者がactive memberでない申し出として、端末が無視する。
+    対象のitemが削除された申し出は、削除を見つけた当事者の端末が、文書を消す（5.11）。
+  - member文書の`addedItemIds`は、member文書と一緒に消える。memberが追加したitemは、退出と
+    removeでは消さない（`SHR-ADD-010`）。終了では、ほかのitemと一緒に消える。
 
 ### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
 
@@ -892,15 +1097,19 @@ M4bの実装（2026-12-14）:
   違えば、次の版として送る。
 - 端末への書き込みに失敗した場合は、記録を進めず、利用者に示す。その日のrouteは送らない。
 
-後の版の予定（`SHR-DEC-032`）: member同士が、自分の実行列にあるitemを受け渡せるようにする。
-`sharing-fs-v2`にも含めない。次の形で、3.11の「routeを書けるのは本人だけ」を保ったまま追加できる。
+実行列のitemの受け渡し（`SHR-DEC-032`。`sharing-fs-v2`には含めていない）: `sharing-fs-v3`で加える
+（2026-12-17決定。未実装）。3.11の文書とrules（routeを書けるのは本人だけ）は、変えない。以前の
+「後の版の予定」に挙げていた点は、次のとおり決まった。文書は3.13、状態は4.5、手順は5.11にある。
 
-- 受け渡しを表す文書（誰から、誰へ、どの日の、どのitemを、状態）をroomの下に足す。
-- 渡す側または受け取る側が申し出を作り、相手が受ける／断る。受けるのは先着の1回だけ通る。
-- 受け渡しが成立したら、それぞれの端末が、自分の実行列から外す／自分の実行列へ入れる、を行い、
-  自分のroute文書を送る。相手のroute文書を直接書き換えない。
-- 追加するときは、申し出の向き（渡す、頼む）、同意を要るものにするか、offline中の扱い、片方の端末
-  だけが反映した状態の示し方を定め、protocol versionを改める。
+- 受け渡しを表す文書（申し出）を、roomの下に足す（3.13）。
+- 申し出の向きは、「渡す」（`give`）と「引き受ける」（`take`）の2つとする。相手が受ける、または
+  断る。受けるのは、先着の1回だけ通る。
+- 成立には、相手の同意が要る。ただし、「引き受ける」を申し出た側は、返事を待たずに、自分の実行列へ
+  入れる（印は鍵ではないので、今でも入れられる。`SHR-DEC-035`）。
+- 成立したら、それぞれの端末が、自分の実行列から外す／自分の実行列へ入れる、を行い、自分のroute
+  文書を、今までどおり送る。相手のroute文書を書き換えない。
+- offline中は、申し出る、受ける、断る、取り消す、のどれもできない。outboxへは入れない。
+- 片方の端末だけが反映した状態は、新しい表示を作らず、下の、他のmemberの実行列の印で示す。
 
 他のmemberの実行列の印（`SHR-DEC-034`、`SHR-MARK-002`。2026-12-17実装）: 他のmemberの実行列に
 入っているitemに印を出し、候補列でそれを隠せる。3.11の文書とrulesは変えず、protocol versionも
@@ -949,6 +1158,68 @@ M4bの実装（2026-12-14）:
 - 利用者には、何も表示しない。この文書は後の端末のための控えで、共有は、この文書が無くても働く。
 - hostの端末が2つあり、どちらも値を変えた場合は、後から書いた方が残る。
 
+### 5.11 実行列のitemの受け渡し（`sharing-fs-v3`）
+
+2026-12-17決定。未実装（`SHR-HAND-001`〜`018`、`SHR-DEC-049`〜`055`）。文書は3.13、状態は4.5。
+端末の中の動き（位置を決める画面、受託アイテムの表示、限数の引継ぎ）は、
+[設計](./sharing-feature-design.md) 19章にある。
+
+監視:
+
+- 共有中（このtabが送受信を担当し、同期が止まっていない間）は、roomの`handoffs`の一覧をlistenerで
+  監視する。送受信を担当していないtabは、監視せず、受け渡しの操作も出さない。
+- 当事者（`holderUid`、`takerUid`、`respondedByUid`）がactive memberでない申し出と、端末に無いitemの
+  申し出は、使わない。対象のitemが削除されていた場合は、当事者の端末が、申し出の文書を削除する。
+- 自分宛ての申し出と、受託アイテム（`status`が`accepted`で、受け取った側が自分の申し出のitem）は、
+  お知らせ（memoryの中）ではなく、監視している申し出から、毎回求める。
+
+書込（どれも、serverとつながっているときだけ行う。outboxへは入れない。`SHR-HAND-015`）:
+
+- 申し出る: transactionで文書を読む。無ければ、`rowVersion: 1`、`status: "open"`で作る。終わった
+  申し出（4.5）があれば、`rowVersion + 1`で開き直す。`open`または`accepted`の申し出があれば、書かずに、
+  理由を示す。端末は、書く前に、itemが渡す側の実行列（`give`では自分の実行列、`take`では、監視して
+  いる相手のroute）に入っていることと、対象の日が3.10の`days`にあることを確かめる。
+- 受ける、断る、取り消す: transactionで文書を読み、`status`が`open`で、自分ができる遷移（4.5）なら、
+  `rowVersion + 1`で書く。`open`でなければ、書かずに、今の状態を示す（「誰でも」の申し出を、先に
+  受けた人がいた場合は、「先に受けた人がいます」と示し、実行列を変えない）。同時の更新に負けた書込は、
+  rulesによる拒否として返ることがある（5.4と同じ）。拒否を受けたら、文書を読み直して、結果を決める。
+- 用を済ませる（`accepted` → `done`）: 受け取った側が、そのitemの購入状態か購入数を変えたとき
+  （自動）、または「受託を終える」を押したとき（手動）に書く。つながっていない間に購入状態を変えた
+  場合は、つながった後に書く（購入の記録そのものは、今までどおり、outboxで送る）。
+
+端末の実行列への反映（相手のroute文書は、書かない。`SHR-HAND-004`〜`007`）:
+
+| 端末の立場 | 申し出の状態               | 端末がすること                                                           |
+| ---------- | -------------------------- | ------------------------------------------------------------------------ |
+| 受け取る側 | `give`を自分が受けた       | 対象の日の自分の実行列へ、仮の位置で入れる。位置を決める画面を開く       |
+| 渡す側     | `give`が`accepted`になった | 確認なしで、自分の実行列から外す。お知らせを出す                         |
+| 受け取る側 | `take`を自分が作った       | 作成が通ったら、自分の実行列へ、仮の位置で入れる。位置を決める画面を開く |
+| 渡す側     | `take`を自分が受けた       | 自分の実行列から外す                                                     |
+| どちらも   | `declined`、`cancelled`    | 実行列を変えない。お知らせを出す                                         |
+
+- 実行列を変えた端末は、自分のroute文書を、今までどおり送る（5.9。最後の変更から3秒まとめる）。
+- 自分の側の出し入れは、申し出の版（`rowVersion`）ごとに1回だけ行い、済んだことを、共有専用
+  databaseへ記録する（設計19章）。渡した後に、もう一度自分の実行列へ入れたitemを、後から外さない
+  ためである。
+- 渡す側の出し入れは、drag、範囲選択、dialogの操作中には行わず、終わってから行う（`SHR-MARK-006`と
+  同じ判定）。受け取る側の出し入れは、本人の操作（受ける、引き受ける）の直後に起きる。
+- その日のrouteを、serverのものとまだ比べていない端末（5.9の「比べたことの無い日」。`SHR-DEV-005`）
+  では、比べ終わるまで、反映を待つ。
+- 相手がつながっていない間に成立した場合、相手の実行列は、相手がつながった時に変わる。それまでは、
+  受け取った側の行に、他のmemberの実行列の印（「Aさんの実行リストにも入っています」）が出る。
+- 同じaccountの2つの端末では、出し入れを行うのは、先に見つけた端末である。もう1台の実行列は、今の
+  決まり（routeは、後から送った方が残る。5.9）に従う。
+- 受け渡しで、itemの文書（購入の記録、`rowVersion`）は変わらない。memberごとの購入数は持たない
+  （`SHR-DEC-054`）。
+
+読み書きの回数（見積もり。測っていない。計画書10章）: 1件の受け渡しで、writeは、作成、受諾、`done`の
+3回と、routeの送信（渡す側1回、受け取る側は位置を直す分を含めて2回）。readは、それぞれが、監視して
+いる端末の数だけ増える。実装のときに、`npm run measure:sharing-emulator`の想定へ足して測る
+（[運用計画](./sharing-feature-operations.md) 8.6）。
+
+error contract（8章）へのcodeの割り当て（先に受けた人がいた場合、相手がmemberでなくなっていた場合
+など）は、clientを作るとき（計画書の段4）に決め、8章を直す。
+
 ## 6. rules
 
 ### 6.1 原則
@@ -994,6 +1265,21 @@ emulator上で、少なくとも次が拒否されることを試験する。
 - `sharing-fs-v2`: hostだけの文書（3.12）の、memberと別roomのmemberによるread／write、hostによる
   一覧取得、`current`以外の文書ID、未知field、上限を超える値、`rowVersion`を進めない更新と2以上進める
   更新、`closed`／期限切れroomでのwrite、server gateがOFFのときのwrite、`open`のroomでの削除
+
+`sharing-fs-v3`で足すnegative test（2026-12-17決定。未実装。rulesと試験は、計画書の段1で作る）。上の
+「memberによる商品内容、追加、削除」は、`sharing-fs-v3`では、「memberによる、他人のitemの商品内容の
+変更と削除」「条件を満たさない追加」に改める。
+
+- 追加（3.3、3.5）: memberでない人・退出した人による作成、`createdByUid`の詐称、`addedItemIds`に
+  載せない作成、51件目、1回の書込での複数の作成、`source`が`app`でない作成、
+  `sheetIdentityFingerprint`を持つ作成、`initializing`のroomでのmemberの作成、他人のitemの内容の
+  変更と削除、`createdByUid`の書き換え（hostによるものを含む）、作成者による`source`と
+  `sheetIdentityFingerprint`の変更、`addedItemIds`を減らす更新、他人の`addedItemIds`の書き換え、
+  `createdByUid`または`addedItemIds`の欠けた文書。
+- 受け渡し（3.13、4.5）: memberでない人・退出した人・別のroomの人のread／write、IDと中身の不一致、
+  他人を名乗る申し出、相手でない人による受諾、2回目の受諾、「誰でも」の申し出を断ること、終わった
+  申し出への応答、`rowVersion`を進めない更新、未知fieldと未知の`status`、`closed`／期限切れのroomでの
+  write、server gateがOFFのときのwrite、当事者でもhostでもない人による削除。
 
 ### 6.3 rulesの制約
 
@@ -1086,6 +1372,14 @@ M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`fi
   試験では確かめている。
 - read／write回数の実測と、低速の回線、端末での時間（M6）。
 
+`sharing-fs-v3`について、確かめていないもの（2026-12-17。rulesは、まだ書いていない）:
+
+- 3.3、3.5、3.13のrulesが、上の制約（1回の書込で参照できる文書の数、式の数）に収まること。見込み
+  では収まる（memberの追加の書込が参照するのは、room文書、`sharingConfig/runtime`、本人のmember文書）。
+- `handoffId`に、uidとitem IDをつないだ文字列を使えること（長さと、使える文字）。
+- 退出とremoveの書込に、申し出の削除を足したときの、参照回数（今の退出は、room文書、member文書、
+  join proof、routeが10件、`sharingUsers`で、上限の中に収まっている）。
+
 ## 7. 冪等性と結果不明
 
 - 各mutationは、client発行のoperation IDをitem文書の`lastOperationId`へ書く。
@@ -1175,16 +1469,17 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 
 ## 9. retentionと削除
 
-| 文書                             | 保存目的             | 削除の契機                                           |
-| -------------------------------- | -------------------- | ---------------------------------------------------- |
-| items、members、join proofs      | 共有中の同期         | hostの終了操作でclientが削除。残りは運用者の定期削除 |
-| 招待                             | 参加                 | 失効・再発行・終了時にhostが削除。残りは運用者       |
-| 地図（目録、part）、日ごとの設定 | 共有中の地図の配布   | hostの終了操作でclientが削除。残りは運用者の定期削除 |
-| route                            | 他のmemberへの表示   | 退出・remove・終了時に削除。残りは運用者の定期削除   |
-| hostだけの文書（`hostState`）    | hostの別の端末の復旧 | hostの終了操作でclientが削除。残りは運用者の定期削除 |
-| room文書                         | 終了・期限切れの表示 | 終了・期限切れから一定期間後に運用者が削除           |
-| `sharingUsers`                   | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                 |
-| Authenticationのuser             | login                | 運用者が管理画面から削除できる（手順は運用計画）     |
+| 文書                              | 保存目的             | 削除の契機                                             |
+| --------------------------------- | -------------------- | ------------------------------------------------------ |
+| items、members、join proofs       | 共有中の同期         | hostの終了操作でclientが削除。残りは運用者の定期削除   |
+| 招待                              | 参加                 | 失効・再発行・終了時にhostが削除。残りは運用者         |
+| 地図（目録、part）、日ごとの設定  | 共有中の地図の配布   | hostの終了操作でclientが削除。残りは運用者の定期削除   |
+| route                             | 他のmemberへの表示   | 退出・remove・終了時に削除。残りは運用者の定期削除     |
+| 申し出（`sharing-fs-v3`。未実装） | 実行列の受け渡し     | 退出・remove・終了時と、itemの削除で削除。残りは運用者 |
+| hostだけの文書（`hostState`）     | hostの別の端末の復旧 | hostの終了操作でclientが削除。残りは運用者の定期削除   |
+| room文書                          | 終了・期限切れの表示 | 終了・期限切れから一定期間後に運用者が削除             |
+| `sharingUsers`                    | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                   |
+| Authenticationのuser              | login                | 運用者が管理画面から削除できる（手順は運用計画）       |
 
 - 期限による自動削除の機能は、無料planでは使えない（公式文書で確認。課金の有効化が要る）。運用者が
   月1回、Firebase consoleから手で削除する（`SHR-DEC-008`）。
@@ -1210,5 +1505,8 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 - [x] 3.8〜3.11のrulesがemulatorで通る
 - [x] `sharing-fs-v2`の3.5（4 field、保護設定の引き上げ）と3.12のrulesがemulatorで通る（2026-12-17。
       `npm run test:sharing-rules`。production用のprojectへは、deployしていない）
+- [ ] `sharing-fs-v3`の3.3（`addedItemIds`）、3.5（`createdByUid`、memberの作成、作成者の更新）、
+      3.13（申し出）のrulesがemulatorで通る（2026-12-17に決定。rulesは、まだ書いていない）
+- [ ] `sharing-fs-v3`の未決の点（3.5と3.13の末尾）が決まっている
 
 印のない項目は完了していない。checklistの完了は実装成果物と試験結果によってのみ更新する。

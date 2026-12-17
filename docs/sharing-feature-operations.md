@@ -16,6 +16,10 @@
 > 2026-12-17に、server契約を`sharing-fs-v2`へ切り替える手順の案を、14章へ足した。同じ日に、test用
 > projectで、14.2の2から8を1回通した（14.5）。production用projectでは、14章の手順を、1つも実行して
 > いない。
+>
+> 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（server契約`sharing-fs-v3`）を作ると
+> 決めた。productionは、`sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの
+> 切り替えは、行わない）。方針を14.6へ足した。`sharing-fs-v3`は、未実装で、手順も、まだ書いていない。
 
 ## 1. 運用原則
 
@@ -487,6 +491,24 @@ M0の見積もり（実測ではない）は、read約11,000、write約2,100、d
   した場合で、1,600 read（1日の無料枠50,000の約3%）。画面を閉じている間と、接続待ちの間は、増えない。
 - write、保存量: 増えない。
 
+memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定。未実装）の分の
+見積もり（実測ではない。5人、1日の想定。
+[実装計画](./sharing-feature-member-add-and-handoff-plan-20261217.md) 10章）:
+
+| 対象                      | 想定                  | write | read                                           |
+| ------------------------- | --------------------- | ----- | ---------------------------------------------- |
+| memberの追加              | 4人が50件ずつ（上限） | 400   | 約1,600（itemとmember文書が、ほかの4人へ届く） |
+| 受け渡し                  | 50件                  | 約150 | 約750（作成、受諾、`done`が、5人へ届く）       |
+| 受け渡しに伴うrouteの送信 | 150回                 | 150   | 600（今ある、全員のrouteの監視）               |
+| 申し出の監視の開始        | 5人が5回ずつ開く      | 0     | 開いた時に残っている申し出の数×25              |
+
+- rulesが参照する文書のread（room、受付設定、member文書）は、含めていない。
+- routeの送信は、受け取った後に位置を直す分を足した（1件の受け渡しで、渡す側1回、受け取る側2回）。
+- hostのitemと合わせて300件を超える分は、端末が断るので、追加の上限は、実際にはこれより小さい。
+- どれも、無料枠に対して小さい見込みである。実装のとき（実行計画11章の段10）に、
+  `npm run measure:sharing-emulator`の想定へ足して測る。それまでは、上の表（合計8,700 read）に、
+  この分は入っていない。
+
 - room作成を先に停止する。
 - 増加源（特定のaccount、listenerの取り直し、最終確認時刻の更新）を確認する。
 - clientは失敗を区別して表示し、local運用を案内する。outboxは保持する。M5の実装では、上限へ達した
@@ -604,6 +626,10 @@ M5の実装（2026-12-14。上と違う点を含む。詳しくは設計10.2と1
 - 期限による自動削除の機能は、無料planでは使えない（課金の有効化が要る）。
 - 件数が増えて手作業で追いつかなくなった場合は、運用者のPCで管理者の権限を使う削除scriptへ切り替える
   （credentialはrepositoryへ置かない）。切り替えるときは本書を改める。
+- `sharing-fs-v3`（2026-12-17決定。未実装）では、roomの下に、申し出の文書（`handoffs`。protocol 3.13）が
+  増える。hostの終了の後始末と、退出・removeの書込に、申し出の削除を足す（protocol 5.7）。下の
+  「consoleでの削除の手順」では、roomの文書と一緒に消える階層に、申し出が加わる見込みである。手順の
+  書き直しと確認は、実装のとき（実行計画11章の段10と段11）に行う。
 
 consoleでの削除の手順（Firebase consoleのFirestoreの画面。2026-12-16に、test用projectで、期限切れの
 roomを1つと、`closed`のroomを1つ消して確かめた。記録は、
@@ -1178,6 +1204,11 @@ repositoryへ書かない。
 rulesは、branch `claude/sharing-multi-device-recovery`にある（試験は、検証計画6.2d）。productionへの
 deploy、`sharingConfig/runtime`の書き換え、clientの配信は、利用者の承認の後に、別の作業として行う。
 
+2026-12-17の決定による注: productionでは、`sharing-fs-v2`だけの切り替えは、行わない。`sharing-fs-v1`
+から`sharing-fs-v3`へ、1回で切り替える（14.6）。14.1から14.4は、`sharing-fs-v2`への切り替えの案として
+書いたもので、`sharing-fs-v3`用に書き直すまでは、productionで、そのまま使わない。14.5（test用projectでの
+rehearsalの記録）は、そのまま残す。
+
 ### 14.1 何が変わるか
 
 - rules: itemの文書に、4 field（`url`、`protectionLevel`、`source`、`sheetIdentityFingerprint`）を
@@ -1284,3 +1315,36 @@ project ID、account、room ID、招待の秘密、配信先のaddressは、書�
   表での「アイテム更新」。読取と書込の回数。
 - 終わった後のtest用project: rulesは全拒否。Firestoreは、受付設定の文書だけ（`protocolVersions`は
   `["sharing-fs-v2"]`のまま）。配信先には、`5703232`の共有ONのbuildがある（期限は2026-12-24）。
+
+### 14.6 `sharing-fs-v3`への切り替えの方針（2026-12-17決定）
+
+状態: 方針だけである。`sharing-fs-v3`（memberによるitemの追加と、実行列のitemの受け渡し。要件4.14、
+4.15、protocol 3.3、3.5、3.13）は、未実装で、rulesもclientも無い。手順は、まだ書いていない。この節の
+内容は、1つも実行していない。
+
+- productionの切り替えは、`sharing-fs-v1`から`sharing-fs-v3`への1回とする。`sharing-fs-v2`だけの
+  切り替えは、productionでは行わない（`SHR-DEC-042`）。roomを終了してもらう作業を、1回で済ませる
+  ためである。
+- `sharing-fs-v3`は、`sharing-fs-v2`の内容（itemの4 field、hostだけの文書）を含む。前の版
+  （`sharing-fs-v1`、`sharing-fs-v2`）のroomは、移行しない（`SHR-DEC-037`と同じ考え方）。切り替えの
+  前に、roomを終了してもらう。
+- 切り替えは、追加と受け渡しの両方のclientが、emulatorとtest用projectで通った後にする（片方の
+  clientだけの段階では、切り替えない）。
+- 手順は、14.2と同じ形（連絡、開いているroomの確認、gateを閉じる、rulesのdeploy、
+  `protocolVersions`の書き換え、clientの配信、gateを開く、確認、後始末）で、`sharing-fs-v3`用に
+  書き直す。書き直すのは、実装が済んだ後（実行計画11章の段11）である。書き直すときに変わる見込みの
+  点:
+  - 14.1の「何が変わるか」に、member文書の`addedItemIds`、itemの`createdByUid`、申し出の文書
+    （`handoffs`）が加わる。index定義を変えるかどうかは、rulesとclientを作るときに決まる（未定）。
+  - 14.2の5で、`protocolVersions`を`["sharing-fs-v3"]`にする。
+  - 14.2の8の確認に、memberによる追加（追加、自分のitemの変更と削除、50件の枠）と、受け渡し
+    （渡す、引き受ける、「誰でも」、受託アイテム、位置を決める画面、限数の引継ぎ）が加わる。
+  - 14.3の戻し方は、戻す先が`sharing-fs-v1`になる。
+  - 14.2の9と、11章の「consoleでの削除の手順」に、申し出の文書が加わる。
+- productionの切り替えの前に、test用projectで、`sharing-fs-v3`のrehearsalを行う（実行計画11章の
+  段11）。test用projectの受付設定の文書は、今、`protocolVersions`が`["sharing-fs-v2"]`である（14.5）。
+  rehearsalで`sharing-fs-v1`のclientから始める場合は、先に書き換えが要る。
+- 14.5のrehearsalは、`sharing-fs-v2`への切り替えを、test用projectで確かめた記録である。
+  `sharing-fs-v3`の切り替えの確認には、読み替えない。14.4の「決まっていない点と、確かめていない
+  こと」（残ったroomの扱い、戻し方、Service Workerの更新）は、`sharing-fs-v3`の切り替えでも残る。
+- 決まっていない点: 切り替えの日時と、参加者への連絡の方法（14.4と同じ）。

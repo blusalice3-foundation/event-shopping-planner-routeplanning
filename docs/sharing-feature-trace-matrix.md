@@ -3,7 +3,9 @@
 > 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
 > 反映した（2026-12-12）。M4bとM5で追加した試験と、M5の決定（実行計画5.6）で足した試験を反映した（2026-12-14）。
 > M6で追加した試験を反映した（2026-12-14）。他のmemberの実行列の印とfilter（`SHR-MARK-*`）の8件を
-> 足した（2026-12-17）。別の端末での復旧（`SHR-DEV-*`）の5件を足した（2026-12-17。16章）
+> 足した（2026-12-17）。別の端末での復旧（`SHR-DEV-*`）の5件を足した（2026-12-17。16章）。memberによる
+> itemの追加（`SHR-ADD-*`）の12件と、実行列のitemの受け渡し（`SHR-HAND-*`）の18件を足した（2026-12-17。
+> 17章、18章。`sharing-fs-v3`。未実装で、試験は、まだ無い）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -11,8 +13,9 @@
 
 ## 1. 読み方
 
-- 対象は、要件の4章から6章の135件である（2026-12-17に、4.12の`SHR-MARK-*`の8件と、4.13の
-  `SHR-DEV-*`の5件を足した。それまでは122件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
+- 対象は、要件の4章から6章の165件である（2026-12-17に、4.12の`SHR-MARK-*`の8件と、4.13の
+  `SHR-DEV-*`の5件を足した。それまでは122件。同じ日に、4.14の`SHR-ADD-*`の12件と、4.15の
+  `SHR-HAND-*`の18件を足した。それまでは135件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
 - 「期待結果」は、検証計画の節の番号である。その節の箇条が、期待結果の正本である。
 - 試験case IDは、要件IDから機械的に作る。`SHR-FLG-001`の自動試験は`A-FLG-001`、手動試験は`M-FLG-001`と
   する。1つのcaseが複数の試験fileや手順にまたがってよい。試験を書くときは、試験名かcommentに要件IDを
@@ -500,3 +503,72 @@ Firestoreでの読み書き回数は、測っていない。production用のproj
 
 hostの別の端末がroomの地図を消さないこと（`SHR-MAP-001`、`SHR-MAP-006`に関わる不具合の修正）は、
 unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts`）で確かめている。
+
+## 17. memberによるitemの追加
+
+2026-12-17に、作ると決めた（要件4.14。server契約は`sharing-fs-v3`）。**未実装**である。rules、client、
+試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`とする。「自動」の列は、作る予定の試験である
+（検証計画6.2e。既にあるfileは、そこへ足す。「新規」と書いたものは、まだ無い）。「段階」の「段」は、
+[実行計画](./sharing-feature-plan.md) 11.3の段である。性能は、測らないと決めた（`SHR-DEC-056`）ので、
+この章の試験が揃っても、性能は未確認のままである。
+
+この変更は、上の章の次の行の試験も変える見込みである。それらの行の`PASS`と`NOT RUN`は、
+`sharing-fs-v1`または`sharing-fs-v2`での状態であり、`sharing-fs-v3`のrelease候補では、判定し直す:
+`SHR-DATA-002`、`SHR-DATA-008`（memberの追加と、自分のitemの変更・削除を通す）、`SHR-DATA-004`、
+`SHR-DATA-005`（itemの`createdByUid`）、`SHR-SYNC-007`、`SHR-UX-008`（お知らせ）、`SHR-LIFE-002`、
+`SHR-LIFE-009`（member文書の`addedItemIds`）、`SHR-SEC-005`、`SHR-SEC-006`（文面）、`SHR-NFR-004`
+（protocol version）。
+
+| 要件ID        | 期待結果       | 自動                                                                                                                                                                                                                     | 手動                                                                | 段階                    | 状態            |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------- | --------------- |
+| `SHR-ADD-001` | 6.2e、8.1      | `A-ADD-001`: rules（`rules-items.test.mjs`。memberの作成）、unit（`itemEntryRules.test.ts`、`itemChangeGuard.test.ts`）、integration（4つの入口、追加の画面のmember用の形）、E2E（新規のspec）                           | `M-ADD-001`: memberの端末で、4つの入口から1件ずつ追加する（利用者） | sharing-fs-v3（段1〜3） | `NOT AVAILABLE` |
+| `SHR-ADD-002` | 6.2e           | `A-ADD-002`: rules（`rules-items.test.mjs`。`source`と`sheetIdentityFingerprint`）、unit（`sharedItem.test.ts`、`sharingSync.test.ts`）、integration（参加日の選択肢）                                                   | ―                                                                   | sharing-fs-v3（段1〜3） | `NOT AVAILABLE` |
+| `SHR-ADD-003` | 6.2e、8.1      | `A-ADD-003`: rules（`rules-items.test.mjs`。`createdByUid`の詐称と書き換え）、unit（`sharedItem.test.ts`）、emulator（`sharingSync.emulator.test.ts`）                                                                   | ―                                                                   | sharing-fs-v3（段1、2） | `NOT AVAILABLE` |
+| `SHR-ADD-004` | 6.2e、8.1      | `A-ADD-004`: rules（`rules-items.test.mjs`。作成者の更新と削除、他人のitemの拒否）、unit（`itemChangeGuard.test.ts`、`itemEntryRules.test.ts`、`sharingSync.test.ts`）、integration（itemごとの入口）、E2E（新規のspec） | ―                                                                   | sharing-fs-v3（段1〜3） | `NOT AVAILABLE` |
+| `SHR-ADD-005` | 6.2e、8.1、8.5 | `A-ADD-005`: rules（`rules-items.test.mjs`、`rules-members.test.mjs`。50件、51件目、1回の書込での複数の作成、一覧を減らす更新、他人の一覧）、emulator（`sharingSync.emulator.test.ts`）                                  | ―                                                                   | sharing-fs-v3（段1、2） | `NOT AVAILABLE` |
+| `SHR-ADD-006` | 6.2e           | `A-ADD-006`: unit（`itemEntryRules.test.ts`、`sharingSync.test.ts`。300件のとき送らない）                                                                                                                                | ―                                                                   | sharing-fs-v3（段2）    | `NOT AVAILABLE` |
+| `SHR-ADD-007` | 6.2e、10       | `A-ADD-007`: unit（`sharingSync.test.ts`、`sharingSync.offline.test.ts`。「要確認」へ入り、outboxへ入らない）                                                                                                            | ―                                                                   | sharing-fs-v3（段2）    | `NOT AVAILABLE` |
+| `SHR-ADD-008` | 6.2e           | `A-ADD-008`: unit（`itemEntryRules.test.ts`。理由ごとの文、`sharingSync.test.ts`。拒否された追加）、integration（断る文）、E2E（新規のspec。50件の枠）                                                                   | ―                                                                   | sharing-fs-v3（段2、3） | `NOT AVAILABLE` |
+| `SHR-ADD-009` | 6.2e           | `A-ADD-009`: integration（編集dialogの「追加した人」、行と地図に印が増えないこと）、E2E（新規のspec。お知らせ）                                                                                                          | ―                                                                   | sharing-fs-v3（段3）    | `NOT AVAILABLE` |
+| `SHR-ADD-010` | 6.2e           | `A-ADD-010`: unit（`sharingSync.test.ts`）、integration（作成のdialogとroomの画面に設定が無いこと）、E2E（新規のspec。退出の後もitemが残る）                                                                             | ―                                                                   | sharing-fs-v3（段2、3） | `NOT AVAILABLE` |
+| `SHR-ADD-011` | 6.2e           | `A-ADD-011`: unit（`sharingSync.test.ts`。結び付けた端末の余分なitemを送らない）                                                                                                                                         | ―                                                                   | sharing-fs-v3（段2）    | `NOT AVAILABLE` |
+| `SHR-ADD-012` | 6.2e           | `A-ADD-012`: unit（`sharingSync.test.ts`。hostの動きが変わらない）、E2E（新規のspec。「アイテム更新」で消えない。`sharing-sync.spec.ts`の回帰）                                                                          | ―                                                                   | sharing-fs-v3（段2、3） | `NOT AVAILABLE` |
+
+未決の点（追加した人によるURLと保護設定の変更、参加し直した人の扱い。要件4.14の末尾）が決まったら、
+`SHR-ADD-004`の行へ、試験を足す。
+
+## 18. 実行列のitemの受け渡し
+
+2026-12-17に、作ると決めた（要件4.15。server契約は`sharing-fs-v3`）。**未実装**である。rules、client、
+試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`とする。列の読み方は、17章と同じである（期待
+結果は、検証計画6.2f）。性能は、測らないと決めた（`SHR-DEC-056`）。
+
+この変更は、上の章の次の行の試験も変える見込みである。`sharing-fs-v3`のrelease候補では、判定し直す:
+`SHR-ROUTE-001`、`SHR-ROUTE-008`、`SHR-LIFE-002`、`SHR-LIFE-009`、`SHR-LIFE-010`（退出、remove、終了での
+申し出の削除）、`SHR-MARK-001`、`SHR-MARK-005`、`SHR-MARK-006`（申し出中の印、filterの例外、操作中の
+待ち）、`SHR-DEV-005`（比べ終わるまで待つ）、`SHR-UX-004`、`SHR-UX-008`（同期のiconとpanel）、
+`SHR-SEC-005`、`SHR-SEC-006`（文面）、`SHR-NFR-010`、`SHR-NFR-011`（性能未確認）。
+
+| 要件ID         | 期待結果       | 自動                                                                                                                                                                                         | 手動                                                                | 段階                        | 状態            |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------- | --------------- |
+| `SHR-HAND-001` | 6.2f、8.1      | `A-HAND-001`: rules（新規の`rules-handoffs.test.mjs`。`give`と`take`の作成）、unit（新規の`handoffs.test.ts`）、integration（行の「メンバーへ渡す」、印の「引き受ける」）、E2E（新規のspec） | `M-HAND-001`: 実際の2つの端末で、渡す、引き受ける、を行う（利用者） | sharing-fs-v3（段1、4、6）  | `NOT AVAILABLE` |
+| `SHR-HAND-002` | 6.2f、8.1      | `A-HAND-002`: rules（新規の`rules-handoffs.test.mjs`。「誰でも」、未知field）、unit（新規の`handoffs.test.ts`）、integration（相手の一覧）                                                   | ―                                                                   | sharing-fs-v3（段1、4、6）  | `NOT AVAILABLE` |
+| `SHR-HAND-003` | 6.2f、8.1、8.4 | `A-HAND-003`: rules（新規の`rules-handoffs.test.mjs`。遷移、先着、当事者、read）、emulator（2つのclientの同時の受諾）、unit（`sharingSync.test.ts`）、E2E（新規のspec。3つのbrowser）        | ―                                                                   | sharing-fs-v3（段1、4、6）  | `NOT AVAILABLE` |
+| `SHR-HAND-004` | 6.2f、8.1      | `A-HAND-004`: unit（新規の`handoffs.test.ts`、`externalRoutes.test.ts`）、rules（`rules-maps-routes.test.mjs`。他人のrouteを書けないことの回帰）、E2E（新規のspec）                          | ―                                                                   | sharing-fs-v3（段4〜6）     | `NOT AVAILABLE` |
+| `SHR-HAND-005` | 6.2f           | `A-HAND-005`: unit（新規の`handoffs.test.ts`、`sharingSync.test.ts`）、E2E（新規のspec。「引き受ける」）                                                                                     | ―                                                                   | sharing-fs-v3（段4〜6）     | `NOT AVAILABLE` |
+| `SHR-HAND-006` | 6.2f           | `A-HAND-006`: unit（新規の`handoffs.test.ts`。反映済みの記録、`externalRoutes.test.ts`）、integration（drag、範囲選択、dialogの間は待つ）、E2E（新規のspec）                                 | ―                                                                   | sharing-fs-v3（段4〜6）     | `NOT AVAILABLE` |
+| `SHR-HAND-007` | 6.2f           | `A-HAND-007`: unit（`externalRoutes.test.ts`。仮の位置、modeを変えない）、integration（画面を閉じても残る）                                                                                  | ―                                                                   | sharing-fs-v3（段5、7）     | `NOT AVAILABLE` |
+| `SHR-HAND-008` | 6.2f、13       | `A-HAND-008`: unit（`mapSmartInsert.test.ts`。入れ直し）、integration（地図と2列の画面、切り替え、keyboardとbutton）、E2E（新規のspec）、`test:a11y`                                         | `M-HAND-008`: 実際の地図と、狭い画面で、位置を決める（利用者）      | sharing-fs-v3（段7）        | `NOT AVAILABLE` |
+| `SHR-HAND-009` | 6.2f、13       | `A-HAND-009`: unit（新規の`handoffs.test.ts`。受託アイテムの数）、integration（iconの数、panelの印、window）、E2E（新規のspec。再読み込み）                                                  | `M-HAND-009`: 狭いheaderで、iconの2つの数字の見え方を確かめる       | sharing-fs-v3（段7）        | `NOT AVAILABLE` |
+| `SHR-HAND-010` | 6.2f、10       | `A-HAND-010`: unit（新規の`handoffs.test.ts`、`sharingSync.test.ts`。`done`、つながった後の書込）、integration（window）                                                                     | ―                                                                   | sharing-fs-v3（段7、8）     | `NOT AVAILABLE` |
+| `SHR-HAND-011` | 6.2f、13       | `A-HAND-011`: integration（panelの節、iconの印、通知が1回、行と地図の印、filterの例外）、E2E（新規のspec）、`test:a11y`                                                                      | `M-HAND-011`: 実際の大きさの地図での、cellの印の見え方              | sharing-fs-v3（段6）        | `NOT AVAILABLE` |
+| `SHR-HAND-012` | 6.2f           | `A-HAND-012`: unit（`purchaseQuantity.test.ts`。残りと合計）、integration（限数の入力の、引継ぎ中の形）、E2E（新規のspec。買い足しが全員へ届く）                                             | ―                                                                   | sharing-fs-v3（段8）        | `NOT AVAILABLE` |
+| `SHR-HAND-013` | 6.2f           | `A-HAND-013`: integration（「事後通販･頒布可否確認」の画面の「渡す」。出る条件と、出ない条件。focus modeとlistの「実行」mode）                                                               | ―                                                                   | sharing-fs-v3（段8）        | `NOT AVAILABLE` |
+| `SHR-HAND-014` | 6.2f           | `A-HAND-014`: unit（`executionVisitIndex.test.ts`、`statusSegments.test.ts`）、integration、`test:browser:functional`の回帰                                                                  | ―                                                                   | sharing-fs-v3（段9）        | `NOT AVAILABLE` |
+| `SHR-HAND-015` | 6.2f、10、11   | `A-HAND-015`: unit（`sharingSync.test.ts`、`sharingSync.offline.test.ts`。断ること、表示が残ること）、integration（送受信を担当していないtab）                                               | ―                                                                   | sharing-fs-v3（段4、6）     | `NOT AVAILABLE` |
+| `SHR-HAND-016` | 6.2f、8.1      | `A-HAND-016`: rules（新規の`rules-handoffs.test.mjs`。削除、`rules-members.test.mjs`。退出とremove）、unit（`roomService.test.ts`、`sharingSync.test.ts`）、emulator、E2E（新規のspec）      | ―                                                                   | sharing-fs-v3（段1、4、10） | `NOT AVAILABLE` |
+| `SHR-HAND-017` | 6.2f           | `A-HAND-017`: unit（新規の`handoffs.test.ts`）、integration（相手の一覧の「未確認」）                                                                                                        | ―                                                                   | sharing-fs-v3（段6）        | `NOT AVAILABLE` |
+| `SHR-HAND-018` | 6.2f、13       | `A-HAND-018`: 既にあるunit、integration、`test:browser:functional`、`test:a11y`の回帰（共有していないevent）。integration（新しい表示に、読み上げ用の領域が無いこと）                        | ―                                                                   | sharing-fs-v3（段5〜9）     | `NOT AVAILABLE` |
+
+未決の点（要件4.15の末尾、protocol 3.13の末尾）が決まったら、`SHR-HAND-003`、`SHR-HAND-009`、
+`SHR-HAND-010`の行へ、試験を足す。
