@@ -10,7 +10,8 @@
 > ようにした（5.4）。hostだけが読み書きできる文書を加えた（3.12、5.10）。clientの決まりとして、hostの
 > 別の端末の最初の受け取り（5.8）と、自分のrouteを別の端末へ戻す手順（5.9）を加えた。
 > `sharing-fs-v1`のroomとclientは、`sharing-fs-v2`のrulesでは動かない（itemの文書に4 fieldが無いと、
-> 更新が通らない）。v1のroomは移行しない。productionの切り替えは未実施で、手順は
+> 更新が通らない）。v1のroomは移行しない。productionの切り替えは途中で（2026-12-17に、gateを閉じて
+> rulesをv2にした。受け付ける版の書き換え、clientの配信、gateを開くことは、まだである）、手順と記録は
 > [運用計画](./sharing-feature-operations.md) 14章にある。
 >
 > 本書はserver／clientの契約である。rules（`firebase/firestore.rules`）とその試験、clientのroom操作と
