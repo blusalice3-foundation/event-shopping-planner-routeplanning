@@ -4396,9 +4396,13 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
   - 途中の失敗と直したこと: 最初の`typecheck`が、新しい試験のfileの型の誤りで止まり、最初の`lint`が、
     試験の中の全角の空白（文字そのもの）2か所と、使っていないimportの1か所で止まった。直して、
     上の結果になった（上の数は、直した後に、全体を流し直したものである）。
-  - `npm run test:a11y`と`npm run test:browser:functional`: commitの後、変更の無い作業ツリーで流す
-    （どちらも`build:release-a`から始まり、commitしていない変更があると、buildの検証が止まる）。
-    結果は、次の、文書だけのcommitで、ここへ足す。
+  - `npm run test:a11y`と`npm run test:browser:functional`: 段5のcommit（`330c7bf`）の後、変更の無い
+    作業ツリーで流した（どちらも`build:release-a`から始まり、commitしていない変更があると、buildの
+    検証が止まる。buildが呼ぶgitに、長いpathを読む設定を、環境変数で渡した。設定fileは、変えて
+    いない）。
+    - `npm run test:a11y`: 2件が通過、失敗0件（build `330c7bf`）。
+    - `npm run test:browser:functional`（4並列、再試行なし）: 628件が通過、54件がskip、失敗0件
+      （build `330c7bf`。共有を無効にしたbuildでの、一般機能の試験である）。
 - 流していない検査: `quality:local`、`measure:sharing-emulator`。性能4群は、測っていない
   （性能未確認）。
 - 確かめていないこと:
