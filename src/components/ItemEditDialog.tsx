@@ -761,10 +761,12 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <input
                 id={fieldIds.url}
                 type="text"
+                disabled={contentLocked}
                 value={form.url}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, url: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (!entryGate.acceptText("url", e.target.value)) return;
+                  setForm((prev) => ({ ...prev, url: e.target.value }));
+                }}
                 className={formInputClass}
                 placeholder="https://example.com"
               />

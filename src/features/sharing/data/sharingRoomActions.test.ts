@@ -88,7 +88,7 @@ describe("createRoom", () => {
   // 完了条件：作成の応答を失っても、loginし直せば共有ルームを見つけて再開または終了できる。
   // そのため、結び付けは品目を送る前に端末へ記録する。
   it("records the link before the items go out, then the replicas, then an invite", async () => {
-    const { world, actions, links, replicas, log } = setup();
+    const { world, actions, links, replicas, log, store } = setup();
     const progress = vi.fn();
     const created = await actions.createRoom(
       { eventName: "夏の即売会", items: items(120), nickname: "ほすと" },
@@ -104,6 +104,10 @@ describe("createRoom", () => {
       uid: "host",
       role: "host",
     });
+    // この端末の event から room を作った、という印を、結び付けと一緒に記録する。
+    expect(store.saveRoomLink).toHaveBeenCalledWith(
+      expect.objectContaining({ roomId: created.roomId, mapsSeeded: true }),
+    );
     expect(replicas.get(created.roomId)?.[0]).toMatchObject({
       roomId: created.roomId,
       itemId: "item-0",

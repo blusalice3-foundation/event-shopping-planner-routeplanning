@@ -111,10 +111,14 @@ describe("two devices in one room", () => {
         "number",
         "price",
         "priorityLevel",
+        "protectionLevel",
         "purchaseStatus",
         "quantity",
         "remarks",
+        "sheetIdentityFingerprint",
+        "source",
         "title",
+        "url",
       ].sort(),
     );
   });
@@ -1480,15 +1484,20 @@ describe("notices", () => {
     ]);
   });
 
-  it("shows no notice of others' changes while they are turned off", async () => {
+  // 2026-12-16：止める設定は、未読の印だけを止める。通知そのものは残す。
+  it("keeps the notices of others' changes while the unread mark is turned off", async () => {
     const a = host();
     const b = member();
     await clock.settle();
+    b.edit("b", { purchaseStatus: "SoldOut" });
+    await clock.settle();
     a.sync.setNoticesMuted(true);
+    // Turning the mark off removes nothing that was already noted.
+    expect(a.sync.getState().notices).toHaveLength(1);
     b.edit("a", { purchaseStatus: "Purchased" });
     await clock.settle();
     expect(a.sync.getState()).toMatchObject({
-      notices: [],
+      notices: [{ tone: "info" }, { tone: "info" }],
       noticesMuted: true,
     });
     expect(a.fields("a")?.purchaseStatus).toBe("Purchased");
@@ -1520,7 +1529,8 @@ describe("notices", () => {
     expect(second.sync.getState().noticesMuted).toBe(true);
     b.edit("a", { purchaseStatus: "Purchased" });
     await clock.settle();
-    expect(second.sync.getState().notices).toEqual([]);
+    expect(second.sync.getState().notices).toHaveLength(1);
+    expect(second.sync.getState().noticesMuted).toBe(true);
     expect(second.fields("a")?.purchaseStatus).toBe("Purchased");
 
     second.sync.setNoticesMuted(false);
@@ -1558,7 +1568,7 @@ describe("notices", () => {
     b.edit("a", { purchaseStatus: "Purchased" });
     await clock.settle();
     expect(a.sync.getState()).toMatchObject({
-      notices: [],
+      notices: [{ tone: "info" }],
       noticesMuted: true,
     });
     expect(settings.stored).toEqual({ noticesMuted: false });

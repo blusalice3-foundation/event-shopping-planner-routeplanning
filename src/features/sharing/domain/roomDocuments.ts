@@ -7,7 +7,7 @@
  */
 import { SHARING_LIMITS } from "./shareability";
 
-export const SHARING_PROTOCOL_VERSION = "sharing-fs-v1";
+export const SHARING_PROTOCOL_VERSION = "sharing-fs-v2";
 
 export const MEMBER_COLORS = ["c1", "c2", "c3", "c4", "c5"] as const;
 export type MemberColor = (typeof MEMBER_COLORS)[number];

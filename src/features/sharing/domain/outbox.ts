@@ -69,7 +69,8 @@ export function readOutboxRecord(
     (record.blockedCode !== null && typeof record.blockedCode !== "string") ||
     !isCount(record.createdAt) ||
     !isCount(record.attempts) ||
-    (record.lastAttemptAt !== null && !isCount(record.lastAttemptAt))
+    (record.lastAttemptAt !== null && !isCount(record.lastAttemptAt)) ||
+    (record.raise !== undefined && record.raise !== true)
   )
     return null;
   const fields = readPurchaseFields(record.fields);
@@ -81,6 +82,7 @@ export function readOutboxRecord(
 export const operationOfRecord = (record: ReadOutboxRecord): ItemOperation => ({
   kind: "purchase",
   fields: record.fields,
+  ...(record.raise ? { raise: true as const } : {}),
   operationId: record.operationId,
   itemId: record.itemId,
   expectedVersion: record.expectedVersion,

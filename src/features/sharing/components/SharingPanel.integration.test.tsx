@@ -22,7 +22,6 @@ import type {
   SharingTabRole,
 } from "../types";
 import SharingPanel from "./SharingPanel";
-import SharingStatus from "./SharingStatus";
 
 const link = (
   roomId: string,
@@ -645,7 +644,7 @@ describe("the diagnostics of sharing", () => {
       before + 1,
     );
     const text = output.textContent ?? "";
-    expect(text).toContain("protocol: sharing-fs-v1");
+    expect(text).toContain("protocol: sharing-fs-v2");
     expect(text).toContain("共有の部品: running");
     expect(text).toContain("保存領域: ready");
     expect(text).toContain("タブの役割: owner");
@@ -724,29 +723,5 @@ describe("the diagnostics of sharing", () => {
     await settle();
     const text = (await show()).textContent ?? "";
     expect(text).toContain("保存中の変更: 読み取れませんでした");
-  });
-});
-
-describe("SharingStatus", () => {
-  // lockを持たないtabでは「別のtabで共有中」と表示し、内容が古い可能性があることを示す。
-  it("says the event is shared in another tab and may be out of date", () => {
-    render(<SharingStatus eventName="冬の即売会" />);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "別のタブで共有中：このタブでは「冬の即売会」を編集できません。表示が古い可能性があります。",
-    );
-  });
-
-  // 担当のtabが改名・削除したeventを、古い名前のまま表示しているtabでは、再読み込みを求める。
-  it("asks for a reload when another tab changed the event's room link", () => {
-    render(<SharingStatus eventName="冬の即売会" reloadNeeded />);
-    const notice = screen.getByTestId("sharing-reload-notice");
-    expect(notice).toHaveTextContent("再読み込みが必要");
-    expect(notice).toHaveTextContent(
-      "別のタブで「冬の即売会」の共有の結び付けが変わりました（名前の変更、削除など）。",
-    );
-    expect(notice).toHaveTextContent(
-      "このタブの表示は古いため、編集できません。このタブを再読み込みしてください。",
-    );
-    expect(screen.queryByTestId("sharing-read-only-notice")).toBeNull();
   });
 });

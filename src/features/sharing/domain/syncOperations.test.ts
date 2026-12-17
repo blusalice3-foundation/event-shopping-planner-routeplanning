@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { SharedItemFields } from "./sharedItem";
 import {
   applyItemChange,
+  changesRestoredFieldsOnly,
   chunkOperations,
   contentFieldsOf,
   decideItemOperation,
   diffItemChanges,
+  isProtectionRaise,
   purchaseFieldsOf,
   touchedItemChanges,
+  withoutRaise,
+  withPurchaseOf,
   type ItemOperation,
   type ServerItemState,
 } from "./syncOperations";
@@ -24,6 +28,10 @@ const fields = (patch: Partial<SharedItemFields> = {}): SharedItemFields => ({
   limitedPurchasedQuantity: null,
   price: 500,
   remarks: "",
+  url: "",
+  protectionLevel: null,
+  source: null,
+  sheetIdentityFingerprint: null,
   ...patch,
 });
 const server = (patch: Partial<ServerItemState> = {}): ServerItemState => ({
@@ -41,6 +49,18 @@ const purchase = (
   itemId: "a",
   expectedVersion,
   kind: "purchase",
+  fields: purchaseFieldsOf(fields(patch)),
+});
+/** A purchase that also raises the protection (SHR-DEV-003). */
+const raising = (
+  patch: Partial<SharedItemFields>,
+  expectedVersion = 4,
+): ItemOperation => ({
+  operationId: "op",
+  itemId: "a",
+  expectedVersion,
+  kind: "purchase",
+  raise: true,
   fields: purchaseFieldsOf(fields(patch)),
 });
 const content = (
@@ -329,6 +349,198 @@ describe("touchedItemChanges", () => {
     expect(touchedItemChanges(null, fields(), fields())).toBeNull();
     expect(touchedItemChanges(fields(), null, fields())).toBeNull();
     expect(touchedItemChanges(fields(), fields(), null)).toBeNull();
+  });
+});
+
+// SHR-DEV-003：購入の記録に伴う、保護の引き上げ（保護なし→削除のみ許可）。
+describe("the raise of the protection that goes with a purchase", () => {
+  const bought = { purchaseStatus: "Purchased" } as const;
+  const raised = { ...bought, protectionLevel: "deletable" } as const;
+
+  it("is told from the level before and a change of the purchase record", () => {
+    expect(isProtectionRaise(fields(), fields(raised))).toBe(true);
+    expect(
+      isProtectionRaise(
+        fields({ protectionLevel: "none", source: "app" }),
+        fields({ ...raised, source: "app" }),
+      ),
+    ).toBe(true);
+    expect(
+      isProtectionRaise(
+        fields({ source: "spreadsheet" }),
+        fields({ ...raised, source: "spreadsheet" }),
+      ),
+    ).toBe(true);
+    // No purchase was recorded: the step is a change of the content.
+    expect(
+      isProtectionRaise(fields(), fields({ protectionLevel: "deletable" })),
+    ).toBe(false);
+    // An item added in the app is fully protected unless a level is set.
+    expect(
+      isProtectionRaise(
+        fields({ source: "app" }),
+        fields({ ...raised, source: "app" }),
+      ),
+    ).toBe(false);
+    expect(
+      isProtectionRaise(fields({ protectionLevel: "full" }), fields(raised)),
+    ).toBe(false);
+    expect(
+      isProtectionRaise(
+        fields(),
+        fields({ ...bought, protectionLevel: "full" }),
+      ),
+    ).toBe(false);
+  });
+
+  it("travels on the purchase update, as one operation", () => {
+    expect(diffItemChanges(fields(), fields(raised))).toEqual([
+      {
+        kind: "purchase",
+        fields: purchaseFieldsOf(fields(bought)),
+        raise: true,
+      },
+    ]);
+  });
+
+  it("is a change of the content when the purchase record stays", () => {
+    expect(
+      diffItemChanges(fields(), fields({ protectionLevel: "deletable" })),
+    ).toEqual([
+      {
+        kind: "content",
+        fields: contentFieldsOf(fields({ protectionLevel: "deletable" })),
+      },
+    ]);
+  });
+
+  it("leaves the level to the purchase update when the content changes too", () => {
+    const changes = diffItemChanges(
+      fields(),
+      fields({ ...raised, title: "改題" }),
+    );
+    expect(changes).toEqual([
+      { kind: "content", fields: contentFieldsOf(fields({ title: "改題" })) },
+      {
+        kind: "purchase",
+        fields: purchaseFieldsOf(fields(bought)),
+        raise: true,
+      },
+    ]);
+    expect(
+      changes.reduce<SharedItemFields | null>(
+        (state, change) => applyItemChange(state, change),
+        fields(),
+      ),
+    ).toEqual(fields({ ...raised, title: "改題" }));
+  });
+
+  it("raises only an item whose level is none when it is applied", () => {
+    const change = raising(bought);
+    expect(decideItemOperation(server(), change)).toMatchObject({
+      outcome: "write",
+      fields: fields(raised),
+    });
+    for (const held of [
+      { protectionLevel: "full" },
+      { protectionLevel: "deletable" },
+      { source: "app" },
+    ] as const)
+      expect(
+        decideItemOperation(server({ fields: fields(held) }), change),
+      ).toMatchObject({
+        outcome: "write",
+        fields: fields({ ...held, ...bought }),
+      });
+  });
+
+  // 同じ購入の記録が既にあれば、保護を上げ直さない。サーバーの値に従う。
+  it("counts as the same state when the room holds the purchase, whatever its level", () => {
+    expect(
+      decideItemOperation(
+        server({ fields: fields(bought) }),
+        raising(bought, 3),
+      ),
+    ).toEqual({ outcome: "same-state" });
+  });
+
+  it("stays with the purchase when a lost change is told field by field", () => {
+    const now = fields({ remarks: "ほかの人のメモ" });
+    const touched = touchedItemChanges(fields(), fields(raised), now);
+    expect(touched).toEqual([
+      {
+        kind: "purchase",
+        fields: { purchaseStatus: "Purchased" },
+        raise: true,
+      },
+    ]);
+    expect(touched?.map(withoutRaise)).toEqual([
+      { kind: "purchase", fields: { purchaseStatus: "Purchased" } },
+    ]);
+    // The host set a level meanwhile: sent again, the change leaves it.
+    expect(
+      applyItemChange(fields({ protectionLevel: "full" }), touched![0]),
+    ).toEqual(fields({ ...bought, protectionLevel: "full" }));
+  });
+
+  it("is what a device that is not the host's may keep of its change", () => {
+    expect(withPurchaseOf(fields(), fields(raised))).toEqual(fields(raised));
+    expect(
+      withPurchaseOf(
+        fields(),
+        fields({ ...raised, title: "改題", url: "https://example.invalid/" }),
+      ),
+    ).toEqual(fields(raised));
+    expect(
+      withPurchaseOf(fields(), fields({ protectionLevel: "deletable" })),
+    ).toEqual(fields());
+    expect(
+      withPurchaseOf(
+        fields({ protectionLevel: "full" }),
+        fields({ ...bought, protectionLevel: "none" }),
+      ),
+    ).toEqual(fields({ ...bought, protectionLevel: "full" }));
+  });
+});
+
+// SHR-DEV-001：端末の復旧に使う4項目は、品目の内容として host だけが変える。
+describe("the fields a device is restored from", () => {
+  const restored = {
+    url: "https://example.invalid/page",
+    protectionLevel: "full",
+    source: "spreadsheet",
+    sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+  } as const;
+
+  it("are content", () => {
+    expect(diffItemChanges(fields(), fields(restored))).toEqual([
+      { kind: "content", fields: contentFieldsOf(fields(restored)) },
+    ]);
+    expect(contentFieldsOf(fields(restored))).toMatchObject(restored);
+    expect(purchaseFieldsOf(fields(restored))).not.toHaveProperty("url");
+  });
+
+  it("are told apart from the rest of the content", () => {
+    const [change] = diffItemChanges(fields(), fields(restored));
+    expect(changesRestoredFieldsOnly(change, fields())).toBe(true);
+    const [wider] = diffItemChanges(
+      fields(),
+      fields({ ...restored, title: "改題" }),
+    );
+    expect(changesRestoredFieldsOnly(wider, fields())).toBe(false);
+    expect(
+      changesRestoredFieldsOnly(
+        { kind: "content", fields: { url: "x", title: "新刊" } },
+        fields(),
+      ),
+    ).toBe(true);
+    expect(
+      changesRestoredFieldsOnly(
+        purchase({ purchaseStatus: "Purchased" }),
+        fields(),
+      ),
+    ).toBe(false);
+    expect(changesRestoredFieldsOnly(change, null)).toBe(false);
   });
 });
 

@@ -822,6 +822,8 @@ export async function closeRoom(
   for (const mapId of mapIds)
     await context.server.deleteMap(roomId, mapId, false);
   await context.server.deleteLayout(roomId);
+  // Where the event's sheet is, kept for the host's own devices (3.12).
+  await context.server.deleteHostState(roomId);
   for (const memberUid of room.memberUids) {
     const routes = await context.server.listRoutes(roomId, memberUid);
     if (routes.length)

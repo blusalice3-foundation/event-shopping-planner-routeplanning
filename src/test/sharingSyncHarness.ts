@@ -7,16 +7,24 @@ import type {
   ExternalMapLayoutChanges,
   ExternalMapLayoutPort,
 } from "../app/ports/ExternalMapLayoutPort";
+import type { ExternalEventSheetSource } from "../app/ports/ExternalEventSheetSourcePort";
+import type { ExternalRouteChange } from "../app/ports/ExternalRoutePort";
 import type { PersistenceSnapshot } from "../app/ports/PersistenceCommandPort";
+import {
+  planExternalEventSheetSource,
+  readExternalEventSheetSource,
+} from "../features/consistency/domain/externalEventSheetSource";
 import {
   planExternalMapLayout,
   readExternalEventMapSource,
 } from "../features/consistency/domain/externalMapLayout";
+import { planExternalRoutes } from "../features/consistency/domain/externalRoutes";
 import {
   createSharingSync,
   type ConnectivityHint,
   type SharingSync,
 } from "../features/sharing/data/sharingSync";
+import type { HostStateMark } from "../features/sharing/domain/hostState";
 import {
   inPlaceMapCodec,
   type MapCodec,
@@ -28,18 +36,20 @@ import {
   type SharedItemFields,
 } from "../features/sharing/domain/sharedItem";
 import type { RoomSyncView } from "../features/sharing/domain/syncState";
-import type {
-  MapStateRecord,
-  OutboxRecord,
-  ReplicaRecord,
-  RoomLinkRecord,
-  RouteStateRecord,
-  SharingDeviceSettings,
-  SharingRole,
-  SharingRuntimeState,
+import {
+  MAPS_SEEDED_STATE_ID,
+  mapsSeededRecord,
+  type MapStateRecord,
+  type OutboxRecord,
+  type ReplicaRecord,
+  type RoomLinkRecord,
+  type RouteStateRecord,
+  type SharingDeviceSettings,
+  type SharingRole,
+  type SharingRuntimeState,
 } from "../features/sharing/types";
 import type { EventConsistencyV1 } from "../types/consistency";
-import type { ShoppingItem } from "../types/item";
+import type { EventMetadata, ShoppingItem } from "../types/item";
 import type { DayMapData, HallDefinition } from "../types/map";
 import { reuseEqualReferences } from "../utils/semanticEquality";
 import type { FakeSharingWorld } from "./sharingFakeServer";
@@ -128,7 +138,7 @@ export function seedRoom(
 ): void {
   world.rooms.set(ROOM_ID, {
     roomId: ROOM_ID,
-    protocolVersion: "sharing-fs-v1",
+    protocolVersion: "sharing-fs-v2",
     eventLabel: EVENT_NAME,
     hostUid: "host",
     status: "open",
@@ -205,11 +215,29 @@ function applyChanges(
     .map((item) => {
       const fields = updates.get(item.id);
       if (!fields) return item;
-      const { limitedPurchasedQuantity, ...rest } = fields;
+      const {
+        limitedPurchasedQuantity,
+        url,
+        protectionLevel,
+        source,
+        sheetIdentityFingerprint,
+        ...rest
+      } = fields;
       const updated: ShoppingItem = { ...item, ...rest };
       if (limitedPurchasedQuantity === null)
         delete updated.limitedPurchasedQuantity;
       else updated.limitedPurchasedQuantity = limitedPurchasedQuantity;
+      // "" and null remove the field, as the application does.
+      if (url) updated.url = url;
+      else if (url === "") delete updated.url;
+      if (protectionLevel) updated.protectionLevel = protectionLevel;
+      else if (protectionLevel === null) delete updated.protectionLevel;
+      if (source) updated.source = source;
+      else if (source === null) delete updated.source;
+      if (sheetIdentityFingerprint)
+        updated.sheetIdentityFingerprint = sheetIdentityFingerprint;
+      else if (sheetIdentityFingerprint === null)
+        delete updated.sheetIdentityFingerprint;
       return updated;
     });
   return [...next, ...changes.additions];
@@ -273,10 +301,21 @@ export interface SyncDevice {
   layouts: ExternalMapLayoutChanges[];
   /** While true the application refuses maps and settings from outside. */
   refuseLayout: boolean;
+  /** Every set of routes the sync session wrote into the event. */
+  routesTaken: Array<readonly ExternalRouteChange[]>;
+  /** While true the application refuses routes from outside. */
+  refuseRoutes: boolean;
+  /** What the device recorded about the room's maps, without the mark below. */
   mapStates(): MapStateRecord[];
+  /** The mark that the event and the room's maps were brought in line once. */
+  mapsSeeded(): boolean;
   routeStates(): RouteStateRecord[];
   /** The stores themselves, to hand to the device that stands for a reload. */
   sharedStates: SharedStateStores;
+  /** Where the sheet of the event is on this device; null without the event. */
+  sheetSource(): ExternalEventSheetSource | null;
+  /** What the device recorded about the host's document, by room. */
+  hostStateMarks: Map<string, HostStateMark>;
 }
 
 /** The maps, halls, per-day settings and execute lists of a device's event. */
@@ -297,6 +336,21 @@ export interface SharedStateStores {
   maps: Map<string, MapStateRecord>;
   routes: Map<string, RouteStateRecord>;
 }
+
+/**
+ * What the sharing database holds for the marks of the other members'
+ * execute lists: the kept copies by room, and the rooms whose candidate list
+ * hides what other members hold.
+ */
+export interface PlacementStores {
+  snapshots: Map<string, unknown>;
+  hiddenRooms: Set<string>;
+}
+
+export const createPlacementStores = (): PlacementStores => ({
+  snapshots: new Map(),
+  hiddenRooms: new Set(),
+});
 
 export interface SyncDeviceOptions {
   uid: string;
@@ -325,6 +379,30 @@ export interface SyncDeviceOptions {
    * Handed to a second device, it is the same database after a reload.
    */
   sharedStates?: SharedStateStores;
+  /**
+   * Whether the device holds the mark that its event and the room's maps
+   * were brought in line once. Default: a host with fresh stores holds it
+   * (the device that made the room); false makes a device that took the
+   * room in.
+   */
+  mapsSeeded?: boolean;
+  /**
+   * With it (and `shared`) the device follows the routes of every other
+   * member and works out the marks of their execute lists. Handed to a
+   * second device, it is the same database after a reload.
+   */
+  placements?: PlacementStores;
+  /**
+   * With it the device keeps the room's document of the event's sheet when
+   * it is the host's (SHR-DEV-004). `source`: where the sheet of the event
+   * is on this device (default: the event was not made from a sheet).
+   * `marks`: what the sharing database recorded, by room; handed to a second
+   * device, it is the same database after a reload.
+   */
+  sheet?: {
+    source?: EventMetadata;
+    marks?: Map<string, HostStateMark>;
+  };
   /**
    * Where in its range (0 to 1) a wait before a retry falls. Default: the
    * middle, so a wait is as long as its base.
@@ -394,7 +472,7 @@ export function createSyncDevice(
   // Everything but the items, which `lists` holds.
   let saved: PersistenceSnapshot = {
     eventLists: {},
-    eventMetadata: {},
+    eventMetadata: ofEvent(options.sheet?.source),
     executeModeItems: ofEvent(stores?.executeModeItems),
     dayModes: {},
     mapData: ofEvent(stores?.maps),
@@ -407,9 +485,14 @@ export function createSyncDevice(
   };
   const mapStates =
     options.sharedStates?.maps ?? new Map<string, MapStateRecord>();
+  // The device that made the room holds the mark from the start.
+  if (options.mapsSeeded ?? (options.role === "host" && !options.sharedStates))
+    mapStates.set(MAPS_SEEDED_STATE_ID, mapsSeededRecord(roomId));
   const routeStates =
     options.sharedStates?.routes ?? new Map<string, RouteStateRecord>();
   const outbox = options.outbox ?? new Map<string, unknown>();
+  const hostStateMarks =
+    options.sheet?.marks ?? new Map<string, HostStateMark>();
   const hintListeners = new Set<(hint: ConnectivityHint) => void>();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
@@ -484,9 +567,18 @@ export function createSyncDevice(
     },
     layouts: [],
     refuseLayout: false,
-    mapStates: () => [...mapStates.values()],
+    routesTaken: [],
+    refuseRoutes: false,
+    mapStates: () =>
+      [...mapStates.values()].filter(
+        (record) => record.mapId !== MAPS_SEEDED_STATE_ID,
+      ),
+    mapsSeeded: () => mapStates.has(MAPS_SEEDED_STATE_ID),
     routeStates: () => [...routeStates.values()],
     sharedStates: { maps: mapStates, routes: routeStates },
+    sheetSource: () =>
+      readExternalEventSheetSource(device.snapshot(), eventName),
+    hostStateMarks,
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
@@ -562,6 +654,18 @@ export function createSyncDevice(
       ? {
           shared: {
             application: mapApplication,
+            routes: {
+              async applyRoutes(name, compute) {
+                if (device.refuseRoutes) throw new Error("refused");
+                const draft = structuredClone(device.snapshot());
+                const current = readExternalEventMapSource(draft, name);
+                const changes = current ? compute(current) : null;
+                if (!changes) return;
+                device.routesTaken.push(changes);
+                const plan = planExternalRoutes(draft, name, changes);
+                if (!plan.skipCommit) adopt(plan.snapshot);
+              },
+            },
             codec: {
               digest: (map) => track(codec.digest(map)),
               pack: (map) => track(codec.pack(map)),
@@ -578,6 +682,58 @@ export function createSyncDevice(
               storeRouteStates: async (records) => {
                 for (const record of records)
                   routeStates.set(record.dayKey, record);
+              },
+            },
+          },
+        }
+      : {}),
+    ...(options.placements
+      ? {
+          placements: {
+            readPlacementSnapshot: async (room) =>
+              structuredClone(options.placements?.snapshots.get(room) ?? null),
+            storePlacementSnapshot: async (room, snapshot) => {
+              if (snapshot === null || snapshot === undefined)
+                options.placements?.snapshots.delete(room);
+              else
+                options.placements?.snapshots.set(
+                  room,
+                  structuredClone(snapshot),
+                );
+            },
+            readPlacementFilterRooms: async () => [
+              ...(options.placements?.hiddenRooms ?? []),
+            ],
+            storePlacementFilterRoom: async (room, hidden) => {
+              if (hidden) options.placements?.hiddenRooms.add(room);
+              else options.placements?.hiddenRooms.delete(room);
+            },
+          },
+        }
+      : {}),
+    ...(options.sheet
+      ? {
+          hostState: {
+            application: {
+              readEventSheetSource: (name) =>
+                readExternalEventSheetSource(device.snapshot(), name),
+              async applyEventSheetSource(name, compute) {
+                const draft = structuredClone(device.snapshot());
+                const current = readExternalEventSheetSource(draft, name);
+                const next = current ? compute(current) : null;
+                if (!next) return;
+                const plan = planExternalEventSheetSource(draft, name, next);
+                if (!plan.skipCommit) adopt(plan.snapshot);
+              },
+            },
+            store: {
+              readHostStateMark: async (room) => {
+                const mark = hostStateMarks.get(room);
+                return mark ? { ...mark } : null;
+              },
+              storeHostStateMark: async (room, mark) => {
+                if (mark) hostStateMarks.set(room, { ...mark });
+                else hostStateMarks.delete(room);
               },
             },
           },

@@ -20,10 +20,27 @@ function withExternalFields(
   item: ShoppingItem,
   fields: ExternalItemFields,
 ): ShoppingItem {
-  const { limitedPurchasedQuantity, ...rest } = fields;
+  const {
+    limitedPurchasedQuantity,
+    url,
+    protectionLevel,
+    source,
+    sheetIdentityFingerprint,
+    ...rest
+  } = fields;
   const next: ShoppingItem = { ...item, ...rest };
   if (limitedPurchasedQuantity === null) delete next.limitedPurchasedQuantity;
   else next.limitedPurchasedQuantity = limitedPurchasedQuantity;
+  if (url === "") delete next.url;
+  else if (url !== undefined) next.url = url;
+  if (protectionLevel === null) delete next.protectionLevel;
+  else if (protectionLevel !== undefined)
+    next.protectionLevel = protectionLevel;
+  if (source === null) delete next.source;
+  else if (source !== undefined) next.source = source;
+  if (sheetIdentityFingerprint === null) delete next.sheetIdentityFingerprint;
+  else if (sheetIdentityFingerprint !== undefined)
+    next.sheetIdentityFingerprint = sheetIdentityFingerprint;
   return normalizeItemOptionalFields(next);
 }
 

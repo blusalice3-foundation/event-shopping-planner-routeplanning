@@ -41,7 +41,7 @@
     "tailwindcss": "4.3.3",
     "typescript-eslint": "8.66.0",
     "vercel": "68.0.0",
-    "vite": "8.2.4",
+    "vite": "8.2.6",
     "vite-plugin-pwa": "1.3.0",
     "vitest": "4.1.10",
     "yauzl": "3.4.0",
@@ -80,7 +80,7 @@
   ],
   "duplicatePackageBaseline": {
     "packageCount": 159,
-    "sha256": "35b0a38585246ab4553a47fef4ed3bc41ec18dcc5bc786d11c8a17f68504da41",
+    "sha256": "311c636dc856903ed86cde38bda865fd094554ea8e9cb49c3e9878cdaf9afeb7",
     "owner": "Build/Quality",
     "reviewTrigger": "Any lockfile or dependency-cluster change"
   },

@@ -7,11 +7,19 @@
  * - The host sends: a changed map body (the catalog and every part in one
  *   write), changed halls (the catalog alone), the per-day settings. Changes
  *   are gathered and sent once they have settled; only the last state goes.
+ *   A device of the host that took the room in (another device, or the same
+ *   one after its data was lost) first receives what the room holds, once,
+ *   as a member does, and sends only after that (`MAPS_SEEDED_STATE_ID`).
  * - A member receives: it follows the catalogs and the settings, fetches the
  *   parts of a body it does not hold, has them checked and expanded, and
  *   brings maps, halls and settings into the event with one request.
  * - Everyone sends the own route of each day, gathered the same way, and
  *   follows the routes of the members the user chose to look at.
+ * - A device that has never sent the route of a day first compares it with
+ *   what the room holds of the same account (another device sent it): an
+ *   empty execute list takes the room's route, and a list of its own that
+ *   differs waits for the user's answer (SHR-DEV-005). The user can also ask
+ *   for the room's routes at any time.
  *
  * Nothing here stops the sharing of the purchase records: a map that cannot
  * be used is left out and shown as a problem (SHR-MAP-004).
@@ -21,6 +29,7 @@ import type {
   ExternalMapLayoutChanges,
   ExternalMapLayoutPort,
 } from "../../../app/ports/ExternalMapLayoutPort";
+import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { DayMapData } from "../../../types/map";
 import { ownValue } from "../../../utils/ownRecord";
 import {
@@ -35,6 +44,11 @@ import {
   sameHalls,
   type MapWrite,
 } from "../domain/mapWrites";
+import {
+  decideRouteRestore,
+  routeText,
+  toRouteChange,
+} from "../domain/routeRestore";
 import { isSharingServerError } from "../domain/serverErrors";
 import {
   buildSharedLayout,
@@ -48,16 +62,21 @@ import {
   toLocalHalls,
   toSharedHalls,
   type MapCatalog,
-  type SharedRoute,
+  type RouteDocument,
 } from "../domain/sharedMap";
-import type {
-  ReceivedRoute,
-  RoomMapShareView,
-  RoomRouteShareView,
-  SyncNotice,
+import {
+  ROUTE_RESTORED_TEXT,
+  type ReceivedRoute,
+  type RoomMapShareView,
+  type RoomRouteShareView,
+  type RouteRestoreChoice,
+  type RouteRestoreOutcome,
+  type SyncNotice,
 } from "../domain/syncState";
 import {
+  MAPS_SEEDED_STATE_ID,
   SHARING_RECORD_SCHEMA_VERSION,
+  mapsSeededRecord,
   type MapStateRecord,
   type RouteStateRecord,
   type SharingRole,
@@ -85,6 +104,8 @@ export const MAP_SAVE_FAILED_TEXT =
   "受け取った地図を、この端末へ保存できませんでした。しばらくして、もう一度試します。";
 export const MAP_SEND_REFUSED_TEXT =
   "地図と日ごとの設定を、サーバーへ送れませんでした。「サーバーと照合する」で、もう一度試せます。";
+export const MAPS_NOT_SEEDED_TEXT =
+  "この端末は、共有の地図を受け取り終えていないため、地図と日ごとの設定を送っていません。「サーバーと照合する」で、もう一度試せます。";
 
 export type MapRouteStore = Pick<
   SharingRuntime,
@@ -93,6 +114,11 @@ export type MapRouteStore = Pick<
 
 export interface MapRouteDependencies {
   application: ExternalMapLayoutPort;
+  /**
+   * Writes a route into the event. Without it the account's own route is
+   * never brought back from the room, and every route is sent as before.
+   */
+  routes?: ExternalRoutePort;
   codec: MapCodec;
   store: MapRouteStore;
   newId(): string;
@@ -119,6 +145,11 @@ export interface MapRouteRoom {
   notify: (text: string, tone: SyncNotice["tone"]) => void;
   /** A listener ended: the room's connection decides what follows. */
   listenerFailed: (error: unknown) => void;
+  /**
+   * The followed members changed, or the server delivered routes of one of
+   * them (`delivered`): for the marks worked out from them (SHR-DEC-034).
+   */
+  routesWatched?: (delivered: boolean) => void;
 }
 
 export interface MapRouteSession {
@@ -131,6 +162,16 @@ export interface MapRouteSession {
   watchRoutes(memberUids: readonly string[]): void;
   /** The user's "check again". */
   refresh(): void;
+  /**
+   * The user's "take the server's routes in": this account's routes on the
+   * server are compared with the device's, day by day (protocol 5.9).
+   */
+  restoreRoutes(): Promise<RouteRestoreOutcome>;
+  /**
+   * The user's answer for the days whose route differs on both sides, one
+   * for all of them. Rejects when the server's routes could not be saved.
+   */
+  answerRouteRestore(choice: RouteRestoreChoice): Promise<void>;
   maps(): RoomMapShareView;
   routes(): RoomRouteShareView;
 }
@@ -161,14 +202,6 @@ const catalogOfWrite = (write: MapWrite): MapCatalog => ({
   halls: [...write.halls],
   rowVersion: write.rowVersion,
 });
-
-const routeText = (route: SharedRoute): string =>
-  canonicalJson({
-    dayKey: route.dayKey,
-    itemIds: route.itemIds,
-    hallOrder: route.hallOrder,
-    hallVisitLists: route.hallVisitLists,
-  });
 
 interface Seen {
   items: unknown;
@@ -202,17 +235,38 @@ export function createMapRouteSession(
   // What the sharing database holds about this room's maps and routes.
   const mapStates = new Map<string, MapStateRecord>();
   const routeStates = new Map<string, RouteStateRecord>();
+  /**
+   * The event and the room's maps and settings were brought in line once
+   * (`MAPS_SEEDED_STATE_ID`). A host's device sends only when this holds.
+   */
+  let seeded = false;
+  /** The record of it is in the sharing database. */
+  let seedStored = false;
+  /** Receiving the room's maps ended incomplete: waits for "check again". */
+  let seedBlocked = false;
   const loaded: Promise<void> = Promise.all([
     store.listMapStates(roomId),
     store.listRouteStates(roomId),
   ]).then(
     ([maps, routes]) => {
-      for (const record of maps) mapStates.set(record.mapId, record);
+      for (const record of maps)
+        if (record.mapId === MAPS_SEEDED_STATE_ID) seeded = seedStored = true;
+        else mapStates.set(record.mapId, record);
       for (const record of routes) routeStates.set(record.dayKey, record);
     },
-    // Without the records everything is compared with the server anew.
+    // Without the records everything is compared with the server anew: a
+    // host's device then receives first, which never removes a map.
     () => {},
   );
+  const storeSeeded = (): void => {
+    void store.storeMapStates([mapsSeededRecord(roomId)]).then(
+      () => {
+        seedStored = true;
+      },
+      // Tried again with the next send.
+      () => {},
+    );
+  };
   const keepMapState = (
     catalog: MapCatalog,
     state: MapStateRecord["state"],
@@ -351,121 +405,133 @@ export function createMapRouteSession(
 
   // ── member: receiving maps, halls and per-day settings ────────────────
   let receiveDelay = 0;
+  /**
+   * Brings what the room holds (`catalogs`, `layout`) into the event.
+   * Returns whether the event now has every map the room lists, and the
+   * room's settings: only then may a host's device go on to send.
+   */
+  const bringIn = async (): Promise<boolean> => {
+    if (!catalogs || layout === undefined) return false;
+    const source = application.readEventMaps(eventName);
+    if (!source) return false;
+    const entries = catalogs;
+    const settings = layout;
+    const problems: string[] = [];
+    const valid: MapCatalog[] = [];
+    for (const entry of entries)
+      if (entry.catalog) valid.push(entry.catalog);
+      else if (!problems.includes(UNREADABLE_MAP_TEXT))
+        problems.push(UNREADABLE_MAP_TEXT);
+    setMaps({ working: true, done: 0, total: valid.length });
+
+    const usable: Array<{ catalog: MapCatalog; data: DayMapData | null }> = [];
+    const received: string[] = [];
+    for (const [index, catalog] of valid.entries()) {
+      const local = ownValue(source.maps, catalog.mapKey);
+      const record = mapStates.get(catalog.mapId);
+      let hash: string | null = null;
+      if (local)
+        try {
+          hash = await digestOf(local);
+        } catch (error) {
+          if (!isMapCodecError(error)) throw error;
+        }
+      if (hash === catalog.contentHash) {
+        usable.push({ catalog, data: null });
+        keepMapState(catalog, "applied");
+      } else if (
+        record?.state === "rejected" &&
+        record.contentVersion === catalog.contentVersion &&
+        record.contentHash === catalog.contentHash
+      )
+        // Refused before: the same bytes are not fetched again.
+        problems.push(codecProblem(catalog.mapKey, record.failure));
+      else
+        try {
+          const parts = await server.getMapParts(
+            roomId,
+            catalog.mapId,
+            catalog.partCount,
+          );
+          const data = await codec.unpack(catalog, parts);
+          usable.push({ catalog, data });
+          received.push(catalog.mapKey);
+        } catch (error) {
+          if (!isMapCodecError(error)) throw error;
+          problems.push(codecProblem(catalog.mapKey, error.failure));
+          // Parts of another version: the host is writing, and the next
+          // catalog follows. A browser without the codec may get one later.
+          if (
+            error.failure !== "parts-mismatch" &&
+            error.failure !== "unsupported"
+          )
+            keepMapState(catalog, "rejected", error.failure);
+        }
+      setMaps({ done: index + 1 });
+    }
+
+    const available = new Set(usable.map((entry) => entry.catalog.mapKey));
+    if (settings === "unreadable") problems.push(UNREADABLE_LAYOUT_TEXT);
+    const changes: ExternalMapLayoutChanges = {
+      maps: usable.map(({ catalog, data }) => ({
+        mapKey: catalog.mapKey,
+        data,
+        halls: toLocalHalls(catalog.halls),
+      })),
+      days:
+        settings && settings !== "unreadable"
+          ? Object.entries(settings.days).map(([day, value]) => ({
+              day,
+              selectedMapKey:
+                value.selectedMapKey !== null &&
+                available.has(value.selectedMapKey)
+                  ? value.selectedMapKey
+                  : null,
+              simpleHalls: toLocalHalls(value.simpleHalls),
+              assignments: Object.entries(value.assignments)
+                .filter(
+                  ([, hall]) =>
+                    hall.kind === "simple" || available.has(hall.mapKey),
+                )
+                .map(([itemId, hall]) => ({ itemId, hall })),
+            }))
+          : null,
+    };
+    applying = true;
+    try {
+      await application.applyMapLayout(eventName, () => changes);
+    } catch {
+      setMaps({
+        working: false,
+        problems: [...problems, MAP_SAVE_FAILED_TEXT],
+      });
+      throw new Error("apply");
+    } finally {
+      applying = false;
+    }
+    const after = application.readEventMaps(eventName);
+    if (after) seen = seenOf(after);
+    for (const { catalog, data } of usable)
+      if (data) keepMapState(catalog, "applied");
+    dropMapStates(new Set(entries.map((entry) => entry.mapId)));
+    receiveDelay = 0;
+    setMaps({ working: false, problems, settled: true });
+    if (received.length)
+      room.notify(
+        `共有の地図を受け取りました（${received.map((key) => `「${key}」`).join("")}）。`,
+        "info",
+      );
+    // A day the host has just named can now take this device's route.
+    sendRoutesSoon(0);
+    return (
+      valid.length === entries.length &&
+      usable.length === valid.length &&
+      settings !== "unreadable"
+    );
+  };
   const receive = runner(
     async () => {
-      if (!catalogs || layout === undefined) return;
-      const source = application.readEventMaps(eventName);
-      if (!source) return;
-      const entries = catalogs;
-      const settings = layout;
-      const problems: string[] = [];
-      const valid: MapCatalog[] = [];
-      for (const entry of entries)
-        if (entry.catalog) valid.push(entry.catalog);
-        else if (!problems.includes(UNREADABLE_MAP_TEXT))
-          problems.push(UNREADABLE_MAP_TEXT);
-      setMaps({ working: true, done: 0, total: valid.length });
-
-      const usable: Array<{ catalog: MapCatalog; data: DayMapData | null }> =
-        [];
-      const received: string[] = [];
-      for (const [index, catalog] of valid.entries()) {
-        const local = ownValue(source.maps, catalog.mapKey);
-        const record = mapStates.get(catalog.mapId);
-        let hash: string | null = null;
-        if (local)
-          try {
-            hash = await digestOf(local);
-          } catch (error) {
-            if (!isMapCodecError(error)) throw error;
-          }
-        if (hash === catalog.contentHash) {
-          usable.push({ catalog, data: null });
-          keepMapState(catalog, "applied");
-        } else if (
-          record?.state === "rejected" &&
-          record.contentVersion === catalog.contentVersion &&
-          record.contentHash === catalog.contentHash
-        )
-          // Refused before: the same bytes are not fetched again.
-          problems.push(codecProblem(catalog.mapKey, record.failure));
-        else
-          try {
-            const parts = await server.getMapParts(
-              roomId,
-              catalog.mapId,
-              catalog.partCount,
-            );
-            const data = await codec.unpack(catalog, parts);
-            usable.push({ catalog, data });
-            received.push(catalog.mapKey);
-          } catch (error) {
-            if (!isMapCodecError(error)) throw error;
-            problems.push(codecProblem(catalog.mapKey, error.failure));
-            // Parts of another version: the host is writing, and the next
-            // catalog follows. A browser without the codec may get one later.
-            if (
-              error.failure !== "parts-mismatch" &&
-              error.failure !== "unsupported"
-            )
-              keepMapState(catalog, "rejected", error.failure);
-          }
-        setMaps({ done: index + 1 });
-      }
-
-      const available = new Set(usable.map((entry) => entry.catalog.mapKey));
-      if (settings === "unreadable") problems.push(UNREADABLE_LAYOUT_TEXT);
-      const changes: ExternalMapLayoutChanges = {
-        maps: usable.map(({ catalog, data }) => ({
-          mapKey: catalog.mapKey,
-          data,
-          halls: toLocalHalls(catalog.halls),
-        })),
-        days:
-          settings && settings !== "unreadable"
-            ? Object.entries(settings.days).map(([day, value]) => ({
-                day,
-                selectedMapKey:
-                  value.selectedMapKey !== null &&
-                  available.has(value.selectedMapKey)
-                    ? value.selectedMapKey
-                    : null,
-                simpleHalls: toLocalHalls(value.simpleHalls),
-                assignments: Object.entries(value.assignments)
-                  .filter(
-                    ([, hall]) =>
-                      hall.kind === "simple" || available.has(hall.mapKey),
-                  )
-                  .map(([itemId, hall]) => ({ itemId, hall })),
-              }))
-            : null,
-      };
-      applying = true;
-      try {
-        await application.applyMapLayout(eventName, () => changes);
-      } catch {
-        setMaps({
-          working: false,
-          problems: [...problems, MAP_SAVE_FAILED_TEXT],
-        });
-        throw new Error("apply");
-      } finally {
-        applying = false;
-      }
-      const after = application.readEventMaps(eventName);
-      if (after) seen = seenOf(after);
-      for (const { catalog, data } of usable)
-        if (data) keepMapState(catalog, "applied");
-      dropMapStates(new Set(entries.map((entry) => entry.mapId)));
-      receiveDelay = 0;
-      setMaps({ working: false, problems, settled: true });
-      if (received.length)
-        room.notify(
-          `共有の地図を受け取りました（${received.map((key) => `「${key}」`).join("")}）。`,
-          "info",
-        );
-      // A day the host has just named can now take this device's route.
-      sendRoutesSoon(0);
+      await bringIn();
     },
     (error) => {
       if (mapView.working) setMaps({ working: false });
@@ -485,6 +551,23 @@ export function createMapRouteSession(
   let sent: Seen | null = null;
   const send = runner(
     async () => {
+      if (!seeded) {
+        // This device took the room in: what the room holds comes first.
+        // Sending now would remove the maps this device does not have.
+        if (seedBlocked || !application.readEventMaps(eventName)) return;
+        catalogs = await server.listMaps(roomId);
+        layout = await server.getLayout(roomId);
+        if (!(await bringIn())) {
+          seedBlocked = true;
+          setMaps({
+            unsent: true,
+            problems: [...mapView.problems, MAPS_NOT_SEEDED_TEXT],
+          });
+          return;
+        }
+        seeded = true;
+      }
+      if (!seedStored) storeSeeded();
       const source = application.readEventMaps(eventName);
       if (!source) return;
       seen = seenOf(source);
@@ -634,13 +717,15 @@ export function createMapRouteSession(
     unsent: false,
     problem: null,
     watched: new Map(),
+    restoreDays: [],
   };
   const setRoutes = (patch: Partial<RoomRouteShareView>): void => {
     const next = { ...routeView, ...patch };
     if (
       next.unsent === routeView.unsent &&
       next.problem === routeView.problem &&
-      next.watched === routeView.watched
+      next.watched === routeView.watched &&
+      sameList(next.restoreDays, routeView.restoreDays)
     )
       return;
     routeView = next;
@@ -697,17 +782,139 @@ export function createMapRouteSession(
       if (!held.has(dayKey) && state.rowVersion !== 0)
         keepRouteState(dayKey, 0, null, false);
   };
+
+  // ── the own route, brought back from the room (protocol 5.9) ──────────
+  const routePort = dependencies.routes ?? null;
+  /**
+   * The days whose route differs between the server and this device, with
+   * what the server holds: nothing of them is sent until the user answers.
+   */
+  const routeQuestions = new Map<string, RouteDocument>();
+  const showQuestions = (): void =>
+    setRoutes({ restoreDays: [...routeQuestions.keys()].sort() });
+  /**
+   * Whether the route of a day may be sent: the day was compared with the
+   * server once, on this device. Until then another device of the account
+   * may have sent a route that this device must not replace unasked.
+   */
+  const compared = (day: string): boolean => !routePort || routeStates.has(day);
+  /** The event holds the room's maps and settings: routes come after them. */
+  const broughtIn = (): boolean => (host ? seeded : mapView.settled);
+  /** The server's routes go into the event; then the versions are in line. */
+  const takeIn = async (
+    routes: readonly RouteDocument[],
+    /** Only the days whose execute list is still empty: nobody was asked. */
+    onlyEmpty: boolean,
+  ): Promise<number> => {
+    if (!routePort || !routes.length) return 0;
+    let taken: RouteDocument[] = [];
+    await routePort.applyRoutes(eventName, (current) => {
+      taken = onlyEmpty
+        ? routes.filter(
+            (route) =>
+              buildSharedRoute(current, route.dayKey)?.itemIds.length === 0,
+          )
+        : [...routes];
+      return taken.length ? taken.map(toRouteChange) : null;
+    });
+    for (const route of taken) {
+      routeQuestions.delete(route.dayKey);
+      // What the event holds now is compared with this at the next send: a
+      // route that lost items here goes back as the next version.
+      keepRouteState(route.dayKey, route.rowVersion, routeText(route), false);
+    }
+    if (taken.length) room.notify(ROUTE_RESTORED_TEXT, "info");
+    return taken.length;
+  };
+  /**
+   * Compares this account's routes on the server with the device's. `asked`:
+   * the user asked for it; otherwise only days this device never sent are
+   * looked at.
+   */
+  const compareRoutes = async (
+    asked: boolean,
+  ): Promise<RouteRestoreOutcome> => {
+    const entries = await server.listRoutes(roomId, uid);
+    const source = application.readEventMaps(eventName);
+    if (!source) return "unavailable";
+    const held = new Map<string, RouteDocument>();
+    for (const entry of entries)
+      if (entry.route) held.set(entry.route.dayKey, entry.route);
+    const restore: RouteDocument[] = [];
+    let usable = false;
+    for (const day of sharedEventDays(source).days) {
+      const route = held.get(day);
+      const state = routeStates.get(day);
+      if (!route) {
+        // Nothing to bring back: from now on the day is sent as usual.
+        if (!state) keepRouteState(day, 0, null, false);
+        routeQuestions.delete(day);
+        continue;
+      }
+      const step = decideRouteRestore({
+        local: buildSharedRoute(source, day),
+        server: route,
+        neverSent: !state,
+        asked,
+      });
+      if (step === "skip") continue;
+      if (route.itemIds.length) usable = true;
+      if (step === "restore") restore.push(route);
+      else if (step === "ask") routeQuestions.set(day, route);
+      else {
+        routeQuestions.delete(day);
+        keepRouteState(day, route.rowVersion, routeText(route), false);
+      }
+    }
+    const taken = await takeIn(restore, !asked);
+    showQuestions();
+    return routeQuestions.size
+      ? "asked"
+      : taken
+        ? "restored"
+        : usable
+          ? "same"
+          : "none";
+  };
+  /** Those who wait for the answer to "take the server's routes in". */
+  let restoreRequests: Array<(outcome: RouteRestoreOutcome) => void> = [];
+  const answerRequests = (outcome: RouteRestoreOutcome): void => {
+    const waiting = restoreRequests;
+    restoreRequests = [];
+    for (const answer of waiting) answer(outcome);
+  };
+
   let routeDelay = 0;
   const sendRoutes = runner(
     async () => {
-      const source = application.readEventMaps(eventName);
+      let source = application.readEventMaps(eventName);
       // The days the host's settings name; a route of another day is refused.
-      if (!source || !layout || layout === "unreadable") return;
+      if (!source || !layout || layout === "unreadable") {
+        answerRequests("unavailable");
+        return;
+      }
       const named = layout.days;
+      if (routePort && broughtIn()) {
+        // Before anything is sent: what another device of the account sent
+        // is not replaced by a device that has never seen it.
+        if (restoreRequests.length) answerRequests(await compareRoutes(true));
+        else if (sharedEventDays(source).days.some((day) => !compared(day)))
+          await compareRoutes(false);
+        source = application.readEventMaps(eventName);
+        if (!source) return;
+      } else answerRequests("unavailable");
       let unsent = false;
       let problem: string | null = null;
       for (const day of sharedEventDays(source).days) {
+        // Waits for the user's answer; the status shows the question.
+        if (routeQuestions.has(day)) continue;
         const route = buildSharedRoute(source, day);
+        if (!compared(day)) {
+          // Not compared with the server yet: sent after the room's maps and
+          // settings are in the event.
+          if (!route || route.itemIds.length) unsent = true;
+          continue;
+        }
         if (!route) {
           problem = `「${day}」の回る順番は、共有できる件数を超えるため、送っていません。`;
           continue;
@@ -760,6 +967,7 @@ export function createMapRouteSession(
       setRoutes({ unsent, problem });
     },
     (error) => {
+      answerRequests("unavailable");
       setRoutes({ unsent: true });
       routeDelay = Math.min(
         RETRY_MAX_MS,
@@ -768,10 +976,12 @@ export function createMapRouteSession(
       room.later(sendRoutes, room.retryWait(error, routeDelay));
     },
     () => {
+      answerRequests("unavailable");
       // Not sent now: the mark stays until the room is live again.
       const source = application.readEventMaps(eventName);
       if (!source) return;
       for (const day of sharedEventDays(source).days) {
+        if (routeQuestions.has(day)) continue;
         const route = buildSharedRoute(source, day);
         const state = routeStates.get(day);
         if (
@@ -780,7 +990,9 @@ export function createMapRouteSession(
           (!state?.rowVersion && !route.itemIds.length)
         )
           continue;
-        if (!state?.unsent)
+        // A day that was never compared with the server gets no record
+        // here: the record is what says that it was compared.
+        if (!state?.unsent && compared(day))
           keepRouteState(
             day,
             state?.rowVersion ?? 0,
@@ -799,10 +1011,12 @@ export function createMapRouteSession(
   let connected = false;
   const setWatched = (
     change: (map: Map<string, readonly ReceivedRoute[] | null>) => void,
+    delivered = false,
   ): void => {
     const next = new Map(routeView.watched);
     change(next);
     setRoutes({ watched: next });
+    room.routesWatched?.(delivered);
   };
   const followRoutes = (): void => {
     for (const [memberUid, release] of [...watchers])
@@ -824,11 +1038,15 @@ export function createMapRouteSession(
         server.watchRoutes(roomId, memberUid, {
           next: (entries: RouteEntry[]) => {
             if (!wanted.has(memberUid)) return;
-            setWatched((map) =>
-              map.set(
-                memberUid,
-                entries.flatMap((entry) => (entry.route ? [entry.route] : [])),
-              ),
+            setWatched(
+              (map) =>
+                map.set(
+                  memberUid,
+                  entries.flatMap((entry) =>
+                    entry.route ? [entry.route] : [],
+                  ),
+                ),
+              true,
             );
           },
           error: (error) => {
@@ -916,12 +1134,41 @@ export function createMapRouteSession(
       // A body refused before is fetched and checked once more.
       for (const [mapId, record] of [...mapStates])
         if (record.state === "rejected") mapStates.delete(mapId);
+      seedBlocked = false;
       if (host) {
         catalogs = null;
         layout = undefined;
         send();
       } else receive();
       sendRoutes();
+    },
+    restoreRoutes() {
+      if (!routePort || !room.live()) return Promise.resolve("unavailable");
+      // Through the run that sends the routes: nothing is sent between the
+      // comparison and what follows from it.
+      return new Promise<RouteRestoreOutcome>((resolve) => {
+        restoreRequests.push(resolve);
+        sendRoutes();
+      });
+    },
+    async answerRouteRestore(choice) {
+      await loaded;
+      const routes = [...routeQuestions.values()];
+      if (!routes.length) return;
+      if (choice === "server") await takeIn(routes, false);
+      else
+        for (const route of routes)
+          // The server's version is known now: the device's route goes out
+          // as the next one.
+          keepRouteState(
+            route.dayKey,
+            route.rowVersion,
+            routeText(route),
+            false,
+          );
+      routeQuestions.clear();
+      showQuestions();
+      sendRoutesSoon(0);
     },
     maps: () => mapView,
     routes: () => routeView,

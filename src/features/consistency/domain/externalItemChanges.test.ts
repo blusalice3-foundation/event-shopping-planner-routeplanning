@@ -142,6 +142,76 @@ describe("planExternalItemChanges", () => {
     }).toEqual(before);
   });
 
+  // 共有：URL、保護設定、追加した方法、表との照合用の値を受け取る。"" と null は、項目を消す。
+  it("sets and removes the four fields a device is restored from", () => {
+    const source = snapshot();
+    itemsOf(source)[1] = item("2", {
+      url: "https://example.invalid/old",
+      source: "spreadsheet",
+      sheetIdentityFingerprint: "sheet-v1:1:0000000000000000",
+    });
+    const plan = planExternalItemChanges(source, "event", {
+      ...none,
+      updates: [
+        {
+          itemId: "1",
+          fields: fieldsOf(item("1"), {
+            url: "https://example.invalid/new",
+            protectionLevel: "deletable",
+            source: "spreadsheet",
+            sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+          }),
+        },
+        {
+          itemId: "2",
+          fields: fieldsOf(item("2"), {
+            url: "",
+            protectionLevel: null,
+            source: null,
+            sheetIdentityFingerprint: null,
+          }),
+        },
+      ],
+    });
+    expect(plan.confirmation).toBeUndefined();
+    expect(itemsOf(plan.snapshot)[0]).toMatchObject({
+      url: "https://example.invalid/new",
+      protectionLevel: "deletable",
+      source: "spreadsheet",
+      sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+    });
+    for (const name of [
+      "url",
+      "protectionLevel",
+      "source",
+      "sheetIdentityFingerprint",
+    ])
+      expect(itemsOf(plan.snapshot)[1]).not.toHaveProperty(name);
+  });
+
+  // 4項目を持たない変更（共有より前からの使い方）は、品目の値を変えない。
+  it("keeps the four fields when a change does not name them", () => {
+    const source = snapshot();
+    itemsOf(source)[1] = item("2", {
+      url: "https://example.invalid/kept",
+      source: "app",
+    });
+    const plan = planExternalItemChanges(source, "event", {
+      ...none,
+      updates: [
+        {
+          itemId: "2",
+          fields: fieldsOf(item("2"), { purchaseStatus: "Purchased" }),
+        },
+      ],
+    });
+    expect(itemsOf(plan.snapshot)[1]).toMatchObject({
+      purchaseStatus: "Purchased",
+      url: "https://example.invalid/kept",
+      source: "app",
+    });
+  });
+
   it("removes the limited count when the received record has none", () => {
     const source = snapshot();
     itemsOf(source)[1] = item("2", {

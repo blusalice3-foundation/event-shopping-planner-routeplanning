@@ -226,6 +226,62 @@ describe("two tabs", () => {
     // The settings are not a room: the links are as they were.
     expect(second.runtime.getState().links).toEqual([]);
   });
+
+  // SHR-DEC-034: the copy of the other members' routes, and the choice to hide.
+  it("reads what an earlier session kept for the marks of other members", async () => {
+    const first = await openTab();
+    expect(await first.runtime.readPlacementSnapshot("room")).toBeNull();
+    expect(await first.runtime.readPlacementFilterRooms()).toEqual([]);
+    const copy = { uid: "me", asOf: 5, members: [], routes: [] };
+    await first.runtime.storePlacementSnapshot("room", copy);
+    await first.runtime.storePlacementFilterRoom("room", true);
+    first.tab.close();
+    first.runtime.stop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = await openTab();
+    expect(await second.runtime.readPlacementSnapshot("room")).toEqual(copy);
+    expect(await second.runtime.readPlacementFilterRooms()).toEqual(["room"]);
+    await second.runtime.storePlacementSnapshot("room", null);
+    await second.runtime.storePlacementFilterRoom("room", false);
+    expect(await second.runtime.readPlacementSnapshot("room")).toBeNull();
+    expect(await second.runtime.readPlacementFilterRooms()).toEqual([]);
+    expect(second.runtime.getState().links).toEqual([]);
+  });
+
+  // SHR-DEV-004: what a host's device recorded about the room's document of
+  // the event's sheet. It goes with the room.
+  it("reads the host-state mark of an earlier session until the room is removed", async () => {
+    const first = await openTab();
+    expect(await first.runtime.readHostStateMark("room")).toBeNull();
+    await first.runtime.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await first.runtime.storeHostStateMark("room", {
+      rowVersion: 2,
+      sent: "x",
+    });
+    await first.runtime.storeHostStateMark("other", {
+      rowVersion: 1,
+      sent: "y",
+    });
+    first.tab.close();
+    first.runtime.stop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = await openTab();
+    expect(await second.runtime.readHostStateMark("room")).toEqual({
+      rowVersion: 2,
+      sent: "x",
+    });
+    // The mark is not a room: the links are as they were.
+    expect(second.runtime.getState().links).toHaveLength(1);
+
+    await second.runtime.removeRoom("room");
+    expect(await second.runtime.readHostStateMark("room")).toBeNull();
+    expect(await second.runtime.readHostStateMark("other")).toEqual({
+      rowVersion: 1,
+      sent: "y",
+    });
+    await second.runtime.storeHostStateMark("other", null);
+    expect(await second.runtime.readHostStateMark("other")).toBeNull();
+  });
 });
 
 describe("a tab whose sharing database is unavailable", () => {

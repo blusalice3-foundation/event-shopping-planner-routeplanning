@@ -15,6 +15,7 @@ import {
   PurchaseStatus,
   PurchaseStatuses,
 } from "../../types/item";
+import { externalUrlHref } from "../../utils/externalUrl";
 import { getBaseNumber } from "../../utils/spaceGrouping";
 import {
   clearLimitedPurchase,
@@ -38,6 +39,7 @@ import {
   useItemEntryRules,
 } from "../../app/state/itemEntryRules";
 import { ItemContentLockNote } from "../ItemEntryNotice";
+import SharingPlacementMark from "../../features/sharing/components/SharingPlacementMark";
 
 interface SpaceGroup {
   baseNumber: string;
@@ -89,15 +91,6 @@ const statusLabels: Record<PurchaseStatus, string> = {
 };
 
 const CELL_POPUP_OPENING_CLICK_GUARD_MS = 400;
-
-const getExternalUrlHref = (url?: string) => {
-  const trimmedUrl = url?.trim();
-  if (!trimmedUrl) return undefined;
-  if (/^[a-z][a-z\d+.-]*:/i.test(trimmedUrl) || trimmedUrl.startsWith("//")) {
-    return trimmedUrl;
-  }
-  return `https://${trimmedUrl}`;
-};
 
 // 編集画面の入力欄は、URL を空にすると undefined、優先度の「なし」を "none" にする。
 // 開いたときの値と比べるときに、同じ意味の値を同じものとして扱う。
@@ -516,7 +509,8 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     }
   };
 
-  const longPressItemUrlHref = getExternalUrlHref(longPressItem?.url);
+  const longPressItemUrlHref = externalUrlHref(longPressItem?.url);
+  const editingItemUrlHref = externalUrlHref(editingItem?.url);
 
   const handleDelete = () => {
     if (longPressItem && onDeleteItem) {
@@ -714,6 +708,8 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                             {priorityLevel === "highest" ? "最優先" : "優先"}
                           </span>
                         )}
+                        {/* 共有: 他のメンバーの実行リストにある品目の印（一覧の行と同じもの） */}
+                        <SharingPlacementMark itemId={item.id} max={2} />
                       </div>
                       <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300">
                         {item.title}
@@ -1240,19 +1236,24 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     <input
                       id={editDialogIds.url}
                       type="url"
+                      disabled={contentLocked}
                       value={editingItem.url || ""}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        if (
+                          !entryTextAccepted(entryScope, "url", e.target.value)
+                        )
+                          return;
                         setEditingItem({
                           ...editingItem,
                           url: e.target.value || undefined,
-                        })
-                      }
+                        });
+                      }}
                       placeholder="https://example.com"
                       className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-700 text-slate-900 dark:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:disabled:bg-slate-600 dark:disabled:text-slate-300"
                     />
-                    {editingItem.url && (
+                    {editingItemUrlHref && (
                       <a
-                        href={editingItem.url}
+                        href={editingItemUrlHref}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-xs text-blue-500 hover:text-blue-600 mt-1"
@@ -1567,12 +1568,14 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                     id={addDialogIds.url}
                     type="text"
                     value={newItemForm.url}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (!entryTextAccepted(entryScope, "url", e.target.value))
+                        return;
                       setNewItemForm((prev) => ({
                         ...prev,
                         url: e.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className={formInputClass}
                     placeholder="https://example.com"
                   />

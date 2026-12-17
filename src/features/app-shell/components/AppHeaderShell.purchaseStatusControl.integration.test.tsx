@@ -672,3 +672,52 @@ describe("AppHeaderShell のヘッダーの高さの属性", () => {
     observer.disconnect();
   });
 });
+
+// ヘッダーのすぐ下へ開くパネル（共有の状態）の場所。ヘッダー自身に付けるので、ヘッダーの上に
+// 別の行があっても、パネルはヘッダーの下に出る。中へ何も描かれていない間は空で、ヘッダーは
+// この場所が空でない間だけ前面へ上がる。
+describe("AppHeaderShell のヘッダーの下のパネルの場所", () => {
+  const panelPlaces = (header: HTMLElement) =>
+    header.querySelectorAll('[data-status-slot="headerPanel"]');
+
+  it("ヘッダーの最初の子として、空のまま置く", () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    render(<AppHeaderShell {...props} notice={<p>通知</p>} />);
+
+    const header = screen.getByTestId("app-shell-header");
+    const place = header.firstElementChild;
+    expect(place).toHaveAttribute("data-status-slot", "headerPanel");
+    expect(place).toBeEmptyDOMElement();
+    expect(panelPlaces(header)).toHaveLength(1);
+    // 通知と操作の行は、その後ろに続く。
+    expect(place?.nextElementSibling).toHaveTextContent("通知");
+    // アイコンの場所は、操作の行の中にある（別の要素）。
+    const iconPlace = header.querySelector('[data-status-slot="header"]');
+    expect(iconPlace).toBeEmptyDOMElement();
+    expect(iconPlace).not.toBe(place);
+    expect(iconPlace?.parentElement).not.toBe(header);
+    // 場所が空でない間だけ、ヘッダーを前面へ上げる。
+    expect(header).toHaveClass(
+      "has-[>[data-status-slot=headerPanel]:not(:empty)]:z-[80]",
+    );
+    expect(header).toHaveClass("z-10");
+  });
+
+  it("操作の行が無いヘッダー（通知だけ）にも置き、アイコンの場所は置かない", () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.showHeaderBar = false;
+    props.model.ui.showTabBar = false;
+    props.model.ui.uiSettingsPanelOpen = false;
+    render(<AppHeaderShell {...props} notice={<p>通知</p>} />);
+
+    const header = screen.getByTestId("app-shell-header");
+    expect(header.firstElementChild).toHaveAttribute(
+      "data-status-slot",
+      "headerPanel",
+    );
+    expect(header.firstElementChild).toBeEmptyDOMElement();
+    expect(panelPlaces(header)).toHaveLength(1);
+    expect(header.querySelector('[data-status-slot="header"]')).toBeNull();
+  });
+});

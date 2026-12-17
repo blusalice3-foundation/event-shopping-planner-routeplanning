@@ -3,6 +3,9 @@
 > 状態: M5まで実装済み（M6は進行中。5章の表と、5.7の実施記録）。2026-12-10 改訂。2026-12-14に、M4までの
 > 実装と文書を照合した（9章）。M5で利用者の判断を求めた5点は、同日に決まった（5.6）
 >
+> 2026-12-17に、別の端末での復旧（server契約`sharing-fs-v2`）を実装した記録を、10章へ足した。
+> productionへは、入れていない
+>
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
 >
 > この文書は、現行ソースへ共有・連携機能を新規実装するための正本である。旧版向け文書にあった
@@ -182,7 +185,8 @@ M6の後の、productionの準備は、milestoneには数えず、別の作業�
 - 現行ソースの前提（item IDの発番、入力の上限、複数tabの動作、buildの定数、CSPの固定箇所）の確認。
 - 共有対象fieldの最大長と値の上限の確定（M1で実際のdataと照合した。`SHR-DEC-022`）。
 - QRの描画方法の決定（`SHR-DEC-019`）と、rulesとindex定義の置き場所の決定（`firebase/`）。
-- 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件）。
+- 全要件IDを試験へ対応させる表の作成（[要件trace matrix](./sharing-feature-trace-matrix.md)。122件。
+  2026-12-17に、`SHR-MARK-*`の8件を足して、130件になった）。
 - privacy表示の文面の確定（[設計](./sharing-feature-design.md) 16.1）。loginの実機確認の結果を受けて、
   mail addressと名前の記述を改めた。
 - test用のFirebase projectの用意（利用者が作成した。Firestore、Googleのlogin、web appの登録まで）。
@@ -1006,6 +1010,9 @@ M4bを始める前に行うと決めた、M4までの実装の修正（9.3のNo.
   実行列の印のため。`SHR-DEC-034`、
   [設計案](./sharing-feature-member-marks-proposal-20261214.md) 11章）。最初の版で監視するのは、
   選んだmemberだけのままとする。
+  - 次の版で、全員の監視と、印とfilterを作った（2026-12-17。要件4.12の`SHR-MARK-001`〜
+    `SHR-MARK-008`。段ごとのcommit、案と違う点、実行した検査、確かめていないことは、同じ別紙の
+    15章にある）。性能と、読み書き回数は、測っていない。
 - 退出、remove、終了のときに、routeをserverから削除する。
 
 完了条件:
@@ -3214,3 +3221,210 @@ replicaが、serverの時刻を持たなかったためである。このほか�
 readの合計は8,700（無料枠の17.4%）、rulesの参照を足して11,479（23.0%）になった。「5人の最初の
 取得」は、2,787から1,587へ減った。roomの画面を開く分（1人3回の想定で90）を、新しく数えている。
 同じ規模のroomは、1日に4つまで無料枠に収まる（約45,900）。
+
+## 10. 別の端末での復旧（`sharing-fs-v2`。2026-12-17）
+
+端末を無くしたり壊したりした後、同じGoogle accountで別の端末からloginすれば、roomが続いている間は、
+続きから使えるようにする変更である。利用者が示した修正プラン（「共有機能: 端末の事故からの復旧を
+速くする修正プラン」。repositoryの外のfile）に沿って、2026-12-17に実装した。
+
+- branch: `claude/sharing-multi-device-recovery`。`claude/sharing-member-marks-impl`の`58efd93`から
+  作った。pushしていない。
+- productionへの操作（rulesのdeploy、`sharingConfig/runtime`の書き換え、clientの配信）は、行って
+  いない。切り替えの手順は、案として運用計画14章に書いた。
+- 記録用のbranch（`claude/sharing-production-records`）には、触れていない。そのbranchは、運用計画
+  13.9と、この文書の5.8へ記録を足しているので、mainへ入れるときに、運用計画とこの文書で、手で
+  合わせる箇所が出る見込みである（この章を末尾に置いたのは、重なりを減らすためである）。
+
+### 10.1 戻るもの
+
+| 対象                                                   | 誰の端末へ | 置き場所                                               |
+| ------------------------------------------------------ | ---------- | ------------------------------------------------------ |
+| itemのURL、保護設定、取り込み元、表との照合用の値      | 全member   | itemの文書（protocol 3.5）                             |
+| 自分の回る順番（実行列、hallの順番、hallごとの訪問順） | 本人       | 自分のrouteの文書（今までと同じ文書。protocol 5.9）    |
+| 地図、hall定義、日ごとの設定                           | 全member   | 今までと同じ文書（hostの別の端末が消さないよう直した） |
+| eventの表のURL、sheet名、最後に取り込んだ日時          | hostだけ   | `hostState/current`（protocol 3.12）                   |
+
+戻らないもの: 端末だけの表示の設定、日ごとのmode（編集／実行）、未送信のまま無くした端末に残って
+いた変更、roomが終わった後のdata。
+
+### 10.2 実装の前に決めたこと
+
+実装の前に、不明な点と、ぶつかりそうな点を11点挙げ、利用者が、推奨案で進めると決めた（2026-12-17）。
+
+1. server契約を`sharing-fs-v2`へ上げる。v1のroomは、移行しない。productionの切り替えは、手順を
+   書くだけにする（`SHR-DEC-037`）。
+2. `claude/sharing-member-marks-impl`の先頭から、新しいbranchで作る。
+3. 修正プランの最後の段（確認のやり直し）は、rulesの試験、emulatorの試験、共有のbrowser試験の
+   やり直しとする。productionへのdeployは、含めない。
+4. URLは、rulesでは文字列と長さ（2,000文字まで）だけを確かめる。linkにするかどうかは、表示の側で
+   決める（`http`／`https`はそのまま。schemeの無いものは`https://`を補う。それ以外のschemeは、linkに
+   しない）。linkを出す5か所は、1つの関数を使う。共有を使わない場合にも、当てはまる（`SHR-DEC-038`）。
+5. memberが、既にあるeventをroomへ結び付けると、そのeventのURLと保護設定は、roomの値に置き換わる。
+   取り込みの画面に、その文を足す。
+6. 保護設定の引き上げは、端末の条件を変えない。rulesは、購入の記録の書込の中で、1段の引き上げだけを
+   通す。手で変えられるのは、hostだけである。保護設定だけの違いは、要確認にしない（`SHR-DEC-039`）。
+7. eventの表の場所は、hostだけが読み書きできる文書に置く。表から作っていないeventでは、作らない。
+   終了で消す（`SHR-DEC-040`）。
+8. 回る順番を戻すときに尋ねるのは、既にあるeventへ結び付けた直後と、buttonを押したときだけにする。
+   起動のときは、その日の実行列が空で、一度も送っていない端末だけが、尋ねずに戻す。違う日が複数
+   あっても、質問は1つで、選ぶのも1回である（`SHR-DEC-041`）。
+9. roomを取り込んだhostの端末は、最初の受け取りが済むまで、地図と日ごとの設定を送らない。
+10. 要件IDは`SHR-DEV-001`から、決定は`SHR-DEC-037`から振る。要件7章の「端末間で引き継ぐ機能」は、
+    残りの範囲へ狭める。`AGENTS.md`は、変えない。
+11. room作成前と参加前の文面（設計16.1）を、送るものが増えた分だけ直す。
+
+### 10.3 段ごとのcommit
+
+| 段  | commit         | 内容                                                                                   |
+| --- | -------------- | -------------------------------------------------------------------------------------- |
+| 1   | `2d41352`      | hostの別の端末が、roomの地図を消さないようにする（不具合の修正）                       |
+| 2   | `f5227f3`      | rulesとprotocolを`sharing-fs-v2`にする（itemの4 field、保護設定の引き上げ）            |
+| 3   | `ff2420e`      | itemのURL、保護設定、取り込み元、照合用の値を、clientで送受信する。URLのlinkの判定     |
+| 3   | `68fd05c`      | hostだけの文書（eventの表の場所）                                                      |
+| 4   | `8bea68e`      | 自分の回る順番を、別の端末へ戻す（判定、質問、button）                                 |
+| 5   | `ff3e7b0`      | 2つのbrowserでの試験（`sharing-device-recovery.spec.ts`）                              |
+| 5   | `7e6839c`      | 既にあるbrowser試験（`sharing-sync.spec.ts`）の期待値を、変えた動作に合わせる          |
+| 6   | `3199033`      | 6つの文書（要件、protocol、設計、検証計画、trace matrix、運用計画）、README、この章    |
+| 7   | その次のcommit | 10.5へ、release buildを使う検査（アクセシビリティ、一般機能のbrowser試験）の結果を足す |
+
+`58efd93`からの差分は、文書を除いて93 file（6,646行の追加、288行の削除）である。
+`firebase/firestore.rules`は49行を足した。`firebase/firestore.indexes.json`は、変えていない。
+
+### 10.4 今までの動作から変わる点
+
+意図して変えた動作は、次の6点である。
+
+1. `sharing-fs-v1`のroomとclientは、`sharing-fs-v2`のrulesとclientでは、続けられない（切り替えの前に、
+   roomを終了してもらう。運用計画14章）。
+2. memberが、既にあるeventをroomへ結び付けると、そのeventのitemのURLと保護設定が、roomの値に置き
+   換わる（今までは、端末の値が残った）。hostの端末では、今までの商品内容の違いと同じく、要確認として
+   利用者に確かめる。
+3. memberの端末では、itemのURLと保護設定を、手で変えられない（商品内容と同じ扱い）。購入の記録に
+   伴う「保護なし」→「削除のみ許可」の引き上げは、今までどおり起き、roomの全員の端末へ届く。
+4. URLのlinkの判定が変わる。共有を使わない場合も同じである。schemeの無いURL（`example.com/a`）は、
+   `https://`を補ってlinkになる。`http`／`https`以外のscheme（`javascript:`など）は、linkにならず、
+   文字として出る。
+5. 同じaccountの2台目の端末は、空の実行列でserverの回る順番を上書きしない。違う並びを持つ端末は、
+   結び付けた直後に、どちらにするかを尋ねられ、答えるまで、その日の回る順番を送らない。
+6. roomを取り込んだhostの端末は、最初の受け取りが済むまで、地図と日ごとの設定を送らない。その間の
+   編集は、未送信として残り、受け取りの後に送られる。
+
+このほかの、共有を使わない場合の動作と、既にある共有の動作（同期、競合、offline、lifecycle、他の
+memberの印）は、変えていない（下の検査で確かめた範囲で）。
+
+### 10.5 検査の結果（2026-12-17。開発機）
+
+対象は、commit `ff3e7b0`のcodeと、`7e6839c`の試験である（その後のcommitは、文書だけを変えた）。
+Node.js 24.19.0、npm 11.19.0。
+
+| 検査                                                                                                                              | 結果                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run typecheck`                                                                                                               | 通過                                                                             |
+| `npm run lint`（warningも0件）                                                                                                    | 通過                                                                             |
+| `npm run format:check`                                                                                                            | 通過                                                                             |
+| `npm run test:encoding`                                                                                                           | 通過（1,460 file。LFが1,456、CRLFが3、改行なしが1。BOMなし）                     |
+| `verify:architecture`、`verify:test-project-membership`、`verify:dependency-usage`、`verify:csp-policy`、`verify:provider-policy` | 通過                                                                             |
+| `npm run test:unit`                                                                                                               | 289 file、4,308件が通過（41件はskip。emulatorの試験は、ここでは動かない）        |
+| `npm run test:integration`                                                                                                        | 98 file、1,702件が通過（88件はskip）                                             |
+| `npm run test:worker`                                                                                                             | 11 file、309件が通過                                                             |
+| `npm run test:sharing-rules`（emulator）                                                                                          | 231件が通過                                                                      |
+| `npm run test:sharing-client`（emulator）                                                                                         | 4 file、41件が通過                                                               |
+| `npm run test:sharing-browser`（emulator、Chromium）                                                                              | 25件が通過（下の注）                                                             |
+| `npm run test:a11y`（release build、Chromium）                                                                                    | 2件が通過（commit `3199033`のbuild）                                             |
+| `npm run test:browser:functional`（release build、Chromium、4並列）                                                               | 628件が通過、54件はskip（13.4分。commit `3199033`のbuild。失敗と、再試行は無い） |
+
+- 共有のbrowser試験は、最初の全体の実行で、`sharing-sync.spec.ts`の3件が失敗した（22件は通過）。
+  3件とも、意図して変えた動作を、前の期待値で確かめていた: memberへの断りの文に「URL、保護設定」が
+  加わったこと（2件）と、memberの購入の記録で上がった保護設定が、hostの端末にも届くこと（1件。
+  前は、受け取った端末では「保護なし」のままだった）。期待値だけを直し（`7e6839c`）、全体を
+  流し直して、25件が通った。製品のcodeは、変えていない。
+- 段3と段4のcommitの時点では、共有のbrowser試験の全体を流していなかった（新しいspecだけを
+  流していた）。上の3件は、この最後の検査で見つかった。
+- release buildを使う2つの検査は、この作業ツリー（pathが長い）では、そのままでは「source dirty」で
+  止まった。gitが、long pathの設定なしでは、`artifacts/`の追跡fileを読めず、変更ありと返すためで
+  ある（追跡fileに、未commitの変更は無かった）。検査のprocessだけに`core.longpaths`を渡して
+  流した（設定fileと、検査の内容は、変えていない）。
+- 性能4群は、測っていない（性能未確認）。`npm run test:coverage`、`npm run verify:audit`、
+  `npm run quality:local`の残りの検査は、流していない。
+
+### 10.6 確かめていないこと
+
+2026-12-17のrehearsal（10.9）で、実際のGoogle account、test用projectのFirestore、Androidの実機での
+動作の一部と、切り替えの手順を確かめた。下は、その後も残っているものである。
+
+- 実際の別の端末（同じaccountで、保存内容の無いbrowser）での、loginからの復旧。rehearsalでは、同じ
+  端末で、結び付けを外して取り込み直した。hostの2台目が地図を送らないこと（`SHR-DEV-001`）と、既に
+  あるeventへ結び付けたときの、回る順番を尋ねる画面は、実物では見ていない（emulatorの試験だけで
+  ある）。
+- 実際の表（Googleのspreadsheet）での、別の端末からの「アイテム更新」。browser試験は、表の応答を
+  差し替えている。rehearsalでは、表の場所が戻り、表のURLを尋ねずに取得を始めることまでを見た
+  （test用の配信先に`/api`が無いので、取得は失敗する）。修正プランの目的のうち、この1点は、実物で
+  確かめていない。
+- `sharing-fs-v2`への切り替えのうち、v1のroomを残したまま進めた場合の見え方と、戻し方（運用計画
+  14.3、14.4）。productionでの切り替え。
+- 性能4群。測っていない（性能未確認）。共有を使わないときの経路では、itemのlinkの判定（文字列の
+  検査）を足した。
+- 読み書き回数（運用計画8.6）。測り直していない。増える読取: 自分のrouteを比べるための一覧の取得
+  （端末とroomごとに、比べたことの無い日があるときに1回。buttonを押すたびに1回。質問に答えて
+  いない間は、起動のたびに1回）。hostだけの文書の取得（hostの端末で、起動のたびに1回と、値が
+  変わったとき）。
+- screen readerと、browserの200% zoom（`AGENTS.md`により、確認の対象にしていない）。
+- 狭い画面での、質問とbuttonの収まり方（browser試験は、desktopの幅で行った）。
+
+### 10.7 知っている制約
+
+- 同じaccountの2つの端末を同時に使うと、回る順番は、後から送った方が残る。別の端末が後から送った
+  回る順番は、自動では取り込まない（roomの画面の「サーバーの回る順番を取り込む」で取り込む）。
+- hostの2つの端末を同時に使うと、地図、日ごとの設定、表の場所は、後から送った方が残る。
+- 回る順番を戻した後、端末は、整えた内容（端末に無いitemやhallを除いたもの）を、次の版として送る
+  ことがある。
+- 質問に答えていない間は、その日の回る順番を送らない。同期の表示は「回る順番を選択」になる。
+  ただし、結び付けたeventの購入状態がroomと違うと、今までどおり「要確認」が出て、その表示が先に
+  出る。
+- buttonは、つながっていないときと、地図の取り込みが済んでいないときは、「いまはできない」と示す。
+- hostだけの文書を送れなかった場合、画面には何も出ない（次の保存か、次の起動で、送り直す）。
+- 日ごとのmode（編集／実行）は、戻さない。戻した実行列は、実行modeへ切り替えると使える（戻した
+  ときに、その文を出す）。
+- 運用者は、Firebase consoleで、itemのURLと、hostの表のURLを見ることができる（文面に書いた。
+  設計16.1、運用計画4章）。
+
+### 10.8 productionへ入れるまでに残る作業
+
+1. 利用者による、差分と文面（設計16.1）の確認。
+2. mainへ入れる（記録用のbranchとの、文書の合わせを含む）。pushとPRは、利用者の承認の後に行う。
+3. test用projectでの確認と、切り替えのrehearsal。2026-12-17に、最小の範囲で1回行った（10.9）。
+   残り: 実際の別の端末でのloginからの復旧、実際の表での「アイテム更新」。
+4. 運用計画14章の手順での、productionの切り替え（利用者の承認の後）。2026-12-17に、14.2の3（gateを
+   閉じる。利用者）と4（v2のrulesのdeploy）までを行った（運用計画14.6）。残り: 5（受け付ける版の
+   書き換え）、6（clientの配信。mainへ入れた後）、7（gateを開く）、8、9。
+5. release候補のcommitでの判定（trace matrix 16章の状態は、`NOT RUN`である）。
+
+### 10.9 test用projectでの切り替えのrehearsal（2026-12-17）
+
+利用者の指示（productionの前に、test用projectでrehearsalする）で行った。時刻ごとの記録は、
+`artifacts/sharing-v2-switch-rehearsal-20261217/README.md`、手順の上の注意は、運用計画14.5にある。
+production用projectには、触れていない。pushもしていない。
+
+- 利用者の決定: 範囲は最小（v1のroomは切り替えの前に終了する。v1のroomを残す場合と、戻し方は
+  行わない）。端末は、hostがPCのChrome、もう1台がUSBでつないだAndroid。test用projectへの操作
+  （rulesのdeploy、配信先へのbuildの配置、最後の文書の削除）は、まとめて承認を得た。受付設定の文書の
+  書き換え（4回）は、利用者がconsoleで行った。loginは、2台とも前回のものが残っていた。
+- 使ったもの: v1のclientはmainの`65b49b3`、v2のclientは`5703232`（どちらも、`D:\`の一時作業ツリーで、
+  test用projectの接続設定を使って`npm run build:release-a`で作った）。dataは、作り物のevent（60件）。
+- 結果: 運用計画14.2の2から8が、書いてある順で通った。
+  - v1: 作成、参加、取り込み、hostの購入の記録がAndroidへ届くこと、終了。
+  - 切り替え: gateを閉じた後は、v1のclientでも、v2のrulesを置いた後のv1のclientでも、v2のclientでも、
+    作成が「共有の受付を、運用側で止めています。…」で止まった。2台は、「保存して更新準備」の後に
+    tabを閉じて開き直すと、v2のbuildになった。
+  - v2: 作成、参加（v1のときのeventへ結び付けると、URLと保護設定がroomの内容になった）、memberの
+    購入の記録でhostの保護設定が「削除のみ許可」になること。memberとhostのそれぞれで、結び付けを
+    外して新しいeventとして取り込み直すと、URL、保護設定、地図、hall、自分の実行リストが戻った。
+    hostでは、表のURL、シート名、最後に取り込んだ日時も戻った（端末の保存内容と、「アイテム更新」が
+    表のURLを尋ねないことで確かめた）。
+- 見つけた不具合: 無い。codeは、変えていない。
+- 片付け: roomを終了し、rulesを全拒否へ戻し、`sharingRooms`、`sharingInvites`、`sharingUsers`を
+  削除した。一時作業ツリーとbuildは、消した（空のfolder `D:\esp-v2-rehearsal-builds`だけ、道具の
+  保護で消せずに残った）。受付設定の文書の`protocolVersions`は、`["sharing-fs-v2"]`のままである。
+  2台の端末には、v2のbuildと、作り物のeventが残っている。
+- 性能は、測っていない（性能未確認）。読取と書込の回数も、測っていない。

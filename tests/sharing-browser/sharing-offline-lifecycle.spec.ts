@@ -10,15 +10,18 @@ import {
   EVENT,
   MEMBER_NAME,
   closePanel,
+  closeSyncPanel,
   hostSharesEvent,
   newDevice,
   openApp,
   openInviteAndSignIn,
   openSharingOfOpenEvent,
+  openSyncPanel,
   panelOf,
   resetServer,
   restoreEvent,
   serverDocuments,
+  syncIcon,
 } from "./sharingDevices";
 
 // M5: what a device does while the server cannot be reached, after a reload,
@@ -28,7 +31,6 @@ import {
 
 const card = (page: Page, itemId: string): Locator =>
   page.locator(`[data-item-id="${itemId}"]`).first();
-const strip = (page: Page): Locator => page.getByTestId("sharing-sync-strip");
 const statusButton = (page: Page, itemId: string, label: string): Locator =>
   card(page, itemId).getByRole("button", {
     name: `Current status: ${label}. Click to change.`,
@@ -43,8 +45,21 @@ const setStatus = async (
   await statusButton(page, itemId, from).click();
   await page.getByRole("radio", { name: `${to}に変更`, exact: true }).click();
 };
+// The state of the sync is on the icon, whether its panel is open or not.
 const synced = (page: Page, timeout = 30_000) =>
-  expect(strip(page)).toHaveAttribute("data-sync-tone", "synced", { timeout });
+  expect(syncIcon(page)).toHaveAttribute("data-sync-tone", "synced", {
+    timeout,
+  });
+/**
+ * Neither the icon (its state and its name) nor the panel it opens says that
+ * the device is in sync. The panel is closed again.
+ */
+const notShownAsSynced = async (page: Page): Promise<void> => {
+  await expect(syncIcon(page)).not.toHaveAttribute("data-sync-tone", "synced");
+  await expect(syncIcon(page)).not.toHaveAccessibleName(/同期済み/);
+  await expect(await openSyncPanel(page)).not.toContainText("同期済み");
+  await closeSyncPanel(page);
+};
 const openEvent = async (page: Page): Promise<void> => {
   await page
     .locator("li[data-menu-owner]")
@@ -153,21 +168,34 @@ test("a purchase recorded while the server cannot be reached survives a reload a
   const roomId = await roomIdOnServer();
 
   // The browser reports that the connection is gone. Without any operation
-  // of the user, the line says that the server cannot be reached.
+  // of the user, the icon says that the server cannot be reached: by its
+  // state, by its drawing and in its name.
   await member.context.setOffline(true);
-  await expect(strip(member.page)).toHaveAttribute(
+  await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-phase",
     "reconnecting",
     { timeout: 30_000 },
   );
-  await expect(strip(member.page)).toContainText("接続待ち");
+  await expect(syncIcon(member.page)).toBeVisible();
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-tone",
+    "offline",
+  );
+  await expect(syncIcon(member.page)).toHaveAccessibleName(/接続待ち/);
+  // The panel it opens says so in words.
+  await expect(
+    (await openSyncPanel(member.page)).getByTestId("sharing-sync-status"),
+  ).toContainText("接続待ち");
+  await closeSyncPanel(member.page);
 
   // The member records a purchase. It stays on the device's screen, waits in
   // the outbox, and is shown as not sent: neither as in sync nor as sent.
   await setStatus(member.page, "item-1", "未購入", "Purchased");
   await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1");
-  await expect(strip(member.page)).not.toContainText("同期済み");
+  await expect(syncIcon(member.page)).toHaveAttribute("data-sync-pending", "1");
+  // The icon counts what waits.
+  await expect(member.page.getByTestId("sharing-sync-count")).toHaveText("1");
+  await notShownAsSynced(member.page);
   await expect
     .poll(async () => (await member.page.evaluate(storedOutbox)).length)
     .toBe(1);
@@ -180,10 +208,12 @@ test("a purchase recorded while the server cannot be reached survives a reload a
   await openApp(member.page);
   await openEvent(member.page);
   await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1", {
-    timeout: 30_000,
-  });
-  await expect(strip(member.page)).not.toContainText("同期済み");
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-pending",
+    "1",
+    { timeout: 30_000 },
+  );
+  await notShownAsSynced(member.page);
   // The same operation is still waiting, under the same ID.
   expect(
     (await member.page.evaluate(storedOutbox)).map((record) => record.id),
@@ -191,14 +221,17 @@ test("a purchase recorded while the server cannot be reached survives a reload a
   // The event itself can be used meanwhile: another record is made.
   await setStatus(member.page, "item-2", "未購入", "Postpone");
   await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "2");
+  await expect(syncIcon(member.page)).toHaveAttribute("data-sync-pending", "2");
   expect(integerOf((await serverItem(roomId, "item-1")).rowVersion)).toBe(1);
 
-  // The server is back. The user asks for a check instead of waiting for
-  // the next try.
+  // The server is back. The user asks for a check, from the panel of the
+  // icon, instead of waiting for the next try.
   await restoreServer(member.context);
-  await member.page.getByTestId("sharing-sync-refresh").click();
+  await (await openSyncPanel(member.page))
+    .getByTestId("sharing-sync-refresh")
+    .click();
   await synced(member.page, 90_000);
+  await closeSyncPanel(member.page);
   await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
   await expect(statusButton(host.page, "item-2", "後回し")).toBeVisible();
   await synced(host.page);
@@ -268,19 +301,27 @@ test("the host stops the invite and takes a member out; the member's device stop
     .toBe(1);
   await closePanel(host.page);
 
-  // The member's device says why sharing stopped, and how to keep the event.
-  await expect(strip(member.page)).toHaveAttribute(
+  // The member's device says that sharing stopped (the icon, without any
+  // operation), and why, and how to keep the event (the panel of the icon).
+  await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-phase",
     "stopped",
     {
       timeout: 90_000,
     },
   );
-  await expect(strip(member.page)).toContainText("共有停止中");
-  await expect(strip(member.page)).toContainText(
+  await expect(syncIcon(member.page)).toHaveAccessibleName(/共有停止中/);
+  const stopped = await openSyncPanel(member.page);
+  await expect(stopped.getByTestId("sharing-sync-status")).toContainText(
+    "共有停止中",
+  );
+  await expect(stopped.getByTestId("sharing-sync-detail")).toContainText(
     "この共有ルームのメンバーではなくなっています",
   );
-  await expect(strip(member.page)).toContainText("「Excel形式で出力」");
+  await expect(stopped.getByTestId("sharing-sync-detail")).toContainText(
+    "「Excel形式で出力」",
+  );
+  await closeSyncPanel(member.page);
 
   // Its event is still its own to change; nothing of it reaches the room.
   await setStatus(member.page, "item-2", "未購入", "Purchased");
@@ -299,7 +340,7 @@ test("the host stops the invite and takes a member out; the member's device stop
   // After a reload the device still sends nothing.
   await openApp(member.page);
   await openEvent(member.page);
-  await expect(strip(member.page)).toHaveAttribute(
+  await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-phase",
     "stopped",
     {
@@ -334,8 +375,11 @@ test("a device that still holds an unsent purchase sends it before it is taken o
     await route.continue();
   });
   await setStatus(member.page, "item-1", "未購入", "Purchased");
-  await expect(strip(member.page)).toHaveAttribute("data-sync-pending", "1");
-  await expect(strip(member.page)).toHaveAttribute("data-sync-phase", "live");
+  await expect(syncIcon(member.page)).toHaveAttribute("data-sync-pending", "1");
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "live",
+  );
 
   await openSharingOfOpenEvent(member.page);
   const detail = member.page.getByTestId("sharing-room-detail");

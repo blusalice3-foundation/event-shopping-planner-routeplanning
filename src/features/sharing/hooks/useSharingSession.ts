@@ -81,6 +81,8 @@ export interface SharingSession {
   outboxRecords(roomId: string): Promise<readonly unknown[]>;
   /** The sync of the rooms this tab follows, for a part that reads it itself. */
   syncSource: SharingSyncSource;
+  /** Brings this account's own routes back from a room (SHR-DEV-005). */
+  routeRestore: Pick<SharingBridge, "restoreRoutes" | "answerRouteRestore">;
 }
 
 export interface SharingSessionDependencies {
@@ -163,5 +165,6 @@ export function useSharingSession(
     outboxSummary,
     outboxRecords: bridge.listOutbox,
     syncSource: bridge,
+    routeRestore: bridge,
   };
 }

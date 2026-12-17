@@ -30,6 +30,7 @@ import {
   type QueryDocumentSnapshot,
   type Transaction,
 } from "firebase/firestore";
+import { parseHostStateDocument } from "../domain/hostState";
 import {
   parseInviteDocument,
   parseMemberDocument,
@@ -177,6 +178,8 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
     doc(db, "sharingRooms", roomId, "maps", mapId, "parts", String(index));
   const layoutRef = (roomId: string) =>
     doc(db, "sharingRooms", roomId, "layout", "current");
+  const hostStateRef = (roomId: string) =>
+    doc(db, "sharingRooms", roomId, "hostState", "current");
   const routesOf = (roomId: string, uid: string) =>
     collection(db, "sharingRooms", roomId, "members", uid, "routes");
   const routeRef = (roomId: string, uid: string, dayId: string) =>
@@ -420,6 +423,12 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
               else if (operation.kind === "purchase")
                 transaction.update(references[index], {
                   ...operation.fields,
+                  // The raise of the protection that goes with a purchase
+                  // (SHR-DEV-003): "deletable" when the level was "none",
+                  // and the level the item holds otherwise.
+                  ...(operation.raise
+                    ? { protectionLevel: decision.fields.protectionLevel }
+                    : {}),
                   ...management,
                   purchaseUpdatedByUid: uid,
                   purchaseUpdatedAt: serverTimestamp(),
@@ -732,6 +741,28 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
 
     deleteLayout: (roomId) =>
       write((transaction) => transaction.delete(layoutRef(roomId))),
+
+    getHostState: (roomId) =>
+      run(async () => {
+        const snapshot = await getDocFromServer(hostStateRef(roomId));
+        return snapshot.exists()
+          ? (parseHostStateDocument(snapshot.data()) ?? "unreadable")
+          : null;
+      }),
+
+    putHostState: (roomId, fields, rowVersion) =>
+      write((transaction) =>
+        transaction.set(hostStateRef(roomId), {
+          spreadsheetUrl: fields.spreadsheetUrl,
+          spreadsheetSheetName: fields.spreadsheetSheetName,
+          lastImportDate: fields.lastImportDate,
+          rowVersion,
+          updatedAt: serverTimestamp(),
+        }),
+      ),
+
+    deleteHostState: (roomId) =>
+      write((transaction) => transaction.delete(hostStateRef(roomId))),
 
     listRoutes: (roomId, memberUid) =>
       run(async () =>

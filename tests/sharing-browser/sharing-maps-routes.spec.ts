@@ -13,16 +13,20 @@ import {
   HOST_NAME,
   MEMBER_NAME,
   closePanel,
+  closeSyncPanel,
   newDevice,
+  onTopAtCentre,
   openApp,
   openInviteAndSignIn,
   openSharingOfOpenEvent,
+  openSyncPanel,
   panelOf,
   resetServer,
   restoreEvent,
   savedInStore,
   serverDocuments,
   signIn,
+  syncIcon,
 } from "./sharingDevices";
 
 // The maps, halls, per-day settings and routes of a shared event between two
@@ -35,9 +39,9 @@ const MAPS = ["1日目マップ", "１日目マップ"];
 const MEMBER_MAP_REASON =
   "共有中のイベントでは、地図の取り込み、ブロックとホールの編集、使う地図の選択、ホールへの割り当ての変更は、共有を作成した人だけができます。";
 
-const strip = (page: Page): Locator => page.getByTestId("sharing-sync-strip");
+// The state of the sync is on the icon, whether its panel is open or not.
 const synced = (page: Page) =>
-  expect(strip(page)).toHaveAttribute("data-sync-tone", "synced");
+  expect(syncIcon(page)).toHaveAttribute("data-sync-tone", "synced");
 const refusalShown = async (page: Page, reason: string): Promise<void> => {
   await expect(page.getByTestId("item-entry-refusal-announcer")).toContainText(
     reason,
@@ -199,7 +203,14 @@ test("a member receives the host's maps and halls with the same content, cannot 
   expect(await savedText(member.page, "hallDefinitions")).toContain(
     '"id":"hall"',
   );
-  await expect(member.page.getByTestId("sharing-map-status")).toHaveCount(0);
+  // Nothing about the maps is left to say: the panel of the sync state, which
+  // is where it would be said, has no such part.
+  const memberPanel = await openSyncPanel(member.page);
+  await expect(memberPanel.getByTestId("sharing-sync-status")).toContainText(
+    "共有：同期済み",
+  );
+  await expect(memberPanel.getByTestId("sharing-map-status")).toHaveCount(0);
+  await closeSyncPanel(member.page);
 
   // The received map is the event's map: its spaces open their items.
   await member.page.getByTitle("マップ表示に切り替え", { exact: true }).click();
@@ -323,8 +334,35 @@ test("a device shows another member's route in that member's order, leaves its o
 
   // The host's own order, and what the host's device has saved.
   await host.page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  // One button in the lower right corner of the map says whose route is on
+  // the screen, and whose is next.
   const view = host.page.getByTestId("sharing-route-view");
+  const toggle = view.getByTestId("sharing-route-toggle");
+  const routeState = view.getByTestId("sharing-route-state");
+  const routeChip = view.getByTestId("sharing-route-chip");
+  /** The toggle is a small round button, as large as a finger needs. */
+  const toggleIsCompact = async (): Promise<void> => {
+    const box = (await toggle.boundingBox())!;
+    for (const side of [box.width, box.height]) {
+      expect(side).toBeGreaterThanOrEqual(44);
+      expect(side).toBeLessThanOrEqual(48);
+    }
+  };
   await expect(view).toHaveAttribute("data-route-view", "self");
+  await expect(toggle).toHaveAccessibleName(
+    `回る順番を表示している人：自分。押すと、${MEMBER_NAME}さんへ切り替えます`,
+  );
+  // For this device's own route: one character, no mark at the corner.
+  await expect(toggle).toHaveText("自");
+  await expect(routeChip).toHaveText("自");
+  await expect(toggle).not.toHaveAttribute("data-route-state");
+  await expect(routeState).toHaveCount(0);
+  await expect(view.getByTestId("sharing-route-list")).toHaveCount(0);
+  await toggleIsCompact();
+  expect(
+    await onTopAtCentre(toggle),
+    "nothing lies over the button (own route)",
+  ).toBe(true);
   const hostOrder = await ownVisitOrder(host.page);
   expect(hostOrder).toEqual(["東A-01A", "東A-02A", "東A-03A"]);
   const savedBefore = await Promise.all(
@@ -333,28 +371,57 @@ test("a device shows another member's route in that member's order, leaves its o
     ),
   );
 
-  // The host looks at the member's route: the member's order, said in words.
-  await host.page
-    .getByTestId("sharing-route-member")
-    .selectOption({ label: `${MEMBER_NAME}さん` });
+  // The host looks at the member's route: one press goes on to the member.
+  // The button is small: the member's colour and the first character of the
+  // name, and the number of visits at its corner. Its name says, in words,
+  // whose route it is and that it is only shown.
+  await toggle.click();
   await expect(view).toHaveAttribute("data-route-view", "member");
-  await expect(view.getByRole("status")).toContainText(
-    `【${MEMBER_NAME}さんの回る順番を表示中。あなたの回る順番ではありません】3件。最後の更新`,
-    { timeout: 30_000 },
+  await expect(view).toHaveAttribute("data-route-member", uidOf(MEMBER_NAME));
+  await expect(toggle).toHaveAttribute("data-route-state", "3件", {
+    timeout: 30_000,
+  });
+  await expect(toggle).toHaveAccessibleName(
+    `回る順番を表示している人：${MEMBER_NAME}さん（表示のみ・3件。あなたの回る順番ではありません）。押すと、自分へ切り替えます`,
   );
-  await expect(view.getByRole("status")).toContainText(
-    "その後の変更が、まだ届いていないことがあります",
-  );
+  await expect(routeChip).toHaveText(Array.from(MEMBER_NAME)[0]);
+  await expect(toggle).not.toContainText(MEMBER_NAME);
+  await expect(routeState).toHaveText("3");
+  await expect(routeState).toBeVisible();
+  await toggleIsCompact();
+  expect(
+    await onTopAtCentre(toggle),
+    "nothing lies over the button (a member's route)",
+  ).toBe(true);
+  // The button is in the lower right corner of the screen, above the mark of
+  // the save state, which has the same corner.
+  const screen = host.page.viewportSize()!;
+  const saveStatus = host.page.locator("[data-save-status-pill]");
+  await expect(saveStatus).toBeVisible();
+  const viewBox = (await view.boundingBox())!;
+  const saveStatusBox = (await saveStatus.boundingBox())!;
+  expect(viewBox.x + viewBox.width / 2).toBeGreaterThan(screen.width / 2);
+  expect(viewBox.y).toBeGreaterThan(screen.height / 2);
+  expect(viewBox.x + viewBox.width).toBeLessThanOrEqual(screen.width);
+  expect(viewBox.y + viewBox.height).toBeLessThanOrEqual(saveStatusBox.y);
   // The list beside the map shows the member's visits in the member's order,
-  // and says whose they are. It cannot be reordered.
+  // and says whose they are and what is known about them. It cannot be
+  // reordered.
   const listButton = view.getByTestId("sharing-route-list");
+  await expect(listButton).toHaveText("一覧");
   await listButton.click();
+  await expect(listButton).toHaveText("一覧を閉じる");
   const list = shownVisitList(host.page);
   await expect(
     list.getByRole("heading", {
       name: `${MEMBER_NAME}さんの回る順番（表示のみ）`,
     }),
   ).toBeVisible();
+  const note = list.getByTestId("map-visit-list-note");
+  await expect(note).toContainText("3件。最後の更新");
+  await expect(note).toContainText(
+    "その後の変更が、まだ届いていないことがあります",
+  );
   expect(await shownVisitOrder(host.page)).toEqual(memberOrder);
   // Closed from the list: the keyboard focus is back on what opens it.
   await list
@@ -372,9 +439,9 @@ test("a device shows another member's route in that member's order, leaves its o
   ).toHaveCount(0);
   expect(await shownVisitOrder(host.page)).toEqual(memberOrder);
 
-  // On a screen as narrow as a phone, the list and the bar stay inside the
-  // width of the screen; the list is closed with its own button, and the
-  // controls of the bar can then be reached.
+  // On a screen as narrow as a phone, the list and the buttons stay inside
+  // the width of the screen; the list is closed with its own button, and the
+  // buttons can then be reached.
   const narrow = { width: 360, height: 740 };
   await host.page.setViewportSize(narrow);
   await expect(list).toBeVisible();
@@ -393,20 +460,29 @@ test("a device shows another member's route in that member's order, leaves its o
     .click();
   await expect(list).toBeHidden();
   await insideWidth(view);
-  for (const control of [
-    host.page.getByTestId("sharing-route-member"),
-    listButton,
-    host.page.getByTestId("sharing-route-self"),
-  ])
+  for (const control of [listButton, toggle]) {
     await insideWidth(control);
-  await expect(view.getByRole("status")).toContainText(
-    `【${MEMBER_NAME}さんの回る順番を表示中。あなたの回る順番ではありません】`,
+    // Not under something else: a press would reach it.
+    await control.click({ trial: true });
+  }
+  await expect(toggle).toHaveAccessibleName(
+    new RegExp(
+      `^回る順番を表示している人：${MEMBER_NAME}さん（表示のみ・3件。あなたの回る順番ではありません）`,
+    ),
   );
+  await expect(routeState).toHaveText("3");
   await host.page.setViewportSize({ width: 1280, height: 720 });
 
-  // Back to the own route: as it was, and nothing of it was saved anew.
-  await host.page.getByTestId("sharing-route-self").click();
+  // Back to the own route, with the same button (after the last member
+  // comes this device's own): as it was, and nothing of it was saved anew.
+  await toggle.click();
   await expect(view).toHaveAttribute("data-route-view", "self");
+  await expect(view).not.toHaveAttribute("data-route-member");
+  await expect(toggle).toHaveAccessibleName(
+    /^回る順番を表示している人：自分。/,
+  );
+  await expect(routeState).toHaveCount(0);
+  await expect(listButton).toHaveCount(0);
   await expect(list).toBeHidden();
   expect(await ownVisitOrder(host.page)).toEqual(hostOrder);
   expect(
@@ -417,6 +493,52 @@ test("a device shows another member's route in that member's order, leaves its o
     ),
   ).toEqual(savedBefore);
   await synced(host.page);
+
+  // The smartphone layout (chosen when the page is loaded at the width of a
+  // phone): the button, the button of the list and the mark at the corner
+  // are inside the screen and above the mark of the save state, and nothing
+  // lies over the button.
+  const phone = { width: 390, height: 844 };
+  await host.page.setViewportSize(phone);
+  await openApp(host.page);
+  await openEvent(host.page);
+  await synced(host.page);
+  await host.page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  const insidePhone = async (part: Locator): Promise<void> => {
+    const box = (await part.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(phone.width);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(phone.height);
+  };
+  const aboveSaveStatus = async (part: Locator): Promise<void> => {
+    await expect(saveStatus).toBeVisible();
+    const box = (await part.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(
+      (await saveStatus.boundingBox())!.y,
+    );
+  };
+  await expect(view).toHaveAttribute("data-route-view", "self");
+  await insidePhone(toggle);
+  await toggleIsCompact();
+  await aboveSaveStatus(view);
+  expect(await onTopAtCentre(toggle)).toBe(true);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("data-route-state", "3件", {
+    timeout: 30_000,
+  });
+  await expect(listButton).toHaveText("一覧");
+  await expect(routeState).toBeVisible();
+  await expect(routeState).toHaveText("3");
+  for (const part of [view, toggle, listButton, routeState])
+    await insidePhone(part);
+  await toggleIsCompact();
+  // The mark at the corner reaches a little out of the button.
+  for (const part of [view, routeState]) await aboveSaveStatus(part);
+  for (const control of [toggle, listButton])
+    expect(await onTopAtCentre(control)).toBe(true);
+  await toggle.click();
+  await expect(view).toHaveAttribute("data-route-view", "self");
 
   // The member leaves: its route leaves the server, the host's stays.
   await openSharingOfOpenEvent(member.page);
@@ -540,7 +662,8 @@ test("a member that leaves the room keeps the maps and halls it received", async
     .toBe(1);
   await expect(detail).toBeHidden({ timeout: 30_000 });
   await closePanel(member.page);
-  await expect(strip(member.page)).toHaveCount(0);
+  // The event is no longer shared: the icon of the sync state is gone.
+  await expect(syncIcon(member.page)).toHaveCount(0);
 
   await keepsTheMapsOverAReload(member.page, saved);
   // The room goes on for the host, with its maps on the server.
@@ -580,7 +703,7 @@ test("a member the host takes out keeps the maps and halls it received", async (
     )
     .toBe(1);
   await closePanel(host.page);
-  await expect(strip(member.page)).toHaveAttribute(
+  await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-phase",
     "stopped",
     { timeout: 90_000 },
@@ -591,4 +714,110 @@ test("a member the host takes out keeps the maps and halls it received", async (
   expect(errors).toEqual([]);
   await host.context.close();
   await member.context.close();
+});
+
+// While a day has more than one candidate map, the row that chooses the map
+// of the day is above the header: until the page is scrolled, the header is
+// not at the top of the screen. The panel of the sync state hangs on the
+// header, so it opens below the header, and not over its icon, either way.
+test("the panel of the sync state opens below the header, wherever the row that chooses the map leaves the header", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { context, page } = await newDevice(browser, "google-host");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const header = page.getByTestId("app-shell-header");
+  const panel = page.getByTestId("sharing-sync-panel");
+  const headerTop = async () => (await header.boundingBox())?.y;
+  const scrolledBy = () => page.evaluate(() => window.scrollY);
+  /** The panel is open: where it is, against the header and the screen. */
+  const panelIsBelowTheHeader = async (width: number): Promise<void> => {
+    await expect(panel).toHaveAttribute("data-sync-place", "header");
+    // The icon is on top where it is, and the panel where its heading is:
+    // the panel lies neither over the icon nor behind the list of the items.
+    expect(
+      await onTopAtCentre(syncIcon(page)),
+      "the icon is not covered while its panel is open",
+    ).toBe(true);
+    expect(
+      await onTopAtCentre(
+        panel.getByTestId("sharing-sync-status"),
+        '[data-testid="sharing-sync-panel"]',
+      ),
+      "the panel is not behind the list",
+    ).toBe(true);
+    const headerBox = (await header.boundingBox())!;
+    const panelBox = (await panel.boundingBox())!;
+    expect(panelBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
+    expect(panelBox.x).toBeGreaterThanOrEqual(0);
+    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(width);
+  };
+
+  await hostSharesEventWithMaps(page);
+  await synced(page);
+
+  // The layout (PC or smartphone) is chosen when the page is loaded, by the
+  // width of the screen: the page is loaded at each size.
+  const phone = { width: 390, height: 844 };
+  for (const screen of [{ width: 1280, height: 720 }, phone]) {
+    await page.setViewportSize(screen);
+    await openApp(page);
+    await openEvent(page);
+    await synced(page);
+    await page.getByTitle("編集モード", { exact: true }).click();
+    await expect(syncIcon(page)).toHaveAttribute("data-sync-place", "header");
+
+    // The top of the page: the row is above the header.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(mapSelect(page)).toBeVisible();
+    expect(await headerTop()).toBeGreaterThan(0);
+    await expect(header).toHaveCSS("z-index", "10");
+    await openSyncPanel(page);
+    expect(await scrolledBy()).toBe(0);
+    await panelIsBelowTheHeader(screen.width);
+    // While the panel is open, the header carries it above the page.
+    await expect(header).toHaveCSS("z-index", "80");
+    // A second press of the icon closes the panel.
+    await syncIcon(page).click();
+    await expect(panel).toBeHidden();
+    expect(await scrolledBy()).toBe(0);
+    await expect(header).toHaveCSS("z-index", "10");
+
+    // Scrolled: the header is at the top of the screen. (On a lower screen:
+    // the event's three items fill a high one, and the page barely scrolls.)
+    await page.setViewportSize({ width: screen.width, height: 500 });
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    );
+    await expect.poll(headerTop).toBe(0);
+    await openSyncPanel(page);
+    expect(await headerTop()).toBe(0);
+    await panelIsBelowTheHeader(screen.width);
+    await closeSyncPanel(page);
+  }
+
+  // The smartphone layout, in execute mode: the icon is shown in the footer,
+  // and the panel opens from there, inside the width of the screen.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByTitle("実行モード", { exact: true }).click();
+  await expect(syncIcon(page)).toHaveAttribute("data-sync-place", "footer");
+  await expect(
+    page
+      .locator('[data-status-slot="footer"]')
+      .getByTestId("sharing-sync-icon"),
+  ).toBeVisible();
+  await openSyncPanel(page);
+  await expect(panel).toHaveAttribute("data-sync-place", "footer");
+  for (const part of [syncIcon(page), panel]) {
+    const box = (await part.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(phone.width);
+  }
+  expect(await onTopAtCentre(syncIcon(page))).toBe(true);
+  await syncIcon(page).click();
+  await expect(panel).toBeHidden();
+
+  expect(errors).toEqual([]);
+  await context.close();
 });

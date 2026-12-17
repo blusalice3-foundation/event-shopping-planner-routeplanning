@@ -166,7 +166,7 @@ describe("createRoom", () => {
       code: "sharing_disabled",
     });
     world.gate = {
-      protocolVersions: ["sharing-fs-v1"],
+      protocolVersions: ["sharing-fs-v2"],
       createEnabled: false,
       joinEnabled: true,
       writesEnabled: true,
@@ -182,7 +182,13 @@ describe("createRoom", () => {
     await expect(createRoom(host, request)).rejects.toMatchObject({
       code: "protocol_mismatch",
     });
+    // SHR-NFR-004：サーバーが前の版（sharing-fs-v1）だけを受け付ける間は、作らない。
     world.gate = { ...world.gate, protocolVersions: ["sharing-fs-v1"] };
+    await expect(createRoom(host, request)).rejects.toMatchObject({
+      code: "protocol_mismatch",
+    });
+    expect(world.calls).not.toContain("host createRoom");
+    world.gate = { ...world.gate, protocolVersions: ["sharing-fs-v2"] };
     world.users.set("host", {
       hostedRoomIds: ["a", "b"],
       joinedRoomIds: ["a", "b"],
@@ -244,6 +250,10 @@ describe("resumeRoomCreation", () => {
           limitedPurchasedQuantity: null,
           price: item.price,
           remarks: item.remarks,
+          url: "",
+          protectionLevel: null,
+          source: null,
+          sheetIdentityFingerprint: null,
         },
       })),
     );
@@ -1553,11 +1563,23 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
     expect(heldMaps(world, roomId).every((entry) => entry.parts.size > 0)).toBe(
       true,
     );
+    // SHR-DEV-004：表の場所（ホストだけの文書）も、終了で消える。
+    await host.server.putHostState(
+      roomId,
+      {
+        spreadsheetUrl: "https://docs.google.com/spreadsheets/d/abc/edit",
+        spreadsheetSheetName: "1日目",
+        lastImportDate: "2026-12-05T08:42:00.000Z",
+      },
+      1,
+    );
 
     await closeRoom(host, roomId);
     expect(world.rooms.get(roomId)?.status).toBe("closed");
     expect(world.maps.get(roomId)?.size).toBe(0);
     expect(world.layouts.has(roomId)).toBe(false);
+    expect(world.hostStates.has(roomId)).toBe(false);
+    expect(callsOf(world, "deleteHostState")).toBe(1);
     for (const uid of ["host", "guest", "other"])
       expect(routeCount(world, roomId, uid)).toBe(0);
     expect(world.members.get(roomId)?.size).toBe(0);
@@ -1627,6 +1649,7 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
     "deleteItems",
     "deleteMap",
     "deleteLayout",
+    "deleteHostState",
     "deleteRoutes",
     "deleteMembers",
     "setUserRoomLists",

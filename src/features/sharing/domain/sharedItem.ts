@@ -1,10 +1,25 @@
 /**
  * The fields of an item that leave the device (protocol 3.5), chosen by an
  * allow list: a field that is not named here is never sent, whatever a local
- * item carries (URL, sheet provenance, display order and so on).
+ * item carries (display order, the hall choice of this device and so on).
+ *
+ * Since `sharing-fs-v2` the list holds four fields a device is restored
+ * from (SHR-DEV-001): the URL, the protection level, and where the item came
+ * from (`source`, `sheetIdentityFingerprint`; the update from a sheet matches
+ * items by them). A local item leaves an unset one out; the server holds ""
+ * for the URL and null for the other three.
+ *
+ * The app keeps no URL of blanks only, and no sheet fingerprint on an item
+ * added in the app (`normalizeItemOptionalFields`). Both are read the same
+ * way here, in what is sent and in what is received, so a local item and
+ * the room's item compare as equal.
  */
 import {
+  ItemSources,
+  ProtectionLevels,
   PurchaseStatuses,
+  type ItemSource,
+  type ProtectionLevel,
   type PurchaseStatus,
   type ShoppingItem,
 } from "../../../types/item";
@@ -26,6 +41,12 @@ export interface SharedItemFields {
   limitedPurchasedQuantity: number | null;
   price: number | null;
   remarks: string;
+  /** "" when the item has none. Text only: see `externalUrlHref`. */
+  url: string;
+  /** Null: not set. The level then follows from `source`. */
+  protectionLevel: ProtectionLevel | null;
+  source: ItemSource | null;
+  sheetIdentityFingerprint: string | null;
 }
 
 export const SHARED_ITEM_FIELD_NAMES = [
@@ -40,7 +61,21 @@ export const SHARED_ITEM_FIELD_NAMES = [
   "limitedPurchasedQuantity",
   "price",
   "remarks",
+  "url",
+  "protectionLevel",
+  "source",
+  "sheetIdentityFingerprint",
 ] as const satisfies readonly (keyof SharedItemFields)[];
+
+/**
+ * The level that applies to an item: the one that is set, and otherwise
+ * "full" for an item added in the app and "none" for every other one (the
+ * rule of `getEffectiveProtectionLevel`).
+ */
+export const effectiveProtectionLevel = (
+  fields: Pick<SharedItemFields, "protectionLevel" | "source">,
+): ProtectionLevel =>
+  fields.protectionLevel ?? (fields.source === "app" ? "full" : "none");
 
 /** One item of a room as the server holds it. */
 export interface ServerItem {
@@ -108,8 +143,15 @@ export function toSharedItemFields(item: ShoppingItem): SharedItemFields {
         : null,
     price: item.price,
     remarks: item.remarks,
+    url: keptUrl(item.url ?? ""),
+    protectionLevel: item.protectionLevel ?? null,
+    source: item.source ?? null,
+    sheetIdentityFingerprint:
+      item.source === "app" ? null : (item.sheetIdentityFingerprint ?? null),
   };
 }
+
+const keptUrl = (url: string): string => (url.trim() === "" ? "" : url);
 
 const isText = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length <= max;
@@ -122,6 +164,24 @@ export function parseSharedItemFields(value: unknown): SharedItemFields | null {
   const { circle, eventDate, block, number, title, remarks } = raw;
   const { quantity, priorityLevel, purchaseStatus, price } = raw;
   const { limitedPurchasedQuantity } = raw;
+  // Absent in what a device stored before `sharing-fs-v2`: read as not set.
+  const url = raw.url ?? "";
+  const protectionLevel = raw.protectionLevel ?? null;
+  const source = raw.source ?? null;
+  const sheetIdentityFingerprint = raw.sheetIdentityFingerprint ?? null;
+  if (!isText(url, SHARING_LIMITS.url)) return null;
+  if (
+    protectionLevel !== null &&
+    !ProtectionLevels.includes(protectionLevel as ProtectionLevel)
+  )
+    return null;
+  if (source !== null && !ItemSources.includes(source as ItemSource))
+    return null;
+  if (
+    sheetIdentityFingerprint !== null &&
+    !isText(sheetIdentityFingerprint, SHARING_LIMITS.sheetIdentityFingerprint)
+  )
+    return null;
   if (!isText(circle, SHARING_LIMITS.circle)) return null;
   if (!isText(eventDate, SHARING_LIMITS.eventDate)) return null;
   if (!isText(block, SHARING_LIMITS.block)) return null;
@@ -169,6 +229,11 @@ export function parseSharedItemFields(value: unknown): SharedItemFields | null {
         : null,
     price,
     remarks,
+    url: keptUrl(url),
+    protectionLevel: protectionLevel as ProtectionLevel | null,
+    source: source as ItemSource | null,
+    sheetIdentityFingerprint:
+      source === "app" ? null : sheetIdentityFingerprint,
   };
 }
 
@@ -197,5 +262,11 @@ export function toLocalItem(
   };
   if (fields.limitedPurchasedQuantity !== null)
     item.limitedPurchasedQuantity = fields.limitedPurchasedQuantity;
+  if (fields.url !== "") item.url = fields.url;
+  if (fields.protectionLevel !== null)
+    item.protectionLevel = fields.protectionLevel;
+  if (fields.source !== null) item.source = fields.source;
+  if (fields.sheetIdentityFingerprint !== null)
+    item.sheetIdentityFingerprint = fields.sheetIdentityFingerprint;
   return item;
 }

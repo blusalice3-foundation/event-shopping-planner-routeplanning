@@ -2,6 +2,8 @@
  * Records of the sharing database. Every record carries `schemaVersion`; a
  * record this code does not recognise is never repaired or guessed at.
  */
+import type { HostStateMark } from "./domain/hostState";
+
 export const SHARING_RECORD_SCHEMA_VERSION = 1;
 
 export type SharingRole = "host" | "member";
@@ -33,6 +35,12 @@ export interface NewRoomLink {
   eventName: string;
   uid?: string | null;
   role?: SharingRole | null;
+  /**
+   * True when this device makes the room from the event: the room's maps,
+   * halls and per-day settings come from here (`MAPS_SEEDED_STATE_ID`). A
+   * device that takes a room in leaves it out.
+   */
+  mapsSeeded?: boolean;
 }
 
 /**
@@ -77,6 +85,27 @@ export interface MapStateRecord {
   /** Why the body was refused (a `MapCodecFailure`). */
   failure?: string;
 }
+
+/**
+ * The `mapId` of the record, in the same store, that says the event of this
+ * device and the room's maps, halls and per-day settings were brought in
+ * line once: the device made the room from its event, or it took the room's
+ * in after it was linked. Until then the device of a host sends none of
+ * them: a device that took the room in would otherwise remove the room's
+ * maps and write its own (empty) settings over the room's. No map has this
+ * ID: a Firestore document ID cannot have this form.
+ */
+export const MAPS_SEEDED_STATE_ID = "__seeded__";
+
+export const mapsSeededRecord = (roomId: string): MapStateRecord => ({
+  schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+  roomId,
+  mapId: MAPS_SEEDED_STATE_ID,
+  mapKey: "",
+  contentVersion: 1,
+  contentHash: "",
+  state: "applied",
+});
 
 /**
  * This account's route of one day as the server last took it (store
@@ -124,6 +153,11 @@ export interface OutboxRecord {
   kind: "purchase";
   /** The four fields of the purchase record after the change. */
   fields: unknown;
+  /**
+   * The change also raises the protection of the item from "none" to
+   * "deletable" (SHR-DEV-003). Absent: it does not.
+   */
+  raise?: true;
   /** The `rowVersion` the change was made on. */
   expectedVersion: number;
   state: OutboxState;
@@ -155,6 +189,59 @@ export const DEFAULT_SHARING_DEVICE_SETTINGS: SharingDeviceSettings = {
 export interface DeviceSettingsRecord extends SharingDeviceSettings {
   schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
   roomId: typeof SHARING_DEVICE_SETTINGS_KEY;
+  updatedAt: number;
+}
+
+/**
+ * The key, in the store `sharingRoomState`, of the copy this device keeps of
+ * the routes it last received from the other members of a room (SHR-DEC-034).
+ * A room ID cannot contain "/", so no room has such a key.
+ */
+export const placementSnapshotKey = (roomId: string): string =>
+  `placements/${roomId}`;
+
+/** The stored form of that copy (store `sharingRoomState`). */
+export interface PlacementSnapshotRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  /** The key (`placementSnapshotKey`), not the room's ID. */
+  roomId: string;
+  room: string;
+  /** A `PlacementSnapshot`; read with `parsePlacementSnapshot`. */
+  snapshot: unknown;
+  updatedAt: number;
+}
+
+/**
+ * The key, in the store `sharingRoomState`, of what a host's device recorded
+ * about the room's document of the event's sheet (protocol 3.12, 5.10). A
+ * room ID cannot contain "/", so no room has such a key.
+ */
+export const hostStateMarkKey = (roomId: string): string =>
+  `hostState/${roomId}`;
+
+/** The stored form of that record (store `sharingRoomState`). */
+export interface HostStateMarkRecord extends HostStateMark {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  /** The key (`hostStateMarkKey`), not the room's ID. */
+  roomId: string;
+  room: string;
+  updatedAt: number;
+}
+
+/**
+ * The key of the rooms whose candidate list hides the items other members
+ * hold, as the user chose on this device (store `sharingRoomState`).
+ */
+export const SHARING_PLACEMENT_FILTER_KEY = "device/placement-filter";
+
+/** How many rooms the choice is remembered for; the oldest are forgotten. */
+export const PLACEMENT_FILTER_ROOM_LIMIT = 20;
+
+/** The stored form of that choice. A room that is not listed hides nothing. */
+export interface PlacementFilterRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  roomId: typeof SHARING_PLACEMENT_FILTER_KEY;
+  hiddenRoomIds: string[];
   updatedAt: number;
 }
 
@@ -245,6 +332,24 @@ export interface SharingRuntime {
   /** The settings of this device; the defaults when none were stored. */
   readDeviceSettings(): Promise<SharingDeviceSettings>;
   storeDeviceSettings(settings: SharingDeviceSettings): Promise<void>;
+  /**
+   * The copy this device keeps of the routes it last received from the
+   * other members of a room, as stored (a `PlacementSnapshot`, to be read
+   * with `parsePlacementSnapshot`); null when there is none.
+   */
+  readPlacementSnapshot(roomId: string): Promise<unknown>;
+  /** Stores the copy; null deletes it. */
+  storePlacementSnapshot(roomId: string, snapshot: unknown): Promise<void>;
+  /** The rooms whose candidate list hides the items other members hold. */
+  readPlacementFilterRooms(): Promise<string[]>;
+  storePlacementFilterRoom(roomId: string, hidden: boolean): Promise<void>;
+  /**
+   * What this device, as the host's, recorded about the room's document of
+   * the event's sheet; null when there is none.
+   */
+  readHostStateMark(roomId: string): Promise<HostStateMark | null>;
+  /** Stores the record; null deletes it. */
+  storeHostStateMark(roomId: string, mark: HostStateMark | null): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;

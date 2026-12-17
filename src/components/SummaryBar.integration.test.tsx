@@ -43,7 +43,16 @@ describe("SummaryBar layout", () => {
     );
     expect(filterButton.parentElement).toBe(navigatorButton.parentElement);
     expect(purchasedSummary.parentElement).toHaveClass("basis-32", "flex-1");
-    expect(filterButton.parentElement).toHaveClass("shrink-0", "empty:hidden");
+    // 共有中だけ同期の状態のアイコンが入る空きが、同じ組の最後にある。
+    // 中身のある子が無い間は、組ごと場所を取らない。
+    expect(filterButton.parentElement).toHaveClass(
+      "shrink-0",
+      "[&:not(:has(>:not(:empty)))]:hidden",
+    );
+    const slot = filterButton.parentElement?.lastElementChild;
+    expect(slot).toHaveAttribute("data-status-slot", "footer");
+    expect(slot).toBeEmptyDOMElement();
+    expect(slot).toHaveClass("empty:hidden");
     expect(navigatorButton).toHaveAttribute("data-compact", "true");
 
     fireEvent.click(filterButton);
@@ -69,10 +78,14 @@ describe("SummaryBar layout", () => {
     const layout = purchasedSummary.parentElement;
 
     expect(layout).toHaveClass("flex-col", "sm:flex-row");
+    const slot = layout?.querySelector('[data-status-slot="footer"]');
+    expect(slot).toBeEmptyDOMElement();
     expect(Array.from(layout?.children ?? [])).toEqual([
       purchasedSummary,
       filterButton,
       navigatorButton,
+      // 共有中だけ、同期の状態のアイコンが入る空き。
+      slot,
       remainingSummary,
     ]);
     expect(navigatorButton).toHaveAttribute("data-compact", "false");

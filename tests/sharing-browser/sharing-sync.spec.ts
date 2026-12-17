@@ -7,15 +7,20 @@ import {
 } from "@playwright/test";
 import {
   EVENT,
+  HOST_NAME,
   MEMBER_NAME,
   closePanel,
+  closeSyncPanel,
   hostSharesEvent,
   newDevice,
+  onTopAtCentre,
   openApp,
   openInviteAndSignIn,
+  openSyncPanel,
   panelOf,
   resetServer,
   restoreEvent,
+  syncIcon,
 } from "./sharingDevices";
 
 // The online sync of a shared event between two browsers, against the
@@ -26,7 +31,7 @@ import {
 // event before the room exists, as two people who imported the same sheet.
 
 const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度）の変更は、共有を作成した人だけができます。";
+  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した人だけができます。";
 
 const MEMBER_ADD_REASON =
   "共有中のイベントでは、品目の追加は、共有を作成した人だけができます。";
@@ -35,7 +40,6 @@ const MEMBER_DELETE_REASON =
 
 const card = (page: Page, itemId: string): Locator =>
   page.locator(`[data-item-id="${itemId}"]`).first();
-const strip = (page: Page): Locator => page.getByTestId("sharing-sync-strip");
 const statusButton = (page: Page, itemId: string, label: string): Locator =>
   card(page, itemId).getByRole("button", {
     name: `Current status: ${label}. Click to change.`,
@@ -60,8 +64,26 @@ const closeDistributionCheck = async (page: Page): Promise<void> => {
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(dialog).toBeHidden();
 };
+// The state of the sync is on the icon, whether its panel is open or not.
 const synced = (page: Page) =>
-  expect(strip(page)).toHaveAttribute("data-sync-tone", "synced");
+  expect(syncIcon(page)).toHaveAttribute("data-sync-tone", "synced");
+// The mark on the icon for news of the others that the panel has not shown.
+const unreadMark = (page: Page): Locator =>
+  page.getByTestId("sharing-sync-unread-mark");
+const unread = (page: Page, value: boolean) =>
+  expect(syncIcon(page)).toHaveAttribute("data-sync-unread", String(value));
+/** Inside the screen: not cut off at any of its edges. */
+const insideScreen = async (
+  part: Locator,
+  screen: { width: number; height: number },
+): Promise<void> => {
+  const box = await part.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(screen.width);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(screen.height);
+};
 // A refusal at an entry is shown as the application's notice and is put into
 // the region that a screen reader announces.
 const refusalShown = async (page: Page, reason: string): Promise<void> => {
@@ -70,12 +92,14 @@ const refusalShown = async (page: Page, reason: string): Promise<void> => {
   );
   await expect(page.getByText(reason).first()).toBeVisible();
 };
-// The notices of what the other members did (not the warnings).
+// The notices of what the other members did (not the warnings). They are in
+// the panel of the icon: there is none on the page while the panel is closed.
 const othersNotices = (page: Page): Locator =>
   page
     .getByTestId("sharing-sync-notices")
     .locator('li[data-notice-tone="info"]');
-// Runs in the page: whether the device has stored that the notices are off.
+// Runs in the page: whether the device has stored that the icon does not mark
+// the notices of the others as unread.
 const storedNoticesMuted = (): Promise<boolean> =>
   new Promise((resolve, reject) => {
     const open = indexedDB.open("EventShoppingPlannerSharingDB");
@@ -150,32 +174,103 @@ test("two browsers converge on purchase records, and a received change asks noth
   test.setTimeout(240_000);
   const { host, member, errors } = await shareBetweenTwoDevices(browser);
 
-  // Both devices say, in words, that they are up to date.
+  // Both devices say, in words, that they are up to date: the icon in its
+  // name, without any operation, and the panel it opens in full.
   await synced(host.page);
   await synced(member.page);
-  await expect(strip(host.page)).toContainText("共有：同期済み");
+  await expect(syncIcon(host.page)).toHaveAccessibleName(
+    /^共有の状態：同期済み/,
+  );
+  const hostPanel = await openSyncPanel(host.page);
+  await expect(hostPanel).toHaveAccessibleName("共有の状態");
+  await expect(hostPanel.getByTestId("sharing-sync-status")).toContainText(
+    "共有：同期済み",
+  );
   await expect(
-    strip(host.page)
-      .getByRole("list", { name: "メンバー" })
-      .getByRole("listitem"),
+    hostPanel.getByRole("list", { name: "メンバー" }).getByRole("listitem"),
   ).toHaveCount(2);
+  // Escape closes the panel and gives the keyboard focus back to the icon.
+  await host.page.keyboard.press("Escape");
+  await expect(hostPanel).toBeHidden();
+  await expect(syncIcon(host.page)).toBeFocused();
+
+  // The icon takes a free place of the screen and no room of its own: the
+  // footer in execute mode, the header (beside the name of the event) in edit
+  // mode. On a screen as narrow as a phone, the icon and the panel it opens
+  // stay inside the screen, from either place.
+  await expect(host.page.getByTestId("sharing-sync-strip")).toHaveCount(0);
+  await expect(syncIcon(host.page)).toHaveAttribute(
+    "data-sync-place",
+    "footer",
+  );
+  const narrow = { width: 360, height: 740 };
+  for (const [mode, place] of [
+    ["編集モード", "header"],
+    ["実行モード", "footer"],
+  ] as const) {
+    await host.page.getByTitle(mode, { exact: true }).click();
+    await expect(syncIcon(host.page)).toHaveAttribute("data-sync-place", place);
+    await expect(
+      host.page
+        .locator(`[data-status-slot="${place}"]`)
+        .getByTestId("sharing-sync-icon"),
+    ).toBeVisible();
+    await host.page.setViewportSize(narrow);
+    await expect(syncIcon(host.page)).toHaveAttribute("data-sync-place", place);
+    await insideScreen(syncIcon(host.page), narrow);
+    const narrowPanel = await openSyncPanel(host.page);
+    await expect(narrowPanel).toHaveAttribute("data-sync-place", place);
+    await insideScreen(narrowPanel, narrow);
+    await insideScreen(narrowPanel.getByTestId("sharing-sync-close"), narrow);
+    // The panel does not lie over its icon: where the icon is, the icon is
+    // on top, and a second press of it closes the panel.
+    expect(
+      await onTopAtCentre(syncIcon(host.page)),
+      "the icon is not covered while its panel is open",
+    ).toBe(true);
+    await syncIcon(host.page).click();
+    await expect(narrowPanel).toBeHidden();
+    await host.page.setViewportSize({ width: 1280, height: 720 });
+  }
+  await synced(host.page);
 
   // The member records a purchase; the host's screen follows.
+  await unread(host.page, false);
   await setStatus(member.page, "item-1", "未購入", "Purchased");
   await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
   const mark = card(host.page, "item-1").getByTestId("sharing-purchase-mark");
   await expect(mark).toContainText(
     `購入記録を最後に変えたのは${MEMBER_NAME}さん`,
   );
+  // The panel is closed: the news is marked on the icon as unread. Opening
+  // the panel shows it, and it is read from then on.
+  await unread(host.page, true);
+  await expect(unreadMark(host.page)).toBeVisible();
+  await expect(syncIcon(host.page)).toHaveAccessibleName(
+    /未読のお知らせがあります/,
+  );
+  await openSyncPanel(host.page);
   await expect(host.page.getByTestId("sharing-sync-notices")).toContainText(
     MEMBER_NAME,
   );
+  await unread(host.page, false);
+  await expect(unreadMark(host.page)).toHaveCount(0);
+  await closeSyncPanel(host.page);
+  await unread(host.page, false);
   // A received change is not an operation of this device's user: nothing is
-  // asked, and the item's protection is not changed by it.
+  // asked. The member's purchase raised the item's protection by one step
+  // ("保護なし" to "削除のみ許可"), and the room carries that to this device
+  // as well (SHR-DEV-003): the receiving device does not raise it by itself.
   await expect(host.page.getByRole("dialog")).toHaveCount(0);
   await expect(
     card(host.page, "item-1").getByRole("button", {
-      name: "保護なし",
+      name: "削除のみ許可",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    card(member.page, "item-1").getByRole("button", {
+      name: "削除のみ許可",
       exact: true,
     }),
   ).toBeVisible();
@@ -232,13 +327,16 @@ test("two browsers converge on purchase records, and a received change asks noth
   await setStatus(host.page, "item-1", "購入済", "Absent");
   await synced(host.page);
   await member.context.setOffline(false);
-  await expect(strip(member.page)).toHaveAttribute(
+  await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-tone",
     "attention",
     { timeout: 90_000 },
   );
   await expect(statusButton(member.page, "item-1", "欠席")).toBeVisible();
-  await member.page.getByTestId("sharing-attention-open").click();
+  // The icon counts what waits for a decision; the panel opens the list.
+  await expect(member.page.getByTestId("sharing-sync-count")).toHaveText("1");
+  const memberPanel = await openSyncPanel(member.page);
+  await memberPanel.getByTestId("sharing-attention-open").click();
   const attention = member.page.getByRole("dialog", { name: "要確認の変更" });
   const row = attention.getByRole("row", { name: /購入の状態/ });
   await expect(row.getByRole("cell").nth(0)).toHaveText("後回し");
@@ -248,8 +346,10 @@ test("two browsers converge on purchase records, and a received change asks noth
     .click();
   await expect(attention).toBeHidden();
   // The list closed with its last change, and the button that opened it is
-  // gone: the keyboard focus is on a control of the line, not lost.
-  const recheck = member.page.getByTestId("sharing-sync-refresh");
+  // gone: the panel is still open, and the keyboard focus is on a control of
+  // it, not lost.
+  await expect(memberPanel).toBeVisible();
+  const recheck = memberPanel.getByTestId("sharing-sync-refresh");
   await expect(recheck).toBeFocused();
   await expect(statusButton(host.page, "item-1", "後回し")).toBeVisible();
   await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
@@ -261,11 +361,16 @@ test("two browsers converge on purchase records, and a received change asks noth
   await expect(recheck).toBeFocused();
   await synced(member.page);
 
-  // The member turns the notices of the others off; the device keeps that.
+  // The member turns the unread mark for what the others do off; the device
+  // keeps that. The notices themselves stay in the panel.
   const muted = member.page.getByTestId("sharing-notices-muted");
+  await expect(muted).toHaveAccessibleName(
+    "ほかの人の変更・参加・退出では、未読の印を付けない",
+  );
   await expect(othersNotices(member.page)).not.toHaveCount(0);
+  const listed = await othersNotices(member.page).count();
   await muted.check();
-  await expect(othersNotices(member.page)).toHaveCount(0);
+  await expect(othersNotices(member.page)).toHaveCount(listed);
   await expect.poll(() => member.page.evaluate(storedNoticesMuted)).toBe(true);
 
   // After a reload the device starts from what it stored and agrees again.
@@ -277,19 +382,32 @@ test("two browsers converge on purchase records, and a received change asks noth
   await synced(member.page);
   await expect(statusButton(member.page, "item-2", "売切")).toBeVisible();
   await expect(statusButton(member.page, "item-1", "後回し")).toBeVisible();
-  // The notices are still off: a change of the host arrives without one.
-  await expect(muted).toBeChecked();
+  // The mark is still off: a change of the host arrives and the icon does not
+  // mark it as unread. The panel lists it all the same.
   await setStatus(host.page, "item-2", "売切", "Postpone");
   await expect(statusButton(member.page, "item-2", "後回し")).toBeVisible();
   await synced(member.page);
-  await expect(othersNotices(member.page)).toHaveCount(0);
-  // Turning them back on from the keyboard, with no notice in sight, leaves
-  // the checkbox where it is.
+  await unread(member.page, false);
+  await expect(unreadMark(member.page)).toHaveCount(0);
+  await openSyncPanel(member.page);
+  await expect(muted).toBeChecked();
+  await expect(
+    othersNotices(member.page).filter({ hasText: `${HOST_NAME}さんが` }),
+  ).not.toHaveCount(0);
+  // Turning the mark back on from the keyboard leaves the focus on the
+  // checkbox.
   await muted.focus();
   await member.page.keyboard.press("Space");
   await expect(muted).not.toBeChecked();
   await expect(muted).toBeFocused();
   await expect.poll(() => member.page.evaluate(storedNoticesMuted)).toBe(false);
+  // From then on, news that arrives while the panel is closed is marked.
+  await closeSyncPanel(member.page);
+  await unread(member.page, false);
+  await setStatus(host.page, "item-3", "未購入", "Purchased");
+  await expect(statusButton(member.page, "item-3", "購入済")).toBeVisible();
+  await unread(member.page, true);
+  await expect(unreadMark(member.page)).toBeVisible();
 
   expect(errors).toEqual([]);
   await host.context.close();
@@ -338,12 +456,14 @@ test("a question about a sold-out item closes when another member changes the st
   await setStatus(host.page, "item-3", "未購入", "Purchased");
   await synced(host.page);
   await member.context.setOffline(false);
-  await expect(strip(member.page)).toHaveAttribute(
+  await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-tone",
     "attention",
     { timeout: 90_000 },
   );
-  await member.page.getByTestId("sharing-attention-open").click();
+  await (await openSyncPanel(member.page))
+    .getByTestId("sharing-attention-open")
+    .click();
   const attention = member.page.getByRole("dialog", { name: "要確認の変更" });
   const row = attention.getByRole("row", { name: /備考/ });
   await expect(row.getByRole("cell").nth(0)).toHaveText("売り場が奥");
@@ -356,6 +476,7 @@ test("a question about a sold-out item closes when another member changes the st
     .getByRole("button", { name: "この端末の変更をもう一度送る" })
     .click();
   await expect(attention).toBeHidden();
+  await closeSyncPanel(member.page);
   // The memo arrives, and the purchase the host recorded stays.
   await expect(memo(host.page, "item-3")).toHaveValue("売り場が奥");
   await expect(statusButton(host.page, "item-3", "購入済")).toBeVisible();
@@ -382,9 +503,22 @@ test("a host who restores other items over the shared event stops sharing it unt
   await openApp(host.page);
   await restoreEvent(host.page, EVENT, "other", true, false, true);
   await expect(card(host.page, "other-1")).toBeVisible();
-  await expect(strip(host.page)).toHaveAttribute("data-sync-phase", "stopped");
-  await expect(strip(host.page)).toContainText("共有：共有停止中");
-  await expect(strip(host.page)).toContainText(
+  // The icon says that sharing stopped, by its state and in its name; the
+  // panel says why.
+  await expect(syncIcon(host.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+  );
+  await expect(syncIcon(host.page)).toHaveAttribute(
+    "data-sync-tone",
+    "attention",
+  );
+  await expect(syncIcon(host.page)).toHaveAccessibleName(/共有停止中/);
+  const stopped = await openSyncPanel(host.page);
+  await expect(stopped.getByTestId("sharing-sync-status")).toContainText(
+    "共有：共有停止中",
+  );
+  await expect(stopped.getByTestId("sharing-sync-detail")).toContainText(
     "共有していた品目が1件も含まれていないため、送受信を止めています",
   );
 
@@ -394,8 +528,15 @@ test("a host who restores other items over the shared event stops sharing it unt
   await synced(member.page);
   await expect(card(member.page, "item-2")).toBeVisible();
   await expect(card(member.page, "other-1")).toHaveCount(0);
-  await host.page.getByTestId("sharing-sync-refresh").click();
-  await expect(strip(host.page)).toHaveAttribute("data-sync-phase", "stopped");
+  await expect(stopped.getByTestId("sharing-sync-refresh")).toHaveText(
+    "もう一度つなぐ",
+  );
+  await stopped.getByTestId("sharing-sync-refresh").click();
+  await expect(syncIcon(host.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+  );
+  await closeSyncPanel(host.page);
   await expect(statusButton(host.page, "other-1", "未購入")).toBeVisible();
   await expect(card(host.page, "item-1")).toHaveCount(0);
 
@@ -477,6 +618,10 @@ test("purchases recorded in focus mode and from the map reach the other device, 
   // Focus mode: the member records the purchase of the space it stands at.
   await member.page.getByTitle("集中モード", { exact: true }).click();
   await expect(member.page.locator("#focus-mode-footer")).toBeVisible();
+  // In focus mode the icon of the sync state is in the footer of that mode.
+  await expect(
+    member.page.locator("#focus-mode-footer").getByTestId("sharing-sync-icon"),
+  ).toHaveAttribute("data-sync-place", "footer");
   await setStatus(member.page, "item-1", "未購入", "Purchased");
   await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
   await expect(

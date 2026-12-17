@@ -55,6 +55,8 @@ export function computeMoveItem(params: {
   executeModeItems: ExecuteModeItems;
   dayName: string;
   selectedBlockFilters: Set<string>;
+  /** 候補列から隠している品目。候補列の移動元として扱わない（表示と同じ）。 */
+  hiddenCandidateIds?: ReadonlySet<string>;
   areItemsInSameHall?: (id1: string, id2: string) => boolean;
   dragContext?: ShoppingDragMoveContext;
 }): MoveItemResult {
@@ -69,6 +71,7 @@ export function computeMoveItem(params: {
     executeModeItems,
     dayName,
     selectedBlockFilters,
+    hiddenCandidateIds,
     areItemsInSameHall,
     dragContext,
   } = params;
@@ -110,6 +113,7 @@ export function computeMoveItem(params: {
         (sourceColumn === "execute"
           ? executeIdsSet.has(item.id)
           : !executeIdsSet.has(item.id) &&
+            !hiddenCandidateIds?.has(item.id) &&
             (selectedBlockFilters.size === 0 ||
               selectedBlockFilters.has(item.block))),
     );
@@ -192,7 +196,8 @@ export function computeMoveItem(params: {
           normalizeExecutionVisitDay(item.eventDate) === normalizedDayName,
       );
       let candidateItems = currentTabItems.filter(
-        (item) => !executeIdsSet.has(item.id),
+        (item) =>
+          !executeIdsSet.has(item.id) && !hiddenCandidateIds?.has(item.id),
       );
 
       if (selectedBlockFilters.size > 0) {

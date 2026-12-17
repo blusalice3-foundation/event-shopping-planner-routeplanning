@@ -193,11 +193,19 @@ interface MapViewProps {
   initialViewport?: MapViewportState;
   onViewportChange?: (viewport: MapViewportState) => void;
   numberCellOutlineStyle?: import("../../types/map").NumberCellOutlineStyle;
+  /** 共有: 他のメンバーの実行リストにある品目の印（地図の cell と、cell の一覧の行へ出す）。 */
+  memberPlacements?:
+    | import("../../app/ports/MemberPlacementPort").ExternalMemberPlacements
+    | null;
+  /** 印の計算で「自分の実行リスト」として扱う品目（他のメンバーの回る順番を表示している間も自分のもの）。 */
+  memberPlacementOwnItemIds?: readonly string[];
   /**
    * 描いている回る順番の一覧（表示のみ）を開く。値は一覧の見出しで、null なら開かない。
    * 共有で、他の参加者の回る順番を表示している間に使う。
    */
   visitListHeading?: string | null;
+  /** その一覧の見出しの下に出す説明（件数、最後に更新された時刻など）。 */
+  visitListNote?: string;
   onVisitListClose?: () => void;
 }
 
@@ -246,7 +254,10 @@ const MapView: React.FC<MapViewProps> = ({
   initialViewport,
   onViewportChange,
   numberCellOutlineStyle = "rounded",
+  memberPlacements = null,
+  memberPlacementOwnItemIds,
   visitListHeading = null,
+  visitListNote,
   onVisitListClose,
 }) => {
   const { begin, isCurrent, isVisible, transfer, invalidate } =
@@ -2274,6 +2285,8 @@ const MapView: React.FC<MapViewProps> = ({
           offsetRef={canvasOffsetRef}
           viewportZoomRef={zoomLevelRef}
           numberCellOutlineStyle={numberCellOutlineStyle}
+          memberPlacements={memberPlacements}
+          memberPlacementOwnItemIds={memberPlacementOwnItemIds}
         />
       </div>
       {/* Cell detail popup */}
@@ -2317,6 +2330,7 @@ const MapView: React.FC<MapViewProps> = ({
         isOpen={isVisitListOpen || shownVisitListOpen}
         onClose={handleVisitListClose}
         heading={visitListHeading ?? undefined}
+        note={shownVisitListOpen ? visitListNote : undefined}
         items={filteredItems}
         executeModeItemIds={displayRouteVisitItemIds}
         blocks={filteredMapData.blocks}

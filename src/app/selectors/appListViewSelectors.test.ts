@@ -421,6 +421,67 @@ describe("appListViewSelectors", () => {
     ]);
   });
 
+  // SHR-DEC-034：共有の「他の人の分を隠す」で隠した候補は、列・絞り込みの一覧・移動計画に入れない。
+  it("leaves the hidden candidates out of the column, the block options and the move plan", () => {
+    const shown = item("shown", { block: "A", number: "01a" });
+    const sibling = item("sibling", { block: "A", number: "01a2" });
+    const held = item("held", { block: "B", number: "05a", remarks: "優先" });
+    const execute = item("execute", { block: "C", number: "02a" });
+    const hiddenItemIds = new Set(["sibling", "held", "execute"]);
+    const column = {
+      activeEventName: "event",
+      activeEventDate: "1日目",
+      executeModeItems: { event: { "1日目": ["execute"] } },
+      currentTabItems: [shown, sibling, held, execute],
+      selectedBlockFilters: new Set<string>(),
+      candidateNumberSortDirection: null,
+    } as const;
+
+    expect(
+      selectCandidateColumnItems({ ...column, hiddenItemIds }).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(["shown"]);
+    // ブロックの絞り込みとは、両方を満たす行だけを出す。
+    expect(
+      selectCandidateColumnItems({
+        ...column,
+        hiddenItemIds: new Set(["sibling"]),
+        selectedBlockFilters: new Set(["B"]),
+      }).map(({ id }) => id),
+    ).toEqual(["held"]);
+    expect(
+      selectCandidateColumnItems({ ...column, hiddenItemIds: new Set() }),
+    ).toEqual(selectCandidateColumnItems(column));
+
+    // 隠れた品目しかないブロックは一覧から消え、黄色の強調も付かない。地図用の一覧は変えない。
+    const blocks = selectBlockOptions({ ...column, hiddenItemIds });
+    expect(blocks.availableBlocks).toEqual(["A"]);
+    expect([...blocks.blocksWithPriorityRemarks]).toEqual([]);
+    expect(blocks.allBlocksForHallDefinition).toEqual(["A", "B", "C"]);
+    expect(selectBlockOptions(column).availableBlocks).toEqual(["A", "B"]);
+
+    // 隠れた行は、選んであっても、同じスペースの兄弟でも、移動の対象にしない。
+    const plan = selectMovePlanState({
+      activeEventName: "event",
+      activeEventDate: "1日目",
+      currentMode: "edit",
+      executeModeItems: column.executeModeItems,
+      items: column.currentTabItems,
+      selectedItemIds: new Set(["shown", "held"]),
+      hiddenItemIds,
+    });
+    expect(plan.candidateSourceOrderedIds).toEqual(["shown"]);
+    expect(plan.candidateMovePlan).toMatchObject({
+      requested: ["shown"],
+      effective: ["shown"],
+      implicit: [],
+    });
+    expect(plan.candidateMovePlan.excluded.notInSourceColumn).toEqual(["held"]);
+    // 自分の実行列は、隠す対象に入っていても変わらない。
+    expect(plan.currentExecuteOrderedIds).toEqual(["execute"]);
+  });
+
   describe("visible search matches in display order (M18)", () => {
     const editInput = {
       activeEventName: "event",

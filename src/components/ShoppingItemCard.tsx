@@ -6,6 +6,7 @@ import {
   sameItemGuardTarget,
 } from "../utils/itemContentGuard";
 import { buildLimitedPurchaseDialogUpdate } from "../utils/limitedPurchaseIntent";
+import { externalUrlHref } from "../utils/externalUrl";
 import { rememberItemUpdateBaseline } from "../utils/itemUpdateBaseline";
 import { recordShoppingRender } from "../utils/shoppingPerformance";
 import React, {
@@ -40,6 +41,7 @@ import ClockIcon from "./icons/ClockIcon";
 import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
+import SharingPlacementMark from "../features/sharing/components/SharingPlacementMark";
 import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
 import {
   ITEM_ENTRY_RULES_BUILT_IN,
@@ -1059,21 +1061,27 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
 
   const toggleProtectionLevel = useCallback(() => {
     if (readOnly) return;
+    // 共有中のイベントでは、保護設定は品目の内容で、共有を作成した人だけが変えられる。
+    // 押すと理由を出す（購入を記録した時に自動で上がる分は、これとは別に行われる）。
+    if (ITEM_ENTRY_RULES_BUILT_IN && contentLockedReason !== null) {
+      entryScope?.refuse(contentLockedReason);
+      return;
+    }
     const currentLevel = getEffectiveProtectionLevel();
     const currentIndex = protectionCycle.indexOf(currentLevel);
     const nextIndex = (currentIndex + 1) % protectionCycle.length;
     const nextLevel = protectionCycle[nextIndex];
     commitItemUpdate({ ...item, protectionLevel: nextLevel });
-  }, [item, commitItemUpdate, getEffectiveProtectionLevel, readOnly]);
+  }, [
+    item,
+    commitItemUpdate,
+    getEffectiveProtectionLevel,
+    readOnly,
+    contentLockedReason,
+    entryScope,
+  ]);
 
-  const itemUrlHref = useMemo(() => {
-    const trimmedUrl = item.url?.trim();
-    if (!trimmedUrl) return undefined;
-    if (/^[a-z][a-z\d+.-]*:/i.test(trimmedUrl) || trimmedUrl.startsWith("//")) {
-      return trimmedUrl;
-    }
-    return `https://${trimmedUrl}`;
-  }, [item.url]);
+  const itemUrlHref = useMemo(() => externalUrlHref(item.url), [item.url]);
 
   const handleRemarksChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     // 上限を超える入力は、その場で断って理由を出す（値は変えない）。
@@ -1443,8 +1451,16 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   ));
   // 共有中のイベントで、購入記録を最後に変えた人の印。機能フラグがOFFの版には入らない。
   // 印は自分で同期の状態を読むので、変わってもこのカードは描き直さない。
+  // そのすぐ左に、他のメンバーの実行リストに入っていることを示す四角の印を置く
+  // （スマートフォンの表示は1人分、PCの表示は2人分まで。残りは件数）。
   const purchaseMark = SHARING_UI_ENABLED ? (
-    <SharingPurchaseMark itemId={item.id} />
+    <>
+      <SharingPlacementMark
+        itemId={item.id}
+        max={layoutMode === "smartphone" ? 1 : 2}
+      />
+      <SharingPurchaseMark itemId={item.id} />
+    </>
   ) : null;
   if (layoutMode === "smartphone") {
     const warningStripe = hasWarningTags ? (

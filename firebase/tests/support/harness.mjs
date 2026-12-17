@@ -28,7 +28,7 @@ import {
 // A denied request is the expected result of most tests; the SDK would log each one.
 setLogLevel("silent");
 
-export const PROTOCOL = "sharing-fs-v1";
+export const PROTOCOL = "sharing-fs-v2";
 export const PART_MAX_BYTES = 900_000;
 
 const rulesUrl = new URL("../../firestore.rules", import.meta.url);
@@ -133,6 +133,10 @@ export const itemData = (uid, index = 0, over = {}) => ({
   limitedPurchasedQuantity: null,
   price: 500,
   remarks: "",
+  url: "",
+  protectionLevel: null,
+  source: null,
+  sheetIdentityFingerprint: null,
   rowVersion: 1,
   deleted: false,
   updatedByUid: uid,
@@ -221,6 +225,15 @@ export const layoutData = (uid, dayKeys = ["1日目"], over = {}) => ({
   ...over,
 });
 
+export const hostStateData = (over = {}) => ({
+  spreadsheetUrl: "https://docs.google.com/spreadsheets/d/sample/edit",
+  spreadsheetSheetName: "購入リスト",
+  lastImportDate: "2026-12-17T00:00:00.000Z",
+  rowVersion: 1,
+  updatedAt: serverTimestamp(),
+  ...over,
+});
+
 export const routeData = (dayKey, over = {}) => ({
   dayKey,
   itemIds: ["item-0", "item-1"],
@@ -246,6 +259,8 @@ export const partRef = (db, roomId, mapId, partIndex) =>
   doc(db, "sharingRooms", roomId, "maps", mapId, "parts", String(partIndex));
 export const layoutRef = (db, roomId, layoutId = "current") =>
   doc(db, "sharingRooms", roomId, "layout", layoutId);
+export const hostStateRef = (db, roomId, stateId = "current") =>
+  doc(db, "sharingRooms", roomId, "hostState", stateId);
 export const routeRef = (db, roomId, uid, dayKey) =>
   doc(db, "sharingRooms", roomId, "members", uid, "routes", sha256Hex(dayKey));
 export const inviteRef = (db, inviteId) => doc(db, "sharingInvites", inviteId);
@@ -417,6 +432,7 @@ export const seedRoom = (env, options = {}) => {
     maxMembers = 5,
     room = {},
     layoutDays = null,
+    item = {},
   } = options;
   return asAdmin(env, async (db) => {
     const now = Date.now();
@@ -461,7 +477,7 @@ export const seedRoom = (env, options = {}) => {
     for (let index = 0; index < items; index += 1)
       batch.set(
         itemRef(db, roomId, `item-${index}`),
-        stored(itemData(host, index)),
+        stored(itemData(host, index, item)),
       );
     if (layoutDays !== null)
       batch.set(layoutRef(db, roomId), stored(layoutData(host, layoutDays)));
@@ -492,6 +508,11 @@ export const seedMap = (env, roomId, mapId, hostUid, options = {}) => {
     await batch.commit();
   });
 };
+
+export const seedHostState = (env, roomId, over = {}) =>
+  asAdmin(env, (db) =>
+    setDoc(hostStateRef(db, roomId), stored(hostStateData(over))),
+  );
 
 export const seedRoute = (env, roomId, uid, dayKey, over = {}) =>
   asAdmin(env, (db) =>

@@ -15,6 +15,7 @@ import {
   type MovePlan,
 } from "../../lists/domain/movePlan";
 import { acquireBodyScrollLock } from "../../../utils/bodyScrollLock";
+import { StatusSlot } from "../statusSlots";
 import {
   clearAppHeaderHeightAttribute,
   setAppHeaderHeightAttribute,
@@ -624,10 +625,16 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
         <header
           ref={appHeaderRef}
           data-testid="app-shell-header"
-          className={`bg-white dark:bg-slate-800 shadow-sm sticky top-0 ${
+          // ヘッダーの下のパネルが開いている間は、表示設定のパネルと同じ高さへ上げる。
+          className={`bg-white dark:bg-slate-800 shadow-sm sticky top-0 has-[>[data-status-slot=headerPanel]:not(:empty)]:z-[80] ${
             uiSettingsPanelOpen ? "z-[80]" : "z-10"
           }`}
         >
+          {/* ヘッダーのすぐ下へ開くパネルの場所。高さは持たない。 */}
+          <StatusSlot
+            name="headerPanel"
+            className="absolute inset-x-0 top-full block h-0"
+          />
           {notice}
           {showHeaderBar && (
             <div
@@ -678,6 +685,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           </button>
                         </div>
                       )}
+                    {/* マップ表示の切り替えの右。共有中だけ、同期の状態のアイコンが入る。 */}
+                    <StatusSlot
+                      name="header"
+                      className={`relative flex-none ${headerControlSize}`}
+                    />
                   </div>
                   {/* 表示処理の補足 */}
                   <div className="relative -order-2 flex-none">

@@ -2,6 +2,7 @@ import {
   expect,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 
@@ -52,12 +53,21 @@ const hall = {
   ],
 };
 
+/** What a test adds to the event it restores. */
+export interface RestoredEventExtras {
+  /** More fields of each item (its number is 1 to 3), over the usual ones. */
+  item?: (index: number) => Record<string, unknown>;
+  /** Where the sheet of the event is, as the app saves it for an event. */
+  metadata?: Record<string, unknown>;
+}
+
 const backup = (
   eventName: string,
   idPrefix: string,
   executeMode: boolean,
   withMap = false,
   executeOrder: readonly number[] = [1, 2, 3],
+  extras: RestoredEventExtras = {},
 ) => ({
   kind: "event-shopping-planner-backup",
   version: 1,
@@ -78,9 +88,10 @@ const backup = (
         remarks: "",
         priorityLevel: "none",
         ...(executeMode ? { protectionLevel: "none" } : {}),
+        ...extras.item?.(index),
       })),
     },
-    eventMetadata: {},
+    eventMetadata: extras.metadata ? { [eventName]: extras.metadata } : {},
     executeModeItems: executeMode
       ? {
           [eventName]: {
@@ -147,7 +158,7 @@ export const resetServer = async (): Promise<void> => {
       body: {
         fields: {
           protocolVersions: {
-            arrayValue: { values: [{ stringValue: "sharing-fs-v1" }] },
+            arrayValue: { values: [{ stringValue: "sharing-fs-v2" }] },
           },
           createEnabled: { booleanValue: true },
           joinEnabled: { booleanValue: true },
@@ -286,6 +297,57 @@ export const closePanel = async (page: Page): Promise<void> => {
 };
 
 /**
+ * The icon that says how the sync of the shared event on the screen stands.
+ * It is there without any operation of the user, in the header or in the
+ * footer, and carries the state in its attributes (`data-sync-tone`,
+ * `data-sync-phase`, `data-sync-pending`, ...) and in its name.
+ */
+export const syncIcon = (page: Page): Locator =>
+  page.getByTestId("sharing-sync-icon");
+
+/**
+ * The panel the icon opens, which holds the words: the state, the members,
+ * the notices and the controls. Opens it if it is closed. A press anywhere
+ * else on the page closes it again, and it lies over what is below it: close
+ * it (`closeSyncPanel`) before the page is used for something else.
+ */
+export const openSyncPanel = async (page: Page): Promise<Locator> => {
+  const panel = page.getByTestId("sharing-sync-panel");
+  if ((await syncIcon(page).getAttribute("aria-expanded")) !== "true")
+    await syncIcon(page).click();
+  await expect(panel).toBeVisible();
+  return panel;
+};
+
+/** Closes the panel of the sync state with its own button, if it is open. */
+export const closeSyncPanel = async (page: Page): Promise<void> => {
+  const panel = page.getByTestId("sharing-sync-panel");
+  if (await panel.isVisible())
+    await panel.getByTestId("sharing-sync-close").click();
+  await expect(panel).toBeHidden();
+};
+
+/**
+ * Whether a press at the centre of `part` would reach it: nothing lies over
+ * it there. With `within` (a selector of an ancestor of `part`), whether the
+ * press would reach something inside that ancestor. The page is not
+ * scrolled for it, as it would be for a click.
+ */
+export const onTopAtCentre = (
+  part: Locator,
+  within?: string,
+): Promise<boolean> =>
+  part.evaluate((element, selector) => {
+    const box = element.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      box.x + box.width / 2,
+      box.y + box.height / 2,
+    );
+    const container = selector ? element.closest(selector) : element;
+    return container !== null && container.contains(top);
+  }, within);
+
+/**
  * From the event list: opens sharing and logs in. The app comes back from
  * the login page with sharing open again.
  */
@@ -310,6 +372,7 @@ export const signIn = async (page: Page): Promise<void> => {
  * device already holds items under that name: the app shows what will be
  * replaced and asks once more. `executeOrder` is the order of the items in
  * the list where purchases are recorded (the order the device visits them).
+ * `extras` adds fields to the items and the place of the event's sheet.
  */
 export const restoreEvent = async (
   page: Page,
@@ -319,6 +382,7 @@ export const restoreEvent = async (
   withMap = false,
   overExisting = false,
   executeOrder: readonly number[] = [1, 2, 3],
+  extras: RestoredEventExtras = {},
 ): Promise<void> => {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
@@ -327,7 +391,14 @@ export const restoreEvent = async (
       mimeType: "application/json",
       buffer: Buffer.from(
         JSON.stringify(
-          backup(eventName, idPrefix, executeMode, withMap, executeOrder),
+          backup(
+            eventName,
+            idPrefix,
+            executeMode,
+            withMap,
+            executeOrder,
+            extras,
+          ),
         ),
         "utf8",
       ),

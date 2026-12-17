@@ -107,8 +107,16 @@ describe("item creation: the host only (SHR-DATA-002)", () => {
       { purchaseUpdatedByUid: "alice" },
     ],
     ["a client time as purchaseUpdatedAt", { purchaseUpdatedAt: pastTime() }],
-    ["a url", { url: "https://example.com" }],
-    ["a protection level", { protectionLevel: "full" }],
+    ["a url of 2,001 characters", { url: "x".repeat(2001) }],
+    ["a url that is not text", { url: null }],
+    ["an unknown protection level", { protectionLevel: "locked" }],
+    ["a protection level that is empty text", { protectionLevel: "" }],
+    ["an unknown source", { source: "import" }],
+    [
+      "a sheet fingerprint of 65 characters",
+      { sheetIdentityFingerprint: "x".repeat(65) },
+    ],
+    ["a sheet fingerprint that is a number", { sheetIdentityFingerprint: 5 }],
     ["an order index", { orderIndex: 3 }],
     ["a postponed flag", { postponed: true }],
     ["quantity 0", { quantity: 0 }],
@@ -156,6 +164,65 @@ describe("item creation: the host only (SHR-DATA-002)", () => {
         without(itemData("host", 1), "priorityLevel"),
       ),
     );
+    // sharing-fs-v2: the four fields a device is restored from are required.
+    for (const [index, key] of [
+      "url",
+      "protectionLevel",
+      "source",
+      "sheetIdentityFingerprint",
+    ].entries()) {
+      await denied(
+        setDoc(
+          itemRef(db, R, `new-v2-${index}`),
+          without(itemData("host", 1), key),
+        ),
+      );
+    }
+  });
+
+  it("accepts the URL, the protection level and the sheet provenance (SHR-DEV-001)", async () => {
+    const db = dbOf(env, "host");
+    await allowed(
+      setDoc(
+        itemRef(db, R, "new-1"),
+        itemData("host", 1, {
+          url: "https://example.com/item?id=1",
+          protectionLevel: "full",
+          source: "spreadsheet",
+          sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef",
+        }),
+      ),
+    );
+    // The URL is text for the rules: one without a scheme, or with another one, is stored.
+    for (const [index, url] of [
+      "example.com/page",
+      "//example.com/page",
+      "javascript:alert(1)",
+      "あ".repeat(2000),
+    ].entries()) {
+      await allowed(
+        setDoc(
+          itemRef(db, R, `new-url-${index}`),
+          itemData("host", 2 + index, { url }),
+        ),
+      );
+    }
+    for (const [index, protectionLevel] of [
+      "deletable",
+      "none",
+      null,
+    ].entries()) {
+      await allowed(
+        setDoc(
+          itemRef(db, R, `new-level-${index}`),
+          itemData("host", 10 + index, {
+            protectionLevel,
+            source: "app",
+            sheetIdentityFingerprint: "x".repeat(64),
+          }),
+        ),
+      );
+    }
   });
 
   it("accepts the limits themselves", async () => {
@@ -352,6 +419,12 @@ describe("purchase records: every member (protocol 5.4, SHR-SYNC-009)", () => {
       { eventDate: "2日目" },
       { priorityLevel: "highest" },
       { deleted: true },
+      { url: "https://example.com" },
+      { source: "app" },
+      { sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef" },
+      // The seeded items have no level and no source: only "deletable" is a raise.
+      { protectionLevel: "full" },
+      { protectionLevel: "none" },
     ];
     for (const [index, over] of content.entries()) {
       await denied(
@@ -433,7 +506,7 @@ describe("purchase records: every member (protocol 5.4, SHR-SYNC-009)", () => {
       { price: "700" },
       { remarks: "x".repeat(2001) },
       { remarks: 5 },
-      { url: "https://example.com" },
+      { orderIndex: 3 },
       { assignedTo: "bob" },
       { lastOperationId: "short" },
     ];
@@ -470,6 +543,67 @@ describe("purchase records: every member (protocol 5.4, SHR-SYNC-009)", () => {
   });
 });
 
+// 購入を記録した端末は、保護を「none」から「deletable」へ上げる。rules が通すのは、その上げ方だけ。
+describe("the protection level under a purchase update (protocol 5.4, SHR-DEV-003)", () => {
+  const seedLevel = (roomId, item) =>
+    seedRoom(env, { roomId, members: ["alice"], items: 1, item });
+  const raise = (uid, roomId, operationId, over = {}) =>
+    updateDoc(
+      itemRef(dbOf(env, uid), roomId, "item-0"),
+      purchasePatch(uid, 2, operationId, {
+        protectionLevel: "deletable",
+        ...over,
+      }),
+    );
+
+  it("lets a member raise it from none, and from no level when the item is not from the app", async () => {
+    await seedLevel("room-none", { protectionLevel: "none", source: "app" });
+    await seedLevel("room-sheet", { source: "spreadsheet" });
+    await seedLevel("room-plain", {});
+    await allowed(raise("alice", "room-none", "op-raise-0001"));
+    await allowed(raise("alice", "room-sheet", "op-raise-0002"));
+    await allowed(raise("host", "room-plain", "op-raise-0003"));
+    const stored = await readAsAdmin(env, (db) =>
+      itemRef(db, "room-none", "item-0"),
+    );
+    assert.equal(stored.protectionLevel, "deletable");
+    assert.equal(stored.purchaseStatus, "Purchased");
+  });
+
+  it("lets the raise stand alone, without a change of the purchase record", async () => {
+    await seedLevel("room-none", { protectionLevel: "none" });
+    await allowed(
+      raise("alice", "room-none", "op-raise-0010", { purchaseStatus: "None" }),
+    );
+  });
+
+  it("rejects a raise of an item that is fully protected, by its level or as added in the app", async () => {
+    await seedLevel("room-full", { protectionLevel: "full" });
+    await seedLevel("room-app", { source: "app" });
+    await denied(raise("alice", "room-full", "op-raise-0020"));
+    await denied(raise("host", "room-full", "op-raise-0021"));
+    await denied(raise("alice", "room-app", "op-raise-0022"));
+  });
+
+  it("rejects every other change of the level under a purchase update", async () => {
+    await seedLevel("room-del", { protectionLevel: "deletable" });
+    await seedLevel("room-none", { protectionLevel: "none" });
+    const patch = (uid, roomId, operationId, protectionLevel) =>
+      updateDoc(
+        itemRef(dbOf(env, uid), roomId, "item-0"),
+        purchasePatch(uid, 2, operationId, { protectionLevel }),
+      );
+    await denied(patch("alice", "room-del", "op-level-0001", "none"));
+    await denied(patch("alice", "room-del", "op-level-0002", "full"));
+    await denied(patch("alice", "room-del", "op-level-0003", null));
+    await denied(patch("host", "room-del", "op-level-0004", "none"));
+    await denied(patch("alice", "room-none", "op-level-0005", "full"));
+    await denied(patch("alice", "room-none", "op-level-0006", null));
+    // The level as it is: an ordinary purchase update.
+    await allowed(patch("alice", "room-del", "op-level-0007", "deletable"));
+  });
+});
+
 describe("content edits and tombstones: the host only (protocol 5.5, SHR-DATA-006)", () => {
   const hostItem = (itemId = "item-0") => itemRef(dbOf(env, "host"), R, itemId);
 
@@ -495,6 +629,50 @@ describe("content edits and tombstones: the host only (protocol 5.5, SHR-DATA-00
     assert.equal(stored.purchaseUpdatedByUid, "alice");
     assert.equal(stored.purchaseStatus, "Purchased");
     assert.equal(stored.updatedByUid, "host");
+  });
+
+  it("lets the host change the URL, the protection level and the sheet provenance (SHR-DEV-001)", async () => {
+    await allowed(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 2, "op-host-0050", {
+          url: "example.com/new",
+          protectionLevel: "full",
+          source: "spreadsheet",
+          sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef",
+        }),
+      ),
+    );
+    // Any level, in any direction: the host's own choice.
+    await allowed(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 3, "op-host-0051", { protectionLevel: "none" }),
+      ),
+    );
+    await allowed(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 4, "op-host-0052", {
+          protectionLevel: null,
+          url: "",
+          source: null,
+          sheetIdentityFingerprint: null,
+        }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 5, "op-host-0053", { url: "x".repeat(2001) }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 5, "op-host-0054", { protectionLevel: "locked" }),
+      ),
+    );
   });
 
   it("rejects a content edit that also changes the purchase record", async () => {

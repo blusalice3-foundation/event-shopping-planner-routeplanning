@@ -1,7 +1,9 @@
 import {
+  ShoppingDragActivity,
   ShoppingDragColumnSurface,
   ShoppingDragProvider,
 } from "../../shopping-list/drag/ShoppingDragWorkspace";
+import type { ExternalMemberPlacements } from "../../../app/ports/MemberPlacementPort";
 import type { ExternalRouteView } from "../../../app/ports/RouteViewPort";
 import type { BulkImportResult } from "../../../types/import";
 import React, { Suspense } from "react";
@@ -430,6 +432,15 @@ export type AppMainContentProps = {
    * 地図の画面で、この端末の回る順番の代わりに描く回る順番（共有：他の参加者のもの）。
    * 表示している間、地図からの実行リストと回る順番の変更は行わず、理由を `onRefused` へ渡す。
    */
+  /**
+   * 候補アイテムの枠の中、「ブロックでフィルタ:」の行の上へ出す行（共有の filter）。
+   * ブロックが無く、絞り込みの行が出ない場合も出す。
+   */
+  readonly candidateFilterSlot?: React.ReactNode;
+  /** 一覧のドラッグが始まった・終わったことを知らせる。 */
+  readonly onDragActivityChange?: (active: boolean) => void;
+  /** 共有: 他のメンバーの実行リストにある品目の印（地図へ出す）。 */
+  readonly memberPlacements?: ExternalMemberPlacements | null;
   readonly externalRouteView?: {
     readonly view: ExternalRouteView;
     readonly onRefused: (reason: string) => void;
@@ -442,6 +453,9 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   eventGeneration = 0,
   onPlacementRejected,
   eventListSharing = null,
+  candidateFilterSlot = null,
+  onDragActivityChange,
+  memberPlacements = null,
   externalRouteView = null,
 }) => {
   const {
@@ -788,7 +802,10 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           visitListHeading={
             shownRoute?.view.list.open ? shownRoute.view.list.heading : null
           }
+          visitListNote={shownRoute?.view.list.note}
           onVisitListClose={closeShownRouteList}
+          memberPlacements={memberPlacements}
+          memberPlacementOwnItemIds={currentMapExecuteItemIds}
         />
       )}
       {activeEventName && mainContentVisible && !isMapTab && (
@@ -804,6 +821,9 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
               generation={eventGeneration}
               onPlacementRejected={onPlacementRejected}
             >
+              {onDragActivityChange && (
+                <ShoppingDragActivity onChange={onDragActivityChange} />
+              )}
               {/* Reserve 40px chain targets with 2px clearance on both sides. */}
               <div className="grid min-h-[calc(100dvh-var(--app-header-height,0px)-var(--footer-height,0px)-var(--app-main-content-padding,1rem)*2)] grid-cols-2 gap-x-11 gap-y-4">
                 {/* 表示処理の補足 */}
@@ -944,6 +964,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                     <p className="text-xs text-slate-600 dark:text-slate-400 mb-2">
                       このリストから選択したアイテムを実行リストへ移動します。
                     </p>
+                    {candidateFilterSlot}
                     {availableBlocks.length > 0 && (
                       <div className="mt-3">
                         <div className="flex items-center justify-between mb-2">

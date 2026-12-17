@@ -2,8 +2,10 @@ import type {
   EventEditGuardPort,
   EventIdentityChange,
 } from "../../../app/ports/EventEditGuardPort";
+import type { ExternalEventSheetSourcePort } from "../../../app/ports/ExternalEventSheetSourcePort";
 import type { ExternalItemChangePort } from "../../../app/ports/ExternalItemChangePort";
 import type { ExternalMapLayoutPort } from "../../../app/ports/ExternalMapLayoutPort";
+import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
@@ -11,6 +13,8 @@ import { sharedItemChangeBlockedReason } from "../domain/itemChangeGuard";
 import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
 import {
   EMPTY_SYNC_STATE,
+  type RouteRestoreChoice,
+  type RouteRestoreOutcome,
   type SharingSync,
   type SharingSyncState,
   type SyncAttentionChoice,
@@ -63,10 +67,15 @@ export interface SharingRuntimeModule {
 /**
  * How the sync session reaches the application: the items of an event, and
  * (for the sharing of maps and routes) its maps, halls and per-day settings.
- * Without the second half a room shares its items only.
+ * Without the second half a room shares its items only. With the third a
+ * host's devices keep where the sheet of the event is (SHR-DEV-004). With
+ * the fourth a device takes the account's own route back from the room
+ * (SHR-DEV-005).
  */
 export type SharingApplicationPort = ExternalItemChangePort &
-  Partial<ExternalMapLayoutPort>;
+  Partial<ExternalMapLayoutPort> &
+  Partial<ExternalEventSheetSourcePort> &
+  Partial<ExternalRoutePort>;
 
 /** The sync session's code, loaded when this tab follows a room. */
 export interface SharingSyncModule {
@@ -152,6 +161,18 @@ export interface SharingBridge {
    * list ends it. Remembered while the sync session is not loaded.
    */
   watchRoutes(roomId: string, memberUids: readonly string[]): void;
+  /**
+   * The user's choice whether the candidate list of a room's event hides the
+   * items other members hold in their execute lists (SHR-DEC-034).
+   */
+  setHideOthers(roomId: string, hidden: boolean): void;
+  /**
+   * The user's "サーバーの回る順番を取り込む" (SHR-DEV-005). Without a sync
+   * session nothing can be taken in.
+   */
+  restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
+  /** The user's answer for the days whose route differs on both sides. */
+  answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
@@ -396,6 +417,13 @@ export function createSharingBridge(
       else routeWatch.delete(roomId);
       sync?.watchRoutes(roomId, memberUids);
     },
+    setHideOthers(roomId, hidden) {
+      sync?.setHideOthers(roomId, hidden);
+    },
+    restoreRoutes: (roomId) =>
+      sync?.restoreRoutes(roomId) ?? Promise.resolve("unavailable"),
+    answerRouteRestore: (roomId, choice) =>
+      sync?.answerRouteRestore(roomId, choice) ?? Promise.resolve(),
   };
 }
 

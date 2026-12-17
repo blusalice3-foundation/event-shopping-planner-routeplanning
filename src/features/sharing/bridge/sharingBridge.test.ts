@@ -60,6 +60,12 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     storeOutbox: vi.fn(() => Promise.resolve()),
     readDeviceSettings: vi.fn(() => Promise.resolve({ noticesMuted: false })),
     storeDeviceSettings: vi.fn(() => Promise.resolve()),
+    readPlacementSnapshot: vi.fn(() => Promise.resolve(null)),
+    storePlacementSnapshot: vi.fn(() => Promise.resolve()),
+    readPlacementFilterRooms: vi.fn(() => Promise.resolve([])),
+    storePlacementFilterRoom: vi.fn(() => Promise.resolve()),
+    readHostStateMark: vi.fn(() => Promise.resolve(null)),
+    storeHostStateMark: vi.fn(() => Promise.resolve()),
     listMapStates: vi.fn(() => Promise.resolve([])),
     storeMapStates: vi.fn(() => Promise.resolve()),
     listRouteStates: vi.fn(() => Promise.resolve([])),
@@ -439,6 +445,9 @@ describe("the sync session", () => {
       setNoticesMuted: vi.fn(),
       refresh: vi.fn(() => Promise.resolve()),
       watchRoutes: vi.fn(),
+      setHideOthers: vi.fn(),
+      restoreRoutes: vi.fn(() => Promise.resolve("same" as const)),
+      answerRouteRestore: vi.fn(() => Promise.resolve()),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };
@@ -500,6 +509,30 @@ describe("the sync session", () => {
     expect(importSync).toHaveBeenCalledOnce();
   });
 
+  // 自分の回る順番を戻す操作（SHR-DEV-005）は、同期の本体へそのまま渡す。
+  it("forwards the request for the account's routes and its answer", async () => {
+    const { bridge, session } = setup("owner", [shared("member")]);
+    // Nothing follows the room yet: nothing can be taken in.
+    await expect(bridge.restoreRoutes("room-1")).resolves.toBe("unavailable");
+    await expect(
+      bridge.answerRouteRestore("room-1", "server"),
+    ).resolves.toBeUndefined();
+    expect(session.sync.restoreRoutes).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    await expect(bridge.restoreRoutes("room-1")).resolves.toBe("same");
+    expect(session.sync.restoreRoutes).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+    );
+    await bridge.answerRouteRestore("room-1", "device");
+    expect(session.sync.answerRouteRestore).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      "device",
+    );
+  });
+
   it("starts once for a room this tab is in charge of, and forwards to it", async () => {
     const { bridge, fake, session, startSharingSync, importSync } = setup(
       "owner",
@@ -532,9 +565,11 @@ describe("the sync session", () => {
     );
     bridge.dismissNotice(3);
     bridge.setNoticesMuted(false);
+    bridge.setHideOthers("room", true);
     await bridge.refreshRoom("room");
     expect(session.sync.dismissNotice).toHaveBeenCalledWith(3);
     expect(session.sync.setNoticesMuted).toHaveBeenCalledWith(false);
+    expect(session.sync.setHideOthers).toHaveBeenCalledWith("room", true);
     expect(session.sync.refresh).toHaveBeenCalledWith("room");
 
     listener.mockClear();

@@ -26,6 +26,7 @@ import { itemPositions, stableItemIds } from "../../utils/itemIndex";
 import { normalizeExecutionVisitDay } from "../../utils/visitProjection";
 import { matchesPurchaseStatusFilter } from "../../utils/purchaseQuantity";
 import type { ShoppingItem } from "../../types/item";
+import { NO_HIDDEN_ITEM_IDS } from "../ports/MemberPlacementPort";
 
 const EMPTY_IDS: readonly string[] = [];
 const hasPriorityRemark = (item: ShoppingItem) =>
@@ -142,14 +143,17 @@ export function createAppListViewProjectors() {
           ] ?? EMPTY_IDS)
         : EMPTY_IDS;
       const execute = new Set(ids);
+      // The same empty set while nothing is hidden, so the context is unchanged.
+      const hidden = input.hiddenItemIds ?? NO_HIDDEN_ITEM_IDS;
       const filtered = candidateItems(
         input.currentTabItems,
         (item) =>
           !!input.activeEventName &&
           !execute.has(item.id) &&
+          !hidden.has(item.id) &&
           (!input.selectedBlockFilters.size ||
             input.selectedBlockFilters.has(item.block)),
-        [input.activeEventName, ids, input.selectedBlockFilters],
+        [input.activeEventName, ids, input.selectedBlockFilters, hidden],
       );
       return candidateOrder(filtered, [input.candidateNumberSortDirection]);
     },
@@ -173,7 +177,12 @@ export function createAppListViewProjectors() {
         : undefined;
       return blocks(
         input.currentTabItems,
-        [input.activeEventName, input.activeEventDate, ids],
+        [
+          input.activeEventName,
+          input.activeEventDate,
+          ids,
+          input.hiddenItemIds ?? NO_HIDDEN_ITEM_IDS,
+        ],
         (before, after) =>
           before.block !== after.block ||
           hasPriorityRemark(before) !== hasPriorityRemark(after),
@@ -208,6 +217,7 @@ export function createAppListViewProjectors() {
           input.executeModeItems,
           input.selectedItemIds,
           input.selectedBlockFilters,
+          input.hiddenItemIds ?? NO_HIDDEN_ITEM_IDS,
         ],
         (before, after) =>
           before.block !== after.block ||

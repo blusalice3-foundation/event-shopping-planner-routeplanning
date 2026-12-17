@@ -82,7 +82,7 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
   const setGate = (over: Record<string, unknown> = {}) =>
     admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v1"],
+        protocolVersions: ["sharing-fs-v2"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,
@@ -191,15 +191,19 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
         "number",
         "price",
         "priorityLevel",
+        "protectionLevel",
         "purchaseStatus",
         "purchaseUpdatedAt",
         "purchaseUpdatedByUid",
         "quantity",
         "remarks",
         "rowVersion",
+        "sheetIdentityFingerprint",
+        "source",
         "title",
         "updatedAt",
         "updatedByUid",
+        "url",
       ].sort(),
     );
     expect(
@@ -454,10 +458,43 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
       "stayer",
     ]);
 
+    // SHR-DEV-004：表の場所は、ホストだけが読み書きし、版を 1つずつ進める。
+    const sheet = {
+      spreadsheetUrl: "https://docs.google.com/spreadsheets/d/abc/edit",
+      spreadsheetSheetName: "1日目",
+      lastImportDate: "2026-12-05T08:42:00.000Z",
+    };
+    expect(await host.server.getHostState(roomId)).toBeNull();
+    await host.server.putHostState(roomId, sheet, 1);
+    expect(await host.server.getHostState(roomId)).toEqual({
+      ...sheet,
+      rowVersion: 1,
+    });
+    await host.server.putHostState(
+      roomId,
+      { ...sheet, spreadsheetSheetName: "2日目" },
+      2,
+    );
+    await expect(
+      host.server.putHostState(roomId, sheet, 2),
+    ).rejects.toMatchObject({ code: "not_authorized" });
+    await expect(stayer.server.getHostState(roomId)).rejects.toMatchObject({
+      code: "not_authorized",
+    });
+    await expect(
+      stayer.server.putHostState(roomId, sheet, 3),
+    ).rejects.toMatchObject({ code: "not_authorized" });
+    expect(await host.server.getHostState(roomId)).toEqual({
+      ...sheet,
+      spreadsheetSheetName: "2日目",
+      rowVersion: 2,
+    });
+
     await closeRoom(host, roomId);
     expect(await read(`sharingRooms/${roomId}`)).toMatchObject({
       status: "closed",
     });
+    expect(await countOf(`sharingRooms/${roomId}/hostState`)).toBe(0);
     expect(await countOf(`sharingRooms/${roomId}/items`)).toBe(0);
     expect(await countOf(`sharingRooms/${roomId}/members`)).toBe(0);
     expect(await countOf("sharingInvites")).toBe(0);

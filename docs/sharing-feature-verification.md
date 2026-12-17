@@ -1,7 +1,8 @@
 # 共有・連携機能 検証計画
 
 > 状態: Test plan（2026-12-10 改訂。M4までの実装と試験の状態は、2章に段階ごとに書いてある。M6で
-> 足した試験と、gateの状態は、2026-12-14に書いた）
+> 足した試験と、gateの状態は、2026-12-14に書いた。2026-12-17に、別の端末での復旧（`sharing-fs-v2`）の
+> 試験を6.2dに書いた）
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -84,6 +85,8 @@ M3の後の状態:
   ある。通った検査は、実行計画5.5bの実施結果にある。性能は測定していない。
 - M5（offlineとlifecycle）の試験は、同じ4種類へ足した（10章の「M5の時点」）。rulesとその試験は、
   M2のままである。通った検査は、実行計画5.6の実施記録にある。性能は測定していない。
+- 別の端末での復旧（`sharing-fs-v2`。2026-12-17）の試験は、同じ4種類とrulesへ足した（6.2d）。rulesを
+  変え、rulesの試験を足した（8章の表）。通った検査は、実行計画10.5にある。性能は測定していない。
 
 ## 3. 現行command
 
@@ -545,21 +548,23 @@ devtoolsでの確認（2026-12-16 09:11〜09:21。記録は`artifacts/sharing-m6
 
 ## 5. 要件trace
 
-| 要件領域          | 主な要件ID                 | 自動試験                              | 手動試験                        |
-| ----------------- | -------------------------- | ------------------------------------- | ------------------------------- |
-| feature gate      | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build      | gate OFF smoke                  |
-| 識別子とroom link | `SHR-ID-*`                 | unit、integration                     | rename／delete／復元の確認      |
-| room作成          | `SHR-ROOM-*`               | rules、payload、integration           | 作成dialog                      |
-| 招待／参加        | `SHR-JOIN-*`               | rules、expiry、E2E                    | URL／QR、実機のlogin            |
-| 共有data          | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
-| 地図とhall        | `SHR-MAP-*`                | unit、worker、rules、multi-client     | 実際の地図での配布と反映        |
-| route             | `SHR-ROUTE-*`              | unit、rules、multi-client             | 他のmemberのrouteの表示         |
-| 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
-| offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
-| lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
-| UX／a11y          | `SHR-UX-*`                 | component、`test:a11y`                | keyboard、reader、zoom          |
-| security          | `SHR-SEC-*`                | rules negative、bundle scan、CSP      | devtools／network確認           |
-| non-functional    | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測 | mobile回線、停止手順のrehearsal |
+| 要件領域          | 主な要件ID                 | 自動試験                                | 手動試験                           |
+| ----------------- | -------------------------- | --------------------------------------- | ---------------------------------- |
+| feature gate      | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build        | gate OFF smoke                     |
+| 識別子とroom link | `SHR-ID-*`                 | unit、integration                       | rename／delete／復元の確認         |
+| room作成          | `SHR-ROOM-*`               | rules、payload、integration             | 作成dialog                         |
+| 招待／参加        | `SHR-JOIN-*`               | rules、expiry、E2E                      | URL／QR、実機のlogin               |
+| 共有data          | `SHR-DATA-*`               | projection、validation、rules           | 共有前preview                      |
+| 地図とhall        | `SHR-MAP-*`                | unit、worker、rules、multi-client       | 実際の地図での配布と反映           |
+| route             | `SHR-ROUTE-*`              | unit、rules、multi-client               | 他のmemberのrouteの表示            |
+| 実行列の印        | `SHR-MARK-*`               | unit、integration、rules、E2E           | 実際の地図での印の見え方           |
+| 別の端末での復旧  | `SHR-DEV-*`                | unit、integration、rules、emulator、E2E | 実際のaccountの2つの端末、実際の表 |
+| 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race               | conflict dialog                    |
+| offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab         | sleep／PWA復帰                     |
+| lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                    | leave／close／fallback             |
+| UX／a11y          | `SHR-UX-*`                 | component、`test:a11y`                  | keyboard、reader、zoom             |
+| security          | `SHR-SEC-*`                | rules negative、bundle scan、CSP        | devtools／network確認              |
+| non-functional    | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測   | mobile回線、停止手順のrehearsal    |
 
 この表は計画段階のroutingであり、prefix単位の`PASS`を許可しない。全要件IDを1行ずつ、自動／手動の
 試験case ID、担当、状態へ対応させた表は、[要件trace matrix](./sharing-feature-trace-matrix.md)にある
@@ -631,7 +636,7 @@ M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-featur
 | unit        | `domain/mapCodec.test.ts`                                       | 詰める、圧縮、切り分け、展開。hash。partの欠け、順番、版、hash、大きさ、形式の各場合に反映しない                                     |
 | unit        | `domain/mapWrites.test.ts`                                      | serverの内容と端末の内容を比べて、書くものを決める（本体の入れ替え、hallだけ、追加、削除、枚数の上限）                               |
 | unit        | `domain/routeView.test.ts`                                      | 受け取ったrouteから、地図の画面へ渡す回る順番を作る。場所を決められないitemを数える                                                  |
-| unit        | `domain/syncState.test.ts`                                      | 地図や回る順番が未送信、または問題がある間、帯が「同期済み」と出さない                                                               |
+| unit        | `domain/syncState.test.ts`                                      | 地図や回る順番が未送信、または問題がある間、同期の状態が「同期済み」にならない                                                       |
 | unit        | `data/mapCodecClient.test.ts`                                   | workerの呼び出し、失敗の種類、workerが使えない場合                                                                                   |
 | worker      | `worker/mapCodecProtocol.worker.test.ts`                        | workerとのやり取りの形。不正な地図を、種類の分かる失敗として返す                                                                     |
 | unit        | `features/consistency/domain/externalMapLayout.test.ts`         | 反映の計画。hallのIDを保つ。本人の回る順番に参照先のないhallを残さない。同じ内容を保存し直さない                                     |
@@ -640,8 +645,8 @@ M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-featur
 | unit        | `data/sharingMapRouteSync.test.ts`                              | 送受信の全体（作り物のserver）。壊れた地図、版の合わないpart、上限、未送信、まとめて送る、routeの監視                                |
 | integration | `data/sharingRepository.integration.test.ts`                    | `sharingMapState`と`sharingRouteState`の保存、読めない記録、roomと一緒に消えること                                                   |
 | integration | `components/SharingMapDistribution.integration.test.tsx`        | 作成の画面の地図の一覧と配らない理由、取り込みの画面の置き換えの確認                                                                 |
-| integration | `components/SharingMapStatus.integration.test.tsx`              | 同期の帯の、地図と回る順番の進み具合、未送信、問題の表示                                                                             |
-| integration | `components/SharingRouteViewBar.integration.test.tsx`           | memberの選択、監視するのが選んだ1人だけであること、表示の文、一覧の開閉、focus、axe                                                  |
+| integration | `components/SharingMapStatus.integration.test.tsx`              | 同期の状態のパネルの、地図と回る順番の進み具合、未送信、問題の表示                                                                   |
+| integration | `components/SharingRouteViewButton.integration.test.tsx`        | 表示する人の切り替え、監視するのが選んだ1人だけであること、表示の文、一覧の開閉、focus、axe                                          |
 | integration | `src/components/map/MapVisitListPanel.integration.test.tsx`     | 表示のみの一覧の見出しと、閉じるbutton                                                                                               |
 | integration | `src/components/ItemEditDialog.sharedHall.integration.test.tsx` | memberの端末で、品目の編集dialogのhallの選択が止まること                                                                             |
 | unit        | `domain/itemEntryRules.test.ts`、`bridge/sharingBridge.test.ts` | memberの入口の規則。監視するmemberの指定が、同期の読み込みの前後で伝わること                                                         |
@@ -649,6 +654,11 @@ M4bで追加した試験（2026-12-14。結果は[実行計画](./sharing-featur
 | E2E         | `tests/sharing-browser/sharing-maps-routes.spec.ts`             | 2つのbrowser。配布とhash、入口の停止、hostの選択の反映、置き換えの確認、routeの閲覧と一覧（幅360pxで画面に収まること）、退出での削除 |
 
 fileの場所は、書いていないものは`src/features/sharing/`の下である。
+
+2026-12-16に、同期の帯はアイコンとパネルへ、地図の画面の帯は右下の隅の切り替えのbuttonへ替わった
+（設計13章、10.7）。上の表の`syncState.test.ts`、`SharingMapStatus.integration.test.tsx`、
+routeの閲覧の画面の試験の行は、それに合わせて直した（routeの閲覧の画面の試験のfileは、
+`SharingRouteViewBar.integration.test.tsx`だった）。
 
 上の箇条のうち、M4bで試験していないもの:
 
@@ -663,6 +673,177 @@ fileの場所は、書いていないものは`src/features/sharing/`の下で�
 - マス目の範囲が変わった場合に表示位置を直すこと。反映の処理は、表示位置と回転の保存内容に触れない
   （範囲が変わった場合の扱いは、既存の地図の画面の処理のままである）。
 - 共有中の性能（15章）。
+
+### 6.2c 他のmemberの実行列の印とfilter
+
+2026-12-17に追加した（`SHR-MARK-001`〜`SHR-MARK-008`。
+[別紙](./sharing-feature-member-marks-proposal-20261214.md) 13章と15章）。
+
+索引と状態（unit）:
+
+- 索引は、他のactive memberのrouteだけから作る。自分の`uid`のroute、active memberではない`uid`の
+  route、端末にないitem（削除されたもの、届いていないもの）のIDは使わない。日が複数あっても、
+  どの日の実行列に入っていても、印が付く。
+- itemが1件も変わらない再計算（routeの並べ替えだけ、memberの最終確認時刻だけの変化）では、索引の
+  objectが同じ参照のまま返る。
+- memberを確認できた時刻が、この端末がserverと最後にやり取りできた時刻から数えて15分より古いと、
+  「未確認」になる。新しい時刻が届くと、元に戻る。この端末が通信できない間は、時間がたっても
+  変わらない。
+- 「未確認」のmemberだけが入れているitemは、filterで隠す対象に入らない。
+- 全員のrouteが届くまでは、控えから戻した印を出す。別のaccountの控え、終了したroomの控えは、
+  使わない。
+- 印の付いたitemを自分の実行列へ入れても、断らない。入れた後に、知らせを1件出す（まとめて入れた
+  場合も1件）。
+
+候補列と移動（unit）:
+
+- 隠すitemは、候補列、blockの絞り込みの一覧、移動の計画に入らない。同じ集合を渡している間は、
+  結果を作り直さない。共有していないeventでは、同じ参照の空の集合を渡す。
+- 同じspaceのitemを一緒に移す動きは、隠れているitemを移さない。
+
+画面（integration）:
+
+- 行の印は、共有中のeventの行にだけ出る。誰の実行列にあるか、重なり、未確認を、名前（`aria-label`、
+  `title`）と形で示す。押すと、memberの名前と時刻を示すdialogが開き、行のclickにはならない。
+- filterのbuttonは、押している状態（`aria-pressed`）と件数を示す。働かない間は押せず、理由を示す。
+  候補列が空になったら、理由と「表示する」を出す。
+- 他のmemberの操作による候補列の増減は、drag、範囲選択の途中、dialogやmenuが開いている間は反映せず、
+  終わってから、最後の内容で反映する。自分の切り替えと、room終了は、すぐに反映する。
+- 読み上げ用の領域（`aria-live`、`role="status"`）を、filterの行に置いていない。
+- 地図は、印のあるcellにだけ印を描く。重なりの判定は、他のmemberのrouteを表示している間も、自分の
+  実行列で行う。表示しているmemberの印は除く。cellを開いた一覧の行に、行と同じ印が出る。
+- privacyの文面に、印の1文がある。
+
+rules（emulator）:
+
+- active memberは、他のmemberの`routes`の一覧を読める。他のroomのmember、loginなし、退出または
+  removeされたaccount、終了または期限切れのroomのmemberは、読めない。
+
+2つのbrowser（E2E。`sharing-member-marks.spec.ts`）:
+
+- 相手が実行列に入れているitemに印が出る。両方が入れているitemは、両方の端末で「重複」になる。
+- filterを掛けると、印の付いた候補が消え、自分の実行列と、印のない候補は残る。再読み込みの後も
+  選択が残り、控えから戻した後、受信した内容へ切り替わる。memberの色は変わらない。
+- smartphoneの幅で読み込んだ画面で、filterの行、印、印を押して開く表示が、画面の中に収まる。
+- 地図のcellを開いた一覧の行に、同じ印が出る。
+
+確かめていないもの（2026-12-17）:
+
+- 性能4群（15章）と、読み書き回数（運用計画8.6）。
+- 実際の大きさの地図での、cellの印の見え方（小さいcellでの、中央の文字との重なり方、灰色の濃さ）。
+- 実機、実際のFirestore。
+- 2つのbrowserでの、外す、退出、remove、終了、通信断（外す、退出、終了、通信断は、unitで確かめた）。
+
+### 6.2d 別の端末での復旧
+
+2026-12-17に追加した（`SHR-DEV-001`〜`SHR-DEV-005`。server契約は`sharing-fs-v2`。
+[protocol](./sharing-feature-protocol.md) 3.5、3.12、5.4、5.8〜5.10）。
+
+itemの4 field（unit）:
+
+- 共有projectionは、`url`、`protectionLevel`、`source`、`sheetIdentityFingerprint`を送る。端末のitemに
+  値が無いものは、空文字列またはnullになる。受け取った空の値は、端末のitemにfieldを置かない。
+  `sharing-fs-v1`のときに保存したreplica（4 fieldが無い）は、空の値として読める。
+- 2,000文字を超えるURLを持つitemは、room作成前に検出される（該当するitemを示す）。
+- URLをlinkにする判定: `http`／`https`はそのまま、schemeの無いものは`https://`を補う、`//`で始まる
+  ものはそのまま、それ以外のscheme（`javascript:`、`data:`、`file:`、`mailto:`など）はlinkに
+  しない。前後の空白、大文字のscheme、空の値。
+- roomを取り込んで作ったeventのitemに、4 fieldが入る。
+- memberが既にあるeventへ結び付けたとき、4 fieldがserverの値になり、要確認は出ない。hostの端末では、
+  商品内容の違いと同じく、要確認として利用者に確かめる。hostが手で変えた値は、全memberへ届く。
+- memberの端末は、URLと保護設定を変えられない（入口で止まり、すり抜けた変更は戻る）。購入の記録に
+  伴う引き上げ（「保護なし」→「削除のみ許可」）だけが、購入の記録と同じ書込で届く。
+- 同じ状態への変更と、競合で取り下げた変更では、端末の保護設定がserverの値になる。保護設定だけの
+  違いは、競合にも要確認にもならない。
+
+hostだけの文書（unit）:
+
+- 判定（`decideHostState`）: 同じなら何もしない。記録の無い端末は、serverの値を受け取る。serverに
+  無く、表から作ったeventなら、版1で作る。表から作っていないeventでは、何もしない。記録のある端末は、
+  端末の値が変わっていれば次の版で送り、変わっていなければserverの値を受け取る。serverから文書が
+  消えていても、作り直さない。上限を超える値は、送らない。
+- 受け取った文書の検査: 版が1以上の整数でない、fieldの型や長さが合わないものは、無いものとして扱う。
+- 同期: 表から作ったeventを共有すると、文書がserverへ置かれる。表から作っていないeventでは、文書を
+  作らない。memberの端末は、読みも書きもしない。roomを取り込んだhostの端末は、表の場所を受け取る。
+  hostの別の端末が先に書いた場合は、読み直してやり直す。終了で、文書が消える。
+
+自分のrouteを戻す（unit）:
+
+- 判定（`decideRouteRestore`）: 同じ、確認なしで戻す（端末の実行列が空）、尋ねる（両方にあり、違う）、
+  端末の内容を送る（serverが空）、何もしない（比べたことがあり、利用者が指示していない）。
+- 反映の計画（`planExternalRoutes`）: その日の実行列と、使っている地図の文脈のhallの順番と訪問順を
+  書く。eventに無いitem、その日のものでないitem、端末に無いhallを除く。地図なしの日は、地図なしの
+  文脈へ書く。その日に使う地図の選択が要る状態の日は、実行列だけを書く。複数の日を1回で書く。
+  日ごとのmodeと、他のeventを変えない。変わらないときと、端末に無いeventでは、保存しない。
+- 同期: 取り込んだ端末（実行列が空）は、確認なしで戻し、serverのrouteを上書きしない。違う実行列を
+  持つ端末は、尋ね、答えるまで送らない。「サーバーの並びにする」「この端末の並びのままにする」の
+  それぞれの後の、端末とserverの内容。違う日が複数あるときの、1つの質問。再読み込みの後に、もう
+  一度尋ねること。serverにrouteが無いroomでは、今までどおり送ること。つながっていない間は、比べて
+  いない日の記録を作らないこと。端末への書き込みに失敗したとき、記録を進めないこと。buttonを
+  押したときの5つの結果（戻した、尋ねた、同じ、無い、いまはできない）。
+- hostの別の端末: roomを取り込んだhostの端末は、最初の受け取りが済むまで、地図、hall、日ごとの
+  設定を送らず、roomの地図を消さない。受け取りの後は、今までどおり送る。
+
+rules（emulator。`npm run test:sharing-rules`）:
+
+- itemの4 fieldの型と上限、欠けたfieldの拒否。hostによる変更。memberによる`url`、`source`、
+  `sheetIdentityFingerprint`の変更の拒否。
+- 購入の記録の更新での`protectionLevel`: 変えない、`none`→`deletable`、null（`source`が`app`でない）→
+  `deletable`は通る。`full`へ、下げる、`full`から、`source`が`app`のnullから、は拒否される。
+- hostだけの文書: hostの取得、作成、更新（版が1ずつ）、終了後の削除は通る。memberと別roomの
+  memberのread／write、一覧取得、`current`以外のID、未知field、上限を超える値、版を進めない更新、
+  終了・期限切れ・gateがOFFのときのwrite、`open`の間の削除は拒否される。
+
+clientとemulator（`npm run test:sharing-client`）:
+
+- 4 fieldがitemと一緒に保存される。memberの購入の記録が、保護設定を1段だけ上げられる。
+- hostだけの文書を、hostだけが読み書きし、版を1つずつ進める。
+
+画面（integration）:
+
+- 質問の文、違う日の表示、2つのbutton、答えた後の結果の文とfocus。質問が無いときは、パネルに何も
+  出さない。roomの画面のbuttonの、押せる条件と、5つの結果の文。同期のアイコンの名前
+  （「回る順番を選択」）。
+- 取り込みの画面の、置き換わる値を示す文（hostとmemberで違う）。
+
+2つのbrowser（`npm run test:sharing-browser`。`sharing-device-recovery.spec.ts`）:
+
+- memberの別の端末（roomを見たことが無い）がroomを取り込むと、itemのURL、保護設定、取り込み元、
+  地図、自分のroute（無くした端末の並び）が戻る。serverのrouteは、新しい端末の空の実行列で上書き
+  されない。hostの表の場所は、memberの端末に入らない。
+- memberの、既に同じeventを別の並びで持っている端末は、結び付けた後に尋ねられる。答えるまで、端末と
+  serverのどちらも変わらない。「サーバーの並びにする」で、serverの並びになる。roomの画面のbuttonは、
+  もう一度比べて、同じであることを示す。
+- memberの購入の記録で、「保護なし」のitemが、serverとhostの端末で「削除のみ許可」になる。
+  `sharing-sync.spec.ts`でも、同じことを、開いたままの2つの端末の画面で確かめる（断りの文に、URLと
+  保護設定が入ることも）。
+- hostの別の端末（地図を持たない）がroomを取り込んでも、roomの地図は消えない。地図、自分のroute、
+  表の場所が戻り、「アイテム更新」が表のURLを尋ねずに始まる。表の行がitemと照合され（itemが増減
+  しない）、変更がroomへ届く。表の応答は、試験が差し替えている。
+
+test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-rehearsal-20261217/README.md`、
+要約は実行計画10.9と運用計画14.5）:
+
+- 実際のGoogle accountの2つ、test用projectのFirestore、PCのChromeとAndroidのChromeで、`sharing-fs-v1`
+  から`sharing-fs-v2`への切り替え（運用計画14.2の2から8）を1回通した。
+- v2で、作成、参加、memberの購入の記録による保護設定の引き上げ（hostの画面で「削除のみ許可」）、
+  既にあるevent（URLが無い）へ結び付けたときにURLと保護設定がroomの内容になることを見た。
+- memberとhostのそれぞれで、端末の結び付けを外し、新しいeventとして取り込み直して、URL、保護設定、
+  地図、hall、自分の実行リスト、hostでは表の場所が戻ることを見た。
+
+確かめていないもの（2026-12-17。上の確認の後）:
+
+- production用のproject。
+- 実際の別の端末（同じaccountで、保存内容の無いbrowser）での、loginからの復旧。hostの2台目が地図を
+  送らないこと。既にあるeventへ結び付けたときの、回る順番を尋ねる画面（どれも、emulatorの試験
+  だけである）。
+- 実際の表（Googleのspreadsheet）での「アイテム更新」（test用の配信先に`/api`が無い）。
+- 切り替えのうち、v1のroomを残したまま進めた場合の見え方と、戻し方（運用計画14.3、14.4）。
+- 性能4群（15章）と、読み書き回数（運用計画8.6）。routeを戻すための読取と、hostだけの文書の読取の
+  回数は、測っていない。
+- 同じaccountの2つの端末を同時に使ったときの動き（後から書いた方が残る、という決まりの確認は、
+  routeと表の場所について、unitだけで行った）。
+- 狭い画面での、質問とbuttonの収まり方（browser試験は、desktopの幅で行った）。
 
 ### 6.3 feature gate
 
@@ -703,13 +884,14 @@ fileの場所は、書いていないものは`src/features/sharing/`の下で�
 
 rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装した（`npm run test:sharing-rules`）。
 
-| file                         | 内容                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定             |
-| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers` |
-| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                |
-| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込   |
-| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write    |
+| file                         | 内容                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定                                                           |
+| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers`                                               |
+| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                                                              |
+| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込。`sharing-fs-v2`の4 fieldと、保護設定の引き上げ |
+| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write                                                  |
+| `rules-host-state.test.mjs`  | hostだけの文書（eventの表の場所）のread／write（`sharing-fs-v2`。2026-12-17）                                                 |
 
 次の項目は、clientの処理が要るため、rulesの試験には含めていない。clientを作るmilestoneで試験する。
 
@@ -904,7 +1086,8 @@ M4の時点（2026-12-12）:
 - 複数のbrowser contextを使う同期の試験（`tests/sharing-browser/sharing-sync.spec.ts`）は、2件ある。
   どちらも、hostとmemberが、同じ品目のeventを先に持ち、memberは招待から参加して、そのeventへ
   結び付ける。1件目は、emulatorと実際のrulesに対して、次を確かめる。
-  - 両方の端末のheaderに、同期済みであることが文で出る。memberの帯に2人が並ぶ。
+  - 両方の端末のheaderに、同期済みであることが文で出る。memberの帯に2人が並ぶ（2026-12-16から、
+    同期の状態のアイコンと、開いたパネルで確かめる。この章の末尾の「2026-12-16の画面の変更」）。
   - memberの購入状態の変更が、hostの画面へ届く。「誰が」の印と通知が出る。hostの画面にdialogが
     出ず、その品目の保護の表示が変わらない。
   - hostの購入状態（売切）と備考の変更が、memberの画面へ届く。売切にしたhostの端末には、既存の確認
@@ -918,7 +1101,8 @@ M4の時点（2026-12-12）:
   - memberが再読み込みした後も、同期済みになり、値が保たれている。
   - memberが「通知を止める」を選ぶと、他のmemberの通知が消え、設定が共有専用のdatabaseへ保存
     される。再読み込みの後も止まったままで、hostの変更は、通知なしで届く。通知が無い状態で、
-    keyboardで外しても、欄は残り、focusもそこに残る。
+    keyboardで外しても、欄は残り、focusもそこに残る（2026-12-16から、この設定は未読の印だけを止め、
+    通知は残る。この章の末尾）。
 - 2件目は、地図のあるeventで、focus modeと地図のpopupを操作する。
   - memberがfocus modeで購入状態を変えると、hostの画面へ届き、「誰が」の印が出る。
   - memberが地図のspaceを開き、popupからitemの編集を開く。内容の欄（サークル名、数量）は変更
@@ -955,7 +1139,8 @@ M4の時点（2026-12-12）:
     いないときの理由、止まったroomの理由、要確認の一覧（両方の値、送り直し、破棄、Escape、focus）、
     通知（閉じる、止める、新しい2件だけを並べる）、「誰が」の印（行を描き直さない。共有していない
     eventでは購読しない）、keyboardのfocus（「再確認」の間、通知を閉じた後、「通知を止める」を
-    外した後、要確認の最後の1件を決めた後、一覧をEscapeで閉じた後）。
+    外した後、要確認の最後の1件を決めた後、一覧をEscapeで閉じた後）。帯、通知の並べ方、「通知を
+    止める」は、2026-12-16に変わった（この章の末尾）。
   - 入口で断った理由の読み上げ用の領域（`ItemEntryNotice.integration.test.tsx`）: 領域が先に文書に
     あること、同じ理由が続いても入れ直すこと、数秒で空に戻ること。
   - 受信した変更の反映（`externalItemChanges.test.ts`）と、application stateの検査と受け渡し
@@ -964,7 +1149,8 @@ M4の時点（2026-12-12）:
   cache由来のsnapshotと、この端末の書込が確定していないsnapshotを、共有moduleへ渡さない。cacheの
   後の最初のserverのsnapshotは全件として読み、その後は変わった分だけを読む。roomとmemberの
   listenerも、cache由来のsnapshotを渡さない。
-- 「通知を止める」の設定の保存（`SHR-UX-008`）: 同期のsession（`sharingSync.test.ts`。保存した
+- 「通知を止める」の設定の保存（`SHR-UX-008`。2026-12-16から、未読の印を付けない設定である。保存の
+  動きは変わらない）: 同期のsession（`sharingSync.test.ts`。保存した
   設定で始まること、tabで選んだ値が保存済みの値より優先されること、保存できないときはそのtabだけで
   有効なこと）、保存領域（`sharingRepository.integration.test.ts`。初期値、保存と読み込み、roomを
   削除しても残ること、読めない記録を書き換えないこと）、tabをまたぐ読み込み
@@ -1014,7 +1200,8 @@ M4の時点（2026-12-12）:
       始まる。roomのitemが1件でも残るevent、送っている途中の追加だけが重なるevent、itemが無い
       roomは、止めない。hostが最後の1件を削除すると、その削除を送らずに止まる。
     - 2つのbrowser（`sharing-sync.spec.ts`）: hostが、同じ名前で別の品目のbackupを復元すると、帯が
-      「共有停止中」と理由を表示する。memberの品目は変わらず、memberの記録はhostの別の品目へ
+      「共有停止中」と理由を表示する（2026-12-16から、アイコンが「共有停止中」になり、パネルに理由が
+      出る）。memberの品目は変わらず、memberの記録はhostの別の品目へ
       入らない。「もう一度つなぐ」を押しても止まったままである。元の品目のbackupを復元すると、
       同期済みに戻り、その間のmemberの記録が届く。
   - 担当でないtabのroomの画面（`SharingFlows.integration.test.tsx`。2件）: 理由が表示され、loginを
@@ -1058,6 +1245,75 @@ M4の時点（2026-12-12）:
   追加のdialog、限数の未入力の一覧の、入力の規則の画面の試験（型と手順は、試験のある画面と同じ
   である）。hostが後から商品内容を変えても「誰が」の表示が変わらない
   ことの、画面での確認（同期のsessionの試験では確かめている）。地図とrouteの箇条（M4b）。
+
+2026-12-16の画面の変更（設計13章の「2026-12-16に変えた画面」と、10.7の「2026-12-16に変えたもの」）:
+上の「M4の時点」より後の箇条のうち、同期の帯、帯の下の通知、「通知を止める」、地図の画面の帯に
+ついての部分は、変更の前の画面で書いてある。確かめることは、次のように変わる。
+
+- 同期の状態: headerの文ではなく、同期の状態のアイコン（状態ごとの形と、buttonの名前）と、アイコンを
+  押して開くパネルの文で確かめる。memberは、パネルの中の一覧に並ぶ。「再確認」「もう一度つなぐ」
+  「要確認を開く」は、パネルの中にある。
+- アイコンの場所: 編集modeではheader、実行modeとfocus modeではfooter、どちらも無い画面では左下の隅。
+  狭い画面（スマートフォンの幅）で、アイコンとパネルが画面に収まる。
+- 通知: パネルの中の「注意」と「お知らせ」に、新しい順で並ぶ。1件ずつ閉じられ、「お知らせをすべて
+  閉じる」は、お知らせだけを閉じる。新しい2件だけを並べることと、「前の通知を表示」は、無い。
+  アイコンの印（右上の未読、左上の注意、右下の件数）が、内容に合っている。
+- 設定: 「ほかの人の変更・参加・退出では、未読の印を付けない」を選んでも、通知は残り、未読の印だけが
+  付かない。注意の印は付く。設定の保存と読み込みは、変わらない。
+- roomが止まったとき: eventを開いている間に止まると、アプリの通知が1回出る。開いた時点で既に
+  止まっていたroomでは、出ない。お知らせ、注意、要確認では、アプリの通知は出ない。
+- routeの閲覧: 右下の隅のbuttonを押すたびに、自分、他のmember、自分、と替わる。buttonには、誰の回る
+  順番かが、色と頭文字で出る（名前は出さない。名前と「表示のみ」の文は、buttonの名前に入る）。他の
+  memberの間は、破線の枠と、隅の件数が出て、「一覧」のbuttonが出る。件数、最後の更新の時刻、場所を
+  決められない品目の件数は、一覧の見出しの下に出る。保存状態の表示と重ならない。
+- lockを持たないtabの表示（「別のタブで共有中」「再読み込みが必要」）: 1行で出て、説明は「詳細」で
+  開く。
+- focus: パネルをEscapeまたは「閉じる」で閉じると、アイコンへ戻る。通知を閉じた後は、残っている
+  通知の閉じるbuttonへ、無ければ「再確認」へ移る。要確認の最後の1件を決めた後は、「再確認」へ移る。
+  「一覧」のbuttonが消えるときは、切り替えのbuttonへ移る。
+- 読み上げ用の領域（`role="status"`、`aria-live`）は、この3つの表示には置かないので、確かめない
+  （13章）。buttonの名前、`aria-expanded`、dialogの名前と、axeの検査は、残す。
+
+2026-12-16の画面の変更で確かめたこと（branch `claude/sharing-sync-icon`。commitの前の作業treeで実行した）:
+
+- 画面の試験（jsdom）: `SharingSync.integration.test.tsx`は61件（アイコンの状態と印、置き場所、パネルの
+  文、通知の2つの組、未読の印と設定、止まったときの1回の通知、既読の位置、パネルをheaderへ付けること、
+  focus）、`SharingMapStatus.integration.test.tsx`は16件、
+  `SharingRouteViewButton.integration.test.tsx`は37件（押す順、色と頭文字、隅の印、buttonの名前、
+  一覧へ渡す説明、focus）、`SharingStatus.integration.test.tsx`は7件（新規）である。
+  `AppHeaderShell`、`SummaryBar`、`MapVisitListPanel`の試験に、空きと説明の行の確認を足した。
+- `npm run test:unit`は4113件、`npm run test:integration`は1631件、`npm run test:worker`は309件が
+  通った（失敗0件）。`npm run typecheck`、`npm run lint`、`npm run format:check`、
+  `npm run test:encoding`、`verify:architecture`、`verify:test-project-membership`、
+  `verify:coverage-policy`、`verify:dependency-usage`も通った。
+- 2つのbrowser（`npm run test:sharing-browser`）: 22件が通った（失敗0件）。`sharing-sync.spec.ts`に、
+  アイコンの置き場所（編集modeはheader、実行modeとfocus modeはfooter）、未読の印、幅360pxでアイコンと
+  パネルが画面に収まることを足した。`sharing-maps-routes.spec.ts`に、切り替えのbuttonの大きさ
+  （44〜48px）と場所（右下。保存状態の表示より上）、スマートフォンのlayout（幅390pxで読み込んだ画面）
+  での同じ確認、「利用するマップ」の行がheaderの上にある画面で、開いたパネルがheaderとアイコンを
+  覆わないこと（1件の試験を新しく足した）を入れた。
+- 見つけて直したもの: 「利用するマップ」の行がheaderの上にある画面で、開いたパネルがheaderと
+  アイコンを覆った（パネルを画面の上から置いていた）。パネルをheaderに付けて直した（設計13章の
+  「パネルの場所」）。パネルにfocusがある間にheaderが画面から無くなると、focusが失われた。パネルが
+  新しい場所へ描かれた後に、focusを戻すようにした。
+- gateが閉じているbuild: `npm run build:app`でbuildし、一般機能のbrowserの試験
+  （`playwright test --grep-invert "@shopping-performance|@shopping-large-list-diagnostic" --workers=4`）
+  は628件が通り（失敗0件。54件は対象外）、`@a11y`の2件も通った。buildの出力には、アイコン、パネル、
+  切り替えのbuttonの印（`sharing-sync-icon`、`sharing-sync-panel`、`sharing-route-toggle`）と、
+  止まったときの通知の文が無く、空きの印（`data-status-slot`）だけがある。`npm run build:release-a`の検証の段
+  （`verify-release-a-build.mjs`）は、commitしていないsourceでは「dirty」として止まるので、commitの
+  後に確かめた（次の箇条）。
+- release buildの検証（commit `019a271`。2026-12-16）: commitをcleanな一時の作業treeへ取り出し、
+  `npm ci`の後に`npm run build:release-a`を実行して、通った（sourceは「clean」、`buildId`と
+  `sourceSha`は`019a271c19a7950bf6afdcac92ebfdd1dca18f4e`、`legacyLocalStorageCleanup`は
+  `forced-off`。PWAの成果物と`/sw.js`のheaderがある）。このbuildでのbrowserの試験は、実行していない
+  （上のbrowserの試験は、commitの前の、同じ内容の作業treeで実行した）。
+- 確かめていないこと: 性能（性能4群は測っていない。性能未確認）。実機（Android、iOS）での表示。
+  隅に単独で出るアイコン（headerもfooterも無い画面）のbrowserでの確認（画面の試験では確かめた）。
+  lockを持たないtabの1行の表示のbrowserでの確認（画面の試験では確かめた）。
+- 前からあり、この変更では変えていないもの: 幅の狭い画面で、他のmemberの回る順番の一覧
+  （`MapVisitListPanel`）を開いている間、保存状態の表示が一覧の上に出たままになる（自分の訪問リストの
+  画面では隠れる）。
 
 ## 10. offlineと回復matrix
 
@@ -1387,15 +1643,24 @@ rulesが全拒否の間は、loginの後に、roomの一覧と招待のpreview�
 `npm run test:a11y`）と、名前・役割・読み上げ用の領域の実装は、取り除かず、通る状態を保つ。keyboard、
 focus、狭い画面、色以外の状態表現は、引き続き確かめる。
 
+2026-12-16の利用者の決定（`AGENTS.md`の「共有の同期の表示には、読み上げ用の領域を置かない」）: 同期の
+状態のアイコンとパネル、地図の画面の回る順番を表示する人の切り替え、「別のタブで共有中」「再読み込みが
+必要」の表示には、読み上げ用の領域（`role="status"`、`aria-live`）を置かない。上の「取り除かず」の
+うち、無くした帯と、この表示にあった領域の部分だけを改める。buttonの名前（`aria-label`）、開閉の状態
+（`aria-expanded`）、パネルとdialogの名前は付け、自動検査は通る状態を保つ。入口で断った理由の領域
+（`role="alert"`）など、ほかの読み上げ用の領域は、取り除かない。
+
 WCAG 2.2 AAを目標に、少なくとも次を手動確認する。
 
 - 共有入口からlogin／create／join／leave／closeまでkeyboardだけで操作できる。
 - dialogの初期focus、trap、Esc、close後のfocus復帰。
 - accessible name、heading、dialog title、form error関連付け。
-- syncing、offline、conflict、成功、失敗、他のmemberの変更を適切なlive regionで通知する。
+- syncing、offline、conflict、成功、失敗、他のmemberの変更を適切なlive regionで通知する（同期の状態と、
+  他のmemberの変更は、対象外。2026-12-16の決定で、アイコンとパネルにはlive regionを置かない）。
 - 状態と、変更したmemberを色だけで表現しない。
 - 他のmemberのrouteを見ていること、誰のrouteか、最終更新時刻を、色以外でも示し、screen readerで
-  分かる。routeを見るmemberの選択をkeyboardで操作できる。
+  分かる。routeを見るmemberの選択をkeyboardで操作できる（2026-12-16から、選択は、右下の隅の
+  切り替えのbuttonで行う。最終更新時刻は、一覧の見出しの下に出る）。
 - QRと同値のURLをtextで利用できる。
 - 200% zoomとreflow（対象外。2026-12-13の決定）。狭い画面（スマートフォンの幅）での表示は、確かめる。
 - contrast、touch target、reduced motion。
@@ -1424,6 +1689,8 @@ chromium。scriptがkeyを押し、focusの位置と画面を記録した。人�
 - 見ていないもの: 変更したmemberの表示、routeを見るmemberの選択、取り込みと地図の画面の、keyboardでの
   操作と狭い幅。live regionの通知。contrast、reduced motion。通知がfocusを奪わないこと。結果不明と、
   上限のための待機の表示。Edgeと、実際の端末。
+- この確認は、2026-12-16の画面の変更（設計13章）の前のbuildで行った。同期の表示についての結果
+  （語と記号、「要確認を開く」の大きさ）は、headerの帯のものである。
 
 ### 13.1 M3の画面のscreen readerでの確認
 

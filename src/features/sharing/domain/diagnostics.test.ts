@@ -92,6 +92,7 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     unsent: false,
     problem: `${SECRETS.nickname}の順番を読めません`,
     watched: new Map(),
+    restoreDays: [],
   },
   ...patch,
 });
@@ -126,7 +127,7 @@ const input = (
 ): SharingDiagnosticsInput => ({
   now: Date.UTC(2026, 11, 14, 3, 10, 0),
   appBuildId: "87ca1c4",
-  protocolVersion: "sharing-fs-v1",
+  protocolVersion: "sharing-fs-v2",
   bridgeStatus: "running",
   database: "ready",
   tabRole: "owner",
@@ -171,7 +172,7 @@ describe("buildSharingDiagnostics", () => {
     expect(diagnostics).toMatchObject({
       createdAt: Date.UTC(2026, 11, 14, 3, 10, 0),
       appBuildId: "87ca1c4",
-      protocolVersion: "sharing-fs-v1",
+      protocolVersion: "sharing-fs-v2",
       bridgeStatus: "running",
       database: "ready",
       tabRole: "owner",
@@ -265,7 +266,7 @@ describe("formatSharingDiagnostics", () => {
       "共有の診断情報",
       "作成: 2026-12-14T03:10:00.000Z",
       "アプリの版: 87ca1c4",
-      "protocol: sharing-fs-v1",
+      "protocol: sharing-fs-v2",
       "共有の部品: running",
       "保存領域: ready",
       "タブの役割: owner",

@@ -24,6 +24,7 @@ const ROUTES: RoomRouteShareView = {
   unsent: false,
   problem: null,
   watched: new Map(),
+  restoreDays: [],
 };
 const room = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
   roomId: "room",

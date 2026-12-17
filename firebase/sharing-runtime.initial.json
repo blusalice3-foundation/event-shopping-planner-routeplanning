@@ -1,7 +1,7 @@
 {
   "document": "sharingConfig/runtime",
   "fields": {
-    "protocolVersions": ["sharing-fs-v1"],
+    "protocolVersions": ["sharing-fs-v2"],
     "createEnabled": false,
     "joinEnabled": false,
     "writesEnabled": false,

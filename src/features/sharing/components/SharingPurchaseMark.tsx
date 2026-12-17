@@ -6,9 +6,16 @@ import {
   usePurchaseMark,
 } from "../hooks/useSharingBridgeState";
 
-type FollowedRoom = { roomId: string; bridge: SharingBridge };
+export type FollowedRoom = { roomId: string; bridge: SharingBridge };
 
 const FollowedRoomContext = React.createContext<FollowedRoom | null>(null);
+
+/**
+ * The followed room of the rows around, or null outside one. The value
+ * changes only when the event starts or stops being followed.
+ */
+export const useFollowedRoom = (): FollowedRoom | null =>
+  React.useContext(FollowedRoomContext);
 
 /**
  * Tells the rows below which followed room their items belong to. It reads

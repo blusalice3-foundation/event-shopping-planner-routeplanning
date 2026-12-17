@@ -583,6 +583,12 @@ describe("joining by invite", () => {
     expect(attach).toHaveTextContent("手元の写し（一致する品目 2件）");
     expect(attach).not.toHaveTextContent("無関係（");
     expect(attach).toHaveTextContent("自動では結び付けません");
+    // SHR-DEV-002：結び付けたイベントの URL と保護設定は、共有の内容になる。
+    expect(
+      screen.getByTestId("sharing-attach-replaced-values"),
+    ).toHaveTextContent(
+      "結び付けると、そのイベントの品目の URL と保護設定は、共有の内容に置き換わります。",
+    );
     expect(device.links()).toEqual([]);
     click("「手元の写し」へ結び付ける");
     await screen.findByTestId("sharing-room-detail");
