@@ -59,6 +59,7 @@ const routesOf = (
   unsent: false,
   problem: null,
   watched: new Map(),
+  restoreDays: [],
   ...over,
 });
 

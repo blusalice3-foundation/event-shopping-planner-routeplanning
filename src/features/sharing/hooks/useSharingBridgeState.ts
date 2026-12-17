@@ -214,6 +214,40 @@ export function useRoomCanSend(
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 
+const NO_DAYS: readonly string[] = [];
+
+/**
+ * The days of a followed room whose route on the server differs from this
+ * device's, so that the user has to choose (SHR-DEV-005). Empty while there
+ * is no such day. The value is the same array until the days change.
+ */
+export function useRouteRestoreDays(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): readonly string[] {
+  const read = (): readonly string[] => {
+    const days = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)?.routes?.restoreDays;
+    return days?.length ? days : NO_DAYS;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/** Whether a followed room is connected and shares routes: they can be asked for. */
+export function useRoomSharesRoutes(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): boolean {
+  const read = (): boolean => {
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId);
+    return view?.phase === "live" && view.routes !== undefined;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
 /**
  * What becomes of the changes a followed room has not sent yet, when the
  * user takes a way out of the room now:

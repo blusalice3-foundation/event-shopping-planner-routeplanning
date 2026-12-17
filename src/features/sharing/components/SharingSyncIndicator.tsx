@@ -18,6 +18,7 @@ import {
   type SharingClientState,
 } from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord } from "../types";
+import RouteRestore from "./RouteRestore";
 import SharingSyncAttention from "./SharingSyncAttention";
 
 /** Where the icon is drawn: in the header, in the footer, or by itself. */
@@ -611,6 +612,13 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               </p>
             )}
             <SharedMapStatus view={view} />
+            <RouteRestore
+              roomId={view.roomId}
+              source={bridge}
+              actions={bridge}
+              buttonClassName={smallButton}
+              className={sectionClass}
+            />
           </>
         )}
         <div ref={noticesRef} data-testid="sharing-sync-notices">

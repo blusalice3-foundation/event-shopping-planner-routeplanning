@@ -108,7 +108,7 @@ const roomOf = (
   members,
   marks: new Map(),
   lastConfirmedAt: null,
-  routes: { unsent: false, problem: null, watched },
+  routes: { unsent: false, problem: null, watched, restoreDays: [] },
 });
 
 /** The sync members of the bridge, with a state the test publishes. */

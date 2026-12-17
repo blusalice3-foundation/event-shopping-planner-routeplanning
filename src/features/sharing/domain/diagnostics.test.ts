@@ -92,6 +92,7 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     unsent: false,
     problem: `${SECRETS.nickname}の順番を読めません`,
     watched: new Map(),
+    restoreDays: [],
   },
   ...patch,
 });

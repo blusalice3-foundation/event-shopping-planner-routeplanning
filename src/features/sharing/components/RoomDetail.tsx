@@ -20,6 +20,7 @@ import {
 import type { RoomLinkRecord } from "../types";
 import InviteQr from "./InviteQr";
 import { formatDateTime, formatRemaining } from "./privacyTexts";
+import RouteRestore from "./RouteRestore";
 import {
   buttonClass,
   cardClass,
@@ -669,6 +670,20 @@ const RoomDetail: React.FC<{
             <>
               <h4 className={headingClass}>招待</h4>
               <InviteSection roomId={roomId} session={session} />
+            </>
+          )}
+          {link && snapshot.phase === "open" && (
+            <>
+              <h4 className={headingClass}>自分の回る順番</h4>
+              <RouteRestore
+                roomId={roomId}
+                source={session.syncSource}
+                actions={session.routeRestore}
+                withButton
+                buttonClassName={buttonClass}
+                primaryButtonClassName={primaryButtonClass}
+                className={cardClass}
+              />
             </>
           )}
         </>

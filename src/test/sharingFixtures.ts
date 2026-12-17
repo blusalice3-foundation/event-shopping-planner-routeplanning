@@ -47,4 +47,6 @@ export const idleSharingSyncBridge = {
   refreshRoom: () => Promise.resolve(),
   watchRoutes: () => {},
   setHideOthers: () => {},
+  restoreRoutes: () => Promise.resolve("unavailable" as const),
+  answerRouteRestore: () => Promise.resolve(),
 };

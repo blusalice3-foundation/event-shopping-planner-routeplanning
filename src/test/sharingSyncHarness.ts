@@ -8,6 +8,7 @@ import type {
   ExternalMapLayoutPort,
 } from "../app/ports/ExternalMapLayoutPort";
 import type { ExternalEventSheetSource } from "../app/ports/ExternalEventSheetSourcePort";
+import type { ExternalRouteChange } from "../app/ports/ExternalRoutePort";
 import type { PersistenceSnapshot } from "../app/ports/PersistenceCommandPort";
 import {
   planExternalEventSheetSource,
@@ -17,6 +18,7 @@ import {
   planExternalMapLayout,
   readExternalEventMapSource,
 } from "../features/consistency/domain/externalMapLayout";
+import { planExternalRoutes } from "../features/consistency/domain/externalRoutes";
 import {
   createSharingSync,
   type ConnectivityHint,
@@ -299,6 +301,10 @@ export interface SyncDevice {
   layouts: ExternalMapLayoutChanges[];
   /** While true the application refuses maps and settings from outside. */
   refuseLayout: boolean;
+  /** Every set of routes the sync session wrote into the event. */
+  routesTaken: Array<readonly ExternalRouteChange[]>;
+  /** While true the application refuses routes from outside. */
+  refuseRoutes: boolean;
   /** What the device recorded about the room's maps, without the mark below. */
   mapStates(): MapStateRecord[];
   /** The mark that the event and the room's maps were brought in line once. */
@@ -561,6 +567,8 @@ export function createSyncDevice(
     },
     layouts: [],
     refuseLayout: false,
+    routesTaken: [],
+    refuseRoutes: false,
     mapStates: () =>
       [...mapStates.values()].filter(
         (record) => record.mapId !== MAPS_SEEDED_STATE_ID,
@@ -646,6 +654,18 @@ export function createSyncDevice(
       ? {
           shared: {
             application: mapApplication,
+            routes: {
+              async applyRoutes(name, compute) {
+                if (device.refuseRoutes) throw new Error("refused");
+                const draft = structuredClone(device.snapshot());
+                const current = readExternalEventMapSource(draft, name);
+                const changes = current ? compute(current) : null;
+                if (!changes) return;
+                device.routesTaken.push(changes);
+                const plan = planExternalRoutes(draft, name, changes);
+                if (!plan.skipCommit) adopt(plan.snapshot);
+              },
+            },
             codec: {
               digest: (map) => track(codec.digest(map)),
               pack: (map) => track(codec.pack(map)),

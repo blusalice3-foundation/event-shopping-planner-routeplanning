@@ -109,6 +109,12 @@ export interface RoomRouteShareView {
    * each. Null: the server has not answered yet.
    */
   watched: ReadonlyMap<string, readonly ReceivedRoute[] | null>;
+  /**
+   * The days whose route on the server (sent by another device of this
+   * account) differs from the one of this device: the user chooses, once for
+   * all of them (SHR-DEV-005). Nothing of these days is sent meanwhile.
+   */
+  restoreDays: readonly string[];
 }
 
 export interface RoomSyncView {
@@ -217,6 +223,15 @@ export interface SharingSync {
    * items other members hold. Kept on this device, room by room.
    */
   setHideOthers(roomId: string, hidden: boolean): void;
+  /**
+   * The user's "サーバーの回る順番を取り込む": this account's routes on the
+   * server are compared with the device's (protocol 5.9). A day with an
+   * empty execute list takes the server's route; a day that differs is asked
+   * about (`RoomRouteShareView.restoreDays`).
+   */
+  restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
+  /** The user's answer for the days that are asked about. */
+  answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
   stop(): void;
 }
 
@@ -247,6 +262,42 @@ export const QUOTA_WAIT_TEXT =
 /** Shown while a change was sent and no answer came. */
 export const OUTCOME_UNKNOWN_TEXT =
   "送った変更のうち、サーバーへ届いたかどうかを確かめられていないものがあります。同じ変更を、もう一度確かめながら送ります（二重には反映されません）。";
+
+/** What a request to bring this account's routes back from the room came to. */
+export type RouteRestoreOutcome =
+  /** The server's routes were written into the event. */
+  | "restored"
+  /** A day differs on both sides: the user is asked. */
+  | "asked"
+  /** The device already holds what the server holds. */
+  | "same"
+  /** The server holds no route of this account with an item in it. */
+  | "none"
+  /** The room is not connected, or its maps are not in the event yet. */
+  | "unavailable";
+
+/** The user's answer for the days that differ, one for all of them. */
+export type RouteRestoreChoice = "server" | "device";
+
+/** Said once a route of this account was brought back from the room. */
+export const ROUTE_RESTORED_TEXT =
+  "回る順番を戻しました。実行モードに切り替えると使えます。";
+
+/** Shown while the user has to choose between two routes of the own account. */
+export const ROUTE_RESTORE_QUESTION_TEXT =
+  "サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。";
+
+export const ROUTE_RESTORE_OUTCOME_TEXT: Readonly<
+  Record<RouteRestoreOutcome, string>
+> = {
+  restored: ROUTE_RESTORED_TEXT,
+  asked:
+    "サーバーの回る順番と違う日があります。どちらにするかを選んでください。",
+  same: "この端末の回る順番は、サーバーにあるものと同じです。",
+  none: "サーバーに、取り込める回る順番はありません。",
+  unavailable:
+    "いまは、回る順番を取り込めません。サーバーとつながり、地図の受け取りが済んでから、もう一度試してください。",
+};
 
 /** The stops after which the room is over for this device. */
 const ROOM_ENDED_CODES: readonly SharingServerErrorCode[] = [
@@ -342,6 +393,12 @@ export function describeRoomSync(view: RoomSyncView): {
   // routes are told apart, so that "同期済み" is never shown over something
   // that is not on the server or not in this event (SHR-SYNC-008).
   const { maps, routes } = view;
+  if (routes?.restoreDays.length)
+    return {
+      tone: "attention",
+      label: "回る順番を選択",
+      detail: `${ROUTE_RESTORE_QUESTION_TEXT}購入の記録の共有は続いています。`,
+    };
   if (maps?.problems.length || routes?.problem)
     return {
       tone: "attention",

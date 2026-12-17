@@ -68,6 +68,7 @@ import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
 import { createExternalEventSheetSourcePort } from "./app/state/externalEventSheetSourceAdapter";
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
 import { createExternalMapLayoutPort } from "./app/state/externalMapLayoutAdapter";
+import { createExternalRoutePort } from "./app/state/externalRouteAdapter";
 import type { ExternalRouteView } from "./app/ports/RouteViewPort";
 import { readExternalEventMapSource } from "./features/consistency/domain/externalMapLayout";
 import SharingAccountRow from "./features/sharing/components/SharingAccountRow";
@@ -762,6 +763,8 @@ const App: React.FC = () => {
         () => applicationRawRef.current,
         requestExternal,
       ),
+      // 自分の回る順番。同じアカウントの別の端末が送ったものを戻すときに使う。
+      ...createExternalRoutePort(requestExternal),
     });
   }, [isInitialized, applicationRawRef, requestExternal]);
   // 共有の画面が、イベントの地図・ホール・日ごとの設定を読むための入口。

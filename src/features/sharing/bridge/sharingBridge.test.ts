@@ -446,6 +446,8 @@ describe("the sync session", () => {
       refresh: vi.fn(() => Promise.resolve()),
       watchRoutes: vi.fn(),
       setHideOthers: vi.fn(),
+      restoreRoutes: vi.fn(() => Promise.resolve("same" as const)),
+      answerRouteRestore: vi.fn(() => Promise.resolve()),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };
@@ -505,6 +507,30 @@ describe("the sync session", () => {
     bridge.attachApplication(port);
     await settle();
     expect(importSync).toHaveBeenCalledOnce();
+  });
+
+  // 自分の回る順番を戻す操作（SHR-DEV-005）は、同期の本体へそのまま渡す。
+  it("forwards the request for the account's routes and its answer", async () => {
+    const { bridge, session } = setup("owner", [shared("member")]);
+    // Nothing follows the room yet: nothing can be taken in.
+    await expect(bridge.restoreRoutes("room-1")).resolves.toBe("unavailable");
+    await expect(
+      bridge.answerRouteRestore("room-1", "server"),
+    ).resolves.toBeUndefined();
+    expect(session.sync.restoreRoutes).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    await expect(bridge.restoreRoutes("room-1")).resolves.toBe("same");
+    expect(session.sync.restoreRoutes).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+    );
+    await bridge.answerRouteRestore("room-1", "device");
+    expect(session.sync.answerRouteRestore).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      "device",
+    );
   });
 
   it("starts once for a room this tab is in charge of, and forwards to it", async () => {

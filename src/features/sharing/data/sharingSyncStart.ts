@@ -4,6 +4,7 @@
  */
 import type { ExternalEventSheetSourcePort } from "../../../app/ports/ExternalEventSheetSourcePort";
 import type { ExternalMapLayoutPort } from "../../../app/ports/ExternalMapLayoutPort";
+import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { SharingApplicationPort } from "../bridge/sharingBridge";
 import type { SharingSync } from "../domain/syncState";
 import type { SharingRuntime } from "../types";
@@ -34,6 +35,10 @@ export function startSharingSync(
       ? {
           shared: {
             application: maps,
+            // The account's own route comes back from the room, likewise.
+            ...(application.applyRoutes
+              ? { routes: application as ExternalRoutePort }
+              : {}),
             codec: sharedMapCodec(),
             store: runtime,
           },

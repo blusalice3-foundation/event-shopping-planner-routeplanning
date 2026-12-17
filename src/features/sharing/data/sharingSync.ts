@@ -2739,6 +2739,12 @@ export function createSharingSync(
         .storePlacementFilterRoom(roomId, hidden)
         .catch(() => {});
     },
+    restoreRoutes: (roomId) =>
+      rooms.get(roomId)?.shared?.restoreRoutes() ??
+      Promise.resolve("unavailable"),
+    answerRouteRestore: (roomId, choice) =>
+      rooms.get(roomId)?.shared?.answerRouteRestore(choice) ??
+      Promise.resolve(),
     stop() {
       stopped = true;
       releaseRuntime();
