@@ -4200,6 +4200,13 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
   - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
     `npm run verify:test-project-membership`: 通過。
   - `npm run format:check`と同じ指定から`.claude/`を除いた`prettier --check`: 通過（11.8と同じ事情）。
+  - `npm run test:a11y`と`npm run test:browser:functional`: 段4のcommit（`4b3b7ac`）の後、変更の無い
+    作業ツリーで流した（11.10と同じ事情と、同じやり方）。
+    - `npm run test:a11y`: 2件が通過、失敗0件（build `4b3b7ac`）。
+    - `npm run test:browser:functional`（4並列、再試行なし）: 628件が通過、54件がskip、失敗0件
+      （build `4b3b7ac`。共有を無効にしたbuildでの、一般機能の試験である）。
+- 流していない検査: `quality:local`、`measure:sharing-emulator`。性能4群は、測っていない
+  （性能未確認）。
 - 確かめていないこと:
   - 実際のappでの、受け渡しの一連の動き（画面と、実行列の口が、まだ無い）。段4の試験で、実行列が
     変わることを確かめたのは、試験用の代わりの口（その日の実行列の末尾へ1件足す／1件外す）で
