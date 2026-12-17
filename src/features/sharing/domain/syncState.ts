@@ -5,6 +5,12 @@
  */
 import type { PurchaseStatus, ShoppingItem } from "../../../types/item";
 import type { SharingRole } from "../types";
+import type {
+  HandoffDocument,
+  HandoffOffer,
+  HandoffStep,
+  RoomHandoffView,
+} from "./handoffs";
 import type { RoomPlacementView } from "./otherMemberPlacements";
 import type { MemberDocument } from "./roomDocuments";
 import type { RoomLinkStopCause } from "./roomLink";
@@ -196,6 +202,14 @@ export interface RoomSyncView {
    * hides the items other members hold. Absent with `placements`.
    */
   hideOthers?: boolean;
+  /**
+   * The handoffs of items between the members (SHR-HAND-001 to 018): the
+   * offers this account can answer, those it made, and the items it
+   * received and has not dealt with. Null while nothing is known of them
+   * (nothing received in this session and no kept copy) and once the room is
+   * over. Absent where the session does not follow them.
+   */
+  handoffs?: RoomHandoffView | null;
 }
 
 /** SHR-ADD-009: the line of the edit dialog for an item the user added. */
@@ -300,6 +314,27 @@ export interface SharingSync {
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
   /** The user's answer for the days that are asked about. */
   answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /**
+   * A new offer of this account: to hand an item of its own execute list
+   * over, or to take one over from another member (protocol 5.11). Made only
+   * while the room is connected; never kept for later (SHR-HAND-015).
+   * Resolves with the offer as written. Rejects with a `SharingServerError`:
+   * `handoff_already_settled` while an offer for the same holder and item is
+   * open or not dealt with, `handoff_target_gone` when the other member or
+   * the item is not there, `network` while the room is not connected.
+   */
+  proposeHandoff(roomId: string, offer: HandoffOffer): Promise<HandoffDocument>;
+  /**
+   * A step of this account on an offer: accept, decline, cancel, or mark an
+   * accepted one as dealt with. Rejects like `proposeHandoff`; when someone
+   * else was first, the error (`HandoffRefusedError`) carries the offer as it
+   * is now.
+   */
+  answerHandoff(
+    roomId: string,
+    handoffId: string,
+    step: HandoffStep,
+  ): Promise<HandoffDocument>;
   stop(): void;
 }
 

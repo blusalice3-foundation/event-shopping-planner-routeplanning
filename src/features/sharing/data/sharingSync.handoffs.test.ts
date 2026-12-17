@@ -1,0 +1,835 @@
+/**
+ * The handoffs of items between the members of a room (protocol 5.11;
+ * SHR-HAND-001 to 018): the offers a device watches, what it writes, what it
+ * does to its own execute list, and what it keeps for a start without a
+ * connection. The server is the in-memory fake.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  createFakeSharingWorld,
+  type FakeSharingWorld,
+} from "../../../test/sharingFakeServer";
+import { shoppingItem } from "../../../test/sharingFakes";
+import {
+  ROOM_ID,
+  createManualClock,
+  createPlacementStores,
+  createSyncDevice,
+  seedRoom,
+  trackDigests,
+  type ManualClock,
+  type SyncDevice,
+  type SyncDeviceOptions,
+} from "../../../test/sharingSyncHarness";
+import {
+  SHARED_DAY,
+  sharedDayHostStores,
+  sharedDayMemberStores,
+} from "../../../test/sharingSharedDayFixtures";
+import type { ShoppingItem } from "../../../types/item";
+import {
+  HANDOFF_DAY_NOT_SHARED_TEXT,
+  HANDOFF_NOT_IN_LIST_TEXT,
+  handoffIdOf,
+  type HandoffDocument,
+  type HandoffOffer,
+  type RoomHandoffView,
+} from "../domain/handoffs";
+import { SharingServerError } from "../domain/serverErrors";
+import { HANDOFF_RETRY_MS } from "./sharingHandoffSync";
+import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
+import { PLACEMENT_BATCH_MS } from "./sharingSync";
+
+const DAY = SHARED_DAY;
+
+const ITEMS: ShoppingItem[] = [
+  shoppingItem("a", { number: "01a" }),
+  shoppingItem("b", { number: "02a" }),
+  shoppingItem("c", { number: "02b" }),
+  shoppingItem("d", { number: "03a" }),
+];
+
+let clock: ManualClock;
+let world: FakeSharingWorld;
+let untrack: () => void = () => {};
+
+beforeEach(() => {
+  clock = createManualClock();
+  untrack = trackDigests(clock);
+  world = createFakeSharingWorld(clock.now);
+  seedRoom(world, ITEMS, ["member", "third"]);
+});
+afterEach(() => untrack());
+
+/** A device that shares its routes and follows the handoffs of the room. */
+const device = (
+  uid: string,
+  execute: string[],
+  extra: Partial<SyncDeviceOptions> = {},
+): SyncDevice =>
+  createSyncDevice(world, clock, {
+    uid,
+    role: uid === "host" ? "host" : "member",
+    items: ITEMS,
+    shared:
+      uid === "host"
+        ? sharedDayHostStores(execute)
+        : sharedDayMemberStores(execute),
+    // With it the routes of every other member are followed.
+    placements: createPlacementStores(),
+    handoffs: {},
+    ...extra,
+  });
+/** Everything sent, received and worked out. */
+const settle = () =>
+  clock.settle(SHARED_SEND_DELAY_MS + PLACEMENT_BATCH_MS + 1_000);
+const viewOf = (target: SyncDevice): RoomHandoffView => {
+  const view = target.room().handoffs;
+  if (!view) throw new Error("no handoffs are shown");
+  return view;
+};
+const idsOf = (handoffs: readonly HandoffDocument[]): string[] =>
+  handoffs.map((handoff) => handoff.handoffId);
+const listOf = (target: SyncDevice): readonly string[] =>
+  target.source().executeModeItems[DAY] ?? [];
+const serverHandoff = (
+  holderUid: string,
+  itemId: string,
+): HandoffDocument | undefined =>
+  world.handoffs.get(ROOM_ID)?.get(handoffIdOf(holderUid, itemId));
+const calls = (call: string): number =>
+  world.calls.filter((entry) => entry === call).length;
+const offline = (): void => {
+  world.down = () => new SharingServerError("network");
+  world.staleListeners();
+};
+const give = (
+  itemId: string,
+  takerUid: string | null = "member",
+): HandoffOffer => ({ kind: "give", itemId, dayKey: DAY, takerUid });
+const take = (itemId: string, holderUid = "host"): HandoffOffer => ({
+  kind: "take",
+  itemId,
+  dayKey: DAY,
+  holderUid,
+});
+/** The error a step was refused with. */
+const refusal = async (work: Promise<unknown>): Promise<SharingServerError> => {
+  const error: unknown = await work.then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof SharingServerError))
+    throw new Error("the step was not refused");
+  return error;
+};
+/** The host, the member and the third member, with `a` in the host's list. */
+const three = async (): Promise<[SyncDevice, SyncDevice, SyncDevice]> => {
+  const devices: [SyncDevice, SyncDevice, SyncDevice] = [
+    device("host", ["a", "b"]),
+    device("member", ["c"]),
+    device("third", []),
+  ];
+  await settle();
+  return devices;
+};
+const A_ID = handoffIdOf("host", "a");
+
+describe("an offer to hand an item over", () => {
+  it("is shown to whoever made it and to whoever can answer it", async () => {
+    const [host, member, third] = await three();
+
+    const written = await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+
+    expect(written).toMatchObject({
+      handoffId: A_ID,
+      status: "open",
+      holderUid: "host",
+      takerUid: "member",
+      rowVersion: 1,
+    });
+    expect(serverHandoff("host", "a")?.status).toBe("open");
+    expect(idsOf(viewOf(host).outgoing)).toEqual([A_ID]);
+    expect(viewOf(host).incoming).toEqual([]);
+    expect(idsOf(viewOf(member).incoming)).toEqual([A_ID]);
+    // Not for the third member to answer; the item is marked for everyone.
+    expect(viewOf(third).incoming).toEqual([]);
+    expect(idsOf(viewOf(third).openByItem.get("a") ?? [])).toEqual([A_ID]);
+    expect(viewOf(member).source).toBe("live");
+    expect(viewOf(member).people.get("host")).toMatchObject({
+      nickname: "ホスト",
+    });
+    // Nothing moves while the offer is open, and nothing waits in the outbox.
+    expect([host, member, third].flatMap((each) => each.handoffMoves)).toEqual(
+      [],
+    );
+    expect(host.outbox()).toEqual([]);
+  });
+
+  it("moves the item from the holder's list to the list of whoever accepted", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+
+    const accepted = await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+
+    expect(accepted).toMatchObject({ status: "accepted", rowVersion: 2 });
+    expect(member.handoffMoves).toEqual([
+      { dayKey: DAY, itemId: "a", move: "add" },
+    ]);
+    expect(host.handoffMoves).toEqual([
+      { dayKey: DAY, itemId: "a", move: "remove" },
+    ]);
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(listOf(host)).toEqual(["b"]);
+    // The item waits with whoever received it until it is dealt with.
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(viewOf(host).entrusted).toEqual([]);
+    expect(viewOf(member).incoming).toEqual([]);
+    expect(viewOf(host).outgoing).toEqual([]);
+    // The item's own document is not touched by a handoff.
+    expect(world.items.get(ROOM_ID)?.get("a")?.rowVersion).toBe(1);
+  });
+
+  it("is over once whoever received the item has dealt with it", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "done");
+    await settle();
+
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "done",
+      rowVersion: 3,
+    });
+    expect(viewOf(member).entrusted).toEqual([]);
+    // Each side changed its list once, when the offer was accepted.
+    expect(member.handoffMoves).toHaveLength(1);
+    expect(host.handoffMoves).toHaveLength(1);
+    expect(listOf(member)).toEqual(["c", "a"]);
+  });
+
+  it("changes no list when it is declined or cancelled", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "decline");
+    await settle();
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "declined",
+      respondedByUid: "member",
+    });
+
+    // The same document is opened again for the next offer.
+    await host.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await settle();
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "open",
+      takerUid: "third",
+      rowVersion: 3,
+    });
+    await host.sync.answerHandoff(ROOM_ID, A_ID, "cancel");
+    await settle();
+
+    expect(serverHandoff("host", "a")?.status).toBe("cancelled");
+    expect(host.handoffMoves).toEqual([]);
+    expect(member.handoffMoves).toEqual([]);
+    expect(listOf(host)).toEqual(["a", "b"]);
+    expect(viewOf(host).outgoing).toEqual([]);
+    expect(viewOf(member).incoming).toEqual([]);
+  });
+});
+
+describe("an offer to take an item over", () => {
+  it("puts the item into the taker's list at once, and takes it out of the holder's on acceptance", async () => {
+    const [host, member] = await three();
+
+    await member.sync.proposeHandoff(ROOM_ID, take("a"));
+    await settle();
+
+    expect(serverHandoff("host", "a")).toMatchObject({
+      kind: "take",
+      status: "open",
+      takerUid: "member",
+      createdByUid: "member",
+    });
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(listOf(host)).toEqual(["a", "b"]);
+    expect(idsOf(viewOf(host).incoming)).toEqual([A_ID]);
+    expect(idsOf(viewOf(member).outgoing)).toEqual([A_ID]);
+
+    await host.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+
+    expect(listOf(host)).toEqual(["b"]);
+    expect(member.handoffMoves).toHaveLength(1);
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+  });
+
+  it("leaves the holder's list alone when the holder declines", async () => {
+    const [host, member] = await three();
+    await member.sync.proposeHandoff(ROOM_ID, take("a"));
+    await settle();
+
+    await host.sync.answerHandoff(ROOM_ID, A_ID, "decline");
+    await settle();
+
+    expect(listOf(host)).toEqual(["a", "b"]);
+    expect(host.handoffMoves).toEqual([]);
+    // What the taker put into its own list stays the taker's to remove.
+    expect(listOf(member)).toEqual(["c", "a"]);
+  });
+});
+
+describe("an offer to anyone", () => {
+  it("goes to whoever accepts first; the other one's list stays as it is", async () => {
+    const [host, member, third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a", null));
+    await settle();
+    expect(idsOf(viewOf(member).incoming)).toEqual([A_ID]);
+    expect(idsOf(viewOf(third).incoming)).toEqual([A_ID]);
+
+    const first = member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    const second = refusal(third.sync.answerHandoff(ROOM_ID, A_ID, "accept"));
+    await first;
+    const error = await second;
+    await settle();
+
+    expect(error.code).toBe("handoff_already_settled");
+    expect(error).toMatchObject({
+      handoff: { status: "accepted", respondedByUid: "member" },
+    });
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "accepted",
+      respondedByUid: "member",
+      takerUid: null,
+    });
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(listOf(third)).toEqual([]);
+    expect(third.handoffMoves).toEqual([]);
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(viewOf(third).entrusted).toEqual([]);
+  });
+
+  it("reads the document after a refusal of the rules to tell what happened", async () => {
+    const [host, member, third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a", null));
+    await settle();
+    // The member's acceptance reaches the server while the third member's
+    // device still shows the offer as open; the rules refuse the late write.
+    world.holdListeners();
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    world.failNext("changeHandoff", new SharingServerError("not_authorized"), {
+      sent: true,
+    });
+
+    const error = await refusal(
+      third.sync.answerHandoff(ROOM_ID, A_ID, "accept"),
+    );
+    world.releaseListeners();
+    await settle();
+
+    expect(error.code).toBe("handoff_already_settled");
+    expect(calls("third getHandoff")).toBe(1);
+    expect(third.handoffMoves).toEqual([]);
+  });
+
+  it("says that the offer is gone when the document was deleted meanwhile", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    world.holdListeners();
+    await world.serverFor("host").deleteHandoffs(ROOM_ID, [A_ID]);
+
+    const error = await refusal(
+      member.sync.answerHandoff(ROOM_ID, A_ID, "accept"),
+    );
+    world.releaseListeners();
+    await settle();
+
+    expect(error.code).toBe("handoff_target_gone");
+    expect(member.handoffMoves).toEqual([]);
+    expect(member.room().handoffs?.incoming).toEqual([]);
+  });
+
+  it("keeps a refusal the document does not explain as it came", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    world.failNext("changeHandoff", new SharingServerError("not_authorized"), {
+      sent: true,
+    });
+
+    const error = await refusal(
+      member.sync.answerHandoff(ROOM_ID, A_ID, "accept"),
+    );
+
+    expect(error.code).toBe("not_authorized");
+    expect(serverHandoff("host", "a")?.status).toBe("open");
+  });
+});
+
+describe("what is checked before an offer is written", () => {
+  it("refuses a second offer while one is open or not dealt with", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+
+    const open = await refusal(
+      host.sync.proposeHandoff(ROOM_ID, give("a", "third")),
+    );
+    expect(open.code).toBe("handoff_already_settled");
+    expect(open).toMatchObject({ handoff: { status: "open" } });
+    const taking = await refusal(
+      member.sync.proposeHandoff(ROOM_ID, take("a")),
+    );
+    expect(taking.code).toBe("handoff_already_settled");
+
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    // The member holds the item now; the host's document is not dealt with.
+    const accepted = await refusal(
+      world
+        .serverFor("host")
+        .proposeHandoff(ROOM_ID, "host", give("a"))
+        .then((result) => {
+          if (result.outcome !== "written")
+            throw new SharingServerError("handoff_already_settled");
+        }),
+    );
+    expect(accepted.code).toBe("handoff_already_settled");
+    expect(serverHandoff("host", "a")?.rowVersion).toBe(2);
+  });
+
+  it("asks for the item to be in the list of whoever gives it", async () => {
+    const [host, member] = await three();
+
+    // Not in the host's own list.
+    const own = await refusal(host.sync.proposeHandoff(ROOM_ID, give("c")));
+    expect(own).toMatchObject({
+      code: "invalid_request",
+      message: HANDOFF_NOT_IN_LIST_TEXT,
+    });
+    // Not in the list the member watches of the host.
+    const theirs = await refusal(
+      member.sync.proposeHandoff(ROOM_ID, take("d")),
+    );
+    expect(theirs.message).toBe(HANDOFF_NOT_IN_LIST_TEXT);
+    expect(world.handoffs.get(ROOM_ID)?.size ?? 0).toBe(0);
+    expect(calls("host proposeHandoff")).toBe(0);
+    expect(calls("member proposeHandoff")).toBe(0);
+  });
+
+  it("asks for a day the room's settings name", async () => {
+    const [host] = await three();
+    const error = await refusal(
+      host.sync.proposeHandoff(ROOM_ID, { ...give("a"), dayKey: "9日目" }),
+    );
+    expect(error).toMatchObject({
+      code: "invalid_request",
+      message: HANDOFF_DAY_NOT_SHARED_TEXT,
+    });
+  });
+
+  it("says that the other side is gone when it is no member, or the item is not there", async () => {
+    const [host] = await three();
+    const stranger = await refusal(
+      host.sync.proposeHandoff(ROOM_ID, give("a", "stranger")),
+    );
+    expect(stranger.code).toBe("handoff_target_gone");
+    const missing = await refusal(
+      host.sync.proposeHandoff(ROOM_ID, give("missing")),
+    );
+    expect(missing.code).toBe("handoff_target_gone");
+    expect(calls("host proposeHandoff")).toBe(0);
+  });
+
+  it("finds out that the other side left when the rules refuse the offer", async () => {
+    const [host] = await three();
+    // The member leaves; the host's device has not heard of it yet.
+    world.holdListeners();
+    const room = world.rooms.get(ROOM_ID);
+    if (!room) throw new Error("no room");
+    world.rooms.set(ROOM_ID, {
+      ...room,
+      memberUids: room.memberUids.filter((uid) => uid !== "member"),
+    });
+
+    const error = await refusal(host.sync.proposeHandoff(ROOM_ID, give("a")));
+
+    expect(error.code).toBe("handoff_target_gone");
+    expect(serverHandoff("host", "a")).toBeUndefined();
+    world.releaseListeners();
+  });
+});
+
+describe("without a connection", () => {
+  it("refuses every step with the reason, and keeps nothing to send later", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const writes = world.calls.length;
+
+    offline();
+    await clock.settle(1_000);
+    const proposed = await refusal(
+      host.sync.proposeHandoff(ROOM_ID, give("b")),
+    );
+    const answered = await refusal(
+      member.sync.answerHandoff(ROOM_ID, A_ID, "accept"),
+    );
+
+    expect(proposed).toMatchObject({ code: "network", notApplied: true });
+    expect(answered).toMatchObject({ code: "network", notApplied: true });
+    expect(
+      world.calls.slice(writes).filter((call) => /Handoff/.test(call)),
+    ).toEqual([]);
+    expect(host.outbox()).toEqual([]);
+    expect(member.outbox()).toEqual([]);
+    // The offers stay on the screens as they were last received.
+    expect(viewOf(member)).toMatchObject({ source: "kept" });
+    expect(idsOf(viewOf(member).incoming)).toEqual([A_ID]);
+    expect(idsOf(viewOf(host).outgoing)).toEqual([A_ID]);
+
+    world.down = null;
+    host.hint("online");
+    member.hint("online");
+    await clock.settle(60_000);
+    expect(viewOf(member).source).toBe("live");
+    expect(serverHandoff("host", "b")).toBeUndefined();
+    expect(serverHandoff("host", "a")?.status).toBe("open");
+  });
+
+  it("answers for a room that is not followed", async () => {
+    const [host] = await three();
+    const error = await refusal(
+      host.sync.proposeHandoff("another-room", give("a")),
+    );
+    expect(error).toMatchObject({ code: "network", notApplied: true });
+  });
+});
+
+describe("what a device keeps about the handoffs (SHR-DEC-063)", () => {
+  /** The same device after the app was opened again. */
+  const reopened = (before: SyncDevice, uid: string): SyncDevice => {
+    const source = before.source();
+    const options: Partial<SyncDeviceOptions> = {
+      items: before.items(),
+      replicas: before.stored(),
+      outbox: new Map(before.outboxStore),
+      sharedStates: {
+        maps: new Map(before.sharedStates.maps),
+        routes: new Map(before.sharedStates.routes),
+      },
+      shared: {
+        maps: { ...source.maps },
+        consistency: source.consistency,
+        executeModeItems: { ...source.executeModeItems },
+      },
+      handoffs: { records: before.handoffRecords },
+    };
+    before.sync.stop();
+    return device(uid, [], options);
+  };
+
+  it("does not take an item out again that the holder put back", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    expect(listOf(host)).toEqual(["b"]);
+
+    // The holder puts the item back into its own list.
+    host.save((draft) => {
+      draft.executeModeItems[host.room().eventName] = { [DAY]: ["b", "a"] };
+    });
+    await settle();
+    expect(listOf(host)).toEqual(["b", "a"]);
+
+    const again = reopened(host, "host");
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS * 3);
+
+    expect(listOf(again)).toEqual(["b", "a"]);
+    expect(again.handoffMoves).toEqual([]);
+    // Nor once whoever received it has dealt with it.
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "done");
+    await settle();
+    expect(listOf(again)).toEqual(["b", "a"]);
+  });
+
+  it("shows the offers from the copy before the server answers, and writes and moves nothing from it", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    host.sync.stop();
+    // Accepted while the holder's device was closed.
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+
+    offline();
+    const from = world.calls.length;
+    const again = reopened(host, "host");
+    await clock.settle(60_000);
+
+    expect(viewOf(again)).toMatchObject({ source: "kept" });
+    expect(idsOf(viewOf(again).outgoing)).toEqual([A_ID]);
+    expect(listOf(again)).toEqual(["a", "b"]);
+    expect(again.handoffMoves).toEqual([]);
+    expect(
+      world.calls.slice(from).filter((call) => /Handoff/.test(call)),
+    ).toEqual([]);
+
+    // Connected: the server's list replaces the copy, and the list follows.
+    world.down = null;
+    again.hint("online");
+    await clock.settle(60_000);
+    expect(viewOf(again).source).toBe("live");
+    expect(viewOf(again).outgoing).toEqual([]);
+    expect(listOf(again)).toEqual(["b"]);
+  });
+
+  it("is not shown to another account on the same device", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const kept = member.handoffRecords.get(ROOM_ID) as { uid: string };
+    expect(kept.uid).toBe("member");
+    member.sync.stop();
+
+    offline();
+    const other = device("third", [], {
+      handoffs: {
+        records: new Map([[ROOM_ID, { ...kept, uid: "someone-else" }]]),
+      },
+    });
+    await clock.settle(60_000);
+    expect(other.room().handoffs).toBeNull();
+  });
+
+  it("is thrown away when the room has ended", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    expect(member.handoffRecords.has(ROOM_ID)).toBe(true);
+
+    await world.serverFor("host").closeRoom(ROOM_ID);
+    await settle();
+
+    expect(member.room()).toMatchObject({ phase: "stopped", handoffs: null });
+    expect(member.handoffRecords.has(ROOM_ID)).toBe(false);
+    expect(host.handoffRecords.has(ROOM_ID)).toBe(false);
+  });
+
+  it("is written again only when its content changed", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const kept = member.handoffRecords.get(ROOM_ID);
+
+    // Signs of life of the members arrive; nothing of the handoffs changes.
+    world.announce(ROOM_ID);
+    await settle();
+    expect(member.handoffRecords.get(ROOM_ID)).toBe(kept);
+
+    await host.sync.answerHandoff(ROOM_ID, A_ID, "cancel");
+    await settle();
+    expect(member.handoffRecords.get(ROOM_ID)).not.toBe(kept);
+  });
+});
+
+describe("the offers a device does not use", () => {
+  /** A document as another client could have written it. */
+  const plant = (handoff: Partial<HandoffDocument>): void => {
+    const holderUid = handoff.holderUid ?? "host";
+    const itemId = handoff.itemId ?? "a";
+    const handoffId = handoffIdOf(holderUid, itemId);
+    const map =
+      world.handoffs.get(ROOM_ID) ?? new Map<string, HandoffDocument>();
+    map.set(handoffId, {
+      handoffId,
+      itemId,
+      dayKey: DAY,
+      holderUid,
+      takerUid: "member",
+      kind: "give",
+      status: "open",
+      createdByUid: holderUid,
+      respondedByUid: null,
+      rowVersion: 1,
+      createdAt: clock.now(),
+      updatedAt: clock.now(),
+      ...handoff,
+    });
+    world.handoffs.set(ROOM_ID, map);
+    world.announce(ROOM_ID);
+  };
+
+  it("ignores an offer of someone who is no member, of an unknown item or of another day", async () => {
+    const [, member] = await three();
+    plant({ itemId: "a", takerUid: "stranger" });
+    plant({ itemId: "b", dayKey: "9日目" });
+    plant({ itemId: "unknown" });
+    plant({ itemId: "c", holderUid: "third", takerUid: "member" });
+    await settle();
+
+    expect(idsOf(viewOf(member).incoming)).toEqual([handoffIdOf("third", "c")]);
+    expect([...viewOf(member).openByItem.keys()]).toEqual(["c"]);
+  });
+
+  it("no longer uses an offer once a party left the room", async () => {
+    const [host] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    expect(idsOf(viewOf(host).outgoing)).toEqual([A_ID]);
+
+    await world.serverFor("member").leaveRoom({
+      roomId: ROOM_ID,
+      uid: "member",
+      lists: { hostedRoomIds: [], joinedRoomIds: [] },
+    });
+    await settle();
+
+    expect(viewOf(host).outgoing).toEqual([]);
+    expect(viewOf(host).openByItem.size).toBe(0);
+  });
+
+  it("deletes the offer of an item that was deleted, on a party's device", async () => {
+    const [host, member, third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+
+    host.remove("a");
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS);
+
+    expect(serverHandoff("host", "a")).toBeUndefined();
+    // The third member is no party: its device leaves the document alone.
+    expect(calls("third deleteHandoffs")).toBe(0);
+    // Either party's device may be the one; both may try.
+    expect(
+      calls("host deleteHandoffs") + calls("member deleteHandoffs"),
+    ).toBeGreaterThan(0);
+    expect(viewOf(member).incoming).toEqual([]);
+    expect(viewOf(third).openByItem.size).toBe(0);
+  });
+});
+
+describe("the change of the own execute list", () => {
+  it("waits while the user is in the middle of something, and is made afterwards", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    host.moveAnswer = "later";
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    expect(listOf(host)).toEqual(["a", "b"]);
+
+    host.moveAnswer = null;
+    await clock.settle(HANDOFF_RETRY_MS + 1_000);
+
+    expect(listOf(host)).toEqual(["b"]);
+    expect(host.handoffMoves).toHaveLength(1);
+  });
+
+  it("waits for a day this device has not compared with the server (SHR-DEV-005)", async () => {
+    device("host", ["a", "b"]);
+    // A first device of the member sent a route and was lost.
+    const lost = device("member", ["c"]);
+    await settle();
+    lost.sync.stop();
+    // A second one holds another list: the user is asked which one counts.
+    const second = device("member", ["d"]);
+    await settle();
+    expect(second.room().routes?.restoreDays).toEqual([DAY]);
+
+    await world.serverFor("host").proposeHandoff(ROOM_ID, "host", give("a"));
+    await settle();
+    await second.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS * 2);
+
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(second.handoffMoves).toEqual([]);
+    expect(listOf(second)).toEqual(["d"]);
+
+    await second.sync.answerRouteRestore(ROOM_ID, "device");
+    await settle();
+
+    expect(second.handoffMoves).toEqual([
+      { dayKey: DAY, itemId: "a", move: "add" },
+    ]);
+    expect(listOf(second)).toEqual(["d", "a"]);
+  });
+
+  it("is worked out but not made while the application offers no way to", async () => {
+    const host = device("host", ["a", "b"], { handoffs: { moves: false } });
+    const member = device("member", ["c"], { handoffs: { moves: false } });
+    await settle();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+
+    expect(listOf(host)).toEqual(["a", "b"]);
+    expect(listOf(member)).toEqual(["c"]);
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    // Nothing is recorded as done: a later version makes the change.
+    expect(member.handoffRecords.get(ROOM_ID)).toMatchObject({ applied: {} });
+    expect(host.handoffRecords.get(ROOM_ID)).toMatchObject({ applied: {} });
+  });
+});
+
+describe("an item that was received and handed on (SHR-DEC-059)", () => {
+  const MEMBER_A = handoffIdOf("member", "a");
+
+  it("closes the first handoff once the next one was accepted", async () => {
+    const [host, member, third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    await clock.settle(5_000);
+
+    await member.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await settle();
+    // Still the member's to deal with while the next offer is open.
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+
+    await third.sync.answerHandoff(ROOM_ID, MEMBER_A, "accept");
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS);
+
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "done",
+      respondedByUid: "member",
+    });
+    expect(serverHandoff("member", "a")?.status).toBe("accepted");
+    expect(listOf(member)).toEqual(["c"]);
+    expect(listOf(third)).toEqual(["a"]);
+    expect(viewOf(member).entrusted).toEqual([]);
+    expect(idsOf(viewOf(third).entrusted)).toEqual([MEMBER_A]);
+    expect(calls("member changeHandoff")).toBe(2);
+  });
+
+  it("leaves the first handoff as it is when the next one is declined or cancelled", async () => {
+    const [host, member, third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    await clock.settle(5_000);
+
+    await member.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await third.sync.answerHandoff(ROOM_ID, MEMBER_A, "decline");
+    await settle();
+    await member.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await member.sync.answerHandoff(ROOM_ID, MEMBER_A, "cancel");
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS);
+
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(listOf(member)).toEqual(["c", "a"]);
+  });
+});

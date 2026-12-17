@@ -232,6 +232,12 @@ export function startSharingRuntime(
       withRepository((repository) =>
         repository.saveMemberAdds(roomId, uid, itemIds),
       ),
+    readHandoffRecord: (roomId) =>
+      withRepository((repository) => repository.readHandoffRecord(roomId)),
+    storeHandoffRecord: (roomId, record) =>
+      withRepository((repository) =>
+        repository.saveHandoffRecord(roomId, record),
+      ),
     applyEventIdentityChange: async (change) => {
       const changed = await withRepository((repository) =>
         repository.applyEventIdentityChange(change),

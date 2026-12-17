@@ -150,6 +150,12 @@ export interface MapRouteRoom {
    * them (`delivered`): for the marks worked out from them (SHR-DEC-034).
    */
   routesWatched?: (delivered: boolean) => void;
+  /**
+   * The days the room's settings name changed, or a day of this account's
+   * routes was compared with the server for the first time: for what waits
+   * for either (the handoffs of the room, protocol 5.11).
+   */
+  daysChanged?: () => void;
 }
 
 export interface MapRouteSession {
@@ -174,6 +180,17 @@ export interface MapRouteSession {
   answerRouteRestore(choice: RouteRestoreChoice): Promise<void>;
   maps(): RoomMapShareView;
   routes(): RoomRouteShareView;
+  /**
+   * The days the room's per-day settings name (protocol 3.10), as the server
+   * last told; null until it has.
+   */
+  sharedDays(): ReadonlySet<string> | null;
+  /**
+   * Whether this account's route of a day was compared with the server's on
+   * this device (SHR-DEV-005). Until then nothing changes the day's execute
+   * list from outside.
+   */
+  routeCompared(day: string): boolean;
 }
 
 const IDLE_MAPS: RoomMapShareView = {
@@ -253,6 +270,7 @@ export function createMapRouteSession(
         if (record.mapId === MAPS_SEEDED_STATE_ID) seeded = seedStored = true;
         else mapStates.set(record.mapId, record);
       for (const record of routes) routeStates.set(record.dayKey, record);
+      if (routes.length) room.daysChanged?.();
     },
     // Without the records everything is compared with the server anew: a
     // host's device then receives first, which never removes a map.
@@ -318,6 +336,22 @@ export function createMapRouteSession(
   // What the server holds. Null and undefined: not known (yet, or any more).
   let catalogs: MapCatalogEntry[] | null = null;
   let layout: LayoutRead | undefined;
+  /**
+   * The days the room's per-day settings named when they were last read;
+   * null until then. Kept while `layout` is being read again.
+   */
+  let knownDays: ReadonlySet<string> | null = null;
+  let dayText = "";
+  /** After every assignment of `layout`: tells when its days changed. */
+  const noteDays = (): void => {
+    if (!layout || layout === "unreadable") return;
+    const days = Object.keys(layout.days).sort();
+    const text = JSON.stringify(days);
+    if (knownDays && text === dayText) return;
+    dayText = text;
+    knownDays = new Set(days);
+    room.daysChanged?.();
+  };
   let mapView: RoomMapShareView = IDLE_MAPS;
   let seen: Seen | null = null;
   /** A member's own request is being saved: its commit is not a change. */
@@ -557,6 +591,7 @@ export function createMapRouteSession(
         if (seedBlocked || !application.readEventMaps(eventName)) return;
         catalogs = await server.listMaps(roomId);
         layout = await server.getLayout(roomId);
+        noteDays();
         if (!(await bringIn())) {
           seedBlocked = true;
           setMaps({
@@ -572,7 +607,10 @@ export function createMapRouteSession(
       if (!source) return;
       seen = seenOf(source);
       if (!catalogs) catalogs = await server.listMaps(roomId);
-      if (layout === undefined) layout = await server.getLayout(roomId);
+      if (layout === undefined) {
+        layout = await server.getLayout(roomId);
+        noteDays();
+      }
       const problems: string[] = [];
       const { mapKeys, excluded } = selectShareableMaps(source);
       for (const entry of excluded)
@@ -656,6 +694,7 @@ export function createMapRouteSession(
         const rowVersion = (layout?.rowVersion ?? 0) + 1;
         await server.putLayout(roomId, uid, built.days, rowVersion);
         layout = { days: built.days, rowVersion };
+        noteDays();
       }
       sendDelay = 0;
       denials = 0;
@@ -667,6 +706,7 @@ export function createMapRouteSession(
       // What the server holds is read again before the next try.
       catalogs = null;
       layout = undefined;
+      noteDays();
       const refused = isSharingServerError(error, "not_authorized");
       denials = refused ? denials + 1 : 0;
       if (denials >= DENIAL_LIMIT) {
@@ -763,6 +803,8 @@ export function createMapRouteSession(
     };
     routeStates.set(dayKey, record);
     void store.storeRouteStates([record]).catch(() => {});
+    // The day counts as compared from now on.
+    if (!current) room.daysChanged?.();
   };
   /** What the server holds of this account's routes, read again. */
   const readOwnRoutes = async (): Promise<void> => {
@@ -1074,6 +1116,7 @@ export function createMapRouteSession(
           server.watchLayout(roomId, {
             next: (value) => {
               layout = value;
+              noteDays();
               receive();
             },
             error: room.listenerFailed,
@@ -1138,6 +1181,7 @@ export function createMapRouteSession(
       if (host) {
         catalogs = null;
         layout = undefined;
+        noteDays();
         send();
       } else receive();
       sendRoutes();
@@ -1172,5 +1216,7 @@ export function createMapRouteSession(
     },
     maps: () => mapView,
     routes: () => routeView,
+    sharedDays: () => knownDays,
+    routeCompared: (day) => compared(day),
   };
 }

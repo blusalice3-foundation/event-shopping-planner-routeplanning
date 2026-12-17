@@ -259,6 +259,26 @@ export interface MemberAddsRecord {
 }
 
 /**
+ * The key, in the store `sharingRoomState`, of what a device keeps about the
+ * handoffs of a room (`sharing-fs-v3`, SHR-DEC-063; design 5.2): the handoffs
+ * it last received, and up to which version of each it has changed its own
+ * execute list. A room ID cannot contain "/", so no room has such a key.
+ */
+export const handoffRecordKey = (roomId: string): string =>
+  `handoffs/${roomId}`;
+
+/** The stored form of that record (store `sharingRoomState`). */
+export interface HandoffStateRecord {
+  schemaVersion: typeof SHARING_RECORD_SCHEMA_VERSION;
+  /** The key (`handoffRecordKey`), not the room's ID. */
+  roomId: string;
+  room: string;
+  /** A `HandoffDeviceRecord`; read with `parseHandoffDeviceRecord`. */
+  record: unknown;
+  updatedAt: number;
+}
+
+/**
  * The key of the rooms whose candidate list hides the items other members
  * hold, as the user chose on this device (store `sharingRoomState`).
  */
@@ -392,6 +412,14 @@ export interface SharingRuntime {
     uid: string,
     itemIds: readonly string[],
   ): Promise<void>;
+  /**
+   * What this device keeps about the handoffs of a room, as stored (a
+   * `HandoffDeviceRecord`, to be read with `parseHandoffDeviceRecord`); null
+   * when there is none.
+   */
+  readHandoffRecord(roomId: string): Promise<unknown>;
+  /** Stores the record; null deletes it. */
+  storeHandoffRecord(roomId: string, record: unknown): Promise<void>;
   applyEventIdentityChange(change: LocalEventIdentityChange): Promise<void>;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
   removeRoom(roomId: string): Promise<void>;

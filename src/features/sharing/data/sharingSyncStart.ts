@@ -45,6 +45,10 @@ export function startSharingSync(
           // The marks of the other members' execute lists come from their
           // routes, so they exist where routes are shared.
           placements: runtime,
+          // The handoffs name days and execute lists, so they exist where
+          // routes are shared. Nothing changes this device's execute lists
+          // yet: the application offers no way to (plan 11.3, stage 5).
+          handoffs: { store: runtime },
         }
       : {}),
     ...(sheet ? { hostState: { application: sheet, store: runtime } } : {}),

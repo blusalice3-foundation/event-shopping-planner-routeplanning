@@ -24,7 +24,16 @@ export type SharingServerErrorCode =
   | "invalid_request"
   | "quota_exceeded"
   | "network"
-  | "host_must_close_room";
+  | "host_must_close_room"
+  /**
+   * A step of a handoff found the offer in a state it cannot start from:
+   * someone else accepted first, it was cancelled or declined, or an offer
+   * for the same holder and item is still open or not dealt with
+   * (`sharing-fs-v3`, SHR-DEC-060, SHR-DEC-064).
+   */
+  | "handoff_already_settled"
+  /** The other member, the item or the offer itself is no longer there. */
+  | "handoff_target_gone";
 
 const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
   not_authenticated: "ログインが必要です。",
@@ -57,6 +66,10 @@ const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
     "サーバーと通信できませんでした。通信の状態を確かめて、もう一度お試しください。",
   host_must_close_room:
     "作成した人は退出できません。共有ルームを終了してください。",
+  handoff_already_settled:
+    "この受け渡しは、すでに決まっています（ほかの人が先に受けた、取り消された、断られた、または、まだ終わっていない受け渡しがあります）。",
+  handoff_target_gone:
+    "受け渡しの相手、アイテム、または申し出が、見つかりません（退出した、削除された、などの場合です）。",
 };
 
 /** The sentence for a code alone (a room that stopped for that reason). */

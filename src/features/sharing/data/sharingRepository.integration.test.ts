@@ -7,6 +7,7 @@ import {
   PLACEMENT_FILTER_ROOM_LIMIT,
   SHARING_DEVICE_SETTINGS_KEY,
   SHARING_PLACEMENT_FILTER_KEY,
+  handoffRecordKey,
   mapsSeededRecord,
   memberAddsKey,
   placementSnapshotKey,
@@ -695,6 +696,98 @@ describe("the adds of a member the room has not confirmed", () => {
 
     expect(await repository.readMemberAdds("room", "me")).toEqual([]);
     expect(await repository.readMemberAdds("other", "me")).toEqual(["y"]);
+  });
+});
+
+describe("what a device keeps about the handoffs of a room (SHR-DEC-063)", () => {
+  const readRaw = () =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readonly",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).getAll(),
+        ),
+    );
+  const putRaw = (value: unknown) =>
+    runSharingTransaction(
+      db,
+      [SHARING_STORES.roomState],
+      "readwrite",
+      (transaction) =>
+        sharingRequest(
+          transaction.objectStore(SHARING_STORES.roomState).put(value),
+        ),
+    );
+  /** As the sync session hands it over; the repository does not look inside. */
+  const record = {
+    uid: "me",
+    applied: { "holder_item-1": 2 },
+    copy: { receivedAt: 90, handoffs: [], people: [] },
+  };
+
+  it("is none while nothing was stored", async () => {
+    expect(await repository.readHandoffRecord("room")).toBeNull();
+  });
+
+  it("is stored in one record per room, replaced, and deleted with null", async () => {
+    await repository.saveHandoffRecord("room", record);
+    await repository.saveHandoffRecord("other", { ...record, uid: "you" });
+    expect(await repository.readHandoffRecord("room")).toEqual(record);
+    expect(await readRaw()).toEqual([
+      {
+        schemaVersion: 1,
+        roomId: handoffRecordKey("other"),
+        room: "other",
+        record: { ...record, uid: "you" },
+        updatedAt: 100,
+      },
+      {
+        schemaVersion: 1,
+        roomId: handoffRecordKey("room"),
+        room: "room",
+        record,
+        updatedAt: 100,
+      },
+    ]);
+    // The key holds "/", which no room ID does.
+    expect(handoffRecordKey("room")).toBe("handoffs/room");
+
+    await repository.saveHandoffRecord("room", { ...record, applied: {} });
+    expect(await repository.readHandoffRecord("room")).toEqual({
+      ...record,
+      applied: {},
+    });
+    await repository.saveHandoffRecord("room", null);
+    expect(await repository.readHandoffRecord("room")).toBeNull();
+    expect(await repository.readHandoffRecord("other")).toEqual({
+      ...record,
+      uid: "you",
+    });
+    expect(await readRaw()).toHaveLength(1);
+  });
+
+  it("does not use a record this version cannot read", async () => {
+    for (const unknown of [
+      { schemaVersion: 2, room: "room", record },
+      { schemaVersion: 1, room: "other", record },
+      { schemaVersion: 1, record },
+    ]) {
+      await putRaw({ ...unknown, roomId: handoffRecordKey("room") });
+      expect(await repository.readHandoffRecord("room")).toBeNull();
+    }
+  });
+
+  it("goes with the room when the device takes it off", async () => {
+    await repository.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    await repository.saveHandoffRecord("room", record);
+    await repository.saveHandoffRecord("other", record);
+
+    await repository.removeRoom("room");
+
+    expect(await repository.readHandoffRecord("room")).toBeNull();
+    expect(await repository.readHandoffRecord("other")).toEqual(record);
   });
 });
 

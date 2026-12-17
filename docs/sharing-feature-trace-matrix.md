@@ -7,7 +7,8 @@
 > itemの追加（`SHR-ADD-*`）の12件と、実行列のitemの受け渡し（`SHR-HAND-*`）の18件を足した（2026-12-17。
 > 17章、18章。`sharing-fs-v3`。rulesとrulesの試験、追加のclientの土台とその試験を、2026-12-17に作った。
 > 同じ日に、1件ずつの追加の見分け方と、端末の控えの試験を足し、追加の画面と、その試験を作った。
-> 受け渡しのclientは、未実装）
+> 受け渡しのclientは、申し出の読み書き、状態の計算、監視、端末の記録と、その試験まで作った（18章の
+> 「段4で作った試験」）。受け渡しの画面は、未実装）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -549,10 +550,13 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 
 ## 18. 実行列のitemの受け渡し
 
-2026-12-17に、作ると決めた（要件4.15。server契約は`sharing-fs-v3`）。**未実装**である。rulesと、rulesの
-試験（`rules-handoffs.test.mjs`）は、2026-12-17に作り、emulatorで通った（実行計画11章の段1）。clientと、
-そのほかの試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`のままとする。列の読み方は、17章と
-同じである（期待結果は、検証計画6.2f）。性能は、測らないと決めた（`SHR-DEC-056`）。
+2026-12-17に、作ると決めた（要件4.15。server契約は`sharing-fs-v3`）。画面は、**未実装**である。rulesと、
+rulesの試験（`rules-handoffs.test.mjs`）は、2026-12-17に作り、emulatorで通った（実行計画11章の段1）。
+clientは、同じ日に、申し出の読み書き、状態の計算、監視、端末の記録と、その試験まで作った（段4。
+実行計画11.11。下の「段4で作った試験」）。利用者が操作できる画面と、端末の実行列を変える口が、
+まだ無いので、状態は、どの行も`NOT AVAILABLE`のままとする（要件は、画面までそろって、はじめて
+判定できる）。列の読み方は、17章と同じである（期待結果は、検証計画6.2f）。性能は、測らないと決めた
+（`SHR-DEC-056`）。
 
 この変更は、上の章の次の行の試験も変える見込みである。`sharing-fs-v3`のrelease候補では、判定し直す:
 `SHR-ROUTE-001`、`SHR-ROUTE-008`、`SHR-LIFE-002`、`SHR-LIFE-009`、`SHR-LIFE-010`（退出、remove、終了での
@@ -585,3 +589,23 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 rulesとunitの箇条）: 出し直しができないことと、申し出の文書の細部は`SHR-HAND-003`、続けて渡した
 ときの`done`は`SHR-HAND-010`、端末の控えは`SHR-HAND-009`と`SHR-HAND-015`、拒否の原因の区別は
 `SHR-HAND-003`と`SHR-HAND-016`、privacyの文面は`SHR-HAND-011`（integration。文面の試験）。
+
+段4で作った試験（2026-12-17。実行計画11.11。上の表の「自動」の列のうち、unitとemulatorの一部に
+当たる。表の「新規の`handoffs.test.ts`」は`src/features/sharing/domain/handoffs.test.ts`、
+「`sharingSync.test.ts`」と書いた受け渡しの試験は、分けたfile
+`src/features/sharing/data/sharingSync.handoffs.test.ts`にある。emulatorの試験は
+`src/features/sharing/data/sharingHandoff.emulator.test.ts`、端末の記録の保存は
+`sharingRepository.integration.test.ts`）:
+
+| 要件ID         | 段4の試験が確かめること                                                                                                                                                         | 段4では確かめていないこと                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `SHR-HAND-001` | `give`と`take`の申し出の作成（unit、作り物のserver、emulator）                                                                                                                  | 画面の操作（段6）                         |
+| `SHR-HAND-002` | 「誰でも」の申し出、文書の形（unit、emulator）                                                                                                                                  | 相手の一覧の画面（段6）                   |
+| `SHR-HAND-003` | 遷移、先着、開き直し、`open`／`accepted`の間は出せないこと、拒否の原因の区別（unit、作り物のserver、emulatorの同時の受諾）                                                      | 3つのbrowserでの試験（段6）               |
+| `SHR-HAND-004` | 成立で、受けた端末へ入り、渡した端末から外れること。各端末が、自分のrouteだけを送ること（代わりの口で。emulatorを含む）                                                         | appの実行列の口（段5）                    |
+| `SHR-HAND-005` | `take`を申し出た端末へ、すぐ入ること。応じなければ、渡す側は変わらないこと（代わりの口で）                                                                                      | appの実行列の口（段5）、印（段6）         |
+| `SHR-HAND-006` | 版ごとに1回。入れ直したitemを外さないこと。「後で」と答えた後に行うこと                                                                                                         | drag、範囲選択、dialogの間の判定（段5）   |
+| `SHR-HAND-009` | 受託アイテムの一覧が求まること。開き直した後も、控えから求まること                                                                                                              | iconの数、window（段7）                   |
+| `SHR-HAND-010` | 手動の`done`の書込。続けて渡したときの`done`                                                                                                                                    | 購入状態を変えたときの自動の`done`（段8） |
+| `SHR-HAND-015` | つながっていない間は断り、outboxへ入れず、表示が残ること。控えから書込と出し入れを行わないこと。日ごとの設定に無い日は申し出られないこと                                        | 送受信を担当していないtabの画面（段6）    |
+| `SHR-HAND-016` | itemが削除された申し出の削除。削除できる人（emulator）。当事者が退出した申し出を使わないこと。roomが終わると表示と端末の記録を消すこと。routeを比べ終わるまで出し入れを待つこと | 退出、remove、終了での削除（段10）        |

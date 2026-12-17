@@ -1,0 +1,578 @@
+/**
+ * The handoffs of one room on this device (protocol 5.11; SHR-HAND-001 to
+ * 018): watches the room's handoff documents while the room is followed,
+ * works out what the screens show, writes the steps the user takes, and
+ * keeps a copy of what it last received together with the record of what it
+ * already did to its own execute list (design 5.2, 19.3; SHR-DEC-063).
+ *
+ * Nothing here goes through the outbox: every write is made while the room
+ * is connected, or not at all (SHR-HAND-015). From a kept copy nothing is
+ * written and no execute list is changed.
+ */
+import {
+  buildHandoffCopy,
+  decideHandoffOffer,
+  decideHandoffStep,
+  describeHandoffs,
+  dueHandoffMoves,
+  handoffsToFinish,
+  HANDOFF_DAY_NOT_SHARED_TEXT,
+  HANDOFF_NOT_IN_LIST_TEXT,
+  HandoffRefusedError,
+  offerCounterpartUid,
+  offerHandoffId,
+  offerHolderUid,
+  orphanedHandoffIds,
+  parseHandoffDeviceRecord,
+  pruneHandoffApplied,
+  usableHandoffs,
+  type HandoffDecision,
+  type HandoffDeviceRecord,
+  type HandoffDocument,
+  type HandoffMove,
+  type HandoffOffer,
+  type HandoffPerson,
+  type HandoffStep,
+  type RoomHandoffView,
+} from "../domain/handoffs";
+import type { MemberDocument } from "../domain/roomDocuments";
+import {
+  isSharingServerError,
+  SharingServerError,
+} from "../domain/serverErrors";
+import type { SharingRuntime } from "../types";
+import type {
+  HandoffEntry,
+  HandoffWriteResult,
+  SharingServerApi,
+} from "./sharingServerApi";
+
+/** What could not be done now (a move, a cleanup) is tried again after this. */
+export const HANDOFF_RETRY_MS = 5_000;
+/** The kept copy is written again at least this often while lists arrive. */
+export const HANDOFF_COPY_GAP_MS = 2 * 60_000;
+
+/** What a change of this device's execute list came to. */
+export type HandoffMoveOutcome =
+  /** The list was changed. */
+  | "moved"
+  /** The list already was as the move wants it. */
+  | "unchanged"
+  /** The move cannot be made at all (the item is not of that day). */
+  | "refused"
+  /** Not now (the user is in the middle of something): asked again later. */
+  | "later";
+
+/**
+ * Puts one item into this device's execute list of a day, or takes it out.
+ * The session calls it once for each handoff and version. Until the
+ * application offers it, the session works the moves out and makes none.
+ */
+export interface HandoffRoutePort {
+  moveItem(
+    eventName: string,
+    move: Pick<HandoffMove, "itemId" | "dayKey" | "move">,
+  ): Promise<HandoffMoveOutcome>;
+}
+
+export type HandoffStore = Pick<
+  SharingRuntime,
+  "readHandoffRecord" | "storeHandoffRecord"
+>;
+
+export interface HandoffDependencies {
+  store: HandoffStore;
+  routes?: HandoffRoutePort;
+}
+
+/** What the sync session lends to the handoffs of one room. */
+export interface HandoffRoom {
+  roomId: string;
+  eventName: string;
+  uid: string;
+  server: SharingServerApi;
+  /** The room is followed and the server can be reached. */
+  live: () => boolean;
+  now: () => number;
+  /** Runs `work` after `ms` unless the room has ended by then. */
+  later: (work: () => void, ms: number) => void;
+  publish: () => void;
+  /** A listener ended: the room's connection decides what follows. */
+  listenerFailed: (error: unknown) => void;
+  /** The members of the room; null until the server has told. */
+  members: () => readonly MemberDocument[] | null;
+  /** What the room knows of an item. */
+  itemState: (itemId: string) => "here" | "deleted" | "unknown";
+  /** Whether the event on this device holds the item. */
+  hasItem: (itemId: string) => boolean;
+  /** The days the room's per-day settings name; null until known. */
+  days: () => ReadonlySet<string> | null;
+  /** The route of the day was compared with the server's (SHR-DEV-005). */
+  routeCompared: (dayKey: string) => boolean;
+  /**
+   * Whether a member's execute list of a day holds the item: this device's
+   * own list, or the route the server delivered. Null: not known.
+   */
+  holds: (uid: string, dayKey: string, itemId: string) => boolean | null;
+  /**
+   * Why the server refused a write that the document itself allows: the
+   * room, the membership, or the other side an offer names.
+   */
+  refusalCause: (
+    error: unknown,
+    counterpartUid: string | null,
+  ) => Promise<SharingServerError>;
+}
+
+export interface HandoffSession {
+  /** Attaches the listener; returns the function that detaches it. */
+  connect(): () => void;
+  /** Something the lists are worked out from may have changed. */
+  changed(): void;
+  /**
+   * The room stopped. `ended`: it is over for this device; what was kept
+   * about its handoffs is deleted.
+   */
+  stopped(ended: boolean): void;
+  view(): RoomHandoffView | null;
+  /** A new offer of this account. Rejects with a `SharingServerError`. */
+  propose(offer: HandoffOffer): Promise<HandoffDocument>;
+  /** A step of this account on an offer. Rejects likewise. */
+  answer(handoffId: string, step: HandoffStep): Promise<HandoffDocument>;
+}
+
+/** The refusals after which the document is read to find out what happened. */
+const REFUSALS: readonly string[] = [
+  "not_authorized",
+  "revision_conflict",
+  "invalid_request",
+];
+
+const offline = (): SharingServerError => {
+  const error = new SharingServerError("network");
+  error.notApplied = true;
+  return error;
+};
+
+const resultOf = (decision: HandoffDecision): HandoffWriteResult =>
+  decision.outcome === "write"
+    ? { outcome: "written", handoff: decision.handoff }
+    : decision;
+
+const signatureOf = (
+  source: string,
+  handoffs: readonly HandoffDocument[],
+  people: readonly HandoffPerson[],
+): string =>
+  JSON.stringify([
+    source,
+    handoffs.map((handoff) => [
+      handoff.handoffId,
+      handoff.rowVersion,
+      handoff.status,
+      handoff.createdAt,
+      handoff.updatedAt,
+    ]),
+    people.map(({ uid, nickname, color }) => [uid, nickname, color]),
+  ]);
+
+export function createHandoffSession(
+  room: HandoffRoom,
+  dependencies: HandoffDependencies,
+): HandoffSession {
+  const { roomId, eventName, uid, server } = room;
+  const { store } = dependencies;
+  const routes = dependencies.routes ?? null;
+
+  /** What the listener last delivered; null before the first delivery. */
+  let entries: readonly HandoffEntry[] | null = null;
+  let receivedAt: number | null = null;
+  /** `entries` came in this connection, and the listener is attached. */
+  let fresh = false;
+  /** The room is over for this device. */
+  let over = false;
+  let record: HandoffDeviceRecord = { uid, applied: {}, copy: null };
+  /** The stored record has been read (or could not be). */
+  let recordRead = false;
+  /** What of the record the sharing database holds, as a text. */
+  let storedText: string | null = null;
+  let storing: Promise<void> = Promise.resolve();
+  /** The content of the kept copy, and the time it names. */
+  let keptText: string | null = null;
+  let keptAt = 0;
+  let current: RoomHandoffView | null = null;
+  let currentText = "";
+  let scheduled = false;
+  let moving = false;
+  /** The moves that wait for a later try, by handoff and version. */
+  const waiting = new Set<string>();
+  /** The cleanups and closings in progress, by handoff (and version). */
+  const tidying = new Set<string>();
+
+  const persist = (): void => {
+    if (!recordRead || over) return;
+    const text = JSON.stringify(record);
+    if (text === storedText) return;
+    storedText = text;
+    const snapshot = structuredClone(record);
+    // Without the record the device shows no handoff before the server has
+    // answered, and may repeat a move it has made; sharing goes on.
+    storing = storing
+      .then(() => store.storeHandoffRecord(roomId, snapshot))
+      .catch(() => {
+        storedText = null;
+      });
+  };
+
+  void store
+    .readHandoffRecord(roomId)
+    .then(parseHandoffDeviceRecord, () => null)
+    .then((stored) => {
+      // Another account's record is not this account's to use.
+      if (stored && stored.uid === uid && !over) {
+        storedText = JSON.stringify(stored);
+        if (!record.copy && stored.copy) {
+          keptText = signatureOf(
+            "copy",
+            stored.copy.handoffs,
+            stored.copy.people,
+          );
+          keptAt = stored.copy.receivedAt;
+        }
+        record = {
+          uid,
+          // What this session has done meanwhile stands.
+          applied: { ...stored.applied, ...record.applied },
+          copy: record.copy ?? stored.copy,
+        };
+      }
+      recordRead = true;
+      // What was worked out before the record was read is stored now.
+      persist();
+      recompute();
+    });
+
+  const readable = (): HandoffDocument[] =>
+    (entries ?? []).flatMap((entry) => (entry.handoff ? [entry.handoff] : []));
+
+  /** The offers of the room whose item this device takes in or gives away. */
+  const runMoves = (usable: readonly HandoffDocument[]): void => {
+    if (!routes || moving) return;
+    const due = dueHandoffMoves(usable, uid, record.applied).find(
+      (move) =>
+        // A day this device has not compared with the server waits.
+        room.routeCompared(move.dayKey) &&
+        !waiting.has(`${move.handoffId}:${move.rowVersion}`),
+    );
+    if (!due) return;
+    const key = `${due.handoffId}:${due.rowVersion}`;
+    const retry = (): void => {
+      waiting.add(key);
+      room.later(() => {
+        waiting.delete(key);
+        recompute();
+      }, HANDOFF_RETRY_MS);
+    };
+    moving = true;
+    void routes
+      .moveItem(eventName, {
+        itemId: due.itemId,
+        dayKey: due.dayKey,
+        move: due.move,
+      })
+      .then((outcome) => {
+        if (outcome === "later") {
+          retry();
+          return;
+        }
+        // Done once for this version, whatever became of the list since.
+        record = {
+          ...record,
+          applied: { ...record.applied, [due.handoffId]: due.rowVersion },
+        };
+        persist();
+      }, retry)
+      .then(() => {
+        moving = false;
+        // The next move, worked out from what holds by now.
+        recompute();
+      });
+  };
+
+  /** Once at a time for one key; the key is free again after a while. */
+  const tidy = (key: string, work: () => Promise<unknown>): void => {
+    if (tidying.has(key)) return;
+    tidying.add(key);
+    void work().then(
+      () => {},
+      () => {},
+    );
+    // Whether it worked shows in what the listener delivers. Should the
+    // document still ask for it after a while, it is tried again.
+    room.later(() => tidying.delete(key), HANDOFF_RETRY_MS);
+  };
+
+  /** What a device does by itself once the server's list is in. */
+  const act = (usable: readonly HandoffDocument[]): void => {
+    if (!recordRead) return;
+    const present = new Set((entries ?? []).map((entry) => entry.handoffId));
+    const pruned = pruneHandoffApplied(record.applied, present);
+    if (pruned !== record.applied) {
+      record = { ...record, applied: { ...pruned } };
+      persist();
+    }
+    // An offer whose item was deleted is deleted by a party's device.
+    for (const handoffId of orphanedHandoffIds(
+      readable(),
+      uid,
+      (itemId) => room.itemState(itemId) === "deleted",
+    ))
+      tidy(`delete:${handoffId}`, () =>
+        server.deleteHandoffs(roomId, [handoffId]),
+      );
+    // An item this account received and handed on (SHR-DEC-059).
+    for (const handoff of handoffsToFinish(usable, uid))
+      tidy(`done:${handoff.handoffId}:${handoff.rowVersion}`, () =>
+        server.changeHandoff(roomId, uid, handoff.handoffId, "done"),
+      );
+    runMoves(usable);
+  };
+
+  function recompute(): void {
+    scheduled = false;
+    if (over) return;
+    const members = room.members();
+    const days = room.days();
+    let next: RoomHandoffView | null = null;
+    let text = "";
+    if (entries && members && days) {
+      const live = fresh && room.live();
+      const usable = usableHandoffs(readable(), {
+        activeUids: new Set(members.map((member) => member.uid)),
+        itemExists: (itemId) => room.itemState(itemId) === "here",
+        days,
+      });
+      const people: HandoffPerson[] = members.map(
+        ({ uid: account, nickname, color }) => ({
+          uid: account,
+          nickname,
+          color,
+        }),
+      );
+      const source = live ? "live" : "kept";
+      text = signatureOf(source, usable, people);
+      if (text !== currentText)
+        next = {
+          source,
+          asOf: receivedAt,
+          ...describeHandoffs(usable, uid),
+          people: new Map(people.map((person) => [person.uid, person])),
+        };
+      if (live) {
+        // What the device shows before the server answers the next time.
+        // Written when its content changed, and otherwise only now and then
+        // (for the time it names).
+        const copy = buildHandoffCopy(
+          usable,
+          uid,
+          people,
+          receivedAt ?? room.now(),
+        );
+        const copyText = signatureOf("copy", copy.handoffs, copy.people);
+        if (
+          copyText !== keptText ||
+          copy.receivedAt - keptAt >= HANDOFF_COPY_GAP_MS
+        ) {
+          keptText = copyText;
+          keptAt = copy.receivedAt;
+          record = { ...record, copy };
+          persist();
+        }
+        act(usable);
+      }
+    } else if (record.copy) {
+      // Nothing was received in this session yet: the kept copy, without
+      // the items this device no longer has.
+      const usable = record.copy.handoffs.filter((handoff) =>
+        room.hasItem(handoff.itemId),
+      );
+      text = signatureOf("kept", usable, record.copy.people);
+      if (text !== currentText)
+        next = {
+          source: "kept",
+          asOf: record.copy.receivedAt,
+          ...describeHandoffs(usable, uid),
+          people: new Map(
+            record.copy.people.map((person) => [person.uid, person]),
+          ),
+        };
+    }
+    if (text === currentText) return;
+    currentText = text;
+    current = next;
+    room.publish();
+  }
+
+  /** Puts what a write or a read told about one handoff into the list. */
+  const takeIn = (handoffId: string, handoff: HandoffDocument | null): void => {
+    if (!entries) return;
+    const others = entries.filter((entry) => entry.handoffId !== handoffId);
+    const known = entries.find((entry) => entry.handoffId === handoffId);
+    // The listener may have delivered the same or a later version already.
+    if (
+      handoff &&
+      known?.handoff &&
+      known.handoff.rowVersion >= handoff.rowVersion
+    )
+      return;
+    entries = handoff ? [...others, { handoffId, handoff }] : others;
+    recompute();
+  };
+
+  /**
+   * Sends a write. A refusal may be the rules' answer to a write that lost
+   * against another one: the document is read, and decides (protocol 5.11).
+   */
+  const write = async (
+    handoffId: string,
+    send: () => Promise<HandoffWriteResult>,
+    decide: (current: HandoffDocument | null) => HandoffDecision,
+    counterpartUid: string | null,
+  ): Promise<HandoffDocument> => {
+    let result: HandoffWriteResult;
+    try {
+      result = await send();
+    } catch (error) {
+      if (!isSharingServerError(error) || !REFUSALS.includes(error.code))
+        throw error;
+      let entry: HandoffEntry;
+      try {
+        entry = await server.getHandoff(roomId, handoffId);
+      } catch (failure) {
+        throw isSharingServerError(failure, "not_authorized")
+          ? await room.refusalCause(failure, counterpartUid)
+          : failure;
+      }
+      const decision = decide(entry.handoff);
+      // The document allows the write: something else refused it.
+      if (decision.outcome === "write")
+        throw await room.refusalCause(error, counterpartUid);
+      result = resultOf(decision);
+    }
+    switch (result.outcome) {
+      case "written":
+      case "same-state":
+        takeIn(handoffId, result.handoff);
+        return result.handoff;
+      case "settled":
+        takeIn(handoffId, result.handoff);
+        throw new HandoffRefusedError(
+          "handoff_already_settled",
+          result.handoff,
+        );
+      case "gone":
+        takeIn(handoffId, null);
+        throw new HandoffRefusedError("handoff_target_gone", null);
+      case "forbidden":
+        throw new SharingServerError("not_authorized");
+      default:
+        throw new SharingServerError("invalid_request");
+    }
+  };
+
+  /** Writes are made from the server's list of this connection only. */
+  const writable = (): boolean => fresh && room.live() && !over;
+
+  return {
+    connect() {
+      over = false;
+      const release = server.watchHandoffs(roomId, {
+        next: (delivered) => {
+          entries = delivered;
+          receivedAt = room.now();
+          fresh = true;
+          recompute();
+        },
+        error: (error) => {
+          fresh = false;
+          room.listenerFailed(error);
+        },
+      });
+      return () => {
+        fresh = false;
+        release();
+        recompute();
+      };
+    },
+    changed() {
+      if (scheduled || over) return;
+      scheduled = true;
+      queueMicrotask(recompute);
+    },
+    stopped(ended) {
+      fresh = false;
+      if (!ended) {
+        recompute();
+        return;
+      }
+      // The room is over: nothing of its handoffs is shown or kept.
+      over = true;
+      entries = null;
+      record = { uid, applied: {}, copy: null };
+      storedText = null;
+      keptText = null;
+      keptAt = 0;
+      storing = storing
+        .then(() => store.storeHandoffRecord(roomId, null))
+        .catch(() => {});
+      if (current) {
+        current = null;
+        currentText = "";
+        room.publish();
+      }
+    },
+    view: () => current,
+    async propose(offer) {
+      const members = room.members();
+      const days = room.days();
+      if (!writable() || !members || !days) throw offline();
+      if (decideHandoffOffer(null, uid, offer).outcome === "invalid")
+        throw new SharingServerError("invalid_request");
+      const holderUid = offerHolderUid(uid, offer);
+      const counterpartUid = offerCounterpartUid(offer);
+      const handoffId = offerHandoffId(uid, offer);
+      const active = new Set(members.map((member) => member.uid));
+      if (
+        !active.has(holderUid) ||
+        (counterpartUid !== null && !active.has(counterpartUid)) ||
+        room.itemState(offer.itemId) !== "here"
+      )
+        throw new HandoffRefusedError("handoff_target_gone", null);
+      if (!days.has(offer.dayKey))
+        throw new SharingServerError(
+          "invalid_request",
+          HANDOFF_DAY_NOT_SHARED_TEXT,
+        );
+      if (room.holds(holderUid, offer.dayKey, offer.itemId) !== true)
+        throw new SharingServerError(
+          "invalid_request",
+          HANDOFF_NOT_IN_LIST_TEXT,
+        );
+      return write(
+        handoffId,
+        () => server.proposeHandoff(roomId, uid, offer),
+        (existing) => decideHandoffOffer(existing, uid, offer),
+        counterpartUid,
+      );
+    },
+    async answer(handoffId, step) {
+      if (!writable()) throw offline();
+      return write(
+        handoffId,
+        () => server.changeHandoff(roomId, uid, handoffId, step),
+        (existing) => decideHandoffStep(existing, uid, step),
+        null,
+      );
+    },
+  };
+}

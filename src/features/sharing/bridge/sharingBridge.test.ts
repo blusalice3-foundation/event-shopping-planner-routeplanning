@@ -80,6 +80,8 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     storeHostStateMark: vi.fn(() => Promise.resolve()),
     readMemberAdds: vi.fn(() => Promise.resolve([])),
     storeMemberAdds: vi.fn(() => Promise.resolve()),
+    readHandoffRecord: vi.fn(() => Promise.resolve(null)),
+    storeHandoffRecord: vi.fn(() => Promise.resolve()),
     listMapStates: vi.fn(() => Promise.resolve([])),
     storeMapStates: vi.fn(() => Promise.resolve()),
     listRouteStates: vi.fn(() => Promise.resolve([])),
@@ -463,6 +465,8 @@ describe("the sync session", () => {
       setHideOthers: vi.fn(),
       restoreRoutes: vi.fn(() => Promise.resolve("same" as const)),
       answerRouteRestore: vi.fn(() => Promise.resolve()),
+      proposeHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
+      answerHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };

@@ -3443,9 +3443,10 @@ production用projectには、触れていない。pushもしていない。
 
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
-最初の版に含めなかった2つの機能（3.3）を作る。段3まで（rules、追加のclientの土台、追加の画面）を
-作った（11.3の表の「状態」。段2の後に決まった点と、その実装は、11.9。段3は、11.10）。受け渡し
-（段4から後）は、**未実装**である。この章は、段取りと、進み具合の記録を置く場所である。決定の経緯、
+最初の版に含めなかった2つの機能（3.3）を作る。段4まで（rules、追加のclientの土台、追加の画面、
+受け渡しの同期の土台）を作った（11.3の表の「状態」。段2の後に決まった点と、その実装は、11.9。段3は、
+11.10。段4は、11.11）。受け渡しの画面と、端末の実行列を変える口（段5から後）は、**未実装**である。
+この章は、段取りと、進み具合の記録を置く場所である。決定の経緯、
 現状の調べ（fileの場所と行番号）、決定の一覧は、
 [実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
 ある。
@@ -3498,7 +3499,7 @@ production用projectには、触れていない。pushもしていない。
 | 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 済（11.7）       |
 | 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 済（11.8、11.9） |
 | 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 済（11.10）      |
-| 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手           |
+| 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 済（11.11）      |
 | 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手           |
 | 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 未着手           |
 | 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 未着手           |
@@ -4127,3 +4128,125 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
   7. 追加の画面の1件追加（`applyBulkAdd`）は、描画の時点の一覧を使う形のままである（(b)の直しを
      入れていない。保存の計画の時点で検査を受ける、別の経路のため）。
   8. 11.9の「利用者の判断が要る点」の1と2は、そのまま残っている。
+
+### 11.11 段4の記録（2026-12-17）
+
+- 行ったこと: 受け渡しの同期の土台を作った。申し出の文書の読み書き、状態の計算（純粋な関数）、
+  申し出の監視、端末の控えと反映済みの記録である。内容は、設計19.3の「段4で作ったもの」、設計5.2の
+  「段4で決めた形」、protocol 5.11の「段4で確定した細部」に書いた。画面と、端末の実行列を実際に
+  変える口は、作っていない（段5から後）。rulesは、変えていない（変える必要は、出なかった）。
+  どのprojectへもdeployしていない。`sharingConfig/runtime`も、書き換えていない。確認は、手元と
+  emulatorだけで行った。pushしていない。
+- 新しいfile:
+  - `src/features/sharing/domain/handoffs.ts`（文書の読み取り、判定、表示の元、出し入れの計算、
+    端末の記録の形）と、`domain/handoffs.test.ts`（43件）
+  - `src/features/sharing/data/sharingHandoffSync.ts`（roomごとの受け渡しのsession）と、
+    `data/sharingSync.handoffs.test.ts`（作り物のserver。30件）
+  - `src/features/sharing/data/sharingHandoff.emulator.test.ts`（実際のrules。9件）
+- 変えたfile:
+  - server境界: `data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`（申し出の監視、一覧、1件の
+    読み取り、申し出る、遷移、削除）、`domain/serverErrors.ts`（codeを2つ）
+  - 同期: `data/sharingSync.ts`（sessionの組み込み、`RoomSyncView.handoffs`、`proposeHandoff`、
+    `answerHandoff`、拒否の原因を探す処理）、`data/sharingMapRouteSync.ts`（日ごとの設定の日と、
+    routeを比べ終わったかどうかを、外へ出す口。中の動きは、変えていない）、`domain/syncState.ts`、
+    `data/sharingSyncStart.ts`（appで、申し出のlistenerを付ける）
+  - 端末の記録: `types.ts`、`data/sharingRepository.ts`、`data/sharingRuntime.ts`
+  - 試験の道具: `src/test/sharingFakeServer.ts`（申し出）、`src/test/sharingSyncHarness.ts`（端末の
+    記録と、実行列の1件を足す／外す代わりの口）、`src/test/sharingFixtures.ts`
+  - 足した試験: `data/sharingRepository.integration.test.ts`（4件。43件になった）
+  - 新しいfieldに合わせただけの試験: `bridge/sharingBridge.test.ts`、
+    `hooks/useSharingSession.integration.test.tsx`（作り物のruntimeとsyncへ、口を足した）
+  - `package.json`（`test:sharing-client`へ、新しいemulatorの試験のpathを足した）
+  - 文書: 要件（冒頭）、protocol（冒頭、2章の上限、3.13、4.5、5.11、6章の「確かめていないもの」、8章）、設計
+    （冒頭、5.2、6章と8章の`sharing-fs-v3`の段落、19章の冒頭、19.3）、検証計画（6.2f）、trace matrix
+    （冒頭、18章）、この文書。
+- 変えていないもの: `firebase/`（rulesとrulesの試験）、`scripts/`、共有専用のIndexedDBの版と
+  storeの構成、outbox（申し出は、入れない）、`ShoppingItem`・XLSX・backupの形、画面のcomponent、
+  bridge（画面へつなぐ口）、app側のport（`src/app/`）、退出・remove・終了の書込。
+- 計画の表との違い: 表は、主なfileに`data/sharingSync.ts`を挙げていたが、受け渡しのsessionは、
+  新しいfile（`data/sharingHandoffSync.ts`）に分けた（地図とroute、hostだけの文書のsessionと同じ
+  分け方）。同期の試験も、`sharingSync.test.ts`へ足さず、新しいfileにした。
+- 動きが変わった点:
+  - 地図とrouteを共有するroomを追っている端末（共有を有効にしたbuild）: 申し出のcollectionの
+    listenerが、roomごとに1つ増える（つないだときに、申し出の件数ぶんのread。今は、申し出を作る
+    画面が無いので、0件）。listenerが切れたときの扱いは、ほかのlistenerと同じである。
+  - 申し出の文書がある場合（今は、画面からは作れない）: 対象のitemが削除されていれば、当事者の
+    端末が、その文書を削除する。続けて渡して成立していれば、元の申し出を`done`にする。端末の
+    実行列は、変わらない（appが、出し入れの口を渡していないため）。
+  - 端末の共有専用databaseに、roomごとに1件、記録が増える（`sharingRoomState`のkey
+    `handoffs/{roomId}`）。roomを端末から外すときと、roomが終わったときに消える。
+  - 共有していないevent、共有を無効にしたbuild、itemだけを共有する端末（地図とrouteを共有しない
+    端末）、hostの追加・変更・削除・「アイテム更新」、購入の記録の同期、別の端末での復旧、段3までの
+    memberの追加: 変えていない。
+- 画面の文（実装した者の案。利用者の確認は、まだである。画面へ出すのは、段6から）:
+  - `handoff_already_settled`の既定の文: 「この受け渡しは、すでに決まっています（ほかの人が先に
+    受けた、取り消された、断られた、または、まだ終わっていない受け渡しがあります）。」（画面では、
+    読み直した申し出の状態と立場に合わせて、文を分ける見込みである。protocol 8章）
+  - `handoff_target_gone`の既定の文: 「受け渡しの相手、アイテム、または申し出が、見つかりません
+    （退出した、削除された、などの場合です）。」
+  - 対象の日が設定に無いとき: 「この日は、共有している日ごとの設定に無いため、受け渡しできません。」
+  - 渡す側の実行列にあることを確かめられないとき: 「このアイテムが、渡す人の実行リストに入っている
+    ことを、確かめられませんでした。」
+- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0）:
+  - `npm run test:unit`: 293 fileが通過、6 fileがskip。4,483件が通過、70件がskip（skipは、emulatorが
+    要る6 fileの70件で、下の`test:sharing-client`で流した）。
+  - `npm run test:integration`: 100 fileが通過、1 fileがskip。1,755件が通過、88件がskip。
+  - `npm run test:worker`: 11 file、309件が通過。
+  - `npm run test:sharing-rules`（emulator）: 358件が通過、失敗0件、skip 0件（rulesは変えていない）。
+  - `npm run test:sharing-client`（emulator）: 6 file、70件が通過、失敗0件（既にある61件と、新しい
+    9件）。
+  - `npm run test:sharing-browser`: 8 spec、29件が通過、失敗0件（段4で足したspecは無い。共有を
+    有効にしたbuildのappが、申し出のlistenerを付けた状態で、今までの29件が通ることを確かめた）。
+  - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
+    `npm run verify:test-project-membership`: 通過。
+  - `npm run format:check`と同じ指定から`.claude/`を除いた`prettier --check`: 通過（11.8と同じ事情）。
+- 確かめていないこと:
+  - 実際のappでの、受け渡しの一連の動き（画面と、実行列の口が、まだ無い）。段4の試験で、実行列が
+    変わることを確かめたのは、試験用の代わりの口（その日の実行列の末尾へ1件足す／1件外す）で
+    ある。仮の位置、modeを変えないこと、操作中は待つことは、段5で作り、そこで確かめる。
+  - 同じaccountを2台で使っているときの動き（下の「利用者の判断が要る点」の3）。
+  - 実際のFirestoreでの動作（deployしていない。段11）。emulatorでは、2つのaccountが同時に受けた
+    とき、通るのは1つだった。負けた側へ返るerrorの種類（rulesの拒否か、transactionの競合か）は、
+    確かめていない（端末は、どちらでも、文書を読み直して決める）。
+  - 読み書きの回数（測っていない。段10）。listenerが1つ増えた分のreadは、測っていない。
+  - 性能（測っていない。性能未確認）。申し出の一覧、memberの一覧、itemの一覧、routeのどれかが
+    変わるたびに、受け渡しの状態を計算し直す（申し出の件数に比例する。今は、0件）。
+  - screen reader、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、対象外）。
+    段4は、画面を変えていない。
+- 段5から後へ送ったもの:
+  - 端末の実行列へ、IDを指定して、足す、外す、入れ直す口と、操作中は待つ判定（段5）。段4で置いた
+    仮の口（`HandoffRoutePort.moveItem`。答えは、変えた、変わらない、できない、後で、の4つ）は、
+    そのときに、実際の口に合わせて直す。
+  - 画面へつなぐ口（bridge）、お知らせ、panelの節、印、privacyの文面の1文（`SHR-DEC-061`）、
+    診断情報での2つのcodeの区別（段6）。
+  - 受託アイテムの数とwindow、位置を決める画面（段7）。
+  - 購入状態か購入数を変えたときの自動の`done`と、つながっていない間の分の後送り、限数の残り
+    （段8）。
+  - 退出、remove、終了の書込へ、申し出の削除を入れること。それを確かめるemulatorの試験（検証計画
+    6.2fの「退出、remove、終了で、申し出が消えること」）。読み書き回数の実測（段10）。
+- 利用者の判断が要る点（仕様から決められず、実装した者が仮に決めた。違う決定なら、直す）:
+  1. 端末の記録の形（設計5.2の「段4で決めた形」）。控えには、その時点で使う申し出だけを入れ、
+     memberの名前と色も一緒に控える（つながる前の表示で、相手の名前を出すため）。上限は、申し出
+     1,500件、反映済みの記録3,000件、memberの20人とした。
+  2. 出し入れを行う版の決まり（protocol 5.11の「段4で確定した細部」の表）。特に、次の3つ。
+     (a) `take`を申し出た側は、申し出た版で入れ、成立のときには入れ直さない（成立の前に自分で
+     外していたら、外したままになる）。(b) 渡す側は、成立を見ないまま`done`まで進んでいても、
+     つながった時に外す。(c) `give`を受けた側は、`done`になった後は、入れない（別の端末で受けて、
+     そこで用を済ませた場合、この端末の実行列には入らない）。
+  3. 同じaccountの2つの端末。protocol 5.11は「出し入れを行うのは、先に見つけた端末である」と
+     書くが、もう1台が済ませたかどうかを、端末は知る手段が無い（反映済みの記録は、端末ごとで
+     ある）。段4は、2台とも、それぞれ、自分の側の出し入れを行う作りにした。受け取る側では、
+     2台とも入れる（同じitemなので、routeは同じ内容へ寄る）。渡す側では、2台とも外す。片方で
+     入れ直した後に、もう片方が外すと、後から送ったrouteが残る（5.9の今の決まり）。
+  4. 申し出る前の、端末での確かめ。itemが渡す側の実行列にあることを、確かめられないとき（`take`で、
+     相手のrouteをまだ受け取っていないとき、を含む）は、送らずに断る。`open`／`accepted`の申し出が
+     既にあるかどうかは、端末では先に調べず、serverの文書で決める（画面は、申し出中の印から、
+     先に分かる見込みである。段6）。
+  5. 拒否の原因の分け方（protocol 5.11の「段4で確定した細部」の「拒否の後」）。文書を読み直しても
+     説明できない拒否は、返ってきたcodeのまま返す（`not_authorized`など）。
+  6. 上の「画面の文」の4つの文。
+  7. appで、申し出のlistenerを、段4から付けた（画面は無いが、実際のrulesと実際のbrowserで、
+     listenerが動くことを、今の試験で通しておくため）。付けない形（画面ができる段6まで、appでは
+     何もしない）にも、1行で戻せる（`data/sharingSyncStart.ts`）。
+  8. 削除と`done`の自動の書込は、失敗しても、利用者へは知らせない（5秒より後に、まだ必要なら、
+     もう一度試す）。

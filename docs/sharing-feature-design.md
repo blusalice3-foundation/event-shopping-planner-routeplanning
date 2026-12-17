@@ -8,7 +8,9 @@
 > 13章、16.1）。productionへの切り替えは、未実施である。同じ日に、memberによるitemの追加と、
 > 実行列のitemの受け渡し（`sharing-fs-v3`）の設計を、19章に書いた。19章と、各章の「`sharing-fs-v3`」と
 > 書いた段落は、決定した設計である。そのうち、memberによるitemの追加（19.2）は、画面まで作った
-> （19.2の「段2で作ったもの」から「段3で作ったもの」まで）。受け渡し（19.3から後）は、未実装である）
+> （19.2の「段2で作ったもの」から「段3で作ったもの」まで）。受け渡しは、申し出の読み書き、状態の
+> 計算、監視、端末の記録まで作った（19.3の「段4で作ったもの」）。受け渡しの画面と、端末の実行列を
+> 変える口（19.3の残りと、19.4から後）は、未実装である）
 >
 > 本書は`event-shopping-planner-routeplanning-1.9.6.7`の共有機能の設計である。各章の、日付と
 > milestoneを付けた段落（「M3で作った」「M4で決めた」など）が、実装した内容である。それ以外は設計で
@@ -690,7 +692,7 @@ databaseのversionとstoreの構成は変えていない。
 空文字列とnullとして読む。
 
 `sharing-fs-v3`で足す記録（2026-12-17決定。19章。`createdByUid`と、追加の控え（19.2）は、実装した。
-受け渡しのための記録は、未実装である）。databaseのversionとstoreの構成は、変えない
+受け渡しのための記録は、段4で実装した）。databaseのversionとstoreの構成は、変えない
 （versionを上げると、今の作りでは、共有が使えなくなるため。上の「知らない版からの更新になる場合」）。
 
 - `sharingReplicas`の1件へ、itemを追加した人（`createdByUid`）を足す。無い記録（`sharing-fs-v2`以前に
@@ -698,12 +700,31 @@ databaseのversionとstoreの構成は変えていない。
 - `sharingRoomState`へ、受け渡しのための記録を足す（roomごとに1件。key `handoffs/{roomId}`。
   `SHR-DEC-063`。今ある`placements/{roomId}`、`hostState/{roomId}`と同じ形で、`/`を含むので、roomの
   keyと衝突しない）。この1件に、次の2つを置く。読めない形の記録は、無いものとして扱う。roomを
-  端末から外すときに消す。値の細かい形は、実行計画11.3の段4で決める。
+  端末から外すときに消す。値の細かい形は、段4で決めた（下の「段4で決めた形」）。
   - 反映済みの記録: 申し出ごとに、自分の側の実行列の出し入れを済ませた版（`rowVersion`）。
   - 申し出の控え: 最後に受け取った申し出の一覧と、受け取った時刻。appを開き直した後、つながる前の
     表示（自分宛ての申し出、受託アイテム、限数の残り）に使う。つながったら、serverの内容に置き
     換える。控えを元に、申し出の書込や、実行列の出し入れは、行わない（つながって、serverの内容を
     受け取ってから行う）。
+
+段4で決めた形（2026-12-17。`types.ts`の`HandoffStateRecord`、`domain/handoffs.ts`の
+`HandoffDeviceRecord`。実装した者が決めた。利用者の確認は、まだである）:
+
+- storeの1件: `schemaVersion`（1）、`roomId`（key。`handoffs/{roomId}`）、`room`（roomのID）、
+  `record`（下の中身）、`updatedAt`。repositoryは、`record`の中を見ない（印の控えと同じ）。
+- `record`の中身: `uid`（記録を作ったaccount。別のaccountの記録は、使わない）、`applied`（反映済みの
+  記録。申し出のIDから、出し入れを済ませた版の数への対応。3,000件まで）、`copy`（申し出の控え。
+  無ければnull）。
+- `copy`: `receivedAt`（受け取った時刻。端末の時計）、`handoffs`（申し出の文書の一覧。protocol 3.13の
+  fieldと、`handoffId`。時刻はmillisecond。1,500件まで。自分が当事者のものを先に入れる）、`people`
+  （その時点のmemberの`uid`、nickname、色。20人まで。つながる前の表示で、相手の名前を出すため）。
+- 控えへ入れるのは、その時点で使う申し出（当事者がactive memberで、itemが端末にあり、対象の日が
+  日ごとの設定にあるもの）だけである。控えから示すときは、端末にもう無いitemの申し出を除く。
+- 書き直すのは、中身が変わったときと、変わらなくても2分に1回（受け取った時刻のため）である。
+  memberの生存の知らせだけが届いたときは、書き直さない。
+- 読めない形（知らない`schemaVersion`、形の合わない`record`）は、無いものとして扱う。roomを端末から
+  外すとき（`removeRoom`）と、roomが終わったとき（終了、期限切れ、roomが無い、memberでなくなった）に
+  消す。
 
 禁止事項:
 
@@ -784,7 +805,8 @@ itemの文書の共有projectionには、`sharing-fs-v2`で、`url`、`protectio
 `sheetIdentityFingerprint`が加わった（`SHR-DEV-001`）。
 
 `sharing-fs-v3`で加わるもの（2026-12-17決定。protocol 3.3、3.5、3.13。上の2行は、clientも実装した
-（19.2）。申し出の文書は、rulesだけで、clientは未実装である）:
+（19.2）。申し出の文書の読み書きは、段4で、clientも実装した（19.3の「段4で作ったもの」）。画面は
+未実装である）:
 
 | 文書                                         | 加わるもの                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------ |
@@ -1013,7 +1035,8 @@ M5の実装（2026-12-14。実行計画9.3のNo. 8）: hostは、roomの画面�
 本人の端末が、次に共有の画面を開いたときに直す（rulesが、本人だけに書込を許すため）。
 
 `sharing-fs-v3`で変わる点（2026-12-17決定。protocol 3.3、3.5、3.13。追加に関わる1つ目と2つ目は、
-画面まで実装した（19.2）。受け渡しの申し出は、rulesだけで、clientは未実装である）:
+画面まで実装した（19.2）。受け渡しの申し出は、段4で、clientの読み書きまで実装した（19.3）。画面は
+未実装である）:
 
 - 上の「hostだけが商品内容、追加、削除…を変更できる」と「active memberは購入の記録（4 field）だけを
   変更できる」に、例外が加わる。active memberは、itemを1件ずつ追加でき、自分が追加したitemの内容を
@@ -2246,8 +2269,9 @@ memberによるitemの追加と、受け渡し（`sharing-fs-v3`。2026-12-17決
 ## 19. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`）
 
 2026-12-17決定。rules（実行計画11章の段1）、追加のclientの土台（段2。19.2の「段2で作ったもの」と
-「段2の続きで作ったもの」）、追加の画面（段3。19.2の「段3で作ったもの」）を作った。受け渡し
-（19.3から後）は、**未実装**である。要件は4.14
+「段2の続きで作ったもの」）、追加の画面（段3。19.2の「段3で作ったもの」）、受け渡しの同期の土台
+（段4。19.3の「段4で作ったもの」）を作った。受け渡しの画面と、端末の実行列を変える口（19.3の
+残りと、19.4から後）は、**未実装**である。要件は4.14
 （`SHR-ADD-001`〜`012`）と4.15（`SHR-HAND-001`〜`018`）、決定は
 `SHR-DEC-042`〜`064`、server契約は[protocol](./sharing-feature-protocol.md) 3.3、3.5、3.13、4.5、5.5、
 5.7、5.11にある。決定の経緯、現状の調べ（fileの場所と行番号）、段取りは、
@@ -2520,6 +2544,43 @@ server契約と手順は、protocol 3.13、4.5、5.11にある。clientの構成
 - 申し出の対象のitemが削除されていたら、当事者の端末が、申し出の文書を消す。退出、remove、終了の
   後始末（`data/sharingRoomActions.ts`、`data/roomService.ts`）に、申し出の削除を足す（12章、
   protocol 5.7）。
+
+段4で作ったもの（2026-12-17。実行計画11.11。画面は、作っていない。rulesは、変えていない）:
+
+- `domain/handoffs.ts`（新規。純粋な関数）: 文書の読み取り（`parseHandoffDocument`。rulesと同じ条件を
+  通らない文書は、使わない）、申し出と遷移の判定（`decideHandoffOffer`、`decideHandoffStep`）、
+  使う申し出の絞り込み（`usableHandoffs`）、表示の元（`describeHandoffs`。自分宛ての申し出、自分が
+  出した申し出、受託アイテム、申し出中の印を出すitem）、これから行う出し入れ（`dueHandoffMoves`）、
+  続けて渡したときに`done`にする申し出（`handoffsToFinish`）、削除する申し出（`orphanedHandoffIds`）、
+  端末の記録の形（`buildHandoffCopy`、`parseHandoffDeviceRecord`）。
+- `data/sharingHandoffSync.ts`（新規）: roomごとの受け渡しのsession。申し出のlistener、表示用の状態、
+  書込（申し出る、受ける、断る、取り消す、`done`）、拒否の後の読み直し、端末の記録の読み書き、
+  削除と`done`の自動の書込、出し入れの依頼を持つ。`data/sharingSync.ts`は、roomから、memberの一覧、
+  itemの有無、日ごとの設定の日、routeを比べ終わったかどうか、実行列の中身を貸す（地図とrouteの
+  sessionと同じ形）。計画の表は、`data/sharingSync.ts`へ足すとしていたが、fileを分けた（今ある
+  `sharingMapRouteSync.ts`、`sharingHostStateSync.ts`と同じ分け方）。
+- server境界（`data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`、作り物のserver）:
+  `watchHandoffs`、`listHandoffs`、`getHandoff`、`proposeHandoff`、`changeHandoff`、`deleteHandoffs`。
+- 表示用の状態: `RoomSyncView.handoffs`（`RoomHandoffView`。`source`は、今の接続で受け取ったものなら
+  `live`、最後に受け取った内容か控えなら`kept`）。受け渡しを追わない端末（地図とrouteを共有しない
+  端末）では、このfieldが無い。何も分からない間と、roomが終わった後は、null。
+- 操作の口: `SharingSync.proposeHandoff`、`SharingSync.answerHandoff`。画面へつなぐ口（bridge）は、
+  まだ無い（段6）。
+- error code: `handoff_already_settled`、`handoff_target_gone`（`domain/serverErrors.ts`。
+  `HandoffRefusedError`は、読み直した申し出を持つ）。診断情報へ出すことは、画面から操作を出す段で
+  行う。
+- 端末の記録: `data/sharingRepository.ts`の`readHandoffRecord`、`saveHandoffRecord`（5.2の「段4で
+  決めた形」）。
+- 実行列の出し入れ: sessionは、行う出し入れを求めて、口（`HandoffRoutePort.moveItem`。段4で置いた、
+  仮の形）へ頼む。appは、段4では、この口を渡していない（`data/sharingSyncStart.ts`）。そのため、appの
+  端末の実行列は、受け渡しでは変わらず、反映済みの記録も増えない。実際の口（19.3の「実行列への
+  出し入れ」）は、段5で作り、仮の形は、そのときに合わせて直す。試験では、実行列の1件を足す／外す
+  代わりの口を使った。
+- appは、地図とrouteを共有するroomで、申し出のlistenerを付ける（段4から）。画面が無いので、appから
+  申し出を作る方法は、まだ無い。
+- 作っていないもの: お知らせ（受けた、断られた、取り消された）、位置を決める画面、購入状態を変えた
+  ときの自動の`done`と、つながっていない間の分の後送り（段8）、退出・remove・終了の後始末（段10）、
+  操作中は待つ判定（段5）、限数の残り（段8）。
 
 ### 19.4 画面
 

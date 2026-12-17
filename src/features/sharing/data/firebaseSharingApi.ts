@@ -30,6 +30,13 @@ import {
   type QueryDocumentSnapshot,
   type Transaction,
 } from "firebase/firestore";
+import {
+  decideHandoffOffer,
+  decideHandoffStep,
+  offerHandoffId,
+  parseHandoffDocument,
+  type HandoffDecision,
+} from "../domain/handoffs";
 import { parseHostStateDocument } from "../domain/hostState";
 import {
   parseInviteDocument,
@@ -63,6 +70,8 @@ import {
 } from "../domain/syncOperations";
 import { toSharingServerError } from "./firebaseErrors";
 import type {
+  HandoffEntry,
+  HandoffWriteResult,
   ItemOperationResult,
   LayoutRead,
   MapCatalogEntry,
@@ -180,6 +189,20 @@ const readRoute = (entry: QueryDocumentSnapshot): RouteEntry => {
   };
 };
 
+/** A handoff document; one this version cannot read is handed over as such. */
+const readHandoff = (entry: DocumentSnapshot): HandoffEntry => ({
+  handoffId: entry.id,
+  handoff: entry.exists()
+    ? parseHandoffDocument(entry.id, plain(entry.data()))
+    : null,
+});
+
+/** A decision about a handoff as the answer of the request that made it. */
+const handoffResult = (decision: HandoffDecision): HandoffWriteResult =>
+  decision.outcome === "write"
+    ? { outcome: "written", handoff: decision.handoff }
+    : decision;
+
 const run = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
     return await work();
@@ -209,6 +232,69 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
     collection(db, "sharingRooms", roomId, "members", uid, "routes");
   const routeRef = (roomId: string, uid: string, dayId: string) =>
     doc(routesOf(roomId, uid), dayId);
+  const handoffsOf = (roomId: string) =>
+    collection(db, "sharingRooms", roomId, "handoffs");
+  const handoffRef = (roomId: string, handoffId: string) =>
+    doc(handoffsOf(roomId), handoffId);
+  /**
+   * Reads a handoff inside a transaction, decides, and writes what the
+   * decision asks for. A document this version cannot read is not touched.
+   */
+  const writeHandoff = (
+    roomId: string,
+    handoffId: string,
+    decide: (current: HandoffEntry) => HandoffDecision,
+  ): Promise<HandoffWriteResult> =>
+    run(() =>
+      runTransaction(
+        db,
+        async (transaction) => {
+          const reference = handoffRef(roomId, handoffId);
+          const snapshot = await transaction.get(reference);
+          const current = readHandoff(snapshot);
+          if (snapshot.exists() && !current.handoff) throw unreadable();
+          const decision = decide(current);
+          if (decision.outcome !== "write") return handoffResult(decision);
+          const { handoff } = decision;
+          if (decision.create)
+            transaction.set(reference, {
+              itemId: handoff.itemId,
+              dayKey: handoff.dayKey,
+              holderUid: handoff.holderUid,
+              takerUid: handoff.takerUid,
+              kind: handoff.kind,
+              status: handoff.status,
+              createdByUid: handoff.createdByUid,
+              respondedByUid: handoff.respondedByUid,
+              rowVersion: handoff.rowVersion,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          else if (handoff.status === "open")
+            // Opened again: a new offer in the document of the last one.
+            transaction.update(reference, {
+              dayKey: handoff.dayKey,
+              takerUid: handoff.takerUid,
+              kind: handoff.kind,
+              status: handoff.status,
+              createdByUid: handoff.createdByUid,
+              respondedByUid: null,
+              rowVersion: handoff.rowVersion,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          else
+            transaction.update(reference, {
+              status: handoff.status,
+              respondedByUid: handoff.respondedByUid,
+              rowVersion: handoff.rowVersion,
+              updatedAt: serverTimestamp(),
+            });
+          return handoffResult(decision);
+        },
+        { maxAttempts: 1 },
+      ),
+    );
   const inviteRef = (inviteId: string) => doc(db, "sharingInvites", inviteId);
   const userRef = (uid: string) => doc(db, "sharingUsers", uid);
   const write = (work: (transaction: Transaction) => void): Promise<void> =>
@@ -875,6 +961,46 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
       write((transaction) => {
         for (const dayId of dayIds)
           transaction.delete(routeRef(roomId, memberUid, dayId));
+      }),
+
+    watchHandoffs: (roomId, handlers) =>
+      onSnapshot(
+        handoffsOf(roomId),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          handlers.next(snapshot.docs.map(readHandoff));
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    listHandoffs: (roomId) =>
+      run(async () =>
+        (await getDocsFromServer(handoffsOf(roomId))).docs.map(readHandoff),
+      ),
+
+    getHandoff: (roomId, handoffId) =>
+      run(async () =>
+        readHandoff(await getDocFromServer(handoffRef(roomId, handoffId))),
+      ),
+
+    proposeHandoff: (roomId, uid, offer) =>
+      // An offer nobody can make never reaches the server.
+      decideHandoffOffer(null, uid, offer).outcome === "invalid"
+        ? Promise.resolve({ outcome: "invalid" })
+        : writeHandoff(roomId, offerHandoffId(uid, offer), (current) =>
+            decideHandoffOffer(current.handoff, uid, offer),
+          ),
+
+    changeHandoff: (roomId, uid, handoffId, step) =>
+      writeHandoff(roomId, handoffId, (current) =>
+        decideHandoffStep(current.handoff, uid, step),
+      ),
+
+    deleteHandoffs: (roomId, handoffIds) =>
+      write((transaction) => {
+        for (const handoffId of handoffIds)
+          transaction.delete(handoffRef(roomId, handoffId));
       }),
   };
 }

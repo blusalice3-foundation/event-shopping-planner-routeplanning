@@ -1,4 +1,13 @@
 import {
+  decideHandoffOffer,
+  decideHandoffStep,
+  handoffParties,
+  offerCounterpartUid,
+  offerHandoffId,
+  type HandoffDecision,
+  type HandoffDocument,
+} from "../features/sharing/domain/handoffs";
+import {
   isHostStateSendable,
   type HostStateDocument,
 } from "../features/sharing/domain/hostState";
@@ -28,6 +37,8 @@ import {
   type OperationDecision,
 } from "../features/sharing/domain/syncOperations";
 import type {
+  HandoffEntry,
+  HandoffWriteResult,
   ItemOperationResult,
   MapCatalogEntry,
   RouteEntry,
@@ -39,7 +50,7 @@ import type {
  * The server side of sharing, in memory, for tests (`sharing-fs-v3`). It
  * refuses what the rules refuse in the cases the client depends on (who may
  * create an item, the 50 items of one member, who may change or delete an
- * item); the rules themselves are
+ * item, who may open, answer and delete a handoff); the rules themselves are
  * tested in the emulator (`npm run test:sharing-rules`,
  * `npm run test:sharing-client`). A refusal carries no reason, as on the
  * real server.
@@ -58,6 +69,8 @@ export interface FakeSharingWorld {
   hostStates: Map<string, HostStateDocument>;
   /** Room ID to member to day ID to the route. */
   routes: Map<string, Map<string, Map<string, RouteDocument>>>;
+  /** Room ID to handoff ID to the handoff (protocol 3.13). */
+  handoffs: Map<string, Map<string, HandoffDocument>>;
   /** Every call, in order: `uid method`. */
   calls: string[];
   serverFor(uid: string): SharingServerApi;
@@ -113,7 +126,14 @@ export interface FakeMap {
 const denied = () => new SharingServerError("not_authorized");
 
 interface Watcher {
-  kind: "items" | "room" | "members" | "maps" | "layout" | "routes";
+  kind:
+    | "items"
+    | "room"
+    | "members"
+    | "maps"
+    | "layout"
+    | "routes"
+    | "handoffs";
   roomId: string;
   uid: string;
   after: ServerTime | null;
@@ -182,15 +202,21 @@ export function createFakeSharingWorld(
     [...(world.routes.get(roomId)?.get(memberUid) ?? [])].map(
       ([dayId, route]) => ({ dayId, route: copy(route) }),
     );
-  /** After a change of maps, the layout or routes: tell who watches them. */
+  const handoffEntries = (roomId: string): HandoffEntry[] =>
+    [...(world.handoffs.get(roomId)?.values() ?? [])].map((handoff) => ({
+      handoffId: handoff.handoffId,
+      handoff: { ...handoff },
+    }));
+  /** After a change of maps, the layout, routes or handoffs: tell who watches. */
   const emitShared = (
-    kind: "maps" | "layout" | "routes",
+    kind: "maps" | "layout" | "routes" | "handoffs",
     roomId: string,
     memberUid?: string,
   ): void => {
     for (const watcher of [...watchers]) {
       if (watcher.kind !== kind || watcher.roomId !== roomId) continue;
       if (kind === "maps") send(watcher, catalogsOf(roomId));
+      else if (kind === "handoffs") send(watcher, handoffEntries(roomId));
       else if (kind === "layout")
         send(watcher, copy(world.layouts.get(roomId) ?? null));
       else if (watcher.memberUid === memberUid)
@@ -228,6 +254,7 @@ export function createFakeSharingWorld(
     layouts: new Map(),
     hostStates: new Map(),
     routes: new Map(),
+    handoffs: new Map(),
     calls: [],
     down: null,
     failNext(method, error, options = {}) {
@@ -272,6 +299,7 @@ export function createFakeSharingWorld(
       emitRoom(roomId);
       emitShared("maps", roomId);
       emitShared("layout", roomId);
+      emitShared("handoffs", roomId);
       for (const memberUid of new Set(
         [...watchers].flatMap((watcher) =>
           watcher.kind === "routes" && watcher.memberUid !== undefined
@@ -328,6 +356,49 @@ export function createFakeSharingWorld(
         const map = room.get(memberUid) ?? new Map<string, RouteDocument>();
         room.set(memberUid, map);
         return map;
+      };
+      const handoffsOf = (roomId: string) => {
+        const map =
+          world.handoffs.get(roomId) ?? new Map<string, HandoffDocument>();
+        world.handoffs.set(roomId, map);
+        return map;
+      };
+      /** A handoff is written by a member of an open room, in its own name. */
+      const handoffWritable = (
+        roomId: string,
+        author: string,
+      ): RoomDocument => {
+        const room = readable(roomId);
+        if (
+          author !== uid ||
+          room.status !== "open" ||
+          !live(room) ||
+          !world.gate?.writesEnabled
+        )
+          throw denied();
+        return room;
+      };
+      /** Writes what a decision asks for, with the server's times. */
+      const writeHandoff = (
+        roomId: string,
+        decision: HandoffDecision,
+      ): HandoffWriteResult => {
+        if (decision.outcome !== "write") return decision;
+        const map = handoffsOf(roomId);
+        const before = map.get(decision.handoff.handoffId);
+        const { millis } = stamp();
+        map.set(decision.handoff.handoffId, {
+          ...decision.handoff,
+          // Opened, or opened again: the offer's own time starts anew.
+          createdAt:
+            decision.handoff.status === "open"
+              ? millis
+              : (before?.createdAt ?? millis),
+          updatedAt: millis,
+        });
+        emitShared("handoffs", roomId);
+        // The request itself does not learn the server's times.
+        return { outcome: "written", handoff: { ...decision.handoff } };
       };
       const watch = (
         kind: Watcher["kind"],
@@ -998,6 +1069,78 @@ export function createFakeSharingWorld(
           const routes = world.routes.get(roomId)?.get(memberUid);
           for (const dayId of dayIds) routes?.delete(dayId);
           emitShared("routes", roomId, memberUid);
+        },
+
+        watchHandoffs: (roomId, handlers) =>
+          watch(
+            "handoffs",
+            roomId,
+            null,
+            handlers as unknown as WatchHandlers<never>,
+            () => {
+              readable(roomId);
+              return handoffEntries(roomId);
+            },
+          ),
+        listHandoffs: async (roomId) => {
+          readable(roomId);
+          return handoffEntries(roomId);
+        },
+        getHandoff: async (roomId, handoffId) => {
+          readable(roomId);
+          const handoff = handoffsOf(roomId).get(handoffId);
+          return { handoffId, handoff: handoff ? { ...handoff } : null };
+        },
+        proposeHandoff: async (roomId, author, offer) => {
+          if (decideHandoffOffer(null, author, offer).outcome === "invalid")
+            return { outcome: "invalid" };
+          const room = handoffWritable(roomId, author);
+          const handoffId = offerHandoffId(author, offer);
+          const decision = decideHandoffOffer(
+            handoffsOf(roomId).get(handoffId) ?? null,
+            author,
+            offer,
+          );
+          // The other side an offer names is a member of the room then.
+          const counterpart = offerCounterpartUid(offer);
+          if (
+            decision.outcome === "write" &&
+            counterpart !== null &&
+            !room.memberUids.includes(counterpart)
+          )
+            throw denied();
+          return writeHandoff(roomId, decision);
+        },
+        changeHandoff: async (roomId, author, handoffId, step) => {
+          handoffWritable(roomId, author);
+          return writeHandoff(
+            roomId,
+            decideHandoffStep(
+              handoffsOf(roomId).get(handoffId) ?? null,
+              author,
+              step,
+            ),
+          );
+        },
+        deleteHandoffs: async (roomId, handoffIds) => {
+          const room = world.rooms.get(roomId);
+          if (!room) throw denied();
+          const map = handoffsOf(roomId);
+          // By the host in any state of the room; by a member of the room
+          // for a handoff it is a party of. A document that is not there
+          // cannot be shown to be the account's own.
+          if (room.hostUid !== uid)
+            for (const handoffId of handoffIds) {
+              const handoff = map.get(handoffId);
+              if (
+                !room.memberUids.includes(uid) ||
+                !handoff ||
+                !handoffParties(handoff).includes(uid)
+              )
+                throw denied();
+            }
+          for (const handoffId of handoffIds) map.delete(handoffId);
+          emitShared("handoffs", roomId);
         },
       };
 

@@ -19,6 +19,7 @@ import {
   readExternalEventMapSource,
 } from "../features/consistency/domain/externalMapLayout";
 import { planExternalRoutes } from "../features/consistency/domain/externalRoutes";
+import type { HandoffMoveOutcome } from "../features/sharing/data/sharingHandoffSync";
 import {
   createSharingSync,
   type ConnectivityHint,
@@ -336,6 +337,15 @@ export interface SyncDevice {
   sheetSource(): ExternalEventSheetSource | null;
   /** What the device recorded about the host's document, by room. */
   hostStateMarks: Map<string, HostStateMark>;
+  /**
+   * What the sharing database keeps about the handoffs, by room. Handed to a
+   * second device, it is the same database after a reload.
+   */
+  handoffRecords: Map<string, unknown>;
+  /** Every change a handoff made to an execute list of this device. */
+  handoffMoves: Array<{ dayKey: string; itemId: string; move: string }>;
+  /** While set, the application answers every such change with it. */
+  moveAnswer: HandoffMoveOutcome | null;
 }
 
 /** The maps, halls, per-day settings and execute lists of a device's event. */
@@ -430,6 +440,14 @@ export interface SyncDeviceOptions {
     marks?: Map<string, HostStateMark>;
   };
   /**
+   * With it (and `shared`) the device follows the handoffs of the room.
+   * `records`: what the sharing database keeps about them, by room.
+   * `moves: false`: the application offers no way to change an execute list
+   * for a handoff (default: it does, through a stand-in that edits the list
+   * of the day).
+   */
+  handoffs?: { records?: Map<string, unknown>; moves?: boolean };
+  /**
    * Where in its range (0 to 1) a wait before a retry falls. Default: the
    * middle, so a wait is as long as its base.
    */
@@ -521,6 +539,8 @@ export function createSyncDevice(
     options.memberAdds ?? new Map<string, { uid: string; itemIds: string[] }>();
   const hostStateMarks =
     options.sheet?.marks ?? new Map<string, HostStateMark>();
+  const handoffRecords =
+    options.handoffs?.records ?? new Map<string, unknown>();
   const hintListeners = new Set<(hint: ConnectivityHint) => void>();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
@@ -615,6 +635,9 @@ export function createSyncDevice(
     sheetSource: () =>
       readExternalEventSheetSource(device.snapshot(), eventName),
     hostStateMarks,
+    handoffRecords,
+    handoffMoves: [],
+    moveAnswer: null,
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
@@ -781,6 +804,45 @@ export function createSyncDevice(
                 else hostStateMarks.delete(room);
               },
             },
+          },
+        }
+      : {}),
+    ...(options.handoffs
+      ? {
+          handoffs: {
+            store: {
+              readHandoffRecord: async (room) =>
+                structuredClone(handoffRecords.get(room) ?? null),
+              storeHandoffRecord: async (room, record) => {
+                if (record === null || record === undefined)
+                  handoffRecords.delete(room);
+                else handoffRecords.set(room, structuredClone(record));
+              },
+            },
+            ...(options.handoffs.moves === false
+              ? {}
+              : {
+                  routes: {
+                    async moveItem(name, move) {
+                      if (device.moveAnswer) return device.moveAnswer;
+                      const draft = structuredClone(device.snapshot());
+                      const days = (draft.executeModeItems[name] ??
+                        {}) as Record<string, string[]>;
+                      const list = days[move.dayKey] ?? [];
+                      const held = list.includes(move.itemId);
+                      if (held === (move.move === "add")) return "unchanged";
+                      draft.executeModeItems[name] = {
+                        ...days,
+                        [move.dayKey]: held
+                          ? list.filter((id) => id !== move.itemId)
+                          : [...list, move.itemId],
+                      };
+                      device.handoffMoves.push({ ...move });
+                      adopt(draft);
+                      return "moved";
+                    },
+                  },
+                }),
           },
         }
       : {}),

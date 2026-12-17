@@ -58,6 +58,7 @@ import {
   type SharingServerErrorCode,
 } from "../domain/serverErrors";
 import { SHARING_LIMITS } from "../domain/shareability";
+import { buildSharedRoute } from "../domain/sharedMap";
 import {
   compareServerTime,
   isServerTime,
@@ -104,6 +105,11 @@ import {
   type SharingRuntime,
 } from "../types";
 import type { SharingClientSession } from "./sharingClient";
+import {
+  createHandoffSession,
+  type HandoffDependencies,
+  type HandoffSession,
+} from "./sharingHandoffSync";
 import {
   createHostStateSession,
   type HostStateDependencies,
@@ -224,6 +230,12 @@ export interface SharingSyncDependencies {
     | "readPlacementFilterRooms"
     | "storePlacementFilterRoom"
   >;
+  /**
+   * What the handoffs of items between the members need (protocol 5.11).
+   * With it (and `shared`) the handoff documents of a room are watched while
+   * the room is followed; without it there are no handoffs on this device.
+   */
+  handoffs?: HandoffDependencies;
   now?(): number;
   newId?(): string;
   /** Runs `work` after `ms`; returns the function that cancels it. */
@@ -340,6 +352,8 @@ interface Room {
   shared: MapRouteSession | null;
   /** The host's document of the event's sheet; null on a member's device. */
   hostState: HostStateSession | null;
+  /** The handoffs of the room; null where they are not followed. */
+  handoffs: HandoffSession | null;
   /** The outbox as the sharing database holds it, by operation ID. */
   outbox: Map<string, ReadOutboxRecord>;
   /** The writes of the outbox, one after the other. */
@@ -609,6 +623,7 @@ export function createSharingSync(
             hideOthers: hiddenRooms.has(room.roomId),
           }
         : {}),
+      ...(room.handoffs ? { handoffs: room.handoffs.view() } : {}),
     };
   };
   const publish = (): void => {
@@ -900,6 +915,8 @@ export function createSharingSync(
     publish();
     // The moment of the last contact is shown from now on, or no longer.
     schedulePlacements(room, 0);
+    // The handoffs are live, or shown as last received.
+    room.handoffs?.changed();
     // The maps and routes that waited for the server are handled now.
     if (phase === "live" && room.ready) {
       room.shared?.resume();
@@ -1842,6 +1859,37 @@ export function createSharingSync(
   /** Whether the account of the room is still the one logged in. */
   const sameAccount = (room: Room): boolean =>
     dependencies.session()?.uid === room.uid;
+  /**
+   * Why the server refused a write of a handoff that the document itself
+   * allows (protocol 5.11, 8): the room or the membership, as for any other
+   * write; then the other side the offer names, who must be a member of the
+   * room at that moment (SHR-DEC-065).
+   */
+  const handoffRefusal = async (
+    room: Room,
+    error: unknown,
+    counterpartUid: string | null,
+  ): Promise<SharingServerError> => {
+    const cause = await findStopCause(room);
+    if (cause) return new SharingServerError(cause);
+    if (counterpartUid !== null)
+      try {
+        const document = await room.server.getRoom(room.roomId);
+        if (document && !document.memberUids.includes(counterpartUid))
+          return new SharingServerError("handoff_target_gone");
+      } catch {
+        // Not found out: the refusal stays without a reason.
+      }
+    return isSharingServerError(error)
+      ? error
+      : new SharingServerError("not_authorized");
+  };
+  /** No room of that ID is followed here, or it follows no handoffs. */
+  const handoffsUnavailable = (): SharingServerError => {
+    const error = new SharingServerError("network");
+    error.notApplied = true;
+    return error;
+  };
   const sendFailed = async (
     room: Room,
     error: unknown,
@@ -2147,6 +2195,8 @@ export function createSharingSync(
     if (changed.length) announce(room, changed);
     // An item that arrived or was deleted gets or loses its mark.
     if (records.length) schedulePlacements(room);
+    // A handoff of an item that arrived is used, one of a deleted item not.
+    if (records.length) room.handoffs?.changed();
     publish();
   };
   const membersArrived = (
@@ -2177,6 +2227,8 @@ export function createSharingSync(
     )
       applyRouteWatch(room);
     schedulePlacements(room);
+    // A handoff whose parties are not all members is not used.
+    room.handoffs?.changed();
     publish();
   };
 
@@ -2212,6 +2264,8 @@ export function createSharingSync(
         .storePlacementSnapshot(room.roomId, null)
         .catch(() => {});
     }
+    // The handoffs stay as last received; they go once the room is over.
+    room.handoffs?.stopped(roomHasEnded(code));
     setPhase(room, "stopped");
     publish();
   }
@@ -2417,6 +2471,7 @@ export function createSharingSync(
       }),
     );
     if (room.shared) room.detach.push(room.shared.connect());
+    if (room.handoffs) room.detach.push(room.handoffs.connect());
   }
   /**
    * A request made anyway (the heartbeat) or for this purpose (one read of
@@ -2551,6 +2606,7 @@ export function createSharingSync(
       lastConfirmedAt: null,
       shared: null,
       hostState: null,
+      handoffs: null,
       outbox: new Map(),
       outboxWork: Promise.resolve(),
       outboxScheduled: false,
@@ -2602,7 +2658,10 @@ export function createSharingSync(
           routesWatched: (delivered) => {
             if (delivered) contacted(room);
             schedulePlacements(room);
+            // Whether a member holds an item is read from these routes.
+            room.handoffs?.changed();
           },
+          daysChanged: () => room.handoffs?.changed(),
         },
         { ...dependencies.shared, newId },
       );
@@ -2625,6 +2684,54 @@ export function createSharingSync(
           retryWait,
         },
         dependencies.hostState,
+      );
+    if (dependencies.handoffs && room.shared)
+      room.handoffs = createHandoffSession(
+        {
+          roomId: room.roomId,
+          eventName: room.eventName,
+          uid: room.uid,
+          server: room.server,
+          live: () => room.alive && room.ready && room.phase === "live",
+          now,
+          later: (work, ms) => void later(room, work, ms),
+          publish,
+          listenerFailed: (error) => void connectionFailed(room, error),
+          members: () => (room.membersKnown ? room.members : null),
+          itemState: (itemId) => {
+            const sync = room.items.get(itemId);
+            if (sync?.server) return sync.server.deleted ? "deleted" : "here";
+            return sync?.view.fields ? "here" : "unknown";
+          },
+          hasItem: (itemId) =>
+            application
+              .readItems(room.eventName)
+              ?.some((item) => item.id === itemId) ?? false,
+          days: () => room.shared?.sharedDays() ?? null,
+          routeCompared: (dayKey) =>
+            room.shared?.routeCompared(dayKey) ?? false,
+          holds: (memberUid, dayKey, itemId) => {
+            if (memberUid === room.uid) {
+              const source = dependencies.shared?.application.readEventMaps(
+                room.eventName,
+              );
+              return source
+                ? (buildSharedRoute(source, dayKey)?.itemIds.includes(itemId) ??
+                    false)
+                : null;
+            }
+            const routes = room.shared?.routes().watched.get(memberUid);
+            return routes
+              ? routes.some(
+                  (route) =>
+                    route.dayKey === dayKey && route.itemIds.includes(itemId),
+                )
+              : null;
+          },
+          refusalCause: (error, counterpartUid) =>
+            handoffRefusal(room, error, counterpartUid),
+        },
+        dependencies.handoffs,
       );
     rooms.set(room.roomId, room);
     publish();
@@ -2873,6 +2980,8 @@ export function createSharingSync(
         // Looked at after the screen has been updated, not inside the save.
         if (placementStore && room.shared && !room.linkStop)
           later(room, () => noteOwnExecute(room, true), 0);
+        // The items and the execute lists of this device may have changed.
+        room.handoffs?.changed();
         if ((!room.scanned && !room.linkStop) || room.scanScheduled) continue;
         const list = Object.prototype.hasOwnProperty.call(
           eventLists,
@@ -3028,6 +3137,12 @@ export function createSharingSync(
     answerRouteRestore: (roomId, choice) =>
       rooms.get(roomId)?.shared?.answerRouteRestore(choice) ??
       Promise.resolve(),
+    proposeHandoff: (roomId, offer) =>
+      rooms.get(roomId)?.handoffs?.propose(offer) ??
+      Promise.reject(handoffsUnavailable()),
+    answerHandoff: (roomId, handoffId, step) =>
+      rooms.get(roomId)?.handoffs?.answer(handoffId, step) ??
+      Promise.reject(handoffsUnavailable()),
     stop() {
       stopped = true;
       releaseRuntime();

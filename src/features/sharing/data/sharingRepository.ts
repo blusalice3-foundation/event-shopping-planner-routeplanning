@@ -11,11 +11,13 @@ import {
   SHARING_PLACEMENT_FILTER_KEY,
   SHARING_RECORD_SCHEMA_VERSION,
   MEMBER_ADDS_RECORD_LIMIT,
+  handoffRecordKey,
   hostStateMarkKey,
   mapsSeededRecord,
   memberAddsKey,
   placementSnapshotKey,
   type DeviceSettingsRecord,
+  type HandoffStateRecord,
   type HostStateMarkRecord,
   type LocalEventIdentityChange,
   type MapStateRecord,
@@ -119,7 +121,30 @@ export interface SharingRepository {
     uid: string,
     itemIds: readonly string[],
   ): Promise<void>;
+  /**
+   * What the device keeps about the handoffs of a room (SHR-DEC-063): the
+   * handoffs it last received, and up to which version of each it changed
+   * its own execute list. As stored; null when there is none or this version
+   * cannot read the record. Without it the device shows no handoff until the
+   * server has answered.
+   */
+  readHandoffRecord(roomId: string): Promise<unknown>;
+  /** Stores the record; null deletes it. */
+  saveHandoffRecord(roomId: string, record: unknown): Promise<void>;
 }
+
+const isHandoffStateRecord = (
+  value: unknown,
+  roomId: string,
+): value is HandoffStateRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<HandoffStateRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === handoffRecordKey(roomId) &&
+    record.room === roomId
+  );
+};
 
 const isMemberAddsRecord = (
   value: unknown,
@@ -423,6 +448,8 @@ export function createSharingRepository(
           // A device that takes the room in again asks the server first.
           await sharingRequest(roomState.delete(hostStateMarkKey(roomId)));
           await sharingRequest(roomState.delete(memberAddsKey(roomId)));
+          // What the device kept about the room's handoffs goes with it.
+          await sharingRequest(roomState.delete(handoffRecordKey(roomId)));
           await sharingRequest(
             transaction.objectStore(SHARING_STORES.roomLinks).delete(roomId),
           );
@@ -768,6 +795,44 @@ export function createSharingRepository(
             room: roomId,
             uid,
             itemIds: itemIds.slice(-MEMBER_ADDS_RECORD_LIMIT),
+            updatedAt: now(),
+          };
+          await sharingRequest(store.put(record));
+        },
+      ),
+
+    readHandoffRecord: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.roomState)
+              .get(handoffRecordKey(roomId)),
+          );
+          return isHandoffStateRecord(stored, roomId) ? stored.record : null;
+        },
+      ),
+
+    saveHandoffRecord: (roomId, value) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.roomState);
+          const key = handoffRecordKey(roomId);
+          if (value === null || value === undefined) {
+            await sharingRequest(store.delete(key));
+            return;
+          }
+          const record: HandoffStateRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: key,
+            room: roomId,
+            record: value,
             updatedAt: now(),
           };
           await sharingRequest(store.put(record));

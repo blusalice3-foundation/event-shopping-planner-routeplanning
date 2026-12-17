@@ -7,6 +7,11 @@
  * arrives as `not_authorized`: the server does not say why, so the caller
  * reads the related documents to find the cause (protocol chapter 8).
  */
+import type {
+  HandoffDocument,
+  HandoffOffer,
+  HandoffStep,
+} from "../domain/handoffs";
 import type { HostStateDocument, HostStateFields } from "../domain/hostState";
 import type {
   InviteDocument,
@@ -111,6 +116,30 @@ export interface RouteEntry {
   dayId: string;
   route: RouteDocument | null;
 }
+
+/** A handoff document; `handoff` null when it is not in the known shape. */
+export interface HandoffEntry {
+  handoffId: string;
+  handoff: HandoffDocument | null;
+}
+
+/**
+ * What a write of a handoff came to. Finding the offer settled or gone is an
+ * answer, not a failure: nothing was written then.
+ */
+export type HandoffWriteResult =
+  /** Written by this request (`handoff` without the server's times). */
+  | { outcome: "written"; handoff: HandoffDocument }
+  /** The document already was what the request wants, by this account. */
+  | { outcome: "same-state"; handoff: HandoffDocument }
+  /** The offer is in a state the request cannot start from. */
+  | { outcome: "settled"; handoff: HandoffDocument }
+  /** There is no such document. */
+  | { outcome: "gone" }
+  /** The state would allow it, but not for this account. */
+  | { outcome: "forbidden"; handoff: HandoffDocument }
+  /** Not an offer anybody can make; nothing was sent. */
+  | { outcome: "invalid" };
 
 /** Where a listener hands over what the server confirmed, and its end. */
 export interface WatchHandlers<T> {
@@ -318,4 +347,39 @@ export interface SharingServerApi {
     memberUid: string,
     dayIds: readonly string[],
   ): Promise<void>;
+
+  // ---- handoffs of items of the execute lists (protocol 3.13, 4.5, 5.11) --
+  /** Every handoff of the room, again after each change of one of them. */
+  watchHandoffs(
+    roomId: string,
+    handlers: WatchHandlers<HandoffEntry[]>,
+  ): () => void;
+  listHandoffs(roomId: string): Promise<HandoffEntry[]>;
+  /** One handoff; `handoff` null when it is not there or not readable. */
+  getHandoff(roomId: string, handoffId: string): Promise<HandoffEntry>;
+  /**
+   * A new offer of `uid`, as one transaction: the document of the holder
+   * and the item is read first, then created, or opened again when its last
+   * offer has ended. While an offer is open or accepted nothing is written
+   * (SHR-DEC-060).
+   */
+  proposeHandoff(
+    roomId: string,
+    uid: string,
+    offer: HandoffOffer,
+  ): Promise<HandoffWriteResult>;
+  /**
+   * A step of `uid` on an offer, as one transaction that reads the document
+   * first and writes it with the next `rowVersion`. A write that loses
+   * against another one may be rejected instead (as `not_authorized`, or as
+   * a conflict): the caller then reads the document and decides.
+   */
+  changeHandoff(
+    roomId: string,
+    uid: string,
+    handoffId: string,
+    step: HandoffStep,
+  ): Promise<HandoffWriteResult>;
+  /** By a party of each handoff, or by the host. */
+  deleteHandoffs(roomId: string, handoffIds: readonly string[]): Promise<void>;
 }
