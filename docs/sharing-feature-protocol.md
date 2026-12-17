@@ -13,13 +13,17 @@
 > 更新が通らない）。v1のroomは移行しない。productionの切り替えは未実施で、手順は
 > [運用計画](./sharing-feature-operations.md) 14章にある。
 >
-> 次の版: `sharing-fs-v3`（2026-12-17決定。**未実装**。rulesとclientは、まだ`sharing-fs-v2`である）。
+> 次の版: `sharing-fs-v3`（2026-12-17決定。rules（`firebase/firestore.rules`）とrulesの試験は、
+> 2026-12-17に`sharing-fs-v3`にした（実行計画11章の段1）。**clientは未実装**で、まだ`sharing-fs-v2`で
+> ある。段2までの間、今のclientは、このrepositoryのrulesでは動かない。deployは、していない）。
 > 変える点（`SHR-DEC-042`）: memberの文書へ`addedItemIds`を加える（3.3）。itemの文書へ`createdByUid`を
 > 加え、active memberによるitemの作成と、作成者による内容の変更・削除を通す（3.5、5.5）。実行列の
 > itemの受け渡しを表す文書（申し出）を加える（3.13、4.5、5.11）。退出、remove、終了で、申し出を消す
-> （5.7）。本書で「`sharing-fs-v3`」と書いた箇所は、決定した契約であり、実装した内容ではない。式の形と
-> fieldの細部は、rulesを書くとき（[実装計画](./sharing-feature-member-add-and-handoff-plan-20261217.md)の
-> 段1。以下、この実装計画を「計画書」と書く）に確定し、本書を同じ変更で直す。`sharing-fs-v2`以前のroomとclientは、`sharing-fs-v3`のrulesでは
+> （5.7）。本書で「`sharing-fs-v3`」と書いた箇所のうち、「未実装」と書いたものは、決定した契約であり、
+> 実装した内容ではない。式の形とfieldの細部は、rulesを書いたとき
+> （[実装計画](./sharing-feature-member-add-and-handoff-plan-20261217.md)の段1。以下、この実装計画を
+> 「計画書」と書く）に確定し、3.3、3.5、3.13の「段1で確定した細部」に書いた。`sharing-fs-v2`以前の
+> roomとclientは、`sharing-fs-v3`のrulesでは
 > 動かない（memberとitemの文書に、新しいfieldが無いため）。前の版のroomは移行しない。productionは、
 > `sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの切り替えは、行わない）。
 >
@@ -107,13 +111,13 @@ itemを含むeventは、room作成前に検出して示す。
 | 日の数                         | 10                                             |
 | 地図1枚のhallの数              | 50                                             |
 
-`sharing-fs-v3`で加わる上限（2026-12-17決定。未実装）:
+`sharing-fs-v3`で加わる上限（2026-12-17決定。rulesは段1で実装した。clientは未実装）:
 
 | 対象                              | 上限                                                               |
 | --------------------------------- | ------------------------------------------------------------------ |
 | 1人が1つのroomで追加できるitem数  | 50件（member文書の`addedItemIds`の長さ。`SHR-ADD-005`）            |
 | 1回の書込で、memberが作れるitem数 | 1件                                                                |
-| 申し出の文書ID（`handoffId`）     | `{渡す側のuid}_{item ID}`。長さと使える文字は、段1で確かめる       |
+| 申し出の文書ID（`handoffId`）     | `{渡す側のuid}_{item ID}`。合わせて1,500 byteまで（3.13）          |
 | 申し出の数                        | 渡す側とitemの組に1つ（文書IDで決まる。人数×item数を超えない）     |
 | 1 roomのitem数                    | 300件のまま。memberの追加の分を含めた合計を、端末が確かめる（5.5） |
 
@@ -189,7 +193,8 @@ read: `memberUids`に含まれる利用者（終了・期限切れ後も、状�
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
 よらない）。
 
-`sharing-fs-v3`で加えるfield（2026-12-17決定。未実装。`SHR-ADD-005`、`SHR-DEC-045`）:
+`sharing-fs-v3`で加えるfield（2026-12-17決定。rulesは段1で実装した。clientは未実装。`SHR-ADD-005`、
+`SHR-DEC-045`）:
 
 - `addedItemIds: string[]`（自分がこのroomへ追加したitemのID。50件以下）
 
@@ -208,6 +213,17 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
   （hostの文書では、空のままである）。
 - 一覧を足す更新も、member文書の更新なので、`lastSeenAt`をserver時刻で書く（今のrulesが、更新の
   たびに求めるため）。
+
+段1で確定した細部（2026-12-17。rulesのとおり）:
+
+- 足せるのは、一覧の末尾への1つだけである。今ある要素の順番を変える更新も、通らない。
+- 足す要素は、1〜1,500文字の文字列で、一覧にまだ無いものであること（1,500は、Firestoreの文書IDの
+  上限の1,500 byteに合わせた値で、item IDとして使える文字列は、すべて収まる）。
+- rulesは、足したIDのitemが、同じ書込で作られることを求めない。itemを作らずにIDだけを足す更新は
+  通り、自分の枠を1つ使うだけである（そのIDのitemは、もう作れない）。
+- hostの文書の一覧を空のままにすることは、rulesでは強制しない（hostも、自分の一覧へ足せる。hostの
+  作成は一覧を使わないので、足しても、何も変わらない）。
+- `sharing-fs-v2`以前のmember文書（このfieldが無い）は、どの更新も通らない。
 
 件数を、数だけのfieldではなく、IDの一覧で守る理由: rulesは、集合の文書数を数えられない（6.3）。数だけの
 fieldでは、1回の書込に複数のitemを入れたときに、どのitemの検査も「1増えた」を満たしてしまう。IDの
@@ -280,7 +296,7 @@ fieldでは、1回の書込に複数のitemを入れたときに、どのitemの
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（登録の照合と後始末のため、
 roomの状態によらない）。
 
-`sharing-fs-v3`で加えるfield（2026-12-17決定。未実装。`SHR-ADD-003`）:
+`sharing-fs-v3`で加えるfield（2026-12-17決定。rulesは段1で実装した。clientは未実装。`SHR-ADD-003`）:
 
 - `createdByUid: string`（このitemを追加した人。hostが登録したitemでは、hostのuid）
 
@@ -318,6 +334,16 @@ roomの状態によらない）。
   改めた。作成者が`protectionLevel`を下げたitemは、hostの表からの「アイテム更新」の対象になる
   （端末の今の規則のまま）。
 - 参加し直した人の扱いは、上のとおりである（`SHR-DEC-058`）。
+
+段1で確定した細部（2026-12-17。rulesのとおり）:
+
+- memberの作成で、rulesは`protectionLevel`の値を検査しない（3値とnullのどれでも通る。`full`にする
+  のは、clientである）。購入の記録を付けた作成は、hostの作成と同じ条件で通る。
+- 作成者による「削除」は、`lastOperationKind`が`delete`の更新（tombstone）である。文書の物理削除は、
+  今までどおり、hostの後始末だけである。
+- hostは、memberの作成の条件（一覧へ足す）でも作成できるが、hostの条件が先に通るので、意味は無い。
+- `sharing-fs-v2`以前のitemの文書（`createdByUid`が無い）は、どの更新も通らない（`createdByUid`を
+  足す更新も、「変えられない」に当たる）。
 
 ### 3.6 `sharingInvites/{inviteId}`
 
@@ -543,7 +569,8 @@ hostの端末だけが使う文書（`sharing-fs-v2`。`SHR-DEV-004`、`SHR-DEC-
 
 ### 3.13 `sharingRooms/{roomId}/handoffs/{handoffId}`
 
-実行列のitemの受け渡しを表す文書（以下「申し出」。`sharing-fs-v3`。2026-12-17決定。未実装。
+実行列のitemの受け渡しを表す文書（以下「申し出」。`sharing-fs-v3`。2026-12-17決定。rulesは段1で
+実装した。clientは未実装。
 `SHR-HAND-001`〜`003`、`SHR-DEC-049`、`SHR-DEC-050`）。1件の申し出は、1つのitemを対象にする。
 
 `handoffId`は、`{渡す側のuid}_{item ID}`とする（rulesで、中身との一致を検査する）。同じ人の同じitemの
@@ -605,8 +632,37 @@ operation IDと履歴は持たない。同じ操作のやり直しは、文書�
 - `dayKey`が3.10の`days`にあることは、rulesでは検査しない（`SHR-DEC-062`。上の制約）。
 - 開き直しのときは、`createdAt`を改める（`SHR-DEC-062`。上の制約）。
 
-確かめていないもの: rulesが参照する文書の数と式の数が、制約（6.3）に収まること、`handoffId`の長さと
-使える文字（見込みでは収まる。段1で確かめる）。
+段1で確定した細部（2026-12-17。rulesのとおり）:
+
+- `itemId`と`holderUid`は、空でない文字列。`takerUid`は、nullまたは空でない文字列。`dayKey`は
+  1〜40文字。`respondedByUid`は、`status`が`open`、`cancelled`のときnull、`accepted`、`declined`、
+  `done`のとき文字列であること（どの書込でも検査する）。
+- 「誰でも」の`give`を受けられるのは、渡す側（`holderUid`）以外のactive memberである（渡す側は、
+  自分の申し出を受けられない。取り消す）。
+- 取り消す、`done`で変えられるのは、`status`、`rowVersion`、`updatedAt`だけである。受ける、断るでは、
+  このほかに`respondedByUid`だけを変えられる。
+- 開き直しは、`status`が`open`、`createdByUid`が本人、`createdAt`がserver時刻、`respondedByUid`がnull、
+  `rowVersion`が1増える、という更新である。`give`として開き直せるのは渡す側だけ、`take`として
+  開き直せるのは、渡す側以外のactive member（`takerUid`が本人）である。前の申し出の`kind`とは、
+  関係しない。`open`の申し出へ、新しい申し出を上書きすることは、できない。
+- 削除できる「受け取る側」には、`takerUid`のほかに、`respondedByUid`の人を含める（「誰でも」の
+  申し出を受けた人は、`takerUid`に書かれないため）。渡す側、受け取る側が削除できるのは、room文書の
+  `memberUids`に含まれている間だけである（roomの`status`と期限は問わない。退出の書込の中の削除は、
+  書込の前の`memberUids`で判定するので、通る。期限切れの後の退出でも通る）。退出またはremoveの後の
+  人は、削除できない。hostは、いつでも削除できる。
+- rulesは、当事者（`give`の`takerUid`、`take`の`holderUid`）が`memberUids`に含まれることと、対象の
+  itemの文書があることを、検査しない（端末が確かめ、当事者がactive memberでない申し出と、端末に無い
+  itemの申し出を、使わない。5.11）。このため、不正なclientを使うmemberは、実在しないitemや人を
+  指す申し出を、いくつでも作れる（「文書の数が、人数×item数を超えない」は、正しいclientの場合で
+  ある）。作れるのは、roomのactive memberだけで、hostは、すべて削除できる。
+- `handoffId`: uid（Firebase Authenticationでは128文字まで）とitem ID（appでは36文字のUUID）を`_`で
+  つないだものが、Firestoreの文書IDの上限（1,500 byte）に収まる。128文字のuidと、1,371 byteまでの
+  item IDで、作成と受諾が通ることを確かめた（`-`、`_`、空白、日本語を含むitem IDも通る）。uidまたは
+  item IDが`_`を含むと、文書IDから2つを一意には分けられないが、rulesは、文書IDを分けず、文書の
+  `holderUid`と`itemId`をつないだものと比べるだけである。Firebase Authenticationが発行するuidは、
+  `_`を含まない。
+- 参照する文書: 申し出の作成・更新・削除は、room文書と`sharingConfig/runtime`の2つ（削除は、room文書
+  だけ）。同じ書込の中の申し出の数によらない（6.3）。
 
 ## 4. 状態遷移
 
@@ -721,7 +777,7 @@ M5の実装（2026-12-14。上と違う点を含む）:
 
 ### 4.5 申し出（`sharing-fs-v3`）
 
-2026-12-17決定。未実装。文書は3.13、手順は5.11。
+2026-12-17決定。rulesは段1で実装した。clientは未実装。文書は3.13、手順は5.11。
 
 `status`の意味: `open`（申し出中）、`accepted`（成立）、`declined`（断った）、`cancelled`（取り消した）、
 `done`（受け取った側が、用を済ませた）。
@@ -926,7 +982,8 @@ queueしない。
 
 `sharing-fs-v2`までのrulesは、memberによるitemの作成を拒否する（上の手順は、hostだけのものである）。
 
-memberによるitemの追加と、作成者による変更・削除（`sharing-fs-v3`。2026-12-17決定。未実装。
+memberによるitemの追加と、作成者による変更・削除（`sharing-fs-v3`。2026-12-17決定。rulesは段1で
+実装した。clientは未実装。
 `SHR-ADD-001`〜`012`、`SHR-DEC-043`〜`048`。文書の制約は3.3、3.5）:
 
 - 以前の「後の版の予定」に挙げていた4点は、次のとおり決まった。roomごとの許可の設定は、持たない
@@ -1002,8 +1059,8 @@ memberによるitemの追加と、作成者による変更・削除（`sharing-f
   とおり。M5で、止まる場所ごとの試験を足した）。
 - `sharing-fs-v2`: 終了では、日ごとの設定の後に、hostだけの文書（3.12）も削除する。文書が無い
   roomでは、何もしない。
-- `sharing-fs-v3`（2026-12-17決定。未実装。`SHR-HAND-016`）: 退出、remove、終了の削除に、申し出
-  （3.13）を足す。
+- `sharing-fs-v3`（2026-12-17決定。rulesは段1で実装した。clientは未実装。`SHR-HAND-016`）: 退出、
+  remove、終了の削除に、申し出（3.13）を足す。
   - 退出: 自分が当事者（`holderUid`または`takerUid`が自分）の申し出を一覧で読み、退出の書込の中で
     削除する。
   - remove: hostが、対象のmemberが当事者の申し出を一覧で読み、removeの書込の中で削除する。
@@ -1288,7 +1345,8 @@ emulator上で、少なくとも次が拒否されることを試験する。
   一覧取得、`current`以外の文書ID、未知field、上限を超える値、`rowVersion`を進めない更新と2以上進める
   更新、`closed`／期限切れroomでのwrite、server gateがOFFのときのwrite、`open`のroomでの削除
 
-`sharing-fs-v3`で足すnegative test（2026-12-17決定。未実装。rulesと試験は、計画書の段1で作る）。上の
+`sharing-fs-v3`で足すnegative test（2026-12-17決定。rulesと試験は、段1で作った。
+`firebase/tests/`の`rules-items.test.mjs`、`rules-members.test.mjs`、`rules-handoffs.test.mjs`）。上の
 「memberによる商品内容、追加、削除」は、`sharing-fs-v3`では、「memberによる、他人のitemの商品内容の
 変更と削除」「条件を満たさない追加」に改める。
 
@@ -1399,13 +1457,31 @@ M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`fi
   試験では確かめている。
 - read／write回数の実測と、低速の回線、端末での時間（M6）。
 
-`sharing-fs-v3`について、確かめていないもの（2026-12-17。rulesは、まだ書いていない）:
+`sharing-fs-v3`のrulesについて、emulatorで確かめた内容（2026-12-17。段1。`npm run test:sharing-rules`）:
 
-- 3.3、3.5、3.13のrulesが、上の制約（1回の書込で参照できる文書の数、式の数）に収まること。見込み
-  では収まる（memberの追加の書込が参照するのは、room文書、`sharingConfig/runtime`、本人のmember文書）。
-- `handoffId`に、uidとitem IDをつないだ文字列を使えること（長さと、使える文字）。
-- 退出とremoveの書込に、申し出の削除を足したときの、参照回数（今の退出は、room文書、member文書、
-  join proof、routeが10件、`sharingUsers`で、上限の中に収まっている）。
+- 6.2の、`sharing-fs-v3`で足したnegative testと、3.3、3.5、3.13、4.5の許可側が、期待どおりに
+  拒否される／通る。
+- memberの追加の書込（itemの作成と、本人のmember文書の更新）が参照するのは、room文書、
+  `sharingConfig/runtime`、本人のmember文書の3つで、上限の中に収まる。50件目の追加（一覧が49件から
+  50件になる書込）が通る。
+- hostによるitemの作成は、今までどおり、room文書と`sharingConfig/runtime`だけを参照する。100件を
+  1つのbatchで作る書込が通る。
+- `handoffId`に、uidとitem IDを`_`でつないだ文字列を使える（3.13の「段1で確定した細部」）。
+- 退出の書込に、申し出の削除を足しても、参照する文書は増えない（申し出の削除が参照するのは、room
+  文書だけである）。routeが10件と、申し出が30件を、退出の1つの書込で削除できる。期限切れの後の退出
+  でも、申し出の削除が通る。
+- 測定用のscript（`npm run measure:sharing-emulator`。合格の判定ではない）を、`sharing-fs-v3`のrulesで
+  1回流した。hostによるitemの作成のbatch（500件まで）、購入の記録のtransaction（300件まで）、地図の
+  追加、退出が、今までどおり通った。
+
+`sharing-fs-v3`のrulesについて、確かめていないもの:
+
+- 実際のFirestoreでの動作（test用projectへのdeployは、段11で行う。emulatorと実際のFirestoreで、
+  式の数の数え方が同じかどうかは、分からない）。
+- 式の数そのもの（数える手段が無い。emulatorでは、どの試験の書込も、式の数の上限によるerrorに
+  ならなかった）。
+- clientからの書込（clientは、まだ`sharing-fs-v2`の形で書くので、このrulesでは、roomの作成から
+  拒否される。段2）。
 
 ## 7. 冪等性と結果不明
 
@@ -1545,9 +1621,10 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 - [x] 3.8〜3.11のrulesがemulatorで通る
 - [x] `sharing-fs-v2`の3.5（4 field、保護設定の引き上げ）と3.12のrulesがemulatorで通る（2026-12-17。
       `npm run test:sharing-rules`。production用のprojectへは、deployしていない）
-- [ ] `sharing-fs-v3`の3.3（`addedItemIds`）、3.5（`createdByUid`、memberの作成、作成者の更新）、
-      3.13（申し出）のrulesがemulatorで通る（2026-12-17に決定。rulesは、まだ書いていない）
-- [ ] 2026-12-17に決まった細部（3.5と3.13の末尾。`SHR-DEC-057`〜`062`）が、rulesとrulesの試験に
-      入っている
+- [x] `sharing-fs-v3`の3.3（`addedItemIds`）、3.5（`createdByUid`、memberの作成、作成者の更新）、
+      3.13（申し出）のrulesがemulatorで通る（2026-12-17。段1。`npm run test:sharing-rules`。
+      どのprojectへも、deployしていない）
+- [x] 2026-12-17に決まった細部（3.5と3.13の末尾。`SHR-DEC-057`〜`062`）が、rulesとrulesの試験に
+      入っている（2026-12-17。段1）
 
 印のない項目は完了していない。checklistの完了は実装成果物と試験結果によってのみ更新する。

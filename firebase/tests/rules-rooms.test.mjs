@@ -126,7 +126,7 @@ describe("sharingConfig/runtime: the server gate (SHR-FLG-003)", () => {
   it("stops rooms of a protocol version that is no longer accepted (SHR-NFR-004)", async () => {
     await seedRoom(env, { roomId: "room-a", members: ["alice"], items: 1 });
     await seedInvite(env, INVITE_A, "room-a", "host");
-    await setRuntime(env, { protocolVersions: ["sharing-fs-v3"] });
+    await setRuntime(env, { protocolVersions: ["sharing-fs-v4"] });
     await denied(
       updateDoc(
         itemRef(dbOf(env, "alice"), "room-a", "item-0"),

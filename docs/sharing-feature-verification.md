@@ -5,7 +5,8 @@
 > 試験を6.2dに書いた）
 >
 > 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。**未実装**）の試験の
-> 計画を、6.2eと6.2fに書いた。どちらの節の試験も、まだ無く、状態は`NOT AVAILABLE`である
+> 計画を、6.2eと6.2fに書いた。同じ日に、rulesとrulesの試験だけを作った（実行計画11章の段1）。
+> clientの試験は、まだ無く、要件ごとの状態は`NOT AVAILABLE`のままである
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -853,9 +854,10 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
 ### 6.2e memberによるitemの追加
 
 2026-12-17に追加した（`SHR-ADD-001`〜`SHR-ADD-012`。server契約は`sharing-fs-v3`。
-[protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。**未実装**である。この節は、作る
-試験の計画で、試験は、まだ1つも無い（`NOT AVAILABLE`）。段は、実行計画11.3の段である。fileの名前は、
-既にあるものへ足す場合はそのfile、新しいものは案である。
+[protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。clientは**未実装**である。rulesと
+rulesの試験は、2026-12-17に作った（段1。下の「rules」の箇条は、作った試験の内容である）。unitから
+後は、作る試験の計画で、試験は、まだ無い（`NOT AVAILABLE`）。段は、実行計画11.3の段である。fileの
+名前は、既にあるものへ足す場合はそのfile、新しいものは案である。
 
 rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-items.test.mjs`、
 `rules-members.test.mjs`）:
@@ -878,6 +880,13 @@ rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-i
   `protectionLevel`の変更が通ること。ほかのmemberによる、そのitemの`url`と`protectionLevel`の変更は、
   今までどおり拒否されること（購入の記録に伴う1段の引き上げを除く）。退出して参加し直した人が、
   前に追加したitemを更新・削除できること。参加していない間は、できないこと。
+- 段1で、上のほかに足した試験: 追加に購入の記録を付けられること。追加を、protocol 5.5のtransaction
+  （itemとmember文書を読み、両方を書く）で行えること。2人のmemberが同時に追加して、両方が通ること。
+  `addedItemIds`の細部（末尾への1件だけが通る。入れ替え、並べ替え、2件、重複、文字列でないID、
+  1,501文字のIDは拒否。`lastSeenAt`の無い更新は拒否。参加のとき、空でない一覧は拒否。参加し直すと、
+  空から始まる）。removeされた人による作成と更新の拒否。roomのprotocol versionが受け付けられて
+  いないときの拒否。`sharing-fs-v2`以前の文書（`createdByUid`の無いitem、`addedItemIds`の無いmember
+  文書）は、どの更新も通らないこと。hostによる100件のbatchの作成が通ること。
 
 unit（段2）:
 
@@ -936,11 +945,12 @@ clientとemulator（`npm run test:sharing-client`。段2）:
 ### 6.2f 実行列のitemの受け渡し
 
 2026-12-17に追加した（`SHR-HAND-001`〜`SHR-HAND-018`。server契約は`sharing-fs-v3`。
-[protocol](./sharing-feature-protocol.md) 3.13、4.5、5.7、5.11。設計19.3〜19.8）。**未実装**である。
-この節は、作る試験の計画で、試験は、まだ1つも無い（`NOT AVAILABLE`）。
+[protocol](./sharing-feature-protocol.md) 3.13、4.5、5.7、5.11。設計19.3〜19.8）。clientは**未実装**で
+ある。rulesとrulesの試験は、2026-12-17に作った（段1。下の「rules」の箇条は、作った試験の内容で
+ある）。unitから後は、作る試験の計画で、試験は、まだ無い（`NOT AVAILABLE`）。
 
-rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/tests/rules-handoffs.test.mjs`。
-`package.json`の`test:sharing-rules`へpathを書き足す）:
+rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-handoffs.test.mjs`。
+`package.json`の`test:sharing-rules`へ、pathを書き足した）:
 
 - 通るもの: active memberによる`give`と`take`の作成。「誰でも」（`takerUid`がnull）の`give`。
   protocol 4.5の表の各遷移（取り消す、受ける、断る、`done`、終わった申し出の開き直し）。active memberの
@@ -956,8 +966,18 @@ rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/test
   nullのままである）。開き直しで、`createdAt`がserver時刻になること。開き直し以外で`createdAt`を
   変える更新が拒否されること。`dayKey`が日ごとの設定に無い申し出が、rulesでは通ること（端末が
   使わないことは、unitで確かめる）。
-- rulesが、参照する文書の数と式の数の制約に収まること、`handoffId`の長さと文字（protocol 6.3）も、
-  ここで確かめる。
+- rulesが、参照する文書の数の制約に収まること（routeが10件と、申し出が30件を、退出の1つの書込で
+  削除する）、`handoffId`の長さと文字（128文字のuidと、合わせて1,500 byteになるitem ID。`-`、`_`、
+  空白、日本語を含むitem ID）も、ここで確かめた（protocol 6.3）。式の数は、数える手段が無いので、
+  emulatorで、どの書込も上限のerrorにならないことだけを見ている。
+- 段1で、上のほかに足した試験: hostも、memberの1人として、申し出て、受けられること。渡す側が、
+  自分の「誰でも」の申し出を受けられないこと。受けた人、断った人を、他人の名前にする更新の拒否。
+  取り消すと`done`で、`status`、`rowVersion`、`updatedAt`以外を変える更新の拒否。`open`の申し出へ、
+  新しい申し出を上書きする更新の拒否。「誰でも」の申し出を受けた人（`respondedByUid`）が、`done`に
+  でき、削除できること。当事者でない申し出を、退出の書込で削除する更新の拒否。退出した人が
+  残した申し出を、hostと相手が削除できること。期限切れのroomからの退出で、自分の申し出を削除できる
+  こと。作成の途中（`initializing`）のroomでの申し出の拒否。itemの文書が無い申し出と、実行列に無い
+  itemの申し出が、rulesでは通ること（端末が使わないことは、unitで確かめる）。
 
 unit（段4、5、7、8、9）:
 
@@ -1092,14 +1112,15 @@ clientとemulator（`npm run test:sharing-client`。段4）:
 
 rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装した（`npm run test:sharing-rules`）。
 
-| file                         | 内容                                                                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定                                                           |
-| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers`                                               |
-| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                                                              |
-| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込。`sharing-fs-v2`の4 fieldと、保護設定の引き上げ |
-| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write                                                  |
-| `rules-host-state.test.mjs`  | hostだけの文書（eventの表の場所）のread／write（`sharing-fs-v2`。2026-12-17）                                                 |
+| file                         | 内容                                                                                                                                                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定                                                                                                                                            |
+| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers`                                                                                                                                |
+| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末。`sharing-fs-v3`の、追加したitemの一覧（`addedItemIds`）                                                                                      |
+| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込。`sharing-fs-v2`の4 fieldと、保護設定の引き上げ。`sharing-fs-v3`の、memberによる作成と、作成者による変更・削除（`createdByUid`） |
+| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write                                                                                                                                   |
+| `rules-host-state.test.mjs`  | hostだけの文書（eventの表の場所）のread／write（`sharing-fs-v2`。2026-12-17）                                                                                                                                  |
+| `rules-handoffs.test.mjs`    | 実行列のitemの受け渡しの申し出の作成・read・遷移・削除、先着、退出とremoveでの削除（`sharing-fs-v3`。2026-12-17）                                                                                              |
 
 次の項目は、clientの処理が要るため、rulesの試験には含めていない。clientを作るmilestoneで試験する。
 

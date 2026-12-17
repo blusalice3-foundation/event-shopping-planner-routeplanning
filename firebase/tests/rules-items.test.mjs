@@ -1,18 +1,23 @@
-// Rules tests: items — creation, purchase records, content edits, first-come,
-// retries, limits, and access after a room ended.
-// Protocol 2, 3.5, 5.4, 5.5, 7 and the negative tests of 6.2.
+// Rules tests: items — creation by the host and by members, purchase records,
+// content edits by the host and by whoever added the item, first-come, retries,
+// limits, and access after a room ended.
+// Protocol 2, 3.3, 3.5, 5.4, 5.5, 7 and the negative tests of 6.2.
 // Requirements: SHR-DATA-002/005/006, SHR-SYNC-002/003/006/009/010/011,
-// SHR-LIFE-002/004/005, SHR-SEC-003/005/006/007, SHR-ID-003.
+// SHR-LIFE-002/004/005, SHR-SEC-003/005/006/007, SHR-ID-003,
+// SHR-ADD-001/003/004/005/010, SHR-DEC-057/058.
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import {
+  arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   getDoc,
   getDocs,
   query,
   runTransaction,
+  serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
@@ -20,17 +25,29 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import {
+  addMemberItem,
   allowed,
   anonymousDb,
   applyPurchase,
+  asAdmin,
   closeRoom,
   contentPatch,
   dbOf,
   denied,
+  INVITE_A,
   itemData,
   itemRef,
+  joinRoom,
+  leaveRoom,
+  memberData,
+  memberItemData,
+  memberRef,
   purchasePatch,
   readAsAdmin,
+  removeMember,
+  seedAddedItemIds,
+  seedInvite,
+  seedMemberItem,
   seedRoom,
   setRuntime,
   startEnvironment,
@@ -58,8 +75,11 @@ beforeEach(async () => {
 const R = "room-a";
 const pastTime = () => Timestamp.fromMillis(Date.now() - 60_000);
 const storedItem = (itemId) => readAsAdmin(env, (db) => itemRef(db, R, itemId));
+/** What the member's document lists as the items the member added. */
+const addedOf = async (uid, roomId = R) =>
+  (await readAsAdmin(env, (db) => memberRef(db, roomId, uid))).addedItemIds;
 
-describe("item creation: the host only (SHR-DATA-002)", () => {
+describe("item creation by the host (SHR-DATA-002)", () => {
   it("lets the host add items while the room is initializing or open", async () => {
     await seedRoom(env, { roomId: "room-i", status: "initializing" });
     const db = dbOf(env, "host");
@@ -71,9 +91,13 @@ describe("item creation: the host only (SHR-DATA-002)", () => {
         itemData("host", 2),
       ),
     );
+    // The host is recorded as who added the item; the host's own list is not used.
+    assert.equal((await storedItem("new-1")).createdByUid, "host");
+    assert.deepEqual(await addedOf("host"), []);
+    assert.deepEqual(await addedOf("host", "room-i"), []);
   });
 
-  it("rejects an item from a member, an outsider, or without login", async () => {
+  it("rejects an item written alone by a member, an outsider, or without login", async () => {
     await denied(
       setDoc(itemRef(dbOf(env, "alice"), R, "new-1"), itemData("alice", 1)),
     );
@@ -101,6 +125,8 @@ describe("item creation: the host only (SHR-DATA-002)", () => {
     ["a tombstone at creation", { deleted: true }],
     ["an operation kind other than create", { lastOperationKind: "content" }],
     ["another account as the writer", { updatedByUid: "alice" }],
+    ["another account as who added it", { createdByUid: "alice" }],
+    ["nobody as who added it", { createdByUid: null }],
     ["a client time as updatedAt", { updatedAt: pastTime() }],
     [
       "another account as the purchase writer",
@@ -178,6 +204,13 @@ describe("item creation: the host only (SHR-DATA-002)", () => {
         ),
       );
     }
+    // sharing-fs-v3: who added the item is required as well.
+    await denied(
+      setDoc(
+        itemRef(db, R, "new-v3"),
+        without(itemData("host", 1), "createdByUid"),
+      ),
+    );
   });
 
   it("accepts the URL, the protection level and the sheet provenance (SHR-DEV-001)", async () => {
@@ -425,6 +458,7 @@ describe("purchase records: every member (protocol 5.4, SHR-SYNC-009)", () => {
       // The seeded items have no level and no source: only "deletable" is a raise.
       { protectionLevel: "full" },
       { protectionLevel: "none" },
+      { createdByUid: "alice" },
     ];
     for (const [index, over] of content.entries()) {
       await denied(
@@ -436,7 +470,7 @@ describe("purchase records: every member (protocol 5.4, SHR-SYNC-009)", () => {
     }
   });
 
-  it("rejects a member claiming a content or delete operation", async () => {
+  it("rejects a member claiming a content or delete operation on an item someone else added", async () => {
     await denied(
       updateDoc(
         item("alice"),
@@ -604,7 +638,7 @@ describe("the protection level under a purchase update (protocol 5.4, SHR-DEV-00
   });
 });
 
-describe("content edits and tombstones: the host only (protocol 5.5, SHR-DATA-006)", () => {
+describe("content edits and tombstones by the host (protocol 5.5, SHR-DATA-006)", () => {
   const hostItem = (itemId = "item-0") => itemRef(dbOf(env, "host"), R, itemId);
 
   it("lets the host edit the content without touching the purchase record", async () => {
@@ -671,6 +705,36 @@ describe("content edits and tombstones: the host only (protocol 5.5, SHR-DATA-00
       updateDoc(
         hostItem(),
         contentPatch("host", 5, "op-host-0054", { protectionLevel: "locked" }),
+      ),
+    );
+  });
+
+  it("rejects the host changing who added an item (SHR-ADD-003)", async () => {
+    await seedMemberItem(env, R, "alice", "added-1");
+    await denied(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 2, "op-host-0060", { createdByUid: "alice" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        hostItem("added-1"),
+        contentPatch("host", 2, "op-host-0061", { createdByUid: "host" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        hostItem("added-1"),
+        tombstonePatch("host", 2, "op-host-0062", { createdByUid: "host" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        hostItem(),
+        contentPatch("host", 2, "op-host-0063", {
+          createdByUid: deleteField(),
+        }),
       ),
     );
   });
@@ -749,6 +813,731 @@ describe("content edits and tombstones: the host only (protocol 5.5, SHR-DATA-00
       updateDoc(
         hostItem(),
         tombstonePatch("host", 2, "op-host-0041", { deleted: false }),
+      ),
+    );
+  });
+});
+
+// sharing-fs-v3: a member other than the host adds items, one per write and 50 in all.
+describe("items added by a member (protocol 3.3, 3.5, 5.5, SHR-ADD-001/003/005)", () => {
+  const add = (uid, itemId, options) =>
+    addMemberItem(dbOf(env, uid), uid, R, itemId, options);
+  /** The item and a full member document in one batch, for an account without one. */
+  const addWithNewMemberDocument = (uid, itemId, roomId = R) => {
+    const db = dbOf(env, uid);
+    const batch = writeBatch(db);
+    batch.set(itemRef(db, roomId, itemId), memberItemData(uid));
+    batch.set(
+      memberRef(db, roomId, uid),
+      memberData("member", { addedItemIds: [itemId] }),
+    );
+    return batch.commit();
+  };
+
+  it("lets an active member add an item together with its ID in the own list", async () => {
+    await allowed(add("alice", "added-1"));
+    await allowed(add("alice", "c2f6f3a0-0b1e-4b7a-9d3c-0d6f5a1b2c3d"));
+    await allowed(add("bob", "added-2"));
+    const stored = await storedItem("added-1");
+    assert.equal(stored.createdByUid, "alice");
+    assert.equal(stored.updatedByUid, "alice");
+    assert.equal(stored.source, "app");
+    assert.equal(stored.rowVersion, 1);
+    assert.deepEqual(await addedOf("alice"), [
+      "added-1",
+      "c2f6f3a0-0b1e-4b7a-9d3c-0d6f5a1b2c3d",
+    ]);
+    assert.deepEqual(await addedOf("bob"), ["added-2"]);
+    // Every member reads it, as any item.
+    await allowed(getDoc(itemRef(dbOf(env, "bob"), R, "added-1")));
+    await allowed(getDoc(itemRef(dbOf(env, "host"), R, "added-1")));
+  });
+
+  it("lets the add carry a purchase record, as an add in focus mode does", async () => {
+    await allowed(
+      add("alice", "added-1", {
+        item: {
+          purchaseStatus: "Purchased",
+          purchaseUpdatedByUid: "alice",
+          purchaseUpdatedAt: serverTimestamp(),
+        },
+      }),
+    );
+    const stored = await storedItem("added-1");
+    assert.equal(stored.purchaseStatus, "Purchased");
+    assert.equal(stored.purchaseUpdatedByUid, "alice");
+    await denied(
+      add("alice", "added-2", {
+        item: {
+          purchaseStatus: "Purchased",
+          purchaseUpdatedByUid: "bob",
+          purchaseUpdatedAt: serverTimestamp(),
+        },
+      }),
+    );
+  });
+
+  it("lets the add be the protocol's transaction: read both, write both (5.5)", async () => {
+    const db = dbOf(env, "alice");
+    const addOnce = (operationId) =>
+      runTransaction(db, async (transaction) => {
+        const member = (
+          await transaction.get(memberRef(db, R, "alice"))
+        ).data();
+        const item = await transaction.get(itemRef(db, R, "added-1"));
+        if (item.exists())
+          return item.data().lastOperationId === operationId
+            ? "already-applied"
+            : "taken";
+        transaction.set(
+          itemRef(db, R, "added-1"),
+          memberItemData("alice", 0, { lastOperationId: operationId }),
+        );
+        transaction.update(memberRef(db, R, "alice"), {
+          addedItemIds: [...member.addedItemIds, "added-1"],
+          lastSeenAt: serverTimestamp(),
+        });
+        return "applied";
+      });
+    assert.equal(await addOnce("op-add-0001"), "applied");
+    assert.equal(await addOnce("op-add-0001"), "already-applied");
+    assert.deepEqual(await addedOf("alice"), ["added-1"]);
+  });
+
+  it("rejects an add whose ID the same write does not put into the own list", async () => {
+    // The item alone.
+    await denied(add("alice", "added-1", { skipMember: true }));
+    // The member document is written, but the list stays as it is.
+    await denied(add("alice", "added-1", { addedItemIds: [] }));
+    // Another ID goes into the list.
+    await denied(
+      add("alice", "added-1", { addedItemIds: arrayUnion("added-9") }),
+    );
+    // The ID was in the list before the write.
+    await seedAddedItemIds(env, R, "alice", ["added-1"]);
+    await denied(add("alice", "added-1"));
+    await denied(add("alice", "added-1", { skipMember: true }));
+    await denied(
+      add("alice", "added-1", { addedItemIds: ["added-1", "added-1"] }),
+    );
+    assert.equal(await storedItem("added-1"), undefined);
+    assert.deepEqual(await addedOf("alice"), ["added-1"]);
+  });
+
+  it("rejects an add in someone else's name (SHR-ADD-003)", async () => {
+    for (const over of [
+      { createdByUid: "bob" },
+      { createdByUid: "host" },
+      { createdByUid: "" },
+      { createdByUid: null },
+      { updatedByUid: "bob" },
+    ]) {
+      await denied(add("alice", "added-1", { item: over }));
+    }
+    // Alice's item, counted on Bob's list.
+    const db = dbOf(env, "alice");
+    const batch = writeBatch(db);
+    batch.set(itemRef(db, R, "added-1"), memberItemData("alice"));
+    batch.update(memberRef(db, R, "bob"), {
+      addedItemIds: arrayUnion("added-1"),
+      lastSeenAt: serverTimestamp(),
+    });
+    await denied(batch.commit());
+    // Bob put the ID on his list; Alice creates the item in his name, or in hers.
+    await seedAddedItemIds(env, R, "bob", ["added-2"]);
+    await denied(setDoc(itemRef(db, R, "added-2"), memberItemData("alice", 0)));
+    await denied(
+      setDoc(
+        itemRef(db, R, "added-2"),
+        memberItemData("alice", 0, { createdByUid: "bob" }),
+      ),
+    );
+    assert.equal(await storedItem("added-1"), undefined);
+    assert.equal(await storedItem("added-2"), undefined);
+  });
+
+  it("rejects more than one item of a member in one write", async () => {
+    const twoItems = (addedItemIds) => {
+      const db = dbOf(env, "alice");
+      const batch = writeBatch(db);
+      batch.set(itemRef(db, R, "added-1"), memberItemData("alice", 1));
+      batch.set(itemRef(db, R, "added-2"), memberItemData("alice", 2));
+      batch.update(memberRef(db, R, "alice"), {
+        addedItemIds,
+        lastSeenAt: serverTimestamp(),
+      });
+      return batch.commit();
+    };
+    await denied(twoItems(arrayUnion("added-1")));
+    await denied(twoItems(arrayUnion("added-2")));
+    await denied(twoItems(arrayUnion("added-1", "added-2")));
+    await denied(twoItems(["added-1", "added-2"]));
+    assert.equal(await storedItem("added-1"), undefined);
+    // One after the other: two writes.
+    await allowed(add("alice", "added-1"));
+    await allowed(add("alice", "added-2"));
+    // The host's own batch of many items is as before.
+    const host = dbOf(env, "host");
+    const batch = writeBatch(host);
+    for (let index = 0; index < 100; index += 1)
+      batch.set(itemRef(host, R, `bulk-${index}`), itemData("host", index));
+    await allowed(batch.commit());
+  });
+
+  it("accepts the 50th item of a member and rejects the 51st (SHR-ADD-005)", async () => {
+    await seedAddedItemIds(
+      env,
+      R,
+      "alice",
+      Array.from({ length: 49 }, (_, index) => `earlier-${index}`),
+    );
+    await allowed(add("alice", "added-50"));
+    assert.equal((await addedOf("alice")).length, 50);
+    await denied(add("alice", "added-51"));
+    await denied(add("alice", "added-51", { skipMember: true }));
+    assert.equal(await storedItem("added-51"), undefined);
+    // The limit is each member's own; the host's adds are not counted at all.
+    await allowed(add("bob", "added-by-bob"));
+    await allowed(
+      setDoc(itemRef(dbOf(env, "host"), R, "new-1"), itemData("host", 1)),
+    );
+  });
+
+  const notTheSingleAdd = [
+    ["no source", { source: null }],
+    ["the spreadsheet as its source", { source: "spreadsheet" }],
+    [
+      "a sheet fingerprint",
+      { sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef" },
+    ],
+    ["a row version other than 1", { rowVersion: 2 }],
+    ["a tombstone at creation", { deleted: true }],
+    ["an operation kind other than create", { lastOperationKind: "content" }],
+    ["a client time as updatedAt", { updatedAt: pastTime() }],
+    ["quantity 0", { quantity: 0 }],
+    ["a title of 401 characters", { title: "x".repeat(401) }],
+    ["an unknown field", { assignedTo: "bob" }],
+  ];
+  for (const [name, over] of notTheSingleAdd) {
+    it(`rejects a member's add with ${name}`, async () => {
+      await denied(add("alice", "added-1", { item: over }));
+      assert.deepEqual(await addedOf("alice"), []);
+    });
+  }
+
+  it("rejects a member's add that lacks who added it", async () => {
+    const db = dbOf(env, "alice");
+    const batch = writeBatch(db);
+    batch.set(
+      itemRef(db, R, "added-1"),
+      without(memberItemData("alice"), "createdByUid"),
+    );
+    batch.update(memberRef(db, R, "alice"), {
+      addedItemIds: arrayUnion("added-1"),
+      lastSeenAt: serverTimestamp(),
+    });
+    await denied(batch.commit());
+  });
+
+  it("rejects an add by an outsider, a member of another room, or without login", async () => {
+    await seedRoom(env, {
+      roomId: "room-b",
+      host: "host-b",
+      members: ["carol"],
+    });
+    for (const uid of ["mallory", "carol", "host-b"]) {
+      await denied(
+        setDoc(itemRef(dbOf(env, uid), R, "added-1"), memberItemData(uid)),
+      );
+      await denied(add(uid, "added-1"));
+      await denied(addWithNewMemberDocument(uid, "added-1"));
+    }
+    await denied(
+      setDoc(itemRef(anonymousDb(env), R, "added-1"), memberItemData("alice")),
+    );
+    // A member of this room has no say in the other one either.
+    await denied(
+      setDoc(
+        itemRef(dbOf(env, "alice"), "room-b", "added-1"),
+        memberItemData("alice"),
+      ),
+    );
+    assert.equal(await storedItem("added-1"), undefined);
+  });
+
+  it("rejects an add by a member who left or was removed", async () => {
+    await allowed(leaveRoom(dbOf(env, "bob"), "bob", R));
+    await allowed(removeMember(dbOf(env, "host"), R, "alice"));
+    for (const uid of ["bob", "alice"]) {
+      await denied(
+        setDoc(itemRef(dbOf(env, uid), R, "added-1"), memberItemData(uid)),
+      );
+      await denied(add(uid, "added-1"));
+      await denied(addWithNewMemberDocument(uid, "added-1"));
+    }
+    assert.equal(await storedItem("added-1"), undefined);
+  });
+
+  it("rejects a member's add while the room is being set up, and after it ended", async () => {
+    await seedRoom(env, {
+      roomId: "room-i",
+      members: ["alice"],
+      status: "initializing",
+    });
+    await seedRoom(env, {
+      roomId: "room-c",
+      members: ["alice"],
+      status: "closed",
+    });
+    await seedRoom(env, {
+      roomId: "room-e",
+      members: ["alice"],
+      expired: true,
+    });
+    for (const roomId of ["room-i", "room-c", "room-e"]) {
+      await denied(
+        addMemberItem(dbOf(env, "alice"), "alice", roomId, "added-1"),
+      );
+      assert.deepEqual(await addedOf("alice", roomId), []);
+    }
+    // The host registers the items of a room that is being set up, as before.
+    await allowed(
+      setDoc(
+        itemRef(dbOf(env, "host"), "room-i", "new-1"),
+        itemData("host", 1),
+      ),
+    );
+  });
+
+  it("rejects a member's add while the server gate is off, or the room's protocol is not accepted", async () => {
+    await setRuntime(env, { writesEnabled: false });
+    await denied(add("alice", "added-1"));
+    await setRuntime(env, { protocolVersions: ["sharing-fs-v2"] });
+    await denied(add("alice", "added-1"));
+    assert.deepEqual(await addedOf("alice"), []);
+    await setRuntime(env);
+    await allowed(add("alice", "added-1"));
+  });
+
+  it("lets two members add at the same time: no document is shared between them", async () => {
+    const results = await Promise.allSettled([
+      add("alice", "added-1"),
+      add("bob", "added-2"),
+      add("alice", "added-3"),
+    ]);
+    assert.deepEqual(
+      results.map((result) => result.status),
+      ["fulfilled", "fulfilled", "fulfilled"],
+    );
+    assert.deepEqual((await addedOf("alice")).sort(), ["added-1", "added-3"]);
+  });
+});
+
+describe("what whoever added an item can do with it (protocol 3.5, SHR-ADD-004/010, SHR-DEC-057/058)", () => {
+  beforeEach(async () => {
+    await seedMemberItem(env, R, "alice", "added-1");
+    await seedInvite(env, INVITE_A, R, "host");
+  });
+  const item = (uid, itemId = "added-1") => itemRef(dbOf(env, uid), R, itemId);
+
+  it("lets the member edit the content of the own item", async () => {
+    await allowed(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0100", {
+          circle: "renamed",
+          eventDate: "2日目",
+          block: "B",
+          number: "12b",
+          title: "new title",
+          quantity: 5,
+          priorityLevel: "highest",
+        }),
+      ),
+    );
+    const stored = await storedItem("added-1");
+    assert.equal(stored.title, "new title");
+    assert.equal(stored.createdByUid, "alice");
+    assert.equal(stored.updatedByUid, "alice");
+    assert.equal(stored.rowVersion, 2);
+    // The list of the member is not touched by an edit.
+    assert.deepEqual(await addedOf("alice"), ["added-1"]);
+  });
+
+  it("lets the member change the URL and the protection level of the own item (SHR-DEC-057)", async () => {
+    await allowed(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0110", { url: "example.com/a" }),
+      ),
+    );
+    // Any level, in any direction, as the host may for every item.
+    for (const [index, protectionLevel] of [
+      "none",
+      "deletable",
+      null,
+      "full",
+    ].entries()) {
+      await allowed(
+        updateDoc(
+          item("alice"),
+          contentPatch("alice", 3 + index, `op-alice-012${index}`, {
+            protectionLevel,
+          }),
+        ),
+      );
+    }
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 7, "op-alice-0130", { url: "x".repeat(2001) }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 7, "op-alice-0131", {
+          protectionLevel: "locked",
+        }),
+      ),
+    );
+  });
+
+  it("lets the member remove the own item with a tombstone, and not physically", async () => {
+    await denied(deleteDoc(item("alice")));
+    await allowed(
+      updateDoc(item("alice"), tombstonePatch("alice", 2, "op-alice-0140")),
+    );
+    assert.equal((await storedItem("added-1")).deleted, true);
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 3, "op-alice-0141", { deleted: false }),
+      ),
+    );
+    await denied(deleteDoc(item("alice")));
+    // The place on the list is not given back (protocol 3.3).
+    assert.deepEqual(await addedOf("alice"), ["added-1"]);
+    await denied(
+      updateDoc(memberRef(dbOf(env, "alice"), R, "alice"), {
+        addedItemIds: [],
+        lastSeenAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it("lets the host edit and remove an item a member added", async () => {
+    await allowed(
+      updateDoc(
+        item("host"),
+        contentPatch("host", 2, "op-host-0100", {
+          title: "by the host",
+          url: "example.com/h",
+          protectionLevel: "none",
+          source: "spreadsheet",
+          sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef",
+        }),
+      ),
+    );
+    await allowed(
+      updateDoc(item("host"), tombstonePatch("host", 3, "op-host-0101")),
+    );
+    assert.equal((await storedItem("added-1")).createdByUid, "alice");
+  });
+
+  it("lets the other members change the purchase record of that item, and nothing else", async () => {
+    await allowed(
+      updateDoc(item("bob"), purchasePatch("bob", 2, "op-bob-0100")),
+    );
+    await allowed(
+      updateDoc(
+        item("host"),
+        purchasePatch("host", 3, "op-host-0110", { purchaseStatus: "SoldOut" }),
+      ),
+    );
+    await allowed(
+      updateDoc(
+        item("alice"),
+        purchasePatch("alice", 4, "op-alice-0150", { remarks: "mine" }),
+      ),
+    );
+    const content = [
+      { title: "changed" },
+      { quantity: 9 },
+      { url: "https://example.com" },
+      { protectionLevel: "none" },
+      { protectionLevel: "deletable" },
+      { source: null },
+    ];
+    for (const [index, over] of content.entries()) {
+      await denied(
+        updateDoc(
+          item("bob"),
+          contentPatch("bob", 5, `op-bob-011${index}`, over),
+        ),
+      );
+      await denied(
+        updateDoc(
+          item("bob"),
+          purchasePatch("bob", 5, `op-bob-012${index}`, over),
+        ),
+      );
+    }
+    await denied(updateDoc(item("bob"), contentPatch("bob", 5, "op-bob-0130")));
+    await denied(
+      updateDoc(item("bob"), tombstonePatch("bob", 5, "op-bob-0131")),
+    );
+    await denied(deleteDoc(item("bob")));
+    assert.equal((await storedItem("added-1")).rowVersion, 4);
+  });
+
+  it("rejects a member editing or removing an item the host or another member added", async () => {
+    await seedMemberItem(env, R, "bob", "added-2");
+    for (const itemId of ["item-0", "added-2"]) {
+      await denied(
+        updateDoc(
+          item("alice", itemId),
+          contentPatch("alice", 2, "op-alice-0160", { title: "changed" }),
+        ),
+      );
+      await denied(
+        updateDoc(
+          item("alice", itemId),
+          contentPatch("alice", 2, "op-alice-0161", { url: "example.com" }),
+        ),
+      );
+      await denied(
+        updateDoc(
+          item("alice", itemId),
+          tombstonePatch("alice", 2, "op-alice-0162"),
+        ),
+      );
+      await denied(deleteDoc(item("alice", itemId)));
+    }
+  });
+
+  it("rejects a change of who added the item, by anyone (SHR-ADD-003)", async () => {
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0170", { createdByUid: "bob" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0171", { createdByUid: "host" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        item("alice"),
+        tombstonePatch("alice", 2, "op-alice-0172", { createdByUid: "bob" }),
+      ),
+    );
+    // Bob takes the item over to edit it.
+    await denied(
+      updateDoc(
+        item("bob"),
+        contentPatch("bob", 2, "op-bob-0140", {
+          createdByUid: "bob",
+          title: "mine now",
+        }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        item("bob"),
+        purchasePatch("bob", 2, "op-bob-0141", { createdByUid: "bob" }),
+      ),
+    );
+    // Alice claims an item of the host.
+    await denied(
+      updateDoc(
+        item("alice", "item-0"),
+        contentPatch("alice", 2, "op-alice-0173", { createdByUid: "alice" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        item("alice", "item-0"),
+        purchasePatch("alice", 2, "op-alice-0174", { createdByUid: "alice" }),
+      ),
+    );
+    assert.equal((await storedItem("added-1")).createdByUid, "alice");
+    assert.equal((await storedItem("item-0")).createdByUid, "host");
+  });
+
+  it("rejects the member changing where the own item came from, or its purchase record under a content edit", async () => {
+    const rejected = [
+      { source: "spreadsheet" },
+      { source: null },
+      { sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef" },
+      { purchaseStatus: "Purchased" },
+      { price: 1 },
+      { remarks: "x" },
+      { purchaseUpdatedByUid: "alice" },
+      { purchaseUpdatedAt: serverTimestamp() },
+      { deleted: true },
+      { assignedTo: "bob" },
+    ];
+    for (const [index, over] of rejected.entries()) {
+      await denied(
+        updateDoc(
+          item("alice"),
+          contentPatch("alice", 2, `op-alice-018${index}`, over),
+        ),
+      );
+    }
+    await denied(
+      updateDoc(
+        item("alice"),
+        tombstonePatch("alice", 2, "op-alice-0190", { deleted: false }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        item("alice"),
+        tombstonePatch("alice", 2, "op-alice-0191", { source: null }),
+      ),
+    );
+    // The version, the writer and the time are checked as for every update.
+    await denied(
+      updateDoc(item("alice"), contentPatch("alice", 3, "op-alice-0192")),
+    );
+    await denied(
+      updateDoc(item("alice"), contentPatch("bob", 2, "op-alice-0193")),
+    );
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0194", { updatedAt: pastTime() }),
+      ),
+    );
+  });
+
+  it("stops the member's edits once the member left, and takes them again after the member joined again (SHR-ADD-010, SHR-DEC-058)", async () => {
+    await allowed(leaveRoom(dbOf(env, "alice"), "alice", R));
+    // The item stays; only the host can change or remove it now.
+    assert.equal((await storedItem("added-1")).deleted, false);
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0200", { title: "late" }),
+      ),
+    );
+    await denied(
+      updateDoc(item("alice"), tombstonePatch("alice", 2, "op-alice-0201")),
+    );
+    await denied(getDoc(item("alice")));
+    await denied(
+      updateDoc(
+        item("bob"),
+        contentPatch("bob", 2, "op-bob-0150", { title: "late" }),
+      ),
+    );
+    await allowed(
+      updateDoc(
+        item("host"),
+        contentPatch("host", 2, "op-host-0120", { title: "kept by the host" }),
+      ),
+    );
+    // The same account joins again: its list starts empty, the item is its own again.
+    await allowed(joinRoom(dbOf(env, "alice"), "alice", R, INVITE_A));
+    assert.deepEqual(await addedOf("alice"), []);
+    await allowed(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 3, "op-alice-0202", {
+          title: "back",
+          protectionLevel: "none",
+        }),
+      ),
+    );
+    await allowed(
+      updateDoc(item("alice"), tombstonePatch("alice", 4, "op-alice-0203")),
+    );
+  });
+
+  it("does the same after the host removed the member", async () => {
+    await allowed(removeMember(dbOf(env, "host"), R, "alice"));
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0210", { title: "late" }),
+      ),
+    );
+    await denied(
+      updateDoc(item("alice"), tombstonePatch("alice", 2, "op-alice-0211")),
+    );
+    assert.equal((await storedItem("added-1")).deleted, false);
+    await allowed(joinRoom(dbOf(env, "alice"), "alice", R, INVITE_A));
+    await allowed(
+      updateDoc(item("alice"), tombstonePatch("alice", 2, "op-alice-0212")),
+    );
+    // The host could have removed the item while the member was away.
+    await seedMemberItem(env, R, "bob", "added-2");
+    await allowed(removeMember(dbOf(env, "host"), R, "bob"));
+    await allowed(
+      updateDoc(
+        item("host", "added-2"),
+        tombstonePatch("host", 2, "op-host-0130"),
+      ),
+    );
+  });
+
+  it("rejects the member's edits behind the server gate and after the room ended", async () => {
+    await setRuntime(env, { writesEnabled: false });
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0220", { title: "gated" }),
+      ),
+    );
+    await setRuntime(env);
+    await allowed(closeRoom(dbOf(env, "host"), R));
+    await denied(
+      updateDoc(
+        item("alice"),
+        contentPatch("alice", 2, "op-alice-0221", { title: "late" }),
+      ),
+    );
+    await denied(
+      updateDoc(item("alice"), tombstonePatch("alice", 2, "op-alice-0222")),
+    );
+    assert.equal((await storedItem("added-1")).rowVersion, 1);
+  });
+});
+
+// sharing-fs-v2 以前の item の文書には、追加した人の field が無い。v3 の rules では、更新できない。
+describe("an item of the version before, without who added it (protocol 3.5)", () => {
+  it("takes no update, by a member or by the host", async () => {
+    await asAdmin(env, (db) =>
+      updateDoc(itemRef(db, R, "item-0"), { createdByUid: deleteField() }),
+    );
+    await denied(
+      updateDoc(
+        itemRef(dbOf(env, "alice"), R, "item-0"),
+        purchasePatch("alice", 2, "op-old-item-1"),
+      ),
+    );
+    await denied(
+      updateDoc(
+        itemRef(dbOf(env, "host"), R, "item-0"),
+        contentPatch("host", 2, "op-old-item-2", { title: "changed" }),
+      ),
+    );
+    // Not even an update that fills the field in.
+    await denied(
+      updateDoc(
+        itemRef(dbOf(env, "host"), R, "item-0"),
+        contentPatch("host", 2, "op-old-item-3", { createdByUid: "host" }),
+      ),
+    );
+    await denied(
+      updateDoc(
+        itemRef(dbOf(env, "host"), R, "item-0"),
+        tombstonePatch("host", 2, "op-old-item-4"),
       ),
     );
   });

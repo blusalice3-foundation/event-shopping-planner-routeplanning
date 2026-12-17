@@ -19,7 +19,8 @@
 >
 > 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（server契約`sharing-fs-v3`）を作ると
 > 決めた。productionは、`sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの
-> 切り替えは、行わない）。方針を14.6へ足した。`sharing-fs-v3`は、未実装で、手順も、まだ書いていない。
+> 切り替えは、行わない）。方針を14.6へ足した。`sharing-fs-v3`は、未実装で、手順も、まだ書いていない
+> （2026-12-17に、repositoryのrulesだけを`sharing-fs-v3`にした。どのprojectへも、deployしていない）。
 
 ## 1. 運用原則
 
@@ -108,7 +109,9 @@ M5の実装（2026-12-14。実行計画9.3のNo. 2）: clientは、同期を始�
 「もう一度つなぐ」を押すか、再読み込みをすると、続きから送る（自動では読み直さない）。
 
 最初に置く値は`firebase/sharing-runtime.initial.json`にある（3つのgateがすべてOFF。受け付ける
-protocol versionは、2026-12-17から`sharing-fs-v2`。それまでは`sharing-fs-v1`）。rulesをdeployしたら、gateを開く前に、この値で文書を作る。
+protocol versionは、2026-12-17の実行計画11章の段1から`sharing-fs-v3`。その前は、同じ日から
+`sharing-fs-v2`、それまでは`sharing-fs-v1`。productionとtest用projectの文書は、このfileを変えても
+変わらない）。rulesをdeployしたら、gateを開く前に、この値で文書を作る。
 この文書がない間は、作成、参加、業務writeがすべて拒否される。`protocolVersions`から版を外すと、
 その版のroomへの参加と業務writeが拒否される（旧いclientの停止に使う）。
 
@@ -1335,7 +1338,9 @@ project ID、account、room ID、招待の秘密、配信先のaddressは、書�
   書き直す。書き直すのは、実装が済んだ後（実行計画11章の段11）である。書き直すときに変わる見込みの
   点:
   - 14.1の「何が変わるか」に、member文書の`addedItemIds`、itemの`createdByUid`、申し出の文書
-    （`handoffs`）が加わる。index定義を変えるかどうかは、rulesとclientを作るときに決まる（未定）。
+    （`handoffs`）が加わる。index定義を変えるかどうかは、rulesとclientを作るときに決まる（未定。
+    rulesを作った段1では、`firebase/firestore.indexes.json`を変えていない。申し出の一覧の読み方は、
+    clientを作る段4で決まる）。
   - 14.2の5で、`protocolVersions`を`["sharing-fs-v3"]`にする。
   - 14.2の8の確認に、memberによる追加（追加、自分のitemの変更と削除、50件の枠）と、受け渡し
     （渡す、引き受ける、「誰でも」、受託アイテム、位置を決める画面、限数の引継ぎ）が加わる。

@@ -16,7 +16,8 @@
 >
 > 2026-12-17: hostではないmemberによるitemの追加（4.14、`SHR-ADD-001`〜`012`）と、実行列のitemの
 > 受け渡し（4.15、`SHR-HAND-001`〜`018`）の要件を加えた（決定は`SHR-DEC-042`〜`056`）。server契約は
-> `sharing-fs-v3`になる。どちらも、未実装である（codeとrulesは、まだ変えていない）。決定の経緯と
+> `sharing-fs-v3`になる。どちらも、未実装である（2026-12-17に、rulesとrulesの試験だけを
+> `sharing-fs-v3`にした。clientのcodeは、まだ変えていない。実行計画11章の段1）。決定の経緯と
 > 段取りは、[実装計画](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）にある。productionは、
 > `sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`SHR-DEC-042`）。同じ日に、文書へ落とすときに
 > 残った10点も、利用者が決めた（`SHR-DEC-057`〜`064`）。

@@ -28,7 +28,7 @@ import {
 // A denied request is the expected result of most tests; the SDK would log each one.
 setLogLevel("silent");
 
-export const PROTOCOL = "sharing-fs-v2";
+export const PROTOCOL = "sharing-fs-v3";
 export const PART_MAX_BYTES = 900_000;
 
 const rulesUrl = new URL("../../firestore.rules", import.meta.url);
@@ -111,6 +111,7 @@ export const memberData = (role, over = {}) => ({
   role,
   joinedAt: serverTimestamp(),
   lastSeenAt: serverTimestamp(),
+  addedItemIds: [],
   ...over,
 });
 
@@ -137,6 +138,7 @@ export const itemData = (uid, index = 0, over = {}) => ({
   protectionLevel: null,
   source: null,
   sheetIdentityFingerprint: null,
+  createdByUid: uid,
   rowVersion: 1,
   deleted: false,
   updatedByUid: uid,
@@ -147,6 +149,10 @@ export const itemData = (uid, index = 0, over = {}) => ({
   lastOperationKind: "create",
   ...over,
 });
+
+/** An item as a member other than the host adds it: the app's single add (protocol 3.5). */
+export const memberItemData = (uid, index = 0, over = {}) =>
+  itemData(uid, index, { source: "app", protectionLevel: "full", ...over });
 
 export const purchasePatch = (uid, rowVersion, operationId, over = {}) => ({
   purchaseStatus: "Purchased",
@@ -234,6 +240,46 @@ export const hostStateData = (over = {}) => ({
   ...over,
 });
 
+/** An offer to give: the holder asks `takerUid` (or anyone, with null) to take the item. */
+export const giveData = (holderUid, itemId, takerUid, over = {}) => ({
+  itemId,
+  dayKey: "1日目",
+  holderUid,
+  takerUid,
+  kind: "give",
+  status: "open",
+  createdByUid: holderUid,
+  respondedByUid: null,
+  rowVersion: 1,
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...over,
+});
+
+/** An offer to take: `takerUid` tells the holder that they take the item over. */
+export const takeData = (takerUid, holderUid, itemId, over = {}) => ({
+  itemId,
+  dayKey: "1日目",
+  holderUid,
+  takerUid,
+  kind: "take",
+  status: "open",
+  createdByUid: takerUid,
+  respondedByUid: null,
+  rowVersion: 1,
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...over,
+});
+
+/** A change of the status of an offer: cancel, accept, decline, done. */
+export const handoffPatch = (status, rowVersion, over = {}) => ({
+  status,
+  rowVersion,
+  updatedAt: serverTimestamp(),
+  ...over,
+});
+
 export const routeData = (dayKey, over = {}) => ({
   dayKey,
   itemIds: ["item-0", "item-1"],
@@ -263,6 +309,9 @@ export const hostStateRef = (db, roomId, stateId = "current") =>
   doc(db, "sharingRooms", roomId, "hostState", stateId);
 export const routeRef = (db, roomId, uid, dayKey) =>
   doc(db, "sharingRooms", roomId, "members", uid, "routes", sha256Hex(dayKey));
+export const handoffId = (holderUid, itemId) => `${holderUid}_${itemId}`;
+export const handoffRef = (db, roomId, holderUid, itemId) =>
+  doc(db, "sharingRooms", roomId, "handoffs", handoffId(holderUid, itemId));
 export const inviteRef = (db, inviteId) => doc(db, "sharingInvites", inviteId);
 export const userRef = (db, uid) => doc(db, "sharingUsers", uid);
 
@@ -274,12 +323,18 @@ export const createRoom = (db, uid, roomId, options = {}) => {
     hosted = [roomId],
     joined = [roomId],
     room = {},
+    member = {},
+    memberWithout = null,
     skipMember = false,
     skipLists = false,
   } = options;
   const batch = writeBatch(db);
   batch.set(roomRef(db, roomId), roomData(uid, room));
-  if (!skipMember) batch.set(memberRef(db, roomId, uid), memberData("host"));
+  if (!skipMember)
+    batch.set(
+      memberRef(db, roomId, uid),
+      without(memberData("host", member), memberWithout),
+    );
   if (!skipLists) batch.set(userRef(db, uid), userLists(hosted, joined));
   return batch.commit();
 };
@@ -290,6 +345,7 @@ export const joinRoom = (db, uid, roomId, inviteId, options = {}) => {
     hosted = [],
     joined = [roomId],
     member = {},
+    memberWithout = null,
     memberUids = arrayUnion(uid),
     skipProof = false,
     skipMember = false,
@@ -306,7 +362,10 @@ export const joinRoom = (db, uid, roomId, inviteId, options = {}) => {
     updatedAt: serverTimestamp(),
   });
   if (!skipMember)
-    batch.set(memberRef(db, roomId, uid), memberData("member", member));
+    batch.set(
+      memberRef(db, roomId, uid),
+      without(memberData("member", member), memberWithout),
+    );
   if (!skipLists) batch.set(userRef(db, uid), userLists(hosted, joined));
   return batch.commit();
 };
@@ -319,6 +378,7 @@ export const leaveRoom = (db, uid, roomId, options = {}) => {
     keepMember = false,
     keepProof = false,
     routeDayKeys = [],
+    handoffs = [],
   } = options;
   const batch = writeBatch(db);
   batch.update(roomRef(db, roomId), {
@@ -329,13 +389,20 @@ export const leaveRoom = (db, uid, roomId, options = {}) => {
   if (!keepProof) batch.delete(proofRef(db, roomId, uid));
   for (const dayKey of routeDayKeys)
     batch.delete(routeRef(db, roomId, uid, dayKey));
+  for (const [holderUid, itemId] of handoffs)
+    batch.delete(handoffRef(db, roomId, holderUid, itemId));
   batch.set(userRef(db, uid), userLists(hosted, joined));
   return batch.commit();
 };
 
 /** 5.7: the host removes a member. */
 export const removeMember = (db, roomId, targetUid, options = {}) => {
-  const { keepMember = false, keepProof = false, routeDayKeys = [] } = options;
+  const {
+    keepMember = false,
+    keepProof = false,
+    routeDayKeys = [],
+    handoffs = [],
+  } = options;
   const batch = writeBatch(db);
   batch.update(roomRef(db, roomId), {
     memberUids: arrayRemove(targetUid),
@@ -345,6 +412,28 @@ export const removeMember = (db, roomId, targetUid, options = {}) => {
   if (!keepProof) batch.delete(proofRef(db, roomId, targetUid));
   for (const dayKey of routeDayKeys)
     batch.delete(routeRef(db, roomId, targetUid, dayKey));
+  for (const [holderUid, itemId] of handoffs)
+    batch.delete(handoffRef(db, roomId, holderUid, itemId));
+  return batch.commit();
+};
+
+/**
+ * 5.5: a member other than the host adds one item. The item and its ID in the
+ * member's own `addedItemIds` go in one write.
+ */
+export const addMemberItem = (db, uid, roomId, itemId, options = {}) => {
+  const {
+    item = {},
+    addedItemIds = arrayUnion(itemId),
+    skipMember = false,
+  } = options;
+  const batch = writeBatch(db);
+  batch.set(itemRef(db, roomId, itemId), memberItemData(uid, 0, item));
+  if (!skipMember)
+    batch.update(memberRef(db, roomId, uid), {
+      addedItemIds,
+      lastSeenAt: serverTimestamp(),
+    });
   return batch.commit();
 };
 
@@ -512,6 +601,30 @@ export const seedMap = (env, roomId, mapId, hostUid, options = {}) => {
 export const seedHostState = (env, roomId, over = {}) =>
   asAdmin(env, (db) =>
     setDoc(hostStateRef(db, roomId), stored(hostStateData(over))),
+  );
+
+/** An item that `uid` added, with its ID in that member's `addedItemIds`. */
+export const seedMemberItem = (env, roomId, uid, itemId, over = {}) =>
+  asAdmin(env, async (db) => {
+    const batch = writeBatch(db);
+    batch.set(
+      itemRef(db, roomId, itemId),
+      stored(memberItemData(uid, 0, over)),
+    );
+    batch.update(memberRef(db, roomId, uid), {
+      addedItemIds: arrayUnion(itemId),
+    });
+    await batch.commit();
+  });
+
+/** Sets what a member's `addedItemIds` holds, without the items. */
+export const seedAddedItemIds = (env, roomId, uid, addedItemIds) =>
+  asAdmin(env, (db) => updateDoc(memberRef(db, roomId, uid), { addedItemIds }));
+
+/** A handoff document as stored. `data` comes from `giveData` or `takeData`. */
+export const seedHandoff = (env, roomId, data) =>
+  asAdmin(env, (db) =>
+    setDoc(handoffRef(db, roomId, data.holderUid, data.itemId), stored(data)),
   );
 
 export const seedRoute = (env, roomId, uid, dayKey, over = {}) =>

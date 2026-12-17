@@ -8,7 +8,7 @@
 >
 > 2026-12-17に、hostではないmemberによるitemの追加と、member同士（hostを含む）による実行列のitemの
 > 受け渡しを作ると決め（server契約`sharing-fs-v3`）、段取りを11章へ足した。**未実装**である（文書への
-> 反映だけを行った）
+> 反映と、rulesを`sharing-fs-v3`にする段1だけを行った。11.7）
 >
 > 対象: `event-shopping-planner-routeplanning-1.9.6.7`
 >
@@ -3493,7 +3493,7 @@ production用projectには、触れていない。pushもしていない。
 | 段  | 内容                                                                                                                         | 主なfile                                                                                                                                                    | 段の検査                                               | 状態       |
 | --- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------- |
 | 0   | 決定を、要件（ID、決定）、protocol（文書、遷移、rulesの条文）、設計、検証計画、trace matrix、運用計画、この文書へ反映する    | `docs/sharing-feature-*.md`                                                                                                                                 | `test:encoding`、`prettier --check`                    | 済（11.6） |
-| 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 未着手     |
+| 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 済（11.7） |
 | 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 未着手     |
 | 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 未着手     |
 | 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手     |
@@ -3582,3 +3582,88 @@ production用projectには、触れていない。pushもしていない。
   8章、10章）、設計（5.2、16.1、19.2、19.3、19.6、19.8、19.10）、検証計画（6.2e、6.2f）、trace matrix
   （17章、18章）、この章の「未決」を、決定の内容へ直した。codeは、変えていない。検査は、上と同じ
   2つである。
+
+### 11.7 段1の記録（2026-12-17）
+
+- 行ったこと: `firebase/firestore.rules`を`sharing-fs-v3`にし、rulesの試験を足した。どのprojectへも
+  deployしていない。`sharingConfig/runtime`も、書き換えていない。確認は、手元のemulatorだけで行った。
+  - member文書: `addedItemIds`（文字列のlist、50件まで）を必須にした。参加のときは空。更新では、
+    同じか、末尾へ1件足したものだけが通る。
+  - itemの文書: `createdByUid`を必須にした（作成では本人、更新では変えられない）。memberによる
+    作成（active member、roomが`open`で期限の前、`source`が`app`、`sheetIdentityFingerprint`がnull、
+    同じ書込で、そのIDが本人の`addedItemIds`へ新しく入る）。作成者による内容の変更と削除（購入の
+    記録、`source`、`sheetIdentityFingerprint`は変えられない）。
+  - 申し出の文書（`sharingRooms/{roomId}/handoffs/{holderUid}_{itemId}`）: fieldの検査、作成、
+    protocol 4.5の遷移（取り消す、受ける、断る、`done`、開き直し）、`rowVersion`が1ずつ進むこと、
+    read、削除。
+- 変えたfile:
+  - `firebase/firestore.rules`
+  - `firebase/tests/rules-items.test.mjs`、`rules-members.test.mjs`、`rules-handoffs.test.mjs`（新規）、
+    `support/harness.mjs`（文書の形をv3にし、memberの追加と申し出のhelperを足した）
+  - `firebase/tests/rules-host-state.test.mjs`、`rules-rooms.test.mjs`（版の文字列を、1つずつ進めた
+    だけである。検査の内容は、変えていない）
+  - `firebase/sharing-runtime.initial.json`（`protocolVersions`を`["sharing-fs-v3"]`にした。
+    `config.test.mjs`が、rulesの試験の版と同じであることを検査するため）
+  - `package.json`（`test:sharing-rules`へ、`rules-handoffs.test.mjs`を書き足した）
+  - 文書: protocol（冒頭、2章の表、3.3、3.5、3.13、4.5、5.5、5.7、6.2、6.3、10章）、検証計画
+    （冒頭、6.2e、6.2f、8章の表）、trace matrix（冒頭、17章、18章）、要件（冒頭）、運用計画
+    （冒頭、2章のgateの初期値、14.6）、この文書。
+- 変えていないもの: `src/`、`tests/`、`scripts/`、`firebase/firestore.indexes.json`、
+  `firebase/measure/`。
+- rulesを書いて確定した細部（protocol 3.3、3.5、3.13の「段1で確定した細部」に書いた）:
+  - `addedItemIds`は、末尾への1件の追加だけが通る（並べ替えも通らない）。要素は、1〜1,500文字の
+    文字列。itemを作らずにIDだけを足す更新は、通る（自分の枠を使うだけである）。hostの一覧を空に
+    保つことは、rulesでは強制しない。
+  - memberの作成で、`protectionLevel`の値は、rulesでは決めない（`full`にするのは、clientである）。
+  - 「誰でも」の申し出を、渡す側は受けられない。受けた人（`respondedByUid`）も、`done`にでき、
+    削除できる。渡す側と受け取る側による削除は、`memberUids`に含まれている間だけ通り、roomの
+    状態は問わない（期限切れの後の退出で、自分の申し出を消せるようにするため）。
+  - `handoffId`は、128文字のuidと、合わせて1,500 byteになるitem IDまで通る。
+- 検査と結果:
+  - `npm run test:sharing-rules`（emulator）: 353件が通過、失敗0件、skip 0件（段1の前は231件。
+    122件を足した）。
+  - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
+    `npm run verify:test-project-membership`: 通過。
+  - `npm run format:check`: 作業ツリーでは、未追跡の`.claude/launch.json`（appが置く設定。commitに
+    含まれない）の1件だけで止まった。同じ指定から`.claude/`を除いた`prettier --check`は、通過した
+    （追跡しているfileは、すべて通る）。`.claude/launch.json`は、変えていない。
+  - `npm run measure:sharing-emulator`（測定用。合格の判定ではない）を、v3のrulesで1回流した。
+    hostの500件までのbatchの作成、300件までの購入の記録のtransaction、退出が、今までどおり通った。
+    結果のfile（`artifacts/`）は、commitしていない。運用計画8.6の数値は、書き換えていない。
+  - `npm run test:sharing-client`（emulator）: 4 file、41件が、すべて失敗した。roomの作成が
+    `permission-denied`で拒否されるためで、見込みどおりである（下の「段2へ送ったもの」）。
+- 流していない検査: `test:unit`、`test:integration`、`test:worker`（`src/`を変えていないため）、
+  `test:sharing-browser`（clientがroomを作れないので、通らない見込み）、`test:browser:functional`、
+  `test:a11y`、`quality:local`。性能4群は、測っていない（性能未確認）。上の検査の通過を、性能の
+  合格に読み替えない。
+- 確かめていないこと:
+  - 実際のFirestoreでの、v3のrulesの動作（deployしていない。段11）。式の数は、数える手段が無く、
+    emulatorで上限のerrorが出ないことだけを見た。
+  - clientからの読み書き（段2から後）。rulesの試験は、試験用のhelperが作った文書の形で行って
+    いる。clientが実際に送る形と合うことは、段2と段4の`test:sharing-client`で確かめる。
+  - 申し出の一覧の読み方（queryとindex）。rulesの試験は、roomの申し出を全部読む形と、1件ずつ読む
+    形だけを確かめた。
+- 段2へ送ったもの（このcommitだけでは、clientは、このrepositoryのrulesで動かない）:
+  - clientの版の定数（`domain/roomDocuments.ts`の`SHARING_PROTOCOL_VERSION`）は、`sharing-fs-v2`の
+    ままである。`sharing-fs-v2`のとき（`f5227f3`）は、rulesのcommitで定数も変えたが、今回は、
+    定数だけを変えても、文書の形が合わず、試験は通らない。clientがv3の形で書く段2で、一緒に変える。
+  - clientが書くmember文書（`data/firebaseSharingApi.ts`の、roomの作成と参加）に、`addedItemIds`が
+    無い。itemの文書（`domain/sharedItem.ts`）に、`createdByUid`が無い。このため、roomの作成、参加、
+    itemの書込が、v3のrulesで拒否される。
+  - 作り物のserver（`src/test/sharingFakeServer.ts`、`sharingSyncHarness.ts`）と、browser試験の
+    helper（`tests/sharing-browser/sharingDevices.ts`）は、v2のままである。unitとintegrationは、
+    rulesを使わないので、このcommitでは影響を受けない。
+  - `firebase/measure/measure-emulator.mjs`は、rulesの試験のhelperを使うので、変えずにv3の形で
+    動く。memberの追加と申し出の読み書きを想定へ足すのは、段10である。
+- 段4、段10へ送ったもの: 退出のとき、「誰でも」の申し出を受けた人は、`takerUid`に書かれないので、
+  `holderUid`、`takerUid`のほかに、`respondedByUid`が自分の申し出も読んで削除するかどうか
+  （protocol 5.7は、`holderUid`と`takerUid`だけを挙げている。rulesは、どちらの形も通す）。
+- 利用者の判断が要る点（決めていない。rulesは、protocolの文のとおり、検査しない側にしてある）:
+  - rulesは、申し出の当事者（`give`の`takerUid`、`take`の`holderUid`）がroomのmemberであることと、
+    対象のitemの文書があることを、確かめない（protocol 5.11は、端末が確かめる、としている）。
+    このため、手を加えたclientを使うmemberは、実在しない人やitemを指す申し出を、いくつでも
+    作れる（作れるのは、roomのactive memberだけで、hostは、すべて削除できる）。当事者がmemberで
+    あることは、room文書の`memberUids`で見られるので、参照する文書を増やさずに、rulesへ足せる。
+    itemの文書があることを確かめると、writeごとに、参照する文書が1つ増える。
+  - uidが`_`を含むと、`{holderUid}_{itemId}`の文書IDから、2つを一意には分けられない（rulesは、
+    分けずに比べるだけなので、困らない。Firebase Authenticationが発行するuidは、`_`を含まない）。

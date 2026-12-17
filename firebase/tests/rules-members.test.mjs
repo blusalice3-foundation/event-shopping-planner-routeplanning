@@ -1,7 +1,8 @@
-// Rules tests: invites, joining, member documents, join proofs, leaving, removal.
+// Rules tests: invites, joining, member documents (with the list of the items a
+// member added), join proofs, leaving, removal.
 // Protocol 3.3, 3.4, 3.6, 4.2, 5.2, 5.7 and the negative tests of 6.2.
 // Requirements: SHR-JOIN-001/003/005/006/009, SHR-LIFE-002/003/009,
-// SHR-SEC-003/005/006/012/013.
+// SHR-SEC-003/005/006/012/013, SHR-ADD-005, SHR-DEC-045.
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -10,6 +11,7 @@ import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   getDoc,
   getDocs,
   query,
@@ -23,6 +25,8 @@ import {
 import {
   allowed,
   anonymousDb,
+  asAdmin,
+  createRoom,
   dbOf,
   denied,
   hoursFromNow,
@@ -40,6 +44,7 @@ import {
   readAsAdmin,
   removeMember,
   roomRef,
+  seedAddedItemIds,
   seedInvite,
   seedRoom,
   setRuntime,
@@ -321,6 +326,36 @@ describe("joining (protocol 5.2, SHR-JOIN-005/006, SHR-ROOM-003)", () => {
   it("rejects a second join by a member", async () => {
     await denied(joinRoom(dbOf(env, "alice"), "alice", "room-a", INVITE_A));
   });
+
+  it("rejects a member document that does not start with an empty list of added items (SHR-ADD-005)", async () => {
+    const db = dbOf(env, "bob");
+    for (const addedItemIds of [["item-0"], ["x"], null, "", 0, {}]) {
+      await denied(
+        joinRoom(db, "bob", "room-a", INVITE_A, { member: { addedItemIds } }),
+      );
+    }
+    await denied(
+      joinRoom(db, "bob", "room-a", INVITE_A, {
+        memberWithout: "addedItemIds",
+      }),
+    );
+    // The host's own document, at the creation of a room, as well.
+    const carol = dbOf(env, "carol");
+    await denied(
+      createRoom(carol, "carol", "room-c", {
+        member: { addedItemIds: ["item-0"] },
+      }),
+    );
+    await denied(
+      createRoom(carol, "carol", "room-c", { memberWithout: "addedItemIds" }),
+    );
+    await allowed(createRoom(carol, "carol", "room-c"));
+    await allowed(joinRoom(db, "bob", "room-a", INVITE_A));
+    const stored = await readAsAdmin(env, (admin) =>
+      memberRef(admin, "room-a", "bob"),
+    );
+    assert.deepEqual(stored.addedItemIds, []);
+  });
 });
 
 describe("join proofs (protocol 3.4)", () => {
@@ -409,6 +444,18 @@ describe("member documents (protocol 3.3, SHR-SEC-012)", () => {
         ...seen(),
       }),
     );
+    // None of these touches the list of the items the member added.
+    await seedAddedItemIds(env, "room-a", "alice", ["added-1", "added-2"]);
+    await allowed(
+      updateDoc(own, { nickname: "again", color: "c2", ...seen() }),
+    );
+    await allowed(
+      updateDoc(own, { addedItemIds: ["added-1", "added-2"], ...seen() }),
+    );
+    const stored = await readAsAdmin(env, (db) =>
+      memberRef(db, "room-a", "alice"),
+    );
+    assert.deepEqual(stored.addedItemIds, ["added-1", "added-2"]);
   });
 
   it("rejects a changed role or join time, and a client time", async () => {
@@ -475,6 +522,177 @@ describe("member documents (protocol 3.3, SHR-SEC-012)", () => {
       );
       await allowed(getDocs(collection(dbOf(env, "host"), path)));
     }
+  });
+});
+
+// sharing-fs-v3: the items a member added, as a list that only grows, one ID at a time.
+describe("the list of the items a member added (protocol 3.3, SHR-ADD-005, SHR-DEC-045)", () => {
+  beforeEach(async () => {
+    await seedRoom(env, { roomId: "room-a", members: ["alice", "bob"] });
+    await seedAddedItemIds(env, "room-a", "alice", ["added-1", "added-2"]);
+  });
+
+  const seen = () => ({ lastSeenAt: serverTimestamp() });
+  const own = (uid = "alice") => memberRef(dbOf(env, uid), "room-a", uid);
+  const listOf = async (uid) =>
+    (await readAsAdmin(env, (db) => memberRef(db, "room-a", uid))).addedItemIds;
+
+  it("takes one new ID at its end", async () => {
+    await allowed(
+      updateDoc(own(), {
+        addedItemIds: ["added-1", "added-2", "added-3"],
+        ...seen(),
+      }),
+    );
+    await allowed(
+      updateDoc(own(), { addedItemIds: arrayUnion("added-4"), ...seen() }),
+    );
+    assert.deepEqual(await listOf("alice"), [
+      "added-1",
+      "added-2",
+      "added-3",
+      "added-4",
+    ]);
+  });
+
+  it("rejects an update that takes an ID out, swaps one, or reorders the list", async () => {
+    const shrunk = [
+      [],
+      ["added-1"],
+      ["added-2"],
+      ["added-1", "added-9"],
+      ["added-9", "added-2"],
+      ["added-2", "added-1"],
+      // One out and one in: the length grows by one, the old IDs do not all stay.
+      ["added-1", "added-8", "added-9"],
+      ["added-9", "added-1", "added-2"],
+      ["added-1", "added-9", "added-2"],
+    ];
+    for (const addedItemIds of shrunk) {
+      await denied(updateDoc(own(), { addedItemIds, ...seen() }));
+    }
+    await denied(
+      updateDoc(own(), { addedItemIds: arrayRemove("added-1"), ...seen() }),
+    );
+    await denied(updateDoc(own(), { addedItemIds: deleteField(), ...seen() }));
+    assert.deepEqual(await listOf("alice"), ["added-1", "added-2"]);
+  });
+
+  it("rejects two new IDs in one update, an ID twice, and an ID that is not text", async () => {
+    const rejected = [
+      ["added-1", "added-2", "added-3", "added-4"],
+      ["added-1", "added-2", "added-1"],
+      ["added-1", "added-2", "added-2"],
+      ["added-1", "added-2", ""],
+      ["added-1", "added-2", 3],
+      ["added-1", "added-2", null],
+      ["added-1", "added-2", { id: "added-3" }],
+      ["added-1", "added-2", "x".repeat(1501)],
+    ];
+    for (const addedItemIds of rejected) {
+      await denied(updateDoc(own(), { addedItemIds, ...seen() }));
+    }
+    await denied(
+      updateDoc(own(), {
+        addedItemIds: arrayUnion("added-3", "added-4"),
+        ...seen(),
+      }),
+    );
+    for (const addedItemIds of ["added-3", 3, null, { 0: "added-1" }]) {
+      await denied(updateDoc(own(), { addedItemIds, ...seen() }));
+    }
+    await allowed(
+      updateDoc(own(), {
+        addedItemIds: ["added-1", "added-2", "x".repeat(1500)],
+        ...seen(),
+      }),
+    );
+  });
+
+  it("holds 50 IDs and rejects the 51st", async () => {
+    const ids = Array.from({ length: 49 }, (_, index) => `added-${index}`);
+    await seedAddedItemIds(env, "room-a", "alice", ids);
+    await allowed(
+      updateDoc(own(), { addedItemIds: [...ids, "added-49"], ...seen() }),
+    );
+    assert.equal((await listOf("alice")).length, 50);
+    await denied(
+      updateDoc(own(), { addedItemIds: arrayUnion("added-50"), ...seen() }),
+    );
+    // Full, and still a member document like any other.
+    await allowed(updateDoc(own(), { nickname: "full", ...seen() }));
+  });
+
+  it("rejects a change of the list without the last-seen time of the server", async () => {
+    await denied(updateDoc(own(), { addedItemIds: arrayUnion("added-3") }));
+    await denied(
+      updateDoc(own(), {
+        addedItemIds: arrayUnion("added-3"),
+        lastSeenAt: Timestamp.fromMillis(Date.now() - 60_000),
+      }),
+    );
+  });
+
+  it("rejects writing another member's list, by a member or by the host", async () => {
+    for (const uid of ["bob", "host", "mallory"]) {
+      const other = memberRef(dbOf(env, uid), "room-a", "alice");
+      await denied(
+        updateDoc(other, { addedItemIds: arrayUnion("added-3"), ...seen() }),
+      );
+      await denied(updateDoc(other, { addedItemIds: [], ...seen() }));
+      await denied(
+        updateDoc(other, { addedItemIds: ["added-1", "added-2"], ...seen() }),
+      );
+    }
+    await denied(
+      updateDoc(memberRef(anonymousDb(env), "room-a", "alice"), {
+        addedItemIds: arrayUnion("added-3"),
+        ...seen(),
+      }),
+    );
+    assert.deepEqual(await listOf("alice"), ["added-1", "added-2"]);
+  });
+
+  it("starts empty again after the member left and joined again (SHR-DEC-045)", async () => {
+    await seedInvite(env, INVITE_A, "room-a", "host");
+    await allowed(leaveRoom(dbOf(env, "alice"), "alice", "room-a"));
+    await denied(
+      joinRoom(dbOf(env, "alice"), "alice", "room-a", INVITE_A, {
+        member: { addedItemIds: ["added-1", "added-2"] },
+      }),
+    );
+    await allowed(joinRoom(dbOf(env, "alice"), "alice", "room-a", INVITE_A));
+    assert.deepEqual(await listOf("alice"), []);
+  });
+
+  it("rejects a change of the list after the room ended", async () => {
+    for (const [roomId, options] of [
+      ["room-c", { status: "closed" }],
+      ["room-e", { expired: true }],
+    ]) {
+      await seedRoom(env, { roomId, members: ["alice"], ...options });
+      await denied(
+        updateDoc(memberRef(dbOf(env, "alice"), roomId, "alice"), {
+          addedItemIds: arrayUnion("added-3"),
+          ...seen(),
+        }),
+      );
+    }
+  });
+
+  // sharing-fs-v2 以前の member の文書には、この一覧が無い。v3 の rules では、更新できない。
+  it("takes no update of a member document of the version before, which has no list", async () => {
+    await asAdmin(env, (db) =>
+      updateDoc(memberRef(db, "room-a", "bob"), {
+        addedItemIds: deleteField(),
+      }),
+    );
+    await denied(updateDoc(own("bob"), seen()));
+    await denied(updateDoc(own("bob"), { nickname: "new name", ...seen() }));
+    await denied(updateDoc(own("bob"), { addedItemIds: [], ...seen() }));
+    await denied(
+      updateDoc(own("bob"), { addedItemIds: arrayUnion("added-1"), ...seen() }),
+    );
   });
 });
 

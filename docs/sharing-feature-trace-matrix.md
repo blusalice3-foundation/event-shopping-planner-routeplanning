@@ -5,7 +5,7 @@
 > M6で追加した試験を反映した（2026-12-14）。他のmemberの実行列の印とfilter（`SHR-MARK-*`）の8件を
 > 足した（2026-12-17）。別の端末での復旧（`SHR-DEV-*`）の5件を足した（2026-12-17。16章）。memberによる
 > itemの追加（`SHR-ADD-*`）の12件と、実行列のitemの受け渡し（`SHR-HAND-*`）の18件を足した（2026-12-17。
-> 17章、18章。`sharing-fs-v3`。未実装で、試験は、まだ無い）
+> 17章、18章。`sharing-fs-v3`。未実装。rulesとrulesの試験だけを、2026-12-17に作った）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -506,8 +506,10 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 
 ## 17. memberによるitemの追加
 
-2026-12-17に、作ると決めた（要件4.14。server契約は`sharing-fs-v3`）。**未実装**である。rules、client、
-試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`とする。「自動」の列は、作る予定の試験である
+2026-12-17に、作ると決めた（要件4.14。server契約は`sharing-fs-v3`）。**未実装**である。rulesと、rulesの
+試験（「自動」の列の「rules」）は、2026-12-17に作り、emulatorで通った（実行計画11章の段1）。clientと、
+そのほかの試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`のままとする（rulesだけでは、どの
+要件も満たさない）。「自動」の列の、rules以外は、作る予定の試験である
 （検証計画6.2e。既にあるfileは、そこへ足す。「新規」と書いたものは、まだ無い）。「段階」の「段」は、
 [実行計画](./sharing-feature-plan.md) 11.3の段である。性能は、測らないと決めた（`SHR-DEC-056`）ので、
 この章の試験が揃っても、性能は未確認のままである。
@@ -541,9 +543,10 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 
 ## 18. 実行列のitemの受け渡し
 
-2026-12-17に、作ると決めた（要件4.15。server契約は`sharing-fs-v3`）。**未実装**である。rules、client、
-試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`とする。列の読み方は、17章と同じである（期待
-結果は、検証計画6.2f）。性能は、測らないと決めた（`SHR-DEC-056`）。
+2026-12-17に、作ると決めた（要件4.15。server契約は`sharing-fs-v3`）。**未実装**である。rulesと、rulesの
+試験（`rules-handoffs.test.mjs`）は、2026-12-17に作り、emulatorで通った（実行計画11章の段1）。clientと、
+そのほかの試験は、まだ無いので、状態は、どの行も`NOT AVAILABLE`のままとする。列の読み方は、17章と
+同じである（期待結果は、検証計画6.2f）。性能は、測らないと決めた（`SHR-DEC-056`）。
 
 この変更は、上の章の次の行の試験も変える見込みである。`sharing-fs-v3`のrelease候補では、判定し直す:
 `SHR-ROUTE-001`、`SHR-ROUTE-008`、`SHR-LIFE-002`、`SHR-LIFE-009`、`SHR-LIFE-010`（退出、remove、終了での
