@@ -332,6 +332,8 @@ interface Room {
   storeScheduled: boolean;
   burst: { sent: number; synced: number; rejected: number };
   marks: ReadonlyMap<string, PurchaseMark>;
+  /** Who added each item the server holds, as last published. */
+  creators: ReadonlyMap<string, string>;
   marksDirty: boolean;
   lastConfirmedAt: number | null;
   /** The maps and routes of the room; null where they are not shared. */
@@ -520,6 +522,23 @@ export function createSharingSync(
     return marks;
   };
   /**
+   * Who added each item the server holds (SHR-ADD-009). The same object
+   * until its content changes.
+   */
+  const buildCreators = (room: Room): ReadonlyMap<string, string> => {
+    const creators = new Map<string, string>();
+    for (const sync of room.items.values()) {
+      const record = sync.server;
+      if (record && !record.deleted && record.createdByUid)
+        creators.set(sync.itemId, record.createdByUid);
+    }
+    const before = room.creators;
+    if (creators.size !== before.size) return creators;
+    for (const [itemId, uid] of creators)
+      if (before.get(itemId) !== uid) return creators;
+    return before;
+  };
+  /**
    * The items of the room this device's account added, for the screens and
    * the check before saving. The same object until its content changes.
    */
@@ -546,6 +565,7 @@ export function createSharingSync(
   const viewOf = (room: Room): RoomSyncView => {
     if (room.marksDirty) {
       room.marks = buildMarks(room);
+      room.creators = buildCreators(room);
       room.marksDirty = false;
     }
     let pendingCount = 0;
@@ -575,6 +595,7 @@ export function createSharingSync(
       attention: [...room.attention.values()],
       members: room.members,
       marks: room.marks,
+      creators: room.creators,
       lastConfirmedAt: room.lastConfirmedAt,
       ...(room.role === "host"
         ? {}
@@ -2525,6 +2546,7 @@ export function createSharingSync(
       storeScheduled: false,
       burst: { sent: 0, synced: 0, rejected: 0 },
       marks: new Map(),
+      creators: new Map(),
       marksDirty: false,
       lastConfirmedAt: null,
       shared: null,

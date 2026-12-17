@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EMPTY_SYNC_STATE,
+  ITEM_ADDED_BY_GONE_TEXT,
+  ITEM_ADDED_BY_SELF_TEXT,
   SEND_BEFORE_LEAVING_MS,
+  describeItemAddedBy,
   describeRoomSync,
+  itemAddedByMemberText,
   roomCanSendNow,
   waitForRoomSent,
   type RoomSyncSource,
@@ -293,5 +297,59 @@ describe("waiting until a room has sent what it holds", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(result).toBe(false);
     expect(s.listeners.size).toBe(0);
+  });
+});
+
+// SHR-ADD-009：品目の編集dialogの「追加した人」の1行。
+describe("who added an item, as the edit dialog says it", () => {
+  const members = [
+    { uid: "host", nickname: "ほすと" },
+    { uid: "member", nickname: "げすと" },
+  ] as unknown as RoomSyncView["members"];
+  const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView =>
+    room({
+      role: "member",
+      uid: "member",
+      members,
+      creators: new Map([
+        ["hosts", "host"],
+        ["mine", "member"],
+        ["gone", "left-the-room"],
+      ]),
+      ownItemIds: new Set(["mine", "unsent"]),
+      ...patch,
+    });
+
+  it("names the member by the nickname, and the user as the user", () => {
+    expect(describeItemAddedBy(view(), "hosts")).toBe("追加した人: ほすとさん");
+    expect(describeItemAddedBy(view(), "mine")).toBe("追加した人: 自分");
+    expect(ITEM_ADDED_BY_SELF_TEXT).toBe("追加した人: 自分");
+    expect(itemAddedByMemberText("A")).toBe("追加した人: Aさん");
+  });
+
+  it("says so when who added it is not in the room now", () => {
+    expect(describeItemAddedBy(view(), "gone")).toBe(
+      "追加した人: いまは参加していない人",
+    );
+    expect(ITEM_ADDED_BY_GONE_TEXT).toBe("追加した人: いまは参加していない人");
+  });
+
+  it("takes an add of this device the server has not answered as the user's", () => {
+    expect(describeItemAddedBy(view(), "unsent")).toBe("追加した人: 自分");
+  });
+
+  it("says nothing while it is not known", () => {
+    // An item the server has no creator for, an item that is not the room's.
+    expect(describeItemAddedBy(view(), "unknown")).toBeNull();
+    expect(
+      describeItemAddedBy(view({ creators: undefined }), "hosts"),
+    ).toBeNull();
+    expect(describeItemAddedBy(undefined, "hosts")).toBeNull();
+  });
+
+  it("names a member's item on the host's device", () => {
+    const host = view({ role: "host", uid: "host", ownItemIds: undefined });
+    expect(describeItemAddedBy(host, "mine")).toBe("追加した人: げすとさん");
+    expect(describeItemAddedBy(host, "hosts")).toBe("追加した人: 自分");
   });
 });

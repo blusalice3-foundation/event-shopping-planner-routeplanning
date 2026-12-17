@@ -36,6 +36,7 @@ import {
   entryPriceAccepted,
   entryRefused,
   entryTextAccepted,
+  useItemEntryOwned,
   useItemEntryRules,
 } from "../../app/state/itemEntryRules";
 import { ItemContentLockNote } from "../ItemEntryNotice";
@@ -152,10 +153,13 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   const popupRef = useRef<HTMLDivElement>(null);
   // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
   const entryScope = useItemEntryRules();
-  const contentLockedReason = entryScope?.rules.contentBlockedReason ?? null;
-  const contentLocked = contentLockedReason !== null;
   const [longPressItem, setLongPressItem] = useState<ShoppingItem | null>(null);
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
+  // 内容を変えられない端末でも、この端末の利用者が追加した品目は変えられる。
+  const editingOwnItem = useItemEntryOwned(editingItem?.id ?? null);
+  const contentLockedReason =
+    entryScope?.rules.itemContentBlockedReason(editingOwnItem) ?? null;
+  const contentLocked = contentLockedReason !== null;
   const editViewportRef = useDialogViewport(isOpen && editingItem !== null);
   const editingOriginalItemRef = useRef<ShoppingItem | null>(null);
   const [editingQuantityText, setEditingQuantityText] = useState("1");

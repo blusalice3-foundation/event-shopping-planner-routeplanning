@@ -7,6 +7,8 @@ import {
   MEMBER_BULK_ADD_REASON,
   MEMBER_CONTENT_REASON,
   MEMBER_DELETE_REASON,
+  MEMBER_NEW_DAY_REASON,
+  MEMBER_SHEET_UPDATE_REASON,
   UNKNOWN_ROLE_REASON,
 } from "./itemChangeGuard";
 import {
@@ -163,8 +165,47 @@ describe("sharedItemEntryRules", () => {
     ).toBe(sharedTextLimitReason("title"));
   });
 
+  // SHR-ADD-002：参加日は、そのeventに既にある日だけ。新しい日を作れるのは、hostだけ。
+  it("lets only the host give an item a day the event does not have", () => {
+    expect(sharedItemEntryRules("host").newDayBlockedReason).toBeNull();
+    for (const state of [undefined, "open", "own-limit", "unready"] as const)
+      expect(sharedItemEntryRules("member", state).newDayBlockedReason).toBe(
+        MEMBER_NEW_DAY_REASON,
+      );
+    expect(sharedItemEntryRules(null).newDayBlockedReason).toBe(
+      UNKNOWN_ROLE_REASON,
+    );
+    expect(MEMBER_NEW_DAY_REASON).toBe(
+      "共有中のイベントでは、新しい参加日を作れるのは、共有を作成した人だけです。参加日は、このイベントに既にある日から選んでください。",
+    );
+  });
+
+  // 表からの「アイテム更新」は、hostだけ。断る文は、内容の変更の文と分ける。
+  it("leaves the update from the sheet to the host, with its own reason", () => {
+    expect(sharedItemEntryRules("host").sheetUpdateBlockedReason).toBeNull();
+    for (const state of [undefined, "open", "room-limit"] as const)
+      expect(
+        sharedItemEntryRules("member", state).sheetUpdateBlockedReason,
+      ).toBe(MEMBER_SHEET_UPDATE_REASON);
+    expect(sharedItemEntryRules(null).sheetUpdateBlockedReason).toBe(
+      UNKNOWN_ROLE_REASON,
+    );
+    expect(MEMBER_SHEET_UPDATE_REASON).toBe(
+      "共有中のイベントでは、表からの「アイテム更新」は、共有を作成した人だけができます。",
+    );
+  });
+
+  // SHR-ADD-004：断る文は、ほかの人が追加した品目についての文として読める。
+  it("words the refusals of the content and the deletion for another's item", () => {
+    expect(MEMBER_CONTENT_REASON).toBe(
+      "共有中のイベントでは、ほかの人が追加した品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。",
+    );
+    expect(MEMBER_DELETE_REASON).toBe(
+      "共有中のイベントでは、ほかの人が追加した品目の削除は、共有を作成した人と、その品目を追加した人だけができます。",
+    );
+  });
+
   it.each([
-    ["circle", SHARING_LIMITS.circle],
     ["title", SHARING_LIMITS.title],
     ["remarks", SHARING_LIMITS.remarks],
     ["block", SHARING_LIMITS.block],

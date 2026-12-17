@@ -2970,6 +2970,9 @@ const FocusMode: React.FC<FocusModeProps> = ({
       purchaseStatus?: PurchaseStatus;
     };
     const addResult = onAddItem(newItem);
+    // 入力の規則があるイベント（共有中）では、追加が断られると結果が返らない。断った理由は
+    // 別に表示されるので、「追加しました」は出さず、入力した内容を残す。
+    if (entryScope && addResult === undefined) return;
     const newItemId =
       typeof addResult === "string" ? addResult : addResult?.newItemId;
     if (newItemId && newItemForm.purchaseStatus === "Postpone") {
@@ -2999,6 +3002,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     addItemDialog,
     newItemForm,
     closeAddItemDialog,
+    entryScope,
     isInspecting,
     setLatePhaseItemIds,
     setNotification,

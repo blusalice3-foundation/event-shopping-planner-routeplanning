@@ -25,6 +25,7 @@ import {
 import type { ShoppingItem } from "../../../types/item";
 import { SharingServerError } from "../domain/serverErrors";
 import { SHARING_LIMITS } from "../domain/shareability";
+import { describeItemAddedBy } from "../domain/syncState";
 import {
   MEMBER_CONTENT_NOTICE,
   OFFLINE_CONTENT_NOTICE,
@@ -193,6 +194,49 @@ describe("a member's add", () => {
     expect(c.stored().find((record) => record.itemId === "x")).toMatchObject({
       createdByUid: "member",
     });
+  });
+
+  // SHR-ADD-009：誰が追加したかを、どの端末（hostを含む）も、画面へ出せる。
+  it("tells every device who added each item of the room", async () => {
+    const a = device("host");
+    const b = device("member");
+    const c = device("third");
+    await clock.settle();
+    const seeded = [
+      ["a", "host"],
+      ["b", "host"],
+      ["c", "host"],
+    ];
+    for (const target of [a, b, c])
+      expect([...(target.room().creators ?? [])].sort()).toEqual(seeded);
+    const before = a.room().creators;
+
+    // 購入の記録が変わっても、追加した人は変わらない（同じobjectのまま）。
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(a.room().creators).toBe(before);
+
+    b.add(added("x"));
+    await clock.settle();
+    for (const target of [a, b, c]) {
+      expect(target.room().creators?.get("x")).toBe("member");
+      expect(describeItemAddedBy(target.room(), "a")).toBe(
+        target === a ? "追加した人: 自分" : "追加した人: ホストさん",
+      );
+    }
+    expect(describeItemAddedBy(a.room(), "x")).toBe(
+      "追加した人: メンバー1さん",
+    );
+    expect(describeItemAddedBy(b.room(), "x")).toBe("追加した人: 自分");
+    expect(describeItemAddedBy(c.room(), "x")).toBe(
+      "追加した人: メンバー1さん",
+    );
+
+    // 削除したitemは、数えない。
+    b.remove("x");
+    await clock.settle();
+    for (const target of [a, b, c])
+      expect([...(target.room().creators ?? [])].sort()).toEqual(seeded);
   });
 
   // 設計19.2：購入済みとして追加したitemは、購入の記録も本人のものとして送る。
@@ -531,6 +575,28 @@ describe("the limits of a member's adds", () => {
     const c = device("third");
     await clock.settle();
     expect(c.room().memberAdd).toBe("open");
+  });
+
+  // 画面の入口は、同期の状態の`memberAdd`を読む。開いている間に上限へ達したら、その値が変わる。
+  it("says so to the screens as soon as the limit is reached while the room is open", async () => {
+    const b = device("member");
+    await clock.settle();
+    expect(b.room().memberAdd).toBe("open");
+    // ほかの端末で、同じaccountが49件を追加した（その知らせが、開いている間に届く）。
+    fillOwnList("member", SHARING_LIMITS.memberAddedItemCount - 1);
+    world.announce(ROOM_ID);
+    await clock.settle();
+    expect(b.room().memberAdd).toBe("open");
+
+    const release = world.holdNext("commitItemOperations");
+    expect(b.add(added("x"))).toBe("open");
+    await clock.settle();
+    // serverの答えの前から、50件目として数える。
+    expect(b.room().memberAdd).toBe("own-limit");
+    release();
+    await clock.settle();
+    expect(memberDocument("member").addedItemIds).toHaveLength(50);
+    expect(b.room().memberAdd).toBe("own-limit");
   });
 
   // SHR-DEC-069：検査を通った後で、端末が上限に先に気付いたとき。itemを消さず、「要確認」に示す。

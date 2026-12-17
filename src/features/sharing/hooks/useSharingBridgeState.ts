@@ -29,6 +29,7 @@ import type {
 import { MEMBER_COLOR_HEX, memberInitial } from "../domain/memberDisplay";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
+  describeItemAddedBy,
   roomCanSendNow,
   type MemberAddState,
   type PurchaseMark,
@@ -358,6 +359,18 @@ export function sharedOwnItems(
     subscribe: (listener) => source.subscribeSync(listener),
   };
 }
+
+/**
+ * Who added an item of an event's room, as the edit dialog shows it
+ * (`ItemEntryScope.itemAddedBy`; SHR-ADD-009). Read when it is asked for.
+ */
+export const sharedItemAddedBy =
+  (eventName: string, source: SharingSyncSource = sharingBridge) =>
+  (itemId: string): string | null =>
+    describeItemAddedBy(
+      source.getSyncState().rooms.find((room) => room.eventName === eventName),
+      itemId,
+    );
 
 // ── the marks of other members' execute lists (SHR-DEC-034) ─────────────
 

@@ -1,7 +1,8 @@
 /**
- * What the screens of stage 3 read for a member's own items (plan chapter
- * 11, stage 2): whether an item is the account's own, row by row, and
- * whether the member can add now. No screen is wired to these yet.
+ * What the screens read for a member's own items (plan chapter 11, stage
+ * 2): whether an item is the account's own, row by row, and whether the
+ * member can add now. The screens that read them (stage 3) are tested in
+ * `components/SharingMemberItemEntry.integration.test.tsx`.
  */
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { useRef, type ReactElement } from "react";
@@ -157,7 +158,7 @@ describe("useItemEntryOwned", () => {
     expect(screen.getByTestId("x")).toHaveTextContent("other");
   });
 
-  // 段2の終わり：画面へはまだつないでいない。自分のitemは、どこにも無いものとして扱う。
+  // 自分のitemの一覧を持たない規則（閉じた規則、host）では、自分のitemは、どこにも無いものとして扱う。
   it("is false without rules, and where the rules name no own items", () => {
     const first = rows(null);
     expect(screen.getByTestId("x")).toHaveTextContent("other");

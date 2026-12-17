@@ -3,6 +3,7 @@
  * fixed there; the numbers come from the settings, not from the text.
  */
 import { ROOM_SETTINGS } from "../domain/roomDocuments";
+import { SHARING_LIMITS } from "../domain/shareability";
 
 export interface PrivacyText {
   lead: string;
@@ -16,6 +17,10 @@ export const ROOM_LIFETIME_HOURS = Math.round(
 /** The marks of other members' execute lists (SHR-DEC-034). */
 export const PLACEMENT_MARK_PRIVACY =
   "実行リストに入れたアイテムは、同じルームのメンバーの画面に印として表示されます。";
+
+/** Who added an item stays with it and is shown (SHR-ADD-003, SHR-ADD-009). */
+export const ITEM_CREATOR_PRIVACY =
+  "品目には、追加した人を区別する値が残ります。誰が追加したかは、参加者全員に、ニックネームで表示されます。";
 
 export const SIGN_IN_PRIVACY: PrivacyText = {
   lead: "共有を使うには、Google アカウントでのログインが必要です。",
@@ -31,7 +36,8 @@ export const CREATE_ROOM_PRIVACY: PrivacyText = {
   points: [
     "共有されるもの: このイベントのすべての品目の、サークル名、参加日、ブロック、番号、タイトル、数量、優先度、購入状態（買えた数を含む）、価格、備考、URL、保護設定、追加した方法（表から取り込んだか、アプリで追加したか）、表の行と照合するための値（短い符号で、表の内容そのものではありません）。マップとホールの設定。",
     "共有されないもの: この端末だけの表示の設定。",
-    "参加者は全員、購入状態、価格、備考を書き換えられます。品目の追加、削除、内容（URL と保護設定を含む）の変更ができるのは、共有を始めたあなただけです。保護設定が「保護なし」の品目は、誰かが購入を記録すると、自動で「削除のみ許可」になります。",
+    `参加者は全員、購入状態、価格、備考を書き換えられます。参加者は、品目を 1 件ずつ追加でき（1 人 ${SHARING_LIMITS.memberAddedItemCount} 件まで）、自分が追加した品目の内容（URL と保護設定を含む）の変更と削除ができます。それ以外の、まとめての追加、ほかの人が追加した品目の削除と内容（URL と保護設定を含む）の変更ができるのは、共有を始めたあなただけです。保護設定が「保護なし」の品目は、誰かが購入を記録すると、自動で「削除のみ許可」になります。`,
+    ITEM_CREATOR_PRIVACY,
     "このイベントを表（スプレッドシート）から作った場合は、表の URL、シート名、最後に取り込んだ日時も、サーバーに保存されます。あなたが別の端末で「アイテム更新」を続けるためのもので、他の参加者には見えません。運用者は、管理画面で見ることができます。",
     "参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,
@@ -49,6 +55,8 @@ export const JOIN_ROOM_PRIVACY: PrivacyText = {
   points: [
     "ニックネームは、この共有の参加者全員に表示されます。本名など、個人を特定できる名前は避けてください。",
     "あなたが変えた購入状態、価格、備考は、参加者全員に届きます。誰が変えたかは、ニックネームで表示されます。",
+    `あなたは、品目を 1 件ずつ追加できます（${SHARING_LIMITS.memberAddedItemCount} 件まで）。追加した品目は、参加者全員に届き、あなたが退出した後も共有に残ります。自分が追加した品目は、内容（URL と保護設定を含む）の変更と削除ができます。`,
+    ITEM_CREATOR_PRIVACY,
     "あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,
     "共有の品目（URL と保護設定を含む）とマップが、この端末に取り込まれます。退出した後も、この端末に残ります。",

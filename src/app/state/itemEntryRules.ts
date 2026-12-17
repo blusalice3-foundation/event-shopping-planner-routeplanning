@@ -101,6 +101,11 @@ export interface ItemEntryGate {
   readonly contentBlockedReason: string | null;
   /** Why the hall of the item cannot be chosen here, or null. */
   readonly mapLayoutBlockedReason: string | null;
+  /**
+   * Why the item cannot be given a day the event does not have yet, or null.
+   * The form then offers the days of the event to choose from.
+   */
+  readonly newDayBlockedReason: string | null;
   /** The reason of the last refused entry; cleared by the next one taken. */
   readonly notice: string | null;
   acceptText(field: ItemEntryTextField, value: string): boolean;
@@ -182,9 +187,32 @@ export function entryItemRefused(
   );
 }
 
-export function useItemEntryGate(): ItemEntryGate {
+/**
+ * Whether the content of each of several items is kept from changing here,
+ * for a screen that shows many items at once and is not drawn again for one
+ * of them: the answer is read when it is asked for.
+ */
+export function entryItemContentLocked(
+  scope: ItemEntryScope | null,
+  itemId: string,
+): boolean {
+  if (!scope) return false;
+  return (
+    scope.rules.itemContentBlockedReason(
+      scope.ownItems?.has(itemId) ?? false,
+    ) !== null
+  );
+}
+
+/**
+ * `itemId`: the item the form changes. Its content is open to the user who
+ * added it (`useItemEntryOwned`). A form that changes no item that exists
+ * (the form that adds one) leaves it out.
+ */
+export function useItemEntryGate(itemId: string | null = null): ItemEntryGate {
   const scope = useItemEntryRules();
   const rules = scope?.rules ?? null;
+  const own = useItemEntryOwned(itemId);
   const [notice, setNotice] = useState<string | null>(null);
   const settle = useCallback((reason: string | null): boolean => {
     setNotice(reason);
@@ -192,8 +220,9 @@ export function useItemEntryGate(): ItemEntryGate {
   }, []);
   return useMemo(
     () => ({
-      contentBlockedReason: rules?.contentBlockedReason ?? null,
+      contentBlockedReason: rules?.itemContentBlockedReason(own) ?? null,
       mapLayoutBlockedReason: rules?.mapLayoutBlockedReason ?? null,
+      newDayBlockedReason: rules?.newDayBlockedReason ?? null,
       notice: rules ? notice : null,
       acceptText: (field, value) =>
         !rules || settle(rules.textRefusal(field, value)),
@@ -208,6 +237,6 @@ export function useItemEntryGate(): ItemEntryGate {
         return settle(value === null ? null : rules.quantityRefusal(value));
       },
     }),
-    [rules, notice, settle],
+    [rules, own, notice, settle],
   );
 }

@@ -38,6 +38,13 @@ export interface ItemEntryRules {
   itemContentBlockedReason(own: boolean): string | null;
   itemDeleteBlockedReason(own: boolean): string | null;
   /**
+   * Why this device may not give an item a day the event does not have yet
+   * (it chooses among the days of the event instead), or null.
+   */
+  readonly newDayBlockedReason: string | null;
+  /** Why this device may not update the event from its sheet, or null. */
+  readonly sheetUpdateBlockedReason: string | null;
+  /**
    * Why this device may not change the maps of the event (import, blocks,
    * halls, the map of a day) or the hall chosen for an item, or null.
    */
@@ -69,4 +76,10 @@ export interface ItemEntryScope {
   refuse(reason: string): void;
   /** Absent where no item counts as the user's own. */
   readonly ownItems?: ItemEntryOwnItems;
+  /**
+   * Who added the item, as one line for the dialog that edits it (sharing:
+   * "追加した人: …"), or null when that is not known. Absent where nobody is
+   * named.
+   */
+  itemAddedBy?(itemId: string): string | null;
 }

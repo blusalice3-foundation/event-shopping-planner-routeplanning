@@ -4933,6 +4933,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
           spaceGroupRangeInfo,
           crossSpaceGroupRangeInfo,
           isInspecting,
+          // 入力の規則（共有中）。変わると、スペースの「＋」が開くかどうかが変わる。
+          entryScope,
           purchaseStatusControlMode,
           skipLimitedPurchaseForSingleQuantity,
           preferNativeOptions,
@@ -5753,6 +5755,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
           spaceGroupRangeInfo,
           crossSpaceGroupRangeInfo,
           isInspecting,
+          // 入力の規則（共有中）。変わると、スペースの「＋」が開くかどうかが変わる。
+          entryScope,
           purchaseStatusControlMode,
           skipLimitedPurchaseForSingleQuantity,
           preferNativeOptions,

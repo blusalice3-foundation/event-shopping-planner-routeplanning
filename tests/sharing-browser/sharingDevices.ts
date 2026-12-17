@@ -196,6 +196,24 @@ export const serverDocuments = async (
 };
 
 /**
+ * Writes fields of a document on the server past the rules, leaving its
+ * other fields as they are: to bring the server into a state that would take
+ * many steps on the screen. `fields` is in Firestore's own notation.
+ */
+export const patchServerDocument = (
+  documentPath: string,
+  fields: Record<string, unknown>,
+): Promise<void> =>
+  emulatorRequest(
+    `${FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${documentPath}?${Object.keys(
+      fields,
+    )
+      .map((field) => `updateMask.fieldPaths=${encodeURIComponent(field)}`)
+      .join("&")}`,
+    { method: "PATCH", body: { fields } },
+  );
+
+/**
  * What the application has saved in one of its stores, without its own
  * bookkeeping: `[key, value]` pairs in the order of the keys. A store that
  * keeps one record for each day or map gives the path of each record (the

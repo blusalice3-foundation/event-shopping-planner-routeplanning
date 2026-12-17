@@ -6,9 +6,9 @@
 >
 > 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。**未実装**）の試験の
 > 計画を、6.2eと6.2fに書いた。同じ日に、rulesとrulesの試験を作り（実行計画11章の段1）、追加の
-> clientの土台と、そのunit、integration、emulatorの試験を作った（段2と、その続き。6.2e）。追加の
-> 画面の試験（段3）と、受け渡しのclientの試験（段4から後）は、まだ無い。要件ごとの状態は、画面まで揃う
-> までは`NOT AVAILABLE`のままである（trace matrix 17章）
+> clientの土台と、そのunit、integration、emulatorの試験を作った（段2と、その続き。6.2e）。同じ日に、
+> 追加の画面と、その試験（integration、2つのbrowser）を作った（段3。6.2e）。受け渡しのclientの試験
+> （段4から後）は、まだ無い。要件ごとの状態は、trace matrixの17章と18章にある
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -859,9 +859,8 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
 [protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。rulesとrulesの試験は、2026-12-17に
 作った（段1。下の「rules」の箇条は、作った試験の内容である）。clientの土台と、「unit（段2）」
 「clientとemulator（段2）」の試験は、同じ日に作った（段2。それぞれの末尾の「段2で作った試験」に、
-fileと内容を書いた）。画面（integration）と2つのbrowserの試験は、作る試験の計画で、試験は、まだ
-無い（`NOT AVAILABLE`。段3）。段は、実行計画11.3の段である。fileの名前は、既にあるものへ足す場合は
-そのfile、新しいものは案である。
+fileと内容を書いた）。画面（integration）と2つのbrowserの試験も、同じ日に作った（段3。「段3で作った
+試験」に、fileと内容を書いた）。段は、実行計画11.3の段である。
 
 rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-items.test.mjs`、
 `rules-members.test.mjs`）:
@@ -1021,14 +1020,80 @@ clientとemulator（`npm run test:sharing-client`。段2）:
 - 50件の枠を超えた追加が、断られる。hostの「アイテム更新」で、memberが追加したitemが消えない。
 - 追加した人が退出した後、itemが残り、hostが削除できる。
 
+段3で作った試験（2026-12-17。実行計画11.10。上の「画面」と「2つのbrowser」の計画のうち、作ったものと、
+作っていないもの）:
+
+- `components/SharingMemberItemEntry.integration.test.tsx`（新規。36件。jsdom。規則は、`App.tsx`が
+  memberの端末へ渡すものと同じ`sharedItemEntryRules("member", …)`を、contextで渡す）:
+  - 行: 自分のitemの数量が開き、他人のitemは閉じたままで、押すと理由を出すこと。購入の記録は、
+    どちらも開いていること。roomが追加を受け付けない間も、自分のitemは開いていること。行に、追加
+    した人の印が無いこと（自分のitem、他人のitem、hostの端末）。
+  - 編集のdialog: 自分のitemの内容が開き、「追加した人: 自分」が出ること。参加日が、eventにある
+    日（と、そのitemの今の日）だけの選択になること。他人のitemは閉じたままで、理由と「追加した人:
+    （ニックネーム）さん」が出ること。hostのdialogは、今までどおりで、「追加した人」が出ること。
+    誰が追加したか分からない間と、規則が無いときは、行が出ないこと。
+  - 予定数量: 限数のdialogと、限数未入力の一覧で、自分のitemだけが開くこと（行ごと）。
+  - 追加の画面: memberには、1件のformだけが出ること。参加日が、eventにある日だけで、理由の文が、
+    欄の説明として付くこと。開いた場所の日がeventに無いときは、最初の日になること。1件を
+    `source: "app"`で渡すこと。eventに日が無いときは、「参加日を入力してください。」で止まること。
+    50件、300件、`unready`のときは、formの代わりに、理由を出すこと。hostと、規則が無いときは、
+    今までどおりであること。
+  - listの「＋」: memberの端末で、dialogが開き、1件を渡すこと。追加を受け付けなくなったら、同じ
+    一覧のまま、開かずに理由を出し、受け付けるようになったら、また開くこと（jsdomでは、行を
+    使い回す形の一覧にならないので、その形は、下の2つのbrowserの2で確かめる）。
+  - focus modeの追加: 通ったときだけ「追加しました」を出すこと。保存の検査が断ったときは、出さず、
+    入力を残すこと。50件のときは、入口で止まること。規則が無いときは、今までどおりであること。
+  - `useItemEntryGate`、`entryItemContentLocked`、`sharedItemAddedBy`。
+- `components/privacyTexts.test.ts`（新規。3件）: 作成の前と参加の前の文面に、追加できること、50件、
+  追加した人が残り表示されることがあり、「共有を始めたあなただけ」の古い文が無いこと。
+- `src/app/commands/useMapEditorCommands.test.tsx`（3件を足した）: focus modeからの追加が、保存の
+  時点の一覧へ1件を足すこと。断られた追加が、実行列を変えず、結果を返さないこと。断られたかを
+  聞くときに、eventの名前と新しいitemを渡すこと。
+- `domain/syncState.test.ts`（5件を足した。「追加した人」の文）、`domain/itemEntryRules.test.ts`
+  （3件を足した。新しい参加日と「アイテム更新」の理由、改めた文）、
+  `data/sharingSync.memberAdd.test.ts`（45件から47件。itemごとの追加した人が、どの端末にも分かる
+  こと。roomが開いている間に上限に達したとき、serverの答えの前から、画面へ伝わること）。
+- 2つのbrowser（`tests/sharing-browser/sharing-member-add.spec.ts`。新規。4件。emulatorと、共有を
+  有効にしたbuild）:
+  1. memberが、listの「＋」から1件を追加する。serverのitemに`createdByUid`、member文書の一覧に
+     IDが入る。hostの端末に届き、お知らせと、「追加した人: （ニックネーム）さん」が出る。memberは、
+     自分のitemの題名を変えられ（参加日の選択は、eventの日だけ）、hostへ届く。memberは、hostの
+     itemの内容を変えられず、削除を断られる。3台目（別のmember）は、追加されたitemの内容を
+     変えられず、削除を断られる。memberが、自分のitemを削除する（一覧のIDは残る）。
+  2. member文書の一覧を49件にしておき、追加の画面から、50件目を追加する（参加日は、eventの日
+     だけ）。直後に、listの「＋」が、開かずに50件の理由を出し、追加の画面が、formの代わりに理由を
+     出す。hostの「＋」は、今までどおり開く。
+  3. 追加したmemberが退出した後も、itemがserverとhostの端末に残り、hostのdialogに「追加した人:
+     いまは参加していない人」が出て、hostが削除できる。
+  4. 幅375pxで、追加の画面（参加日、理由の文）、編集のdialog（「追加した人」、参加日、閉じている
+     理由）、断る文が、幅に収まり、横のscrollが出ないこと。keyboardで、入力、参加日への移動、
+     「リストに追加」と「確認して保存」の実行（Enter）、dialogを閉じる（Escape）ができること。
+- `tests/sharing-browser/sharing-sync.spec.ts`（既にある試験の期待を、段3の動きへ改めた）: memberの
+  端末で、他人のitemの内容の変更と削除が断られるときの文（改めた文）。表からの「アイテム更新」の
+  文（専用の文）。地図のpopupの「新規アイテム追加」は、memberの端末で、断られずに、dialogが開く。
+- 計画にあって、作っていない試験:
+  - 2つのbrowserで、hostの「アイテム更新」の後も、memberが追加したitemが消えないこと（表を読む
+    口が要る）。確かめてあるのは、別々の2つである: memberの追加が、`source`が`app`、保護設定が
+    `full`で作られること（emulatorの`sharingMemberAdd.emulator.test.ts`）と、「アイテム更新」が、
+    `full`のitemを消さないこと（共有より前からある`src/features/events/`の`updateDiff.test.ts`、
+    `updateApply.test.ts`）。2つを通して確かめた試験は、無い。
+  - 地図のpopupからの追加を、最後まで行う試験（2つのbrowserでは、dialogが開くところまで。追加の
+    処理は、listの「＋」、focus modeと同じ`handleAddItemFromFocusMode`を通る）。focus modeからの
+    追加は、integrationだけで、2つのbrowserの試験は無い。
+  - 作成のdialogとroomの画面に、設定が増えていないことの試験（その2つのcomponentは、変えて
+    いない。文面だけが変わる）。地図に、追加した人の印が増えないことの試験（地図のcodeは、編集の
+    入口の判定だけを変えた）。
+  - 300件の拒否を、画面で確かめる試験（unitにある。画面は、50件と同じ場所で、理由の文だけが
+    違う）。
+
 確かめないもの、未確認のまま残るもの:
 
 - 性能4群は、測らない（`SHR-DEC-056`。15章）。行の描画と、入力の規則の購読に触れるので、性能は
   未確認のままである。
 - 読み書き回数は、段10で、`npm run measure:sharing-emulator`の想定へ足して測る（運用計画8.6）。
 - 2人が同時に追加して、roomの合計が300件を超える場合（rulesでは守れない。要件4.14）。
-- 段2の時点で、試験が無いもの: memberの端末の画面からの追加（入口は、段3まで閉じている。段2の
-  試験は、保存してあるitemを直接変える形と、serverとの境界を直接呼ぶ形で行った）。removeされた
+- 段2の時点で、試験が無かったもの: memberの端末の画面からの追加（段3で、入口を開け、上の
+  「段3で作った試験」を足した）。いまも、試験が無いもの: removeされた
   人のitem（退出だけを試した。rulesの試験には、removeがある）。つながっていない間に追加し、tabを
   開き直した場合は、段2の続きで直し、試験を足した（上の「段2の続きで作った試験」）。実際の
   browserのIndexedDBで、tabを開き直す形の試験は、無い（控えの保存は、作り物のIndexedDBで試した）。
@@ -1187,7 +1252,7 @@ clientとemulator（`npm run test:sharing-client`。段4）:
 - 受信した変更の反映で、outbox entryが作られない（送り返さない）。
 - 未確定の端末変更があるitemは、受信で上書きされない。
 - hostではないmemberの、商品内容の編集、追加、削除の入口が止まる（`sharing-fs-v3`では、1件ずつの
-  追加と、自分が追加したitemの編集と削除は、開く。6.2e。未実装）。
+  追加と、自分が追加したitemの編集と削除は、開く。6.2e。2026-12-17に作った）。
 
 ## 7. local永続化
 

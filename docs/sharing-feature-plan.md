@@ -3443,8 +3443,8 @@ production用projectには、触れていない。pushもしていない。
 
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
-最初の版に含めなかった2つの機能（3.3）を作る。段2まで（rulesと、追加のclientの土台）を作った
-（11.3の表の「状態」。段2の後に決まった点と、その実装は、11.9）。追加の画面（段3）と、受け渡し
+最初の版に含めなかった2つの機能（3.3）を作る。段3まで（rules、追加のclientの土台、追加の画面）を
+作った（11.3の表の「状態」。段2の後に決まった点と、その実装は、11.9。段3は、11.10）。受け渡し
 （段4から後）は、**未実装**である。この章は、段取りと、進み具合の記録を置く場所である。決定の経緯、
 現状の調べ（fileの場所と行番号）、決定の一覧は、
 [実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
@@ -3497,7 +3497,7 @@ production用projectには、触れていない。pushもしていない。
 | 0   | 決定を、要件（ID、決定）、protocol（文書、遷移、rulesの条文）、設計、検証計画、trace matrix、運用計画、この文書へ反映する    | `docs/sharing-feature-*.md`                                                                                                                                 | `test:encoding`、`prettier --check`                    | 済（11.6）       |
 | 1   | rulesをv3にする（memberとitemのfield、memberの作成、作成者の更新、申し出の文書）。rulesの試験                                | `firebase/firestore.rules`、`firebase/tests/`（`rules-items`、`rules-members`、新規`rules-handoffs`）                                                       | `test:sharing-rules`                                   | 済（11.7）       |
 | 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 済（11.8、11.9） |
-| 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 未着手           |
+| 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 済（11.10）      |
 | 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 未着手           |
 | 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手           |
 | 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 未着手           |
@@ -3963,3 +3963,163 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
   1. 開き直した後の、送る前の追加を、自動では送らず、「要確認」から「送り直す」で送る形にした
      （`SHR-ADD-007`と、前のsessionの変更の扱いに合わせた）。自動で送る形がよいかどうか。
   2. 検査を通ったのに保存されなかった追加の枠は、60秒の後に戻る。その間、50件と300件に数える。
+
+### 11.10 段3の記録（2026-12-17）
+
+- 行ったこと: memberの端末の画面で、1件ずつの追加の4つの入口と、自分が追加したitemの入口を開けた。
+  断る文、編集のdialogの「追加した人」、privacyの文面、参加日の選択を作った。内容は、設計19.2の
+  「段3で作ったもの」と、設計16.1に書いた。rulesは、変えていない。どのprojectへもdeployしていない。
+  `sharingConfig/runtime`も、書き換えていない。確認は、手元とemulatorだけで行った。pushしていない。
+- 段2の報告にあった2点（11.8の「注意が要る点」）:
+  - (a) 保存の検査が追加を断っても、focus modeが、実行列への追加と「追加しました」の表示を行う点:
+    直した。`handleAddItemFromFocusMode`は、追加を渡した直後に、受け付け済みの一覧にそのitemが
+    あるかを確かめ（`App.tsx`の`isItemAddRefused`）、無ければ、実行列を変えず、結果を返さない。
+    focus modeは、結果が無いとき、「追加しました」を出さず、dialogと入力を残す。この確かめは、
+    共有中のeventを開いている端末（hostを含む）でだけ行う。共有していないeventでは、渡さないので、
+    今までと同じである。
+  - (b) listの「＋」・focus mode・地図のpopupの経路が、描画の時点の一覧で全体を置き換える点:
+    sourceを読んだ限り、memberの端末で、害になり得る（描画に届く前の変更があると、古い写しを
+    書き戻す。保存の検査は、それを、ほかのitemの変更や削除として断るので、追加そのものが通らなく
+    なる。直前の追加や、受け取ったばかりの変更の直後に、起こり得る）。appで再現したものではない。
+    保存の時点の一覧へ1件を足す形に直した（`useMapEditorCommands.ts`。setterの`previous`へ足す。
+    unitの試験を足した）。追加の画面の1件追加（`applyBulkAdd`）は、保存の計画の時点で検査を受ける
+    別の経路で、変えていない。
+- 試験の中で見つけて直したもの: memberが50件目を追加した直後、listの「＋」が、断らずにdialogを
+  開いた（2つのbrowserの試験で見つけた。追加の画面は、同じ時点で、理由を出していた）。原因は、
+  listの行が、変わったときだけ描き直されること（`RetainedViewportListRenderer`の
+  `renderDependencies`）で、描いたままの行が、古い規則を持っていた。規則を、その依存へ足した
+  （`ShoppingList.tsx`の2か所）。直す前でも、dialogから追加を進めると、保存の検査が断るので、51件目は
+  保存されない。jsdomでは、この形の一覧にならないので、再現の試験は、2つのbrowserの試験だけで
+  ある（直す前は失敗し、直した後は通る）。
+- 変えたfile:
+  - 規則とつなぎ: `src/app/ports/ItemEntryRulesPort.ts`、`src/app/state/itemEntryRules.ts`、
+    `src/features/sharing/domain/itemEntryRules.ts`、`domain/itemChangeGuard.ts`（文）、
+    `domain/syncState.ts`（`creators`、「追加した人」の文）、`data/sharingSync.ts`（`creators`）、
+    `hooks/useSharingBridgeState.ts`（`sharedItemAddedBy`）、`src/App.tsx`
+  - 画面: `src/components/ShoppingList.tsx`、`ShoppingItemCard.tsx`、`FocusMode.tsx`、
+    `ImportScreen.tsx`、`ItemEditDialog.tsx`、`LimitedPurchaseDialog.tsx`、
+    `focus/LimitedPurchaseMissingListView.tsx`、`map/CellItemsPopup.tsx`、
+    `src/app/commands/useMapEditorCommands.ts`、`src/features/sharing/components/privacyTexts.ts`
+  - 新しい試験: `src/features/sharing/components/SharingMemberItemEntry.integration.test.tsx`（36件）、
+    `components/privacyTexts.test.ts`（3件）、`tests/sharing-browser/sharing-member-add.spec.ts`（4件）
+  - 足した試験: `src/app/commands/useMapEditorCommands.test.tsx`（3件）、`domain/syncState.test.ts`
+    （5件）、`domain/itemEntryRules.test.ts`（3件）、`data/sharingSync.memberAdd.test.ts`（2件。47件に
+    なった）
+  - 直した試験: `tests/sharing-browser/sharing-sync.spec.ts`（下の「期待を変えたもの」）、
+    `tests/sharing-browser/sharingDevices.ts`（emulatorの文書の一部を書き換える`patchServerDocument`を
+    足した）、`hooks/memberAddEntry.integration.test.tsx`（冒頭の説明だけ）
+  - 文書: 要件（冒頭）、protocol（冒頭）、設計（冒頭、5.2と6章と8章と17章の`sharing-fs-v3`の段落の
+    「未実装」の書き方、16.1、19章の冒頭、19.2）、検証計画（冒頭、6.2e、6.4の1行）、trace matrix
+    （冒頭、17章）、この文書。
+- 変えていないもの: `firebase/`（rulesとrulesの試験）、`scripts/`、`package.json`、共有専用の
+  IndexedDBの版、outbox、`ShoppingItem`・XLSX・backupの形、共有の作成のdialogとroomの画面（文面を
+  除く）、listの行と地図の印。
+- 既存の試験で、期待を変えたもの（`sharing-sync.spec.ts`。弱めてはいない）:
+  - memberの端末で、他人のitemの内容の変更と削除が断られるときの文を、改めた文にした。
+  - 表からの「アイテム更新」が断られるときの文を、専用の文にした。
+  - 地図のpopupの「新規アイテム追加」は、memberの端末で、断られる、としていたのを、dialogが開く、に
+    改めた（決定のとおり）。hostのitemの削除が断られる検査は、そのまま残した。
+- 動きが変わった点:
+  - memberの端末（共有中のevent）: 4つの入口が開く。自分のitemの内容の変更と削除ができる。参加日は、
+    eventにある日から選ぶ。断る文が変わった。
+  - hostの端末（共有中のevent）: 編集のdialogに、「追加した人」の1行が出る（memberが追加したitemと、
+    分かる範囲で、host自身のitem）。追加が保存の検査で断られたとき（別のtabで共有中、など）、
+    focus modeが「追加しました」を出さない。ほかは、変えていない。
+  - 共有していないeventと、共有を無効にしたbuild: 変えていない（規則が`null`のままで、足した分岐へ
+    入らない。listの「＋」・focus mode・地図のpopupの追加が、保存の時点の一覧へ足す形になった点
+    だけは、どのeventでも同じである。結果の一覧は、直前の変更が描画に届いている限り、今までと
+    同じである）。
+- 画面の文の一覧（実装した者の案。利用者の確認は、まだである。`SHR-DEC-070`）:
+  - 断る文（`domain/itemChangeGuard.ts`）:
+    - 他人のitemの内容（改めた）: 「共有中のイベントでは、ほかの人が追加した品目の内容（サークル名、
+      参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した
+      人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。」
+    - 他人のitemの削除（改めた）: 「共有中のイベントでは、ほかの人が追加した品目の削除は、共有を
+      作成した人と、その品目を追加した人だけができます。」
+    - 表からの「アイテム更新」（新しい）: 「共有中のイベントでは、表からの「アイテム更新」は、共有を
+      作成した人だけができます。」
+    - 新しい参加日（新しい。追加の画面では、参加日の欄の下に、常に出る）: 「共有中のイベントでは、
+      新しい参加日を作れるのは、共有を作成した人だけです。参加日は、このイベントに既にある日から
+      選んでください。」
+    - まとめての追加（段2の案のまま）: 「共有中のイベントでは、まとめての追加（表やファイルからの
+      取り込み、複数の品目の追加）は、共有を作成した人だけができます。品目は、1件ずつ追加
+      できます。」
+    - 50件（段2の案のまま）: 「この共有には、1人が50件まで品目を追加できます（削除した品目も
+      数えます）。上限に達したため、これ以上は追加できません。」
+    - 300件（段2の案のまま）: 「この共有の品目が、上限の300件に達しているため、追加できません。」
+    - 状態を確認できない（段2の案のまま）: 「共有の状態を確認できていないため、いまは品目を追加
+      できません。共有の画面で状態を確かめてから、もう一度お試しください。」
+  - お知らせ（`data/sharingSync.ts`。段2のまま）:
+    - 「（ニックネーム）さんが「（サークル名 / タイトル）」を追加しました。」
+    - 「共有中のイベントでは、ほかの人が追加した品目の内容の変更・削除と、まとめての追加は、共有を
+      作成した人だけができます。この端末の変更を元へ戻しました。」
+  - 「追加した人」（編集のdialog。`domain/syncState.ts`）: 「追加した人: 自分」「追加した人:
+    （ニックネーム）さん」「追加した人: いまは参加していない人」。
+  - privacy（`components/privacyTexts.ts`。設計16.1に全文）:
+    - 共有を始める前（改めた1点）: 「参加者は全員、購入状態、価格、備考を書き換えられます。参加者は、
+      品目を 1 件ずつ追加でき（1 人 50 件まで）、自分が追加した品目の内容（URL と保護設定を含む）の
+      変更と削除ができます。それ以外の、まとめての追加、ほかの人が追加した品目の削除と内容（URL と
+      保護設定を含む）の変更ができるのは、共有を始めたあなただけです。保護設定が「保護なし」の
+      品目は、誰かが購入を記録すると、自動で「削除のみ許可」になります。」
+    - 参加する前（足した1点）: 「あなたは、品目を 1 件ずつ追加できます（50 件まで）。追加した品目は、
+      参加者全員に届き、あなたが退出した後も共有に残ります。自分が追加した品目は、内容（URL と
+      保護設定を含む）の変更と削除ができます。」
+    - 両方（足した1点）: 「品目には、追加した人を区別する値が残ります。誰が追加したかは、参加者
+      全員に、ニックネームで表示されます。」
+- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0。このcommitの内容で流した）:
+  - `npm run test:sharing-browser`: 8 spec、29件が通過、失敗0件（既にある25件と、新しい4件）。
+  - `npm run test:sharing-client`（emulator）: 5 file、61件が通過、失敗0件。
+  - `npm run test:sharing-rules`（emulator）: 358件が通過、失敗0件、skip 0件（rulesは変えていない）。
+  - `npm run test:unit`: 291 fileが通過、5 fileがskip。4,410件が通過、61件がskip（skipは、emulatorが
+    要る5 fileの61件で、上の`test:sharing-client`で流した）。1回目は、1件が失敗した
+    （`src/app/state/useApplicationSnapshot.test.tsx`の「keeps the initially known duplicate-day
+    review on the frozen save queue: confirm」。共有と関係の無い、保存の待ち行列の試験で、同じ時刻に、
+    別のvitestを並べて流していた）。そのfileだけを3回流して3回とも通り、全体を、ほかに何も流さずに
+    流し直して、上の結果になった。原因は、確かめていない。
+  - `npm run test:integration`: 100 fileが通過、1 fileがskip。1,751件が通過、88件がskip。
+  - `npm run test:worker`: 11 file、309件が通過。
+  - `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`npm run verify:architecture`、
+    `npm run verify:test-project-membership`: 通過。
+  - `npm run format:check`と同じ指定から`.claude/`を除いた`prettier --check`: 通過（11.8と同じ事情）。
+  - `npm run test:a11y`と`npm run test:browser:functional`: このcommitの前には、流せなかった（どちらも
+    `build:release-a`から始まり、commitしていない変更があると、buildの検証が「source dirty」で
+    止まる）。commitの後に流し、結果を、次のcommitで、この節の末尾へ書く。
+- 流していない検査: `quality:local`、`measure:sharing-emulator`。性能4群は、測っていない
+  （性能未確認）。
+- 確かめたこと（画面。2つのbrowserの試験の4件目と、integration）: 幅375pxで、追加の画面、編集の
+  dialog、断る文が幅に収まり、横のscrollが出ない。keyboardで、入力、参加日への移動、追加の実行
+  （Enter）、確認のdialogの実行（Enter）、編集のdialogを閉じる（Escape）ができる。閉じている理由と
+  「追加した人」は、文で示す（色だけに頼らない）。
+- 確かめていないこと:
+  - 実際のappを、人が操作しての確認（確認は、自動の試験だけで行った）。Androidの実機と、touchでの
+    操作。focus modeと、地図のpopupからの追加を、browserで最後まで行う確認（integrationと、dialogが
+    開くところまで）。
+  - focusの位置のうち、追加の後、どこへfocusが戻るか（確かめていない。今ある動きを変えていない）。
+  - hostの「アイテム更新」の後も、memberが追加したitemが消えないことを、通して確かめる試験
+    （検証計画6.2eの「計画にあって、作っていない試験」）。
+  - 実際のFirestoreでの動作（deployしていない。段11）。
+  - 性能（測っていない。性能未確認）。共有を有効にしたbuildでは、listの行ごとに、自分のitemか
+    どうかの購読が1つ増えた。規則が変わると、listの行を描き直す（規則は、eventを開き直したときと、
+    追加できるかどうかが変わったときにだけ変わる）。
+  - screen reader、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、対象外）。
+- 段4へ送ったもの:
+  - privacyの文面のうち、受け渡しの申し出が参加者全員に見えることの1文（`SHR-DEC-061`。設計16.1の
+    3つ目）。
+  - 受け渡しのclient（段4から後）。段3では、触れていない。
+- 利用者の判断が要る点:
+  1. 上の「画面の文の一覧」の文（改めた2つ、新しい2つ、「追加した人」の3つ、privacyの3つ）。
+  2. 「追加した人」を、hostの端末にも出した。誰が追加したか分からない間は、行そのものを出さない。
+     退出した人は、名前を出さず、「いまは参加していない人」とした（退出した人の名前は、端末に
+     残らないため）。
+  3. 参加日の制限を、追加の画面だけでなく、自分のitemの編集のdialogにも入れた（そこからも、新しい
+     日を作れてしまうため）。保存の検査とrulesは、参加日を確かめていないので、画面を通らない
+     変更では、守られない。
+  4. eventに日が1つも無いとき、memberは、追加の画面で参加日を選べず、追加できない（「参加日を入力
+     してください。」で止まる）。
+  5. 共有中のeventと同じ名前を指定した「新規リスト作成」からの取り込みは、入口ではなく、保存の
+     時点で、「まとめての追加」として断る（入口は、共有していないeventを作る画面と同じで、閉じて
+     いない）。
+  6. focus modeの「追加しました」の直し（(a)）は、hostの端末にも効く。
+  7. 追加の画面の1件追加（`applyBulkAdd`）は、描画の時点の一覧を使う形のままである（(b)の直しを
+     入れていない。保存の計画の時点で検査を受ける、別の経路のため）。
+  8. 11.9の「利用者の判断が要る点」の1と2は、そのまま残っている。

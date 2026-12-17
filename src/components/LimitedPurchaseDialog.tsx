@@ -54,13 +54,16 @@ const stopDialogEvent = (event: React.SyntheticEvent) => {
  * rules.
  */
 function PlannedQuantityField({
+  itemId,
   value,
   onChange,
 }: {
+  itemId?: string;
   value: string;
   onChange: (value: string) => void;
 }) {
-  const entryGate = useItemEntryGate();
+  // The user who added the item may change its content.
+  const entryGate = useItemEntryGate(itemId ?? null);
   const locked = entryGate.contentBlockedReason !== null;
   return (
     <>
@@ -345,6 +348,7 @@ export default function LimitedPurchaseDialog({
             />
           </label>
           <PlannedQuantityField
+            itemId={itemId}
             value={plannedText}
             onChange={(value) => {
               plannedEdited.current = true;

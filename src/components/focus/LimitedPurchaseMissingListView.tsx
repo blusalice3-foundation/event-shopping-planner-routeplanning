@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from "react";
 import type { ShoppingItem } from "../../types/item";
 import LimitedPurchaseExcessConfirmDialog from "../LimitedPurchaseExcessConfirmDialog";
-import { useItemEntryGate } from "../../app/state/itemEntryRules";
+import {
+  entryItemContentLocked,
+  useItemEntryGate,
+  useItemEntryRules,
+} from "../../app/state/itemEntryRules";
 import { ItemEntryNotice } from "../ItemEntryNotice";
 import {
   applyLimitedPurchase,
@@ -75,8 +79,14 @@ export function LimitedPurchaseMissingListView({
     ),
   );
   // 開いているイベントの入力の規則。購入予定量は品目の内容なので、変更できない端末がある。
+  // この端末の利用者が追加した品目は、変更できる（品目ごとに判定する）。
   const entryGate = useItemEntryGate();
-  const plannedLocked = entryGate.contentBlockedReason !== null;
+  const entryScope = useItemEntryRules();
+  const lockedItemIds = new Set(
+    missingItems
+      .filter((item) => entryItemContentLocked(entryScope, item.id))
+      .map((item) => item.id),
+  );
   const [excessConfirm, setExcessConfirm] = useState<{
     item: ShoppingItem;
     planned: number;
@@ -188,11 +198,15 @@ export function LimitedPurchaseMissingListView({
         </div>
 
         <div className="mb-3 space-y-2 empty:hidden">
-          <ItemEntryNotice gate={entryGate} showContentLock />
+          <ItemEntryNotice
+            gate={entryGate}
+            showContentLock={lockedItemIds.size > 0}
+          />
         </div>
         <div className="space-y-3">
           {missingItems.map((item) => {
             const row = getRow(item);
+            const plannedLocked = lockedItemIds.has(item.id);
             return (
               <div
                 key={item.id}

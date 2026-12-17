@@ -20,6 +20,8 @@ import {
   MEMBER_BULK_ADD_REASON,
   MEMBER_CONTENT_REASON,
   MEMBER_DELETE_REASON,
+  MEMBER_NEW_DAY_REASON,
+  MEMBER_SHEET_UPDATE_REASON,
   UNKNOWN_ROLE_REASON,
   memberAddBlockedReason,
 } from "./itemChangeGuard";
@@ -68,6 +70,8 @@ const HOST_RULES: ItemEntryRules = Object.freeze({
   deleteBlockedReason: null,
   itemContentBlockedReason: allowed,
   itemDeleteBlockedReason: allowed,
+  newDayBlockedReason: null,
+  sheetUpdateBlockedReason: null,
   mapLayoutBlockedReason: null,
   ...limits,
 });
@@ -82,6 +86,8 @@ const MEMBER_RULES: ItemEntryRules = Object.freeze({
   deleteBlockedReason: MEMBER_DELETE_REASON,
   itemContentBlockedReason: () => MEMBER_CONTENT_REASON,
   itemDeleteBlockedReason: () => MEMBER_DELETE_REASON,
+  newDayBlockedReason: MEMBER_NEW_DAY_REASON,
+  sheetUpdateBlockedReason: MEMBER_SHEET_UPDATE_REASON,
   mapLayoutBlockedReason: MEMBER_MAP_LAYOUT_REASON,
   ...limits,
 });
@@ -92,6 +98,8 @@ const UNKNOWN_ROLE_RULES: ItemEntryRules = Object.freeze({
   deleteBlockedReason: UNKNOWN_ROLE_REASON,
   itemContentBlockedReason: () => UNKNOWN_ROLE_REASON,
   itemDeleteBlockedReason: () => UNKNOWN_ROLE_REASON,
+  newDayBlockedReason: UNKNOWN_ROLE_REASON,
+  sheetUpdateBlockedReason: UNKNOWN_ROLE_REASON,
   mapLayoutBlockedReason: UNKNOWN_ROLE_REASON,
   ...limits,
 });
@@ -112,6 +120,8 @@ const memberAddingRules = (state: MemberAddState): ItemEntryRules =>
       own ? null : MEMBER_CONTENT_REASON,
     itemDeleteBlockedReason: (own: boolean) =>
       own ? null : MEMBER_DELETE_REASON,
+    newDayBlockedReason: MEMBER_NEW_DAY_REASON,
+    sheetUpdateBlockedReason: MEMBER_SHEET_UPDATE_REASON,
     mapLayoutBlockedReason: MEMBER_MAP_LAYOUT_REASON,
     ...limits,
   });

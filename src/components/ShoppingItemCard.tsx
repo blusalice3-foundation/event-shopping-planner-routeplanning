@@ -45,6 +45,7 @@ import SharingPlacementMark from "../features/sharing/components/SharingPlacemen
 import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
 import {
   ITEM_ENTRY_RULES_BUILT_IN,
+  useItemEntryOwned,
   useItemEntryRules,
 } from "../app/state/itemEntryRules";
 import {
@@ -587,7 +588,10 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   const captureItemGuard = useContext(ItemGuardContext);
   // 開いているイベントの入力の規則（共有中のイベントだけにある。通常は null）。
   const entryScope = useItemEntryRules();
-  const contentLockedReason = entryScope?.rules.contentBlockedReason ?? null;
+  // 内容を変えられない端末でも、この端末の利用者が追加した品目は変えられる。
+  const ownItem = useItemEntryOwned(sourceItem.id);
+  const contentLockedReason =
+    entryScope?.rules.itemContentBlockedReason(ownItem) ?? null;
   const limitedGuardRef = useRef<ItemContentGuard>();
   const readAcceptedItem = useContext(AcceptedItemContext);
   const [optimisticItem, setOptimisticItem] = useState(

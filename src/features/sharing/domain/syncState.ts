@@ -164,6 +164,12 @@ export interface RoomSyncView {
   members: readonly MemberDocument[];
   /** By item ID. Only items whose purchase status is not "None". */
   marks: ReadonlyMap<string, PurchaseMark>;
+  /**
+   * By item ID: the account that added the item (SHR-ADD-003), for the items
+   * the server holds and has a creator for. The same object until its
+   * content changes.
+   */
+  creators?: ReadonlyMap<string, string>;
   /** When the server last confirmed that this device is up to date. */
   lastConfirmedAt: number | null;
   /**
@@ -190,6 +196,36 @@ export interface RoomSyncView {
    * hides the items other members hold. Absent with `placements`.
    */
   hideOthers?: boolean;
+}
+
+/** SHR-ADD-009: the line of the edit dialog for an item the user added. */
+export const ITEM_ADDED_BY_SELF_TEXT = "追加した人: 自分";
+/** The same for an item of someone who is not a member of the room now. */
+export const ITEM_ADDED_BY_GONE_TEXT = "追加した人: いまは参加していない人";
+export const itemAddedByMemberText = (nickname: string): string =>
+  `追加した人: ${nickname}さん`;
+
+/**
+ * Who added an item of a room, as one line for the dialog that edits the
+ * item (SHR-ADD-009), or null while that is not known: the server has not
+ * told (an item from before `sharing-fs-v3` whose document has not arrived),
+ * or the item is not in the room.
+ */
+export function describeItemAddedBy(
+  view: RoomSyncView | undefined,
+  itemId: string,
+): string | null {
+  if (!view) return null;
+  const uid =
+    view.creators?.get(itemId) ??
+    // An add of this device the server has not answered yet.
+    (view.ownItemIds?.has(itemId) ? view.uid : null);
+  if (uid === null) return null;
+  if (uid === view.uid) return ITEM_ADDED_BY_SELF_TEXT;
+  const member = view.members.find((candidate) => candidate.uid === uid);
+  return member
+    ? itemAddedByMemberText(member.nickname)
+    : ITEM_ADDED_BY_GONE_TEXT;
 }
 
 export interface SharingSyncState {

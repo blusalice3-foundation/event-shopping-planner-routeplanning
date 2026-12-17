@@ -85,7 +85,10 @@ import {
 } from "./app/state/itemEntryRules";
 import { ItemEntryRefusalAnnouncer } from "./components/ItemEntryNotice";
 import {
+  sharedItemAddedBy,
+  sharedOwnItems,
   useMapMemberPlacements,
+  useMemberAddState,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -306,6 +309,14 @@ const App: React.FC = () => {
     }),
     [application.previewRef],
   );
+  /** 追加を渡した直後に呼ぶ。受け付け済みの一覧に無ければ、追加は断られている。 */
+  const isItemAddRefused = useCallback(
+    (eventName: string, itemId: string): boolean =>
+      !(recordEntry(eventListsRef.current, eventName) ?? []).some(
+        (candidate) => candidate.id === itemId,
+      ),
+    [eventListsRef],
+  );
   const captureItemGuard = useCallback<CaptureItemGuard>(
     (item, kind) =>
       createItemContentGuard(
@@ -478,31 +489,51 @@ const App: React.FC = () => {
     [externalRouteView],
   );
   // 共有中のイベントで、品目を入力・変更する画面が従う規則（通常は null）。
-  // 役割が変わらない限り同じ値なので、行は描き直されない。
+  // 役割と、追加できるかどうかの状態が変わらない限り同じ値なので、行は描き直されない。
   const refuseItemEntryRef = useRef<(reason: string) => void>(() => {});
   refuseItemEntryRef.current = showSharingRefusal;
   const followedRole =
     followedRoomLink === null ? undefined : followedRoomLink.role;
-  const itemEntryScope = useMemo<ItemEntryScope | null>(
-    () =>
-      SHARING_UI_ENABLED && followedRole !== undefined
-        ? {
-            rules: sharedItemEntryRules(followedRole),
-            refuse: (reason) => refuseItemEntryRef.current(reason),
-          }
-        : null,
-    [followedRole],
-  );
-  /** 入口で止める理由があれば表示して true を返す。 */
+  const followedEventName =
+    followedRoomLink === null ? null : followedRoomLink.eventName;
+  // 共有を作成した人ではない参加者の端末で、いま品目を1件追加できるか（SHR-ADD-001）。
+  // 共有していないイベントと、共有を作成した人の端末では null。
+  const memberAddState = useMemberAddState(followedEventName);
+  const itemEntryScope = useMemo<ItemEntryScope | null>(() => {
+    if (
+      !SHARING_UI_ENABLED ||
+      followedRole === undefined ||
+      followedEventName === null
+    )
+      return null;
+    const refuse = (reason: string) => refuseItemEntryRef.current(reason);
+    const itemAddedBy = sharedItemAddedBy(followedEventName);
+    // 参加者の端末は、1件ずつ追加でき、自分が追加した品目の内容の変更と削除ができる。
+    // 同期の状態がまだ分からない間は、追加を受け付けない（"unready"）。
+    return followedRole === "member"
+      ? {
+          rules: sharedItemEntryRules("member", memberAddState ?? "unready"),
+          refuse,
+          ownItems: sharedOwnItems(followedEventName),
+          itemAddedBy,
+        }
+      : { rules: sharedItemEntryRules(followedRole), refuse, itemAddedBy };
+  }, [followedEventName, followedRole, memberAddState]);
+  /**
+   * 入口で止める理由があれば表示して true を返す。品目を指定した場合は、その品目を
+   * この端末の利用者が追加したかどうかで判定する（SHR-ADD-004）。
+   */
   const refuseItemEntry = useCallback(
-    (kind: "add" | "delete" | "content"): boolean => {
+    (kind: "add" | "delete" | "content", itemId?: string): boolean => {
       if (!itemEntryScope) return false;
+      const own =
+        itemId !== undefined && (itemEntryScope.ownItems?.has(itemId) ?? false);
       const reason =
         kind === "add"
           ? itemEntryScope.rules.addBlockedReason
           : kind === "delete"
-            ? itemEntryScope.rules.deleteBlockedReason
-            : itemEntryScope.rules.contentBlockedReason;
+            ? itemEntryScope.rules.itemDeleteBlockedReason(own)
+            : itemEntryScope.rules.itemContentBlockedReason(own);
       if (reason === null) return false;
       itemEntryScope.refuse(reason);
       return true;
@@ -1324,7 +1355,7 @@ const App: React.FC = () => {
 
   const handleDeleteRequest = useCallback(
     (item: ShoppingItem) => {
-      if (refuseItemEntry("delete")) return;
+      if (refuseItemEntry("delete", item.id)) return;
       overlayCommands.item.openDelete(item);
     },
     [overlayCommands.item, refuseItemEntry],
@@ -1332,7 +1363,7 @@ const App: React.FC = () => {
 
   const handleDeleteItemFromMap = useCallback(
     (itemId: string) => {
-      if (refuseItemEntry("delete")) return;
+      if (refuseItemEntry("delete", itemId)) return;
       const item = firstItemById.get(itemId);
       if (item) overlayCommands.item.openDelete(item);
     },
@@ -1578,7 +1609,7 @@ const App: React.FC = () => {
               )
             : undefined;
         const reason = link
-          ? sharedItemEntryRules(link.role).contentBlockedReason
+          ? sharedItemEntryRules(link.role).sheetUpdateBlockedReason
           : null;
         if (reason !== null) {
           // ほかの入口と同じ関数で出す（通知と、読み上げ用の領域）。
@@ -1748,6 +1779,10 @@ const App: React.FC = () => {
       getMapTabForDate,
       getItemHallId,
       areItemsInSameHallGroup,
+      // 共有中のイベントでは、保存の前の検査が追加を断ることがある（上限、同期の状態）。
+      // 断られた品目は、受け付け済みの一覧に入らないので、それで見分ける。
+      // 共有していないイベントでは渡さない（動きを変えない）。
+      isItemAddRefused: itemEntryScope ? isItemAddRefused : undefined,
     },
     effects: {
       selectionEventTarget: window,
@@ -1766,7 +1801,7 @@ const App: React.FC = () => {
   );
   const handleUpdateItemPriority = useCallback<typeof updateItemPriority>(
     (itemId, priorityLevel) => {
-      if (refuseItemEntry("content")) return;
+      if (refuseItemEntry("content", itemId)) return;
       updateItemPriority(itemId, priorityLevel);
     },
     [refuseItemEntry, updateItemPriority],
@@ -1775,7 +1810,7 @@ const App: React.FC = () => {
     typeof updateItemPriorityFromEdit
   >(
     (itemId, priorityLevel) => {
-      if (refuseItemEntry("content")) return;
+      if (refuseItemEntry("content", itemId)) return;
       updateItemPriorityFromEdit(itemId, priorityLevel);
     },
     [refuseItemEntry, updateItemPriorityFromEdit],
