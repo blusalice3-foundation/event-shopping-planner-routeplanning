@@ -3,7 +3,9 @@
 > 状態: M5まで実装済み（M6は進行中。2026-12-10 改訂。2026-12-14に、M4までの実装と
 > 照合し、M4bとM5の実装を記載した。同じ日に、M6で足した、起動を止めた画面でのfragmentの除去
 > （15章）と、診断情報（16章）を記載した。2026-12-16に、同期の状態の表示をアイコンとパネルへ、
-> 地図の画面の回る順番の選択を切り替えのbuttonへ変えたことを記載した（4章、10.7、13章））
+> 地図の画面の回る順番の選択を切り替えのbuttonへ変えたことを記載した（4章、10.7、13章）。
+> 2026-12-17に、別の端末での復旧（`sharing-fs-v2`）を記載した（4章、5.2、6章、9章、10.6〜10.8、
+> 13章、16.1）。productionへの切り替えは、未実施である）
 >
 > 本書は`event-shopping-planner-routeplanning-1.9.6.7`の共有機能の設計である。各章の、日付と
 > milestoneを付けた段落（「M3で作った」「M4で決めた」など）が、実装した内容である。それ以外は設計で
@@ -383,6 +385,35 @@ roomが止まったときのアプリの通知）、`features/app-shell/componen
 （通知を、設定に関わらず記録する）を変えた。共有databaseのversionとstore、serverとの境界、rulesは、
 変えていない。
 
+2026-12-17に作ったのは、次の部分である（別の端末での復旧。`sharing-fs-v2`。9章、10.6〜10.8、13章の
+「2026-12-17に足した画面」）。
+
+```text
+src/features/sharing/
+  components/  RouteRestore.tsx（回る順番の質問と、「サーバーの回る順番を取り込む」のbutton）
+  domain/      hostState.ts（hostだけの文書の形、検査、端末がすることの判定）、routeRestore.ts
+               （自分のrouteを戻すかどうかの判定）
+  data/        sharingHostStateSync.ts（同期のsessionのうち、hostだけの文書のやり取り）
+src/utils/externalUrl.ts                    URLをlinkにするかどうかの判定（共有の外でも使う）
+src/app/ports/ExternalEventSheetSourcePort.ts   eventの表の場所を読み書きする境界
+src/app/ports/ExternalRoutePort.ts              serverの自分のrouteを端末へ反映する境界
+src/app/state/externalRouteAdapter.ts
+src/features/consistency/domain/externalRoutes.ts   routeの反映の計画
+src/features/consistency/domain/externalEventSheetSource.ts   表の場所の反映の計画
+firebase/tests/rules-host-state.test.mjs            hostだけの文書のrulesの試験
+tests/sharing-browser/sharing-device-recovery.spec.ts   別の端末での復旧のbrowser試験
+```
+
+2026-12-17に変えた既存のfile: `firebase/firestore.rules`（itemの4 field、保護設定の引き上げ、hostだけの
+文書）、共有projectionと入口の判定（`domain/sharedItem.ts`、`domain/itemChangeGuard.ts`、
+`domain/itemEntryRules.ts`、`domain/shareability.ts`、`domain/syncOperations.ts`）、同期
+（`data/sharingSync.ts`、`data/sharingMapRouteSync.ts`、`data/sharingSyncStart.ts`）、serverとの境界（`data/sharingServerApi.ts`、`data/firebaseSharingApi.ts`）、
+手順（`data/roomService.ts`。終了での削除）、保存領域（`data/sharingRepository.ts`、`types.ts`）、
+画面が読む状態と橋（`domain/syncState.ts`、`bridge/sharingBridge.ts`、`hooks/`）、画面
+（`JoinRoomDialog.tsx`、`RoomDetail.tsx`、`SharingSyncIndicator.tsx`、`privacyTexts.ts`）、`App.tsx`
+（3つの境界を共有へ渡す）、URLをlinkとして出す画面の部品。protocol versionの定数は`sharing-fs-v2`に
+なった。共有databaseのversionとstoreは、変えていない。
+
 `firebase/`の構成は、M1で次のとおり決めた（2026-12-10）。
 
 - Firestoreのrulesとindex定義の正本は、`firebase/firestore.rules`と`firebase/firestore.indexes.json`と
@@ -634,6 +665,27 @@ storeの構成は変えていない）。
 - どちらも、読めない形の記録は、無いものとして扱う（手がかりにすぎないため。地図は取得し直し、
   routeはserverの文書を読んで版を合わせる）。roomの結び付けを消すときに、そのroomの記録を消す。
 
+2026-12-17に、別の端末での復旧（`SHR-DEV-001`〜`005`）のために、記録の使い方を3つ足した。
+databaseのversionとstoreの構成は変えていない。
+
+- `sharingMapState`: hostの端末も使うようになった。roomの地図、hall、日ごとの設定とこの端末のeventを
+  1回そろえたことを、地図のIDの代わりに`__seeded__`を入れた1件で記録する（Firestoreの文書IDには
+  ならない形なので、地図の記録と衝突しない）。roomを作った端末は作成のときに、roomを取り込んだ
+  hostの端末は最初の受け取りが済んだときに書く。この記録が無いhostの端末は、地図と日ごとの設定を
+  送らない（10.6）。上の「hostの端末は、このstoreを使わない」は、地図ごとの記録についての説明として
+  残る。
+- `sharingRouteState`: その日の記録があることを、「serverの自分のrouteと比べたことがある」の印として
+  も使う。記録の無い日のrouteは、比べるまで送らない（10.7）。serverにrouteが無かった日は、
+  `rowVersion` 0、`sent`無しで記録する。
+- `sharingRoomState`: hostの端末が、hostだけの文書（protocol 3.12）について、最後にserverと一致した
+  版と内容を置く（roomごとに1件。key `hostState/{roomId}`）。`/`を含むので、roomのkeyと衝突しない。
+  読めない形の記録は、無いものとして扱う（次の開始で、serverを先に読む）。roomを端末から外すときに
+  消す。
+
+`sharingReplicas`の`item`（共有field）には、`sharing-fs-v2`で、`url`、`protectionLevel`、`source`、
+`sheetIdentityFingerprint`が加わった。これらの無い記録（`sharing-fs-v1`のときに保存したもの）は、
+空文字列とnullとして読む。
+
 禁止事項:
 
 - 招待秘密、Auth tokenのapplication独自copy、管理用credentialを保存しない。
@@ -707,6 +759,10 @@ Firestoreの文書構成は次のとおりである。field、制約、rulesの�
 | `sharingRooms/{roomId}/maps/{mapId}/parts/{partIndex}` | 圧縮した地図の本体を切り分けたもの                                   |
 | `sharingRooms/{roomId}/layout/current`                 | 日ごとの設定（使う地図の選択、簡易hall、itemのhallへの手動割り当て） |
 | `sharingRooms/{roomId}/members/{uid}/routes/{dayId}`   | memberごと、日ごとの回る順番                                         |
+| `sharingRooms/{roomId}/hostState/current`              | eventの表の場所。hostだけが読み書きする（`sharing-fs-v2`）           |
+
+itemの文書の共有projectionには、`sharing-fs-v2`で、`url`、`protectionLevel`、`source`、
+`sheetIdentityFingerprint`が加わった（`SHR-DEV-001`）。
 
 将来機能用の、memberへの担当の割り当て、delegation、budget、host takeoverの文書やfieldは追加しない。
 
@@ -946,6 +1002,26 @@ serverでの回数制限はない。rulesで守れるのは、1件ごとの正�
 client timeout後は、同じoperation IDで同じ手順をやり直す。新しいoperation IDを発行して結果不明の
 操作を重複実行しない。自分の変更が適用された後に他のmemberが上書きした場合と、適用されなかった場合は
 区別できないが、どちらもserverの新しい確定値を表示して競合として扱う。
+
+URL、保護設定、取り込み元の4 field（2026-12-17。`sharing-fs-v2`。`SHR-DEV-001`〜`003`。規則は
+protocol 3.5、5.4）:
+
+- 共有projection（`domain/sharedItem.ts`）へ、`url`、`protectionLevel`、`source`、
+  `sheetIdentityFingerprint`を足した。端末のitemに値が無いものは、空文字列（`url`）またはnullで送る。
+  受け取った値が空文字列、nullのときは、端末のitemのそのfieldを置かない（今までの形を保つ）。
+- 4 fieldは商品内容の側に置く（`content`の操作で送る。hostだけ）。例外は、購入の記録に伴う保護設定の
+  引き上げで、これは`purchase`の操作に入れる。端末が購入の記録を変え、同じ保存で保護設定が
+  「保護なし」から「削除のみ許可」へ変わったとき、`purchase`の操作が`protectionLevel: "deletable"`も
+  運ぶ。memberの端末でも通る。
+- 判定は`domain/itemChangeGuard.ts`にある。memberの端末では、4 fieldの変更のうち、この引き上げ
+  だけを通し、ほかは保存の時点で外す（入口でも止める。`SHR-DATA-008`）。
+- 保護設定は、競合と「同じ状態」の判定に含めない。保護設定だけの違いは、要確認にしない。hostでは
+  ないmemberの端末で4 fieldがserverと違うとき（既にあるeventへ結び付けた直後など）は、確認なしで
+  serverの値にする（`SHR-DEV-002`）。hostの端末が、既にあるeventへ結び付けたときに違っていた場合は、
+  商品内容の違いと同じく、要確認として利用者に確かめる。
+- URLをlinkにするかどうかは、`src/utils/externalUrl.ts`の1つの関数で決める（`SHR-DEC-038`）。URLを
+  linkとして出す5か所（listの行、編集dialog、地図のcellの一覧など）が、これを使う。共有していない
+  eventにも効く。`javascript:`などのschemeのURLは、文字としては残り、linkにならない。
 
 ## 10. 同期
 
@@ -1201,6 +1277,21 @@ M4bで作ったもの（2026-12-14）:
   以降、名前が長い）は、hostの端末の同期の状態のパネルに、理由と一緒に出る（アイコンは「要確認」の
   形）。
 
+hostの別の端末（2026-12-17。protocol 5.8）:
+
+- 直した不具合: hostが、同じaccountの別の端末でroomを取り込むと、その端末の同期が、端末に地図が
+  無いことを「hostが地図を消した」と読み、roomの地図を全部消していた。日ごとの設定も、端末の
+  （空の）内容で上書きしていた。
+- 直し方: hostの端末は、roomの内容とこの端末のeventを1回そろえるまで、地図、hall定義、日ごとの
+  設定を送らない（削除も行わない）。そろえたことは、`sharingMapState`に記録する（5.2）。roomを
+  作った端末は、作成のときに記録する。roomを取り込んだ端末は、memberと同じ手順で、目録と日ごとの
+  設定を読み、地図を取得して検査し、端末のeventへ反映してから、記録する。
+- そろえる前にその端末で行った地図、hall、日ごとの設定の変更は、同期の状態のパネルに「未送信」と
+  して出て、受け取りでserverの内容に置き換わる。
+- 記録の無い端末（この修正より前にroomを作った端末を含む）は、次の開始で1回そろえる。端末の
+  内容がserverと同じなら、何も書き換わらない。
+- hostの端末が2つあるときの、地図と日ごとの設定は、後から書いた方が残る。
+
 ### 10.7 routeの共有
 
 送信（本人）:
@@ -1322,6 +1413,57 @@ M4bで作ったもの（2026-12-14）:
 - 実行列へ入れた後の知らせは、同期のiconのpanelの「お知らせ」へ1件出す（未読の印を付けない設定に
   従う）。読み上げ用の領域は、置かない。
 - 検索の行き先が、すべてfilterで隠れている場合は、確認を出し、filterを切るかを選べる。
+
+自分のrouteを別の端末へ戻す（2026-12-17実装。`SHR-DEV-005`、`SHR-DEC-041`。同期の決まりは
+protocol 5.9）:
+
+- 判定は`domain/routeRestore.ts`の純粋な関数（`decideRouteRestore`）にある。端末のrouteとserverの
+  routeを比べ、「同じ」「確認なしで戻す」「尋ねる」「端末の内容を送る」「何もしない」のどれかを返す。
+- 端末への反映は、coordinatorへの専用の依頼（`ExternalRoutePort`、`externalRouteAdapter`）で行う。
+  依頼の中身を決めるのは`features/consistency/domain/externalRoutes.ts`である。その日の実行列と、
+  その日に使っている地図（または地図なし）の文脈のhallの順番と訪問順を書き、既存の整合の処理で
+  組み直す。eventに無いitem、その日のものでないitem、端末のhall定義に無いhallは除く。日ごとの
+  mode、地図、hall定義、日ごとの設定のうちhostが管理する部分には触れない。結果が今の保存内容と
+  同じなら、保存しない。
+- 比べるのは、routeを送る処理の中である（`data/sharingMapRouteSync.ts`）。地図の最初の受け取りが
+  済んでから、比べていない日があれば、送る前に、自分のroute文書を一覧で1回読む。比べていない日と、
+  質問が出ている日のrouteは、送らない。
+- 直した不具合: それまでは、roomを取り込んだ端末の最初の送信が版の不一致で拒否され、読み直した
+  後に、端末の内容（空の実行列を含む）でserverのrouteを上書きしていた。つながっていない間の
+  「未送信」の処理が、比べていない日の記録を作ることも、やめた。
+- 画面（13章の「2026-12-17に足した画面」）: 質問は、同期の状態のパネルと、roomの画面に出る。
+  roomの画面には、「サーバーの回る順番を取り込む」のbuttonを置く。
+- 戻した後は、アプリの通知と、パネルのお知らせで「回る順番を戻しました。実行モードに切り替えると
+  使えます。」と知らせる。日ごとのmodeは変えないので、戻した実行列は、実行modeへ切り替えるまで
+  見えない。
+- 読取の回数: 比べていない日がある端末は、roomごとに1回、自分のroute文書を一覧で読む（routeを
+  1つも送っていないroomでも1回。日が増えたときは、もう1回）。buttonを押すたびに1回。質問に
+  答えないままappを開き直すと、開くたびに1回。実際の読取数は、測っていない。
+- 同じaccountの2つの端末を同時に使うと、routeは、後から送った方が残る（今までと同じ）。別の端末が
+  後から送ったrouteは、buttonを押したときだけ取り込む。
+
+### 10.8 hostだけの文書（eventの表の場所）
+
+2026-12-17実装（`sharing-fs-v2`。`SHR-DEV-004`、`SHR-DEC-040`。文書はprotocol 3.12、やり取りは5.10）。
+
+- 目的: hostが端末を無くした後、別の端末でroomを取り込み、表からの「アイテム更新」を続けられる
+  ようにする。「アイテム更新」は、eventに記録した表のURLとsheet名、itemの`source`と
+  `sheetIdentityFingerprint`を使って、表の行とitemを照合する。前の2つをこの文書で、後の2つを
+  itemの文書で運ぶ。
+- 表のURLは、他のmemberに見せない（表を見られる人をhostが選んでいるため）。そのため、itemや
+  roomの文書ではなく、hostだけが読める文書に置く。運用者にはconsoleで見えることを、room作成の
+  前の文面に書く（16.1）。
+- 判定は`domain/hostState.ts`の純粋な関数（`decideHostState`）、やり取りは
+  `data/sharingHostStateSync.ts`にある。同期のsessionが、hostの端末でだけ動かす。
+- 端末のeventの値の読み書きは、coordinatorへの専用の依頼（`ExternalEventSheetSourcePort`）で行う。
+  書くのは、表のURL、sheet名、最後に取り込んだ日時の3つだけである。
+- 表から作っていないeventでは、文書を作らない。利用者には、何も表示しない（送れなくても、共有は
+  働く）。listenerは付けず、appを開いてroomの同期が始まったときに1回と、eventの値が変わった
+  ときに読む。
+- 終了では、hostがこの文書も削除する（12章）。残った文書は、運用者が、roomの他の文書と一緒に
+  削除する（運用計画11章）。
+- 確かめていないこと: 表の取り込みそのもの（Googleの表への通信）は、端末の試験では差し替えて
+  いる。実際の表での「アイテム更新」は、別の端末で確かめていない。
 
 ## 11. offlineと複数tab
 
@@ -1459,7 +1601,8 @@ initializing → open → closed
 - 期限切れはserver時刻から判定し、itemとmemberのread、writeを拒否して終了導線を表示する。
 
 hostは終了の前に、自端末の未送信と結果不明を確認する。終了では、hostのclientが、招待を先に削除して
-からroomを`closed`にし、その後にitemとmemberを削除する（protocol 5.7）。
+からroomを`closed`にし、その後にitemとmemberを削除する（protocol 5.7）。地図、日ごとの設定、
+hostだけの文書（10.8）、routeも、ここで削除する。
 削除が途中で止まった場合は、次にhostが開いたときに続きを行う。残ったものは運用者が
 削除する（[運用計画](./sharing-feature-operations.md)）。
 
@@ -1723,6 +1866,33 @@ M4bで作った画面（2026-12-14）:
 - 共有がOFFのbuildには、アイコン、パネル、切り替えのbuttonは入らない（4章）。headerとfooterの空きは
   入るが、空のままで、場所を取らない。
 
+2026-12-17に足した画面（別の端末での復旧。`SHR-DEV-002`、`SHR-DEV-005`）:
+
+- 取り込みの画面（`JoinRoomDialog`の、既にあるeventへ結び付ける選択の下）に、1文を出す。
+  - hostの端末: 「結び付けると、そのイベントの表（スプレッドシート）の URL とシート名は、共有に
+    保存されている内容に置き換わります。」
+  - memberの端末: 「結び付けると、そのイベントの品目の URL と保護設定は、共有の内容に置き換わり
+    ます。」
+- 回る順番の質問（`components/RouteRestore.tsx`）: serverの自分のrouteと、端末のrouteが違う日が
+  あるとき、同期の状態のパネル（地図の状態の下）と、roomの画面に出す。
+  - 文: 「サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。
+    どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。」と、「並びが違う日：
+    「（日）」」。
+  - button: 「サーバーの並びにする」「この端末の並びのままにする」（groupの名前は「回る順番の
+    選択」）。違う日が複数あっても、質問は1つで、答えは全部の日に効く。
+  - 質問が出ている間、同期のアイコンは「要確認」の形で、名前は「回る順番を選択」になる（競合などの
+    要確認があるときは、そちらの名前が先に出る。質問は、パネルの中に出る）。
+- roomの画面（`RoomDetail`）に、「自分の回る順番」の節を足した。「サーバーの回る順番を取り込む」の
+  buttonと説明を置く。押せるのは、共有中で、同期が動いていて、routeを共有しているときである。
+  結果は、buttonの下に1文で出す（「回る順番を戻しました。実行モードに切り替えると使えます。」
+  「この端末の回る順番は、サーバーにあるものと同じです。」「サーバーに、取り込める回る順番は
+  ありません。」「いまは、回る順番を取り込めません。サーバーとつながり、地図の受け取りが済んでから、
+  もう一度試してください。」、または上の質問）。
+- 操作の結果の文は、`role="status"`の段落で、操作の後にfocusを移す。同期の状態そのものの表示
+  （アイコン、パネルの見出し）に読み上げ用の領域を置かないことは、変えていない。
+- 確認なしで戻した場合（実行列が空の端末）は、アプリの通知とパネルのお知らせで知らせる。
+- hostだけの文書（10.8）には、画面が無い。
+
 ## 14. error model
 
 UIで分岐が必要なerrorは、message文字列ではなく安定codeで扱う。rulesによる拒否は原因を区別できない
@@ -1825,10 +1995,16 @@ loginの前（共有の入口。`SHR-UX-009`、`SHR-FLG-004`）:
 > 共有を始める前に、確認してください。
 >
 > - 共有されるもの: このイベントのすべての品目の、サークル名、参加日、ブロック、番号、タイトル、数量、
->   優先度、購入状態（買えた数を含む）、価格、備考。マップとホールの設定。
-> - 共有されないもの: 品目の URL と、この端末だけの表示の設定。
-> - 参加者は全員、購入状態、価格、備考を書き換えられます。品目の追加、削除、内容の変更ができるのは、
->   共有を始めたあなただけです。
+>   優先度、購入状態（買えた数を含む）、価格、備考、URL、保護設定、追加した方法（表から取り込んだか、
+>   アプリで追加したか）、表の行と照合するための値（短い符号で、表の内容そのものではありません）。
+>   マップとホールの設定。
+> - 共有されないもの: この端末だけの表示の設定。
+> - 参加者は全員、購入状態、価格、備考を書き換えられます。品目の追加、削除、内容（URL と保護設定を
+>   含む）の変更ができるのは、共有を始めたあなただけです。保護設定が「保護なし」の品目は、誰かが購入を
+>   記録すると、自動で「削除のみ許可」になります。
+> - このイベントを表（スプレッドシート）から作った場合は、表の URL、シート名、最後に取り込んだ日時も、
+>   サーバーに保存されます。あなたが別の端末で「アイテム更新」を続けるためのもので、他の参加者には
+>   見えません。運用者は、管理画面で見ることができます。
 > - 参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。
 > - 実行リストに入れたアイテムは、同じルームのメンバーの画面に印として表示されます。
 > - 招待の URL または QR コードを受け取った人は、誰でも参加できます（あなたを含めて 5 人まで）。
@@ -1852,7 +2028,8 @@ loginの前（共有の入口。`SHR-UX-009`、`SHR-FLG-004`）:
 >   されます。
 > - あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。
 > - 実行リストに入れたアイテムは、同じルームのメンバーの画面に印として表示されます。
-> - 共有の品目とマップが、この端末に取り込まれます。退出した後も、この端末に残ります。
+> - 共有の品目（URL と保護設定を含む）とマップが、この端末に取り込まれます。退出した後も、この端末に
+>   残ります。
 > - Google アカウントのメールアドレスと名前は、サーバーに保存されず、他の参加者にも運用者にも
 >   見えません。運用者は、管理画面で、共有の内容とニックネームを見ることができます。
 > - 共有の内容は、サーバーに保存されます。期限を過ぎるか、共有を始めた人が終了すると、使えなく
@@ -1862,14 +2039,15 @@ loginの前（共有の入口。`SHR-UX-009`、`SHR-FLG-004`）:
 
 [要件](./sharing-feature-requirements.md) 5章が求める6項目との対応:
 
-| 求められている内容                                   | 文面                       |
-| ---------------------------------------------------- | -------------------------- |
-| nicknameに個人を特定できる文字列を入力しない案内     | 共有を始める前、参加する前 |
-| 共有される商品名、価格、数量、remarksの確認          | 共有を始める前             |
-| 招待URL／QRを受け取った人が参加できること            | 共有を始める前             |
-| Google accountの情報がFirebaseの認証に保存されること | loginの前、参加する前      |
-| 通信断やserver停止時に共有が完全でない可能性         | 共有を始める前、参加する前 |
-| serverに保存する情報、保持期間、削除の契機           | 共有を始める前、参加する前 |
+| 求められている内容                                         | 文面                       |
+| ---------------------------------------------------------- | -------------------------- |
+| nicknameに個人を特定できる文字列を入力しない案内           | 共有を始める前、参加する前 |
+| 共有される商品名、価格、数量、remarks、URL、保護設定の確認 | 共有を始める前             |
+| 表のURL、sheet名、取り込み日時の保存と、見える範囲         | 共有を始める前             |
+| 招待URL／QRを受け取った人が参加できること                  | 共有を始める前             |
+| Google accountの情報がFirebaseの認証に保存されること       | loginの前、参加する前      |
+| 通信断やserver停止時に共有が完全でない可能性               | 共有を始める前、参加する前 |
+| serverに保存する情報、保持期間、削除の契機                 | 共有を始める前、参加する前 |
 
 文面に入れていないもの:
 
@@ -1884,6 +2062,15 @@ loginの前（共有の入口。`SHR-UX-009`、`SHR-FLG-004`）:
   始める前と、参加する前の文面へ足した（他のmemberの実行列の印。`SHR-DEC-034`。文は、
   [別紙](./sharing-feature-member-marks-proposal-20261214.md) 6.4で決めたもの）。回る順番が他の
   参加者から見えることは、前から書いてある。足した文は、それが印としても出ることを言う。
+- 別の端末での復旧（`sharing-fs-v2`。`SHR-DEV-001`〜`004`。利用者が2026-12-17に、案を作って実装する
+  ことを決めた。文面そのものの確認は、実装の報告で求める）:
+  - 共有を始める前: 「共有されるもの」へ、URL、保護設定、追加した方法、表の行と照合するための値を
+    足した。「共有されないもの」から、品目のURLを外した。書き換えられる範囲の文へ、URLと保護設定が
+    hostだけのものであることと、購入の記録で保護設定が自動で上がることを足した。表から作った
+    eventの、表のURL、シート名、最後に取り込んだ日時についての1項目を足した。
+  - 参加する前: 取り込まれる品目に、URLと保護設定が含まれることを足した。
+  - 取り込みの画面（既にあるeventへ結び付ける前）に、置き換わる値を示す1文を足した（13章の
+    「2026-12-17に足した画面」）。この文は、privacyの文面ではなく、操作の結果の案内である。
 
 実機確認の結果で改めた箇所（2026-12-10）:
 

@@ -3,7 +3,15 @@
 > 状態: M5まで実装済み（2026-12-10 全面改訂。2026-12-14に、M4までの実装と照合し、M4bとM5の実装を
 > 記載した）
 >
-> 仮protocol version: `sharing-fs-v1`
+> protocol version: `sharing-fs-v2`（2026-12-17。それまでは`sharing-fs-v1`）
+>
+> `sharing-fs-v2`で変えた点（`SHR-DEC-037`）: itemの文書へ4 field（`url`、`protectionLevel`、`source`、
+> `sheetIdentityFingerprint`）を加えた（3.5）。購入の記録の更新で、`protectionLevel`を1段だけ上げられる
+> ようにした（5.4）。hostだけが読み書きできる文書を加えた（3.12、5.10）。clientの決まりとして、hostの
+> 別の端末の最初の受け取り（5.8）と、自分のrouteを別の端末へ戻す手順（5.9）を加えた。
+> `sharing-fs-v1`のroomとclientは、`sharing-fs-v2`のrulesでは動かない（itemの文書に4 fieldが無いと、
+> 更新が通らない）。v1のroomは移行しない。productionの切り替えは未実施で、手順は
+> [運用計画](./sharing-feature-operations.md) 14章にある。
 >
 > 本書はserver／clientの契約である。rules（`firebase/firestore.rules`）とその試験、clientのroom操作と
 > 同期（購入の記録と商品内容）は、M4までに実装した。地図とrouteのclientはM4bで、outboxと4.3の状態、
@@ -71,6 +79,9 @@ itemを含むeventは、room作成前に検出して示す。
 | `title`                        | 400文字                                        |
 | `remarks`                      | 2,000文字                                      |
 | `block`、`number`、`eventDate` | 各40文字                                       |
+| `url`                          | 2,000文字（`sharing-fs-v2`。`SHR-DEC-038`）    |
+| `sheetIdentityFingerprint`     | 64文字（`sharing-fs-v2`）                      |
+| 表のURL、sheet名、取り込み日時 | 2,000文字、200文字、40文字（3.12）             |
 | `quantity`                     | 1〜999の整数                                   |
 | `price`                        | nullまたは0〜9,999,999                         |
 | event label                    | 1〜100文字                                     |
@@ -173,6 +184,11 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 - 商品内容: `circle`、`eventDate`、`block`、`number`、`title`、`quantity`
 - 補助情報: `priorityLevel`
 - 購入の記録: `purchaseStatus`、`limitedPurchasedQuantity`、`price`、`remarks`
+- `url: string`（`sharing-fs-v2`。無いitemは空文字列）
+- `protectionLevel: "full" | "deletable" | "none" | null`（`sharing-fs-v2`。端末のitemに値が無ければnull）
+- `source: "spreadsheet" | "app" | null`（`sharing-fs-v2`。追加した方法）
+- `sheetIdentityFingerprint: string | null`（`sharing-fs-v2`。表の行と照合するための符号。表の内容
+  そのものではない）
 - `rowVersion: integer`（作成時1）
 - `deleted: boolean`（tombstone）
 - `updatedByUid: string`
@@ -191,6 +207,11 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
 - `purchaseStatus`は現行`PurchaseStatuses`の7値だけ。
 - `priorityLevel`は`none`、`priority`、`highest`の3値だけ。
 - `price`はnullまたは0以上の設定上限以下の数値。
+- `url`は2,000文字以下の文字列。rulesは、URLの形とschemeを検査しない。linkとして開くかどうかは、
+  表示する側が決める（`SHR-DEC-038`。`http`／`https`はそのまま、schemeの無いものと`//`で始まるものは
+  `https`として開く。それ以外のschemeは、文字として示すだけでlinkにしない）。
+- `protectionLevel`はnullまたは3値、`source`はnullまたは2値、`sheetIdentityFingerprint`はnullまたは
+  64文字以下の文字列。4 fieldは、どれも必須である（値が無いときは、空文字列またはnullを書く）。
 - 作成: hostだけ。roomが`initializing`または`open`のとき。`rowVersion == 1`。
   `deleted == false`、`lastOperationKind == "create"`であること。`purchaseUpdatedByUid`はnullまたは本人、
   `purchaseUpdatedAt`はnullまたはserver時刻であること。
@@ -200,8 +221,13 @@ read: 同じroomのactive member（roomが`open`で期限内のとき）と、ho
   管理field（`rowVersion`、`updatedByUid`、`updatedAt`、`purchaseUpdatedByUid`、`purchaseUpdatedAt`、
   `lastOperationId`、`lastOperationKind`）だけ。`purchaseUpdatedByUid`は本人、`purchaseUpdatedAt`は
   server時刻であること。
+  `sharing-fs-v2`では、このほかに`protectionLevel`を変えられる。通るのは、変えない場合と、
+  `deletable`へ上げる場合だけである。上げられるのは、元の値が`none`のとき、または、元の値がnullで
+  `source`が`app`でないとき（値の無いitemは、アプリで追加したものを除き、`none`として扱う）。
+  `full`への変更、下げる変更、`url`、`source`、`sheetIdentityFingerprint`の変更は通らない（`SHR-DEV-003`）。
 - `lastOperationKind`が`content`または`delete`の更新: hostだけ。購入の記録と`purchaseUpdatedByUid`、
-  `purchaseUpdatedAt`を変えない。
+  `purchaseUpdatedAt`を変えない。`url`、`protectionLevel`、`source`、`sheetIdentityFingerprint`は、
+  この更新で変える（hostだけ）。
 - `deleted == true`のitemへの通常更新を拒否する。
 - 作成と更新は、`writesEnabled`で、roomの`protocolVersion`が受け付けられている場合だけ通る。
 - 物理削除: hostだけ。roomが`closed`または期限切れのとき（後始末）。
@@ -406,6 +432,30 @@ operation IDと履歴は持たない。書けるのが本人だけで、送る�
 
 read: 同じroomのactive member（roomが`open`で期限内のとき）と、host（後始末のため、roomの状態に
 よらない）。他のmemberのrouteは、利用者がそのmemberを選んで見ている間だけ監視する。
+
+### 3.12 `sharingRooms/{roomId}/hostState/current`
+
+hostの端末だけが使う文書（`sharing-fs-v2`。`SHR-DEV-004`、`SHR-DEC-040`）。eventの表（spreadsheet）の
+場所を置き、hostの別の端末が「アイテム更新」を続けられるようにする。文書IDは`current`だけである。
+
+- `spreadsheetUrl: string`（2,000文字以下）
+- `spreadsheetSheetName: string`（200文字以下）
+- `lastImportDate: string`（40文字以下。端末が記録している、最後に取り込んだ日時の文字列）
+- `rowVersion: integer`（作成時1）、`updatedAt: timestamp`（server時刻）
+
+制約（rulesで検査）:
+
+- 取得（`get`）はhostだけ（roomの状態によらない）。一覧取得（`list`）は、hostにも許可しない。
+  host以外のmemberは、読むことも書くこともできない。
+- 作成と更新はhostだけ。roomが`initializing`または`open`で期限内、`writesEnabled`で、roomの
+  `protocolVersion`が受け付けられている場合だけ通る。fieldは上記だけ（未知fieldを拒否）。
+  `rowVersion`は、作成で1、更新でちょうど1増える。
+- 削除はhostだけ。roomが`closed`または期限切れのとき（後始末）。
+- 表から作っていないevent（3つの値がどれも無いevent）では、文書を作らない。
+- この文書に、operation IDと履歴は無い。書くのはhostの端末だけで、送るのは最後の状態だけだからである。
+
+運用者（Firebase projectの管理者）には、consoleで見える。そのことを、room作成の前の文面に書く
+（[設計](./sharing-feature-design.md) 16.1）。
 
 ## 4. 状態遷移
 
@@ -668,15 +718,35 @@ transactionで次を行う。
 - M4までの実装（2026-12-14に照合）: transactionは、SDKに再試行させない（1回だけ試す）。1つの
   transactionの中に、競合または無効の操作が1件でもあれば、何も書かない。競合した操作は利用者へ
   示し、残りの操作は、次のtransactionで送り直す。
-- 履歴（誰がいつ何を変えたかの追記記録）は、`sharing-fs-v1`では持たない。item文書には最後の変更だけが
+- 履歴（誰がいつ何を変えたかの追記記録）は、`sharing-fs-v2`でも持たない。item文書には最後の変更だけが
   残る。履歴を追加するかは、rulesの制約と無料枠を実測してから決める。
+
+購入の記録に伴う保護設定の引き上げ（`sharing-fs-v2`。`SHR-DEV-003`、`SHR-DEC-039`）:
+
+- アプリは、購入の記録のときに、保護設定が「保護なし」のitemを「削除のみ許可」へ上げる（共有して
+  いないeventでも同じ。端末の条件は変えていない）。共有中は、この引き上げを、購入の記録と同じ書込に
+  入れる（手順4で、`protectionLevel: "deletable"`も書く）。rulesが通す条件は、3.5にある。
+- 引き上げだけで、購入の記録の4 fieldが変わらない書込は作らない。
+- 保護設定の正本は、serverである。手順2（適用済み）、手順3の「同じ状態」、`conflict`で変更を
+  取り下げた場合は、端末の保護設定を、serverの値に合わせる。
+- 「同じ状態」の判定（`SHR-SYNC-012`）と、競合の判定には、保護設定を含めない。保護設定だけが違う
+  ことを、要確認にしない。
+- hostではないmemberの端末で、`url`、`protectionLevel`（上の引き上げを除く）、`source`、
+  `sheetIdentityFingerprint`がserverの値と違っている場合は、serverの値へ戻す（確認は出さない）。
+  既にあるeventへ結び付けた直後も同じである（`SHR-DEV-002`）。hostの端末では、手で変えた値を、5.5の
+  変更として送る。hostの端末が、既にあるeventへ結び付けたときに違っていた場合は、商品内容の違いと
+  同じく、要確認として利用者に確かめる（自動では送らない）。
 
 ### 5.5 商品内容の更新（hostだけ）
 
 5.4と同じ手順で、`lastOperationKind`を`content`（追加は`create`、削除は`delete`）にする。offlineでは
 queueしない。
 
-`sharing-fs-v1`のrulesは、memberによるitemの作成を拒否する。memberによる追加は後の版の予定である
+`url`、`protectionLevel`（手で変える場合）、`source`、`sheetIdentityFingerprint`の変更も、この更新で
+送る（`sharing-fs-v2`）。表からの取り込みと「アイテム更新」が書く`source`と
+`sheetIdentityFingerprint`も、同じである。
+
+`sharing-fs-v2`のrulesも、memberによるitemの作成を拒否する。memberによる追加は後の版の予定である
 （`SHR-DEC-028`）。許可するときは、roomごとの許可の設定、itemの作成者のfield、作成者が自分の作った
 itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め、protocol versionを改める。
 
@@ -724,6 +794,8 @@ itemを直せる範囲、`itemCount`を同じ書込で進める規則を定め�
   room文書は変えない。止めた後に参加を受け付けるには、招待を作り直す（5.2）。
 - 終了の削除が途中で止まった場合は、hostが終了をもう一度行うと、残りを削除する（M4bまでの実装の
   とおり。M5で、止まる場所ごとの試験を足した）。
+- `sharing-fs-v2`: 終了では、日ごとの設定の後に、hostだけの文書（3.12）も削除する。文書が無い
+  roomでは、何もしない。
 
 ### 5.8 地図、hall、日ごとの設定の更新（hostだけ）
 
@@ -753,7 +825,22 @@ M4bの実装（2026-12-14）:
 - memberの端末の地図、hall定義が、入口を通らない経路で変わった場合（復元など）は、3秒待ってから、
   hostの内容へ戻す。
 - 書込が拒否された場合と失敗した場合は、「未送信」を示し、5秒から始めて60秒まで間隔を広げて
-  やり直す。拒否が3回続いたら止め、「サーバーと照合する」を待つ。 routeの送信と閲覧
+  やり直す。拒否が3回続いたら止め、「サーバーと照合する」を待つ。
+
+hostの別の端末がroomを取り込んだとき（2026-12-17。`sharing-fs-v2`と同じ変更で直した不具合）:
+
+- roomを取り込んだhostの端末は、最初の受け取り（目録と日ごとの設定を読み、端末へ反映する）が済むまで、
+  地図、hall定義、日ごとの設定を送らない。地図の削除と`mapIds`の変更も行わない。済んだことは、
+  共有専用databaseに記録する（`sharingMapState`の印）。roomを作った端末は、作成のときに記録する。
+- それまでは、取り込んだ端末に地図が無いことを「hostが地図を消した」と読み、上の「hostの端末に
+  無くなった地図は、削除する」の規則で、roomの地図を全部消していた。
+- 最初の受け取りが済む前にhostがその端末で行った地図、hall、日ごとの設定の変更は、「未送信」として
+  示す。受け取りで、serverの内容に置き換わる。
+- hostの端末が2つあるとき、地図と日ごとの設定は、後から書いた方が残る（`rowVersion`の不一致で
+  拒否された側は、読み直して、端末の内容を送り直す）。2つを同時に使うことは、想定する使い方に
+  含めない。
+
+### 5.9 routeの送信と閲覧
 
 - 送信: 自分の実行列、hallの順番、hallごとの訪問順のどれかが端末で確定したら、対象の日のroute文書を
   `rowVersion + 1`で書く。続けて行った変更はまとめ、最後の状態だけを送る（間隔は`SHR-DEC-031`）。
@@ -772,8 +859,41 @@ M4bの実装（2026-12-14）:
   届いて、その日が入ったら送る。
 - 監視は、memberのUIDの集合で指定する。集合に入ったmemberごとにlistenerを1本付け、外れたら外す
   （後の版の、全員の監視のため）。最初の版の画面が指定するのは、選んだ1人だけである。自分は監視
-  しない。: member同士が、自分の実行列にあるitemを受け渡せるようにする。
-  `sharing-fs-v1`には含めない。次の形で、3.11の「routeを書けるのは本人だけ」を保ったまま追加できる。
+  しない。
+
+自分のrouteを別の端末へ戻す（2026-12-17。`SHR-DEV-005`、`SHR-DEC-041`）:
+
+- route文書の形とrulesは変えていない。変えたのは、clientが自分のroute文書を読む時と、送る前の
+  決まりである。
+- 端末は、日ごとに、「serverの自分のrouteと比べたことがある」かどうかを持つ（`sharingRouteState`に、
+  その日の記録があること）。比べたことの無い日のrouteは、送らない。それまでは、取り込んだ端末の
+  最初の送信が拒否され、読み直して、端末の内容（空の実行列を含む）でserverのrouteを上書きしていた。
+- 比べるのは、地図の最初の受け取りが済んだ後である（hostの端末は5.8の記録、memberの端末は地図の
+  受け取りの完了）。比べていない日が1つでもあれば、送る前に、自分のroute文書を一覧で1回読む
+  （roomと端末ごとに1回。日が増えたときは、もう1回）。
+- 日ごとの決まり（端末のrouteとserverのrouteを、`dayKey`、`itemIds`、`hallOrder`、`hallVisitLists`で
+  比べる）:
+  - serverにrouteが無い日: 比べた日として記録し（`rowVersion` 0）、端末の内容を今までどおり送る。
+  - 同じ: 記録するだけで、何も書かない。
+  - serverの`itemIds`が空: 端末の内容を送る。
+  - 端末の実行列が空で、serverにitemがある: 確認なしで、serverのrouteを端末へ書く。
+  - どちらにもitemがあり、違う: 利用者に尋ねる。答えるまで、その日のrouteを送らない。
+- 尋ねるのは、その日を比べたことが無いとき（既にあるeventへ結び付けた直後が、これに当たる）と、
+  利用者が「サーバーの回る順番を取り込む」を押したときである。比べたことのある日の違いは、通常の
+  送信で扱う（端末の内容を送る。上の「拒否された場合」）。同じaccountの別の端末が後から送ったrouteは、
+  利用者がbuttonを押したときだけ取り込む。
+- 質問は、違う日が複数あっても1つで、答えは全部の日に効く。「サーバーの並びにする」は、serverの
+  routeを端末へ書き、その`rowVersion`と内容を記録する。「この端末の並びのままにする」は、serverの
+  `rowVersion`だけを記録し、端末の内容を送る。答える前にappを閉じた場合、次の開始でもう一度読み、
+  尋ね直す。
+- 端末へ書くのは、その日の実行列と、その日に使っている地図（または地図なし）の文脈の`hallOrder`と
+  `hallVisitLists`である。eventに無いitem ID、その日のものでないitem、端末のhall定義に無いhallは
+  除く。日ごとのmode（編集／実行）は変えない。書いた後に、端末が並びを整えた結果がserverのものと
+  違えば、次の版として送る。
+- 端末への書き込みに失敗した場合は、記録を進めず、利用者に示す。その日のrouteは送らない。
+
+後の版の予定（`SHR-DEC-032`）: member同士が、自分の実行列にあるitemを受け渡せるようにする。
+`sharing-fs-v2`にも含めない。次の形で、3.11の「routeを書けるのは本人だけ」を保ったまま追加できる。
 
 - 受け渡しを表す文書（誰から、誰へ、どの日の、どのitemを、状態）をroomの下に足す。
 - 渡す側または受け取る側が申し出を作り、相手が受ける／断る。受けるのは先着の1回だけ通る。
@@ -803,6 +923,31 @@ M4bの実装（2026-12-14）:
   （設計5.2）。
 - serverへの書き込みは増えない。readは、他のmemberがrouteを送るたびに、監視している端末の数だけ
   増える（運用計画8.6。測っていない）。
+
+### 5.10 hostだけの文書のやり取り（`sharing-fs-v2`）
+
+3.12の文書を、hostの端末だけが読み書きする（`SHR-DEV-004`）。memberの端末は、読むことも書くことも
+しない。
+
+- 端末は、roomごとに、最後にserverと一致した版（`rowVersion`）と内容を、共有専用databaseに記録する
+  （`sharingRoomState`の`hostState/{roomId}`）。
+- 文書を読むのは、appを開いてroomの同期が始まったときに1回と、eventの3つの値（表のURL、sheet名、
+  最後に取り込んだ日時）が前に比べたときから変わったときである。listenerは付けない。
+- 読んだ後の決まり:
+  - serverと端末が同じ: 記録を合わせるだけで、何も書かない。
+  - 記録の無い端末（roomを取り込んだ端末、まだ送っていない端末）: serverに文書があれば、その値を
+    端末のeventへ書く。無ければ、表から作ったevent（表のURLがあるevent）のときだけ、端末の値を
+    `rowVersion` 1で作る。表から作っていないeventでは、何もしない。
+  - 記録のある端末で、端末の値が記録から変わっている: 端末の値を、`rowVersion + 1`で書く。
+  - 記録のある端末で、端末の値が変わっていない: serverの値が違えば（hostの別の端末が書いた）、
+    端末のeventへ書く。serverに文書が無ければ、作り直さない（roomが終わりかけている）。
+- 端末のeventへ書くのは、3つの値だけである。受け取った値は、長さと型を検査し、形の合わない文書は
+  無いものとして扱い、上書きもしない。
+- 書込が拒否された場合（hostの別の端末が先に書いた、roomが書込を受け付けない）は、読み直して、
+  上の決まりをやり直す。数回続いたら止め、値が変わるか、roomの同期が再開するまで、何もしない。
+- offlineではqueueしない。送れなかった値は、次に同期が始まったときに比べ直す。
+- 利用者には、何も表示しない。この文書は後の端末のための控えで、共有は、この文書が無くても働く。
+- hostの端末が2つあり、どちらも値を変えた場合は、後から書いた方が残る。
 
 ## 6. rules
 
@@ -841,6 +986,14 @@ emulator上で、少なくとも次が拒否されることを試験する。
 - 他のmemberのrouteのwrite、`days`にない日のrouteの作成、`dayId`が`dayKey`と合わないroute
 - 別roomのmember、退出・removeされたmember、`closed`／期限切れroomでの、地図、日ごとの設定、routeの
   read／write（hostによる後始末を除く）
+- `sharing-fs-v2`: `url`、`protectionLevel`、`source`、`sheetIdentityFingerprint`の欠けたitem、上限を
+  超える`url`、未知の`protectionLevel`と`source`
+- `sharing-fs-v2`: memberによる`url`、`source`、`sheetIdentityFingerprint`の変更。購入の記録の更新での、
+  `deletable`への引き上げ以外の`protectionLevel`の変更（`full`へ、下げる、`full`から、アプリで追加した
+  itemのnullから）
+- `sharing-fs-v2`: hostだけの文書（3.12）の、memberと別roomのmemberによるread／write、hostによる
+  一覧取得、`current`以外の文書ID、未知field、上限を超える値、`rowVersion`を進めない更新と2以上進める
+  更新、`closed`／期限切れroomでのwrite、server gateがOFFのときのwrite、`open`のroomでの削除
 
 ### 6.3 rulesの制約
 
@@ -1028,6 +1181,7 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
 | 招待                             | 参加                 | 失効・再発行・終了時にhostが削除。残りは運用者       |
 | 地図（目録、part）、日ごとの設定 | 共有中の地図の配布   | hostの終了操作でclientが削除。残りは運用者の定期削除 |
 | route                            | 他のmemberへの表示   | 退出・remove・終了時に削除。残りは運用者の定期削除   |
+| hostだけの文書（`hostState`）    | hostの別の端末の復旧 | hostの終了操作でclientが削除。残りは運用者の定期削除 |
 | room文書                         | 終了・期限切れの表示 | 終了・期限切れから一定期間後に運用者が削除           |
 | `sharingUsers`                   | 参加中roomの一覧     | 本人が整理。長期未使用のものは運用者                 |
 | Authenticationのuser             | login                | 運用者が管理画面から削除できる（手順は運用計画）     |
@@ -1054,5 +1208,7 @@ M4までの実装での扱いと、決定（2026-12-14。実行計画9.3）:
       （2026-12-15。実際の地図と、それを15万マスまで並べた地図が、part 1つに収まった。検証計画6.2b）
 - [ ] routeを別の端末で再現するのに必要な値の一覧が、routeの計算の入力に照合されている
 - [x] 3.8〜3.11のrulesがemulatorで通る
+- [x] `sharing-fs-v2`の3.5（4 field、保護設定の引き上げ）と3.12のrulesがemulatorで通る（2026-12-17。
+      `npm run test:sharing-rules`。production用のprojectへは、deployしていない）
 
 印のない項目は完了していない。checklistの完了は実装成果物と試験結果によってのみ更新する。

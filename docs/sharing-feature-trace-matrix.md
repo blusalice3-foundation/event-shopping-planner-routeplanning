@@ -3,7 +3,7 @@
 > 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
 > 反映した（2026-12-12）。M4bとM5で追加した試験と、M5の決定（実行計画5.6）で足した試験を反映した（2026-12-14）。
 > M6で追加した試験を反映した（2026-12-14）。他のmemberの実行列の印とfilter（`SHR-MARK-*`）の8件を
-> 足した（2026-12-17）
+> 足した（2026-12-17）。別の端末での復旧（`SHR-DEV-*`）の5件を足した（2026-12-17。16章）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -11,8 +11,8 @@
 
 ## 1. 読み方
 
-- 対象は、要件の4章から6章の130件である（2026-12-17に、4.12の`SHR-MARK-*`の8件を足した。それまでは
-  122件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
+- 対象は、要件の4章から6章の135件である（2026-12-17に、4.12の`SHR-MARK-*`の8件と、4.13の
+  `SHR-DEV-*`の5件を足した。それまでは122件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
 - 「期待結果」は、検証計画の節の番号である。その節の箇条が、期待結果の正本である。
 - 試験case IDは、要件IDから機械的に作る。`SHR-FLG-001`の自動試験は`A-FLG-001`、手動試験は`M-FLG-001`と
   する。1つのcaseが複数の試験fileや手順にまたがってよい。試験を書くときは、試験名かcommentに要件IDを
@@ -474,3 +474,29 @@ focusを置き、やめたときは、開いたbuttonへ戻す。共有の画面
 | `SHR-MARK-006` | 6.2c      | `A-MARK-006`: unit（`itemOps.regression.test.ts`。同じspaceのitem）、integration（`SharingPlacementFilter.integration.test.tsx`。drag、範囲選択、dialogの間）                                                                                                                                | ―                                                                | 次の版 | `NOT RUN` |
 | `SHR-MARK-007` | 6.2c、10  | `A-MARK-007`: unit（`sharingSync.placements.test.ts`。通信断、控え、room終了、memberの退出）、integration（`sharingRepository.integration.test.ts`、`sharingRuntime.integration.test.ts`、`SharingPlacementFilter.integration.test.tsx`）、E2E（`sharing-member-marks.spec.ts`。再読み込み） | ―                                                                | 次の版 | `NOT RUN` |
 | `SHR-MARK-008` | 6.2c、15  | `A-MARK-008`: unit（`incrementalAppListView.hidden.test.ts`、`sharingSync.placements.test.ts`。同じ参照を保つこと）、integration（`SharingPlacements.integration.test.tsx`、`MapCanvas.memberPlacements.integration.test.tsx`）                                                              | `M-MARK-008`: 性能の手動測定（共有中。filterを掛けた状態を含む） | 次の版 | `NOT RUN` |
+
+## 16. 別の端末での復旧
+
+2026-12-17に作った（要件4.13。server契約は`sharing-fs-v2`）。試験は、branch
+`claude/sharing-multi-device-recovery`のcommitで追加し、開発機（unit、integration、Firebaseのemulator、
+emulatorにつないだChromium）で通っている。これは開発中の確認であり、release gateの`PASS`には数えない。
+この版のrelease候補のcommitでは、まだ判定していないので、状態は`NOT RUN`とする。性能と、実際の
+Firestoreでの読み書き回数は、測っていない。production用のprojectへは、rulesをdeployしていない。
+
+この変更は、上の章の次の行の試験も変えた（4 fieldと、routeを戻す決まりを足した）。それらの行の
+`PASS`は、以前のrelease候補のcommit（`d983eb8`、`19abf29`。`sharing-fs-v1`）での判定である。
+`sharing-fs-v2`のrelease候補では、判定し直す: `SHR-DATA-002`、`SHR-DATA-004`、`SHR-DATA-005`、
+`SHR-DATA-007`、`SHR-DATA-008`、`SHR-SYNC-007`、`SHR-SYNC-012`、`SHR-MAP-001`、`SHR-MAP-006`、
+`SHR-ROUTE-001`、`SHR-ROUTE-005`、`SHR-LIFE-007`、`SHR-LIFE-010`、`SHR-SEC-005`、`SHR-SEC-006`、
+`SHR-NFR-004`。
+
+| 要件ID        | 期待結果       | 自動                                                                                                                                                                                                                                                                                                                                                                                       | 手動                                                                                          | 段階          | 状態      |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------- | --------- |
+| `SHR-DEV-001` | 6.2d、8.1、12  | `A-DEV-001`: unit（`sharedItem.test.ts`、`shareability.test.ts`、`externalUrl.test.ts`、`sharingSync.restore.test.ts`）、rules（`rules-items.test.mjs`）、emulator（`sharingSync.emulator.test.ts`）、E2E（`sharing-device-recovery.spec.ts`）                                                                                                                                             | `M-DEV-001`: 実際のGoogle accountの2つの端末で、URLと保護設定が戻ることを確かめる（利用者）   | sharing-fs-v2 | `NOT RUN` |
+| `SHR-DEV-002` | 6.2d、9        | `A-DEV-002`: unit（`sharingSync.restore.test.ts`。確認を出さずにserverの値にする）、integration（`SharingFlows.integration.test.tsx`。結び付ける前の文）、E2E（`sharing-device-recovery.spec.ts`）                                                                                                                                                                                         | ―                                                                                             | sharing-fs-v2 | `NOT RUN` |
+| `SHR-DEV-003` | 6.2d、8.1、8.4 | `A-DEV-003`: unit（`itemChangeGuard.test.ts`、`itemEntryRules.test.ts`、`syncOperations.test.ts`、`sharingSync.restore.test.ts`）、rules（`rules-items.test.mjs`。引き上げだけが通る）、emulator（`sharingSync.emulator.test.ts`）、E2E（`sharing-device-recovery.spec.ts`、`sharing-sync.spec.ts`。memberの購入の記録で、hostの端末の保護設定も上がる）                                   | ―                                                                                             | sharing-fs-v2 | `NOT RUN` |
+| `SHR-DEV-004` | 6.2d、8.1、12  | `A-DEV-004`: unit（`hostState.test.ts`、`sharingSync.hostState.test.ts`、`roomService.test.ts`。終了での削除）、rules（`rules-host-state.test.mjs`）、emulator（`roomService.emulator.test.ts`）、integration（`sharingRepository.integration.test.ts`、`sharingRuntime.integration.test.ts`）、E2E（`sharing-device-recovery.spec.ts`。別の端末での「アイテム更新」。表の応答は差し替え） | `M-DEV-004`: 実際の表で、別の端末から「アイテム更新」を行う（利用者）                         | sharing-fs-v2 | `NOT RUN` |
+| `SHR-DEV-005` | 6.2d、12、13   | `A-DEV-005`: unit（`routeRestore.test.ts`、`externalRoutes.test.ts`、`sharingMapRouteSync.restore.test.ts`、`sharingMapRouteSync.test.ts`、`sharingBridge.test.ts`）、integration（`RouteRestore.integration.test.tsx`）、E2E（`sharing-device-recovery.spec.ts`。確認なしで戻す、質問、button）                                                                                           | `M-DEV-005`: 狭い画面とkeyboardで、質問とbuttonを操作する。戻した後に実行modeで並びを確かめる | sharing-fs-v2 | `NOT RUN` |
+
+hostの別の端末がroomの地図を消さないこと（`SHR-MAP-001`、`SHR-MAP-006`に関わる不具合の修正）は、
+unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts`）で確かめている。

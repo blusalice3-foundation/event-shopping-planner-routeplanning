@@ -12,6 +12,9 @@
 >
 > 2026-12-16に、productionの準備と最初の有効化の手順の案を、13章へ足した。案であり、13章の手順は、
 > 1つも実行していない。
+>
+> 2026-12-17に、server契約を`sharing-fs-v2`へ切り替える手順の案を、14章へ足した。案であり、14章の
+> 手順は、1つも実行していない（test用projectでも、production用projectでも）。
 
 ## 1. 運用原則
 
@@ -100,7 +103,7 @@ M5の実装（2026-12-14。実行計画9.3のNo. 2）: clientは、同期を始�
 「もう一度つなぐ」を押すか、再読み込みをすると、続きから送る（自動では読み直さない）。
 
 最初に置く値は`firebase/sharing-runtime.initial.json`にある（3つのgateがすべてOFF。受け付ける
-protocol versionは`sharing-fs-v1`）。rulesをdeployしたら、gateを開く前に、この値で文書を作る。
+protocol versionは、2026-12-17から`sharing-fs-v2`。それまでは`sharing-fs-v1`）。rulesをdeployしたら、gateを開く前に、この値で文書を作る。
 この文書がない間は、作成、参加、業務writeがすべて拒否される。`protocolVersions`から版を外すと、
 その版のroomへの参加と業務writeが拒否される（旧いclientの停止に使う）。
 
@@ -206,6 +209,10 @@ error code、app／protocol version、件数、遅延、gate状態など、運�
 - loginしたaccountのmail addressと氏名は、Firebaseの認証に保存されない（Googleへ求める情報を本人の識別
   だけにしているため。2026-12-10に実機で確認し、consoleのuserの一覧にも出ないことを利用者が確認した）。
 - 共有中の地図（圧縮したbyte列）、hall定義、各memberの回る順番も、Firebase consoleから見える。
+- `sharing-fs-v2`から: itemのURLと保護設定、hostが表から作ったeventの、表のURL、sheet名、最後に
+  取り込んだ日時（`hostState/current`。他のmemberには見えない）も、Firebase consoleから見える。表の
+  URLを知っていても、表を開けるかどうかは、その表の共有の設定による。room作成の前の文面に書いて
+  ある（設計16.1）。
 
 地図は、利用者がXLSXから取り込んだdataである。共有を始めると、その地図が全memberの端末へ配られ、
 退出や終了の後も各端末に残る。このことを、共有開始前にhostへ表示する（`SHR-MAP-009`）。
@@ -585,8 +592,8 @@ M5の実装（2026-12-14。上と違う点を含む。詳しくは設計10.2と1
 
 後始末の手順:
 
-- hostがroomを終了すると、hostのclientがitem、地図（目録とpart）、日ごとの設定、全memberのroute、
-  member、join proof、招待を削除する。roomの文書そのものは、`closed`の状態で、server上に残る（rulesは、
+- hostがroomを終了すると、hostのclientがitem、地図（目録とpart）、日ごとの設定、hostだけの文書
+  （`hostState/current`。`sharing-fs-v2`から）、全memberのroute、member、join proof、招待を削除する。roomの文書そのものは、`closed`の状態で、server上に残る（rulesは、
   roomの文書の削除を、clientに許していない）。
 - 途中で止まった削除と、hostが終了しないまま期限切れになったroomは、server上に残る。
 - 運用者は月1回、期限切れのroomと、`closed`のroomの文書と、それに属するitem、地図、日ごとの設定、route、
@@ -605,7 +612,10 @@ roomを1つと、`closed`のroomを1つ消して確かめた。記録は、
    あることを確かめる。`open`で期限内のroomは、消さない。
 2. その文書の`status`と、`hostUid`（roomを作ったaccount）と、文書のID（roomのID）を控える。
 3. 文書のメニューの「ドキュメントを削除」で消す。確認の画面に、下の階層のdataも消える、と出る。下の
-   階層（item、地図、日ごとの設定、route、member、join proof）も、一緒に消える。
+   階層（item、地図、日ごとの設定、route、member、join proof）も、一緒に消える。`sharing-fs-v2`の
+   roomでは、hostだけの文書（`hostState`。表のURLを含む）も、同じ階層にあり、一緒に消える。消した
+   後に、`sharingRooms/{roomのID}/hostState`が残っていないことを確かめる（`sharing-fs-v2`のroomでの
+   consoleの削除は、まだ行っていない）。
 4. `sharingInvites`に、`roomId`がそのroomのIDである文書が残っていれば、消す。
 5. 2で控えた`status`が`closed`でなかった場合（hostが終了しないまま、期限切れになったroom）は、
    `sharingUsers`の、2で控えた`hostUid`の文書を開き、`hostedRoomIds`と`joinedRoomIds`の両方から、
@@ -1159,3 +1169,76 @@ repositoryへ書かない。
     - 確認の後に戻すもの: 足した戻り先（利用者）。一時作業ツリーと、配信のprocess（Claude）。確認に
       使ったbrowserの、`localhost:4195`のdata。Authenticationにできるuserを消すかどうかは、利用者が
       決める。
+
+## 14. `sharing-fs-v2`への切り替え（案。2026-12-17）
+
+状態: 案。この章の手順は、test用projectでも、production用projectでも、1つも実行していない。codeと
+rulesは、branch `claude/sharing-multi-device-recovery`にあり、emulatorでの試験だけを行った
+（検証計画6.2d）。productionへのdeploy、`sharingConfig/runtime`の書き換え、clientの配信は、利用者の
+承認の後に、別の作業として行う。
+
+### 14.1 何が変わるか
+
+- rules: itemの文書に、4 field（`url`、`protectionLevel`、`source`、`sheetIdentityFingerprint`）を
+  必須にした。hostだけの文書（`hostState/current`）を足した（protocol 3.5、3.12）。index定義は、
+  変えていない。
+- client: protocol versionが`sharing-fs-v2`になった。作るroomは`sharing-fs-v2`になる。
+- `sharing-fs-v1`のroomは、移行しない（`SHR-DEC-037`）。`sharing-fs-v2`のrulesでは、4 fieldの無い
+  itemの文書を更新できないので、v1のroomは、切り替えの後は続けられない。
+- 版が合わないときの動き（unitで確かめた。実機では確かめていない）:
+  - `protocolVersions`にv1が無いとき、v1のclientは、同期を始めず、「このアプリの版では、この共有を
+    扱えません。アプリを更新してから、もう一度お試しください。」と示す。
+  - v2のclientは、v1のroomを追わない（送りも受け取りもしない）。`protocolVersions`がv1だけの間は、
+    roomを作らない。
+  - どちらの場合も、端末のevent（買い物リスト、地図）は残り、そのまま使える。
+
+### 14.2 手順（案）
+
+rulesとclientを同時に非互換にする変更なので（5章の原則の例外）、gateを閉じた状態で行う。
+
+1. 連絡: 参加者へ、切り替えの日時と、次のことを伝える。共有中のroomは、切り替えの前に、作った人が
+   終了すること。終了しても、各端末のeventは残ること。切り替えの後に、appを更新して、roomを作り
+   直すこと。
+2. 開いているroomの確認: Firebase consoleの`sharingRooms`で、`status`が`open`で期限内のroomを
+   数える。残っている場合は、作った人に終了してもらうか、期限切れを待つ。残したまま進めると、
+   そのroomは、切り替えの後、読めるが書けない状態になる（14.4）。
+3. gateを閉じる: `sharingConfig/runtime`の`createEnabled`、`joinEnabled`、`writesEnabled`を、3つとも
+   `false`にする（2.2。`reason`に、切り替えであることを書く）。
+4. rulesのdeploy: 13.4の「deployの前の確認」（二回確認）を行い、同じcommandで、`sharing-fs-v2`の
+   `firebase/firestore.rules`をdeployする。mainへ入れたcommitの、未commitの変更が無い作業ツリーから
+   行う。先にtest用projectで行い、6の確認まで済ませてから、productionで行う。
+5. 受け付ける版の書き換え: `sharingConfig/runtime`の`protocolVersions`を、`["sharing-fs-v2"]`にする
+   （v1を外す）。gateは閉じたままにする。
+6. clientの配信: `sharing-fs-v2`のbuildを配信する（13.5と同じ方法）。端末が新しいbuildになったことを、
+   アプリの版の表示で確かめる。gateを閉じたまま、loginと、作成が「共有の受付を、運用側で止めて
+   います」で止まることを確かめる。
+7. gateを開く: 13.6の順で開く。
+8. 確認: 作成、参加、同期（購入の記録で保護設定が上がること）、別の端末での取り込み（URL、保護設定、
+   地図、自分の回る順番、hostでは表の場所）を、実際のaccountで確かめる（検証計画6.2dの「確かめて
+   いないもの」）。
+9. 後始末: 残った`sharing-fs-v1`のroomを、11章の「consoleでの削除の手順」で削除する。
+
+### 14.3 戻し方
+
+- 4より前: 何も変わっていない。gateを開き直せば、元に戻る。
+- 4から6の間（gateは閉じている）: 直前のcommitのrulesをdeployし直し、`protocolVersions`を
+  `["sharing-fs-v1"]`へ戻し、直前のclientを配信し直してから、gateを開く。この間に作られたroomは
+  無いので、dataの不整合は起きない。
+- 7より後（v2のroomが作られた後）: v1のrulesは、4 fieldを持つitemの文書の更新を拒否する。戻す前に、
+  gateを閉じ、v2のroomを終了してもらう。終了できないroomは、v1へ戻した後、読めるが書けない。
+- どの場合も、outboxと端末のeventは消さない（7.2）。
+
+### 14.4 決まっていない点と、確かめていないこと
+
+- 切り替えの日時と、参加者への連絡の方法。
+- 終了されないまま残ったv1のroomの扱い（期限切れを待つか、残したまま進めるか）。残したまま進めた
+  場合、memberの端末は、v1のclientなら「アプリを更新してから」の表示で止まり、v2のclientなら
+  そのroomを追わない。hostが、v2のclientからv1のroomを終了できるかは、確かめていない（rulesは、
+  hostによる終了と後始末の削除を、版によらず通す。画面の操作は、試していない）。
+- Service Workerの更新で、v1のbuildが端末に残る時間（7.1の注意）。その間の端末は、上の表示で
+  止まる。
+- 切り替えのrehearsal（test用project）。行っていない。
+- 4で、rulesだけをdeployしたとき、v1のclient（gateが閉じている間）に出る表示。gateが閉じているので
+  「共有の受付を、運用側で止めています」になる見込みだが、確かめていない。
+- 1日の無料枠への影響（routeを戻すための読取、hostだけの文書の読取。8.6に足していない。測って
+  いない）。

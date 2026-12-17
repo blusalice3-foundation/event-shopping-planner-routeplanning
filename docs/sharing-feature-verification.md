@@ -1,7 +1,8 @@
 # 共有・連携機能 検証計画
 
 > 状態: Test plan（2026-12-10 改訂。M4までの実装と試験の状態は、2章に段階ごとに書いてある。M6で
-> 足した試験と、gateの状態は、2026-12-14に書いた）
+> 足した試験と、gateの状態は、2026-12-14に書いた。2026-12-17に、別の端末での復旧（`sharing-fs-v2`）の
+> 試験を6.2dに書いた）
 >
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
@@ -84,6 +85,8 @@ M3の後の状態:
   ある。通った検査は、実行計画5.5bの実施結果にある。性能は測定していない。
 - M5（offlineとlifecycle）の試験は、同じ4種類へ足した（10章の「M5の時点」）。rulesとその試験は、
   M2のままである。通った検査は、実行計画5.6の実施記録にある。性能は測定していない。
+- 別の端末での復旧（`sharing-fs-v2`。2026-12-17）の試験は、同じ4種類とrulesへ足した（6.2d）。rulesを
+  変え、rulesの試験を足した（8章の表）。通った検査は、実行計画10.5にある。性能は測定していない。
 
 ## 3. 現行command
 
@@ -545,22 +548,23 @@ devtoolsでの確認（2026-12-16 09:11〜09:21。記録は`artifacts/sharing-m6
 
 ## 5. 要件trace
 
-| 要件領域          | 主な要件ID                 | 自動試験                              | 手動試験                        |
-| ----------------- | -------------------------- | ------------------------------------- | ------------------------------- |
-| feature gate      | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build      | gate OFF smoke                  |
-| 識別子とroom link | `SHR-ID-*`                 | unit、integration                     | rename／delete／復元の確認      |
-| room作成          | `SHR-ROOM-*`               | rules、payload、integration           | 作成dialog                      |
-| 招待／参加        | `SHR-JOIN-*`               | rules、expiry、E2E                    | URL／QR、実機のlogin            |
-| 共有data          | `SHR-DATA-*`               | projection、validation、rules         | 共有前preview                   |
-| 地図とhall        | `SHR-MAP-*`                | unit、worker、rules、multi-client     | 実際の地図での配布と反映        |
-| route             | `SHR-ROUTE-*`              | unit、rules、multi-client             | 他のmemberのrouteの表示         |
-| 実行列の印        | `SHR-MARK-*`               | unit、integration、rules、E2E         | 実際の地図での印の見え方        |
-| 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race             | conflict dialog                 |
-| offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab       | sleep／PWA復帰                  |
-| lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                  | leave／close／fallback          |
-| UX／a11y          | `SHR-UX-*`                 | component、`test:a11y`                | keyboard、reader、zoom          |
-| security          | `SHR-SEC-*`                | rules negative、bundle scan、CSP      | devtools／network確認           |
-| non-functional    | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測 | mobile回線、停止手順のrehearsal |
+| 要件領域          | 主な要件ID                 | 自動試験                                | 手動試験                           |
+| ----------------- | -------------------------- | --------------------------------------- | ---------------------------------- |
+| feature gate      | `SHR-FLG-*`、`SHR-LOC-001` | unit、existing regression、build        | gate OFF smoke                     |
+| 識別子とroom link | `SHR-ID-*`                 | unit、integration                       | rename／delete／復元の確認         |
+| room作成          | `SHR-ROOM-*`               | rules、payload、integration             | 作成dialog                         |
+| 招待／参加        | `SHR-JOIN-*`               | rules、expiry、E2E                      | URL／QR、実機のlogin               |
+| 共有data          | `SHR-DATA-*`               | projection、validation、rules           | 共有前preview                      |
+| 地図とhall        | `SHR-MAP-*`                | unit、worker、rules、multi-client       | 実際の地図での配布と反映           |
+| route             | `SHR-ROUTE-*`              | unit、rules、multi-client               | 他のmemberのrouteの表示            |
+| 実行列の印        | `SHR-MARK-*`               | unit、integration、rules、E2E           | 実際の地図での印の見え方           |
+| 別の端末での復旧  | `SHR-DEV-*`                | unit、integration、rules、emulator、E2E | 実際のaccountの2つの端末、実際の表 |
+| 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race               | conflict dialog                    |
+| offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab         | sleep／PWA復帰                     |
+| lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                    | leave／close／fallback             |
+| UX／a11y          | `SHR-UX-*`                 | component、`test:a11y`                  | keyboard、reader、zoom             |
+| security          | `SHR-SEC-*`                | rules negative、bundle scan、CSP        | devtools／network確認              |
+| non-functional    | `SHR-NFR-*`                | 性能の手動測定、read／write回数の計測   | mobile回線、停止手順のrehearsal    |
 
 この表は計画段階のroutingであり、prefix単位の`PASS`を許可しない。全要件IDを1行ずつ、自動／手動の
 試験case ID、担当、状態へ対応させた表は、[要件trace matrix](./sharing-feature-trace-matrix.md)にある
@@ -730,6 +734,104 @@ rules（emulator）:
 - 実機、実際のFirestore。
 - 2つのbrowserでの、外す、退出、remove、終了、通信断（外す、退出、終了、通信断は、unitで確かめた）。
 
+### 6.2d 別の端末での復旧
+
+2026-12-17に追加した（`SHR-DEV-001`〜`SHR-DEV-005`。server契約は`sharing-fs-v2`。
+[protocol](./sharing-feature-protocol.md) 3.5、3.12、5.4、5.8〜5.10）。
+
+itemの4 field（unit）:
+
+- 共有projectionは、`url`、`protectionLevel`、`source`、`sheetIdentityFingerprint`を送る。端末のitemに
+  値が無いものは、空文字列またはnullになる。受け取った空の値は、端末のitemにfieldを置かない。
+  `sharing-fs-v1`のときに保存したreplica（4 fieldが無い）は、空の値として読める。
+- 2,000文字を超えるURLを持つitemは、room作成前に検出される（該当するitemを示す）。
+- URLをlinkにする判定: `http`／`https`はそのまま、schemeの無いものは`https://`を補う、`//`で始まる
+  ものはそのまま、それ以外のscheme（`javascript:`、`data:`、`file:`、`mailto:`など）はlinkに
+  しない。前後の空白、大文字のscheme、空の値。
+- roomを取り込んで作ったeventのitemに、4 fieldが入る。
+- memberが既にあるeventへ結び付けたとき、4 fieldがserverの値になり、要確認は出ない。hostの端末では、
+  商品内容の違いと同じく、要確認として利用者に確かめる。hostが手で変えた値は、全memberへ届く。
+- memberの端末は、URLと保護設定を変えられない（入口で止まり、すり抜けた変更は戻る）。購入の記録に
+  伴う引き上げ（「保護なし」→「削除のみ許可」）だけが、購入の記録と同じ書込で届く。
+- 同じ状態への変更と、競合で取り下げた変更では、端末の保護設定がserverの値になる。保護設定だけの
+  違いは、競合にも要確認にもならない。
+
+hostだけの文書（unit）:
+
+- 判定（`decideHostState`）: 同じなら何もしない。記録の無い端末は、serverの値を受け取る。serverに
+  無く、表から作ったeventなら、版1で作る。表から作っていないeventでは、何もしない。記録のある端末は、
+  端末の値が変わっていれば次の版で送り、変わっていなければserverの値を受け取る。serverから文書が
+  消えていても、作り直さない。上限を超える値は、送らない。
+- 受け取った文書の検査: 版が1以上の整数でない、fieldの型や長さが合わないものは、無いものとして扱う。
+- 同期: 表から作ったeventを共有すると、文書がserverへ置かれる。表から作っていないeventでは、文書を
+  作らない。memberの端末は、読みも書きもしない。roomを取り込んだhostの端末は、表の場所を受け取る。
+  hostの別の端末が先に書いた場合は、読み直してやり直す。終了で、文書が消える。
+
+自分のrouteを戻す（unit）:
+
+- 判定（`decideRouteRestore`）: 同じ、確認なしで戻す（端末の実行列が空）、尋ねる（両方にあり、違う）、
+  端末の内容を送る（serverが空）、何もしない（比べたことがあり、利用者が指示していない）。
+- 反映の計画（`planExternalRoutes`）: その日の実行列と、使っている地図の文脈のhallの順番と訪問順を
+  書く。eventに無いitem、その日のものでないitem、端末に無いhallを除く。地図なしの日は、地図なしの
+  文脈へ書く。その日に使う地図の選択が要る状態の日は、実行列だけを書く。複数の日を1回で書く。
+  日ごとのmodeと、他のeventを変えない。変わらないときと、端末に無いeventでは、保存しない。
+- 同期: 取り込んだ端末（実行列が空）は、確認なしで戻し、serverのrouteを上書きしない。違う実行列を
+  持つ端末は、尋ね、答えるまで送らない。「サーバーの並びにする」「この端末の並びのままにする」の
+  それぞれの後の、端末とserverの内容。違う日が複数あるときの、1つの質問。再読み込みの後に、もう
+  一度尋ねること。serverにrouteが無いroomでは、今までどおり送ること。つながっていない間は、比べて
+  いない日の記録を作らないこと。端末への書き込みに失敗したとき、記録を進めないこと。buttonを
+  押したときの5つの結果（戻した、尋ねた、同じ、無い、いまはできない）。
+- hostの別の端末: roomを取り込んだhostの端末は、最初の受け取りが済むまで、地図、hall、日ごとの
+  設定を送らず、roomの地図を消さない。受け取りの後は、今までどおり送る。
+
+rules（emulator。`npm run test:sharing-rules`）:
+
+- itemの4 fieldの型と上限、欠けたfieldの拒否。hostによる変更。memberによる`url`、`source`、
+  `sheetIdentityFingerprint`の変更の拒否。
+- 購入の記録の更新での`protectionLevel`: 変えない、`none`→`deletable`、null（`source`が`app`でない）→
+  `deletable`は通る。`full`へ、下げる、`full`から、`source`が`app`のnullから、は拒否される。
+- hostだけの文書: hostの取得、作成、更新（版が1ずつ）、終了後の削除は通る。memberと別roomの
+  memberのread／write、一覧取得、`current`以外のID、未知field、上限を超える値、版を進めない更新、
+  終了・期限切れ・gateがOFFのときのwrite、`open`の間の削除は拒否される。
+
+clientとemulator（`npm run test:sharing-client`）:
+
+- 4 fieldがitemと一緒に保存される。memberの購入の記録が、保護設定を1段だけ上げられる。
+- hostだけの文書を、hostだけが読み書きし、版を1つずつ進める。
+
+画面（integration）:
+
+- 質問の文、違う日の表示、2つのbutton、答えた後の結果の文とfocus。質問が無いときは、パネルに何も
+  出さない。roomの画面のbuttonの、押せる条件と、5つの結果の文。同期のアイコンの名前
+  （「回る順番を選択」）。
+- 取り込みの画面の、置き換わる値を示す文（hostとmemberで違う）。
+
+2つのbrowser（`npm run test:sharing-browser`。`sharing-device-recovery.spec.ts`）:
+
+- memberの別の端末（roomを見たことが無い）がroomを取り込むと、itemのURL、保護設定、取り込み元、
+  地図、自分のroute（無くした端末の並び）が戻る。serverのrouteは、新しい端末の空の実行列で上書き
+  されない。hostの表の場所は、memberの端末に入らない。
+- memberの、既に同じeventを別の並びで持っている端末は、結び付けた後に尋ねられる。答えるまで、端末と
+  serverのどちらも変わらない。「サーバーの並びにする」で、serverの並びになる。roomの画面のbuttonは、
+  もう一度比べて、同じであることを示す。
+- memberの購入の記録で、「保護なし」のitemが、serverとhostの端末で「削除のみ許可」になる。
+  `sharing-sync.spec.ts`でも、同じことを、開いたままの2つの端末の画面で確かめる（断りの文に、URLと
+  保護設定が入ることも）。
+- hostの別の端末（地図を持たない）がroomを取り込んでも、roomの地図は消えない。地図、自分のroute、
+  表の場所が戻り、「アイテム更新」が表のURLを尋ねずに始まる。表の行がitemと照合され（itemが増減
+  しない）、変更がroomへ届く。表の応答は、試験が差し替えている。
+
+確かめていないもの（2026-12-17）:
+
+- 実際のGoogle account、実際のFirestore、実機（Android）、production用のproject。
+- 実際の表（Googleのspreadsheet）での「アイテム更新」。
+- `sharing-fs-v1`から`sharing-fs-v2`への切り替えの手順（運用計画14章。rehearsalしていない）。
+- 性能4群（15章）と、読み書き回数（運用計画8.6）。routeを戻すための読取と、hostだけの文書の読取の
+  回数は、測っていない。
+- 同じaccountの2つの端末を同時に使ったときの動き（後から書いた方が残る、という決まりの確認は、
+  routeと表の場所について、unitだけで行った）。
+- 狭い画面での、質問とbuttonの収まり方（browser試験は、desktopの幅で行った）。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。
@@ -769,13 +871,14 @@ rules（emulator）:
 
 rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装した（`npm run test:sharing-rules`）。
 
-| file                         | 内容                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定             |
-| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers` |
-| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                |
-| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込   |
-| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write    |
+| file                         | 内容                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定                                                           |
+| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers`                                               |
+| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                                                              |
+| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込。`sharing-fs-v2`の4 fieldと、保護設定の引き上げ |
+| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write                                                  |
+| `rules-host-state.test.mjs`  | hostだけの文書（eventの表の場所）のread／write（`sharing-fs-v2`。2026-12-17）                                                 |
 
 次の項目は、clientの処理が要るため、rulesの試験には含めていない。clientを作るmilestoneで試験する。
 
