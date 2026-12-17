@@ -673,6 +673,76 @@ describe("what a device may not change", () => {
     ]);
   });
 
+  // 内容を戻す書込が、購入の記録の送信より先に終わっても、そのitemは、その後もserverに従う
+  // （実行計画11.8の「見つけた既存の問題」）。
+  describe("when the content is undone before the purchase record is sent", () => {
+    const undoneWhileReconnecting = async (): Promise<{
+      a: SyncDevice;
+      b: SyncDevice;
+    }> => {
+      const a = host();
+      const b = member();
+      await clock.settle();
+      world.failNext("getRoom", new SharingServerError("network"));
+      b.hint("offline");
+      await clock.settle();
+      expect(b.room().phase).toBe("reconnecting");
+      // The purchase record waits; the content is undone at once.
+      b.edit("a", { title: "勝手な改題", purchaseStatus: "Purchased" });
+      await clock.settle(5_000);
+      expect(b.room().phase).toBe("live");
+      expect(b.fields("a")).toMatchObject({
+        title: "新刊a",
+        purchaseStatus: "Purchased",
+      });
+      expect(serverFields(world, "a")).toMatchObject({
+        title: "新刊a",
+        purchaseStatus: "Purchased",
+      });
+      expect(b.room().pendingCount).toBe(0);
+      expect(b.room().attention).toEqual([]);
+      return { a, b };
+    };
+
+    it("follows a later change of the content by the host", async () => {
+      const { a, b } = await undoneWhileReconnecting();
+      a.edit("a", { title: "hostの改題" });
+      await clock.settle();
+
+      expect(serverFields(world, "a")?.title).toBe("hostの改題");
+      expect(b.fields("a")).toMatchObject({
+        title: "hostの改題",
+        purchaseStatus: "Purchased",
+      });
+      expect(b.stored().find((record) => record.itemId === "a")).toMatchObject({
+        rowVersion: world.items.get(ROOM_ID)?.get("a")?.rowVersion,
+      });
+    });
+
+    it("follows a later delete by the host", async () => {
+      const { a, b } = await undoneWhileReconnecting();
+      a.remove("a");
+      await clock.settle();
+
+      expect(world.items.get(ROOM_ID)?.get("a")?.deleted).toBe(true);
+      expect(b.item("a")).toBeUndefined();
+      expect(b.room().attention).toEqual([]);
+    });
+
+    it("sends a later purchase change of the same device", async () => {
+      const { a, b } = await undoneWhileReconnecting();
+      b.edit("a", { purchaseStatus: "None" });
+      await clock.settle();
+
+      expect(serverFields(world, "a")?.purchaseStatus).toBe("None");
+      expect(a.fields("a")?.purchaseStatus).toBe("None");
+      expect(b.fields("a")).toMatchObject({
+        title: "新刊a",
+        purchaseStatus: "None",
+      });
+    });
+  });
+
   it("undoes a member's addition and removal", async () => {
     const b = member();
     await clock.settle();

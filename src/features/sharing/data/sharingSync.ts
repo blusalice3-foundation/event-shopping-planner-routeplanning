@@ -1311,6 +1311,12 @@ export function createSharingSync(
         room.needsApply.add(sync.itemId);
         scheduleApply(room);
         if (told) notify(MEMBER_CONTENT_NOTICE, "warning");
+      } else if (sync.revert) {
+        // The content was undone before the purchase record was sent: only
+        // the purchase record differs now, so nothing is left to undo. With
+        // the mark left standing the item would be held to `view` instead of
+        // the server from here on, and would not follow the room any more.
+        sync.revert = false;
       }
     } else if (
       (local !== null && !isValidSharedItem(local)) ||

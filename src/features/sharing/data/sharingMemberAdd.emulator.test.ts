@@ -677,16 +677,14 @@ describe.skipIf(!emulatorHost)("a member's adds under the real rules", () => {
       });
 
       // ほかのmemberの端末は、内容の変更を送らずに戻す。購入の記録は送る。
-      // 2つを別の保存にする（1つの保存に入れた場合の、既存の経路の問題は、
-      // 実行計画11.8の「見つけた既存の問題」に書いた。この試験の対象ではない）。
-      c.edit("item-new", { title: "他人の改題" });
-      await eventually(() =>
-        expect(c.fields("item-new")?.title).toBe("改題した本"),
-      );
-      await live(a, b, c);
-      expect((await itemOf(roomId, "item-new"))?.title).toBe("改題した本");
-      c.edit("item-new", { purchaseStatus: "Purchased" });
+      // 2つを1つの保存に入れる。内容を戻す書込が、購入の記録の送信より先に終わっても、
+      // このitemは、この後の削除に従う（実行計画11.8の「見つけた既存の問題」）。
+      c.edit("item-new", { title: "他人の改題", purchaseStatus: "Purchased" });
       await eventually(() => {
+        expect(c.fields("item-new")).toMatchObject({
+          title: "改題した本",
+          purchaseStatus: "Purchased",
+        });
         expect(b.fields("item-new")?.purchaseStatus).toBe("Purchased");
         expect(a.fields("item-new")?.purchaseStatus).toBe("Purchased");
       });

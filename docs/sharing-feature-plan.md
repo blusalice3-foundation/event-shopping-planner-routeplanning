@@ -3713,6 +3713,7 @@ production用projectには、触れていない。pushもしていない。
     `bridge/sharingBridge.test.ts`、`src/app/state/eventEditGuard.test.ts`、
     `data/sharingRoomActions.test.ts`、`data/roomService.test.ts`、`data/sharingSync.offline.test.ts`、
     emulatorの4 file（`roomService`、`sharingSync`、`sharingMapRouteSync`、`sharingRaces`）、
+    `data/sharingSync.test.ts`（段2の後の修正で、3件を足した。下の「見つけた既存の問題」）、
     `components/`のintegrationの5 file（member文書の形と、版の文字列だけ）
   - 文書: 設計（19章の冒頭、19.2）、protocol（冒頭、2章、3.3、3.5、5.5、6章の末尾）、検証計画
     （冒頭、6.2e）、trace matrix（冒頭、17章）、この文書。
@@ -3777,16 +3778,33 @@ production用projectには、触れていない。pushもしていない。
   - removeされた人のitemを、clientで扱う場合（退出だけを試した。rulesの試験には、removeがある）。
   - 2人が同時に追加して、roomの合計が300件を超える場合（rulesでは守れない）。
   - 読み書きの回数（memberの追加は、読取が1件、書込が1件、今のitemの書込より多い。段10で測る）。
-- 見つけた既存の問題（段2の変更によるものではない。直していない）:
-  - memberの端末で、他人のitemの内容の変更と、購入の記録の変更が、1つの保存に入り、内容を戻す
-    書込が、購入の記録の送信が始まる前に終わると、そのitemは、tabを開き直すまで、serverの変更
-    （ほかの人の内容の変更、削除）に従わなくなる（同期の、内容を戻す印が、立ったままになる）。
-  - emulatorの試験を書いていて見つけた。作り物のserverでも、hostが登録したitemで、memberの端末が
-    つながり直している間にこの保存を行うと、再現した（再現の試験は、commitに含めていない）。
-    この枝のcodeは、段2で変えていないが、段2より前のcommitでは、実行して確かめていない。
+- 見つけた既存の問題（段2の変更によるものではない。段2のcommit（`67ef2b2`）では直さず、利用者の
+  指示（2026-12-17）で、次のcommitで直した）:
+  - 問題: memberの端末で、他人のitemの内容の変更と、購入の記録の変更が、1つの保存に入り、内容を
+    戻す書込が、購入の記録の送信が始まる前に終わると、そのitemは、tabを開き直すまで、serverの
+    変更（ほかの人の内容の変更、削除）に従わなくなっていた（同期の、内容を戻す印が、立ったままに
+    なり、その後は、serverではなく、端末が最後に確かめた内容へ合わせ続けた）。
+  - 見つけた経緯: emulatorの試験を書いていて見つけた。作り物のserverでも、hostが登録したitemで、
+    memberの端末がつながり直している間にこの保存を行うと、再現した。この枝のcodeは、段2で変えて
+    いないが、段2より前のcommitでは、実行して確かめていない。
   - 通常の操作では、保存の時点の検査が、memberによる他人のitemの内容の変更を先に断るので、同期の
-    この枝へは届かない見込みである（届く経路があるかは、確かめていない）。直すかどうかは、
-    利用者の判断を待つ。段2のemulatorの試験は、2つの変更を別の保存にして、この経路を避けた。
+    この枝へは届かない見込みである（届く経路があるかは、確かめていない）。
+  - 直した内容（`data/sharingSync.ts`の`generate`の1か所）: hostでない端末の、自分のものでない
+    itemで、端末とserverの違いが購入の記録だけになったとき（戻す内容が、もう無いとき）、内容を
+    戻す印を下ろす。送る操作、「要確認」、outbox、お知らせは、変えていない。hostの端末と、自分が
+    追加したitemは、この枝を通らない。
+  - 足した試験: `data/sharingSync.test.ts`の3件（その後の、hostによる内容の変更と削除に従うこと、
+    同じ端末の次の購入の記録の変更が送られること。直す前は、前の2件が失敗した）。段2のemulatorの
+    試験（3台の同期）は、この経路を避けて2つの保存に分けていたのを、1つの保存へ戻した（直す前は、
+    この形で、2回とも失敗した）。
+  - 検査と結果（直した後。開発機）: `npm run test:sharing-client`（emulator）は、5 file、59件が通過。
+    `npm run test:unit`は、4,379件が通過、59件がskip（emulatorの5 file）。`npm run test:integration`
+    は、1,709件が通過、88件がskip。`npm run test:sharing-browser`は、25件が通過。
+    `npm run typecheck`、`npm run lint`、`npm run test:encoding`、`.claude/`を除いた
+    `prettier --check`は、通過。`test:sharing-rules`と`test:worker`は、流し直していない（rulesと
+    workerのcodeを変えていないため）。性能は、測っていない（性能未確認）。
+  - 確かめていないこと: 実際のappの画面で、この順序（内容を戻す保存が、送信の開始より先に終わる）
+    が起きるかどうか。
 - 利用者の判断が要る点、仕様の文書と食い違った点:
   1. 購入状態を付けた追加の「誰が」の印: protocol 5.5は「今のhostの追加と同じ」で
      `purchaseUpdatedByUid`は本人、としていたが、今のhostの追加は、`purchaseUpdatedByUid`をnullで
