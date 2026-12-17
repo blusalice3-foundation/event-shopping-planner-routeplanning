@@ -4757,5 +4757,12 @@ databaseのversion、outbox（購入の記録だけ）、`ShoppingItem`・XLSX�
    focusも失われていた（2つのbrowserの試験で分かった）。「実行リストへ入れた」のお知らせと、
    移った先の印へfocusを渡す作りを足した。
 
-commitの後に流した検査（変更をcommitした後の、cleanな作業ツリーで流す。結果は、流した後に、
-ここへ書き足す）:
+commitの後に流した検査（2026-12-18。変更をcommitした後（`c4f230c`）の、cleanな作業ツリーで流した）:
+
+| 検査                              | 結果                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `npm run test:a11y`               | 2件通過（共有を無効にしたbuild。受け渡しの画面は、出ない）                   |
+| `npm run test:browser:functional` | 628件通過、54件skip（4並列。段5と同じ件数。共有を無効にしたbuildでの、回帰） |
+
+- 受け渡しの画面のaxeの検査は、integration（`SharingHandoffs.integration.test.tsx`の3件）で行った。
+  共有を有効にしたbuildでの、画面全体のaxeの検査は、行っていない。
