@@ -51,4 +51,6 @@ export const idleSharingSyncBridge = {
   answerRouteRestore: () => Promise.resolve(),
   proposeHandoff: () => Promise.reject(new Error("not followed")),
   answerHandoff: () => Promise.reject(new Error("not followed")),
+  handoffDayOf: () => null,
+  handoffItemLabel: () => "",
 };

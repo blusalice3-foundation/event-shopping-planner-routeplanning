@@ -6,6 +6,7 @@ import {
   shortRoomId,
   type SharingDiagnosticsInput,
 } from "./diagnostics";
+import type { HandoffDocument } from "./handoffs";
 import type { MemberDocument } from "./roomDocuments";
 import type { SharedItemFields } from "./sharedItem";
 import type { RoomSyncView, SyncAttention } from "./syncState";
@@ -54,6 +55,22 @@ const member = {
   nickname: SECRETS.nickname,
 } as unknown as MemberDocument;
 
+const handoff = (handoffId: string): HandoffDocument =>
+  ({
+    handoffId,
+    itemId: SECRETS.itemId,
+    dayKey: "1日目",
+    holderUid: SECRETS.otherUid,
+    takerUid: SECRETS.uid,
+    kind: "give",
+    status: "open",
+    createdByUid: SECRETS.otherUid,
+    respondedByUid: null,
+    rowVersion: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  }) satisfies HandoffDocument;
+
 const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
   roomId: ROOM,
   eventName: SECRETS.eventName,
@@ -93,6 +110,25 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     problem: `${SECRETS.nickname}の順番を読めません`,
     watched: new Map(),
     restoreDays: [],
+  },
+  handoffs: {
+    source: "live",
+    asOf: 5,
+    incoming: [handoff(`${SECRETS.otherUid}_${SECRETS.itemId}`)],
+    outgoing: [],
+    entrusted: [handoff("second"), handoff("third")],
+    openByItem: new Map([[SECRETS.itemId, [handoff("first")]]]),
+    people: new Map([
+      [
+        SECRETS.otherUid,
+        {
+          uid: SECRETS.otherUid,
+          nickname: SECRETS.nickname,
+          color: "blue" as MemberDocument["color"],
+        },
+      ],
+    ]),
+    refused: { handoff_already_settled: 2, handoff_target_gone: 1 },
   },
   ...patch,
 });
@@ -202,6 +238,15 @@ describe("buildSharingDiagnostics", () => {
           quotaRetryAt: 9,
           mapProblems: 1,
           routeProblem: true,
+          // The two codes of a refused step are counted apart (SHR-DEC-064).
+          handoffs: {
+            source: "live",
+            incoming: 1,
+            outgoing: 0,
+            entrusted: 2,
+            refusedSettled: 2,
+            refusedGone: 1,
+          },
         },
         outbox: {
           byState: { queued: 1, sending: 0, outcome_unknown: 1, blocked: 1 },
@@ -227,6 +272,30 @@ describe("buildSharingDiagnostics", () => {
     expect(room?.sync).toMatchObject({
       mapProblems: null,
       routeProblem: null,
+    });
+  });
+
+  it("tells a session without handoffs from one without refusals", () => {
+    const without = (handoffs: RoomSyncView["handoffs"]) =>
+      buildSharingDiagnostics(input({ rooms: [view({ handoffs })] })).rooms[0]
+        ?.sync?.handoffs;
+    expect(without(undefined)).toBeNull();
+    expect(without(null)).toBeNull();
+    const kept = view().handoffs;
+    expect(
+      kept &&
+        without({
+          ...kept,
+          source: "kept",
+          refused: { handoff_already_settled: 0, handoff_target_gone: 0 },
+        }),
+    ).toEqual({
+      source: "kept",
+      incoming: 1,
+      outgoing: 0,
+      entrusted: 2,
+      refusedSettled: 0,
+      refusedGone: 0,
     });
   });
 
@@ -279,6 +348,7 @@ describe("formatSharingDiagnostics", () => {
       "  要確認: conflict 2, held 1, unshareable 0, failed 0, offline 0",
       "  最後のサーバー確認: 2026-12-14T03:04:05.000Z / 上限の待ち: -",
       "  地図の問題: 1件 / 回る順番の問題: あり",
+      "  受け渡し: live / 自分宛て 1件 / 自分から 0件 / 受託 2件 / 断られた操作: handoff_already_settled 2, handoff_target_gone 1",
       "  保存中の変更: queued 1, sending 0, outcome_unknown 1, blocked 1, unreadable 1 / 最も古いもの: 1970-01-01T00:00:01.000Z",
       "[Zz0Yy1…] 役割: host / 結び付け: event-deleted",
       "  同期: このタブでは送受信していません",
@@ -301,11 +371,13 @@ describe("formatSharingDiagnostics", () => {
               linkStop: "identity-mismatch",
               maps: undefined,
               routes: undefined,
+              handoffs: undefined,
             }),
           ],
         }),
       ),
     );
+    expect(text).toContain("受け渡し: -");
     expect(text).toContain("アプリの版: -");
     expect(text).toContain("保存領域: -");
     expect(text).toContain("タブの役割: -");

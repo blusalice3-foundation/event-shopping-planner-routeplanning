@@ -18,6 +18,10 @@ export const ROOM_LIFETIME_HOURS = Math.round(
 export const PLACEMENT_MARK_PRIVACY =
   "実行リストに入れたアイテムは、同じルームのメンバーの画面に印として表示されます。";
 
+/** The offers to hand an item over are read by every member (SHR-DEC-061). */
+export const HANDOFF_PRIVACY =
+  "品目の受け渡しの申し出（誰が、どの品目を、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。";
+
 /** Who added an item stays with it and is shown (SHR-ADD-003, SHR-ADD-009). */
 export const ITEM_CREATOR_PRIVACY =
   "品目には、追加した人を区別する値が残ります。誰が追加したかは、参加者全員に、ニックネームで表示されます。";
@@ -41,6 +45,7 @@ export const CREATE_ROOM_PRIVACY: PrivacyText = {
     "このイベントを表（スプレッドシート）から作った場合は、表の URL、シート名、最後に取り込んだ日時も、サーバーに保存されます。あなたが別の端末で「アイテム更新」を続けるためのもので、他の参加者には見えません。運用者は、管理画面で見ることができます。",
     "参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,
+    HANDOFF_PRIVACY,
     `招待の URL または QR コードを受け取った人は、誰でも参加できます（あなたを含めて ${ROOM_SETTINGS.maxMembers} 人まで）。信頼できる相手にだけ渡してください。漏れたときは、招待を作り直すと、古い招待は使えなくなります。`,
     "マップは参加者の端末へ配られ、退出や共有の終了の後も、その端末に残ります。",
     "備考とニックネームには、本名や連絡先など、個人を特定できる内容を書かないでください。",
@@ -59,6 +64,7 @@ export const JOIN_ROOM_PRIVACY: PrivacyText = {
     ITEM_CREATOR_PRIVACY,
     "あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,
+    HANDOFF_PRIVACY,
     "共有の品目（URL と保護設定を含む）とマップが、この端末に取り込まれます。退出した後も、この端末に残ります。",
     "Google アカウントのメールアドレスと名前は、サーバーに保存されず、他の参加者にも運用者にも見えません。運用者は、管理画面で、共有の内容とニックネームを見ることができます。",
     "共有の内容は、サーバーに保存されます。期限を過ぎるか、共有を始めた人が終了すると、使えなくなります。",

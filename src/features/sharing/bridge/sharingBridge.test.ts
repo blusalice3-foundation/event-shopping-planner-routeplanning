@@ -467,6 +467,8 @@ describe("the sync session", () => {
       answerRouteRestore: vi.fn(() => Promise.resolve()),
       proposeHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       answerHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
+      handoffDayOf: vi.fn(() => null),
+      handoffItemLabel: vi.fn(() => ""),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };
@@ -550,6 +552,51 @@ describe("the sync session", () => {
       "room-1",
       "device",
     );
+  });
+
+  // 受け渡しの操作（SHR-HAND-015）は、同期の本体へそのまま渡す。同期の本体が無い間は、
+  // 何も送らずに、通信できないという理由で断る。
+  it("forwards the steps of a handoff, and refuses them while nothing follows the room", async () => {
+    const { bridge, session } = setup("owner", [shared("member")]);
+    const offer = {
+      kind: "give" as const,
+      itemId: "item-1",
+      dayKey: "1日目",
+      takerUid: null,
+    };
+    await expect(bridge.proposeHandoff("room-1", offer)).rejects.toMatchObject({
+      code: "network",
+      notApplied: true,
+    });
+    await expect(
+      bridge.answerHandoff("room-1", "handoff-1", "accept"),
+    ).rejects.toMatchObject({ code: "network", notApplied: true });
+    expect(bridge.handoffDayOf("room-1", "item-1")).toBeNull();
+    expect(bridge.handoffItemLabel("room-1", "item-1")).toBe("");
+    expect(session.sync.proposeHandoff).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    vi.mocked(session.sync.handoffDayOf).mockReturnValue("1日目");
+    vi.mocked(session.sync.handoffItemLabel).mockReturnValue("サークル / 新刊");
+    await expect(bridge.proposeHandoff("room-1", offer)).rejects.toThrow(
+      "unused",
+    );
+    expect(session.sync.proposeHandoff).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      offer,
+    );
+    await expect(
+      bridge.answerHandoff("room-1", "handoff-1", "cancel"),
+    ).rejects.toThrow("unused");
+    expect(session.sync.answerHandoff).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      "handoff-1",
+      "cancel",
+    );
+    expect(bridge.handoffDayOf("room-1", "item-1")).toBe("1日目");
+    expect(bridge.handoffItemLabel("room-1", "item-1")).toBe("サークル / 新刊");
   });
 
   it("starts once for a room this tab is in charge of, and forwards to it", async () => {

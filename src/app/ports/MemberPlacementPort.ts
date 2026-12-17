@@ -30,7 +30,16 @@ export interface ExternalMemberPlacements {
    * room. The same object until a mark changes.
    */
   readonly byItem: ReadonlyMap<string, readonly ExternalPlacementMember[]>;
+  /**
+   * Item ID to what an open offer to hand the item over is to this device's
+   * user: one it can answer, one it made, or one between other members.
+   * Absent without such an item. The same object until an offer changes.
+   */
+  readonly handoffByItem?: ReadonlyMap<string, ExternalHandoffMark>;
 }
+
+/** An open offer to hand an item over, as the map marks its cell. */
+export type ExternalHandoffMark = "incoming" | "outgoing" | "other";
 
 /**
  * The set the candidate list gets while it hides nothing: always this same

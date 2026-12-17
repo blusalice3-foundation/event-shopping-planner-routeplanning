@@ -23,6 +23,7 @@ import {
   HANDOFF_DAY_NOT_SHARED_TEXT,
   HANDOFF_NOT_IN_LIST_TEXT,
   HandoffRefusedError,
+  NO_HANDOFF_REFUSALS,
   offerCounterpartUid,
   offerHandoffId,
   offerHolderUid,
@@ -35,9 +36,15 @@ import {
   type HandoffDocument,
   type HandoffOffer,
   type HandoffPerson,
+  type HandoffRefusalCode,
   type HandoffStep,
   type RoomHandoffView,
 } from "../domain/handoffs";
+import {
+  handoffAddedText,
+  handoffNoticesBetween,
+  handoffRemovedText,
+} from "../domain/handoffTexts";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
   isSharingServerError,
@@ -96,6 +103,10 @@ export interface HandoffRoom {
   server: SharingServerApi;
   /** The room is followed and the server can be reached. */
   live: () => boolean;
+  /** Tells the user something once; `announce`: also on the screen. */
+  notify: (text: string, announce: boolean) => void;
+  /** How the lists and notices name an item (circle and title). */
+  itemLabel: (itemId: string) => string;
   now: () => number;
   /** Runs `work` after `ms` unless the room has ended by then. */
   later: (work: () => void, ms: number) => void;
@@ -166,9 +177,11 @@ const signatureOf = (
   source: string,
   handoffs: readonly HandoffDocument[],
   people: readonly HandoffPerson[],
+  refused: Readonly<Record<HandoffRefusalCode, number>> = NO_HANDOFF_REFUSALS,
 ): string =>
   JSON.stringify([
     source,
+    [refused.handoff_already_settled, refused.handoff_target_gone],
     handoffs.map((handoff) => [
       handoff.handoffId,
       handoff.rowVersion,
@@ -213,6 +226,23 @@ export function createHandoffSession(
   const waiting = new Set<string>();
   /** The cleanups and closings in progress, by handoff (and version). */
   const tidying = new Set<string>();
+  /**
+   * The list the user was last told about: what arrives and what becomes of
+   * an offer is said once, from the lists of this session only. Null until
+   * the first list of the session is in (what stood before is not news).
+   */
+  let told: readonly HandoffDocument[] | null = null;
+  /** The steps of this account that were refused, for the diagnostics. */
+  let refused: Readonly<Record<HandoffRefusalCode, number>> =
+    NO_HANDOFF_REFUSALS;
+  const refuse = (
+    code: HandoffRefusalCode,
+    handoff: HandoffDocument | null,
+  ): HandoffRefusedError => {
+    refused = { ...refused, [code]: refused[code] + 1 };
+    queueMicrotask(recompute);
+    return new HandoffRefusedError(code, handoff);
+  };
 
   const persist = (): void => {
     if (!recordRead || over) return;
@@ -302,6 +332,14 @@ export function createHandoffSession(
           retry();
           return;
         }
+        // The item left the list without a question: said afterwards
+        // (SHR-HAND-006; in focus mode the place on the screen changes).
+        if (outcome === "moved" && due.move === "remove")
+          room.notify(handoffRemovedText(room.itemLabel(due.itemId)), true);
+        // The item came in: its row appears, or moves from the candidates
+        // (and takes the pressed mark with it, after "引き受ける").
+        if (outcome === "moved" && due.move === "add")
+          room.notify(handoffAddedText(room.itemLabel(due.itemId)), true);
         // Done once for this version, whatever became of the list since.
         record = {
           ...record,
@@ -377,15 +415,26 @@ export function createHandoffSession(
         }),
       );
       const source = live ? "live" : "kept";
-      text = signatureOf(source, usable, people);
+      const names = new Map(people.map((person) => [person.uid, person]));
+      text = signatureOf(source, usable, people, refused);
       if (text !== currentText)
         next = {
           source,
           asOf: receivedAt,
           ...describeHandoffs(usable, uid),
-          people: new Map(people.map((person) => [person.uid, person])),
+          people: names,
+          refused,
         };
       if (live) {
+        for (const notice of handoffNoticesBetween(
+          told,
+          usable,
+          uid,
+          names,
+          room.itemLabel,
+        ))
+          room.notify(notice.text, notice.announce);
+        told = usable;
         // What the device shows before the server answers the next time.
         // Written when its content changed, and otherwise only now and then
         // (for the time it names).
@@ -413,7 +462,7 @@ export function createHandoffSession(
       const usable = record.copy.handoffs.filter((handoff) =>
         room.hasItem(handoff.itemId),
       );
-      text = signatureOf("kept", usable, record.copy.people);
+      text = signatureOf("kept", usable, record.copy.people, refused);
       if (text !== currentText)
         next = {
           source: "kept",
@@ -422,6 +471,7 @@ export function createHandoffSession(
           people: new Map(
             record.copy.people.map((person) => [person.uid, person]),
           ),
+          refused,
         };
     }
     if (text === currentText) return;
@@ -483,13 +533,10 @@ export function createHandoffSession(
         return result.handoff;
       case "settled":
         takeIn(handoffId, result.handoff);
-        throw new HandoffRefusedError(
-          "handoff_already_settled",
-          result.handoff,
-        );
+        throw refuse("handoff_already_settled", result.handoff);
       case "gone":
         takeIn(handoffId, null);
-        throw new HandoffRefusedError("handoff_target_gone", null);
+        throw refuse("handoff_target_gone", null);
       case "forbidden":
         throw new SharingServerError("not_authorized");
       default:
@@ -535,6 +582,7 @@ export function createHandoffSession(
       // The room is over: nothing of its handoffs is shown or kept.
       over = true;
       entries = null;
+      told = null;
       record = { uid, applied: {}, copy: null };
       storedText = null;
       keptText = null;
@@ -564,7 +612,7 @@ export function createHandoffSession(
         (counterpartUid !== null && !active.has(counterpartUid)) ||
         room.itemState(offer.itemId) !== "here"
       )
-        throw new HandoffRefusedError("handoff_target_gone", null);
+        throw refuse("handoff_target_gone", null);
       if (!days.has(offer.dayKey))
         throw new SharingServerError(
           "invalid_request",

@@ -4,7 +4,10 @@
  * drawn. They are kept apart from the state of the cells, so a change of a
  * mark works nothing of the cells out again.
  */
-import type { ExternalPlacementMember } from "../../../app/ports/MemberPlacementPort";
+import type {
+  ExternalHandoffMark,
+  ExternalPlacementMember,
+} from "../../../app/ports/MemberPlacementPort";
 
 /** A room has five members: at most four others hold an item. */
 export const CELL_PLACEMENT_MEMBER_LIMIT = 4;
@@ -246,5 +249,132 @@ export function drawCellMemberPlacement(
       ctx.fillText(text, 0, 0);
     }
   }
+  ctx.restore();
+}
+
+// ── the mark of an open offer to hand an item over (SHR-HAND-011) ───────
+
+export const NO_CELL_HANDOFF_MARKS: ReadonlyMap<string, ExternalHandoffMark> =
+  new Map<string, ExternalHandoffMark>();
+
+const HANDOFF_MARK_RANK: Readonly<Record<ExternalHandoffMark, number>> = {
+  incoming: 2,
+  outgoing: 1,
+  other: 0,
+};
+
+/**
+ * The mark of an open offer by cell key: of the items of a cell, an offer
+ * this device's user can answer comes before one it made, and that before
+ * one between other members. With no offer at all the result is always the
+ * same empty map.
+ */
+export function buildCellHandoffMarks(
+  cellItems: Iterable<{
+    readonly key: string;
+    readonly item: { readonly id: string };
+  }>,
+  byItem: ReadonlyMap<string, ExternalHandoffMark> | undefined,
+): ReadonlyMap<string, ExternalHandoffMark> {
+  if (!byItem || byItem.size === 0) return NO_CELL_HANDOFF_MARKS;
+  const result = new Map<string, ExternalHandoffMark>();
+  for (const { key, item } of cellItems) {
+    const mark = byItem.get(item.id);
+    if (!mark) continue;
+    const known = result.get(key);
+    if (!known || HANDOFF_MARK_RANK[mark] > HANDOFF_MARK_RANK[known])
+      result.set(key, mark);
+  }
+  return result.size === 0 ? NO_CELL_HANDOFF_MARKS : result;
+}
+
+/**
+ * Where the mark goes: the lower right corner of the cell, the mirror image
+ * of the square of the lower left corner.
+ */
+export function cellHandoffMarkGeometry(rect: {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}): CellMarkGeometry {
+  const left = cellMemberPlacementGeometry(rect);
+  return {
+    size: left.size,
+    left: rect.x + rect.width - (left.left - rect.x) - left.size,
+    top: left.top,
+  };
+}
+
+type HandoffMarkContext = Pick<
+  CanvasRenderingContext2D,
+  | "save"
+  | "restore"
+  | "beginPath"
+  | "moveTo"
+  | "lineTo"
+  | "closePath"
+  | "fill"
+  | "stroke"
+  | "setLineDash"
+  | "fillStyle"
+  | "strokeStyle"
+  | "lineWidth"
+  | "lineJoin"
+>;
+
+/**
+ * Draws the mark of an open offer: a diamond in the lower right corner (the
+ * square of the other corner tells who holds an item; the shape tells them
+ * apart, not the colour).
+ *
+ * - filled: an offer this device's user can answer;
+ * - hollow: an offer the user made;
+ * - hollow with a dashed frame: an offer between other members.
+ */
+export function drawCellHandoffMark(
+  ctx: HandoffMarkContext,
+  mark: ExternalHandoffMark,
+  rect: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  options: { readonly isDarkMode: boolean },
+): void {
+  const { size, left, top } = cellHandoffMarkGeometry(rect);
+  const half = size / 2;
+  const centerX = left + half;
+  const centerY = top + half;
+  const diamond = (radius: number): void => {
+    ctx.beginPath();
+    ctx.moveTo(centerX, centerY - radius);
+    ctx.lineTo(centerX + radius, centerY);
+    ctx.lineTo(centerX, centerY + radius);
+    ctx.lineTo(centerX - radius, centerY);
+    ctx.closePath();
+  };
+  const ground = options.isDarkMode
+    ? "rgba(15, 23, 42, 0.9)"
+    : "rgba(255, 255, 255, 0.95)";
+  const color = options.isDarkMode ? "#FBBF24" : "#92400E";
+  ctx.save();
+  ctx.lineJoin = "miter";
+  // The ground of the mark, so that it shows on a cell of any colour.
+  diamond(half + 1);
+  ctx.fillStyle = ground;
+  ctx.fill();
+  const line = Math.max(1, half * 0.3);
+  diamond(half - line / 2);
+  ctx.lineWidth = line;
+  ctx.strokeStyle = color;
+  ctx.setLineDash(mark === "other" ? [line * 1.5, line] : []);
+  if (mark === "incoming") {
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
 }

@@ -47,6 +47,10 @@ import type {
   HallRouteSettings,
   MapDataStore,
 } from "../../../types/map";
+import { SharingHandoffGiveButton } from "../../sharing/components/SharingHandoffMark";
+
+// 共有を無効にした版には、共有の入口を出さない。
+const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
 
 type PriorityLevel = "none" | "priority" | "highest";
 type DeleteConfirmationModalProps = React.ComponentProps<
@@ -970,6 +974,15 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
                     ⇨候補へ ({formatMovePlanCount(executeMovePlan)})
                   </button>
                 )}
+                {/* 共有: 実行列で選んだ品目を、メンバーへ渡す。共有していないときは出ない。 */}
+                {SHARING_UI_ENABLED &&
+                  showMoveButtons &&
+                  hasExecuteSelection && (
+                    <SharingHandoffGiveButton
+                      itemIds={executeMovePlan.requested}
+                      className="min-h-11 px-3 py-2 text-sm font-bold rounded-lg bg-slate-200 text-slate-800 hover:bg-slate-300 active:bg-slate-400 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors"
+                    />
+                  )}
               </div>
             </div>
           </div>

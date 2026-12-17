@@ -16,7 +16,12 @@ import {
   useItemPlacementOverlap,
   useRoomPlacements,
 } from "../hooks/useSharingBridgeState";
+import { claimTakenRow } from "../hooks/handoffGiveRequest";
 import { useFollowedRoom, type FollowedRoom } from "./SharingPurchaseMark";
+
+// "この品目を引き受ける" is loaded when the details of a mark are opened: the
+// rows are part of the startup bundle, the handoffs are not.
+const SharingHandoffTake = React.lazy(() => import("./SharingHandoffTake"));
 
 /**
  * The square of one member: "plans to go there". The round mark beside it
@@ -46,11 +51,13 @@ export function PlacementSquare({
 /** What is known about the marks of one item, shown when a mark is pressed. */
 function PlacementDetails({
   room,
+  itemId,
   marks,
   overlap,
   onClose,
 }: {
   room: FollowedRoom;
+  itemId: string;
   marks: readonly MemberPlacementMark[];
   overlap: boolean;
   onClose: () => void;
@@ -103,6 +110,9 @@ function PlacementDetails({
                   {" ／ "}最後に確認できた時刻{" "}
                   {memberTimeText(view?.confirmedAt.get(mark.uid))}
                 </p>
+                <React.Suspense fallback={null}>
+                  <SharingHandoffTake room={room} itemId={itemId} mark={mark} />
+                </React.Suspense>
               </div>
             </li>
           ))}
@@ -151,6 +161,13 @@ function Marks({
     setOpen(false);
     buttonRef.current?.focus();
   }, []);
+  // The row of an item that was just taken over moved here from the other
+  // column: its mark takes the focus the pressed mark lost (SHR-HAND-005).
+  const marked = marks.length > 0;
+  React.useEffect(() => {
+    if (marked && buttonRef.current && claimTakenRow(itemId))
+      buttonRef.current.focus();
+  }, [itemId, marked]);
   if (!marks.length) return null;
   const shown = marks.slice(0, max);
   const rest = marks.length - shown.length;
@@ -199,6 +216,7 @@ function Marks({
       {open && (
         <PlacementDetails
           room={room}
+          itemId={itemId}
           marks={marks}
           overlap={overlap}
           onClose={close}

@@ -74,6 +74,14 @@ export interface SyncNotice {
   id: number;
   text: string;
   tone: "info" | "warning";
+  /** The room the notice is about, where it is about one. */
+  roomId?: string;
+  /**
+   * Said on the screen for a moment as well, while the event of the room is
+   * open (an offer of a handoff that arrived, an item that left the execute
+   * list; SHR-HAND-011). The panel keeps it either way.
+   */
+  announce?: boolean;
 }
 
 /** Who last changed an item's purchase record, as a row shows it. */
@@ -335,6 +343,14 @@ export interface SharingSync {
     handoffId: string,
     step: HandoffStep,
   ): Promise<HandoffDocument>;
+  /**
+   * The day of the room's per-day settings whose execute list of this device
+   * holds the item: the day an offer to hand the item over names. Null when
+   * no such list holds it, or the room does not follow handoffs.
+   */
+  handoffDayOf(roomId: string, itemId: string): string | null;
+  /** How the lists of the handoffs name an item (its circle and title). */
+  handoffItemLabel(roomId: string, itemId: string): string;
   stop(): void;
 }
 

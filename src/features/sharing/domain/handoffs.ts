@@ -351,7 +351,7 @@ export const HANDOFF_DAY_NOT_SHARED_TEXT =
   "この日は、共有している日ごとの設定に無いため、受け渡しできません。";
 /** Said when the item is not (known to be) in the holder's execute list. */
 export const HANDOFF_NOT_IN_LIST_TEXT =
-  "このアイテムが、渡す人の実行リストに入っていることを、確かめられませんでした。";
+  "この品目が、渡す人の実行リストに入っていることを、確かめられませんでした。";
 
 /**
  * A step that was not taken, with what the offer is now (null: it does not
@@ -359,7 +359,7 @@ export const HANDOFF_NOT_IN_LIST_TEXT =
  */
 export class HandoffRefusedError extends SharingServerError {
   constructor(
-    code: "handoff_already_settled" | "handoff_target_gone",
+    code: HandoffRefusalCode,
     readonly handoff: HandoffDocument | null,
   ) {
     super(code);
@@ -448,7 +448,26 @@ export interface RoomHandoffView {
   openByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
   /** The members the lists name, by account. */
   people: ReadonlyMap<string, HandoffPerson>;
+  /**
+   * How many steps of this account were refused in this session, by the code
+   * that tells why (SHR-DEC-064): for the diagnostics only.
+   */
+  refused: Readonly<Record<HandoffRefusalCode, number>>;
 }
+
+/** The two codes a refused step of a handoff is told apart by. */
+export type HandoffRefusalCode =
+  | "handoff_already_settled"
+  | "handoff_target_gone";
+
+export const NO_HANDOFF_REFUSALS: Readonly<Record<HandoffRefusalCode, number>> =
+  { handoff_already_settled: 0, handoff_target_gone: 0 };
+
+/** Whether `uid` may accept or decline an open offer (protocol 4.5). */
+export const handoffAnswerableBy = (
+  handoff: HandoffDocument,
+  uid: string,
+): boolean => answers(handoff, uid);
 
 const byOpening = (a: HandoffDocument, b: HandoffDocument): number =>
   (a.createdAt ?? Number.MAX_SAFE_INTEGER) -

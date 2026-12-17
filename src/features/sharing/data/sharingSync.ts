@@ -645,11 +645,15 @@ export function createSharingSync(
   // Every notice is kept, muted or not: the screen shows them only when the
   // user opens the panel of the sync state. The setting decides whether the
   // icon marks the news of the other members as unread (2026-12-16).
-  const notify = (text: string, tone: SyncNotice["tone"]): void => {
+  const notify = (
+    text: string,
+    tone: SyncNotice["tone"],
+    about?: Pick<SyncNotice, "roomId" | "announce">,
+  ): void => {
     if (notices.some((entry) => entry.text === text)) return;
     notices = [
       ...notices.slice(-(NOTICE_LIMIT - 1)),
-      { id: ++noticeSequence, text, tone },
+      { id: ++noticeSequence, text, tone, ...about },
     ];
     publish();
   };
@@ -742,6 +746,18 @@ export function createSharingSync(
    * Shows the kept copy: the marks and states of the moment it was made,
    * without the items this device no longer has.
    */
+  /** How the lists and notices of the handoffs name an item of a room. */
+  const itemLabelIn = (room: Room, itemId: string): string =>
+    labelOf(
+      localState(
+        application
+          .readItems(room.eventName)
+          ?.find((item) => item.id === itemId),
+      ) ??
+        room.items.get(itemId)?.view.fields ??
+        null,
+    );
+
   const showRestoredPlacements = (room: Room): void => {
     const snapshot = room.placementRestored;
     if (!snapshot) return;
@@ -2693,6 +2709,9 @@ export function createSharingSync(
           uid: room.uid,
           server: room.server,
           live: () => room.alive && room.ready && room.phase === "live",
+          notify: (text, announce) =>
+            notify(text, "info", { roomId: room.roomId, announce }),
+          itemLabel: (itemId) => itemLabelIn(room, itemId),
           now,
           later: (work, ms) => void later(room, work, ms),
           publish,
@@ -3143,6 +3162,21 @@ export function createSharingSync(
     answerHandoff: (roomId, handoffId, step) =>
       rooms.get(roomId)?.handoffs?.answer(handoffId, step) ??
       Promise.reject(handoffsUnavailable()),
+    handoffItemLabel(roomId, itemId) {
+      const room = rooms.get(roomId);
+      return room ? itemLabelIn(room, itemId) : labelOf(null);
+    },
+    handoffDayOf(roomId, itemId) {
+      const room = rooms.get(roomId);
+      const source = room?.handoffs
+        ? dependencies.shared?.application.readEventMaps(room.eventName)
+        : null;
+      if (!room?.shared || !source) return null;
+      for (const dayKey of room.shared.sharedDays() ?? [])
+        if (buildSharedRoute(source, dayKey)?.itemIds.includes(itemId))
+          return dayKey;
+      return null;
+    },
     stop() {
       stopped = true;
       releaseRuntime();

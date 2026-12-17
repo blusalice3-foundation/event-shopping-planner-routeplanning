@@ -9,7 +9,9 @@ import { resolveMapCellItems } from "./mapCellItems";
 import type { ExternalMemberPlacements } from "../../app/ports/MemberPlacementPort";
 import {
   NO_CELL_MEMBER_PLACEMENTS,
+  buildCellHandoffMarks,
   buildCellMemberPlacements,
+  drawCellHandoffMark,
   drawCellMemberPlacement,
 } from "../../features/map/canvas/cellMemberPlacements";
 import React, {
@@ -743,6 +745,12 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
         : NO_CELL_MEMBER_PLACEMENTS,
     [memberPlacementOwnIds, memberPlacements, resolvedMapCellItems],
   );
+  // 共有: 受け渡しの申し出が開いている品目の印。申し出が無い間は、いつも同じ空の map。
+  const handoffByItem = memberPlacements?.handoffByItem;
+  const cellHandoffMarks = useMemo(
+    () => buildCellHandoffMarks(resolvedMapCellItems, handoffByItem),
+    [handoffByItem, resolvedMapCellItems],
+  );
 
   const routePoints = useMemo(() => {
     if (!effectiveRouteVisible) return [];
@@ -885,6 +893,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       mapData,
       cellStates,
       cellMemberPlacements,
+      cellHandoffMarks,
       routeSegments,
       isDetailedView,
       showNumbers,
@@ -906,6 +915,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       mapData,
       cellStates,
       cellMemberPlacements,
+      cellHandoffMarks,
       routeSegments,
       isDetailedView,
       showNumbers,
@@ -1987,6 +1997,28 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       );
     });
 
+    // 共有: 受け渡しの申し出が開いている品目の印（cell の右下の隅のひし形）。
+    cellHandoffMarks.forEach((mark, key) => {
+      const separator = key.indexOf("-");
+      const row = Number(key.slice(0, separator));
+      const col = Number(key.slice(separator + 1));
+      const merge = mergedCellsMap.get(key);
+      const spanCols = merge ? merge.endCol - merge.startCol + 1 : 1;
+      const spanRows = merge ? merge.endRow - merge.startRow + 1 : 1;
+      if (!isCellVisible(row, col, spanRows, spanCols)) return;
+      drawCellHandoffMark(
+        ctx,
+        mark,
+        {
+          x: (col - 1) * cellSize,
+          y: (row - 1) * cellSize,
+          width: spanCols * cellSize,
+          height: spanRows * cellSize,
+        },
+        { isDarkMode },
+      );
+    });
+
     if (
       !isRotationInteracting &&
       effectiveRouteVisible &&
@@ -2597,6 +2629,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     cellSize,
     cellStates,
     cellMemberPlacements,
+    cellHandoffMarks,
     numberCellSet,
     mergedCellsMap,
     effectiveRouteVisible,

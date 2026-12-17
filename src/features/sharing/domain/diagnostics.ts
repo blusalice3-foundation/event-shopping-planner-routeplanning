@@ -64,6 +64,20 @@ export interface RoomDiagnostics {
     /** Null where the session does not share maps and routes. */
     mapProblems: number | null;
     routeProblem: boolean | null;
+    /**
+     * The handoffs: where the lists come from, how many there are, and how
+     * many steps of this account were refused in this session, by the code
+     * that tells why (SHR-DEC-064). Null where the session follows none or
+     * knows nothing of them yet.
+     */
+    handoffs: {
+      source: string;
+      incoming: number;
+      outgoing: number;
+      entrusted: number;
+      refusedSettled: number;
+      refusedGone: number;
+    } | null;
   } | null;
   /** Null: the stored outbox could not be read. */
   outbox: RoomOutboxDiagnostics | null;
@@ -144,6 +158,16 @@ function describeSync(
     quotaRetryAt: view.quotaRetryAt,
     mapProblems: view.maps ? view.maps.problems.length : null,
     routeProblem: view.routes ? view.routes.problem !== null : null,
+    handoffs: view.handoffs
+      ? {
+          source: view.handoffs.source,
+          incoming: view.handoffs.incoming.length,
+          outgoing: view.handoffs.outgoing.length,
+          entrusted: view.handoffs.entrusted.length,
+          refusedSettled: view.handoffs.refused.handoff_already_settled,
+          refusedGone: view.handoffs.refused.handoff_target_gone,
+        }
+      : null,
   };
 }
 
@@ -220,6 +244,9 @@ export function formatSharingDiagnostics(
         } / 回る順番の問題: ${
           sync.routeProblem === null ? "-" : sync.routeProblem ? "あり" : "なし"
         }`,
+        sync.handoffs
+          ? `  受け渡し: ${sync.handoffs.source} / 自分宛て ${sync.handoffs.incoming}件 / 自分から ${sync.handoffs.outgoing}件 / 受託 ${sync.handoffs.entrusted}件 / 断られた操作: handoff_already_settled ${sync.handoffs.refusedSettled}, handoff_target_gone ${sync.handoffs.refusedGone}`
+          : "  受け渡し: -",
       );
     } else lines.push("  同期: このタブでは送受信していません");
     if (room.outbox) {

@@ -9,11 +9,17 @@ import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
+import type {
+  HandoffDocument,
+  HandoffOffer,
+  HandoffStep,
+} from "../domain/handoffs";
 import {
   sharedItemAdditionsBlockedReason,
   sharedItemChangeBlockedReason,
 } from "../domain/itemChangeGuard";
 import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
+import { SharingServerError } from "../domain/serverErrors";
 import {
   EMPTY_SYNC_STATE,
   type RoomSyncView,
@@ -177,6 +183,25 @@ export interface SharingBridge {
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
   /** The user's answer for the days whose route differs on both sides. */
   answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /**
+   * A new offer of a handoff, and a step on one (SHR-HAND-001 to 003). Made
+   * only by the tab in charge while its room is connected: otherwise they
+   * reject with the code `network`, and nothing is kept for later
+   * (SHR-HAND-015).
+   */
+  proposeHandoff(roomId: string, offer: HandoffOffer): Promise<HandoffDocument>;
+  answerHandoff(
+    roomId: string,
+    handoffId: string,
+    step: HandoffStep,
+  ): Promise<HandoffDocument>;
+  /**
+   * The day of this device's execute lists that holds the item, as an offer
+   * to hand it over names it; null when none of the shared days does.
+   */
+  handoffDayOf(roomId: string, itemId: string): string | null;
+  /** How the lists of the handoffs name an item (its circle and title). */
+  handoffItemLabel(roomId: string, itemId: string): string;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
@@ -307,6 +332,12 @@ export function createSharingBridge(
     // A failure leaves the link naming the old event. The next resolution
     // finds no such event and offers to relink by item ID (SHR-ID-007).
     void target.applyEventIdentityChange(change).catch(() => {});
+  };
+  /** No session to make a step of a handoff with: nothing was sent. */
+  const noSession = (): Promise<never> => {
+    const error = new SharingServerError("network");
+    error.notApplied = true;
+    return Promise.reject(error);
   };
   const running = (): Promise<SharingRuntime> =>
     runtime ??
@@ -463,6 +494,14 @@ export function createSharingBridge(
       sync?.restoreRoutes(roomId) ?? Promise.resolve("unavailable"),
     answerRouteRestore: (roomId, choice) =>
       sync?.answerRouteRestore(roomId, choice) ?? Promise.resolve(),
+    proposeHandoff: (roomId, offer) =>
+      sync?.proposeHandoff(roomId, offer) ?? noSession(),
+    answerHandoff: (roomId, handoffId, step) =>
+      sync?.answerHandoff(roomId, handoffId, step) ?? noSession(),
+    handoffDayOf: (roomId, itemId) =>
+      sync?.handoffDayOf(roomId, itemId) ?? null,
+    handoffItemLabel: (roomId, itemId) =>
+      sync?.handoffItemLabel(roomId, itemId) ?? "",
   };
 }
 

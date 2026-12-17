@@ -7,6 +7,7 @@ import {
   memberInitial,
   memberSeenRecently,
 } from "../domain/memberDisplay";
+import { HANDOFF_ICON_NOTE } from "../domain/handoffTexts";
 import {
   describeRoomSync,
   type RoomSyncView,
@@ -18,7 +19,15 @@ import {
   type SharingClientState,
 } from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord } from "../types";
+import {
+  clearHandoffGiveRequest,
+  hostHandoffGive,
+  readHandoffGiveRequest,
+  subscribeHandoffGive,
+} from "../hooks/handoffGiveRequest";
 import RouteRestore from "./RouteRestore";
+import SharingHandoffGiveDialog from "./SharingHandoffGiveDialog";
+import SharingHandoffSection from "./SharingHandoffSection";
 import SharingSyncAttention from "./SharingSyncAttention";
 
 /** Where the icon is drawn: in the header, in the footer, or by itself. */
@@ -248,6 +257,14 @@ export type SharingSyncIndicatorProps = {
    * stopped when the screen opened.
    */
   readonly onStopped?: (message: string) => void;
+  /**
+   * Called once for a notice the screen says for a few seconds while this
+   * event is open: an offer of a handoff that arrived, an item that left the
+   * execute list because it was handed over (SHR-HAND-006, SHR-HAND-011).
+   * The panel keeps the notice either way. Not called for what arrived
+   * before the screen opened.
+   */
+  readonly onAnnounce?: (message: string) => void;
   readonly bridge?: SharingBridge;
 };
 
@@ -280,6 +297,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   mode,
   onOpenSharing,
   onStopped,
+  onAnnounce,
   bridge = sharingBridge,
 }) => {
   const state = useSharingSyncState(bridge);
@@ -313,6 +331,43 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     if (phase === "stopped" && last !== undefined && last !== "stopped")
       onStoppedRef.current?.(SHARING_STOPPED_NOTICE);
   }, [phase]);
+
+  // A notice the screen says once, at the moment it arrives. What was there
+  // when the screen opened is not said again: the panel holds it.
+  const announcedRef = React.useRef<number | null>(null);
+  const onAnnounceRef = React.useRef(onAnnounce);
+  onAnnounceRef.current = onAnnounce;
+  React.useEffect(() => {
+    const newest = state.notices.reduce(
+      (id, notice) => Math.max(id, notice.id),
+      0,
+    );
+    const said = announcedRef.current;
+    announcedRef.current = newest;
+    if (said === null) return;
+    const fresh = state.notices.filter(
+      (notice) =>
+        notice.id > said && notice.announce && notice.roomId === link.roomId,
+    );
+    const last = fresh[fresh.length - 1];
+    if (last) onAnnounceRef.current?.(last.text);
+  }, [link.roomId, state.notices]);
+
+  // The dialog that hands items over is drawn here: the rows and the bar of
+  // the selection only ask for it.
+  React.useEffect(() => hostHandoffGive(), []);
+  const giveRequest = React.useSyncExternalStore(
+    subscribeHandoffGive,
+    readHandoffGiveRequest,
+    readHandoffGiveRequest,
+  );
+  const closeGive = React.useCallback((): void => {
+    const target = readHandoffGiveRequest()?.returnFocus;
+    clearHandoffGiveRequest();
+    (target?.isConnected ? target : buttonRef.current)?.focus({
+      preventScroll: true,
+    });
+  }, []);
 
   // Edit mode: the header. Execute and focus mode: the footer. Where the
   // preferred one is not on the screen (a hidden header, a screen without a
@@ -408,9 +463,12 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   const tone: SyncStatusTone = status?.tone ?? "offline";
   const label = status?.label ?? "同期していません";
   const count = attentionCount > 0 ? attentionCount : (view?.pendingCount ?? 0);
+  // An offer this account can answer: marked whatever the setting of the
+  // unread mark says (SHR-HAND-011).
+  const offered = view?.handoffs?.incoming.length ?? 0;
   const buttonName = `共有の状態：${label}${warned ? "。注意があります" : ""}${
     unread ? "。未読のお知らせがあります" : ""
-  }`;
+  }${offered > 0 ? `。${HANDOFF_ICON_NOTE}` : ""}`;
 
   const refresh = (): void => {
     if (refreshing || !view) return;
@@ -442,6 +500,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
       data-sync-unknown={view?.unknownCount}
       data-sync-unread={unread}
       data-sync-warning={warned}
+      data-sync-handoffs={offered}
       className={`relative flex h-full w-full touch-manipulation select-none items-center justify-center rounded-full border bg-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${
         TONE_ICON_CLASS[tone]
       } ${open ? "ring-2 ring-blue-500" : ""}`}
@@ -464,6 +523,16 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           data-testid="sharing-sync-unread-mark"
           className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white dark:ring-slate-800"
         />
+      )}
+      {/* Bottom left: an offer of a handoff this account can answer. */}
+      {offered > 0 && (
+        <span
+          aria-hidden="true"
+          data-testid="sharing-sync-handoff-mark"
+          className="pointer-events-none absolute -bottom-1.5 -left-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-sm border border-amber-800 bg-amber-400 px-px text-[10px] font-bold leading-none text-amber-950"
+        >
+          渡
+        </span>
       )}
       {/* Bottom right: changes to decide, or else changes not confirmed yet. */}
       {count > 0 && (
@@ -611,6 +680,12 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
                 件残っています。自動では送りません。サーバーの内容と違うものは、サーバーの確認が済むと「要確認」に出ます。
               </p>
             )}
+            <SharingHandoffSection
+              view={view}
+              actions={bridge}
+              buttonClassName={smallButton}
+              className={sectionClass}
+            />
             <SharedMapStatus view={view} />
             <RouteRestore
               roomId={view.roomId}
@@ -702,6 +777,15 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           </div>,
           document.body,
         )}
+      {giveRequest && giveRequest.roomId === link.roomId && (
+        <SharingHandoffGiveDialog
+          key={giveRequest.itemIds.join("\n")}
+          request={giveRequest}
+          view={view}
+          actions={bridge}
+          onClose={closeGive}
+        />
+      )}
     </>
   );
 };

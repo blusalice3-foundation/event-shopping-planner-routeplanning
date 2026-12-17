@@ -41,6 +41,9 @@ import ClockIcon from "./icons/ClockIcon";
 import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
+import SharingHandoffMark, {
+  SharingHandoffGiveEntry,
+} from "../features/sharing/components/SharingHandoffMark";
 import SharingPlacementMark from "../features/sharing/components/SharingPlacementMark";
 import SharingPurchaseMark from "../features/sharing/components/SharingPurchaseMark";
 import {
@@ -1457,8 +1460,10 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   // 印は自分で同期の状態を読むので、変わってもこのカードは描き直さない。
   // そのすぐ左に、他のメンバーの実行リストに入っていることを示す四角の印を置く
   // （スマートフォンの表示は1人分、PCの表示は2人分まで。残りは件数）。
+  // さらに左に、受け渡しの申し出が開いている品目の印（「受渡」の文字）を置く。
   const purchaseMark = SHARING_UI_ENABLED ? (
     <>
+      <SharingHandoffMark itemId={item.id} />
       <SharingPlacementMark
         itemId={item.id}
         max={layoutMode === "smartphone" ? 1 : 2}
@@ -1535,6 +1540,14 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                     保護設定：
                     {protectionConfig[getEffectiveProtectionLevel()].label}
                   </button>
+                  {/* 共有: 自分の実行リストにある品目を、メンバーへ渡す。共有していないときは出ない。 */}
+                  {SHARING_UI_ENABLED && (
+                    <SharingHandoffGiveEntry
+                      itemId={item.id}
+                      onRequested={() => setMenuVisible(false)}
+                      className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors"
+                    />
+                  )}
                 </div>
               </div>
             </div>,
@@ -2101,6 +2114,8 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
             >
               削除
             </button>
+            {/* 共有の「メンバーへ渡す」は、ここへ足さない。このメニューはカードの枠（overflow-hidden）の中に
+                収まる高さで、ボタンを足すと「編集」が枠の外へ出て押せなくなる。PC表示では、複数選択のバーから渡す。 */}
           </div>
         </div>
       )}

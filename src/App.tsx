@@ -2998,6 +2998,9 @@ const App: React.FC = () => {
               onStopped={(message) =>
                 overlayCommands.status.showSmartInsertToast(message, "error")
               }
+              onAnnounce={(message) =>
+                overlayCommands.status.showSmartInsertToast(message, "success")
+              }
             />
           </Suspense>
         )}

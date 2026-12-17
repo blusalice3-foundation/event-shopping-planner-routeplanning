@@ -22,6 +22,12 @@ import {
   type SharingClientState,
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
+import {
+  handoffMarkOf,
+  handoffMarksOf,
+  type HandoffMarkKind,
+} from "../domain/handoffMarks";
+import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
 import type {
   MemberPlacementMark,
   RoomPlacementView,
@@ -409,6 +415,42 @@ export function useItemPlacementOverlap(
 }
 
 /**
+ * The handoffs of a followed room (SHR-HAND-011): the offers this account
+ * can answer, those it made, and every open one by item. Null while the tab
+ * does not follow the room or nothing of them is known. The same object
+ * until the lists change.
+ */
+export function useRoomHandoffs(
+  roomId: string | null,
+  source: SharingSyncSource = sharingBridge,
+): RoomHandoffView | null {
+  const read = (): RoomHandoffView | null =>
+    roomId === null
+      ? null
+      : (source.getSyncState().rooms.find((room) => room.roomId === roomId)
+          ?.handoffs ?? null);
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * What an open offer on one item is to this account; null without one. A
+ * row that reads it is drawn again only when that changes.
+ */
+export function useItemHandoffMark(
+  roomId: string,
+  itemId: string,
+  source: SharingSyncSource = sharingBridge,
+): HandoffMarkKind | null {
+  const read = (): HandoffMarkKind | null => {
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)?.handoffs;
+    return view ? handoffMarkOf(view, itemId) : null;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
  * The marks of a followed room with everything they show on request (when a
  * member was last confirmed, when a route was last taken). It changes every
  * few minutes: read it only where that is shown.
@@ -498,6 +540,12 @@ export function usePlacementFilterState(
       ? view.placements.hideable
       : NO_HIDDEN_ITEM_IDS;
   };
+  const readIncoming = (): readonly HandoffDocument[] => {
+    const view = room();
+    return view && view.phase !== "stopped" && view.handoffs
+      ? view.handoffs.incoming
+      : NO_HANDOFFS;
+  };
   const roomId = useSyncExternalStore(
     bridge.subscribeSync,
     readRoomId,
@@ -525,17 +573,33 @@ export function usePlacementFilterState(
     readChosen,
     readChosen,
   );
-  const hideableItemIds = useSyncExternalStore(
+  const heldByOthers = useSyncExternalStore(
     bridge.subscribeSync,
     readHideable,
     readHideable,
   );
+  const incoming = useSyncExternalStore(
+    bridge.subscribeSync,
+    readIncoming,
+    readIncoming,
+  );
+  // An item with an offer this account can answer stays in the list
+  // (SHR-HAND-011): the user has to see what the offer is about.
+  const hideableItemIds = useMemo(() => {
+    if (!incoming.some((handoff) => heldByOthers.has(handoff.itemId)))
+      return heldByOthers;
+    const kept = new Set(heldByOthers);
+    for (const handoff of incoming) kept.delete(handoff.itemId);
+    return kept.size === 0 ? NO_HIDDEN_ITEM_IDS : kept;
+  }, [heldByOthers, incoming]);
   const hiddenItemIds = chosen ? hideableItemIds : NO_HIDDEN_ITEM_IDS;
   return useMemo(
     () => ({ roomId, availability, chosen, hiddenItemIds, hideableItemIds }),
     [roomId, availability, chosen, hiddenItemIds, hideableItemIds],
   );
 }
+
+const NO_HANDOFFS: readonly HandoffDocument[] = [];
 
 const NO_MAP_MARKS: ReadonlyMap<string, readonly MemberPlacementMark[]> =
   new Map();
@@ -561,8 +625,24 @@ export function useMapMemberPlacements(
       : NO_MAP_MARKS;
   };
   const byItem = useSyncExternalStore(source.subscribeSync, read, read);
+  const readHandoffs = (): RoomHandoffView | null => {
+    if (eventName === null) return null;
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.eventName === eventName);
+    return view && view.phase !== "stopped" ? (view.handoffs ?? null) : null;
+  };
+  const handoffs = useSyncExternalStore(
+    source.subscribeSync,
+    readHandoffs,
+    readHandoffs,
+  );
+  const handoffByItem = useMemo(() => handoffMarksOf(handoffs), [handoffs]);
   return useMemo(() => {
-    if (byItem.size === 0) return null;
+    if (byItem.size === 0)
+      return handoffByItem.size === 0
+        ? null
+        : { byItem: NO_MAP_HOLDERS, handoffByItem };
     const shown = new Map<string, readonly ExternalPlacementMember[]>();
     for (const [itemId, marks] of byItem) {
       const members = marks
@@ -576,9 +656,13 @@ export function useMapMemberPlacements(
         }));
       if (members.length > 0) shown.set(itemId, members);
     }
+    if (handoffByItem.size > 0) return { byItem: shown, handoffByItem };
     return shown.size === 0 ? null : { byItem: shown };
-  }, [byItem, exceptUid]);
+  }, [byItem, exceptUid, handoffByItem]);
 }
+
+const NO_MAP_HOLDERS: ReadonlyMap<string, readonly ExternalPlacementMember[]> =
+  new Map();
 
 // The line above the event list takes this type from here: it is part of the
 // startup bundle and must not pull the room operations in.

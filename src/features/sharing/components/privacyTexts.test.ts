@@ -1,12 +1,13 @@
 /**
  * The sentences of the privacy texts about a member's adds (design 16.1,
- * SHR-ADD-003, SHR-ADD-009). The handoff of an item has no sentence yet: it
- * comes with the stage that brings the handoff to the screens.
+ * SHR-ADD-003, SHR-ADD-009), and about the offers to hand an item over
+ * (SHR-DEC-061).
  */
 import { describe, expect, it } from "vitest";
 import { SHARING_LIMITS } from "../domain/shareability";
 import {
   CREATE_ROOM_PRIVACY,
+  HANDOFF_PRIVACY,
   ITEM_CREATOR_PRIVACY,
   JOIN_ROOM_PRIVACY,
 } from "./privacyTexts";
@@ -37,5 +38,15 @@ describe("the privacy texts about a member's adds", () => {
     expect(JOIN_ROOM_PRIVACY.points).toContain(
       "あなたは、品目を 1 件ずつ追加できます（50 件まで）。追加した品目は、参加者全員に届き、あなたが退出した後も共有に残ります。自分が追加した品目は、内容（URL と保護設定を含む）の変更と削除ができます。",
     );
+  });
+});
+
+describe("the privacy texts about the handoffs", () => {
+  it("say to both sides, before the room is made or joined, that every member sees the offers", () => {
+    expect(HANDOFF_PRIVACY).toBe(
+      "品目の受け渡しの申し出（誰が、どの品目を、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。",
+    );
+    expect(CREATE_ROOM_PRIVACY.points).toContain(HANDOFF_PRIVACY);
+    expect(JOIN_ROOM_PRIVACY.points).toContain(HANDOFF_PRIVACY);
   });
 });
