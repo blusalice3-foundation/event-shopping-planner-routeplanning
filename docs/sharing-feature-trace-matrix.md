@@ -534,8 +534,10 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 | `SHR-ADD-011` | 6.2e           | `A-ADD-011`: unit（`sharingSync.test.ts`。結び付けた端末の余分なitemを送らない）                                                                                                                                         | ―                                                                   | sharing-fs-v3（段2）    | `NOT AVAILABLE` |
 | `SHR-ADD-012` | 6.2e           | `A-ADD-012`: unit（`sharingSync.test.ts`。hostの動きが変わらない）、E2E（新規のspec。「アイテム更新」で消えない。`sharing-sync.spec.ts`の回帰）                                                                          | ―                                                                   | sharing-fs-v3（段2、3） | `NOT AVAILABLE` |
 
-未決の点（追加した人によるURLと保護設定の変更、参加し直した人の扱い。要件4.14の末尾）が決まったら、
-`SHR-ADD-004`の行へ、試験を足す。
+2026-12-17に決まった点（追加した人によるURLと保護設定の変更は`SHR-DEC-057`、参加し直した人の扱いは
+`SHR-DEC-058`）の試験は、`SHR-ADD-004`と`SHR-ADD-010`の行のrulesとunitに含める（検査の内容は、
+検証計画6.2eのrulesの箇条）。`SHR-DATA-008`と`SHR-DEV-003`の行も、`sharing-fs-v3`のrelease候補で、
+判定し直す。
 
 ## 18. 実行列のitemの受け渡し
 
@@ -570,5 +572,7 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 | `SHR-HAND-017` | 6.2f           | `A-HAND-017`: unit（新規の`handoffs.test.ts`）、integration（相手の一覧の「未確認」）                                                                                                        | ―                                                                   | sharing-fs-v3（段6）        | `NOT AVAILABLE` |
 | `SHR-HAND-018` | 6.2f、13       | `A-HAND-018`: 既にあるunit、integration、`test:browser:functional`、`test:a11y`の回帰（共有していないevent）。integration（新しい表示に、読み上げ用の領域が無いこと）                        | ―                                                                   | sharing-fs-v3（段5〜9）     | `NOT AVAILABLE` |
 
-未決の点（要件4.15の末尾、protocol 3.13の末尾）が決まったら、`SHR-HAND-003`、`SHR-HAND-009`、
-`SHR-HAND-010`の行へ、試験を足す。
+2026-12-17に決まった点（`SHR-DEC-059`〜`064`）の試験は、次の行に含める（検査の内容は、検証計画6.2fの
+rulesとunitの箇条）: 出し直しができないことと、申し出の文書の細部は`SHR-HAND-003`、続けて渡した
+ときの`done`は`SHR-HAND-010`、端末の控えは`SHR-HAND-009`と`SHR-HAND-015`、拒否の原因の区別は
+`SHR-HAND-003`と`SHR-HAND-016`、privacyの文面は`SHR-HAND-011`（integration。文面の試験）。
