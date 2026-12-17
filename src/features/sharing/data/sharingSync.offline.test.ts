@@ -834,6 +834,42 @@ describe("the server's switch (plan 9.3 No. 2)", () => {
       stopCode: "protocol_mismatch",
     });
   });
+
+  // SHR-NFR-004：前の版（sharing-fs-v1）のルームは、新しいアプリでは追わない。送りも受け取りもしない。
+  it("does not follow a room of the version before", async () => {
+    const room = world.rooms.get(ROOM_ID);
+    if (!room) throw new Error("fixture");
+    world.rooms.set(ROOM_ID, { ...room, protocolVersion: "sharing-fs-v1" });
+    world.gate = {
+      ...world.gate!,
+      protocolVersions: ["sharing-fs-v1", "sharing-fs-v2"],
+    };
+    const b = device("member");
+    await clock.settle();
+    expect(b.room()).toMatchObject({
+      phase: "stopped",
+      stopCode: "protocol_mismatch",
+    });
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(5_000);
+    expect(world.calls).not.toContain("member commitItemOperations");
+    expect(world.calls).not.toContain("member watchItems");
+    expect(serverItem("a")).toMatchObject({ rowVersion: 1 });
+  });
+
+  // SHR-NFR-004：サーバーが前の版だけを受け付ける間は、新しい版のルームへも書き込まない。
+  it("stops while the server accepts only the version before", async () => {
+    world.gate = { ...world.gate!, protocolVersions: ["sharing-fs-v1"] };
+    const b = device("member");
+    await clock.settle();
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(5_000);
+    expect(b.room()).toMatchObject({
+      phase: "stopped",
+      stopCode: "protocol_mismatch",
+    });
+    expect(serverItem("a")).toMatchObject({ rowVersion: 1 });
+  });
 });
 
 describe("the free quota (plan 9.3 No. 3)", () => {

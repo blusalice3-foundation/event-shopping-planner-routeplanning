@@ -202,7 +202,7 @@ export function createFakeSharingWorld(
 
   const world: FakeSharingWorld = {
     gate: {
-      protocolVersions: ["sharing-fs-v1"],
+      protocolVersions: ["sharing-fs-v2"],
       createEnabled: true,
       joinEnabled: true,
       writesEnabled: true,
@@ -375,7 +375,7 @@ export function createFakeSharingWorld(
             throw new SharingServerError("revision_conflict");
           world.rooms.set(input.roomId, {
             roomId: input.roomId,
-            protocolVersion: "sharing-fs-v1",
+            protocolVersion: "sharing-fs-v2",
             eventLabel: input.eventLabel,
             hostUid: uid,
             status: "initializing",

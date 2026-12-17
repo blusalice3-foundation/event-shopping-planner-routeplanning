@@ -166,7 +166,7 @@ describe("createRoom", () => {
       code: "sharing_disabled",
     });
     world.gate = {
-      protocolVersions: ["sharing-fs-v1"],
+      protocolVersions: ["sharing-fs-v2"],
       createEnabled: false,
       joinEnabled: true,
       writesEnabled: true,
@@ -182,7 +182,13 @@ describe("createRoom", () => {
     await expect(createRoom(host, request)).rejects.toMatchObject({
       code: "protocol_mismatch",
     });
+    // SHR-NFR-004：サーバーが前の版（sharing-fs-v1）だけを受け付ける間は、作らない。
     world.gate = { ...world.gate, protocolVersions: ["sharing-fs-v1"] };
+    await expect(createRoom(host, request)).rejects.toMatchObject({
+      code: "protocol_mismatch",
+    });
+    expect(world.calls).not.toContain("host createRoom");
+    world.gate = { ...world.gate, protocolVersions: ["sharing-fs-v2"] };
     world.users.set("host", {
       hostedRoomIds: ["a", "b"],
       joinedRoomIds: ["a", "b"],

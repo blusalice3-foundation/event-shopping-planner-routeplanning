@@ -40,7 +40,11 @@ import {
   type ServerItemRecord,
   type ServerTime,
 } from "../domain/sharedItem";
-import { purchaseFieldsOf, type ItemOperation } from "../domain/syncOperations";
+import {
+  contentFieldsOf,
+  purchaseFieldsOf,
+  type ItemOperation,
+} from "../domain/syncOperations";
 import { createFirebaseSharingApi } from "./firebaseSharingApi";
 import {
   createRoom,
@@ -88,7 +92,7 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
   const setGate = (over: Record<string, unknown> = {}) =>
     admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v1"],
+        protocolVersions: ["sharing-fs-v2"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,
@@ -317,15 +321,7 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
             operationId: "operation-content",
             itemId: first.itemId,
             expectedVersion: first.rowVersion,
-            fields: {
-              circle: first.fields.circle,
-              eventDate: first.fields.eventDate,
-              block: first.fields.block,
-              number: first.fields.number,
-              title: "書き換え",
-              quantity: first.fields.quantity,
-              priorityLevel: first.fields.priorityLevel,
-            },
+            fields: { ...contentFieldsOf(first.fields), title: "書き換え" },
           },
         ]),
       ).rejects.toMatchObject({ code: "not_authorized" });
@@ -383,10 +379,7 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
             itemId: first.itemId,
             expectedVersion: 1,
             fields: {
-              circle: first.fields.circle,
-              eventDate: first.fields.eventDate,
-              block: first.fields.block,
-              number: first.fields.number,
+              ...contentFieldsOf(first.fields),
               title: "新刊セット",
               quantity: 2,
               priorityLevel: "highest",

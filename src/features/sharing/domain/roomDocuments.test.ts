@@ -12,7 +12,7 @@ import {
 } from "./roomDocuments";
 
 const room = (over: Record<string, unknown> = {}) => ({
-  protocolVersion: "sharing-fs-v1",
+  protocolVersion: "sharing-fs-v2",
   eventLabel: "夏の即売会",
   hostUid: "host",
   status: "open",
@@ -170,18 +170,18 @@ describe("parseRuntimeGate", () => {
   it("keeps everything closed unless it is explicitly open", () => {
     expect(
       parseRuntimeGate({
-        protocolVersions: ["sharing-fs-v1"],
+        protocolVersions: ["sharing-fs-v2"],
         createEnabled: true,
         joinEnabled: "true",
         reason: "ignored",
       }),
     ).toEqual({
-      protocolVersions: ["sharing-fs-v1"],
+      protocolVersions: ["sharing-fs-v2"],
       createEnabled: true,
       joinEnabled: false,
       writesEnabled: false,
     });
-    expect(parseRuntimeGate({ protocolVersions: "sharing-fs-v1" })).toBeNull();
+    expect(parseRuntimeGate({ protocolVersions: "sharing-fs-v2" })).toBeNull();
     expect(parseRuntimeGate({ protocolVersions: [1] })).toBeNull();
     expect(parseRuntimeGate(null)).toBeNull();
   });

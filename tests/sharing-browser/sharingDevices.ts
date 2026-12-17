@@ -148,7 +148,7 @@ export const resetServer = async (): Promise<void> => {
       body: {
         fields: {
           protocolVersions: {
-            arrayValue: { values: [{ stringValue: "sharing-fs-v1" }] },
+            arrayValue: { values: [{ stringValue: "sharing-fs-v2" }] },
           },
           createEnabled: { booleanValue: true },
           joinEnabled: { booleanValue: true },

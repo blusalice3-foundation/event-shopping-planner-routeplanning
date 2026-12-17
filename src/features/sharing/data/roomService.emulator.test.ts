@@ -82,7 +82,7 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
   const setGate = (over: Record<string, unknown> = {}) =>
     admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v1"],
+        protocolVersions: ["sharing-fs-v2"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,

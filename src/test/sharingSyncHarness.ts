@@ -130,7 +130,7 @@ export function seedRoom(
 ): void {
   world.rooms.set(ROOM_ID, {
     roomId: ROOM_ID,
-    protocolVersion: "sharing-fs-v1",
+    protocolVersion: "sharing-fs-v2",
     eventLabel: EVENT_NAME,
     hostUid: "host",
     status: "open",
