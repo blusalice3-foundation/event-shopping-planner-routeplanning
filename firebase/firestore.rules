@@ -546,11 +546,16 @@ service cloud.firestore {
             && d.createdAt is timestamp
             && d.updatedAt == request.time;
         }
-        // A new offer by the writer, in a new document or in a settled one.
+        // A new offer by the writer, in a new document or in a settled one. The other
+        // side is a member of the room at that time: the taker an offer to give names,
+        // the holder of an offer to take. (The writer is one: see the allow lines.)
         function opens(d) {
           return d.status == 'open'
             && d.createdByUid == uid()
-            && d.createdAt == request.time;
+            && d.createdAt == request.time
+            && (d.kind == 'give'
+                ? (d.takerUid == null || d.takerUid in room(roomId).memberUids)
+                : d.holderUid in room(roomId).memberUids);
         }
         // Who answers an open offer: the taker of an offer to give (anyone but the
         // holder when no taker is named), the holder of an offer to take.

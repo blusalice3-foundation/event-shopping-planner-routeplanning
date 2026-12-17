@@ -978,6 +978,11 @@ rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-h
   残した申し出を、hostと相手が削除できること。期限切れのroomからの退出で、自分の申し出を削除できる
   こと。作成の途中（`initializing`）のroomでの申し出の拒否。itemの文書が無い申し出と、実行列に無い
   itemの申し出が、rulesでは通ること（端末が使わないことは、unitで確かめる）。
+- 2026-12-17に決まった点（`SHR-DEC-065`）: 相手（`give`の`takerUid`、`take`の`holderUid`）が、roomに
+  いない人、別のroomの人、退出した人、removeされた人である申し出の作成が、拒否されること。hostを
+  相手にした申し出と、参加し直した人を相手にした申し出が、通ること。開き直しでも、相手を確かめる
+  こと（相手がいない「誰でも」への開き直しは、通る）。相手が退出した後の、取り消しと受諾は、
+  rulesでは通ること。
 
 unit（段4、5、7、8、9）:
 

@@ -650,11 +650,17 @@ operation IDと履歴は持たない。同じ操作のやり直しは、文書�
   `memberUids`に含まれている間だけである（roomの`status`と期限は問わない。退出の書込の中の削除は、
   書込の前の`memberUids`で判定するので、通る。期限切れの後の退出でも通る）。退出またはremoveの後の
   人は、削除できない。hostは、いつでも削除できる。
-- rulesは、当事者（`give`の`takerUid`、`take`の`holderUid`）が`memberUids`に含まれることと、対象の
-  itemの文書があることを、検査しない（端末が確かめ、当事者がactive memberでない申し出と、端末に無い
-  itemの申し出を、使わない。5.11）。このため、不正なclientを使うmemberは、実在しないitemや人を
-  指す申し出を、いくつでも作れる（「文書の数が、人数×item数を超えない」は、正しいclientの場合で
-  ある）。作れるのは、roomのactive memberだけで、hostは、すべて削除できる。
+- 申し出を開く書込（作成と、開き直し）では、相手（`give`で名指しした`takerUid`、`take`の
+  `holderUid`）が、その時点のroom文書の`memberUids`に含まれること（2026-12-17、利用者の決定。
+  `SHR-DEC-065`。room文書は、もともと参照しているので、参照する文書は増えない）。「誰でも」の
+  `give`には、相手がいないので、この検査は無い。書く本人は、active memberである。取り消す、受ける、
+  断る、`done`では、相手を検査しない（相手が退出した後も、残った人は、取り消せる。退出した人の
+  申し出を受ける更新も、rulesでは通る。当事者がactive memberでない申し出は、端末が使わない。5.11）。
+- rulesは、対象のitemの文書があることを、検査しない（端末が確かめ、端末に無いitemの申し出を、
+  使わない。5.11。確かめると、writeごとに、参照する文書が1つ増える）。このため、不正なclientを
+  使うmemberは、実在しないitemを指す申し出を、いくつでも作れる（「文書の数が、人数×item数を
+  超えない」は、正しいclientの場合である）。作れるのは、roomのactive memberだけで、相手もmemberに
+  限られ、hostは、すべて削除できる。
 - `handoffId`: uid（Firebase Authenticationでは128文字まで）とitem ID（appでは36文字のUUID）を`_`で
   つないだものが、Firestoreの文書IDの上限（1,500 byte）に収まる。128文字のuidと、1,371 byteまでの
   item IDで、作成と受諾が通ることを確かめた（`-`、`_`、空白、日本語を含むitem IDも通る）。uidまたは
@@ -1362,7 +1368,10 @@ emulator上で、少なくとも次が拒否されることを試験する。
   write、server gateがOFFのときのwrite、当事者でもhostでもない人による削除。2026-12-17に決まった
   点（`SHR-DEC-060`、`SHR-DEC-062`）から: `accepted`の申し出の開き直し、受諾での`takerUid`の書き換え、
   開き直し以外での`createdAt`の変更、開き直しで`createdAt`をserver時刻にしない更新。`dayKey`が`days`に
-  無い申し出は、rulesでは拒否しない（通ることを確かめる）。
+  無い申し出は、rulesでは拒否しない（通ることを確かめる）。同じ日の決定（`SHR-DEC-065`）から:
+  相手（`give`の`takerUid`、`take`の`holderUid`）がroomのmemberでない申し出の作成と開き直し
+  （roomにいない人、別のroomの人、退出した人、removeされた人）。相手が退出した後の、取り消しと
+  受諾は、rulesでは拒否しない（通ることを確かめる）。
 - 追加で、2026-12-17に決まった点（`SHR-DEC-057`、`SHR-DEC-058`）から、通ることを確かめるもの:
   作成者による`url`と`protectionLevel`の変更、参加し直した人による、前に追加したitemの更新と削除。
 

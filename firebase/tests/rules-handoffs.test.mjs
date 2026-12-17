@@ -326,6 +326,100 @@ describe("offers: to give and to take (protocol 3.13, SHR-HAND-001/002)", () => 
   });
 });
 
+describe("the other side of an offer is a member of the room (protocol 3.13)", () => {
+  const seedOtherRoom = () =>
+    seedRoom(env, { roomId: "room-b", host: "erin", members: ["dave"] });
+
+  it("rejects an offer to give to an account that is not in the room", async () => {
+    await seedOtherRoom();
+    for (const taker of ["dave", "erin", "nobody"]) {
+      await denied(
+        setDoc(ref("alice", "alice"), giveData("alice", ITEM, taker)),
+      );
+    }
+    await allowed(
+      setDoc(ref("alice", "alice"), giveData("alice", ITEM, "host")),
+    );
+  });
+
+  it("rejects an offer to take from an account that is not in the room", async () => {
+    await seedOtherRoom();
+    for (const holder of ["dave", "erin", "nobody"]) {
+      await denied(setDoc(ref("bob", holder), takeData("bob", holder, ITEM)));
+    }
+    await allowed(setDoc(ref("bob", "host"), takeData("bob", "host", ITEM)));
+  });
+
+  it("rejects an offer to a member who left or was removed, and takes it once the member joined again", async () => {
+    await seedInvite(env, INVITE_A, R, "host");
+    await allowed(leaveRoom(dbOf(env, "bob"), "bob", R));
+    await allowed(removeMember(dbOf(env, "host"), R, "carol"));
+    for (const gone of ["bob", "carol"]) {
+      await denied(
+        setDoc(ref("alice", "alice"), giveData("alice", ITEM, gone)),
+      );
+      await denied(setDoc(ref("alice", gone), takeData("alice", gone, ITEM)));
+    }
+    await allowed(joinRoom(dbOf(env, "bob"), "bob", R, INVITE_A));
+    await allowed(
+      setDoc(ref("alice", "alice"), giveData("alice", ITEM, "bob")),
+    );
+    await allowed(
+      setDoc(ref("alice", "bob", "item-1"), takeData("alice", "bob", "item-1")),
+    );
+  });
+
+  it("checks the other side again when a settled offer is opened again", async () => {
+    await seedGive({
+      status: "declined",
+      respondedByUid: "bob",
+      rowVersion: 2,
+    });
+    await seedHandoff(
+      env,
+      R,
+      takeData("alice", "bob", "item-1", {
+        status: "cancelled",
+        rowVersion: 2,
+      }),
+    );
+    await allowed(leaveRoom(dbOf(env, "bob"), "bob", R));
+    for (const taker of ["bob", "nobody"]) {
+      await denied(
+        setDoc(
+          ref("alice", "alice"),
+          giveData("alice", ITEM, taker, { rowVersion: 3 }),
+        ),
+      );
+    }
+    // What Bob held cannot be asked for any more.
+    await denied(
+      setDoc(
+        ref("carol", "bob", "item-1"),
+        takeData("carol", "bob", "item-1", { rowVersion: 3 }),
+      ),
+    );
+    await allowed(
+      setDoc(
+        ref("alice", "alice"),
+        giveData("alice", ITEM, null, { rowVersion: 3 }),
+      ),
+    );
+  });
+
+  it("does not check it for a cancel or an answer: the app ignores the offers of whoever left", async () => {
+    await seedGive();
+    await seedHandoff(env, R, takeData("carol", "bob", "item-1"));
+    await seedHandoff(env, R, giveData("bob", "item-2", "carol"));
+    await allowed(leaveRoom(dbOf(env, "bob"), "bob", R));
+    await allowed(updateDoc(ref("alice", "alice"), cancelled(2)));
+    await allowed(updateDoc(ref("carol", "bob", "item-1"), cancelled(2)));
+    await allowed(
+      updateDoc(ref("carol", "bob", "item-2"), accepted("carol", 2)),
+    );
+  });
+});
+
 describe("reading offers (SHR-HAND-003, SHR-SEC-005)", () => {
   beforeEach(async () => {
     await seedGive();

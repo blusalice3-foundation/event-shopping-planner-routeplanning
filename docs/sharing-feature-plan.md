@@ -3658,12 +3658,26 @@ production用projectには、触れていない。pushもしていない。
 - 段4、段10へ送ったもの: 退出のとき、「誰でも」の申し出を受けた人は、`takerUid`に書かれないので、
   `holderUid`、`takerUid`のほかに、`respondedByUid`が自分の申し出も読んで削除するかどうか
   （protocol 5.7は、`holderUid`と`takerUid`だけを挙げている。rulesは、どちらの形も通す）。
-- 利用者の判断が要る点（決めていない。rulesは、protocolの文のとおり、検査しない側にしてある）:
+- 段1のcommit（`ec6b658`）の時点で、利用者の判断が要る点として挙げたもの:
   - rulesは、申し出の当事者（`give`の`takerUid`、`take`の`holderUid`）がroomのmemberであることと、
-    対象のitemの文書があることを、確かめない（protocol 5.11は、端末が確かめる、としている）。
-    このため、手を加えたclientを使うmemberは、実在しない人やitemを指す申し出を、いくつでも
-    作れる（作れるのは、roomのactive memberだけで、hostは、すべて削除できる）。当事者がmemberで
-    あることは、room文書の`memberUids`で見られるので、参照する文書を増やさずに、rulesへ足せる。
-    itemの文書があることを確かめると、writeごとに、参照する文書が1つ増える。
+    対象のitemの文書があることを、確かめていなかった（protocol 5.11は、端末が確かめる、として
+    いる）。このため、手を加えたclientを使うmemberは、実在しない人やitemを指す申し出を、いくつでも
+    作れた。→ 下の「段1の後の決定」で、相手がmemberであることだけを、rulesへ足した。itemの文書が
+    あることは、確かめないままである（確かめると、writeごとに、参照する文書が1つ増える）。
   - uidが`_`を含むと、`{holderUid}_{itemId}`の文書IDから、2つを一意には分けられない（rulesは、
     分けずに比べるだけなので、困らない。Firebase Authenticationが発行するuidは、`_`を含まない）。
+    決めることは、残っていない。
+- 段1の後の決定（2026-12-17。`SHR-DEC-065`。段1のcommitの次のcommit）: 利用者が、申し出の相手が
+  roomのmemberであることを、rulesでも確かめる、と決めた。
+  - rules: 申し出を開く書込（作成と、開き直し）で、`give`で名指しした`takerUid`、または`take`の
+    `holderUid`が、room文書の`memberUids`に含まれることを求める。参照する文書は、増えない。
+    取り消す、受ける、断る、`done`では、確かめない（相手が退出した後も、残った人が取り消せる
+    ようにするため）。
+  - 変えたfile: `firebase/firestore.rules`、`firebase/tests/rules-handoffs.test.mjs`（5件を足した）、
+    要件（8.1の`SHR-DEC-065`）、protocol（3.13、6.2）、検証計画（6.2f）、この文書。
+  - 検査: `npm run test:sharing-rules`（emulator）は、358件が通過、失敗0件、skip 0件。
+    `npm run typecheck`、`npm run lint`、`npm run test:encoding`、変えたfileの`npx prettier --check`は、
+    通過。`test:sharing-client`は、流し直していない（段2までは、roomの作成で失敗する）。性能は、
+    測っていない（性能未確認）。
+  - 段4へ送ったもの: clientは、相手がmemberでない申し出を、書く前に断る（protocol 5.11の
+    `handoff_target_gone`）。rulesが拒否した場合の扱いも、段4で決める。
