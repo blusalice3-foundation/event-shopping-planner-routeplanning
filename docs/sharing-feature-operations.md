@@ -13,8 +13,9 @@
 > 2026-12-16に、productionの準備と最初の有効化の手順の案を、13章へ足した。案であり、13章の手順は、
 > 1つも実行していない。
 >
-> 2026-12-17に、server契約を`sharing-fs-v2`へ切り替える手順の案を、14章へ足した。案であり、14章の
-> 手順は、1つも実行していない（test用projectでも、production用projectでも）。
+> 2026-12-17に、server契約を`sharing-fs-v2`へ切り替える手順の案を、14章へ足した。同じ日に、test用
+> projectで、14.2の2から8を1回通した（14.5）。production用projectでは、14章の手順を、1つも実行して
+> いない。
 
 ## 1. 運用原則
 
@@ -1172,10 +1173,10 @@ repositoryへ書かない。
 
 ## 14. `sharing-fs-v2`への切り替え（案。2026-12-17）
 
-状態: 案。この章の手順は、test用projectでも、production用projectでも、1つも実行していない。codeと
-rulesは、branch `claude/sharing-multi-device-recovery`にあり、emulatorでの試験だけを行った
-（検証計画6.2d）。productionへのdeploy、`sharingConfig/runtime`の書き換え、clientの配信は、利用者の
-承認の後に、別の作業として行う。
+状態: 案。2026-12-17に、test用projectで、14.2の2から8を1回通した（14.5。v1のroomを残す場合と、
+14.3の戻し方は、通していない）。production用projectでは、この章の手順を、1つも実行していない。codeと
+rulesは、branch `claude/sharing-multi-device-recovery`にある（試験は、検証計画6.2d）。productionへの
+deploy、`sharingConfig/runtime`の書き換え、clientの配信は、利用者の承認の後に、別の作業として行う。
 
 ### 14.1 何が変わるか
 
@@ -1236,9 +1237,50 @@ rulesとclientを同時に非互換にする変更なので（5章の原則の�
   そのroomを追わない。hostが、v2のclientからv1のroomを終了できるかは、確かめていない（rulesは、
   hostによる終了と後始末の削除を、版によらず通す。画面の操作は、試していない）。
 - Service Workerの更新で、v1のbuildが端末に残る時間（7.1の注意）。その間の端末は、上の表示で
-  止まる。
-- 切り替えのrehearsal（test用project）。行っていない。
-- 4で、rulesだけをdeployしたとき、v1のclient（gateが閉じている間）に出る表示。gateが閉じているので
-  「共有の受付を、運用側で止めています」になる見込みだが、確かめていない。
+  止まる。rehearsalの2台は、開き直して「保存して更新準備」を押し、tabを閉じて開き直すと、すぐに
+  新しいbuildになった（14.5）。tabを開いたままの端末と、installしたPWAでは、確かめていない。
+- 14.3の戻し方。rehearsalでは、通していない。
+- `protocolVersions`にv1が無い状態での、v1のclientの「アプリを更新してから」の表示。rehearsalでは、
+  v1のroomを残さなかったので、出る場面が無かった（unitの結果だけである）。
 - 1日の無料枠への影響（routeを戻すための読取、hostだけの文書の読取。8.6に足していない。測って
   いない）。
+
+### 14.5 test用projectでのrehearsal（2026-12-17）
+
+記録は、`artifacts/sharing-v2-switch-rehearsal-20261217/README.md`にある（時刻ごとの操作と結果。
+project ID、account、room ID、招待の秘密、配信先のaddressは、書いていない）。production用projectには、
+触れていない。
+
+- 範囲（利用者の決定）: 最小。v1のroomは、切り替えの前に終了した。v1のroomを残す場合と、14.3の
+  戻し方は、通していない。
+- 端末: hostはPCのChrome、memberはUSBでつないだAndroidのChrome（別のGoogle account）。dataは、
+  作り物のevent（60件。全itemにURL、表から取り込んだ印、作り物の表のaddress）。
+- 切り替え前のclientは、mainの`65b49b3`（v1）、切り替え後は、`5703232`（v2）。rulesは、それぞれの
+  `firebase/firestore.rules`を、rulesだけdeployした（index定義は、同じである）。受付設定の文書の
+  書き換えは、利用者がconsoleで行った。
+- 通った手順: v1で、作成、参加、同期を確かめた後、14.2の2（hostがroomを終了）、3（gateを閉じる）、
+  4（v2のrules）、5（`protocolVersions`を`["sharing-fs-v2"]`に）、6（v2のclientの配信と、2台の更新）、
+  7（gateを開く）、8（確認）を、この順で行った。gateを閉じてから開くまでは、8分ほどだった。
+- 分かったこと:
+  - gateを閉じている間、v1のclientも、v2のclientも、作成は「共有の受付を、運用側で止めています。
+    時間をおいて、もう一度お試しください。」で止まった。4の直後（rulesだけがv2）のv1のclientも、同じ
+    表示だった（14.4に見込みとして書いていた点）。
+  - 8の確認: v2で、作成と参加ができた。memberの購入の記録で、hostの画面の保護設定が「保護なし」から
+    「削除のみ許可」になった。memberとhostのそれぞれで、端末の結び付けを外し、新しいeventとして
+    取り込み直すと、URL、保護設定、地図、hall、自分の実行リストが戻った。hostでは、表のURL、シート名、
+    最後に取り込んだ日時も戻り、「アイテム更新」が、表のURLを尋ねずに取得を始めた（配信先に`/api`が
+    無いので、取得そのものは失敗する）。
+  - 切り替えの前に取り込んだevent（v1。端末のitemにURLが無い）を、v2のroomへ結び付けると、URLと
+    保護設定が、roomの内容になった。
+- 手順の上の注意（productionで行うときに、参加者へ伝えること）:
+  - appの更新は、開き直して出る「保存して更新準備」を押し、そのappのtabとwindowをすべて閉じてから、
+    開き直す。
+  - 切り替えの前に終了したroomは、memberの端末の一覧に「共有中」と出たまま残る。開くと「終了して
+    います」と出る。「一覧から外す」で外す（eventは残る）。
+  - 新しいroomへ参加するとき、前のroomで取り込んだeventがあれば、「結び付ける」を選ぶと、eventが
+    増えない（同じ名前の地図は、roomの内容に置き換わる）。
+- 確かめていないもの: 実際の別の端末（同じaccountで、保存内容の無いbrowser）でのloginからの復旧と、
+  hostの2台目が地図を送らないこと。既にあるeventへ結び付けたときの、回る順番を尋ねる画面。実際の
+  表での「アイテム更新」。読取と書込の回数。
+- 終わった後のtest用project: rulesは全拒否。Firestoreは、受付設定の文書だけ（`protocolVersions`は
+  `["sharing-fs-v2"]`のまま）。配信先には、`5703232`の共有ONのbuildがある（期限は2026-12-24）。

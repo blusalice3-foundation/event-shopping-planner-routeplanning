@@ -821,11 +821,24 @@ clientとemulator（`npm run test:sharing-client`）:
   表の場所が戻り、「アイテム更新」が表のURLを尋ねずに始まる。表の行がitemと照合され（itemが増減
   しない）、変更がroomへ届く。表の応答は、試験が差し替えている。
 
-確かめていないもの（2026-12-17）:
+test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-rehearsal-20261217/README.md`、
+要約は実行計画10.9と運用計画14.5）:
 
-- 実際のGoogle account、実際のFirestore、実機（Android）、production用のproject。
-- 実際の表（Googleのspreadsheet）での「アイテム更新」。
-- `sharing-fs-v1`から`sharing-fs-v2`への切り替えの手順（運用計画14章。rehearsalしていない）。
+- 実際のGoogle accountの2つ、test用projectのFirestore、PCのChromeとAndroidのChromeで、`sharing-fs-v1`
+  から`sharing-fs-v2`への切り替え（運用計画14.2の2から8）を1回通した。
+- v2で、作成、参加、memberの購入の記録による保護設定の引き上げ（hostの画面で「削除のみ許可」）、
+  既にあるevent（URLが無い）へ結び付けたときにURLと保護設定がroomの内容になることを見た。
+- memberとhostのそれぞれで、端末の結び付けを外し、新しいeventとして取り込み直して、URL、保護設定、
+  地図、hall、自分の実行リスト、hostでは表の場所が戻ることを見た。
+
+確かめていないもの（2026-12-17。上の確認の後）:
+
+- production用のproject。
+- 実際の別の端末（同じaccountで、保存内容の無いbrowser）での、loginからの復旧。hostの2台目が地図を
+  送らないこと。既にあるeventへ結び付けたときの、回る順番を尋ねる画面（どれも、emulatorの試験
+  だけである）。
+- 実際の表（Googleのspreadsheet）での「アイテム更新」（test用の配信先に`/api`が無い）。
+- 切り替えのうち、v1のroomを残したまま進めた場合の見え方と、戻し方（運用計画14.3、14.4）。
 - 性能4群（15章）と、読み書き回数（運用計画8.6）。routeを戻すための読取と、hostだけの文書の読取の
   回数は、測っていない。
 - 同じaccountの2つの端末を同時に使ったときの動き（後から書いた方が残る、という決まりの確認は、

@@ -3350,11 +3350,19 @@ Node.js 24.19.0、npm 11.19.0。
 
 ### 10.6 確かめていないこと
 
-- 実際のGoogle account、実際のFirestore、実機（Android）での動作。試験は、開発機のunit、integration、
-  Firebaseのemulator、emulatorにつないだChromiumだけで行った。
+2026-12-17のrehearsal（10.9）で、実際のGoogle account、test用projectのFirestore、Androidの実機での
+動作の一部と、切り替えの手順を確かめた。下は、その後も残っているものである。
+
+- 実際の別の端末（同じaccountで、保存内容の無いbrowser）での、loginからの復旧。rehearsalでは、同じ
+  端末で、結び付けを外して取り込み直した。hostの2台目が地図を送らないこと（`SHR-DEV-001`）と、既に
+  あるeventへ結び付けたときの、回る順番を尋ねる画面は、実物では見ていない（emulatorの試験だけで
+  ある）。
 - 実際の表（Googleのspreadsheet）での、別の端末からの「アイテム更新」。browser試験は、表の応答を
-  差し替えている。修正プランの目的のうち、この1点は、実物で確かめていない。
-- `sharing-fs-v2`への切り替えの手順（運用計画14章）。rehearsalしていない。
+  差し替えている。rehearsalでは、表の場所が戻り、表のURLを尋ねずに取得を始めることまでを見た
+  （test用の配信先に`/api`が無いので、取得は失敗する）。修正プランの目的のうち、この1点は、実物で
+  確かめていない。
+- `sharing-fs-v2`への切り替えのうち、v1のroomを残したまま進めた場合の見え方と、戻し方（運用計画
+  14.3、14.4）。productionでの切り替え。
 - 性能4群。測っていない（性能未確認）。共有を使わないときの経路では、itemのlinkの判定（文字列の
   検査）を足した。
 - 読み書き回数（運用計画8.6）。測り直していない。増える読取: 自分のrouteを比べるための一覧の取得
@@ -3385,6 +3393,36 @@ Node.js 24.19.0、npm 11.19.0。
 
 1. 利用者による、差分と文面（設計16.1）の確認。
 2. mainへ入れる（記録用のbranchとの、文書の合わせを含む）。pushとPRは、利用者の承認の後に行う。
-3. test用projectでの確認（実際のaccountの2つの端末、実際の表）と、切り替えのrehearsal。
+3. test用projectでの確認と、切り替えのrehearsal。2026-12-17に、最小の範囲で1回行った（10.9）。
+   残り: 実際の別の端末でのloginからの復旧、実際の表での「アイテム更新」。
 4. 運用計画14章の手順での、productionの切り替え（利用者の承認の後）。
 5. release候補のcommitでの判定（trace matrix 16章の状態は、`NOT RUN`である）。
+
+### 10.9 test用projectでの切り替えのrehearsal（2026-12-17）
+
+利用者の指示（productionの前に、test用projectでrehearsalする）で行った。時刻ごとの記録は、
+`artifacts/sharing-v2-switch-rehearsal-20261217/README.md`、手順の上の注意は、運用計画14.5にある。
+production用projectには、触れていない。pushもしていない。
+
+- 利用者の決定: 範囲は最小（v1のroomは切り替えの前に終了する。v1のroomを残す場合と、戻し方は
+  行わない）。端末は、hostがPCのChrome、もう1台がUSBでつないだAndroid。test用projectへの操作
+  （rulesのdeploy、配信先へのbuildの配置、最後の文書の削除）は、まとめて承認を得た。受付設定の文書の
+  書き換え（4回）は、利用者がconsoleで行った。loginは、2台とも前回のものが残っていた。
+- 使ったもの: v1のclientはmainの`65b49b3`、v2のclientは`5703232`（どちらも、`D:\`の一時作業ツリーで、
+  test用projectの接続設定を使って`npm run build:release-a`で作った）。dataは、作り物のevent（60件）。
+- 結果: 運用計画14.2の2から8が、書いてある順で通った。
+  - v1: 作成、参加、取り込み、hostの購入の記録がAndroidへ届くこと、終了。
+  - 切り替え: gateを閉じた後は、v1のclientでも、v2のrulesを置いた後のv1のclientでも、v2のclientでも、
+    作成が「共有の受付を、運用側で止めています。…」で止まった。2台は、「保存して更新準備」の後に
+    tabを閉じて開き直すと、v2のbuildになった。
+  - v2: 作成、参加（v1のときのeventへ結び付けると、URLと保護設定がroomの内容になった）、memberの
+    購入の記録でhostの保護設定が「削除のみ許可」になること。memberとhostのそれぞれで、結び付けを
+    外して新しいeventとして取り込み直すと、URL、保護設定、地図、hall、自分の実行リストが戻った。
+    hostでは、表のURL、シート名、最後に取り込んだ日時も戻った（端末の保存内容と、「アイテム更新」が
+    表のURLを尋ねないことで確かめた）。
+- 見つけた不具合: 無い。codeは、変えていない。
+- 片付け: roomを終了し、rulesを全拒否へ戻し、`sharingRooms`、`sharingInvites`、`sharingUsers`を
+  削除した。一時作業ツリーとbuildは、消した（空のfolder `D:\esp-v2-rehearsal-builds`だけ、道具の
+  保護で消せずに残った）。受付設定の文書の`protocolVersions`は、`["sharing-fs-v2"]`のままである。
+  2台の端末には、v2のbuildと、作り物のeventが残っている。
+- 性能は、測っていない（性能未確認）。読取と書込の回数も、測っていない。

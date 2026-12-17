@@ -1,0 +1,1984 @@
+{
+  "kind": "event-shopping-planner-backup",
+  "version": 1,
+  "exportedAt": "2026-12-17T00:00:00.000Z",
+  "eventSettings": {
+    "blockDetectionSettings": {}
+  },
+  "data": {
+    "eventLists": {
+      "切り替え確認用イベント": [
+        {
+          "id": "rehearsal-1",
+          "circle": "確認サークル1",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "01a",
+          "title": "確認用の本1",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/1",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:2a83ba96d80e7df5"
+        },
+        {
+          "id": "rehearsal-2",
+          "circle": "確認サークル2",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "02a",
+          "title": "確認用の本2",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/2",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:e4a3ccf3d612c5db"
+        },
+        {
+          "id": "rehearsal-3",
+          "circle": "確認サークル3",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "03a",
+          "title": "確認用の本3",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/3",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:73cc0723f3219a97"
+        },
+        {
+          "id": "rehearsal-4",
+          "circle": "確認サークル4",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "04a",
+          "title": "確認用の本4",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/4",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:96bc5ba8c65540a3"
+        },
+        {
+          "id": "rehearsal-5",
+          "circle": "確認サークル5",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "05a",
+          "title": "確認用の本5",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/5",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:e98689fadf571ee2"
+        },
+        {
+          "id": "rehearsal-6",
+          "circle": "確認サークル6",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "06a",
+          "title": "確認用の本6",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/6",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:4c5ec82b9848f50a"
+        },
+        {
+          "id": "rehearsal-7",
+          "circle": "確認サークル7",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "07a",
+          "title": "確認用の本7",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/7",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:7e360e87b64283fe"
+        },
+        {
+          "id": "rehearsal-8",
+          "circle": "確認サークル8",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "08a",
+          "title": "確認用の本8",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/8",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:2c7a0749fa646a9e"
+        },
+        {
+          "id": "rehearsal-9",
+          "circle": "確認サークル9",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "09a",
+          "title": "確認用の本9",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/9",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:4526770ce861e655"
+        },
+        {
+          "id": "rehearsal-10",
+          "circle": "確認サークル10",
+          "eventDate": "1日目",
+          "block": "東A",
+          "number": "10a",
+          "title": "確認用の本10",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "example.invalid/circle/10",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:f70e3c9af09e47a8"
+        },
+        {
+          "id": "rehearsal-11",
+          "circle": "確認サークル11",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "01a",
+          "title": "確認用の本11",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/11",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:92f13bd2bc241a82"
+        },
+        {
+          "id": "rehearsal-12",
+          "circle": "確認サークル12",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "02a",
+          "title": "確認用の本12",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/12",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:a698bb95e7259ce9"
+        },
+        {
+          "id": "rehearsal-13",
+          "circle": "確認サークル13",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "03a",
+          "title": "確認用の本13",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/13",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:f4b060b64c7a5f69"
+        },
+        {
+          "id": "rehearsal-14",
+          "circle": "確認サークル14",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "04a",
+          "title": "確認用の本14",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/14",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:69c8680291ab8575"
+        },
+        {
+          "id": "rehearsal-15",
+          "circle": "確認サークル15",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "05a",
+          "title": "確認用の本15",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/15",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:e7b744830602d340"
+        },
+        {
+          "id": "rehearsal-16",
+          "circle": "確認サークル16",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "06a",
+          "title": "確認用の本16",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/16",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:f9dee53358450b2a"
+        },
+        {
+          "id": "rehearsal-17",
+          "circle": "確認サークル17",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "07a",
+          "title": "確認用の本17",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/17",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:deb6894013772629"
+        },
+        {
+          "id": "rehearsal-18",
+          "circle": "確認サークル18",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "08a",
+          "title": "確認用の本18",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/18",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:47b4d3bb259265f0"
+        },
+        {
+          "id": "rehearsal-19",
+          "circle": "確認サークル19",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "09a",
+          "title": "確認用の本19",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/19",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:98a6ea68741f0ab4"
+        },
+        {
+          "id": "rehearsal-20",
+          "circle": "確認サークル20",
+          "eventDate": "1日目",
+          "block": "東B",
+          "number": "10a",
+          "title": "確認用の本20",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "example.invalid/circle/20",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:20ea4032ade3cf45"
+        },
+        {
+          "id": "rehearsal-21",
+          "circle": "確認サークル21",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "01a",
+          "title": "確認用の本21",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/21",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:71a8d5209ebc41e3"
+        },
+        {
+          "id": "rehearsal-22",
+          "circle": "確認サークル22",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "02a",
+          "title": "確認用の本22",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/22",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:20eb523a276138c3"
+        },
+        {
+          "id": "rehearsal-23",
+          "circle": "確認サークル23",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "03a",
+          "title": "確認用の本23",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/23",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:095ef068ae173eff"
+        },
+        {
+          "id": "rehearsal-24",
+          "circle": "確認サークル24",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "04a",
+          "title": "確認用の本24",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/24",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:e74abc569642da71"
+        },
+        {
+          "id": "rehearsal-25",
+          "circle": "確認サークル25",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "05a",
+          "title": "確認用の本25",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/25",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:195b5f99b23dcd0f"
+        },
+        {
+          "id": "rehearsal-26",
+          "circle": "確認サークル26",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "06a",
+          "title": "確認用の本26",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/26",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:62a278f6f0d2eff5"
+        },
+        {
+          "id": "rehearsal-27",
+          "circle": "確認サークル27",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "07a",
+          "title": "確認用の本27",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/27",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:751f22af4fee6be2"
+        },
+        {
+          "id": "rehearsal-28",
+          "circle": "確認サークル28",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "08a",
+          "title": "確認用の本28",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/28",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:44ae71b94e21bce1"
+        },
+        {
+          "id": "rehearsal-29",
+          "circle": "確認サークル29",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "09a",
+          "title": "確認用の本29",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/29",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:94b0ac5f6c950526"
+        },
+        {
+          "id": "rehearsal-30",
+          "circle": "確認サークル30",
+          "eventDate": "1日目",
+          "block": "東C",
+          "number": "10a",
+          "title": "確認用の本30",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "example.invalid/circle/30",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:78fe2b5257acf80a"
+        },
+        {
+          "id": "rehearsal-31",
+          "circle": "確認サークル31",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "01a",
+          "title": "確認用の本31",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/31",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:4fed3f72389c03ff"
+        },
+        {
+          "id": "rehearsal-32",
+          "circle": "確認サークル32",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "02a",
+          "title": "確認用の本32",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/32",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:79406b27e91c678c"
+        },
+        {
+          "id": "rehearsal-33",
+          "circle": "確認サークル33",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "03a",
+          "title": "確認用の本33",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/33",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:861e20cb3840fd12"
+        },
+        {
+          "id": "rehearsal-34",
+          "circle": "確認サークル34",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "04a",
+          "title": "確認用の本34",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/34",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:5ec78204894ec757"
+        },
+        {
+          "id": "rehearsal-35",
+          "circle": "確認サークル35",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "05a",
+          "title": "確認用の本35",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/35",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:56d6d5027467c0cf"
+        },
+        {
+          "id": "rehearsal-36",
+          "circle": "確認サークル36",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "06a",
+          "title": "確認用の本36",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/36",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:9118401ae50fe49d"
+        },
+        {
+          "id": "rehearsal-37",
+          "circle": "確認サークル37",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "07a",
+          "title": "確認用の本37",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/37",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:7515311f8e97940c"
+        },
+        {
+          "id": "rehearsal-38",
+          "circle": "確認サークル38",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "08a",
+          "title": "確認用の本38",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/38",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:4c3d080be3f5ad1c"
+        },
+        {
+          "id": "rehearsal-39",
+          "circle": "確認サークル39",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "09a",
+          "title": "確認用の本39",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/39",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:1cea647bad7acdf9"
+        },
+        {
+          "id": "rehearsal-40",
+          "circle": "確認サークル40",
+          "eventDate": "2日目",
+          "block": "東A",
+          "number": "10a",
+          "title": "確認用の本40",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "example.invalid/circle/40",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:6a6846b3c6e516c9"
+        },
+        {
+          "id": "rehearsal-41",
+          "circle": "確認サークル41",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "01a",
+          "title": "確認用の本41",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/41",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:875b439f47a12e31"
+        },
+        {
+          "id": "rehearsal-42",
+          "circle": "確認サークル42",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "02a",
+          "title": "確認用の本42",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/42",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:18cb13e9fdc8d761"
+        },
+        {
+          "id": "rehearsal-43",
+          "circle": "確認サークル43",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "03a",
+          "title": "確認用の本43",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/43",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:820a70e77deacd55"
+        },
+        {
+          "id": "rehearsal-44",
+          "circle": "確認サークル44",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "04a",
+          "title": "確認用の本44",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/44",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:90eaeb20ac64bed1"
+        },
+        {
+          "id": "rehearsal-45",
+          "circle": "確認サークル45",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "05a",
+          "title": "確認用の本45",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/45",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:c7f02737948dcb64"
+        },
+        {
+          "id": "rehearsal-46",
+          "circle": "確認サークル46",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "06a",
+          "title": "確認用の本46",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/46",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:81d714fd5c969e78"
+        },
+        {
+          "id": "rehearsal-47",
+          "circle": "確認サークル47",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "07a",
+          "title": "確認用の本47",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/47",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:2935be8e592c962a"
+        },
+        {
+          "id": "rehearsal-48",
+          "circle": "確認サークル48",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "08a",
+          "title": "確認用の本48",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/48",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:16ca069875d75da9"
+        },
+        {
+          "id": "rehearsal-49",
+          "circle": "確認サークル49",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "09a",
+          "title": "確認用の本49",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/49",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:e2d47c83b5017a1f"
+        },
+        {
+          "id": "rehearsal-50",
+          "circle": "確認サークル50",
+          "eventDate": "2日目",
+          "block": "東B",
+          "number": "10a",
+          "title": "確認用の本50",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "example.invalid/circle/50",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:49a6c84f297c4e8a"
+        },
+        {
+          "id": "rehearsal-51",
+          "circle": "確認サークル51",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "01a",
+          "title": "確認用の本51",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/51",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:c5d6cc7edcab105b"
+        },
+        {
+          "id": "rehearsal-52",
+          "circle": "確認サークル52",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "02a",
+          "title": "確認用の本52",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/52",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:ee7eeffe8ce68d85"
+        },
+        {
+          "id": "rehearsal-53",
+          "circle": "確認サークル53",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "03a",
+          "title": "確認用の本53",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/53",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:6250d34e0aaee9e9"
+        },
+        {
+          "id": "rehearsal-54",
+          "circle": "確認サークル54",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "04a",
+          "title": "確認用の本54",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/54",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:4ca7721aa2b7997e"
+        },
+        {
+          "id": "rehearsal-55",
+          "circle": "確認サークル55",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "05a",
+          "title": "確認用の本55",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/55",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:d6c636b49f50524c"
+        },
+        {
+          "id": "rehearsal-56",
+          "circle": "確認サークル56",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "06a",
+          "title": "確認用の本56",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/56",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:75f893919d8952bf"
+        },
+        {
+          "id": "rehearsal-57",
+          "circle": "確認サークル57",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "07a",
+          "title": "確認用の本57",
+          "price": 1000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/57",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:80a0a5519f1373d9"
+        },
+        {
+          "id": "rehearsal-58",
+          "circle": "確認サークル58",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "08a",
+          "title": "確認用の本58",
+          "price": 1500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/58",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:63529a415ef8dfbd"
+        },
+        {
+          "id": "rehearsal-59",
+          "circle": "確認サークル59",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "09a",
+          "title": "確認用の本59",
+          "price": 2000,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "https://example.invalid/circle/59",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:e84f62729ec95979"
+        },
+        {
+          "id": "rehearsal-60",
+          "circle": "確認サークル60",
+          "eventDate": "2日目",
+          "block": "東C",
+          "number": "10a",
+          "title": "確認用の本60",
+          "price": 500,
+          "purchaseStatus": "None",
+          "quantity": 1,
+          "remarks": "",
+          "priorityLevel": "none",
+          "protectionLevel": "none",
+          "url": "example.invalid/circle/60",
+          "source": "spreadsheet",
+          "sheetIdentityFingerprint": "sheet-v1:12:0903e1120ba89db8"
+        }
+      ]
+    },
+    "eventMetadata": {
+      "切り替え確認用イベント": {
+        "spreadsheetUrl": "https://docs.google.com/spreadsheets/d/rehearsal-made-up-sheet/edit",
+        "spreadsheetSheetName": "品目表",
+        "lastImportDate": "2026-12-17T00:00:00.000Z"
+      }
+    },
+    "executeModeItems": {
+      "切り替え確認用イベント": {
+        "1日目": [
+          "rehearsal-1",
+          "rehearsal-2",
+          "rehearsal-3",
+          "rehearsal-4",
+          "rehearsal-5"
+        ],
+        "2日目": [
+          "rehearsal-31",
+          "rehearsal-32",
+          "rehearsal-33",
+          "rehearsal-34",
+          "rehearsal-35"
+        ]
+      }
+    },
+    "dayModes": {
+      "切り替え確認用イベント": {
+        "1日目": "execute",
+        "2日目": "execute"
+      }
+    },
+    "mapData": {
+      "切り替え確認用イベント": {
+        "1日目マップ": {
+          "cells": [],
+          "mergedCells": [],
+          "maxRow": 13,
+          "maxCol": 14,
+          "blocks": [
+            {
+              "name": "東A",
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 12,
+              "endCol": 3,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 2,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 2,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 2,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 2,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 2,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 2,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 2,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 2,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東B",
+              "startRow": 1,
+              "startCol": 5,
+              "endRow": 12,
+              "endCol": 7,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 6,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 6,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 6,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 6,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 6,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 6,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 6,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 6,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 6,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 6,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東C",
+              "startRow": 1,
+              "startCol": 9,
+              "endRow": 12,
+              "endCol": 11,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 10,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 10,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 10,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 10,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 10,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 10,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 10,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 10,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 10,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 10,
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        },
+        "１日目マップ": {
+          "cells": [],
+          "mergedCells": [],
+          "maxRow": 13,
+          "maxCol": 14,
+          "blocks": [
+            {
+              "name": "東A",
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 12,
+              "endCol": 3,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 2,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 2,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 2,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 2,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 2,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 2,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 2,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 2,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東B",
+              "startRow": 1,
+              "startCol": 5,
+              "endRow": 12,
+              "endCol": 7,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 6,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 6,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 6,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 6,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 6,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 6,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 6,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 6,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 6,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 6,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東C",
+              "startRow": 1,
+              "startCol": 9,
+              "endRow": 12,
+              "endCol": 11,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 10,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 10,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 10,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 10,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 10,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 10,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 10,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 10,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 10,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 10,
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        },
+        "2日目マップ": {
+          "cells": [],
+          "mergedCells": [],
+          "maxRow": 13,
+          "maxCol": 14,
+          "blocks": [
+            {
+              "name": "東A",
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 12,
+              "endCol": 3,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 2,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 2,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 2,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 2,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 2,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 2,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 2,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 2,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東B",
+              "startRow": 1,
+              "startCol": 5,
+              "endRow": 12,
+              "endCol": 7,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 6,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 6,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 6,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 6,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 6,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 6,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 6,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 6,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 6,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 6,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東C",
+              "startRow": 1,
+              "startCol": 9,
+              "endRow": 12,
+              "endCol": 11,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 10,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 10,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 10,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 10,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 10,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 10,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 10,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 10,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 10,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 10,
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        },
+        "２日目マップ": {
+          "cells": [],
+          "mergedCells": [],
+          "maxRow": 13,
+          "maxCol": 14,
+          "blocks": [
+            {
+              "name": "東A",
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 12,
+              "endCol": 3,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 2,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 2,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 2,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 2,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 2,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 2,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 2,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 2,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東B",
+              "startRow": 1,
+              "startCol": 5,
+              "endRow": 12,
+              "endCol": 7,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 6,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 6,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 6,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 6,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 6,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 6,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 6,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 6,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 6,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 6,
+                  "value": 10
+                }
+              ]
+            },
+            {
+              "name": "東C",
+              "startRow": 1,
+              "startCol": 9,
+              "endRow": 12,
+              "endCol": 11,
+              "numberCells": [
+                {
+                  "row": 2,
+                  "col": 10,
+                  "value": 1
+                },
+                {
+                  "row": 3,
+                  "col": 10,
+                  "value": 2
+                },
+                {
+                  "row": 4,
+                  "col": 10,
+                  "value": 3
+                },
+                {
+                  "row": 5,
+                  "col": 10,
+                  "value": 4
+                },
+                {
+                  "row": 6,
+                  "col": 10,
+                  "value": 5
+                },
+                {
+                  "row": 7,
+                  "col": 10,
+                  "value": 6
+                },
+                {
+                  "row": 8,
+                  "col": 10,
+                  "value": 7
+                },
+                {
+                  "row": 9,
+                  "col": 10,
+                  "value": 8
+                },
+                {
+                  "row": 10,
+                  "col": 10,
+                  "value": 9
+                },
+                {
+                  "row": 11,
+                  "col": 10,
+                  "value": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mapRotationSettings": {},
+    "routeSettings": {},
+    "hallDefinitions": {
+      "切り替え確認用イベント": {
+        "1日目マップ": [
+          {
+            "id": "hall-1",
+            "name": "東館",
+            "vertices": [
+              {
+                "row": 1,
+                "col": 1
+              },
+              {
+                "row": 1,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 1
+              }
+            ]
+          }
+        ],
+        "１日目マップ": [
+          {
+            "id": "hall-1",
+            "name": "東館",
+            "vertices": [
+              {
+                "row": 1,
+                "col": 1
+              },
+              {
+                "row": 1,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 1
+              }
+            ]
+          }
+        ],
+        "2日目マップ": [
+          {
+            "id": "hall-2",
+            "name": "西館",
+            "vertices": [
+              {
+                "row": 1,
+                "col": 1
+              },
+              {
+                "row": 1,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 1
+              }
+            ]
+          }
+        ],
+        "２日目マップ": [
+          {
+            "id": "hall-2",
+            "name": "西館",
+            "vertices": [
+              {
+                "row": 1,
+                "col": 1
+              },
+              {
+                "row": 1,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 12
+              },
+              {
+                "row": 12,
+                "col": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "hallRouteSettings": {
+      "切り替え確認用イベント": {
+        "1日目マップ": {
+          "hallOrder": [
+            "hall-1"
+          ],
+          "hallVisitLists": [
+            {
+              "hallId": "hall-1",
+              "itemIds": [
+                "rehearsal-1",
+                "rehearsal-2",
+                "rehearsal-3",
+                "rehearsal-4",
+                "rehearsal-5"
+              ]
+            }
+          ]
+        },
+        "１日目マップ": {
+          "hallOrder": [
+            "hall-1"
+          ],
+          "hallVisitLists": [
+            {
+              "hallId": "hall-1",
+              "itemIds": [
+                "rehearsal-1",
+                "rehearsal-2",
+                "rehearsal-3",
+                "rehearsal-4",
+                "rehearsal-5"
+              ]
+            }
+          ]
+        },
+        "2日目マップ": {
+          "hallOrder": [
+            "hall-2"
+          ],
+          "hallVisitLists": [
+            {
+              "hallId": "hall-2",
+              "itemIds": [
+                "rehearsal-31",
+                "rehearsal-32",
+                "rehearsal-33",
+                "rehearsal-34",
+                "rehearsal-35"
+              ]
+            }
+          ]
+        },
+        "２日目マップ": {
+          "hallOrder": [
+            "hall-2"
+          ],
+          "hallVisitLists": [
+            {
+              "hallId": "hall-2",
+              "itemIds": [
+                "rehearsal-31",
+                "rehearsal-32",
+                "rehearsal-33",
+                "rehearsal-34",
+                "rehearsal-35"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "mapViewportSettings": {}
+  }
+}
