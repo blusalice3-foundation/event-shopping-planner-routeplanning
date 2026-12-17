@@ -123,7 +123,7 @@ import {
 import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 export const MEMBER_CONTENT_NOTICE =
-  "共有中のイベントでは、ほかの人が追加した品目の内容の変更・削除と、まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
+  "共有中のイベントでは、ほかの人が追加した品目の内容の変更・削除は、共有を作成した人と、その品目を追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
 export const UNSHAREABLE_NOTICE =
   "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
 export const OFFLINE_CONTENT_NOTICE =

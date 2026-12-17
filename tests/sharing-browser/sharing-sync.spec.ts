@@ -34,7 +34,7 @@ import {
 // another person added (a member's own items are in
 // `sharing-member-add.spec.ts`).
 const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、ほかの人が追加した品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。";
+  "共有中のイベントでは、ほかの人が追加した品目の内容の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。";
 const MEMBER_DELETE_REASON =
   "共有中のイベントでは、ほかの人が追加した品目の削除は、共有を作成した人と、その品目を追加した人だけができます。";
 const MEMBER_SHEET_UPDATE_REASON =

@@ -198,7 +198,7 @@ describe("sharedItemEntryRules", () => {
   // SHR-ADD-004：断る文は、ほかの人が追加した品目についての文として読める。
   it("words the refusals of the content and the deletion for another's item", () => {
     expect(MEMBER_CONTENT_REASON).toBe(
-      "共有中のイベントでは、ほかの人が追加した品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。",
+      "共有中のイベントでは、ほかの人が追加した品目の内容の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。",
     );
     expect(MEMBER_DELETE_REASON).toBe(
       "共有中のイベントでは、ほかの人が追加した品目の削除は、共有を作成した人と、その品目を追加した人だけができます。",
