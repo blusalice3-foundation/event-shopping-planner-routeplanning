@@ -43,10 +43,70 @@ describe("sharedItemChangeBlockedReason", () => {
     expect(
       sharedItemChangeBlockedReason("member", item, {
         ...item,
-        protectionLevel: "deletable",
         manualHallId: "east",
       }),
     ).toBeNull();
+  });
+
+  // SHR-DEV-003：購入の記録に伴う保護の引き上げ（保護なし→削除のみ許可）は、member にもできる。
+  it("lets a member's purchase raise the protection from none", () => {
+    for (const before of [
+      item,
+      { ...item, protectionLevel: "none" as const },
+      { ...item, source: "spreadsheet" as const },
+    ])
+      expect(
+        sharedItemChangeBlockedReason("member", before, {
+          ...before,
+          purchaseStatus: "Purchased",
+          protectionLevel: "deletable",
+        }),
+      ).toBeNull();
+  });
+
+  // SHR-DEV-003：URL と保護設定を手で変えられるのは、host だけ。
+  it("stops a member's change of the URL and of the protection by hand", () => {
+    for (const next of [
+      { ...item, url: "https://example.invalid/a" },
+      { ...item, protectionLevel: "deletable" as const },
+      { ...item, protectionLevel: "full" as const },
+      {
+        ...item,
+        purchaseStatus: "Purchased" as const,
+        protectionLevel: "full" as const,
+      },
+    ])
+      expect(sharedItemChangeBlockedReason("member", item, next)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+    // An item added in the app is fully protected: there is nothing to raise.
+    const added = { ...item, source: "app" as const };
+    expect(
+      sharedItemChangeBlockedReason("member", added, {
+        ...added,
+        purchaseStatus: "Purchased",
+        protectionLevel: "deletable",
+      }),
+    ).toBe(MEMBER_CONTENT_REASON);
+    expect(
+      sharedItemChangeBlockedReason("host", item, {
+        ...item,
+        url: "https://example.invalid/a",
+        protectionLevel: "full",
+      }),
+    ).toBeNull();
+  });
+
+  // SHR-DEV-001：URL は 2,000 文字まで。
+  it("stops a URL over the limit, with the reason", () => {
+    expect(
+      sharedItemChangeBlockedReason("host", item, {
+        ...item,
+        url: `https://example.invalid/${"a".repeat(2000)}`,
+      }),
+    ).toBe(
+      "共有中のイベントでは保存できません。URLが2,024文字あります（上限2,000文字）。",
+    );
   });
 
   it("lets the host change everything within the limits", () => {
@@ -80,7 +140,7 @@ describe("sharedItemChangeBlockedReason", () => {
     expect(
       sharedItemChangeBlockedReason("host", over, {
         ...over,
-        protectionLevel: "deletable",
+        manualHallId: "east",
       }),
     ).toBeNull();
   });

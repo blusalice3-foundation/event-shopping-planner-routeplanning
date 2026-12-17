@@ -25,6 +25,7 @@ const FIELD_LABELS: Readonly<Record<ItemEntryTextField, string>> = {
   block: "ブロック",
   number: "ナンバー",
   eventDate: "参加日",
+  url: "URL",
 };
 
 const count = (value: number): string => value.toLocaleString("ja-JP");

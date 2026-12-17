@@ -143,6 +143,18 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
     expectedVersion: record.rowVersion,
     fields: { ...purchaseFieldsOf(record.fields), ...over },
   });
+  /** A purchase that also raises the protection (SHR-DEV-003). */
+  const raising = (
+    record: ServerItemRecord,
+    over: Partial<ReturnType<typeof purchaseFieldsOf>>,
+  ): ItemOperation => ({
+    kind: "purchase",
+    raise: true,
+    operationId: `operation-${++operationCount}`,
+    itemId: record.itemId,
+    expectedVersion: record.rowVersion,
+    fields: { ...purchaseFieldsOf(record.fields), ...over },
+  });
   const recordOf = async (
     roomId: string,
     itemId: string,
@@ -307,6 +319,90 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
       expect((await recordOf(roomId, first.itemId)).fields.purchaseStatus).toBe(
         "SoldOut",
       );
+    });
+
+    // SHR-DEV-001／SHR-DEV-003：4項目は品目と一緒に保存され、member の購入の記録は保護を1段だけ上げられる。
+    it("keeps the four restored fields, and raises the protection with a member's purchase", async () => {
+      const source: ShoppingItem[] = [
+        {
+          ...items(1)[0],
+          url: "https://example.invalid/page",
+          source: "spreadsheet",
+          sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+        },
+        { ...items(2)[1], protectionLevel: "full" },
+      ];
+      const roomId = await openRoom(source);
+      const [first, second] = await serverOf("member").listItems(roomId);
+      expect(first.fields).toMatchObject({
+        url: "https://example.invalid/page",
+        protectionLevel: null,
+        source: "spreadsheet",
+        sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+      });
+      expect(second.fields).toMatchObject({
+        url: "",
+        protectionLevel: "full",
+        source: null,
+        sheetIdentityFingerprint: null,
+      });
+
+      const member = serverOf("member");
+      const results = await member.commitItemOperations(roomId, "member", [
+        raising(first, { purchaseStatus: "Purchased" }),
+        raising(second, { purchaseStatus: "Purchased" }),
+      ]);
+      expect(results.map((result) => result.outcome)).toEqual([
+        "applied",
+        "applied",
+      ]);
+      // Raised from "none"; a level that is set stays as it is.
+      expect((await recordOf(roomId, first.itemId)).fields).toMatchObject({
+        purchaseStatus: "Purchased",
+        protectionLevel: "deletable",
+        url: "https://example.invalid/page",
+      });
+      expect((await recordOf(roomId, second.itemId)).fields).toMatchObject({
+        purchaseStatus: "Purchased",
+        protectionLevel: "full",
+      });
+
+      // Only the host changes the URL and the level by themselves.
+      const now = await recordOf(roomId, first.itemId);
+      await expect(
+        member.commitItemOperations(roomId, "member", [
+          {
+            kind: "content",
+            operationId: "operation-url",
+            itemId: now.itemId,
+            expectedVersion: now.rowVersion,
+            fields: { ...contentFieldsOf(now.fields), url: "" },
+          },
+        ]),
+      ).rejects.toMatchObject({ code: "not_authorized" });
+      const [changed] = await serverOf("host").commitItemOperations(
+        roomId,
+        "host",
+        [
+          {
+            kind: "content",
+            operationId: "operation-host-url",
+            itemId: now.itemId,
+            expectedVersion: now.rowVersion,
+            fields: {
+              ...contentFieldsOf(now.fields),
+              url: "",
+              protectionLevel: "none",
+            },
+          },
+        ],
+      );
+      expect(changed.outcome).toBe("applied");
+      expect((await recordOf(roomId, first.itemId)).fields).toMatchObject({
+        url: "",
+        protectionLevel: "none",
+        purchaseStatus: "Purchased",
+      });
     });
 
     // 完了条件：権限のない構造変更が拒否される。

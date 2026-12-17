@@ -1374,7 +1374,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   type="text"
                   id="singleUrl"
                   value={singleUrl}
-                  onChange={(e) => setSingleUrl(e.target.value)}
+                  onChange={(e) => {
+                    if (!entryGate.acceptText("url", e.target.value)) return;
+                    setSingleUrl(e.target.value);
+                  }}
                   className={formInputClass}
                   placeholder="https://example.com"
                 />

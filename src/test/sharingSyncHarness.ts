@@ -207,11 +207,29 @@ function applyChanges(
     .map((item) => {
       const fields = updates.get(item.id);
       if (!fields) return item;
-      const { limitedPurchasedQuantity, ...rest } = fields;
+      const {
+        limitedPurchasedQuantity,
+        url,
+        protectionLevel,
+        source,
+        sheetIdentityFingerprint,
+        ...rest
+      } = fields;
       const updated: ShoppingItem = { ...item, ...rest };
       if (limitedPurchasedQuantity === null)
         delete updated.limitedPurchasedQuantity;
       else updated.limitedPurchasedQuantity = limitedPurchasedQuantity;
+      // "" and null remove the field, as the application does.
+      if (url) updated.url = url;
+      else if (url === "") delete updated.url;
+      if (protectionLevel) updated.protectionLevel = protectionLevel;
+      else if (protectionLevel === null) delete updated.protectionLevel;
+      if (source) updated.source = source;
+      else if (source === null) delete updated.source;
+      if (sheetIdentityFingerprint)
+        updated.sheetIdentityFingerprint = sheetIdentityFingerprint;
+      else if (sheetIdentityFingerprint === null)
+        delete updated.sheetIdentityFingerprint;
       return updated;
     });
   return [...next, ...changes.additions];

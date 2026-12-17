@@ -71,10 +71,13 @@ import {
 } from "../domain/sharedItem";
 import {
   applyItemChange,
+  changesRestoredFieldsOnly,
   diffItemChanges,
   isValidSharedItem,
   purchaseFieldsOf,
   touchedItemChanges,
+  withoutRaise,
+  withPurchaseOf,
   type ItemFieldChange,
   type ItemOperation,
   type ItemOperationChange,
@@ -886,6 +889,7 @@ export function createSharingSync(
           itemId: operation.itemId,
           kind: "purchase",
           fields: operation.fields,
+          ...(operation.raise ? { raise: true as const } : {}),
           expectedVersion: operation.expectedVersion,
           state: blocked
             ? "blocked"
@@ -1064,6 +1068,33 @@ export function createSharingSync(
   const heldChanges = (sync: ItemSync, local: ItemState): ItemFieldChange[] =>
     touchedItemChanges(sync.view.fields, local, serverState(sync)) ??
     diffItemChanges(serverState(sync), local);
+  /**
+   * Whether the server holds what the changes make of an item, as far as
+   * this device has a say in it. A raise of the protection is not asked
+   * about (SHR-DEV-003). Neither is, on a device that is not the host's, a
+   * difference in the fields a device is restored from (SHR-DEV-002): there
+   * the room's values stand.
+   */
+  const serverHolds = (
+    room: Room,
+    sync: ItemSync,
+    changes: readonly ItemFieldChange[],
+  ): boolean => {
+    const server = serverState(sync);
+    return sameState(
+      applyChanges(
+        server,
+        changes
+          .filter(
+            (change) =>
+              room.role === "host" ||
+              !changesRestoredFieldsOnly(change, server),
+          )
+          .map(withoutRaise),
+      ),
+      server,
+    );
+  };
   const scheduleApply = (room: Room): void => {
     if (room.applyRunning) {
       room.applyAgain = true;
@@ -1122,11 +1153,19 @@ export function createSharingSync(
           base &&
           local &&
           isValidSharedItem({ ...base, ...purchaseFieldsOf(local) });
+        // A level the app raised by itself, with the purchase it belonged to
+        // taken back before it was sent, is undone without a word: the user
+        // changed nothing of the content (SHR-DEV-003).
+        const told = changes.some(
+          (change) =>
+            change.kind !== "purchase" &&
+            !changesRestoredFieldsOnly(change, base),
+        );
         changes = kept ? purchases : [];
         sync.revert = true;
         room.needsApply.add(sync.itemId);
         scheduleApply(room);
-        notify(MEMBER_CONTENT_NOTICE, "warning");
+        if (told) notify(MEMBER_CONTENT_NOTICE, "warning");
       }
     } else if (
       (local !== null && !isValidSharedItem(local)) ||
@@ -1231,9 +1270,7 @@ export function createSharingSync(
       if (sameState(local, serverState(sync))) reconcile(room, sync, local);
       else {
         const changes = heldChanges(sync, local);
-        if (
-          sameState(applyChanges(serverState(sync), changes), serverState(sync))
-        ) {
+        if (serverHolds(room, sync, changes)) {
           // What this device changed is what the server holds as well (the
           // change arrived, and its answer was lost): the rest of the item
           // follows the server like an item this device did not change.
@@ -1377,11 +1414,7 @@ export function createSharingSync(
           base !== null &&
           local !== null &&
           (sync.queued.length > 0 || sync.inflight !== null);
-        add(
-          itemId,
-          local,
-          keepPurchase ? { ...base, ...purchaseFieldsOf(local) } : base,
-        );
+        add(itemId, local, keepPurchase ? withPurchaseOf(base, local) : base);
         continue;
       }
       if (sync.inflight || sync.queued.length) continue;
@@ -1485,10 +1518,7 @@ export function createSharingSync(
               serverState(sync),
             )
           : null;
-      if (
-        touched &&
-        sameState(applyChanges(serverState(sync), touched), serverState(sync))
-      )
+      if (touched && serverHolds(room, sync, touched))
         // The server holds what this device changed: nothing is left to ask.
         room.burst.synced += 1;
       else {

@@ -151,6 +151,11 @@ export interface OutboxRecord {
   kind: "purchase";
   /** The four fields of the purchase record after the change. */
   fields: unknown;
+  /**
+   * The change also raises the protection of the item from "none" to
+   * "deletable" (SHR-DEV-003). Absent: it does not.
+   */
+  raise?: true;
   /** The `rowVersion` the change was made on. */
   expectedVersion: number;
   state: OutboxState;

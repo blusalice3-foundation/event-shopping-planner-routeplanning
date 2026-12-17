@@ -17,6 +17,10 @@ export const SHARING_LIMITS = {
   block: 40,
   number: 40,
   eventDate: 40,
+  /** The URL of an item (SHR-DEV-001). Only its length is limited. */
+  url: 2000,
+  /** `sheet-v1:<n>:<16 hex digits>` is far shorter. */
+  sheetIdentityFingerprint: 64,
   quantityMin: 1,
   quantityMax: 999,
   priceMin: 0,
@@ -53,6 +57,11 @@ export interface ShareableItem {
   purchaseStatus?: string;
   limitedPurchasedQuantity?: number;
   priorityLevel?: string;
+  /** Checked when present (SHR-DEV-001). */
+  url?: string;
+  protectionLevel?: string;
+  source?: string;
+  sheetIdentityFingerprint?: string;
 }
 
 const SHARED_PURCHASE_STATUSES: readonly string[] = [
@@ -69,6 +78,12 @@ const SHARED_PRIORITY_LEVELS: readonly string[] = [
   "priority",
   "highest",
 ];
+const SHARED_PROTECTION_LEVELS: readonly string[] = [
+  "full",
+  "deletable",
+  "none",
+];
+const SHARED_ITEM_SOURCES: readonly string[] = ["spreadsheet", "app"];
 
 export type ItemIdProblem =
   | "not-a-string"
@@ -100,7 +115,16 @@ export type ItemShareabilityIssue =
   | { kind: "price"; index: number; itemId: string; value: unknown }
   /** The purchase state is not one the server accepts. */
   | { kind: "purchase-state"; index: number; itemId: string }
-  | { kind: "priority"; index: number; itemId: string };
+  | { kind: "priority"; index: number; itemId: string }
+  | {
+      kind: "url-too-long";
+      index: number;
+      itemId: string;
+      length: number;
+      limit: number;
+    }
+  /** The URL, the protection level or the sheet provenance has no known form. */
+  | { kind: "item-settings"; index: number; itemId: string };
 
 export interface EventShareability {
   /** True when the event can be shared as it is. */
@@ -203,6 +227,30 @@ export function findItemShareabilityIssues(
     (typeof priority !== "string" || !SHARED_PRIORITY_LEVELS.includes(priority))
   )
     issues.push({ kind: "priority", index, itemId });
+  const url: unknown = item.url;
+  if (typeof url === "string" && url.length > SHARING_LIMITS.url)
+    issues.push({
+      kind: "url-too-long",
+      index,
+      itemId,
+      length: url.length,
+      limit: SHARING_LIMITS.url,
+    });
+  const protection: unknown = item.protectionLevel;
+  const source: unknown = item.source;
+  const fingerprint: unknown = item.sheetIdentityFingerprint;
+  if (
+    (url !== undefined && typeof url !== "string") ||
+    (protection !== undefined &&
+      (typeof protection !== "string" ||
+        !SHARED_PROTECTION_LEVELS.includes(protection))) ||
+    (source !== undefined &&
+      (typeof source !== "string" || !SHARED_ITEM_SOURCES.includes(source))) ||
+    (fingerprint !== undefined &&
+      (typeof fingerprint !== "string" ||
+        fingerprint.length > SHARING_LIMITS.sheetIdentityFingerprint))
+  )
+    issues.push({ kind: "item-settings", index, itemId });
   return issues;
 }
 
@@ -281,5 +329,9 @@ export function describeShareabilityIssue(
       return `${row}: 購入の状態を共有できません（「限定購入」の購入数は、1以上で数量より少ない必要があります）。`;
     case "priority":
       return `${row}: 優先度を共有できません。`;
+    case "url-too-long":
+      return `${row}: URLが${issue.length.toLocaleString("ja-JP")}文字あります（上限${issue.limit.toLocaleString("ja-JP")}文字）。`;
+    case "item-settings":
+      return `${row}: URL、保護設定、または表との照合用の値を共有できません。`;
   }
 }

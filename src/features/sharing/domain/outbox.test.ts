@@ -56,6 +56,17 @@ describe("readOutboxRecord", () => {
     expect(readOutboxRecord(tried, "room")).toEqual(tried);
   });
 
+  // SHR-DEV-003：購入の記録に伴う保護の引き上げの印。無い記録は、引き上げなしとして読む。
+  it("reads the mark of a raise of the protection, and nothing else in its place", () => {
+    const raising = record({ raise: true });
+    expect(readOutboxRecord(raising, "room")).toEqual(raising);
+    expect(readOutboxRecord(record(), "room")).not.toHaveProperty("raise");
+    for (const raise of [false, "yes", 1, null])
+      expect(
+        readOutboxRecord({ ...record(), raise } as unknown, "room"),
+      ).toBeNull();
+  });
+
   // 読めない記録は、直さず、推測せず、送らない。
   it.each<[string, unknown]>([
     ["nothing", null],
@@ -115,6 +126,9 @@ describe("operationOfRecord", () => {
       expectedVersion: 3,
       fields: record().fields,
     });
+    expect(
+      operationOfRecord(readOutboxRecord(record({ raise: true }), "room")!),
+    ).toMatchObject({ kind: "purchase", operationId: "op-1", raise: true });
   });
 });
 

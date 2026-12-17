@@ -10,12 +10,14 @@ export type ItemEntryTextField =
   | "remarks"
   | "block"
   | "number"
-  | "eventDate";
+  | "eventDate"
+  | "url";
 
 export interface ItemEntryRules {
   /**
    * Why this device may not change the content of an item (circle, day,
-   * block, number, title, quantity, priority), or null when it may.
+   * block, number, title, quantity, priority, URL, protection level), or
+   * null when it may.
    */
   readonly contentBlockedReason: string | null;
   /** Why this device may not add an item, or null. */

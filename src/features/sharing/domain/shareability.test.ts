@@ -276,6 +276,59 @@ describe("the purchase state and the priority", () => {
     ]);
   });
 });
+
+// SHR-DEV-001：URL、保護設定、追加した方法、表との照合用の値。
+describe("the fields a device is restored from", () => {
+  const kinds = (overrides: Partial<ShareableItem>) =>
+    findItemShareabilityIssues(item(overrides), 0).map((issue) => issue.kind);
+
+  it("pass when the server would accept them", () => {
+    for (const overrides of [
+      { url: "" },
+      { url: "a".repeat(SHARING_LIMITS.url) },
+      // The URL is text: its form is not checked (it is only shown as a link
+      // when it is one).
+      { url: "javascript:alert(1)" },
+      { protectionLevel: "full" },
+      { protectionLevel: "deletable", source: "spreadsheet" },
+      { protectionLevel: "none", source: "app" },
+      {
+        sheetIdentityFingerprint: "a".repeat(
+          SHARING_LIMITS.sheetIdentityFingerprint,
+        ),
+      },
+    ])
+      expect(kinds(overrides)).toEqual([]);
+  });
+
+  it("are reported when the server would refuse them", () => {
+    expect(kinds({ url: "a".repeat(SHARING_LIMITS.url + 1) })).toEqual([
+      "url-too-long",
+    ]);
+    for (const overrides of [
+      { url: 1 as unknown as string },
+      { protectionLevel: "locked" },
+      { source: "import" },
+      {
+        sheetIdentityFingerprint: "a".repeat(
+          SHARING_LIMITS.sheetIdentityFingerprint + 1,
+        ),
+      },
+    ])
+      expect(kinds(overrides)).toEqual(["item-settings"]);
+  });
+
+  it("are described for the user", () => {
+    const { issues } = assessEventShareability([
+      item({ url: "a".repeat(2001), protectionLevel: "locked" }),
+    ]);
+    expect(issues.map(describeShareabilityIssue)).toEqual([
+      "1件目: URLが2,001文字あります（上限2,000文字）。",
+      "1件目: URL、保護設定、または表との照合用の値を共有できません。",
+    ]);
+  });
+});
+
 describe("isShareableEventLabel", () => {
   it("accepts 1 to 100 characters", () => {
     expect(isShareableEventLabel("C")).toBe(true);

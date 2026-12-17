@@ -111,10 +111,14 @@ describe("two devices in one room", () => {
         "number",
         "price",
         "priorityLevel",
+        "protectionLevel",
         "purchaseStatus",
         "quantity",
         "remarks",
+        "sheetIdentityFingerprint",
+        "source",
         "title",
+        "url",
       ].sort(),
     );
   });

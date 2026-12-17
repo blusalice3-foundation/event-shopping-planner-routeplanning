@@ -7,8 +7,18 @@
  * purchase update may change four fields only, and a content update must
  * leave those four as they are. One local change that touches both is
  * therefore sent as two operations.
+ *
+ * One thing crosses that line (SHR-DEV-003): the app raises the protection
+ * of an item from "none" to "deletable" when a purchase is recorded in the
+ * execute or focus mode. That raise travels with the purchase update that
+ * records the purchase (`raise`), so every member's device can make it.
+ * Every other change of the protection level is content, and the host's:
+ * also the same step from "none" to "deletable" when the purchase record
+ * stays as it is, so it never names anyone as the one who recorded a
+ * purchase.
  */
 import {
+  effectiveProtectionLevel,
   parseSharedItemFields,
   sharedItemFieldsEqual,
   type SharedItemFields,
@@ -29,7 +39,23 @@ export const CONTENT_FIELD_NAMES = [
   "title",
   "quantity",
   "priorityLevel",
+  "url",
+  "protectionLevel",
+  "source",
+  "sheetIdentityFingerprint",
 ] as const satisfies readonly (keyof SharedItemFields)[];
+
+/**
+ * The content fields a device is restored from (SHR-DEV-001). A device that
+ * is not the host's never has a say in them: what it holds of them when it
+ * links a room is replaced by the room's (SHR-DEV-002).
+ */
+export const RESTORED_FIELD_NAMES = [
+  "url",
+  "protectionLevel",
+  "source",
+  "sheetIdentityFingerprint",
+] as const satisfies readonly (typeof CONTENT_FIELD_NAMES)[number][];
 
 export type PurchaseFields = Pick<
   SharedItemFields,
@@ -42,11 +68,15 @@ export type ContentFields = Pick<
 
 export type ItemOperationKind = "create" | "content" | "purchase" | "delete";
 
-/** The four kinds, by what they carry (the values after the change). */
+/**
+ * The four kinds, by what they carry (the values after the change). `raise`
+ * on a purchase update: the protection goes to "deletable" if the item's
+ * level is "none" at that moment, and stays as it is otherwise.
+ */
 export type ItemOperationChange =
   | { kind: "create"; fields: SharedItemFields }
   | { kind: "content"; fields: ContentFields }
-  | { kind: "purchase"; fields: PurchaseFields }
+  | { kind: "purchase"; fields: PurchaseFields; raise?: true }
   | { kind: "delete" };
 
 /**
@@ -57,7 +87,7 @@ export type ItemOperationChange =
 export type ItemFieldChange =
   | { kind: "create"; fields: SharedItemFields }
   | { kind: "content"; fields: Partial<ContentFields> }
-  | { kind: "purchase"; fields: Partial<PurchaseFields> }
+  | { kind: "purchase"; fields: Partial<PurchaseFields>; raise?: true }
   | { kind: "delete" };
 
 /** One change of one item, as it is sent. */
@@ -109,6 +139,10 @@ export const contentFieldsOf = (fields: SharedItemFields): ContentFields => ({
   title: fields.title,
   quantity: fields.quantity,
   priorityLevel: fields.priorityLevel,
+  url: fields.url,
+  protectionLevel: fields.protectionLevel,
+  source: fields.source,
+  sheetIdentityFingerprint: fields.sheetIdentityFingerprint,
 });
 
 export const purchaseFieldsEqual = (
@@ -126,6 +160,64 @@ export const isValidSharedItem = (fields: SharedItemFields): boolean =>
   parseSharedItemFields(fields) !== null;
 
 /**
+ * Whether `to` holds the protection the app's raise leaves on `from`: the
+ * level "deletable" on an item whose level was "none" (set, or by default),
+ * together with a change of the purchase record. The server's rules accept
+ * this step of the level under a purchase update, and no other.
+ */
+export const isProtectionRaise = (
+  from: SharedItemFields,
+  to: SharedItemFields,
+): boolean =>
+  to.protectionLevel === "deletable" &&
+  effectiveProtectionLevel(from) === "none" &&
+  !purchaseFieldsEqual(from, to);
+
+/**
+ * `base` with the purchase record of `local`, and with the raise of the
+ * protection when `local` holds one: the part of a device's change that
+ * every member may make.
+ */
+export const withPurchaseOf = (
+  base: SharedItemFields,
+  local: SharedItemFields,
+): SharedItemFields => ({
+  ...base,
+  ...purchaseFieldsOf(local),
+  protectionLevel: isProtectionRaise(base, local)
+    ? local.protectionLevel
+    : base.protectionLevel,
+});
+
+/**
+ * The change without the raise of the protection. A raise that did not land
+ * is never put to the user as a question (SHR-DEV-003): whether the room
+ * holds what a device changed is told without it, and the device then
+ * follows the level the room holds.
+ */
+export const withoutRaise = (change: ItemFieldChange): ItemFieldChange =>
+  change.kind === "purchase" && change.raise
+    ? { kind: "purchase", fields: change.fields }
+    : change;
+
+/**
+ * Whether the content update changes nothing of `on` outside the fields a
+ * device is restored from (`RESTORED_FIELD_NAMES`).
+ */
+export const changesRestoredFieldsOnly = (
+  change: ItemFieldChange,
+  on: SharedItemFields | null,
+): boolean =>
+  change.kind === "content" &&
+  on !== null &&
+  CONTENT_FIELD_NAMES.every(
+    (name) =>
+      (RESTORED_FIELD_NAMES as readonly string[]).includes(name) ||
+      !(name in change.fields) ||
+      change.fields[name] === on[name],
+  );
+
+/**
  * The item after the change. Null: the item does not exist afterwards (a
  * delete), or the change cannot be applied to nothing.
  */
@@ -135,7 +227,14 @@ export function applyItemChange(
 ): SharedItemFields | null {
   if (change.kind === "create") return { ...change.fields };
   if (change.kind === "delete" || base === null) return null;
-  return { ...base, ...change.fields };
+  const next: SharedItemFields = { ...base, ...change.fields };
+  if (
+    change.kind === "purchase" &&
+    change.raise &&
+    effectiveProtectionLevel(base) === "none"
+  )
+    next.protectionLevel = "deletable";
+  return next;
 }
 
 /**
@@ -148,6 +247,10 @@ export function applyItemChange(
  * is "no such item"), or the touched fields do not fit what the server
  * holds (the result would break the item's own rules). The caller then
  * sends the change as a whole.
+ *
+ * A raise of the protection (`isProtectionRaise`) stays with the purchase
+ * update: sent again, it raises the level only if the item's level is
+ * "none" by then.
  */
 export function touchedItemChanges(
   base: SharedItemFields | null,
@@ -157,8 +260,9 @@ export function touchedItemChanges(
   if (base === null || wanted === null || server === null) return null;
   const content: Partial<ContentFields> = {};
   const purchase: Partial<PurchaseFields> = {};
+  const raise = isProtectionRaise(base, wanted);
   for (const name of CONTENT_FIELD_NAMES)
-    if (wanted[name] !== base[name])
+    if (wanted[name] !== base[name] && !(raise && name === "protectionLevel"))
       Object.assign(content, { [name]: wanted[name] });
   for (const name of PURCHASE_FIELD_NAMES)
     if (wanted[name] !== base[name])
@@ -168,7 +272,11 @@ export function touchedItemChanges(
   if (Object.keys(content).length)
     changes.push({ kind: "content", fields: content });
   if (Object.keys(purchase).length)
-    changes.push({ kind: "purchase", fields: purchase });
+    changes.push({
+      kind: "purchase",
+      fields: purchase,
+      ...(raise ? { raise: true as const } : {}),
+    });
   return changes;
 }
 
@@ -206,7 +314,8 @@ export function decideItemOperation(
       : { outcome: "conflict" };
   const sameState =
     operation.kind === "purchase"
-      ? purchaseFieldsEqual(current.fields, operation.fields)
+      ? // The raise is not part of it: the level the room holds stands.
+        purchaseFieldsEqual(current.fields, operation.fields)
       : operation.kind === "content"
         ? contentFieldsEqual(current.fields, operation.fields)
         : false;
@@ -219,7 +328,7 @@ export function decideItemOperation(
       rowVersion: current.rowVersion + 1,
       deleted: true,
     };
-  const fields = { ...current.fields, ...operation.fields };
+  const fields = applyItemChange(current.fields, operation) ?? current.fields;
   return isValidSharedItem(fields)
     ? {
         outcome: "write",
@@ -236,6 +345,9 @@ export function decideItemOperation(
  *
  * A change of the planned quantity together with the limited-purchase count
  * can be valid only in one order (the count must stay below the quantity).
+ *
+ * A raise of the protection (`isProtectionRaise`) goes with the purchase
+ * update: a content update that comes first leaves the level as it was.
  */
 export function diffItemChanges(
   from: SharedItemFields | null,
@@ -243,19 +355,22 @@ export function diffItemChanges(
 ): ItemOperationChange[] {
   if (to === null) return from === null ? [] : [{ kind: "delete" }];
   if (from === null) return [{ kind: "create", fields: { ...to } }];
-  const content: ItemOperationChange = {
-    kind: "content",
-    fields: contentFieldsOf(to),
-  };
+  const raise = isProtectionRaise(from, to);
+  const before: ContentFields = raise
+    ? { ...contentFieldsOf(to), protectionLevel: from.protectionLevel }
+    : contentFieldsOf(to);
   const purchase: ItemOperationChange = {
     kind: "purchase",
     fields: purchaseFieldsOf(to),
+    ...(raise ? { raise: true as const } : {}),
   };
+  const contentSame = contentFieldsEqual(from, before);
   if (purchaseFieldsEqual(from, to))
-    return contentFieldsEqual(from, to) ? [] : [content];
-  if (contentFieldsEqual(from, to)) return [purchase];
-  const contentFirst = isValidSharedItem({ ...from, ...contentFieldsOf(to) });
-  return contentFirst ? [content, purchase] : [purchase, content];
+    return contentSame ? [] : [{ kind: "content", fields: before }];
+  if (contentSame) return [purchase];
+  return isValidSharedItem({ ...from, ...before })
+    ? [{ kind: "content", fields: before }, purchase]
+    : [purchase, { kind: "content", fields: contentFieldsOf(to) }];
 }
 
 /** Consecutive pieces of at most `size` entries. */

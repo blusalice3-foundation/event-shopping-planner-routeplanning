@@ -1,4 +1,9 @@
-import type { PurchaseStatus, ShoppingItem } from "../../types/item";
+import type {
+  ItemSource,
+  ProtectionLevel,
+  PurchaseStatus,
+  ShoppingItem,
+} from "../../types/item";
 
 /**
  * Lets a feature bring changes that did not come from the user into an
@@ -6,6 +11,10 @@ import type { PurchaseStatus, ShoppingItem } from "../../types/item";
  * through the same queue as every other change, and it causes nothing that
  * belongs to a user's operation: no automatic change of `protectionLevel`,
  * no confirmation dialog, no check of the price, no notice of a failed save.
+ *
+ * The last four fields are those a device is restored from. Left out, the
+ * item keeps what it has; "" (the URL) and null (the others) remove the
+ * field from the item.
  */
 export interface ExternalItemFields {
   circle: string;
@@ -20,6 +29,10 @@ export interface ExternalItemFields {
   limitedPurchasedQuantity: number | null;
   price: number | null;
   remarks: string;
+  url?: string;
+  protectionLevel?: ProtectionLevel | null;
+  source?: ItemSource | null;
+  sheetIdentityFingerprint?: string | null;
 }
 
 export interface ExternalItemChanges {

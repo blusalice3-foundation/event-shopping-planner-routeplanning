@@ -22,11 +22,15 @@ const fields = (over: Partial<SharedItemFields> = {}): SharedItemFields => ({
   limitedPurchasedQuantity: null,
   price: 500,
   remarks: "",
+  url: "",
+  protectionLevel: null,
+  source: null,
+  sheetIdentityFingerprint: null,
   ...over,
 });
 
 describe("toSharedItemFields", () => {
-  // 送る項目は許可リストで選ぶ。URL、取込元、表示の順序などは送らない。
+  // 送る項目は許可リストで選ぶ。表示の順序、この端末のホールの選択などは送らない。
   it("takes the listed fields and nothing else", () => {
     const local: ShoppingItem = {
       ...shoppingItem("a", {
@@ -37,8 +41,13 @@ describe("toSharedItemFields", () => {
         price: null,
         remarks: "メモ",
       }),
-      url: "https://example.invalid/private",
-      sheetIdentityFingerprint: "fingerprint",
+      url: "https://example.invalid/page",
+      protectionLevel: "deletable",
+      source: "spreadsheet",
+      sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+      orderIndex: 7,
+      manualHallId: "east",
+      assignedTo: "だれか",
     };
     const before = structuredClone(local);
     const shared = toSharedItemFields(local);
@@ -55,10 +64,39 @@ describe("toSharedItemFields", () => {
         limitedPurchasedQuantity: 1,
         price: null,
         remarks: "メモ",
+        url: "https://example.invalid/page",
+        protectionLevel: "deletable",
+        source: "spreadsheet",
+        sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
       }),
     );
-    expect(JSON.stringify(shared)).not.toContain("example.invalid");
+    expect(JSON.stringify(shared)).not.toContain("east");
+    expect(JSON.stringify(shared)).not.toContain("だれか");
     expect(local).toEqual(before);
+  });
+
+  // SHR-DEV-001：未設定の4項目は、URL を ""、ほかを null として送る。
+  it("sends an unset URL as an empty text and the other three as null", () => {
+    expect(toSharedItemFields(shoppingItem("a"))).toMatchObject({
+      url: "",
+      protectionLevel: null,
+      source: null,
+      sheetIdentityFingerprint: null,
+    });
+  });
+
+  // アプリが保存時に落とす値（空白だけの URL、アプリで追加した品目の照合用の値）は、送る側でも同じに読む。
+  it("reads a blank URL and an app item's fingerprint the way the app keeps them", () => {
+    expect(toSharedItemFields({ ...shoppingItem("a"), url: "   " }).url).toBe(
+      "",
+    );
+    expect(
+      toSharedItemFields({
+        ...shoppingItem("a"),
+        source: "app",
+        sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+      }),
+    ).toMatchObject({ source: "app", sheetIdentityFingerprint: null });
   });
 
   it("fills the priority in and drops a count that belongs to another status", () => {
@@ -102,6 +140,34 @@ describe("parseSharedItemFields", () => {
     );
   });
 
+  // SHR-DEV-001：4項目を読む。sharing-fs-v2 より前にこの端末が保存した記録には無いので、未設定として読む。
+  it("reads the four restored fields, and reads them as unset when absent", () => {
+    const set = fields({
+      url: "https://example.invalid/page",
+      protectionLevel: "full",
+      source: "spreadsheet",
+      sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
+    });
+    expect(parseSharedItemFields(set)).toEqual(set);
+    const restored = [
+      "url",
+      "protectionLevel",
+      "source",
+      "sheetIdentityFingerprint",
+    ];
+    const older = Object.fromEntries(
+      Object.entries(fields()).filter(([name]) => !restored.includes(name)),
+    );
+    expect(Object.keys(older)).toHaveLength(11);
+    expect(parseSharedItemFields(older)).toEqual(fields());
+    expect(parseSharedItemFields(fields({ url: "  " }))).toEqual(fields());
+    expect(
+      parseSharedItemFields(
+        fields({ source: "app", sheetIdentityFingerprint: "sheet-v1:1:0" }),
+      ),
+    ).toEqual(fields({ source: "app" }));
+  });
+
   // 契約の外の値は、直さずに受け取りを断る。
   it("refuses a value outside the contract without repairing it", () => {
     for (const broken of [
@@ -134,6 +200,13 @@ describe("parseSharedItemFields", () => {
       { ...fields(), price: -1 },
       { ...fields(), price: "500" },
       { ...fields(), price: Number.POSITIVE_INFINITY },
+      { ...fields(), url: 1 },
+      { ...fields(), url: "a".repeat(2001) },
+      { ...fields(), protectionLevel: "locked" },
+      { ...fields(), protectionLevel: 1 },
+      { ...fields(), source: "import" },
+      { ...fields(), sheetIdentityFingerprint: 1 },
+      { ...fields(), sheetIdentityFingerprint: "a".repeat(65) },
     ])
       expect(parseSharedItemFields(broken)).toBeNull();
   });
@@ -157,12 +230,22 @@ describe("toLocalItem", () => {
       quantity: 3,
       limitedPurchasedQuantity: 2,
       priorityLevel: "highest",
+      url: "https://example.invalid/page",
+      protectionLevel: "none",
+      source: "spreadsheet",
+      sheetIdentityFingerprint: "sheet-v1:3:0123456789abcdef",
     });
     const local = toLocalItem("item-1", shared);
     expect(local.id).toBe("item-1");
     expect(toSharedItemFields(local)).toEqual(shared);
-    expect("limitedPurchasedQuantity" in toLocalItem("item-2", fields())).toBe(
-      false,
-    );
+    const plain = toLocalItem("item-2", fields());
+    for (const name of [
+      "limitedPurchasedQuantity",
+      "url",
+      "protectionLevel",
+      "source",
+      "sheetIdentityFingerprint",
+    ])
+      expect(name in plain).toBe(false);
   });
 });

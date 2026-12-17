@@ -420,6 +420,12 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
               else if (operation.kind === "purchase")
                 transaction.update(references[index], {
                   ...operation.fields,
+                  // The raise of the protection that goes with a purchase
+                  // (SHR-DEV-003): "deletable" when the level was "none",
+                  // and the level the item holds otherwise.
+                  ...(operation.raise
+                    ? { protectionLevel: decision.fields.protectionLevel }
+                    : {}),
                   ...management,
                   purchaseUpdatedByUid: uid,
                   purchaseUpdatedAt: serverTimestamp(),

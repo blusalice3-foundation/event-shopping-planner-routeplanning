@@ -26,11 +26,25 @@ const FIELD_LABELS: Readonly<Record<keyof SharedItemFields, string>> = {
   limitedPurchasedQuantity: "限定購入の購入数",
   price: "金額",
   remarks: "備考",
+  url: "URL",
+  protectionLevel: "保護設定",
+  source: "追加した方法",
+  sheetIdentityFingerprint: "表との照合用の値",
 };
 const PRIORITY_LABELS: Readonly<Record<string, string>> = {
   none: "なし",
   priority: "優先",
   highest: "最優先",
+};
+// The words of the protection button on an item.
+const PROTECTION_LABELS: Readonly<Record<string, string>> = {
+  full: "完全保護",
+  deletable: "削除のみ許可",
+  none: "保護なし",
+};
+const SOURCE_LABELS: Readonly<Record<string, string>> = {
+  spreadsheet: "表から取り込み",
+  app: "アプリで追加",
 };
 const KIND_TEXT: Readonly<Record<SyncAttentionKind, string>> = {
   conflict:
@@ -53,6 +67,13 @@ const show = (
   if (name === "purchaseStatus")
     return PURCHASE_STATUS_LABELS[fields.purchaseStatus];
   if (name === "priorityLevel") return PRIORITY_LABELS[fields.priorityLevel];
+  if (name === "protectionLevel" || name === "source") {
+    if (value === null) return "未設定";
+    return (
+      (name === "source" ? SOURCE_LABELS : PROTECTION_LABELS)[String(value)] ??
+      String(value)
+    );
+  }
   if (value === null) return "未入力";
   return value === "" ? "（空）" : String(value);
 };

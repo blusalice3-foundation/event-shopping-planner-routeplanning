@@ -72,6 +72,7 @@ describe("sharedItemEntryRules", () => {
     ["block", SHARING_LIMITS.block],
     ["number", SHARING_LIMITS.number],
     ["eventDate", SHARING_LIMITS.eventDate],
+    ["url", SHARING_LIMITS.url],
   ] as const)(
     "takes %s up to its limit and refuses one more",
     (field, limit) => {
@@ -91,6 +92,9 @@ describe("sharedItemEntryRules", () => {
     );
     expect(sharedTextLimitReason("remarks")).toBe(
       "共有中のイベントでは、備考は2,000文字までです。",
+    );
+    expect(sharedTextLimitReason("url")).toBe(
+      "共有中のイベントでは、URLは2,000文字までです。",
     );
   });
 

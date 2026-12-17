@@ -250,6 +250,10 @@ describe("resumeRoomCreation", () => {
           limitedPurchasedQuantity: null,
           price: item.price,
           remarks: item.remarks,
+          url: "",
+          protectionLevel: null,
+          source: null,
+          sheetIdentityFingerprint: null,
         },
       })),
     );
