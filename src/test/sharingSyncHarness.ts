@@ -18,7 +18,10 @@ import {
   planExternalMapLayout,
   readExternalEventMapSource,
 } from "../features/consistency/domain/externalMapLayout";
-import { planExternalRoutes } from "../features/consistency/domain/externalRoutes";
+import {
+  planExternalRouteItems,
+  planExternalRoutes,
+} from "../features/consistency/domain/externalRoutes";
 import type { HandoffMoveOutcome } from "../features/sharing/data/sharingHandoffSync";
 import {
   createSharingSync,
@@ -346,6 +349,8 @@ export interface SyncDevice {
   handoffMoves: Array<{ dayKey: string; itemId: string; move: string }>;
   /** While set, the application answers every such change with it. */
   moveAnswer: HandoffMoveOutcome | null;
+  /** The user is in the middle of an operation on the lists. */
+  operating: boolean;
 }
 
 /** The maps, halls, per-day settings and execute lists of a device's event. */
@@ -638,6 +643,7 @@ export function createSyncDevice(
     handoffRecords,
     handoffMoves: [],
     moveAnswer: null,
+    operating: false,
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
@@ -823,23 +829,28 @@ export function createSyncDevice(
               ? {}
               : {
                   routes: {
-                    async moveItem(name, move) {
-                      if (device.moveAnswer) return device.moveAnswer;
-                      const draft = structuredClone(device.snapshot());
-                      const days = (draft.executeModeItems[name] ??
-                        {}) as Record<string, string[]>;
-                      const list = days[move.dayKey] ?? [];
-                      const held = list.includes(move.itemId);
-                      if (held === (move.move === "add")) return "unchanged";
-                      draft.executeModeItems[name] = {
-                        ...days,
-                        [move.dayKey]: held
-                          ? list.filter((id) => id !== move.itemId)
-                          : [...list, move.itemId],
-                      };
-                      device.handoffMoves.push({ ...move });
-                      adopt(draft);
-                      return "moved";
+                    userIsOperating: () => device.operating,
+                    // The application's own planner, on the device's data.
+                    async changeRouteItems(name, dayKey, changes) {
+                      if (device.moveAnswer)
+                        return changes.map(() => device.moveAnswer!);
+                      const planned = planExternalRouteItems(
+                        structuredClone(device.snapshot()),
+                        name,
+                        dayKey,
+                        changes,
+                      );
+                      changes.forEach((change, index) => {
+                        if (planned.outcomes[index] === "moved")
+                          device.handoffMoves.push({
+                            dayKey,
+                            itemId: change.itemId,
+                            move: change.kind,
+                          });
+                      });
+                      if (!planned.plan.skipCommit)
+                        adopt(planned.plan.snapshot);
+                      return planned.outcomes;
                     },
                   },
                 }),

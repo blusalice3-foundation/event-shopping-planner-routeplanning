@@ -31,6 +31,45 @@ export interface ExternalRouteChange {
   }>;
 }
 
+/**
+ * A change of one item's place in the execute list of a day (sharing: an item
+ * handed over between the members of a room). The item is named by its ID.
+ */
+export type ExternalRouteItemChange =
+  /**
+   * Into the list, at the place the order of the halls gives it (as an item
+   * added from the map): after the last item of its hall and priority, or
+   * with the items of its space when the list holds that space already.
+   */
+  | { kind: "add"; itemId: string }
+  /** Out of the list. Nothing else of the list moves. */
+  | { kind: "remove"; itemId: string }
+  /**
+   * To another place of the list it is in: before or after the visit of
+   * `referenceItemId`. Refused where the user's own insertion at a place is
+   * (another hall or priority), and when the list does not hold the item.
+   */
+  | {
+      kind: "place";
+      itemId: string;
+      referenceItemId: string;
+      position: "before" | "after";
+    };
+
+/** What became of one `ExternalRouteItemChange`. */
+export type ExternalRouteItemOutcome =
+  /** The list was changed. */
+  | "moved"
+  /** The list already was as the change wants it. */
+  | "unchanged"
+  /** The change cannot be made: the event or the day does not hold the item. */
+  | "refused"
+  /**
+   * Not until the user has settled something (a day that is stored twice):
+   * the same change can be asked for again.
+   */
+  | "later";
+
 export interface ExternalRoutePort {
   /**
    * Asks for the routes of days of one event to be replaced. `compute` is
@@ -47,4 +86,23 @@ export interface ExternalRoutePort {
       current: ExternalEventMapSource,
     ) => readonly ExternalRouteChange[] | null,
   ): Promise<void>;
+  /**
+   * Asks for items to be put into, taken out of, or moved inside the execute
+   * list of one day, one after the other, as one saved change. Each is worked
+   * out from the event as it is saved at that moment. The mode of the day is
+   * not changed and nobody is asked. Resolves with what became of each
+   * change, in order; rejects when the change could not be saved.
+   */
+  changeRouteItems(
+    eventName: string,
+    day: string,
+    changes: readonly ExternalRouteItemChange[],
+  ): Promise<readonly ExternalRouteItemOutcome[]>;
+  /**
+   * Whether the user is in the middle of an operation on the lists: a drag,
+   * choosing the end of a range, or an open dialog or menu. A change the
+   * user did not ask for at this moment waits until it is over, so that the
+   * rows do not move under the hand (the judgment of the candidate filter).
+   */
+  userIsOperating(): boolean;
 }

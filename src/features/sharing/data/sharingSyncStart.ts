@@ -46,9 +46,15 @@ export function startSharingSync(
           // routes, so they exist where routes are shared.
           placements: runtime,
           // The handoffs name days and execute lists, so they exist where
-          // routes are shared. Nothing changes this device's execute lists
-          // yet: the application offers no way to (plan 11.3, stage 5).
-          handoffs: { store: runtime },
+          // routes are shared. An item handed over goes into, or comes out
+          // of, this device's execute list where the application offers the
+          // way to (SHR-HAND-008, 016); without it nothing is changed.
+          handoffs: {
+            store: runtime,
+            ...(application.changeRouteItems && application.userIsOperating
+              ? { routes: application as ExternalRoutePort }
+              : {}),
+          },
         }
       : {}),
     ...(sheet ? { hostState: { application: sheet, store: runtime } } : {}),

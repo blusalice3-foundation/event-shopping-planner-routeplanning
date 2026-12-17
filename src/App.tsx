@@ -675,6 +675,7 @@ const App: React.FC = () => {
   const placementFilterState = placementFilter.state;
   const hiddenCandidateItemIds = placementFilter.hiddenItemIds;
   const setHiddenByOthers = placementFilter.setHidden;
+  const userIsOperatingOnLists = placementFilter.userIsOperating;
   // 地図の cell へ出す印。他のメンバーの回る順番を表示している間は、そのメンバーの印を出さない
   // （線と訪問地点で示しているため）。
   const mapMemberPlacements = useMapMemberPlacements(
@@ -795,9 +796,16 @@ const App: React.FC = () => {
         requestExternal,
       ),
       // 自分の回る順番。同じアカウントの別の端末が送ったものを戻すときに使う。
-      ...createExternalRoutePort(requestExternal),
+      // 受け渡しで、実行列へ品目を足す・外すときにも使う。外すほうは、
+      // 利用者の操作中（ドラッグ、範囲選択、ダイアログ）は待つ。
+      ...createExternalRoutePort(requestExternal, userIsOperatingOnLists),
     });
-  }, [isInitialized, applicationRawRef, requestExternal]);
+  }, [
+    isInitialized,
+    applicationRawRef,
+    requestExternal,
+    userIsOperatingOnLists,
+  ]);
   // 共有の画面が、イベントの地図・ホール・日ごとの設定を読むための入口。
   const readSharingEventMaps = useCallback(
     (eventName: string) =>

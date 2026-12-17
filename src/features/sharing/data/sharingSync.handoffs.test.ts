@@ -36,7 +36,7 @@ import {
   type RoomHandoffView,
 } from "../domain/handoffs";
 import { SharingServerError } from "../domain/serverErrors";
-import { HANDOFF_RETRY_MS } from "./sharingHandoffSync";
+import { HANDOFF_HOLD_CHECK_MS, HANDOFF_RETRY_MS } from "./sharingHandoffSync";
 import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "./sharingSync";
 
@@ -720,7 +720,62 @@ describe("the offers a device does not use", () => {
 });
 
 describe("the change of the own execute list", () => {
-  it("waits while the user is in the middle of something, and is made afterwards", async () => {
+  it("takes an item out only once the user's operation is over (a drag, a range, a dialog)", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    host.operating = true;
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS * 2);
+    // The rows do not move under the hand, however long it takes.
+    expect(listOf(host)).toEqual(["a", "b"]);
+    expect(host.handoffMoves).toEqual([]);
+    expect(host.handoffRecords.get(ROOM_ID)).toMatchObject({ applied: {} });
+
+    host.operating = false;
+    await clock.settle(HANDOFF_HOLD_CHECK_MS);
+
+    expect(listOf(host)).toEqual(["b"]);
+    expect(host.handoffMoves).toEqual([
+      { dayKey: DAY, itemId: "a", move: "remove" },
+    ]);
+  });
+
+  it("puts a received item in at once, also during an operation of the user", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    // The dialog of the offer is open while the member accepts in it.
+    member.operating = true;
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+
+    expect(listOf(member)).toContain("a");
+    expect(member.handoffMoves).toEqual([
+      { dayKey: DAY, itemId: "a", move: "add" },
+    ]);
+  });
+
+  it("does not hold back what comes in behind an item that waits to go out", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    host.operating = true;
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    // The host asks for an item of the member's list meanwhile.
+    await host.sync.proposeHandoff(ROOM_ID, take("c", "member"));
+    await settle();
+
+    expect(listOf(host)).toContain("a");
+    expect(listOf(host)).toContain("c");
+
+    host.operating = false;
+    await clock.settle(HANDOFF_HOLD_CHECK_MS);
+    expect(listOf(host)).not.toContain("a");
+    expect(listOf(host)).toContain("c");
+  });
+
+  it("is asked for again when the application cannot make it yet, and is made afterwards", async () => {
     const [host, member] = await three();
     await host.sync.proposeHandoff(ROOM_ID, give("a"));
     host.moveAnswer = "later";

@@ -3,6 +3,7 @@ import type { ExternalHallRef } from "../../../app/ports/ExternalMapLayoutPort";
 import type {
   ExternalHallGroup,
   ExternalRouteChange,
+  ExternalRouteItemChange,
 } from "../../../app/ports/ExternalRoutePort";
 import type { PersistenceSnapshot } from "../../../app/ports/PersistenceCommandPort";
 import {
@@ -20,7 +21,7 @@ import {
   validateSnapshotReferences,
   validateSnapshotStructure,
 } from "../../../utils/appBackup";
-import { planExternalRoutes } from "./externalRoutes";
+import { planExternalRouteItems, planExternalRoutes } from "./externalRoutes";
 
 const DAY1 = "1日目";
 const DAY2 = "2日目";
@@ -308,5 +309,271 @@ describe("planExternalRoutes", () => {
       planExternalRoutes(snapshot(), "missing", [change({})]).skipCommit,
     ).toBe(true);
     expect(planExternalRoutes(snapshot(), "event", []).skipCommit).toBe(true);
+  });
+});
+
+describe("planExternalRouteItems", () => {
+  /** A space the app reads as none when it compares days. */
+  const WIDE_SPACE = String.fromCharCode(0x3000);
+  /** Day 1 with more items: 7 shares the space of 1, 8 is of the west hall. */
+  const wide = (execute: string[]): PersistenceSnapshot => {
+    const source = snapshot();
+    source.eventLists.event.push(
+      item("7", { number: "1" }),
+      item("8", { block: "B" }),
+    );
+    source.executeModeItems.event[DAY1] = execute;
+    return source;
+  };
+  const hallOrder = (source: PersistenceSnapshot, ...ids: string[]) => {
+    day1Context(source).hallOrder = ids.map((hallId) => ({
+      hall: { kind: "map", mapKey: MAP1, hallId },
+      priority: "none",
+    }));
+    return source;
+  };
+  const run = (
+    changes: readonly ExternalRouteItemChange[],
+    source: PersistenceSnapshot = snapshot(),
+    day = DAY1,
+  ) => planExternalRouteItems(structuredClone(source), "event", day, changes);
+  const list = (result: ReturnType<typeof run>, day = DAY1): string[] =>
+    result.plan.snapshot.executeModeItems.event[day];
+  const add = (itemId: string): ExternalRouteItemChange => ({
+    kind: "add",
+    itemId,
+  });
+  const remove = (itemId: string): ExternalRouteItemChange => ({
+    kind: "remove",
+    itemId,
+  });
+  const place = (
+    itemId: string,
+    position: "before" | "after",
+    referenceItemId: string,
+  ): ExternalRouteItemChange => ({
+    kind: "place",
+    itemId,
+    referenceItemId,
+    position,
+  });
+
+  describe("an item that comes in", () => {
+    it("goes after the last item of its hall and priority", () => {
+      const result = run([add("3")], wide(["1", "2"]));
+      expect(result.outcomes).toEqual(["moved"]);
+      expect(result.plan.skipCommit).toBeFalsy();
+      expect(list(result)).toEqual(["1", "3", "2"]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("goes where the order of the halls puts its hall when the list holds none of it", () => {
+      const eastFirst = run([add("1")], hallOrder(wide(["2"]), "east", "west"));
+      expect(list(eastFirst)).toEqual(["1", "2"]);
+      const westFirst = run([add("1")], hallOrder(wide(["2"]), "west", "east"));
+      expect(list(westFirst)).toEqual(["2", "1"]);
+      noErrors(eastFirst.plan.snapshot);
+      noErrors(westFirst.plan.snapshot);
+    });
+
+    it("joins the items of its space that the list holds", () => {
+      const result = run([add("7")], wide(["1", "3", "2"]));
+      expect(result.outcomes).toEqual(["moved"]);
+      expect(list(result)).toEqual(["1", "7", "3", "2"]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("does not take the other items of its space along", () => {
+      const result = run([add("1")], wide(["2"]));
+      expect(list(result)).not.toContain("7");
+    });
+
+    it("is named by the list of its hall afterwards, as after an edit", () => {
+      const result = run([add("3")], wide(["1", "2"]));
+      const listed = day1Context(result.plan.snapshot).hallVisitLists.flatMap(
+        (entry) => entry.itemIds,
+      );
+      expect(listed).toContain("3");
+    });
+
+    it("commits nothing when the list holds it already", () => {
+      const result = run([add("1")]);
+      expect(result.outcomes).toEqual(["unchanged"]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+
+    it("is refused when the event does not hold it, or it is of another day", () => {
+      const result = run([add("gone"), add("4")]);
+      expect(result.outcomes).toEqual(["refused", "refused"]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+
+    it("starts the list of a day that has none, with or without a map", () => {
+      const third = run([add("6")], snapshot(), DAY3);
+      expect(third.outcomes).toEqual(["moved"]);
+      expect(list(third, DAY3)).toEqual(["6"]);
+      noErrors(third.plan.snapshot);
+      const second = run([add("5"), add("4")], snapshot(), DAY2);
+      expect(second.outcomes).toEqual(["moved", "moved"]);
+      expect([...list(second, DAY2)].sort()).toEqual(["4", "5"]);
+      noErrors(second.plan.snapshot);
+    });
+
+    it("comes in while the map of the day has to be chosen", () => {
+      const source = wide(["1"]);
+      source.mapData.event = { [MAP1]: dayMap(), "1日目マップ2": dayMap() };
+      source.eventConsistency.event.days[DAY1].selectedMapKey = null;
+      const result = run([add("2")], source);
+      expect(result.outcomes).toEqual(["moved"]);
+      expect([...list(result)].sort()).toEqual(["1", "2"]);
+    });
+  });
+
+  describe("an item that goes out", () => {
+    it("leaves alone, and the rest keeps its order", () => {
+      const result = run([remove("3")], wide(["1", "3", "2"]));
+      expect(result.outcomes).toEqual(["moved"]);
+      expect(list(result)).toEqual(["1", "2"]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("leaves the place of its space to the items that stay", () => {
+      // 1 leads its space; 7 stays, at the place the space had.
+      const result = run([remove("1")], wide(["1", "3", "7", "2"]));
+      expect(list(result)).toEqual(["7", "3", "2"]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("is not named by a list of a hall afterwards", () => {
+      const first = run([add("3")], wide(["1", "2"]));
+      const result = run([remove("3")], first.plan.snapshot);
+      const listed = day1Context(result.plan.snapshot).hallVisitLists.flatMap(
+        (entry) => entry.itemIds,
+      );
+      expect(listed).not.toContain("3");
+      noErrors(result.plan.snapshot);
+    });
+
+    it("commits nothing when the list does not hold it", () => {
+      const result = run([remove("2"), remove("gone")]);
+      expect(result.outcomes).toEqual(["unchanged", "unchanged"]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+  });
+
+  describe("an item that is put at a place", () => {
+    it("moves before or after an item of its hall and priority", () => {
+      const before = run([place("3", "before", "1")], wide(["1", "3", "2"]));
+      expect(before.outcomes).toEqual(["moved"]);
+      expect(list(before)).toEqual(["3", "1", "2"]);
+      const after = run([place("1", "after", "3")], wide(["1", "3", "2"]));
+      expect(after.outcomes).toEqual(["moved"]);
+      expect(list(after)).toEqual(["3", "1", "2"]);
+      noErrors(before.plan.snapshot);
+      noErrors(after.plan.snapshot);
+    });
+
+    it("is refused next to an item of another hall", () => {
+      const result = run([place("3", "after", "2")], wide(["1", "3", "2"]));
+      expect(result.outcomes).toEqual(["refused"]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+
+    it("is refused when the list holds not both items", () => {
+      const result = run(
+        [
+          place("3", "before", "1"),
+          place("1", "before", "3"),
+          place("1", "before", "1"),
+          place("gone", "before", "1"),
+        ],
+        wide(["1", "2"]),
+      );
+      expect(result.outcomes).toEqual([
+        "refused",
+        "refused",
+        "refused",
+        "refused",
+      ]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+
+    it("commits nothing when the item is at that place already", () => {
+      const result = run([place("3", "after", "1")], wide(["1", "3", "2"]));
+      expect(result.outcomes).toEqual(["unchanged"]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+  });
+
+  it("makes several changes one after the other, as one plan", () => {
+    const result = run(
+      [add("3"), place("3", "before", "1"), remove("2"), add("gone"), add("8")],
+      wide(["1", "2"]),
+    );
+    expect(result.outcomes).toEqual([
+      "moved",
+      "moved",
+      "moved",
+      "refused",
+      "moved",
+    ]);
+    expect(list(result)).toEqual(["3", "1", "8"]);
+    noErrors(result.plan.snapshot);
+  });
+
+  it("commits nothing when the changes lead back to the list as it was", () => {
+    const result = run([add("3"), remove("3")], wide(["1", "2"]));
+    expect(result.outcomes).toEqual(["moved", "moved"]);
+    expect(result.plan.skipCommit).toBe(true);
+  });
+
+  it("does not change the mode of a day, another day, the items, nor another event", () => {
+    const source = wide(["1", "2"]);
+    const result = run([add("3"), remove("2")], source);
+    const next = result.plan.snapshot;
+    expect(next.dayModes).toEqual(source.dayModes);
+    expect(next.executeModeItems.event[DAY2]).toEqual([]);
+    expect(next.executeModeItems.other).toEqual(source.executeModeItems.other);
+    expect(next.eventLists).toEqual(source.eventLists);
+    expect(next.mapData).toEqual(source.mapData);
+    expect(next.hallDefinitions).toEqual(source.hallDefinitions);
+  });
+
+  it("takes the day as the event writes it", () => {
+    const source = snapshot();
+    // The same day, written with a space around it.
+    source.eventLists.event = (source.eventLists.event as ShoppingItem[]).map(
+      (entry) =>
+        entry.eventDate === DAY3
+          ? { ...entry, eventDate: `${WIDE_SPACE}${DAY3} ` }
+          : entry,
+    );
+    const result = run([add("6")], source, DAY3);
+    expect(result.outcomes).toEqual(["moved"]);
+    expect(
+      Object.values(result.plan.snapshot.executeModeItems.event).flat(),
+    ).toContain("6");
+  });
+
+  it("waits while a day is stored twice", () => {
+    const source = wide(["1"]);
+    source.executeModeItems.event[`${DAY1}${WIDE_SPACE}`] = ["2"];
+    const result = run([add("3"), remove("1")], source);
+    expect(result.outcomes).toEqual(["later", "later"]);
+    expect(result.plan.skipCommit).toBe(true);
+    expect(result.plan.snapshot.executeModeItems).toEqual(
+      source.executeModeItems,
+    );
+  });
+
+  it("refuses everything for an event the device does not have, and nothing for no change", () => {
+    const missing = planExternalRouteItems(snapshot(), "missing", DAY1, [
+      add("1"),
+    ]);
+    expect(missing.outcomes).toEqual(["refused"]);
+    expect(missing.plan.skipCommit).toBe(true);
+    const none = planExternalRouteItems(snapshot(), "event", DAY1, []);
+    expect(none.outcomes).toEqual([]);
+    expect(none.plan.skipCommit).toBe(true);
   });
 });

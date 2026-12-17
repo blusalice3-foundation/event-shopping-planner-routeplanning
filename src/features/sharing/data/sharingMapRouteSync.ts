@@ -118,7 +118,7 @@ export interface MapRouteDependencies {
    * Writes a route into the event. Without it the account's own route is
    * never brought back from the room, and every route is sent as before.
    */
-  routes?: ExternalRoutePort;
+  routes?: Pick<ExternalRoutePort, "applyRoutes">;
   codec: MapCodec;
   store: MapRouteStore;
   newId(): string;

@@ -3,6 +3,8 @@ import type { ExternalHallRef } from "../../../app/ports/ExternalMapLayoutPort";
 import type {
   ExternalHallGroup,
   ExternalRouteChange,
+  ExternalRouteItemChange,
+  ExternalRouteItemOutcome,
 } from "../../../app/ports/ExternalRoutePort";
 import type { PersistenceSnapshot } from "../../../app/ports/PersistenceCommandPort";
 import {
@@ -17,18 +19,32 @@ import {
   MAPLESS_HALL_KEY,
   type DayMapData,
   type HallDefinition,
+  type HallRouteSettings,
 } from "../../../types/map";
+import {
+  buildExecutionPlacementVisitKey,
+  findExecutionPlacementGroupTailAnchor,
+  isSameExecutionPlacementGroup,
+  type ExecutionPlacementContext,
+} from "../../../utils/executionPlacement";
 import { recordEntry, setOwnValue } from "../../../utils/ownRecord";
-import { normalizeExecutionVisitDay } from "../../../utils/visitProjection";
+import {
+  normalizeExecutionVisitDay,
+  removeExecutionVisitMemberPreservingBasePosition,
+} from "../../../utils/visitProjection";
+import { computeInsertIntoExecuteAtPosition } from "../../events/itemOps";
 import {
   ensureDayConsistency,
   ensureVisitContext,
   existingDayKey,
+  getDayConsistency,
   resolveDayMap,
   resolveSimpleKey,
   sameDay,
 } from "./context";
+import { duplicateEventDays } from "./dayMerge";
 import { planProjectedMutation } from "./mutations";
+import { projectConsistencySnapshot } from "./projection";
 import { reconcileConsistencyReferences } from "./references";
 
 const withEntry = <T>(
@@ -200,5 +216,198 @@ export function planExternalRoutes(
       setOwnValue(snapshot.executeModeItems, eventName, execute);
     if (eventChanged) setOwnValue(snapshot.eventConsistency, eventName, event);
     return { snapshot: reconcileConsistencyReferences(snapshot, false).data };
+  }
+}
+
+/**
+ * The plan that puts items into, takes them out of, or moves them inside the
+ * execute list of one day of an event, by their IDs (sharing: an item handed
+ * over between the members of a room), and what became of each change.
+ *
+ * An item goes in where one added from the map goes: with the items of its
+ * space when the list holds that space, otherwise after the last item of its
+ * hall and priority, in the order of the halls. Taking an item out leaves the
+ * place of its space to the items that stay. Only the named item moves: the
+ * other items of its space are not taken along. The mode of the day is not
+ * touched, and nothing asks for a confirmation.
+ *
+ * `snapshot` is the planner's own copy and may be changed in place.
+ */
+export function planExternalRouteItems(
+  snapshot: PersistenceSnapshot,
+  eventName: string,
+  day: string,
+  changes: readonly ExternalRouteItemChange[],
+): { plan: MutationPlan; outcomes: ExternalRouteItemOutcome[] } {
+  const all = (outcome: ExternalRouteItemOutcome) => ({
+    plan: { snapshot, skipCommit: true },
+    outcomes: changes.map(() => outcome),
+  });
+  if (!recordEntry(snapshot.eventLists, eventName) || !changes.length)
+    return all("refused");
+  // A day stored twice is left as it is until the user merges it.
+  if (duplicateEventDays(snapshot, eventName).some((key) => sameDay(key, day)))
+    return all("later");
+
+  // The items as the lists of the app see them: each with its hall.
+  const projection = projectConsistencySnapshot(snapshot, eventName, day);
+  const items = (recordEntry(projection.eventLists, eventName) ??
+    []) as ShoppingItem[];
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const days: ExecuteModeItems =
+    recordEntry(projection.executeModeItems, eventName) ?? {};
+  let dayKey: string;
+  try {
+    dayKey = existingDayKey(days, day) ?? normalizeExecutionVisitDay(day);
+  } catch {
+    return all("later");
+  }
+  const active = resolveDayMap(
+    recordEntry(snapshot.mapData, eventName) as
+      | Record<string, DayMapData>
+      | undefined,
+    day,
+    getDayConsistency(recordEntry(snapshot.eventConsistency, eventName), day)
+      ?.selectedMapKey,
+  );
+  // While the map of the day has to be chosen, no order of halls applies.
+  const contextKey =
+    active.status === "resolved"
+      ? active.key
+      : active.status === "none"
+        ? getMaplessKey(normalizeExecutionVisitDay(day))
+        : null;
+  const placement: ExecutionPlacementContext = {
+    mapData: active.status === "resolved" ? active.data : null,
+    hallDefinitions:
+      (contextKey !== null
+        ? (recordEntry(projection.hallDefinitions, eventName)?.[contextKey] as
+            | HallDefinition[]
+            | undefined)
+        : undefined) ?? [],
+    allItems: items,
+  };
+  const hallOrder =
+    (contextKey !== null
+      ? (
+          recordEntry(projection.hallRouteSettings, eventName) as
+            | Record<string, HallRouteSettings>
+            | undefined
+        )?.[contextKey]?.hallOrder
+      : undefined) ?? [];
+  const visitKey = (item: ShoppingItem): string =>
+    buildExecutionPlacementVisitKey(item, placement);
+  const ofDay = (itemId: string): ShoppingItem | null => {
+    const item = byId.get(itemId);
+    return item && sameDay(item.eventDate, day) ? item : null;
+  };
+
+  const before = [...(recordEntry(days, dayKey) ?? [])];
+  let list = [...before];
+  const without = (item: ShoppingItem): string[] =>
+    removeExecutionVisitMemberPreservingBasePosition(
+      list,
+      item,
+      items,
+      visitKey,
+    );
+  const outcomes = changes.map((change): ExternalRouteItemOutcome => {
+    const held = list.includes(change.itemId);
+    if (change.kind === "remove") {
+      if (!held) return "unchanged";
+      const item = byId.get(change.itemId);
+      list = item ? without(item) : list.filter((id) => id !== change.itemId);
+      return "moved";
+    }
+    const item = ofDay(change.itemId);
+    if (!item) return "refused";
+    if (change.kind === "add") {
+      if (held) return "unchanged";
+      const key = visitKey(item);
+      let last = -1;
+      list.forEach((id, index) => {
+        const member = byId.get(id);
+        if (member && visitKey(member) === key) last = index;
+      });
+      if (last >= 0) {
+        // The list holds the space already: the item joins it.
+        list.splice(last + 1, 0, item.id);
+        return "moved";
+      }
+      const anchor = findExecutionPlacementGroupTailAnchor(
+        item,
+        list.flatMap((id) => byId.get(id) ?? []),
+        placement,
+        hallOrder,
+      );
+      const index = list.indexOf(anchor);
+      list.splice(index >= 0 ? index : list.length, 0, item.id);
+      return "moved";
+    }
+    // To another place of the list the item is in.
+    if (
+      !held ||
+      change.referenceItemId === change.itemId ||
+      !list.includes(change.referenceItemId)
+    )
+      return "refused";
+    const placed = computeInsertIntoExecuteAtPosition(
+      [item.id],
+      change.referenceItemId,
+      change.position,
+      { [dayKey]: without(item) },
+      dayKey,
+      items,
+      {
+        expandSiblings: false,
+        canInsertWithReference: (insertedId, referenceId) => {
+          const inserted = byId.get(insertedId);
+          const reference = byId.get(referenceId);
+          return (
+            !!inserted &&
+            !!reference &&
+            isSameExecutionPlacementGroup(inserted, reference, placement)
+          );
+        },
+      },
+    );
+    if (!placed.accepted) return "refused";
+    const next = recordEntry(placed.executeModeItems, dayKey) ?? [];
+    if (JSON.stringify(next) === JSON.stringify(list)) return "unchanged";
+    list = [...next];
+    return "moved";
+  });
+  if (JSON.stringify(list) === JSON.stringify(before))
+    return { plan: { snapshot, skipCommit: true }, outcomes };
+
+  try {
+    const plan = planProjectedMutation(
+      snapshot,
+      {
+        executeModeItems: withEntry(
+          projection.executeModeItems,
+          eventName,
+          withEntry(days, dayKey, list),
+        ),
+      },
+      { eventName, day, confirm: false, mergeDuplicateDays: false },
+      {},
+      projection,
+      true,
+    );
+    return { plan: { snapshot: plan.snapshot }, outcomes };
+  } catch {
+    // As in `planExternalRoutes`: the list is written as it is.
+    const stored: ExecuteModeItems =
+      recordEntry(snapshot.executeModeItems, eventName) ?? {};
+    setOwnValue(
+      snapshot.executeModeItems,
+      eventName,
+      withEntry(stored, existingDayKey(stored, day) ?? dayKey, list),
+    );
+    return {
+      plan: { snapshot: reconcileConsistencyReferences(snapshot, false).data },
+      outcomes,
+    };
   }
 }

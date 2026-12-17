@@ -3443,11 +3443,11 @@ production用projectには、触れていない。pushもしていない。
 
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
-最初の版に含めなかった2つの機能（3.3）を作る。段4まで（rules、追加のclientの土台、追加の画面、
-受け渡しの同期の土台）を作った（11.3の表の「状態」。段2の後に決まった点と、その実装は、11.9。段3は、
-11.10。段4は、11.11。段3の画面の文の確定は、11.12。段4の判断が要る点への答えは、11.13）。
-受け渡しの画面と、端末の実行列を変える口
-（段5から後）は、**未実装**である。
+最初の版に含めなかった2つの機能（3.3）を作る。段5まで（rules、追加のclientの土台、追加の画面、
+受け渡しの同期の土台、端末の実行列を変える口）を作った（11.3の表の「状態」。段2の後に決まった点と、
+その実装は、11.9。段3は、11.10。段4は、11.11。段3の画面の文の確定は、11.12。段4の判断が要る点への
+答えは、11.13。段5は、11.14）。
+受け渡しの画面（段6から後）は、**未実装**で、利用者が受け渡しを行う方法は、まだ無い。
 この章は、段取りと、進み具合の記録を置く場所である。決定の経緯、
 現状の調べ（fileの場所と行番号）、決定の一覧は、
 [実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
@@ -3502,7 +3502,7 @@ production用projectには、触れていない。pushもしていない。
 | 2   | 追加: 作成者の値、保存の検査、入力の規則、同期の`generate`、作成の書込                                                       | `domain/sharedItem.ts`、`itemChangeGuard.ts`、`itemEntryRules.ts`、`data/sharingSync.ts`、`firebaseSharingApi.ts`、`src/test/sharingFakeServer.ts`          | unit、integration、`test:sharing-client`               | 済（11.8、11.9） |
 | 3   | 追加: 画面（4つの入口、追加の画面のmember用の形、断る文、編集のdialogの「追加した人」、privacyの文面）。2つのbrowserでの試験 | `ShoppingList.tsx`、`FocusMode.tsx`、`CellItemsPopup.tsx`、`ImportScreen.tsx`                                                                               | integration、`test:sharing-browser`                    | 済（11.10）      |
 | 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 済（11.11）      |
-| 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 未着手           |
+| 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 済（11.14）      |
 | 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 未着手           |
 | 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 未着手           |
 | 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 未着手           |
@@ -4316,3 +4316,135 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
   そろえるかどうかを、合わせて尋ねる。
 - 検査: 文書だけの変更なので、`prettier --check`（`.claude/`を除く）と`test:encoding`だけを流した
   （通過）。ほかの検査は、流していない。
+
+### 11.14 段5の記録（2026-12-17）
+
+- 行ったこと: 端末の実行列へ、IDを指定して、足す、外す、入れ直す口と、その計算を作った。受け渡しの
+  session（段4）へ、この口を渡し、渡す側の「外す」を、利用者の操作中（drag、範囲選択の終点を選んで
+  いる間、dialogかmenuが開いている間）は待つようにした。判定は、候補列のfilter（`SHR-MARK-006`）が
+  使っているものを、1つの関数にして、共用した。内容は、設計19.3の「段5で作ったもの」、protocol 5.11の
+  「段5で確定した細部」に書いた。画面（申し出る、応じる、位置を決める）は、作っていない（段6から後）。
+  rulesは、変えていない（変える必要は、出なかった）。どのprojectへもdeployしていない。
+  `sharingConfig/runtime`も、書き換えていない。確認は、手元とemulatorだけで行った。pushしていない。
+- 新しいfile:
+  - `src/app/state/externalRouteAdapter.test.ts`（unit。8件）
+  - `src/app/state/externalRouteAdapter.integration.test.tsx`（integration。appの保存の列
+    `useApplicationSnapshot`を通す。6件）
+  - `src/features/sharing/data/sharingSyncStart.test.ts`（unit。appからsessionへ渡すもの。4件）
+  - `tests/sharing-browser/sharing-handoff-lists.spec.ts`（2つのbrowserとemulator。2件）
+- 変えたfile:
+  - appの境界: `src/app/ports/ExternalRoutePort.ts`（`changeRouteItems`、`userIsOperating`、
+    `ExternalRouteItemChange`、`ExternalRouteItemOutcome`）、`src/app/state/externalRouteAdapter.ts`、
+    `src/features/consistency/domain/externalRoutes.ts`（`planExternalRouteItems`）
+  - 操作中の判定: `src/features/sharing/hooks/useCandidatePlacementFilter.ts`（判定を`userIsOperating`と
+    して返す。filterの待ち方は、変えていない）、`src/App.tsx`（その関数を、口へ渡す）
+  - 受け渡しのsession: `src/features/sharing/data/sharingHandoffSync.ts`（段4の仮の口`moveItem`を
+    やめ、appの口を使う。「外す」は、操作中は待つ）、`data/sharingSyncStart.ts`（appの口を、sessionへ
+    渡す）、`data/sharingMapRouteSync.ts`（受け取る口の型を、使う1つに狭めた。動きは、変えていない）
+  - 試験の道具: `src/test/sharingSyncHarness.ts`（実行列の1件を足す／外す代わりの口をやめ、appと
+    同じ計算`planExternalRouteItems`を使う。操作中かどうかを、試験から切り替えられる）
+  - 足した試験: `features/consistency/domain/externalRoutes.test.ts`（23件。33件になった）、
+    `data/sharingSync.handoffs.test.ts`（3件。33件になった。今ある1件は、題だけを直した）、
+    `components/SharingPlacementFilter.integration.test.tsx`（7件。24件になった）
+  - 文書: 要件（冒頭）、protocol（冒頭、5.11）、設計（冒頭、19章の冒頭、19.3）、検証計画（冒頭、
+    6.2f）、trace matrix（冒頭、18章）、この文書。
+- 変えていないもの: `firebase/`（rulesとrulesの試験）、`scripts/`、`package.json`（新しいunitと
+  integrationの試験は、file名でprojectが決まる。新しいspecは、`tests/sharing-browser/`にあるので、
+  `test:sharing-browser`が拾う。emulatorの試験は、足していない）、共有専用のIndexedDBの版とstoreの
+  構成、outbox、`ShoppingItem`・XLSX・backupの形、画面のcomponent、bridge（画面へつなぐ口）、
+  退出・remove・終了の書込、今ある口`applyRoutes`（別の端末での復旧）とその計算。
+- 計画の表との違い: 表の主なfileの3つのほかに、操作中の判定を共用するために、filterのhookと
+  `App.tsx`を変えた。表の検査（unit、integration）のほかに、2つのbrowserの試験を1つ足した（検証計画
+  6.2fが、「focus modeで、表示している場所のitemが、外からの変更で実行列を出入りしたときの動きは、
+  段5で、実物で確かめる」としているため。申し出る画面が無いので、申し出の文書は、試験が、rulesを
+  通さずに書く）。
+- 動きが変わった点:
+  - 地図とrouteを共有するroomを追っている端末（共有を有効にしたbuild）: 成立した申し出の文書が
+    あれば、端末の実行列が、実際に変わる（受け取った側へ入り、渡した側から外れる）。その後の
+    routeの送信（最後の変更から3秒）、印の計算は、今のしくみのままである。今は、申し出を作る画面が
+    無いので、appの操作からは起きない。
+  - 候補列のfilter: 待つかどうかの判定を、1つの関数に切り出した。待つ条件と、0.25秒ごとの見直しは、
+    同じである。
+  - 共有していないevent、共有を無効にしたbuild、itemだけを共有する端末、hostの操作、購入の記録の
+    同期、別の端末での復旧（`applyRoutes`）、memberの追加: 変えていない。
+- 実物で見た動き（`sharing-handoff-lists.spec.ts`。共有を有効にしたbuildと、emulator）:
+  - 受け取った端末: 実行列へ入る（同じhallと優先度のitemの後ろ）。確認のdialogは、出ない。
+  - 渡した端末: 実行列から外れる。同期のpanel（dialog）を開いている間は、外れず、閉じると外れる。
+  - どちらの端末も、自分のrouteを送り、その日のmodeは変わらない。itemの文書の版は、変わらない。
+  - focus modeで、表示している訪問先のitemが外れたとき: 画面は、errorにならず、実行列の次の訪問先の
+    表示に切り替わる（「1/2」が「1/1」になる）。お知らせは、出ない（お知らせは、段6）。
+  - focus modeで歩いている実行列へ、itemが入ってきたとき: 表示している訪問先は、そのままで、
+    「次」に、入ってきた訪問先が出る（「1/1」が「1/2」になる）。
+- 検査と結果（2026-12-17。開発機。Node 24.19.0、npm 11.19.0）:
+  - `npm run typecheck`、`npm run lint`、`npm run test:encoding`（1,475 file）、
+    `npm run verify:architecture`（482 file）、`npm run verify:test-project-membership`（414 file。
+    integration 102、unit 301、worker 11）: 通過。
+  - `npm run test:unit`: 295 fileが通過、6 fileがskip。4,521件が通過、70件がskip（skipは、emulatorが
+    要る6 fileの70件で、下の`test:sharing-client`で流した）。
+  - `npm run test:integration`: 101 fileが通過、1 fileがskip。1,768件が通過、88件がskip。
+  - `npm run test:worker`: 11 file、309件が通過。
+  - `npm run test:sharing-rules`（emulator）: 358件が通過、失敗0件、skip 0件（rulesは変えていない）。
+  - `npm run test:sharing-client`（emulator）: 6 file、70件が通過、失敗0件（clientの試験は、足して
+    いない）。
+  - `npm run test:sharing-browser`: 9 spec、31件が通過、失敗0件（既にある29件と、新しい2件）。
+    これは、2回目の結果である。1回目は、30件が通過し、1件が失敗した。失敗したのは、既にある
+    `sharing-member-marks.spec.ts`で、hostが「共有を始める」を押したところで、画面に「この操作は
+    許可されていません。」が出た（roomを作る前で、受け渡しの申し出は、関わらない）。その1 fileだけを
+    流すと通り、全体を流し直すと、31件が通った。原因は、確かめていない（1回目の間、同じ機械で、
+    文書の`prettier`を流していた）。
+  - `npm run format:check`と同じ指定から`.claude/`を除いた`prettier --check`: 通過（11.8と同じ事情）。
+  - 途中の失敗と直したこと: 最初の`typecheck`が、新しい試験のfileの型の誤りで止まり、最初の`lint`が、
+    試験の中の全角の空白（文字そのもの）2か所と、使っていないimportの1か所で止まった。直して、
+    上の結果になった（上の数は、直した後に、全体を流し直したものである）。
+  - `npm run test:a11y`と`npm run test:browser:functional`: commitの後、変更の無い作業ツリーで流す
+    （どちらも`build:release-a`から始まり、commitしていない変更があると、buildの検証が止まる）。
+    結果は、次の、文書だけのcommitで、ここへ足す。
+- 流していない検査: `quality:local`、`measure:sharing-emulator`。性能4群は、測っていない
+  （性能未確認）。
+- 確かめていないこと:
+  - 画面からの、受け渡しの一連の動き（申し出る画面と応じる画面が、まだ無い。段6）。段5のbrowserの
+    試験は、成立した後の申し出の文書を、rulesを通さずに書いて、端末の側の半分だけを見ている。
+  - `take`（引き受ける）を申し出た端末での、すぐ入る動きを、実際のappで見ること（unitでは、appと
+    同じ計算で確かめた）。
+  - 入れ直す（`place`）を、画面から呼ぶこと（位置を決める画面は、段7。計算のunitだけがある）。
+  - dragの途中、範囲選択の途中に、実際のappで待つこと（判定の関数は、integrationで確かめた。
+    実際のappで見たのは、dialogが開いている場合だけである）。
+  - listの画面（2列）で、行が出入りするときの見え方、狭い画面での見え方（行の表示は、変えて
+    いない。利用者が行った変更と同じ描き直しになる）。
+  - 同じaccountを2台で使っているときの動き（11.13の答えのまま。下の「利用者の判断が要る点」の1）。
+  - 実際のFirestoreでの動作（deployしていない。段11）。読み書きの回数（測っていない。段10）。
+  - 性能（測っていない。性能未確認）。出し入れ1件ごとに、その日の実行列と、hallごとの訪問先の
+    一覧を、appの今ある規則で計算し直し、1回保存する。性能試験群（`range`／`drag`／`transfer`）が
+    測る画面と操作は、変えていない。
+  - screen reader、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、対象外）。
+    段5は、画面の表示を足していない。
+- 段6から後へ送ったもの:
+  - 画面へつなぐ口（bridge）、申し出る・応じる画面、お知らせ（受けた、断られた、取り消された、
+    自分の実行列から外れた）、panelの節、印、privacyの文面の1文、診断情報での2つのcodeの区別、
+    段4の4つの文の確定と、「アイテム」／「品目」をそろえるかどうか（段6）。
+  - 位置を決める画面（`place`を呼ぶ側）、受託アイテムの数とwindow（段7）。
+  - 購入状態か購入数を変えたときの自動の`done`、限数の残り（段8）。
+  - 退出、remove、終了の書込へ、申し出の削除を入れること。読み書き回数の実測（段10）。
+- 利用者の判断が要る点（仕様から決められず、実装した者が仮に決めた。違う決定なら、直す）:
+  1. 受け取る側は、操作中でも、すぐ入れる。設計19.3は、「受け取る側の出し入れは、本人の操作の
+     直後に起きる」としていて、待たない。ただし、同じaccountの別の端末（受けた操作をしていない
+     端末）でも、同じく、待たずに入る。その端末でdragの途中なら、行が動くことがある。端末は、
+     どの端末で受けたかを知る手段が無い。
+  2. 入れるのは、申し出のitemの1件だけである。同じスペース・同じ優先度のほかのitemは、連れて
+     入らない（地図から足すときは、まとめて入る）。外すときも、その1件だけである。
+  3. dialogかmenuが開いている間は、ずっと待つ（上限の時間は、無い）。共有のpanel、同期のpanel、
+     メインメニュー、編集のdialogなどを開いたままにすると、渡したitemは、その間、実行列に残る
+     （相手の行には、「〜さんの実行リストにも入っています」の印が出る）。focus modeそのものは、
+     dialogではないので、focus modeの間は、待たずに外れる。
+  4. focus modeで、表示している訪問先のitemが外れると、何も知らせずに、次の訪問先の表示に
+     切り替わる（上の「実物で見た動き」）。お知らせを作る段6まで、この形である。
+  5. 同じ日が、2つの書き方で保存されている端末（利用者に、日の統合を尋ねる状態）では、出し入れを
+     行わず、5秒ごとに試し直す。利用者への知らせは、無い（統合を済ませると、行われる）。
+  6. その日の地図を、まだ選んでいない端末（同じ日の地図が2つ以上あり、選ばれていない）では、
+     入れることはできるが、仮の位置は、hallの順に合うとは限らない。
+  7. 保存に失敗したとき（保存が止まっている端末など）は、5秒ごとに試し直す。利用者への知らせは、
+     無い（保存が止まったこと自体は、appの今の表示が知らせる）。
+  8. 口の形（`changeRouteItems`は、1日ぶんの変更の並びを受け取り、変更ごとの答えを返す。
+     `userIsOperating`は、口が判定を持たず、頼む側が、待つかどうかを決める）。入れ直しを断る条件は、
+     利用者が位置を指定して足すときと同じにした（hallか優先度が違う位置は、断る）。段7で、位置を
+     決める画面を作るときに、足りなければ直す。

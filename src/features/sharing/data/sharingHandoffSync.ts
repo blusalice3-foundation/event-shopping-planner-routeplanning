@@ -9,6 +9,10 @@
  * is connected, or not at all (SHR-HAND-015). From a kept copy nothing is
  * written and no execute list is changed.
  */
+import type {
+  ExternalRouteItemOutcome,
+  ExternalRoutePort,
+} from "../../../app/ports/ExternalRoutePort";
 import {
   buildHandoffCopy,
   decideHandoffOffer,
@@ -29,7 +33,6 @@ import {
   type HandoffDecision,
   type HandoffDeviceRecord,
   type HandoffDocument,
-  type HandoffMove,
   type HandoffOffer,
   type HandoffPerson,
   type HandoffStep,
@@ -49,31 +52,31 @@ import type {
 
 /** What could not be done now (a move, a cleanup) is tried again after this. */
 export const HANDOFF_RETRY_MS = 5_000;
+/**
+ * While the user is in the middle of an operation, an item that leaves the
+ * list waits; whether the operation is over is looked at this often (the
+ * candidate filter's interval).
+ */
+export const HANDOFF_HOLD_CHECK_MS = 250;
 /** The kept copy is written again at least this often while lists arrive. */
 export const HANDOFF_COPY_GAP_MS = 2 * 60_000;
 
-/** What a change of this device's execute list came to. */
-export type HandoffMoveOutcome =
-  /** The list was changed. */
-  | "moved"
-  /** The list already was as the move wants it. */
-  | "unchanged"
-  /** The move cannot be made at all (the item is not of that day). */
-  | "refused"
-  /** Not now (the user is in the middle of something): asked again later. */
-  | "later";
+/**
+ * What a change of this device's execute list came to. `later`: not now (a
+ * day the user has to settle first); the move is asked for again.
+ */
+export type HandoffMoveOutcome = ExternalRouteItemOutcome;
 
 /**
- * Puts one item into this device's execute list of a day, or takes it out.
- * The session calls it once for each handoff and version. Until the
- * application offers it, the session works the moves out and makes none.
+ * The application's way to put one item into this device's execute list of
+ * a day, or to take it out, and to tell whether the user is in the middle of
+ * an operation. The session asks for one move for each handoff and version.
+ * Without it the session works the moves out and makes none.
  */
-export interface HandoffRoutePort {
-  moveItem(
-    eventName: string,
-    move: Pick<HandoffMove, "itemId" | "dayKey" | "move">,
-  ): Promise<HandoffMoveOutcome>;
-}
+export type HandoffRoutePort = Pick<
+  ExternalRoutePort,
+  "changeRouteItems" | "userIsOperating"
+>;
 
 export type HandoffStore = Pick<
   SharingRuntime,
@@ -204,6 +207,8 @@ export function createHandoffSession(
   let currentText = "";
   let scheduled = false;
   let moving = false;
+  /** A look at whether the user's operation is over is on its way. */
+  let holding = false;
   /** The moves that wait for a later try, by handoff and version. */
   const waiting = new Set<string>();
   /** The cleanups and closings in progress, by handoff (and version). */
@@ -258,12 +263,26 @@ export function createHandoffSession(
   /** The offers of the room whose item this device takes in or gives away. */
   const runMoves = (usable: readonly HandoffDocument[]): void => {
     if (!routes || moving) return;
-    const due = dueHandoffMoves(usable, uid, record.applied).find(
+    const ready = dueHandoffMoves(usable, uid, record.applied).filter(
       (move) =>
         // A day this device has not compared with the server waits.
         room.routeCompared(move.dayKey) &&
         !waiting.has(`${move.handoffId}:${move.rowVersion}`),
     );
+    // The item this account gave away leaves its list without a question,
+    // but not under the hand: not during a drag, the choice of a range, or
+    // an open dialog or menu (the judgment SHR-MARK-006 uses). What this
+    // account receives comes in at once: it follows the user's own step.
+    const operating =
+      ready.some((move) => move.move === "remove") && routes.userIsOperating();
+    if (operating && !holding) {
+      holding = true;
+      room.later(() => {
+        holding = false;
+        recompute();
+      }, HANDOFF_HOLD_CHECK_MS);
+    }
+    const due = ready.find((move) => !operating || move.move !== "remove");
     if (!due) return;
     const key = `${due.handoffId}:${due.rowVersion}`;
     const retry = (): void => {
@@ -275,13 +294,11 @@ export function createHandoffSession(
     };
     moving = true;
     void routes
-      .moveItem(eventName, {
-        itemId: due.itemId,
-        dayKey: due.dayKey,
-        move: due.move,
-      })
-      .then((outcome) => {
-        if (outcome === "later") {
+      .changeRouteItems(eventName, due.dayKey, [
+        { kind: due.move, itemId: due.itemId },
+      ])
+      .then(([outcome]) => {
+        if (outcome === undefined || outcome === "later") {
           retry();
           return;
         }
