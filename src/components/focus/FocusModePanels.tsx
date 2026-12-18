@@ -488,7 +488,7 @@ export const FocusModeItemList: React.FC<FocusModeItemListProps> = React.memo(
         >
           <div
             role="list"
-            aria-label="現在のスペースの品目"
+            aria-label="現在のスペースのアイテム"
             className={layoutMode === "smartphone" ? "space-y-2" : "space-y-4"}
           >
             {visits.map((visit) => (

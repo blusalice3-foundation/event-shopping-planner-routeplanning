@@ -697,7 +697,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <label htmlFor={fieldIds.manualHall} className={labelClass}>
                 ホール設定
                 <span className="ml-2 text-xs font-normal text-amber-700 dark:text-amber-400">
-                  （同じセル・スペースの品目へ共有）
+                  （同じセル・スペースのアイテムへ共有）
                 </span>
               </label>
               <select

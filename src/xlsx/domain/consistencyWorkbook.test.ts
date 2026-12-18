@@ -719,7 +719,7 @@ describe("export options preview without copying the selection", () => {
     );
     expect(() =>
       previewWorkbookManifest(frozenSource(), "event", selection),
-    ).toThrow("品目データは必須です。");
+    ).toThrow("アイテムデータは必須です。");
   });
 
   describe("remembering the day maps that already passed", () => {

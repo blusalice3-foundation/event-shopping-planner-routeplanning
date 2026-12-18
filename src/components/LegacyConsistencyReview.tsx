@@ -25,7 +25,7 @@ interface Props {
 const labels: Record<LegacyPendingV1["payload"]["kind"], string> = {
   "manual-hall": "所属指定",
   "hall-definitions": "簡易ホール定義",
-  "hall-route-settings": "ホール順・訪問品目",
+  "hall-route-settings": "ホール順・訪問アイテム",
   "route-settings": "経路",
 };
 export function LegacyConsistencyReview({

@@ -138,7 +138,7 @@ describe("ExportOptionsDialog の内訳の計算", () => {
     });
     expect(screen.getByText("省略する情報が 1 種類あります")).toBeVisible();
     expect(container.querySelector("details")).toHaveAttribute("open");
-    expect(screen.getByText("品目: 3件")).toBeVisible();
+    expect(screen.getByText("アイテム: 3件")).toBeVisible();
     expect(screen.getByText("図面: 2件 — 省略の理由")).toBeVisible();
 
     rerender(dialog(previewManifest));

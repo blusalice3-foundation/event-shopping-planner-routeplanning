@@ -421,7 +421,7 @@ describe("useEventUpdateCommands", () => {
     });
     expect(fixedHarness.spies.applyBulkAdd).not.toHaveBeenCalled();
     expect(fixedHarness.spies.notify).toHaveBeenCalledWith(
-      "追加できる新しい品目はありません。完全一致の3件は追加対象から除かれました。",
+      "追加できる新しいアイテムはありません。完全一致の3件は追加対象から除かれました。",
     );
   });
 
@@ -586,7 +586,7 @@ describe("useEventUpdateCommands", () => {
     expect(harness.spies.commitEventUpdateState).not.toHaveBeenCalled();
     expect(harness.spies.closeEventOverlay).toHaveBeenCalled();
     expect(harness.spies.notify).toHaveBeenCalledWith(
-      "確認中にイベントの品目または更新元が変更・削除されたため、更新元も品目も変更していません。もう一度更新してください。",
+      "確認中にイベントのアイテムまたは更新元が変更・削除されたため、更新元もアイテムも変更していません。もう一度更新してください。",
     );
   });
 

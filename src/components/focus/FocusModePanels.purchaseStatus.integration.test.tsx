@@ -80,7 +80,7 @@ describe("FocusModeItemList purchase status control mode", () => {
         skipLimitedPurchaseForSingleQuantity
       />,
     );
-    const list = view.getByRole("list", { name: "現在のスペースの品目" });
+    const list = view.getByRole("list", { name: "現在のスペースのアイテム" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     const add = view.getByTitle("新規アイテム追加");
     expect(list.contains(add)).toBe(false);
@@ -627,7 +627,7 @@ it("prepares at most two next items, reuses their controls on arrival and releas
     skipLimitedPurchaseForSingleQuantity: true,
   };
   const view = render(<FocusModeItemList {...props} />);
-  const list = view.getByRole("list", { name: "現在のスペースの品目" });
+  const list = view.getByRole("list", { name: "現在のスペースのアイテム" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   expect(view.container.querySelectorAll("[data-focus-prewarm]")).toHaveLength(
     2,

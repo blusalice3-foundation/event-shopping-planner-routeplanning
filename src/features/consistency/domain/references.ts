@@ -34,7 +34,7 @@ export function reconcileConsistencyReferences(
         recordEntry(data.executeModeItems, eventName)[day] = retained;
         changed(
           `${eventName}.executeModeItems.${day}`,
-          "削除済み品目・旧日付への参照を整理します。",
+          "削除済みアイテム・旧日付への参照を整理します。",
         );
       }
     }
@@ -86,7 +86,10 @@ export function reconcileConsistencyReferences(
             )[index].itemIds.length === 0,
         );
       if (JSON.stringify(lists) !== JSON.stringify(context.hallVisitLists))
-        changed(`${path}.hallVisitLists`, "訪問品目の無効な参照を整理します。");
+        changed(
+          `${path}.hallVisitLists`,
+          "訪問アイテムの無効な参照を整理します。",
+        );
       if (context.route) {
         const points = context.route.visitOrder;
         context.route.visitOrder = points
@@ -146,7 +149,7 @@ export function validateConsistencyReferences(
       const item = (id: string) => {
         const value = items.get(id);
         if (!value || !sameDay(value.eventDate, day))
-          errors.push(`${path}: 品目「${id}」の日付参照が不正です`);
+          errors.push(`${path}: アイテム「${id}」の日付参照が不正です`);
       };
       for (const [id, hall] of Object.entries(context.assignments)) {
         item(id);

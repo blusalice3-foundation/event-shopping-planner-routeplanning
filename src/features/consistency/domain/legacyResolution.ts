@@ -131,7 +131,7 @@ export function planLegacyResolution(
     const payload = entry.payload;
     const member = items.find((item) => item.id === payload.itemId);
     if (!member || !sameDay(member.eventDate, choice.day))
-      throw new Error("品目の現在の日付を選択してください。");
+      throw new Error("アイテムの現在の日付を選択してください。");
     const ref = choice.groups[payload.manualHallId]?.hall;
     const map =
       choice.mapKey === null

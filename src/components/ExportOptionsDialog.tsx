@@ -96,7 +96,7 @@ const ExportOptionsDialog: React.FC<ExportOptionsDialogProps> = ({
     format,
   ]);
   const sectionLabels: Record<WorkbookContentSection, string> = {
-    items: "品目",
+    items: "アイテム",
     metadata: "イベント情報",
     layout: "配置・モード",
     maps: "図面",
@@ -109,8 +109,8 @@ const ExportOptionsDialog: React.FC<ExportOptionsDialogProps> = ({
     mapAssignments: "マップ別の所属",
     maplessOrder: "マップなしのホール順",
     mapOrder: "マップ別のホール順",
-    maplessVisits: "マップなしの訪問品目",
-    mapVisits: "マップ別の訪問品目",
+    maplessVisits: "マップなしの訪問アイテム",
+    mapVisits: "マップ別の訪問アイテム",
     routes: "保存経路",
     legacyPending: "保留中の旧設定",
   };

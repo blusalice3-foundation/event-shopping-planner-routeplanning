@@ -661,7 +661,7 @@ const validateItemReference = (
 ): void => {
   const itemIds = itemIdsByEvent.get(eventName);
   if (itemIds && !itemIds.has(itemId)) {
-    addError(errors, path, `存在しない品目ID「${itemId}」を参照しています`);
+    addError(errors, path, `存在しないアイテムID「${itemId}」を参照しています`);
   }
 };
 
@@ -1093,7 +1093,7 @@ const validateItemMapDateReference = (
     addError(
       errors,
       path,
-      `品目ID「${itemId}」の日付「${itemEventDate}」は対象マップの日付「${mapEventDate}」と一致しません`,
+      `アイテムID「${itemId}」の日付「${itemEventDate}」は対象マップの日付「${mapEventDate}」と一致しません`,
     );
   }
 };
@@ -1147,7 +1147,7 @@ const validateAppData = (
           addError(
             errors,
             `${itemPath}.id`,
-            `イベント内で品目ID「${item.id}」が重複しています`,
+            `イベント内でアイテムID「${item.id}」が重複しています`,
           );
           return;
         }
@@ -1216,7 +1216,7 @@ const validateAppData = (
                 addError(
                   referenceErrors,
                   itemPath,
-                  `品目ID「${itemId}」の日付「${referencedDate}」と一致しません`,
+                  `アイテムID「${itemId}」の日付「${referencedDate}」と一致しません`,
                 );
               }
             },
@@ -1639,7 +1639,7 @@ const validateAppData = (
         addError(
           referenceErrors,
           `${item.path}.manualHallId`,
-          `品目の日付に存在しない会場ID「${item.manualHallId}」を参照しています`,
+          `アイテムの日付に存在しない会場ID「${item.manualHallId}」を参照しています`,
         );
       }
     });

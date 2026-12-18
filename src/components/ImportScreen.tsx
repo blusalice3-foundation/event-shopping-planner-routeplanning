@@ -333,7 +333,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       const previous = placements.get(key);
       if (previous !== undefined && previous !== placement)
         parsed.warnings.push(
-          "完全重複の品目に異なる配置があります。重複行は除外し、先に現れた行の配置を使用します。",
+          "完全重複のアイテムに異なる配置があります。重複行は除外し、先に現れた行の配置を使用します。",
         );
       placements.set(key, previous ?? placement);
     });
@@ -379,7 +379,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         return false;
       if (!result.items.length) {
         alert(
-          "インポートできる品目がありません。" +
+          "インポートできるアイテムがありません。" +
             buildInvalidQuantityImportMessage(result.invalidQuantityRows),
         );
         return false;
@@ -469,7 +469,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         return false;
       if (!result.items.length) {
         alert(
-          "インポートできる品目がありません。" +
+          "インポートできるアイテムがありません。" +
             buildInvalidQuantityImportMessage(result.invalidQuantityRows),
         );
         return false;

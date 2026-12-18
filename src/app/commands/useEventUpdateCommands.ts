@@ -384,7 +384,7 @@ export const useEventUpdateCommands = ({
         if (retryUrl) showUrl(operation);
         else {
           notify(
-            "新しい更新元の内容を確認できなかったため、更新元も品目も変更していません。",
+            "新しい更新元の内容を確認できなかったため、更新元もアイテムも変更していません。",
           );
           finishUpdateOperation(operation.id, { status: "failed" });
         }
@@ -490,7 +490,7 @@ export const useEventUpdateCommands = ({
       ) {
         finishUpdateOperation(operation.id, { status: "no-additions" });
         notify(
-          `追加できる新しい品目はありません。完全一致の${resolution.duplicateItemCount}件は追加対象から除かれました。`,
+          `追加できる新しいアイテムはありません。完全一致の${resolution.duplicateItemCount}件は追加対象から除かれました。`,
         );
         return;
       }

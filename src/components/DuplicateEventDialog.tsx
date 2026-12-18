@@ -218,17 +218,17 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
                     type="radio"
                     name="duplicate-event-choice"
                     value="append-fixed-items"
-                    aria-label="固定品目として追加"
+                    aria-label="固定アイテムとして追加"
                     checked={choice === "append-fixed-items"}
                     onChange={() => selectChoice("append-fixed-items")}
                     className="mt-1"
                   />
                   <span>
                     <span className="font-semibold text-slate-900 dark:text-white">
-                      固定品目として追加
+                      固定アイテムとして追加
                     </span>
                     <span className="mt-1 block text-sm text-slate-600 dark:text-slate-300">
-                      更新元は変えず、新しい品目だけを手入力と同じ固定品目として追加します。
+                      更新元は変えず、新しいアイテムだけを手入力と同じ固定アイテムとして追加します。
                     </span>
                     <span className="mt-1 block text-sm text-slate-600 dark:text-slate-300">
                       完全一致の{analysis.duplicateItemCount}
@@ -302,7 +302,7 @@ const DuplicateEventDialog: React.FC<DuplicateEventDialogProps> = ({
                 {choice === "create-alias"
                   ? "別名で作成"
                   : choice === "append-fixed-items"
-                    ? "固定品目として追加"
+                    ? "固定アイテムとして追加"
                     : "差分確認へ"}
               </button>
             </div>

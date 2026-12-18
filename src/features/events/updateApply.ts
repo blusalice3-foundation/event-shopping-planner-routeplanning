@@ -56,7 +56,7 @@ export function applyEventUpdateToItems(
   options: EventUpdateApplyOptions = {},
 ): ShoppingItem[] {
   if (updateData.unresolvedMatches?.length)
-    throw new Error("品目の対応関係をすべて確認してください。");
+    throw new Error("アイテムの対応関係をすべて確認してください。");
 
   const deleteIds = new Set(updateData.itemsToDelete.map((item) => item.id));
   const updateMap = new Map(

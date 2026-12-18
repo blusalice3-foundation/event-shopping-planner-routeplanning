@@ -47,7 +47,7 @@ export function planItemEdit(
     recordEntry(snapshot.eventLists, eventName) as ShoppingItem[] | undefined
   )?.find((item) => item.id === edited.id);
   if (!original)
-    throw new Error("品目が削除されています。編集を開き直してください。");
+    throw new Error("アイテムが削除されています。編集を開き直してください。");
   const targets = [
     { eventName, day: baseline.eventDate },
     { eventName, day: original.eventDate },

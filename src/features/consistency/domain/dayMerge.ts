@@ -218,7 +218,7 @@ export function planDayMerge(
   if (executeKeys.length) {
     const first = choose(
       "executeOrder",
-      "実行列の順序（選んだ保存先を先に、残りの品目を続ける）",
+      "実行列の順序（選んだ保存先を先に、残りのアイテムを続ける）",
       executeKeys.map((key) => ({
         value: key,
         label: `${JSON.stringify(key)}: ${describeItems(execute[key]) || "空"}`,
@@ -403,10 +403,13 @@ export function planDayMerge(
         seenGroups.add(key);
         return true;
       });
-    target.hallVisitLists = ordered("hallVisitLists", "訪問品目順", (context) =>
-      context.hallVisitLists
-        .map((list) => describeItems(list.itemIds))
-        .join(" / "),
+    target.hallVisitLists = ordered(
+      "hallVisitLists",
+      "訪問アイテム順",
+      (context) =>
+        context.hallVisitLists
+          .map((list) => describeItems(list.itemIds))
+          .join(" / "),
     ).flatMap((context) => context.hallVisitLists);
     const routes = ordered("route", "経路順と経路設定", (context) =>
       context
@@ -430,7 +433,7 @@ export function planDayMerge(
     }
     details.push(
       `${contextLabel} / ホール巡回順: ${target.hallOrder.map(describeGroup).join(" → ") || "未設定"}`,
-      `${contextLabel} / 訪問品目順: ${target.hallVisitLists.map((list) => describeItems(list.itemIds)).join(" / ") || "未設定"}`,
+      `${contextLabel} / 訪問アイテム順: ${target.hallVisitLists.map((list) => describeItems(list.itemIds)).join(" / ") || "未設定"}`,
     );
   }
   if (keys.length) event.days[preferredKey] = merged;

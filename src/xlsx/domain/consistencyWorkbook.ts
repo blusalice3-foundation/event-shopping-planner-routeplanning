@@ -176,7 +176,7 @@ function selectContent(
   copy: boolean,
   validatedMaps?: WeakSet<object>,
 ): { snapshot: PersistenceSnapshot; manifest: ContentManifest } {
-  if (!options.includeItems) throw new Error("品目データは必須です。");
+  if (!options.includeItems) throw new Error("アイテムデータは必須です。");
   // An export owns its selection, so it copies every selected value. The
   // options preview only validates and counts, so it reads the source in place.
   const own = <T>(value: T): T => (copy ? structuredClone(value) : value);

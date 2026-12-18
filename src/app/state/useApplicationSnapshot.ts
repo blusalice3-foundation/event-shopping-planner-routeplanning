@@ -1537,7 +1537,7 @@ export function useApplicationSnapshot(
           return {
             status: "blocked",
             reason:
-              "移動の計算後に品目の順序が変わりました。もう一度移動してください。",
+              "移動の計算後にアイテムの順序が変わりました。もう一度移動してください。",
           };
         const requestedDays =
           input.executeModeItems ??
@@ -1640,7 +1640,7 @@ export function useApplicationSnapshot(
         )
           return {
             status: "blocked",
-            reason: "移動元の品目が変更されています。",
+            reason: "移動元のアイテムが変更されています。",
           };
         const orderChanged = !semanticEqual(itemIds, baselineItemIds);
         const executeChanged = !semanticEqual(executeIds, baselineExecuteIds);

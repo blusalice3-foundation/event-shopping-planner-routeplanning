@@ -104,7 +104,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
             アイテム更新の確認
           </h2>
           <p className="mb-4 text-sm text-slate-700 dark:text-slate-300">
-            保護なしの品目の購入金額・利用者メモは、空欄を含めてシートの価格・備考で上書きされます。ロック中の品目は維持します。
+            保護なしのアイテムの購入金額・利用者メモは、空欄を含めてシートの価格・備考で上書きされます。ロック中のアイテムは維持します。
           </p>
 
           {eventName && (
@@ -140,7 +140,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
                   </div>
                 </dl>
                 <p className="mt-2 text-sm text-blue-700 dark:text-blue-300">
-                  キャンセルすると、品目も更新元も変更されません。
+                  キャンセルすると、アイテムも更新元も変更されません。
                 </p>
               </div>
             )}
@@ -157,7 +157,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
             {csvReview && (
               <section className="space-y-2">
                 <p>
-                  除外後の品目: {csvReview.itemCount}件、削除候補:{" "}
+                  除外後のアイテム: {csvReview.itemCount}件、削除候補:{" "}
                   {itemsToDelete.length}件
                 </p>
                 {csvReview.warnings.map((warning, index) => (
@@ -244,8 +244,8 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
                   数量を反映できなかった行: {quantityWarnings.length}件
                 </h3>
                 <p className="text-sm text-red-600 dark:text-red-300 mb-2">
-                  数量は1～20の整数で入力してください。既存品目の数量は変更せず、
-                  新規品目は追加していません。
+                  数量は1～20の整数で入力してください。既存アイテムの数量は変更せず、
+                  新規アイテムは追加していません。
                 </p>
                 <ul className="text-sm text-red-600 dark:text-red-300 space-y-1">
                   {quantityWarnings.slice(0, 5).map((warning, index) => (
@@ -255,7 +255,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
                       • {warning.circle} - {warning.title || "（タイトルなし）"}
                       ：「{warning.receivedValue}」
                       {warning.kind === "new-item-skipped"
-                        ? "（品目を追加しません）"
+                        ? "（アイテムを追加しません）"
                         : "（現在の数量を維持します）"}
                     </li>
                   ))}
@@ -269,7 +269,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
             {limitedPurchaseQuantityConflicts.length > 0 && (
               <div className="mt-4 p-3 bg-red-50 dark:bg-red-900/20 rounded-md border border-red-200 dark:border-red-700">
                 <h3 className="text-sm font-semibold text-red-700 dark:text-red-300 mb-1">
-                  限数購入の予定数量を反映できない品目:{" "}
+                  限数購入の予定数量を反映できないアイテム:{" "}
                   {limitedPurchaseQuantityConflicts.length}件
                 </h3>
                 <p className="text-sm text-red-600 dark:text-red-300 mb-2">
@@ -299,7 +299,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
             {pendingPurchasedQuantityChanges.length > 0 && (
               <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/20 rounded-md border border-amber-300 dark:border-amber-700">
                 <h3 className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-1">
-                  購入済み品目の予定数量変更:{" "}
+                  購入済みアイテムの予定数量変更:{" "}
                   {pendingPurchasedQuantityChanges.length}件
                 </h3>
                 <p className="text-sm text-amber-700 dark:text-amber-300 mb-2">

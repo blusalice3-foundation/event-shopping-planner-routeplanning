@@ -248,7 +248,7 @@ function clearedConfirmation(
   };
   compare(before, after, []);
   const labels: Record<keyof PersistenceSnapshot, string> = {
-    eventLists: "購入品目",
+    eventLists: "購入アイテム",
     eventConsistency: "所属・巡回設定",
     eventMetadata: "イベント設定",
     executeModeItems: "実行列",

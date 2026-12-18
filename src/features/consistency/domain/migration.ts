@@ -272,7 +272,7 @@ export function migrateLegacyConsistency(
         if (invalid.length)
           changes.push({
             path: `${eventName}.hallRouteSettings.${sourceKey}.hallVisitLists[${index}]`,
-            message: `存在しない品目への訪問参照を ${invalid.length} 件整理します。`,
+            message: `存在しないアイテムへの訪問参照を ${invalid.length} 件整理します。`,
           });
       }
       const candidates = sourceDays(sourceKey);
@@ -290,7 +290,7 @@ export function migrateLegacyConsistency(
         changes.push({
           path: [eventName, "hallRouteSettings", sourceKey].join("."),
           message:
-            "訪問先の日付と一致しない品目参照を " +
+            "訪問先の日付と一致しないアイテム参照を " +
             outside.length +
             " 件整理します。",
         });
@@ -400,7 +400,7 @@ export function migrateLegacyConsistency(
         if (invalid.length)
           changes.push({
             path: `${eventName}.routeSettings.${sourceKey}.visitOrder[${index}]`,
-            message: `存在しない品目への経路参照を ${invalid.length} 件整理します。`,
+            message: `存在しないアイテムへの経路参照を ${invalid.length} 件整理します。`,
           });
       }
       const candidates = sourceDays(sourceKey);
@@ -418,7 +418,7 @@ export function migrateLegacyConsistency(
         changes.push({
           path: [eventName, "routeSettings", sourceKey].join("."),
           message:
-            "経路の日付と一致しない品目参照を " +
+            "経路の日付と一致しないアイテム参照を " +
             outside.length +
             " 件整理します。",
         });

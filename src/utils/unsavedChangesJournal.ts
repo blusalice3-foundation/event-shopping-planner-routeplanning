@@ -244,7 +244,7 @@ export function describeUnsavedSnapshotChanges(
   changes: readonly UnsavedSnapshotChange[],
 ): string[] {
   const labels: Partial<Record<keyof PersistenceSnapshot, string>> = {
-    eventLists: "購入品目",
+    eventLists: "購入アイテム",
     eventMetadata: "イベント情報",
     executeModeItems: "実行列",
     dayModes: "表示モード",

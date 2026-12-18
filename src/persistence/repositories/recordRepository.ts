@@ -99,12 +99,12 @@ async function prepareExistingEventListWrite<T>(
   if ("conflict" in validation)
     throw (
       validation.conflict.error ??
-      new PersistenceConflictError("イベント品目レコードを検証できません。")
+      new PersistenceConflictError("イベントアイテムレコードを検証できません。")
     );
   const state = validation.validated.dayRecordState;
   if (!state || !snapshot.dayRecords)
     throw new PersistenceConflictError(
-      "イベント品目の保存ヘッダーがありません。",
+      "イベントアイテムの保存ヘッダーがありません。",
     );
   return {
     write: await patchEventListRecordStore(

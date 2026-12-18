@@ -633,6 +633,7 @@ clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と1
 | `SHR-DEC-094`、`SHR-DEC-095` | `SHR-HAND-011`                 | 段6の試験のまま（行の印、iconの印、地図の印、診断情報の行）                                                                                                     |
 | `SHR-DEC-097`                | ―                              | 文書の決まりで、試験は無い                                                                                                                                      |
 | `SHR-DEC-098`                | `SHR-HAND-018`、`SHR-ADD-004`  | unit（`privacyTexts.test.ts`、`itemEntryRules.test.ts`。「品目」と書かないこと）。今ある試験の、文の期待を改めた（unit、integration、E2E。検証計画6.2f）        |
+| `SHR-DEC-099`                | `SHR-HAND-018`                 | 今ある試験の、文の期待を改めた（unit、integration、`tests/browser/`の1行。実行計画11.20）。足した試験は無い                                                     |
 
 段4で作った試験（2026-12-17。実行計画11.11。上の表の「自動」の列のうち、unitとemulatorの一部に
 当たる。表の「新規の`handoffs.test.ts`」は`src/features/sharing/domain/handoffs.test.ts`、

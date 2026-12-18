@@ -653,7 +653,7 @@ function createWorkspace(
       });
       if (unresolved) {
         reportRejection(
-          "所属の確認が必要です。品目の編集画面で所属を確認してから、もう一度ドラッグしてください。",
+          "所属の確認が必要です。アイテムの編集画面で所属を確認してから、もう一度ドラッグしてください。",
         );
         list.resolveMembership?.(unresolved.id);
         return null;
@@ -669,7 +669,7 @@ function createWorkspace(
       );
       rejectionReason = shoppingDragHasSingleGroup(requested, list.presentation)
         ? ""
-        : "異なるホール・優先度の品目をまとめてドラッグできません。同じ所属・優先度で選び直してください。";
+        : "異なるホール・優先度のアイテムをまとめてドラッグできません。同じ所属・優先度で選び直してください。";
       if (rejectionReason) reportRejection(rejectionReason);
       const token = Symbol("shopping-drag");
       const context: ShoppingDragMoveContext = {
@@ -1156,7 +1156,7 @@ function createWorkspace(
       const point = hoverPoint;
       if (!point || point.column !== column) {
         reportRejection(
-          "配置先を確認できませんでした。品目は移動していません。有効な位置でもう一度ドラッグしてください。",
+          "配置先を確認できませんでした。アイテムは移動していません。有効な位置でもう一度ドラッグしてください。",
         );
         workspace.clear(active.context.token);
         return;
@@ -1166,7 +1166,7 @@ function createWorkspace(
       const source = active;
       if (!target)
         reportRejection(
-          "配置先を確認できませんでした。品目は移動していません。有効な位置でもう一度ドラッグしてください。",
+          "配置先を確認できませんでした。アイテムは移動していません。有効な位置でもう一度ドラッグしてください。",
         );
       if (target?.column === column && !target.noop)
         lists

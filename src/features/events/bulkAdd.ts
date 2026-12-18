@@ -106,12 +106,12 @@ export function buildLayoutAppliedEventItems(
       : (itemsByKey.get(layout.itemKey) ?? []);
     if (candidates.length > 1)
       throw new Error(
-        "配置と品目を一意に対応できません。元のCSVを再取込みして配置を確認してください。",
+        "配置とアイテムを一意に対応できません。元のCSVを再取込みして配置を確認してください。",
       );
     const item = candidates[0];
     if (!item) return;
     if (used.has(item.id))
-      throw new Error("同じ品目に複数の配置が指定されています。");
+      throw new Error("同じアイテムに複数の配置が指定されています。");
     used.add(item.id);
     resolved.push({ item, layout, index });
   });
@@ -148,7 +148,7 @@ export function buildLayoutAppliedEventItems(
     sortedItems.length !== newItems.length ||
     new Set(sortedItems.map((item) => item.id)).size !== newItems.length
   )
-    throw new Error("取込品目のIDまたは配置が重複しています。");
+    throw new Error("取込アイテムのIDまたは配置が重複しています。");
   return {
     sortedItems,
     executeModeItems: Object.fromEntries(
