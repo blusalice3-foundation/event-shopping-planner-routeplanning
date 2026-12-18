@@ -607,7 +607,7 @@ clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と1
 | `SHR-DEC-072`、`SHR-DEC-073` | `SHR-HAND-005`、`SHR-HAND-006` | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`。版ごとに1回。反映済みの記録があれば、入れ直さない、外さない）                  |
 | `SHR-DEC-074`                | `SHR-HAND-004`                 | 2台の端末での試験は無い（検証計画6.2fの「確かめないもの」）。1台ごとの動きは、上と同じ試験                                               |
 | `SHR-DEC-075`                | `SHR-HAND-005`、`SHR-HAND-015` | unit（`sharingSync.handoffs.test.ts`。渡す人の実行列にあることを確かめられない申し出を、送らずに断る）                                   |
-| `SHR-DEC-076`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`。文）。文の一覧は、実行計画11.16（利用者の確認を待っている）                                                |
+| `SHR-DEC-076`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`。文）。文の一覧は、実行計画11.16（2026-12-18に確定。`SHR-DEC-100`）                                         |
 | `SHR-DEC-077`                | `SHR-HAND-015`                 | unit（`sharingSyncStart.test.ts`）                                                                                                       |
 | `SHR-DEC-078`                | `SHR-HAND-016`                 | unit（`sharingSync.handoffs.test.ts`。削除と`done`。失敗したときに、お知らせが出ないことだけを見る試験は、無い）                         |
 | `SHR-DEC-079`、`SHR-DEC-081` | `SHR-HAND-006`                 | unit（`sharingSync.handoffs.test.ts`。受け取る側は操作中でも入る、渡す側は操作が終わるまで待つ）、E2E（`sharing-handoff-lists.spec.ts`） |
@@ -621,19 +621,20 @@ clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と1
 実行計画11.17、11.18）の試験は、次の行に含まれる（試験の内容は、検証計画6.2fの「2026-12-18の決定で
 足した試験」）。
 
-| 決定                         | 行                             | 試験                                                                                                                                                            |
-| ---------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SHR-DEC-087`                | `SHR-HAND-018`                 | E2E（`sharing-handoff-screens.spec.ts`。スマートフォン表示のfooterが1行であること）。PC表示の細い幅のfooterは、変えていないので、足した試験は無い               |
-| `SHR-DEC-088`                | `SHR-HAND-001`、`SHR-HAND-018` | integration（`ShoppingItemCard.protectionMenu.integration.test.tsx`、`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`。PC表示） |
-| `SHR-DEC-089`                | `SHR-HAND-011`                 | unit（`useAppOverlayController.test.tsx`）、integration（`AppOverlayLayer.movePlan.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）            |
-| `SHR-DEC-090`                | `SHR-HAND-004`、`SHR-HAND-005` | unit（`sharingSync.handoffNotices.test.ts`）、integration、E2E（段6の試験のまま）                                                                               |
-| `SHR-DEC-091`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。断られた側の画面の通知）                                                                |
-| `SHR-DEC-092`                | `SHR-HAND-016`                 | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。退出の後に、serverの文書が消える）                          |
-| `SHR-DEC-093`、`SHR-DEC-096` | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`、`privacyTexts.test.ts`）、integration（`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）         |
-| `SHR-DEC-094`、`SHR-DEC-095` | `SHR-HAND-011`                 | 段6の試験のまま（行の印、iconの印、地図の印、診断情報の行）                                                                                                     |
-| `SHR-DEC-097`                | ―                              | 文書の決まりで、試験は無い                                                                                                                                      |
-| `SHR-DEC-098`                | `SHR-HAND-018`、`SHR-ADD-004`  | unit（`privacyTexts.test.ts`、`itemEntryRules.test.ts`。「品目」と書かないこと）。今ある試験の、文の期待を改めた（unit、integration、E2E。検証計画6.2f）        |
-| `SHR-DEC-099`                | `SHR-HAND-018`                 | 今ある試験の、文の期待を改めた（unit、integration、`tests/browser/`の1行。実行計画11.20）。足した試験は無い                                                     |
+| 決定                         | 行                             | 試験                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-087`                | `SHR-HAND-018`                 | E2E（`sharing-handoff-screens.spec.ts`。スマートフォン表示のfooterが1行であること）。PC表示の細い幅のfooterは、変えていないので、足した試験は無い                                                               |
+| `SHR-DEC-088`                | `SHR-HAND-001`、`SHR-HAND-018` | integration（`ShoppingItemCard.protectionMenu.integration.test.tsx`、`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`。PC表示）                                                 |
+| `SHR-DEC-089`                | `SHR-HAND-011`                 | unit（`useAppOverlayController.test.tsx`）、integration（`AppOverlayLayer.movePlan.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）                                                            |
+| `SHR-DEC-090`                | `SHR-HAND-004`、`SHR-HAND-005` | unit（`sharingSync.handoffNotices.test.ts`）、integration、E2E（段6の試験のまま）                                                                                                                               |
+| `SHR-DEC-091`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。断られた側の画面の通知）                                                                                                                |
+| `SHR-DEC-092`                | `SHR-HAND-016`                 | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。退出の後に、serverの文書が消える）                                                                          |
+| `SHR-DEC-093`、`SHR-DEC-096` | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`、`privacyTexts.test.ts`）、integration（`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）                                                         |
+| `SHR-DEC-094`、`SHR-DEC-095` | `SHR-HAND-011`                 | 段6の試験のまま（行の印、iconの印、地図の印、診断情報の行）                                                                                                                                                     |
+| `SHR-DEC-097`                | ―                              | 文書の決まりで、試験は無い                                                                                                                                                                                      |
+| `SHR-DEC-098`                | `SHR-HAND-018`、`SHR-ADD-004`  | unit（`privacyTexts.test.ts`、`itemEntryRules.test.ts`。「品目」と書かないこと）。今ある試験の、文の期待を改めた（unit、integration、E2E。検証計画6.2f）                                                        |
+| `SHR-DEC-099`                | `SHR-HAND-018`                 | 今ある試験の、文の期待を改めた（unit、integration、`tests/browser/`の1行。実行計画11.20）。足した試験は無い                                                                                                     |
+| `SHR-DEC-100`                | `SHR-HAND-011`                 | 文を変えていないので、足した試験は無い。文は、unit（`handoffTexts.test.ts`、`privacyTexts.test.ts`）、integration（`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）が見ている |
 
 段4で作った試験（2026-12-17。実行計画11.11。上の表の「自動」の列のうち、unitとemulatorの一部に
 当たる。表の「新規の`handoffs.test.ts`」は`src/features/sharing/domain/handoffs.test.ts`、
