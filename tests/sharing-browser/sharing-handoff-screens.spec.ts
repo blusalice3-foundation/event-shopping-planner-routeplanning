@@ -118,6 +118,31 @@ const handoffMark = (page: Page, index: number): Locator =>
   row(page, index).getByTestId("sharing-handoff-mark");
 const giveButton = (page: Page): Locator =>
   page.getByTestId("sharing-handoff-give");
+const PHONE = { width: 375, height: 700 };
+/**
+ * Loads the page again at the width of a phone, and opens the event: the
+ * application then starts in its layout for a narrow screen.
+ */
+const asPhone = async (page: Page): Promise<void> => {
+  await page.setViewportSize(PHONE);
+  await openApp(page);
+  await openEvent(page);
+  await synced(page);
+};
+/** Loads the page again at the width the tests start with. */
+const asDesktop = async (page: Page): Promise<void> => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openApp(page);
+  await openEvent(page);
+  await synced(page);
+};
+/** Inside the width of the phone: not cut off at the left or the right. */
+const insidePhone = async (part: Locator): Promise<void> => {
+  await expect(part).toBeVisible();
+  const box = (await part.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+};
 const giveDialog = (page: Page): Locator =>
   page.getByTestId("sharing-handoff-give-dialog");
 /** The section "受け渡し" of the panel of the sync state, which it opens. */
@@ -473,10 +498,18 @@ test("a step is refused while a device is not connected, an offer to a member wh
       member: [2],
     },
   );
+  // The screens as a phone shows them. The application chooses its layout for
+  // a narrow screen when it starts, so the page is loaded at that width: a
+  // wide page that is made narrow afterwards keeps the layout for a PC.
+  await asPhone(host.page);
   await host.page.getByTitle("編集モード", { exact: true }).click();
 
   // The dialog on a screen as narrow as a phone: nothing reaches out of it.
   await row(host.page, 1).getByRole("checkbox").check();
+  await insidePhone(giveButton(host.page));
+  await host.page.screenshot({
+    path: testInfo.outputPath("give-bar-narrow.png"),
+  });
   await giveButton(host.page).click();
   const dialog = giveDialog(host.page);
   await expect(dialog).toBeVisible();
@@ -487,7 +520,6 @@ test("a step is refused while a device is not connected, an offer to a member wh
     0,
     { timeout: 45_000 },
   );
-  await host.page.setViewportSize({ width: 375, height: 700 });
   for (const part of [
     dialog,
     dialog.getByTestId("sharing-handoff-give-close"),
@@ -500,9 +532,10 @@ test("a step is refused while a device is not connected, an offer to a member wh
   // Escape closes it, and nothing was offered.
   await host.page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await host.page.setViewportSize({ width: 1280, height: 720 });
   await row(host.page, 1).getByRole("checkbox").uncheck();
   expect(await serverHandoff(roomId, hostUid, 1)).toBeNull();
+  await asDesktop(host.page);
+  await host.page.getByTitle("編集モード", { exact: true }).click();
 
   await give(host.page, [1], MEMBER_NAME);
   await expect(syncIcon(member.page)).toHaveAttribute(
@@ -512,15 +545,30 @@ test("a step is refused while a device is not connected, an offer to a member wh
       timeout: 30_000,
     },
   );
-  // The offer is still there after the page is loaded again.
-  await openApp(member.page);
-  await openEvent(member.page);
+  // The offer is still there after the page is loaded again: here as a phone
+  // loads it. The bar at the foot is the one of the layout for a phone: one
+  // line, with the short button for the list of the spaces and the icon.
+  await asPhone(member.page);
   await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-handoffs",
     "1",
     { timeout: 30_000 },
   );
   await synced(member.page);
+  const spaces = member.page.getByRole("button", {
+    name: "スペース一覧を開く",
+    exact: true,
+  });
+  await expect(spaces).toHaveText(/ナビ/);
+  const spacesBox = (await spaces.boundingBox())!;
+  const iconBox = (await syncIcon(member.page).boundingBox())!;
+  // Side by side, not one below the other.
+  expect(iconBox.x).toBeGreaterThanOrEqual(spacesBox.x + spacesBox.width);
+  expect(iconBox.y).toBeLessThan(spacesBox.y + spacesBox.height);
+  await insidePhone(syncIcon(member.page));
+  await member.page.screenshot({
+    path: testInfo.outputPath("footer-narrow.png"),
+  });
 
   // ── つながっていない間 ───────────────────────────────────────────────
   await member.context.setOffline(true);
@@ -541,7 +589,6 @@ test("a step is refused while a device is not connected, an offer to a member wh
     OFFLINE_TEXT,
   );
   // The panel on a narrow screen.
-  await member.page.setViewportSize({ width: 375, height: 700 });
   const panelBox = (await member.page
     .getByTestId("sharing-sync-panel")
     .boundingBox())!;
@@ -555,7 +602,6 @@ test("a step is refused while a device is not connected, an offer to a member wh
   await member.page.screenshot({
     path: testInfo.outputPath("panel-narrow-offline.png"),
   });
-  await member.page.setViewportSize({ width: 1280, height: 720 });
   await closeSyncPanel(member.page);
   // Nothing was written, and nothing waits to be sent later.
   expect((await serverHandoff(roomId, hostUid, 1))?.status).toBe("open");
@@ -571,6 +617,7 @@ test("a step is refused while a device is not connected, an offer to a member wh
   await expectList(member.page, [2, 1]);
   await expectList(host.page, [3]);
   await closeSyncPanel(member.page);
+  await asDesktop(member.page);
 
   // ── 相手の退出 ───────────────────────────────────────────────────────
   await give(host.page, [3], MEMBER_NAME);
