@@ -351,7 +351,7 @@ export const HANDOFF_DAY_NOT_SHARED_TEXT =
   "この日は、共有している日ごとの設定に無いため、受け渡しできません。";
 /** Said when the item is not (known to be) in the holder's execute list. */
 export const HANDOFF_NOT_IN_LIST_TEXT =
-  "この品目が、渡す人の実行リストに入っていることを、確かめられませんでした。";
+  "このアイテムが、渡す人の実行リストに入っていることを、確かめられませんでした。";
 
 /**
  * A step that was not taken, with what the offer is now (null: it does not
@@ -412,6 +412,32 @@ export const orphanedHandoffIds = (
         handoffParties(handoff).includes(uid) && itemDeleted(handoff.itemId),
     )
     .map((handoff) => handoff.handoffId);
+
+/**
+ * The handoffs this account is a party of that stand in the way of a new
+ * offer (open, or accepted and not dealt with) and name someone who is not a
+ * member of the room any more. No device uses such a document, and the one
+ * who left cannot answer it: a device of the party who stayed deletes it, so
+ * that the item can be offered again (SHR-HAND-016, SHR-DEC-092). Nothing
+ * while this account is not among the members itself.
+ */
+export const departedHandoffIds = (
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+  activeUids: ReadonlySet<string>,
+): string[] =>
+  activeUids.has(uid)
+    ? handoffs
+        .filter((handoff) => {
+          const parties = handoffParties(handoff);
+          return (
+            handoffProposalBlock(handoff) !== null &&
+            parties.includes(uid) &&
+            parties.some((party) => !activeUids.has(party))
+          );
+        })
+        .map((handoff) => handoff.handoffId)
+    : [];
 
 /** A member as the lists of handoffs name it. */
 export interface HandoffPerson {

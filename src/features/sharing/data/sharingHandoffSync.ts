@@ -27,6 +27,7 @@ import {
   offerCounterpartUid,
   offerHandoffId,
   offerHolderUid,
+  departedHandoffIds,
   orphanedHandoffIds,
   parseHandoffDeviceRecord,
   pruneHandoffApplied,
@@ -65,6 +66,13 @@ export const HANDOFF_RETRY_MS = 5_000;
  * candidate filter's interval).
  */
 export const HANDOFF_HOLD_CHECK_MS = 250;
+/**
+ * An offer that names someone who is no member of the room has to stay so
+ * for this long before the device of the party who stayed deletes it
+ * (SHR-DEC-092): the lists of the members and of the handoffs arrive apart,
+ * and an offer of someone who has just joined may be there before its maker.
+ */
+export const HANDOFF_GONE_WAIT_MS = 10_000;
 /** The kept copy is written again at least this often while lists arrive. */
 export const HANDOFF_COPY_GAP_MS = 2 * 60_000;
 
@@ -227,6 +235,11 @@ export function createHandoffSession(
   /** The cleanups and closings in progress, by handoff (and version). */
   const tidying = new Set<string>();
   /**
+   * The handoffs that name someone who is no member of the room, by handoff:
+   * `due` once that has held for `HANDOFF_GONE_WAIT_MS` in this connection.
+   */
+  const departed = new Map<string, { due: boolean }>();
+  /**
    * The list the user was last told about: what arrives and what becomes of
    * an offer is said once, from the lists of this session only. Null until
    * the first list of the session is in (what stood before is not news).
@@ -367,8 +380,39 @@ export function createHandoffSession(
     room.later(() => tidying.delete(key), HANDOFF_RETRY_MS);
   };
 
+  /**
+   * An offer in the way of a new one whose other side left the room is
+   * deleted by the device of the party who stayed, once that has held for a
+   * while (SHR-DEC-092).
+   */
+  const clearDeparted = (activeUids: ReadonlySet<string>): void => {
+    const found = new Set(departedHandoffIds(readable(), uid, activeUids));
+    for (const handoffId of [...departed.keys()])
+      if (!found.has(handoffId)) departed.delete(handoffId);
+    for (const handoffId of found) {
+      const seen = departed.get(handoffId);
+      if (seen?.due)
+        tidy(`delete:${handoffId}`, () =>
+          server.deleteHandoffs(roomId, [handoffId]),
+        );
+      else if (!seen) {
+        const mark = { due: false };
+        departed.set(handoffId, mark);
+        room.later(() => {
+          // Only what was seen all the while (not after a new connection).
+          if (departed.get(handoffId) !== mark) return;
+          mark.due = true;
+          recompute();
+        }, HANDOFF_GONE_WAIT_MS);
+      }
+    }
+  };
+
   /** What a device does by itself once the server's list is in. */
-  const act = (usable: readonly HandoffDocument[]): void => {
+  const act = (
+    usable: readonly HandoffDocument[],
+    activeUids: ReadonlySet<string>,
+  ): void => {
     if (!recordRead) return;
     const present = new Set((entries ?? []).map((entry) => entry.handoffId));
     const pruned = pruneHandoffApplied(record.applied, present);
@@ -385,6 +429,7 @@ export function createHandoffSession(
       tidy(`delete:${handoffId}`, () =>
         server.deleteHandoffs(roomId, [handoffId]),
       );
+    clearDeparted(activeUids);
     // An item this account received and handed on (SHR-DEC-059).
     for (const handoff of handoffsToFinish(usable, uid))
       tidy(`done:${handoff.handoffId}:${handoff.rowVersion}`, () =>
@@ -402,8 +447,9 @@ export function createHandoffSession(
     let text = "";
     if (entries && members && days) {
       const live = fresh && room.live();
+      const activeUids = new Set(members.map((member) => member.uid));
       const usable = usableHandoffs(readable(), {
-        activeUids: new Set(members.map((member) => member.uid)),
+        activeUids,
         itemExists: (itemId) => room.itemState(itemId) === "here",
         days,
       });
@@ -454,7 +500,7 @@ export function createHandoffSession(
           record = { ...record, copy };
           persist();
         }
-        act(usable);
+        act(usable, activeUids);
       }
     } else if (record.copy) {
       // Nothing was received in this session yet: the kept copy, without
@@ -559,11 +605,14 @@ export function createHandoffSession(
         },
         error: (error) => {
           fresh = false;
+          departed.clear();
           room.listenerFailed(error);
         },
       });
       return () => {
         fresh = false;
+        // Who is no member is looked at anew in the next connection.
+        departed.clear();
         release();
         recompute();
       };
@@ -575,6 +624,7 @@ export function createHandoffSession(
     },
     stopped(ended) {
       fresh = false;
+      departed.clear();
       if (!ended) {
         recompute();
         return;

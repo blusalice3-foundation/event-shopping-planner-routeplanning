@@ -38,7 +38,7 @@ export const HANDOFF_INCOMING_TITLE = "あなたへの申し出";
 export const HANDOFF_OUTGOING_TITLE = "あなたが出した申し出";
 export const HANDOFF_NONE_TEXT = "受け渡しの申し出は、ありません。";
 export const HANDOFF_HOW_TEXT =
-  "渡すには、実行リストの品目を選んで「メンバーへ渡す」を押します。引き受けるには、ほかの人の実行リストにある品目の四角い印を押します。";
+  "渡すには、実行リストのアイテムを選んで「メンバーへ渡す」を押します。引き受けるには、ほかの人の実行リストにあるアイテムの四角い印を押します。";
 /** While the lists are those the device last received (SHR-HAND-015). */
 export const HANDOFF_KEPT_TEXT =
   "サーバーとつながっていないため、最後に受け取った内容を表示しています。つながるまで、申し出る・受ける・断る・取り消すことはできません。";
@@ -48,11 +48,11 @@ export const HANDOFF_OFFLINE_TEXT =
 
 export const HANDOFF_ACCEPT_LABEL = "受ける";
 /** To agree to an offer to take over an item of one's own list. */
-export const HANDOFF_ACCEPT_TAKE_LABEL = "応じる";
+export const HANDOFF_ACCEPT_TAKE_LABEL = "任せる";
 export const HANDOFF_DECLINE_LABEL = "断る";
 export const HANDOFF_CANCEL_LABEL = "取り消す";
 
-export const HANDOFF_GIVE_TITLE = "品目をメンバーへ渡す";
+export const HANDOFF_GIVE_TITLE = "アイテムをメンバーへ渡す";
 export const HANDOFF_GIVE_LEAD =
   "渡す相手を選んでください。相手が受けると、相手の実行リストへ入り、あなたの実行リストから外れます。相手が受けるまで、あなたの実行リストは変わりません。";
 export const HANDOFF_GIVE_TO_LABEL = "渡す相手";
@@ -64,9 +64,9 @@ export const HANDOFF_GIVE_SUBMIT_LABEL = "申し出る";
 export const HANDOFF_GIVE_NO_MEMBER_TEXT =
   "ほかのメンバーがいないため、渡す相手がいません。";
 export const HANDOFF_GIVE_NOTHING_TEXT =
-  "選んだ品目に、あなたの実行リスト（共有している日）に入っているものがありません。";
+  "選んだアイテムに、あなたの実行リスト（共有している日）に入っているものがありません。";
 export const handoffGiveCountText = (count: number): string =>
-  `渡す品目（${count}件）`;
+  `渡すアイテム（${count}件）`;
 export const handoffGiveSkippedText = (count: number): string =>
   `選んだうち${count}件は、あなたの実行リスト（共有している日）に入っていないため、渡せません。`;
 export const handoffGiveSentText = (count: number): string =>
@@ -74,19 +74,19 @@ export const handoffGiveSentText = (count: number): string =>
 export const handoffGiveFailedText = (count: number): string =>
   `${count}件は、申し出を送れませんでした。`;
 
-export const HANDOFF_TAKE_LABEL = "この品目を引き受ける";
+export const HANDOFF_TAKE_LABEL = "このアイテムを引き受ける";
 export const handoffTakeButtonName = (holder: string): string =>
-  `${holder}から、この品目を引き受ける`;
+  `${holder}から、このアイテムを引き受ける`;
 /** In place of the button, while an offer for the member's item is open. */
 export const HANDOFF_TAKE_OWN_TEXT =
   "引き受けると申し出ています（相手の返事を待っています。共有の状態のパネルで取り消せます）。";
 /** Follows the name of the member who offers the item to this account. */
 export const HANDOFF_TAKE_OFFERED_TEXT =
-  "から、この品目を渡したいという申し出が届いています（共有の状態のパネルで受けられます）。";
+  "から、このアイテムを渡したいという申し出が届いています（共有の状態のパネルで受けられます）。";
 export const HANDOFF_TAKE_OPEN_TEXT =
-  "この品目には、ほかの人への受け渡しの申し出があります。";
+  "このアイテムには、ほかの人への受け渡しの申し出があります。";
 export const handoffTakeSentText = (holder: string): string =>
-  `${holder}へ、引き受けると申し出ました。この品目は、あなたの実行リストへ入ります。${holder}が応じると、${holder}の実行リストから外れます。`;
+  `${holder}へ、引き受けると申し出ました。このアイテムは、あなたの実行リストへ入ります。${holder}が任せると、${holder}の実行リストから外れます。`;
 
 /** Added to the name of the icon of the sync state (SHR-HAND-011). */
 export const HANDOFF_ICON_NOTE = "あなた宛ての、受け渡しの申し出があります";
@@ -101,7 +101,7 @@ export function handoffIncomingText(
 ): string {
   const from = handoffMemberName(names, handoff.createdByUid);
   if (handoff.kind === "take")
-    return `${from}が、「${label}」を引き受けると申し出ています。応じると、あなたの実行リストから外れます（${from}の実行リストには、もう入っています）。`;
+    return `${from}が、「${label}」を引き受けると申し出ています。任せると、あなたの実行リストから外れます（${from}の実行リストには、もう入っています）。`;
   return handoff.takerUid === null
     ? `${from}が、「${label}」を、誰かに渡したいと申し出ています（最初に受けた1人へ渡ります）。`
     : `${from}が、「${label}」を、あなたに渡したいと申し出ています。`;
@@ -127,15 +127,17 @@ export const HANDOFF_WITHDRAWN_TEXT = "この申し出は、取り消されて�
 export const HANDOFF_DECLINED_ALREADY_TEXT =
   "この申し出は、すでに断られています。";
 export const HANDOFF_OPEN_ALREADY_TEXT =
-  "この品目には、まだ返事のない受け渡しの申し出があります。その申し出が決まるか、取り消されてから、もう一度お試しください。";
+  "このアイテムには、まだ返事のない受け渡しの申し出があります。その申し出が決まるか、取り消されてから、もう一度お試しください。";
 /**
  * The open offer in the way names someone who is not a member of the room
  * any more: this device does not show it, so it cannot be cancelled here.
+ * A device of the party who is still in the room deletes it after a moment
+ * (SHR-DEC-092).
  */
 export const HANDOFF_OPEN_WITH_GONE_TEXT =
-  "この品目には、ルームにいない人との受け渡しの申し出が残っているため、いまは新しく申し出られません。";
+  "このアイテムには、ルームにいない人との受け渡しの申し出が残っています。自動で片付けますので、少し待ってから、もう一度お試しください。";
 export const handoffHandedAlreadyText = (receiver: string): string =>
-  `この品目は、${receiver}へ受け渡し済みです。${receiver}が用を済ませるまで、もう一度渡すことはできません（自分の実行リストへ入れることは、できます）。`;
+  `このアイテムは、${receiver}へ受け渡し済みです。${receiver}が用を済ませるまで、もう一度渡すことはできません（自分の実行リストへ入れることは、できます）。`;
 
 /**
  * The sentence for a failed step of a handoff. `step` is what was tried:
@@ -234,12 +236,14 @@ export function handoffNoticesBetween(
           announce: false,
           text:
             handoff.kind === "take"
-              ? `${by}が、「${label}」を引き受ける申し出に応じました。`
+              ? `${by}が、「${label}」をあなたに任せました。`
               : `${by}が、「${label}」を受けました。`,
         });
       else if (handoff.status === "declined")
+        // The item stays this account's to buy: also said on the screen
+        // (SHR-DEC-091).
         notices.push({
-          announce: false,
+          announce: true,
           text: `${by}が、「${label}」の受け渡しを断りました。`,
         });
     } else if (handoff.status === "cancelled" && handoffAnswerableBy(last, uid))

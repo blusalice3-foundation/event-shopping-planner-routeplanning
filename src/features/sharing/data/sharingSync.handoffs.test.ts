@@ -36,7 +36,11 @@ import {
   type RoomHandoffView,
 } from "../domain/handoffs";
 import { SharingServerError } from "../domain/serverErrors";
-import { HANDOFF_HOLD_CHECK_MS, HANDOFF_RETRY_MS } from "./sharingHandoffSync";
+import {
+  HANDOFF_GONE_WAIT_MS,
+  HANDOFF_HOLD_CHECK_MS,
+  HANDOFF_RETRY_MS,
+} from "./sharingHandoffSync";
 import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "./sharingSync";
 
@@ -696,6 +700,76 @@ describe("the offers a device does not use", () => {
 
     expect(viewOf(host).outgoing).toEqual([]);
     expect(viewOf(host).openByItem.size).toBe(0);
+  });
+
+  it("deletes an open offer whose other side left, on the device of the party who stayed, after a while (SHR-DEC-092)", async () => {
+    const [host, , third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const leave = (): Promise<unknown> =>
+      world.serverFor("member").leaveRoom({
+        roomId: ROOM_ID,
+        uid: "member",
+        lists: { hostedRoomIds: [], joinedRoomIds: [] },
+      });
+    await leave();
+    await clock.settle(HANDOFF_GONE_WAIT_MS - 1_000);
+
+    // Not at once: the lists of the members and of the handoffs arrive apart.
+    expect(serverHandoff("host", "a")?.status).toBe("open");
+    expect(calls("host deleteHandoffs")).toBe(0);
+
+    await clock.settle(1_000 + HANDOFF_RETRY_MS);
+
+    expect(serverHandoff("host", "a")).toBeUndefined();
+    expect(calls("host deleteHandoffs")).toBe(1);
+    // The third member is no party: its device leaves the document alone.
+    expect(calls("third deleteHandoffs")).toBe(0);
+    expect(viewOf(third).openByItem.size).toBe(0);
+
+    // The item can be offered again.
+    await host.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await settle();
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "open",
+      takerUid: "third",
+      rowVersion: 1,
+    });
+    expect(idsOf(viewOf(third).incoming)).toEqual([A_ID]);
+  });
+
+  it("deletes an offer to take over whose maker left, on the holder's device (SHR-DEC-092)", async () => {
+    const [host, member] = await three();
+    await member.sync.proposeHandoff(ROOM_ID, take("a"));
+    await settle();
+    expect(idsOf(viewOf(host).incoming)).toEqual([A_ID]);
+
+    await world.serverFor("member").leaveRoom({
+      roomId: ROOM_ID,
+      uid: "member",
+      lists: { hostedRoomIds: [], joinedRoomIds: [] },
+    });
+    await clock.settle(HANDOFF_GONE_WAIT_MS + HANDOFF_RETRY_MS);
+
+    expect(serverHandoff("host", "a")).toBeUndefined();
+    // The holder's list was never changed by the offer.
+    expect(listOf(host)).toEqual(["a", "b"]);
+  });
+
+  it("does not delete an offer whose maker's membership arrives a moment after the offer (SHR-DEC-092)", async () => {
+    const [, member] = await three();
+    // An offer to the member by someone the member's device has not heard of.
+    plant({ holderUid: "newcomer", itemId: "d" });
+    await clock.settle(HANDOFF_GONE_WAIT_MS - 1_000);
+    expect(viewOf(member).incoming).toEqual([]);
+
+    // The offer goes away before the wait is over (as when its maker turns
+    // out to be a member): nothing was deleted by this device.
+    world.handoffs.get(ROOM_ID)?.delete(handoffIdOf("newcomer", "d"));
+    world.announce(ROOM_ID);
+    await clock.settle(HANDOFF_GONE_WAIT_MS + HANDOFF_RETRY_MS);
+
+    expect(calls("member deleteHandoffs")).toBe(0);
   });
 
   it("deletes the offer of an item that was deleted, on a party's device", async () => {

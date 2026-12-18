@@ -3,6 +3,7 @@ import {
   buildHandoffCopy,
   decideHandoffOffer,
   decideHandoffStep,
+  departedHandoffIds,
   describeHandoffs,
   dueHandoffMoves,
   handoffIdOf,
@@ -436,6 +437,50 @@ describe("orphanedHandoffIds", () => {
     expect(
       orphanedHandoffIds(handoffs, A, (itemId) => itemId === "item-1"),
     ).toEqual([handoffIdOf(A, "item-1")]);
+  });
+});
+
+describe("departedHandoffIds (SHR-DEC-092)", () => {
+  const members = new Set([A, C]);
+
+  it("names the offers in the way of a new one whose other side left the room", () => {
+    const handoffs = [
+      // A's offer to B, who left.
+      give(),
+      // B's offer to take over an item of A.
+      take({ itemId: "item-2" }),
+      // B accepted and left before the handoff was dealt with.
+      give({ itemId: "item-3", status: "accepted", respondedByUid: B }),
+      // B's offer to A.
+      give({ holderUid: B, itemId: "item-4", takerUid: A }),
+    ];
+    expect(departedHandoffIds(handoffs, A, members)).toEqual([
+      handoffIdOf(A, "item-1"),
+      handoffIdOf(A, "item-2"),
+      handoffIdOf(A, "item-3"),
+      handoffIdOf(B, "item-4"),
+    ]);
+  });
+
+  it("leaves alone what is over, what is between members, and what is not this account's", () => {
+    const handoffs = [
+      // Over: a new offer opens such a document again.
+      give({ status: "declined", respondedByUid: B }),
+      give({ itemId: "item-2", status: "cancelled" }),
+      give({ itemId: "item-3", status: "done", respondedByUid: B }),
+      // Both sides are members.
+      give({ itemId: "item-4", takerUid: C }),
+      // To anyone: nobody else is named.
+      give({ itemId: "item-5", takerUid: null }),
+      // Between C and B: A is no party (the rules would refuse the delete).
+      give({ holderUid: C, itemId: "item-6", takerUid: B }),
+    ];
+    expect(departedHandoffIds(handoffs, A, members)).toEqual([]);
+  });
+
+  it("names nothing while this account is not among the members itself", () => {
+    expect(departedHandoffIds([give()], A, new Set([C]))).toEqual([]);
+    expect(departedHandoffIds([give()], A, new Set())).toEqual([]);
   });
 });
 

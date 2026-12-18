@@ -10,21 +10,33 @@ import {
   handoffIdOf,
   HandoffRefusedError,
   HANDOFF_DAY_NOT_SHARED_TEXT,
+  HANDOFF_NOT_IN_LIST_TEXT,
   type HandoffDocument,
 } from "./handoffs";
 import {
   describeHandoffFailure,
+  HANDOFF_ACCEPT_TAKE_LABEL,
   HANDOFF_DECLINED_ALREADY_TEXT,
+  HANDOFF_GIVE_NOTHING_TEXT,
+  HANDOFF_GIVE_TITLE,
+  HANDOFF_HOW_TEXT,
   HANDOFF_OFFLINE_TEXT,
   HANDOFF_OPEN_ALREADY_TEXT,
+  HANDOFF_OPEN_WITH_GONE_TEXT,
+  HANDOFF_TAKE_LABEL,
+  HANDOFF_TAKE_OFFERED_TEXT,
+  HANDOFF_TAKE_OPEN_TEXT,
   HANDOFF_TAKEN_FIRST_TEXT,
   HANDOFF_UNKNOWN_MEMBER_TEXT,
   HANDOFF_WITHDRAWN_TEXT,
+  handoffGiveCountText,
   handoffHandedAlreadyText,
   handoffIncomingText,
   handoffMemberName,
   handoffNoticesBetween,
   handoffOutgoingText,
+  handoffTakeButtonName,
+  handoffTakeSentText,
   type HandoffNames,
 } from "./handoffTexts";
 import { SharingServerError, sharingServerErrorText } from "./serverErrors";
@@ -203,11 +215,37 @@ describe("the sentence for a step that was not taken", () => {
     ).toBe(HANDOFF_DAY_NOT_SHARED_TEXT);
   });
 
-  it("names the item as 品目 in the sentences of the two codes", () => {
-    expect(sharingServerErrorText("handoff_target_gone")).toContain("品目");
-    expect(sharingServerErrorText("handoff_target_gone")).not.toContain(
-      "アイテム",
-    );
+  it("names the item as アイテム in the sentences of the two codes (SHR-DEC-096)", () => {
+    expect(sharingServerErrorText("handoff_target_gone")).toContain("アイテム");
+    expect(sharingServerErrorText("handoff_target_gone")).not.toContain("品目");
+    expect(HANDOFF_NOT_IN_LIST_TEXT).toContain("アイテム");
+    expect(HANDOFF_NOT_IN_LIST_TEXT).not.toContain("品目");
+  });
+
+  it("says アイテム, not 品目, in every sentence of the handoff screens (SHR-DEC-096)", () => {
+    const sentences = [
+      HANDOFF_HOW_TEXT,
+      HANDOFF_GIVE_TITLE,
+      HANDOFF_GIVE_NOTHING_TEXT,
+      handoffGiveCountText(2),
+      HANDOFF_TAKE_LABEL,
+      handoffTakeButtonName("べにさん"),
+      HANDOFF_TAKE_OFFERED_TEXT,
+      HANDOFF_TAKE_OPEN_TEXT,
+      handoffTakeSentText("べにさん"),
+      HANDOFF_OPEN_ALREADY_TEXT,
+      HANDOFF_OPEN_WITH_GONE_TEXT,
+      handoffHandedAlreadyText("べにさん"),
+    ];
+    for (const sentence of sentences) {
+      expect(sentence).toContain("アイテム");
+      expect(sentence).not.toContain("品目");
+    }
+  });
+
+  it("names the answer to an offer to take over 任せる (SHR-DEC-093)", () => {
+    expect(HANDOFF_ACCEPT_TAKE_LABEL).toBe("任せる");
+    expect(handoffTakeSentText("べにさん")).toContain("べにさんが任せると、");
   });
 });
 
@@ -261,7 +299,8 @@ describe("the notices between two lists", () => {
         "a",
       ),
     ).toEqual([
-      { announce: false, text: "べにさんが、「品x」の受け渡しを断りました。" },
+      // Declined: also said on the screen (SHR-DEC-091).
+      { announce: true, text: "べにさんが、「品x」の受け渡しを断りました。" },
     ]);
     expect(
       between(
@@ -269,7 +308,7 @@ describe("the notices between two lists", () => {
         [take({ status: "accepted", respondedByUid: "a", rowVersion: 2 })],
         "b",
       )[0]?.text,
-    ).toBe("あおいさんが、「品x」を引き受ける申し出に応じました。");
+    ).toBe("あおいさんが、「品x」をあなたに任せました。");
     // Whoever answered is not told its own answer.
     expect(between([handoff()], [accepted], "b")).toEqual([]);
   });

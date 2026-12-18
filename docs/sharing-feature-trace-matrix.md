@@ -617,6 +617,22 @@ clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と1
 | `SHR-DEC-085`                | `SHR-HAND-006`                 | unit、integration（`externalRouteAdapter.test.ts`、`externalRouteAdapter.integration.test.tsx`。お知らせを出さずに、失敗として返す）     |
 | `SHR-DEC-086`                | `SHR-HAND-008`                 | unit（`externalRoutes.test.ts`。入れ直しは、同じhallと優先度の中だけ）。画面は、段7                                                      |
 
+段6の画面を見て決まった点（`SHR-DEC-087`〜`097`。2026-12-18に、利用者が決め、同じ日に番号を振った。
+実行計画11.17、11.18）の試験は、次の行に含まれる（試験の内容は、検証計画6.2fの「2026-12-18の決定で
+足した試験」）。
+
+| 決定                         | 行                             | 試験                                                                                                                                                            |
+| ---------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-087`                | `SHR-HAND-018`                 | E2E（`sharing-handoff-screens.spec.ts`。スマートフォン表示のfooterが1行であること）。PC表示の細い幅のfooterは、変えていないので、足した試験は無い               |
+| `SHR-DEC-088`                | `SHR-HAND-001`、`SHR-HAND-018` | integration（`ShoppingItemCard.protectionMenu.integration.test.tsx`、`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`。PC表示） |
+| `SHR-DEC-089`                | `SHR-HAND-011`                 | unit（`useAppOverlayController.test.tsx`）、integration（`AppOverlayLayer.movePlan.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）            |
+| `SHR-DEC-090`                | `SHR-HAND-004`、`SHR-HAND-005` | unit（`sharingSync.handoffNotices.test.ts`）、integration、E2E（段6の試験のまま）                                                                               |
+| `SHR-DEC-091`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。断られた側の画面の通知）                                                                |
+| `SHR-DEC-092`                | `SHR-HAND-016`                 | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。退出の後に、serverの文書が消える）                          |
+| `SHR-DEC-093`、`SHR-DEC-096` | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`、`privacyTexts.test.ts`）、integration（`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）         |
+| `SHR-DEC-094`、`SHR-DEC-095` | `SHR-HAND-011`                 | 段6の試験のまま（行の印、iconの印、地図の印、診断情報の行）                                                                                                     |
+| `SHR-DEC-097`                | ―                              | 文書の決まりで、試験は無い                                                                                                                                      |
+
 段4で作った試験（2026-12-17。実行計画11.11。上の表の「自動」の列のうち、unitとemulatorの一部に
 当たる。表の「新規の`handoffs.test.ts`」は`src/features/sharing/domain/handoffs.test.ts`、
 「`sharingSync.test.ts`」と書いた受け渡しの試験は、分けたfile
@@ -653,16 +669,16 @@ clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と1
 段6で作った試験（2026-12-18。実行計画11.16。上の表の「自動」の列のうち、画面のintegrationと、
 E2Eの「新規のspec」に当たる。試験のfileと内容は、検証計画6.2fの「段6で作った試験」）:
 
-| 要件ID         | 段6の試験が確かめること                                                                                                                                                                                         | 段6では確かめていないこと                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `SHR-HAND-001` | 「メンバーへ渡す」（複数選択のbarと、スマートフォン表示の行のmenu）と「この品目を引き受ける」から、申し出が作られること（integration、実際のappの2つのbrowser）。hostとmemberの両方が、申し出て、応じられること | 長押しのmenuを、実際のappで開くこと（menuの中身は、integration） |
-| `SHR-HAND-002` | 相手の一覧（memberごとと「誰でも」）。「誰でも」の申し出に「断る」が無いこと（integration、2つのbrowser）                                                                                                       | 期限と文を持たないことだけを見る試験は、無い                     |
-| `SHR-HAND-003` | 受ける、断る、取り消す（integration、2つのbrowser）。「誰でも」を2人が同時に受けると、1人だけが受け取り、もう1人に「先に受けた人がいます。」と出て、実行列が変わらないこと（3つのbrowser。実際のrules）         | ―                                                                |
-| `SHR-HAND-004` | 画面の操作から、受けた端末へ入り、渡した端末から外れること（2つのbrowser）。申し出が開いている間は、どちらも変わらないこと                                                                                      | 片方の端末だけが反映した状態の印を、実際のappで見ること          |
-| `SHR-HAND-005` | 「引き受ける」を押すと、すぐ自分の実行列へ入り、相手の実行列は、相手が応じるまで変わらないこと（integration、2つのbrowser）。行が移った先の印へ、focusが移ること                                                | ―                                                                |
-| `SHR-HAND-006` | 渡した側で、確認なしで外れ、外れたことのお知らせが出ること。panelを開いている間は外れず、閉じると外れること（2つのbrowser）                                                                                     | 実際のappでの、dragと範囲選択の間の待ち                          |
-| `SHR-HAND-011` | panelの節、iconの印（未読の設定に従わない）、届いたときの1回の通知（開く前からあった申し出では出ない）、行の印（3種類。色に頼らない）、地図のcellの印、filterの例外、privacyの1文（unit、integration、E2E）     | 実際の大きさの地図での、cellの印の見え方（`M-HAND-011`）         |
-| `SHR-HAND-015` | つながっていない間は、申し出る・受ける・断る・取り消す・引き受けるを、理由を示して断り、serverへ書かず、つながった後にも送らないこと。表示が残ること。入口が、送受信を担当するtabの、共有中のeventでだけ出る    | 送受信を担当していないtabを、実際のappの2つのtabで見ること       |
-| `SHR-HAND-016` | 相手が退出した申し出が、表示と印から消えること（unit、2つのbrowser）。残った申し出のために断られたとき、理由の文が出ること                                                                                      | 退出、remove、終了での、serverの文書の削除（段10）               |
-| `SHR-HAND-017` | 15分確認できていないmemberに「未確認」が出て、選べること（integration）。つながっているmemberには、出なくなること（2つのbrowser）                                                                               | ―                                                                |
-| `SHR-HAND-018` | 今あるunit、integration、worker、browserの試験が、そのまま通ること。新しい表示に、読み上げ用の領域が無いこと。名前・役割・構造のaxeの検査（integration）                                                        | 段7から後の画面                                                  |
+| 要件ID         | 段6の試験が確かめること                                                                                                                                                                                                                                        | 段6では確かめていないこと                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `SHR-HAND-001` | 「メンバーへ渡す」（複数選択のbarと、行の長押しのmenu）と「このアイテムを引き受ける」から、申し出が作られること（integration、実際のappの2つのbrowser。PC表示の行のmenuは、2026-12-18に足した。`SHR-DEC-088`）。hostとmemberの両方が、申し出て、応じられること | スマートフォン表示の長押しのmenuを、実際のappで開くこと（menuの中身は、integration）                |
+| `SHR-HAND-002` | 相手の一覧（memberごとと「誰でも」）。「誰でも」の申し出に「断る」が無いこと（integration、2つのbrowser）                                                                                                                                                      | 期限と文を持たないことだけを見る試験は、無い                                                        |
+| `SHR-HAND-003` | 受ける、断る、取り消す（integration、2つのbrowser）。「誰でも」を2人が同時に受けると、1人だけが受け取り、もう1人に「先に受けた人がいます。」と出て、実行列が変わらないこと（3つのbrowser。実際のrules）                                                        | ―                                                                                                   |
+| `SHR-HAND-004` | 画面の操作から、受けた端末へ入り、渡した端末から外れること（2つのbrowser）。申し出が開いている間は、どちらも変わらないこと                                                                                                                                     | 片方の端末だけが反映した状態の印を、実際のappで見ること                                             |
+| `SHR-HAND-005` | 「引き受ける」を押すと、すぐ自分の実行列へ入り、相手の実行列は、相手が応じるまで変わらないこと（integration、2つのbrowser）。行が移った先の印へ、focusが移ること                                                                                               | ―                                                                                                   |
+| `SHR-HAND-006` | 渡した側で、確認なしで外れ、外れたことのお知らせが出ること。panelを開いている間は外れず、閉じると外れること（2つのbrowser）                                                                                                                                    | 実際のappでの、dragと範囲選択の間の待ち                                                             |
+| `SHR-HAND-011` | panelの節、iconの印（未読の設定に従わない）、届いたときの1回の通知（開く前からあった申し出では出ない）、行の印（3種類。色に頼らない）、地図のcellの印、filterの例外、privacyの1文（unit、integration、E2E）                                                    | 実際の大きさの地図での、cellの印の見え方（`M-HAND-011`）                                            |
+| `SHR-HAND-015` | つながっていない間は、申し出る・受ける・断る・取り消す・引き受けるを、理由を示して断り、serverへ書かず、つながった後にも送らないこと。表示が残ること。入口が、送受信を担当するtabの、共有中のeventでだけ出る                                                   | 送受信を担当していないtabを、実際のappの2つのtabで見ること                                          |
+| `SHR-HAND-016` | 相手が退出した申し出が、表示と印から消えること（unit、2つのbrowser）。残った申し出のために断られたとき、理由の文が出ること。残った当事者の端末が、10秒待ってから、serverの文書を消し、もう一度申し出られること（unit、2つのbrowser。`SHR-DEC-092`）            | 退出、remove、終了の書込の中での、serverの文書の削除（段10）。当事者が1人も残っていない申し出の削除 |
+| `SHR-HAND-017` | 15分確認できていないmemberに「未確認」が出て、選べること（integration）。つながっているmemberには、出なくなること（2つのbrowser）                                                                                                                              | ―                                                                                                   |
+| `SHR-HAND-018` | 今あるunit、integration、worker、browserの試験が、そのまま通ること。新しい表示に、読み上げ用の領域が無いこと。名前・役割・構造のaxeの検査（integration）                                                                                                       | 段7から後の画面                                                                                     |

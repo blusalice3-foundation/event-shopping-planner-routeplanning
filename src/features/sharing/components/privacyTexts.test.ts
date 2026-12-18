@@ -44,7 +44,7 @@ describe("the privacy texts about a member's adds", () => {
 describe("the privacy texts about the handoffs", () => {
   it("say to both sides, before the room is made or joined, that every member sees the offers", () => {
     expect(HANDOFF_PRIVACY).toBe(
-      "品目の受け渡しの申し出（誰が、どの品目を、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。",
+      "アイテムの受け渡しの申し出（誰が、どのアイテムを、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。",
     );
     expect(CREATE_ROOM_PRIVACY.points).toContain(HANDOFF_PRIVACY);
     expect(JOIN_ROOM_PRIVACY.points).toContain(HANDOFF_PRIVACY);

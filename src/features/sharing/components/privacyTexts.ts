@@ -20,7 +20,7 @@ export const PLACEMENT_MARK_PRIVACY =
 
 /** The offers to hand an item over are read by every member (SHR-DEC-061). */
 export const HANDOFF_PRIVACY =
-  "品目の受け渡しの申し出（誰が、どの品目を、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。";
+  "アイテムの受け渡しの申し出（誰が、どのアイテムを、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。";
 
 /** Who added an item stays with it and is shown (SHR-ADD-003, SHR-ADD-009). */
 export const ITEM_CREATOR_PRIVACY =

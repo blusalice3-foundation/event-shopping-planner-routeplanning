@@ -1138,7 +1138,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
         menuVisible &&
         cardRef.current &&
         !cardRef.current.contains(event.target as Node) &&
-        // スマートフォンレイアウトのメニューはカードの外（画面中央）に描画する。
+        // メニューはカードの外（画面中央）に描画する。
         !contextMenuRef.current?.contains(event.target as Node)
       ) {
         setMenuVisible(false);
@@ -1471,63 +1471,63 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       <SharingPurchaseMark itemId={item.id} />
     </>
   ) : null;
-  if (layoutMode === "smartphone") {
-    const warningStripe = hasWarningTags ? (
-      <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-32 opacity-30 [background-image:repeating-linear-gradient(45deg,#fef08a_0px,#fef08a_10px,#000_10px,#000_20px)] [background-size:28.28px_28.28px]" />
-    ) : null;
 
-    // カードは overflow-hidden のため、メニューはカードの枠に収めず、
-    // document.body へ描画して画面の中央に横並びで出す。開いている間だけ作る。
-    // 長押しした品目から離れた位置に出るため、ヘッダーにどの品目のメニューかを出す。
-    const contextualMenu =
-      menuVisible && !readOnly
-        ? createPortal(
-            <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center p-4">
+  // 長押しのメニュー。カードは overflow-hidden のため、メニューはカードの枠に収めず、
+  // document.body へ描画して画面の中央に横並びで出す。開いている間だけ作る。
+  // 長押しした品目から離れた位置に出るため、ヘッダーにどの品目のメニューかを出す。
+  // スマートフォンの表示とPCの表示で同じ形にする（SHR-DEC-088。PCの表示は、以前はカードの中に
+  // 縦に並べていて、ボタンを足すと枠の外へ出て押せなくなった）。保護設定のボタンは、行に切替の
+  // 無いスマートフォンの表示にだけ出す。
+  const contextualMenu =
+    menuVisible && !readOnly
+      ? createPortal(
+          <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <div
+              ref={contextMenuRef}
+              data-shopping-item-context-menu={item.id}
+              className="pointer-events-auto flex max-w-full flex-col gap-2 rounded-lg border border-slate-300 bg-white/90 p-3 shadow-2xl backdrop-blur-sm dark:border-slate-600 dark:bg-slate-900/90"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div
-                ref={contextMenuRef}
-                data-shopping-item-context-menu={item.id}
-                className="pointer-events-auto flex max-w-full flex-col gap-2 rounded-lg border border-slate-300 bg-white/90 p-3 shadow-2xl backdrop-blur-sm dark:border-slate-600 dark:bg-slate-900/90"
-                onClick={(e) => e.stopPropagation()}
+                data-shopping-item-context-menu-header
+                className="min-w-0 border-b border-slate-200 pb-2 dark:border-slate-700"
               >
-                <div
-                  data-shopping-item-context-menu-header
-                  className="min-w-0 border-b border-slate-200 pb-2 dark:border-slate-700"
-                >
-                  <p className="truncate text-xs text-slate-600 dark:text-slate-300">
-                    <span className="font-bold text-slate-900 dark:text-slate-100">
-                      {locationString}
-                    </span>{" "}
-                    {item.circle}
+                <p className="truncate text-xs text-slate-600 dark:text-slate-300">
+                  <span className="font-bold text-slate-900 dark:text-slate-100">
+                    {locationString}
+                  </span>{" "}
+                  {item.circle}
+                </p>
+                {item.title && (
+                  <p
+                    className="truncate text-sm font-semibold text-slate-900 dark:text-white"
+                    title={item.title}
+                  >
+                    {item.title}
                   </p>
-                  {item.title && (
-                    <p
-                      className="truncate text-sm font-semibold text-slate-900 dark:text-white"
-                      title={item.title}
-                    >
-                      {item.title}
-                    </p>
-                  )}
-                </div>
-                <div className="flex flex-row flex-wrap items-center justify-center gap-2">
-                  <button
-                    onClick={() => {
-                      onEditRequest(item);
-                      setMenuVisible(false);
-                    }}
-                    className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-                  >
-                    編集
-                  </button>
-                  <button
-                    onClick={() => {
-                      onDeleteRequest(item);
-                      setMenuVisible(false);
-                    }}
-                    className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md text-white bg-red-600 hover:bg-red-700 transition-colors"
-                  >
-                    削除
-                  </button>
-                  {/* PCレイアウトの切替ボタンと同じ順で切り替える。切り替えた後の設定が見えるよう、メニューは開いたままにする。 */}
+                )}
+              </div>
+              <div className="flex flex-row flex-wrap items-center justify-center gap-2">
+                <button
+                  onClick={() => {
+                    onEditRequest(item);
+                    setMenuVisible(false);
+                  }}
+                  className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+                >
+                  編集
+                </button>
+                <button
+                  onClick={() => {
+                    onDeleteRequest(item);
+                    setMenuVisible(false);
+                  }}
+                  className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md text-white bg-red-600 hover:bg-red-700 transition-colors"
+                >
+                  削除
+                </button>
+                {/* PCレイアウトの切替ボタンと同じ順で切り替える。切り替えた後の設定が見えるよう、メニューは開いたままにする。 */}
+                {layoutMode === "smartphone" && (
                   <button
                     type="button"
                     disabled={readOnly}
@@ -1540,20 +1540,26 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
                     保護設定：
                     {protectionConfig[getEffectiveProtectionLevel()].label}
                   </button>
-                  {/* 共有: 自分の実行リストにある品目を、メンバーへ渡す。共有していないときは出ない。 */}
-                  {SHARING_UI_ENABLED && (
-                    <SharingHandoffGiveEntry
-                      itemId={item.id}
-                      onRequested={() => setMenuVisible(false)}
-                      className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors"
-                    />
-                  )}
-                </div>
+                )}
+                {/* 共有: 自分の実行リストにある品目を、メンバーへ渡す。共有していないときは出ない。 */}
+                {SHARING_UI_ENABLED && (
+                  <SharingHandoffGiveEntry
+                    itemId={item.id}
+                    onRequested={() => setMenuVisible(false)}
+                    className="whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-md bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600 transition-colors"
+                  />
+                )}
               </div>
-            </div>,
-            document.body,
-          )
-        : null;
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
+
+  if (layoutMode === "smartphone") {
+    const warningStripe = hasWarningTags ? (
+      <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-32 opacity-30 [background-image:repeating-linear-gradient(45deg,#fef08a_0px,#fef08a_10px,#000_10px,#000_20px)] [background-size:28.28px_28.28px]" />
+    ) : null;
 
     const compactStatusButton = (
       <button
@@ -2090,35 +2096,7 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
       </div>
       {purchaseStatusRadialMenu}
       {limitedPurchaseDialog}
-      {menuVisible && !readOnly && (
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex flex-col gap-2 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-lg shadow-2xl border border-slate-300 dark:border-slate-600 p-4">
-            <button
-              onClick={() => {
-                onEditRequest(item);
-                setMenuVisible(false);
-              }}
-              className="px-4 py-2 text-sm font-semibold rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-            >
-              編集
-            </button>
-            <button
-              onClick={() => {
-                onDeleteRequest(item);
-                setMenuVisible(false);
-              }}
-              className="px-4 py-2 text-sm font-semibold rounded-md text-white bg-red-600 hover:bg-red-700 transition-colors"
-            >
-              削除
-            </button>
-            {/* 共有の「メンバーへ渡す」は、ここへ足さない。このメニューはカードの枠（overflow-hidden）の中に
-                収まる高さで、ボタンを足すと「編集」が枠の外へ出て押せなくなる。PC表示では、複数選択のバーから渡す。 */}
-          </div>
-        </div>
-      )}
+      {contextualMenu}
     </ShoppingItemSelectionFrame>
   );
 };

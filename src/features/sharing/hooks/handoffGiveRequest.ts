@@ -54,7 +54,7 @@ export function hostHandoffGive(): () => void {
 
 // ── the row of an item that was just taken over ────────────────────────
 //
-// "この品目を引き受ける" puts the item into this device's execute list at
+// "このアイテムを引き受ける" puts the item into this device's execute list at
 // once (SHR-HAND-005). In the lists the row then moves to the other column,
 // and the mark that was pressed, with the dialog it opened, is gone: the
 // focus would be lost. The mark of the row's new place takes it over.

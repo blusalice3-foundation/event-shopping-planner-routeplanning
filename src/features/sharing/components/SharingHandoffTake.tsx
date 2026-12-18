@@ -16,7 +16,7 @@ import { expectTakenRow, forgetTakenRow } from "../hooks/handoffGiveRequest";
 import type { FollowedRoom } from "./SharingPurchaseMark";
 
 /**
- * "この品目を引き受ける" for one member who holds an item in an execute
+ * "このアイテムを引き受ける" for one member who holds an item in an execute
  * list (SHR-HAND-002): an offer to take the item over. The item goes into
  * this device's execute list at once; the member's own list changes when the
  * member agrees.

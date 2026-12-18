@@ -1164,6 +1164,9 @@ memberによるitemの追加と、作成者による変更・削除（`sharing-f
   - remove: hostが、対象のmemberが当事者の申し出を一覧で読み、removeの書込の中で削除する。
   - 終了: hostの後始末で、roomの申し出を全部削除する（memberの削除より前に行う）。
   - 退出とremoveで消し残った申し出は、当事者がactive memberでない申し出として、端末が無視する。
+    そのうち、`open`と`accepted`の申し出（同じholderとitemの、新しい申し出の妨げになる）は、roomに
+    残った当事者の端末が、その状態が10秒続いた後に、文書を消す（`SHR-DEC-092`。2026-12-18。退出と
+    removeの書込に、申し出の削除を足す前（段10の前）は、退出、removeのたびに、これが働く）。
     対象のitemが削除された申し出は、削除を見つけた当事者の端末が、文書を消す（5.11）。
   - member文書の`addedItemIds`は、member文書と一緒に消える。memberが追加したitemは、退出と
     removeでは消さない（`SHR-ADD-010`）。終了では、ほかのitemと一緒に消える。

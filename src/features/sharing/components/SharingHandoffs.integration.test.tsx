@@ -508,7 +508,7 @@ describe("メンバーへ渡す", () => {
     giveButton()?.focus();
     fireEvent.click(giveButton()!);
 
-    expect(dialog()).toHaveAccessibleName("品目をメンバーへ渡す");
+    expect(dialog()).toHaveAccessibleName("アイテムをメンバーへ渡す");
     expect(dialog()).toHaveFocus();
     // Only what is in this device's own execute list can be handed over.
     expect(
@@ -668,7 +668,7 @@ describe("メンバーへ渡す", () => {
   });
 });
 
-describe("この品目を引き受ける", () => {
+describe("このアイテムを引き受ける", () => {
   const rows = (
     <div data-testid="row-a">
       <SharingPlacementMark itemId="a" max={2} />
@@ -686,7 +686,7 @@ describe("この品目を引き受ける", () => {
     renderScreen(member, "member", { rows });
     const details = await openDetails();
     const button = within(details).getByRole("button", {
-      name: "ホストさんから、この品目を引き受ける",
+      name: "ホストさんから、このアイテムを引き受ける",
     });
 
     button.focus();
@@ -777,7 +777,7 @@ describe("この品目を引き受ける", () => {
     expect(section()).toHaveTextContent(
       `メンバー1さんが、「${A_LABEL}」を引き受けると申し出ています。`,
     );
-    expect(stepButton("accept")).toHaveAccessibleName(`応じる（${A_LABEL}）`);
+    expect(stepButton("accept")).toHaveAccessibleName(`任せる（${A_LABEL}）`);
     expect(stepButton("decline")).not.toBeNull();
     await press(stepButton("accept"));
 
@@ -960,7 +960,7 @@ describe("the names, roles and structure of the screens", () => {
     expect(await violations()).toEqual([]);
   });
 
-  it("have no violation in the details of a mark with この品目を引き受ける", async () => {
+  it("have no violation in the details of a mark with このアイテムを引き受ける", async () => {
     renderScreen(member, "member", {
       rows: <SharingPlacementMark itemId="a" max={2} />,
     });

@@ -69,7 +69,7 @@ const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
   handoff_already_settled:
     "この受け渡しは、すでに決まっています（ほかの人が先に受けた、取り消された、断られた、または、まだ終わっていない受け渡しがあります）。",
   handoff_target_gone:
-    "受け渡しの相手、品目、または申し出が、見つかりません（退出した、削除された、などの場合です）。",
+    "受け渡しの相手、アイテム、または申し出が、見つかりません（退出した、削除された、などの場合です）。",
 };
 
 /** The sentence for a code alone (a room that stopped for that reason). */

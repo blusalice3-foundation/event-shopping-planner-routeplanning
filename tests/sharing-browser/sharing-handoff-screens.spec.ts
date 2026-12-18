@@ -28,7 +28,7 @@ import {
 
 // The screens of the handoffs of items between the members of a room, on
 // two and three devices of the real app (SHR-HAND-001 to 018): "メンバーへ
-// 渡す", "この品目を引き受ける", the section of the panel that answers an
+// 渡す", "このアイテムを引き受ける", the section of the panel that answers an
 // offer, the marks, and what is refused while a device is not connected.
 // Against the Authentication and Firestore emulators with the real rules.
 // Run with `npm run test:sharing-browser`.
@@ -37,7 +37,7 @@ import {
 
 const DAY = "1日目";
 const THIRD_NAME = "さーど";
-const HANDOFF_PRIVACY = "品目の受け渡しの申し出";
+const HANDOFF_PRIVACY = "アイテムの受け渡しの申し出";
 const OFFLINE_TEXT =
   "サーバーとつながっていないため、いまは受け渡しの操作ができません。";
 const KEPT_TEXT =
@@ -145,6 +145,32 @@ const insidePhone = async (part: Locator): Promise<void> => {
 };
 const giveDialog = (page: Page): Locator =>
   page.getByTestId("sharing-handoff-give-dialog");
+/**
+ * The notice of the application for a handoff: purple, apart from success
+ * (green) and failure (red), and shown for longer (SHR-DEC-089).
+ */
+const noticeToast = (page: Page): Locator =>
+  page.locator('[data-app-toast="notice"]');
+/** The menu of a row, opened as a long press with the mouse opens it. */
+const openRowMenu = async (page: Page, index: number): Promise<Locator> => {
+  const card = row(page, index).locator(":scope > div.rounded-lg").first();
+  await card.scrollIntoViewIfNeeded();
+  await card.dispatchEvent("pointerdown", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  const menu = page.locator(
+    `[data-shopping-item-context-menu="item-${index}"]`,
+  );
+  await expect(menu).toBeVisible();
+  await card.dispatchEvent("pointerup", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  return menu;
+};
 /** The section "受け渡し" of the panel of the sync state, which it opens. */
 const handoffSection = async (page: Page): Promise<Locator> =>
   (await openSyncPanel(page)).getByTestId("sharing-handoffs");
@@ -311,6 +337,14 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
       `${HOST_NAME}さんから、「${labelOf(1)}」を渡したいという申し出が届きました。`,
     ),
   ).toBeVisible({ timeout: 30_000 });
+  // The notice is the purple one, not the green of a success (SHR-DEC-089).
+  await expect(noticeToast(member.page)).toContainText(
+    "を渡したいという申し出が届きました。",
+  );
+  await expect(noticeToast(member.page)).toHaveClass(/bg-purple-700/);
+  await expect(member.page.locator('[data-app-toast="success"]')).toHaveCount(
+    0,
+  );
   await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-handoffs",
     "1",
@@ -345,6 +379,12 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
     path: testInfo.outputPath("member-panel-offer.png"),
   });
   await stepButton(section, "decline").click();
+  // The host is told on the screen that it was declined: the item stays the
+  // host's to buy (SHR-DEC-091).
+  await expect(noticeToast(host.page)).toContainText(
+    `${MEMBER_NAME}さんが、「${labelOf(1)}」の受け渡しを断りました。`,
+    { timeout: 30_000 },
+  );
   await expect
     .poll(async () => (await serverHandoff(roomId, hostUid, 1))?.status)
     .toBe("declined");
@@ -364,8 +404,67 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
   await expect(handoffMark(host.page, 1)).toHaveCount(0);
   expect(await savedExecuteList(host.page)).toEqual(ids([1, 3]));
 
-  // ── 渡す → 受ける ────────────────────────────────────────────────────
-  await give(host.page, [1], MEMBER_NAME);
+  // ── 渡す（PC表示の行の長押しmenuから。SHR-DEC-088）→ 受ける ─────────
+  // The menu is in the middle of the screen, outside the row, and names the
+  // item it is for. "編集" and "削除" are where they can be pressed.
+  const menu = await openRowMenu(host.page, 1);
+  await expect(
+    menu.locator("[data-shopping-item-context-menu-header]"),
+  ).toContainText("新刊1");
+  expect(
+    await row(host.page, 1).evaluate(
+      (card, menuOfRow) => card.contains(menuOfRow),
+      await menu.elementHandle(),
+    ),
+  ).toBe(false);
+  const viewport = host.page.viewportSize()!;
+  for (const name of ["編集", "削除"]) {
+    const button = menu.getByRole("button", { name, exact: true });
+    await expect(button).toBeVisible();
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    // Nothing covers it (the row used to cut "編集" off).
+    await button.click({ trial: true });
+  }
+  // The protection is changed in the row in this layout, not in the menu.
+  await expect(menu.getByRole("button", { name: /^保護設定/ })).toHaveCount(0);
+  await host.page.screenshot({
+    path: testInfo.outputPath("host-row-menu-pc.png"),
+  });
+  const entry = menu.getByTestId("sharing-handoff-give-entry");
+  await expect(entry).toHaveText("メンバーへ渡す");
+  await entry.click();
+  await expect(menu).toBeHidden();
+  const fromMenu = giveDialog(host.page);
+  await expect(fromMenu).toBeVisible();
+  await expect(fromMenu).toHaveAccessibleName("アイテムをメンバーへ渡す");
+  await expect(
+    fromMenu.getByTestId("sharing-handoff-give-items"),
+  ).toContainText(labelOf(1));
+  await fromMenu
+    .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+    .check();
+  await fromMenu.getByTestId("sharing-handoff-give-submit").click();
+  await expect(
+    fromMenu.getByTestId("sharing-handoff-give-result"),
+  ).toContainText("1件の申し出を送りました。");
+  await fromMenu.getByTestId("sharing-handoff-give-close").click();
+  await expect(fromMenu).toBeHidden();
+  // The entry went with its menu: the icon of the sync state takes the focus.
+  await expect(syncIcon(host.page)).toBeFocused();
+  // A row of the candidates has no such entry (the item is not the host's).
+  const candidateMenu = await openRowMenu(host.page, 2);
+  await expect(
+    candidateMenu.getByRole("button", { name: "編集", exact: true }),
+  ).toBeVisible();
+  await expect(
+    candidateMenu.getByTestId("sharing-handoff-give-entry"),
+  ).toHaveCount(0);
+  await host.page.mouse.click(4, viewport.height - 4);
+  await expect(candidateMenu).toBeHidden();
   await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-handoffs",
     "1",
@@ -435,7 +534,7 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
   await row(member.page, 3).getByTestId("sharing-placement-mark").click();
   const details = member.page.getByTestId("sharing-placement-details");
   const take = details.getByRole("button", {
-    name: `${HOST_NAME}さんから、この品目を引き受ける`,
+    name: `${HOST_NAME}さんから、このアイテムを引き受ける`,
   });
   await expect(take).toBeVisible();
   await member.page.screenshot({
@@ -471,8 +570,11 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
   });
   const agree = await handoffSection(host.page);
   await expect(agree.getByTestId("sharing-handoffs-incoming")).toContainText(
-    `${MEMBER_NAME}さんが、「${labelOf(3)}」を引き受けると申し出ています。`,
+    `${MEMBER_NAME}さんが、「${labelOf(3)}」を引き受けると申し出ています。任せると、あなたの実行リストから外れます`,
   );
+  // The answer to an offer to take over is "任せる" (SHR-DEC-093).
+  await expect(stepButton(agree, "accept")).toHaveText(/^任せる/);
+  await expect(stepButton(agree, "accept")).not.toHaveText(/応じる|受ける/);
   await stepButton(agree, "accept").click();
   await expect
     .poll(async () => (await serverHandoff(roomId, hostUid, 3))?.status)
@@ -655,6 +757,14 @@ test("a step is refused while a device is not connected, an offer to a member wh
   await closeSyncPanel(host.page);
   // The host's list is as it was.
   expect(await savedExecuteList(host.page)).toEqual(ids([3]));
+  // The host's device deletes the offer the member cannot answer any more,
+  // so that the item can be offered again (SHR-DEC-092). The leave itself
+  // does not delete it yet (that is for a later stage).
+  await expect
+    .poll(async () => await serverHandoff(roomId, hostUid, 3), {
+      timeout: 60_000,
+    })
+    .toBeNull();
 
   expect(errors).toEqual([]);
   await host.context.close();

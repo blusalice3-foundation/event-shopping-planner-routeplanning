@@ -159,6 +159,16 @@ export interface XlsxOperationOverlayActivity {
   readonly cancelRequested: boolean;
 }
 
+/**
+ * アプリ内の通知の種類。`notice` は、成功でも失敗でもないお知らせ
+ * （共有の受け渡し）で、紫で、長めに出す。
+ */
+export type AppToastTone = "success" | "error" | "notice";
+/** 通知を出しておく時間（ミリ秒）。 */
+export const APP_TOAST_MS = 2000;
+/** `notice` の通知を出しておく時間（ミリ秒）。文が長いので、長めにする。 */
+export const APP_TOAST_NOTICE_MS = 5000;
+
 export type ConcurrentOverlayStatus = Readonly<{
   xlsxOperation: Readonly<{
     requestId: string;
@@ -167,7 +177,7 @@ export type ConcurrentOverlayStatus = Readonly<{
   smartInsertToast: Readonly<{
     requestId: string;
     message: string;
-    tone: "success" | "error";
+    tone: AppToastTone;
   }> | null;
 }>;
 
@@ -215,7 +225,7 @@ export interface AppOverlayReadModel {
   readonly pendingTabChange: string | null;
   readonly xlsxOperationActivity: XlsxOperationOverlayActivity | null;
   readonly smartInsertToast: string | null;
-  readonly smartInsertToastType: "success" | "error";
+  readonly smartInsertToastType: AppToastTone;
 }
 
 export type AppOverlayAction =
@@ -389,7 +399,7 @@ export type AppOverlayAction =
       type: "status/show-smart-insert-toast";
       requestId: string;
       message: string;
-      tone: "success" | "error";
+      tone: AppToastTone;
     }>
   | Readonly<{
       type: "status/clear-smart-insert-toast";
@@ -750,10 +760,14 @@ const assertConcurrentStatus = (value: unknown): void => {
       toast.message,
       "overlay.concurrentStatus.smartInsertToast.message",
     );
-    if (toast.tone !== "success" && toast.tone !== "error") {
+    if (
+      toast.tone !== "success" &&
+      toast.tone !== "error" &&
+      toast.tone !== "notice"
+    ) {
       fail(
         "overlay.concurrentStatus.smartInsertToast.tone",
-        "Toast tone must be success or error.",
+        "Toast tone must be success, error or notice.",
       );
     }
   }

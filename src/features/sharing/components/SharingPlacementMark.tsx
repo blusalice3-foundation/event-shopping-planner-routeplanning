@@ -19,7 +19,7 @@ import {
 import { claimTakenRow } from "../hooks/handoffGiveRequest";
 import { useFollowedRoom, type FollowedRoom } from "./SharingPurchaseMark";
 
-// "この品目を引き受ける" is loaded when the details of a mark are opened: the
+// "このアイテムを引き受ける" is loaded when the details of a mark are opened: the
 // rows are part of the startup bundle, the handoffs are not.
 const SharingHandoffTake = React.lazy(() => import("./SharingHandoffTake"));
 

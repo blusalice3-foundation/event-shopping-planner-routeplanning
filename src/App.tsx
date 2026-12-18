@@ -2998,8 +2998,9 @@ const App: React.FC = () => {
               onStopped={(message) =>
                 overlayCommands.status.showSmartInsertToast(message, "error")
               }
+              // 受け渡しのお知らせは、成功（緑）・失敗（赤）と別の色で、長めに出す（SHR-DEC-089）。
               onAnnounce={(message) =>
-                overlayCommands.status.showSmartInsertToast(message, "success")
+                overlayCommands.status.showSmartInsertToast(message, "notice")
               }
             />
           </Suspense>
