@@ -4918,3 +4918,17 @@ commitの後に流した検査（2026-12-18。変更をcommitした後（`c4f230
   で、「任せる」だけと比べていた）。試験の期待を、先頭の一致に直した。製品の不具合ではない。
 - 性能は、測っていない（**性能未確認**）。`quality`、実際のaccount、Androidの実機も、流していない。
 - push、PR、merge、deploy、`sharingConfig/runtime`の書き換えは、行っていない。
+
+commitの後に流した検査（2026-12-18。commit `5aaadff`の、cleanな作業ツリーで。共有を無効にしたbuild）:
+
+| 検査                              | 結果                |
+| --------------------------------- | ------------------- |
+| `npm run test:a11y`               | 2件通過             |
+| `npm run test:browser:functional` | 628件通過、54件skip |
+
+- PC表示の行の長押しmenuを開く、今ある画面の試験（`tests/browser/`の、「編集」「削除」を押す試験）は、
+  変えずに通った。
+- 1回目は、製品とも試験とも関係のない理由で止まった。画面の画像を置いた未追跡のfolder
+  （`artifacts/ui-shots-stage6*`）のために、release buildが「source dirty」と判定し、buildの確認
+  （`verify-release-a-build.mjs`）が止めた。このfolderを、手元だけの除外（`.git/info/exclude`。commit
+  されない）へ足して、流し直した。
