@@ -72,7 +72,7 @@ const STOP_CAUSE_TEXT: Readonly<
   "event-not-found":
     "結び付けていたイベントが見つからないため、送受信を止めています（共有を使っていない間に名前が変わった可能性があります）。",
   "identity-mismatch":
-    "同じ名前のイベントはありますが、共有していた品目が1件も含まれていないため、送受信を止めています。",
+    "同じ名前のイベントはありますが、共有していたアイテムが1件も含まれていないため、送受信を止めています。",
 };
 
 function LockNote({ session }: { session: SharingSession }) {
@@ -181,20 +181,21 @@ function RoomLinkRow({
       <p className="my-1">{STOP_CAUSE_TEXT[resolution.cause]}</p>
       {resolution.candidates.length === 0 && (
         <p className="my-1">
-          共有していた品目を含むイベントが、この端末に見つかりません。
+          共有していたアイテムを含むイベントが、この端末に見つかりません。
         </p>
       )}
       {resolution.candidates.length > 1 && !confirming && (
         <>
           <p className="my-1">
-            共有していた品目を含むイベントが複数あるため、自動では結び付けません。
+            共有していたアイテムを含むイベントが複数あるため、自動では結び付けません。
             結び付けるイベントを選んでください。
           </p>
           <ul className="my-1">
             {resolution.candidates.map((entry) => (
               <li key={entry.eventName} className="my-2">
                 <p className="my-1">
-                  {entry.eventName}（一致する品目 {entry.matchedItemCount}件）
+                  {entry.eventName}（一致するアイテム {entry.matchedItemCount}
+                  件）
                 </p>
                 <button
                   type="button"
@@ -212,8 +213,9 @@ function RoomLinkRow({
       {candidate && !confirming && (
         <>
           <p className="my-1">
-            共有していた品目を含むイベント「{candidate.eventName}」
-            （一致する品目 {candidate.matchedItemCount}件）が見つかりました。
+            共有していたアイテムを含むイベント「{candidate.eventName}」
+            （一致するアイテム {candidate.matchedItemCount}
+            件）が見つかりました。
           </p>
           <button
             type="button"

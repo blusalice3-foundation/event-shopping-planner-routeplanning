@@ -319,9 +319,9 @@ export function describeShareabilityIssue(
   const row = `${issue.index + 1}件目`;
   switch (issue.kind) {
     case "item-id":
-      return `${row}: 品目のIDを共有に使えません（${ID_PROBLEM_LABELS[issue.problem]}）。`;
+      return `${row}: アイテムのIDを共有に使えません（${ID_PROBLEM_LABELS[issue.problem]}）。`;
     case "duplicate-item-id":
-      return `${row}: 品目のIDが他の品目と重複しています。`;
+      return `${row}: アイテムのIDが他のアイテムと重複しています。`;
     case "text-too-long":
       return `${row}: ${FIELD_LABELS[issue.field]}が${issue.length.toLocaleString("ja-JP")}文字あります（上限${issue.limit.toLocaleString("ja-JP")}文字）。`;
     case "text-not-a-string":

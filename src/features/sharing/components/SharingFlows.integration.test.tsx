@@ -418,8 +418,10 @@ describe("creating a room", () => {
       intent: { eventName: EVENT },
     });
     const dialog = await screen.findByTestId("sharing-create-room");
-    expect(dialog).toHaveTextContent("共有できない内容の品目が1件あります。");
-    expect(dialog).toHaveTextContent("1件目: 品目のIDを共有に使えません");
+    expect(dialog).toHaveTextContent(
+      "共有できない内容のアイテムが1件あります。",
+    );
+    expect(dialog).toHaveTextContent("1件目: アイテムのIDを共有に使えません");
     type(/ニックネーム/, "ほすと");
     expect(screen.getByRole("button", { name: "共有を始める" })).toBeDisabled();
     click("やめる");
@@ -512,7 +514,7 @@ describe("joining by invite", () => {
     const preview = await screen.findByTestId("sharing-join-preview");
     expect(preview).toHaveTextContent(`イベント${EVENT}`);
     expect(preview).toHaveTextContent("招待した人ほすと");
-    expect(preview).toHaveTextContent("品目3件");
+    expect(preview).toHaveTextContent("アイテム3件");
     expect(preview).toHaveTextContent("人数の上限5人");
     expect(preview).toHaveTextContent(/期限.+あと/);
     // 参加するまでは、参加者として記録されない。
@@ -525,7 +527,7 @@ describe("joining by invite", () => {
     expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
     // 招待の秘密は、使い終わったら手放す。
     expect(client.setPendingInvite).toHaveBeenCalledWith(null);
-    expect(attach).toHaveTextContent("共有の品目は3件です。");
+    expect(attach).toHaveTextContent("共有のアイテムは3件です。");
     expect(device.links()).toEqual([]);
 
     click(`新しいイベント「${EVENT}」として取り込む`);
@@ -564,7 +566,7 @@ describe("joining by invite", () => {
     click("参加する");
     const attach = await screen.findByTestId("sharing-attach-room");
     expect(attach).toHaveTextContent(
-      "同じ名前のイベントがこの端末にありますが、共有の品目を1件も含んでいないため、別のイベントとして取り込みます。",
+      "同じ名前のイベントがこの端末にありますが、共有のアイテムを1件も含んでいないため、別のイベントとして取り込みます。",
     );
     expect(screen.queryByRole("button", { name: /へ結び付ける/ })).toBeNull();
     click(`新しいイベント「${EVENT}（共有）」として取り込む`);
@@ -587,14 +589,14 @@ describe("joining by invite", () => {
     type(/ニックネーム/, "げすと");
     click("参加する");
     const attach = await screen.findByTestId("sharing-attach-room");
-    expect(attach).toHaveTextContent("手元の写し（一致する品目 2件）");
+    expect(attach).toHaveTextContent("手元の写し（一致するアイテム 2件）");
     expect(attach).not.toHaveTextContent("無関係（");
     expect(attach).toHaveTextContent("自動では結び付けません");
     // SHR-DEV-002：結び付けたイベントの URL と保護設定は、共有の内容になる。
     expect(
       screen.getByTestId("sharing-attach-replaced-values"),
     ).toHaveTextContent(
-      "結び付けると、そのイベントの品目の URL と保護設定は、共有の内容に置き換わります。",
+      "結び付けると、そのイベントのアイテムの URL と保護設定は、共有の内容に置き換わります。",
     );
     expect(device.links()).toEqual([]);
     click("「手元の写し」へ結び付ける");

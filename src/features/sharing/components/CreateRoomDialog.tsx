@@ -82,7 +82,7 @@ const CreateRoomDialog: React.FC<{
             setProgress(
               maps
                 ? `地図を送っています… ${maps.sent} / ${maps.total}枚`
-                : `品目を登録しています… ${registered} / ${total}件`,
+                : `アイテムを登録しています… ${registered} / ${total}件`,
             ),
         );
         onCreated(created.roomId);
@@ -95,7 +95,7 @@ const CreateRoomDialog: React.FC<{
       <h3 className={headingClass}>「{eventName}」の共有を始める</h3>
       <dl className={cardClass}>
         <div className="flex gap-2">
-          <dt className="font-bold">品目</dt>
+          <dt className="font-bold">アイテム</dt>
           <dd>
             {shareability.itemCount.toLocaleString("ja-JP")}件（上限
             {shareability.itemCountLimit.toLocaleString("ja-JP")}件）
@@ -120,13 +120,13 @@ const CreateRoomDialog: React.FC<{
       )}
       {shareability.itemCountExceeded && (
         <p role="alert" className={warningClass}>
-          品目が上限を超えているため、このままでは共有できません。
+          アイテムが上限を超えているため、このままでは共有できません。
         </p>
       )}
       {shareability.issues.length > 0 && (
         <div role="alert" className={warningClass}>
           <p>
-            共有できない内容の品目が{shareability.issues.length}
+            共有できない内容のアイテムが{shareability.issues.length}
             件あります。内容は書き換えずに、そのままお知らせしています。
           </p>
           <ul className="my-1 list-disc pl-5">
@@ -154,7 +154,7 @@ const CreateRoomDialog: React.FC<{
         )}
         {prepared.status === "failed" && (
           <p role="alert" className="my-1">
-            地図を準備できませんでした。このまま始めると、地図なしで共有を始めます（品目の共有は行えます）。
+            地図を準備できませんでした。このまま始めると、地図なしで共有を始めます（アイテムの共有は行えます）。
           </p>
         )}
         {prepared.status === "ready" &&

@@ -703,7 +703,7 @@ describe("a received route", () => {
     expect(stateText()).toBe("2件");
     expect(shown()?.list.note).toMatch(/^2件。/);
     expect(shown()?.list.note).toContain(
-      "この端末で場所を決められない品目が2件あり、地図と一覧には出ていません。",
+      "この端末で場所を決められないアイテムが2件あり、地図と一覧には出ていません。",
     );
   });
 
@@ -760,7 +760,7 @@ describe("a received route", () => {
     );
     // "a" is on the map; "z" is held but has no place on it; "gone" is not held.
     expect(shown()?.list.note).toContain(
-      "この端末で場所を決められない品目が2件あり、地図と一覧には出ていません。",
+      "この端末で場所を決められないアイテムが2件あり、地図と一覧には出ていません。",
     );
     // Only what the device does not hold is taken out of the list.
     expect(shown()?.executeItemIds).toEqual(["a", "z"]);

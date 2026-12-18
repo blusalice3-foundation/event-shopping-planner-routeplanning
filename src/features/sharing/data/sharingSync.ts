@@ -123,11 +123,11 @@ import {
 import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 export const MEMBER_CONTENT_NOTICE =
-  "共有中のイベントでは、ほかの人が追加した品目の内容の変更・削除は、共有を作成した人と、その品目を追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更・削除は、共有を作成した人と、そのアイテムを追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
 export const UNSHAREABLE_NOTICE =
   "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
 export const OFFLINE_CONTENT_NOTICE =
-  "サーバーとつながっていない間に行った、品目の内容の変更・追加・削除は、自動では送りません。つながってから、「要確認」で内容を確かめて送ってください。";
+  "サーバーとつながっていない間に行った、アイテムの内容の変更・追加・削除は、自動では送りません。つながってから、「要確認」で内容を確かめて送ってください。";
 
 const HEARTBEAT_MS = 2 * 60_000;
 const RETRY_FIRST_MS = 2_000;
@@ -427,7 +427,7 @@ const labelOf = (fields: ItemState): string =>
   fields
     ? [fields.circle, fields.title].filter((part) => part !== "").join(" / ") ||
       `${fields.block}-${fields.number}`
-    : "（品目）";
+    : "（アイテム）";
 /** The change an operation carries, without what belongs to one request. */
 const changeOf = (operation: ItemOperation): ItemOperationChange =>
   operation.kind === "delete"
@@ -2149,7 +2149,7 @@ export function createSharingSync(
       const name = nameOf(room, uid);
       if (entries.length > 1) {
         notify(
-          `${name}さんが${entries.length}件の品目を変更しました。`,
+          `${name}さんが${entries.length}件のアイテムを変更しました。`,
           "info",
         );
         continue;

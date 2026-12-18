@@ -20,13 +20,13 @@ import type { MemberAddState } from "./syncState";
  * more: a member adds one item at a time (SHR-ADD-001).
  */
 export const MEMBER_ADD_REASON =
-  "共有中のイベントでは、品目の追加は、共有を作成した人だけができます。";
+  "共有中のイベントでは、アイテムの追加は、共有を作成した人だけができます。";
 /** SHR-ADD-004: a member deletes only what its own account added. */
 export const MEMBER_DELETE_REASON =
-  "共有中のイベントでは、ほかの人が追加した品目の削除は、共有を作成した人と、その品目を追加した人だけができます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。";
 /** SHR-ADD-004: a member changes the content only of what its own account added. */
 export const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、ほかの人が追加した品目の内容の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。";
 /** Shown where a member starts the update of the event from its sheet. */
 export const MEMBER_SHEET_UPDATE_REASON =
   "共有中のイベントでは、表からの「アイテム更新」は、共有を作成した人だけができます。";
@@ -37,14 +37,14 @@ export const UNKNOWN_ROLE_REASON =
   "このイベントは共有中ですが、この端末の役割を確認できていません。共有の画面を開いて確かめてください。";
 /** SHR-ADD-002: several items at once, or an item that was not added in the app. */
 export const MEMBER_BULK_ADD_REASON =
-  "共有中のイベントでは、まとめての追加（表やファイルからの取り込み、複数の品目の追加）は、共有を作成した人だけができます。品目は、1件ずつ追加できます。";
+  "共有中のイベントでは、まとめての追加（表やファイルからの取り込み、複数のアイテムの追加）は、共有を作成した人だけができます。アイテムは、1件ずつ追加できます。";
 /** SHR-ADD-005: the account has added its 50 items to the room. */
-export const MEMBER_ADD_OWN_LIMIT_REASON = `この共有には、1人が${SHARING_LIMITS.memberAddedItemCount}件まで品目を追加できます（削除した品目も数えます）。上限に達したため、これ以上は追加できません。`;
+export const MEMBER_ADD_OWN_LIMIT_REASON = `この共有には、1人が${SHARING_LIMITS.memberAddedItemCount}件までアイテムを追加できます（削除したアイテムも数えます）。上限に達したため、これ以上は追加できません。`;
 /** SHR-ADD-005: the room holds its 300 items. */
-export const MEMBER_ADD_ROOM_LIMIT_REASON = `この共有の品目が、上限の${SHARING_LIMITS.roomItemCount}件に達しているため、追加できません。`;
+export const MEMBER_ADD_ROOM_LIMIT_REASON = `この共有のアイテムが、上限の${SHARING_LIMITS.roomItemCount}件に達しているため、追加できません。`;
 /** The room has stopped, or the event has not been compared with it yet. */
 export const MEMBER_ADD_UNREADY_REASON =
-  "共有の状態を確認できていないため、いまは品目を追加できません。共有の画面で状態を確かめてから、もう一度お試しください。";
+  "共有の状態を確認できていないため、いまはアイテムを追加できません。共有の画面で状態を確かめてから、もう一度お試しください。";
 
 /**
  * Why a member who is not the host cannot add an item now, or null

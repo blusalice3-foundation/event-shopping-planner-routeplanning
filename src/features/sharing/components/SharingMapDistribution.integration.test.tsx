@@ -525,7 +525,7 @@ describe("the maps of a room that is about to be created", () => {
     expect(screen.getByRole("button", { name: "やめる" })).toBeDisabled();
 
     act(() => report?.(1, 3));
-    expect(progress).toHaveTextContent("品目を登録しています… 1 / 3件");
+    expect(progress).toHaveTextContent("アイテムを登録しています… 1 / 3件");
     act(() => report?.(3, 3, { sent: 0, total: 2 }));
     expect(progress).toHaveTextContent("地図を送っています… 0 / 2枚");
     act(() => report?.(3, 3, { sent: 2, total: 2 }));
@@ -590,7 +590,7 @@ describe("the maps of a room that is about to be created", () => {
     });
     const { onCreated } = renderCreate(host, sourceOf({ [MAP1]: dayMap() }));
     expect(await within(section()).findByRole("alert")).toHaveTextContent(
-      "地図を準備できませんでした。このまま始めると、地図なしで共有を始めます（品目の共有は行えます）。",
+      "地図を準備できませんでした。このまま始めると、地図なしで共有を始めます（アイテムの共有は行えます）。",
     );
 
     start();
@@ -691,8 +691,8 @@ describe("the maps of a room that is taken in", () => {
     expect(within(view).getByTestId("sharing-attach-maps")).toHaveTextContent(
       `共有の地図は2枚です（${MAP1}、${MAP2}）。取り込みの後に、地図、ホール、日ごとの設定を受け取ります。`,
     );
-    expect(view).toHaveTextContent("共有の品目は3件です。");
-    expect(view).toHaveTextContent(`${LOCAL}（一致する品目 3件）`);
+    expect(view).toHaveTextContent("共有のアイテムは3件です。");
+    expect(view).toHaveTextContent(`${LOCAL}（一致するアイテム 3件）`);
     // An event without an item of the room is not offered.
     expect(
       screen.queryByRole("button", { name: /ほかのイベント」へ結び付ける/ }),

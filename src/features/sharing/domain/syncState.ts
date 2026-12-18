@@ -372,7 +372,7 @@ export type SyncStatusTone = "synced" | "working" | "offline" | "attention";
 
 /** Shown while a room is stopped because its event holds none of the room's items. */
 export const ROOM_IDENTITY_MISMATCH_TEXT =
-  "このイベントに、共有していた品目が1件も含まれていないため、送受信を止めています（別の内容へ置き換わった可能性があります）。共有していた品目を含む内容へ戻すと、内容を確かめてから再開します。";
+  "このイベントに、共有していたアイテムが1件も含まれていないため、送受信を止めています（別の内容へ置き換わった可能性があります）。共有していたアイテムを含む内容へ戻すと、内容を確かめてから再開します。";
 
 /** Shown while the session waits because the server's free quota ran out. */
 export const QUOTA_WAIT_TEXT =

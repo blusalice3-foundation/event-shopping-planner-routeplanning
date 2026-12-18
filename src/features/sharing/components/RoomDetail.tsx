@@ -512,7 +512,7 @@ const RoomDetail: React.FC<{
             setProgress(
               maps
                 ? `地図を送っています… ${maps.sent} / ${maps.total}枚`
-                : `品目を登録しています… ${registered} / ${total}件`,
+                : `アイテムを登録しています… ${registered} / ${total}件`,
             ),
           prepared?.content,
         );
@@ -648,7 +648,7 @@ const RoomDetail: React.FC<{
           {snapshot.role === "host" && snapshot.phase === "initializing" && (
             <div className={cardClass}>
               <p className="my-1">
-                この共有ルームは、品目の登録が終わる前に止まっています。再開するか、終了してください。
+                この共有ルームは、アイテムの登録が終わる前に止まっています。再開するか、終了してください。
               </p>
               {eventItems ? (
                 <button

@@ -142,7 +142,7 @@ const openAccountRoom = async (page: Page): Promise<Locator> => {
 /** Takes the room in as a new event; the device had no event of that name. */
 const takeInAsNewEvent = async (page: Page): Promise<void> => {
   const attach = await openAccountRoom(page);
-  await expect(attach).toContainText("共有の品目は3件です。");
+  await expect(attach).toContainText("共有のアイテムは3件です。");
   await attach
     .getByRole("button", { name: `新しいイベント「${EVENT}」として取り込む` })
     .click();
@@ -206,7 +206,7 @@ test("a member's other device gets the URLs, the protection, the maps and the me
   // The values of the existing event that the room's will replace are named.
   await expect(
     attach.getByTestId("sharing-attach-replaced-values"),
-  ).toContainText("品目の URL と保護設定は、共有の内容に置き換わります。");
+  ).toContainText("アイテムの URL と保護設定は、共有の内容に置き換わります。");
   await attach
     .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
     .click();

@@ -1550,7 +1550,7 @@ describe("notices", () => {
     });
     await clock.settle();
     expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
-      "メンバー1さんが2件の品目を変更しました。",
+      "メンバー1さんが2件のアイテムを変更しました。",
     ]);
   });
 

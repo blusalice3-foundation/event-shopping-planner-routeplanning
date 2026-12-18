@@ -34,9 +34,9 @@ import {
 // another person added (a member's own items are in
 // `sharing-member-add.spec.ts`).
 const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、ほかの人が追加した品目の内容の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。";
 const MEMBER_DELETE_REASON =
-  "共有中のイベントでは、ほかの人が追加した品目の削除は、共有を作成した人と、その品目を追加した人だけができます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。";
 const MEMBER_SHEET_UPDATE_REASON =
   "共有中のイベントでは、表からの「アイテム更新」は、共有を作成した人だけができます。";
 
@@ -521,7 +521,7 @@ test("a host who restores other items over the shared event stops sharing it unt
     "共有：共有停止中",
   );
   await expect(stopped.getByTestId("sharing-sync-detail")).toContainText(
-    "共有していた品目が1件も含まれていないため、送受信を止めています",
+    "共有していたアイテムが1件も含まれていないため、送受信を止めています",
   );
 
   // Nothing of it reaches the room: the member keeps the room's items, and

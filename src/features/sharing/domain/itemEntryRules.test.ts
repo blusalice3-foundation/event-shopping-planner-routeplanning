@@ -198,10 +198,35 @@ describe("sharedItemEntryRules", () => {
   // SHR-ADD-004：断る文は、ほかの人が追加した品目についての文として読める。
   it("words the refusals of the content and the deletion for another's item", () => {
     expect(MEMBER_CONTENT_REASON).toBe(
-      "共有中のイベントでは、ほかの人が追加した品目の内容の変更は、共有を作成した人と、その品目を追加した人だけができます。購入の状態、金額、備考は変更できます。",
+      "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。",
     );
     expect(MEMBER_DELETE_REASON).toBe(
-      "共有中のイベントでは、ほかの人が追加した品目の削除は、共有を作成した人と、その品目を追加した人だけができます。",
+      "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。",
+    );
+  });
+
+  // SHR-DEC-098：共有の画面の文は、「アイテム」と書く。
+  it("says アイテム, not 品目, in every reason a change is refused for", () => {
+    const reasons = [
+      MEMBER_ADD_REASON,
+      MEMBER_DELETE_REASON,
+      MEMBER_CONTENT_REASON,
+      MEMBER_SHEET_UPDATE_REASON,
+      MEMBER_NEW_DAY_REASON,
+      UNKNOWN_ROLE_REASON,
+      MEMBER_BULK_ADD_REASON,
+      MEMBER_ADD_OWN_LIMIT_REASON,
+      MEMBER_ADD_ROOM_LIMIT_REASON,
+      MEMBER_ADD_UNREADY_REASON,
+      MEMBER_MAP_LAYOUT_REASON,
+      SHARED_PRICE_LIMIT_REASON,
+      SHARED_QUANTITY_LIMIT_REASON,
+    ];
+    for (const reason of reasons) {
+      expect(reason).not.toContain("品目");
+    }
+    expect(MEMBER_BULK_ADD_REASON).toContain(
+      "アイテムは、1件ずつ追加できます。",
     );
   });
 

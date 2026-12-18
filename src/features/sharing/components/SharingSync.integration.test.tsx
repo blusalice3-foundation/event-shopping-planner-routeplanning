@@ -566,7 +566,7 @@ describe("a change of the content the host made while the server could not be re
       "sharing-attention-item",
     );
     expect(entry).toHaveTextContent(
-      "サーバーとつながっていない間に行った、品目の内容の変更です",
+      "サーバーとつながっていない間に行った、アイテムの内容の変更です",
     );
     expect(entry).toHaveTextContent("自動では送りません。");
     fireEvent.click(

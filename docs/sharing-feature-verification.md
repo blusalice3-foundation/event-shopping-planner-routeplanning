@@ -1412,6 +1412,21 @@ clientとemulator（`npm run test:sharing-client`。段4）:
   （`departedHandoffIds`のunitにある）。参加したばかりの人の申し出を、誤って消さないことを、実際の
   rulesとemulatorで見ること（待つ時間の考え方は、作り物のserverの試験にある）。
 
+共有の画面の文の「品目」を「アイテム」にそろえたとき（`SHR-DEC-098`。2026-12-18。実行計画11.19）の試験:
+
+- 足した試験（unit。2件）: `components/privacyTexts.test.ts`（共有を始める前、参加する前、loginの前の
+  文面と、印、受け渡し、追加した人の文が、「品目」と書かず、「アイテム」と書くこと）。
+  `domain/itemEntryRules.test.ts`（変更を断る13の理由の文が、「品目」と書かないこと）。
+- 文の期待を改めた試験（件数は同じ。試験の中の、画面の文を写した行だけを改めた。40行）:
+  unit（`privacyTexts.test.ts`、`itemEntryRules.test.ts`、`shareability.test.ts`、
+  `data/sharingSync.test.ts`）、integration（`SharingFlows`、`SharingMapDistribution`、`SharingPanel`、
+  `SharingRouteViewButton`、`SharingSync`の各`.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`、
+  `sharing-sync.spec.ts`、`sharing-member-add.spec.ts`、`sharing-device-recovery.spec.ts`）。
+- 改めていないもの: 試験の中の、作り物のdata（itemのIDの「品目 1」「品目-1」、表の名前の「品目表」）と、
+  説明のcomment。受け渡しの文が「品目」と書かないことを見る試験（`handoffTexts.test.ts`）。
+- この文書と、設計、契約、対応表の本文は、説明の言葉として「品目」を使い続ける（画面の文を写した箇所
+  だけを、「アイテム」に改めた）。
+
 画面（integration。段6、7、8）:
 
 - 自分の実行列の行の「メンバーへ渡す」（相手の一覧、「誰でも」、「未確認」の表示。複数の行をまとめて

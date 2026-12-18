@@ -172,12 +172,12 @@ function assertShareable(items: readonly ShoppingItem[]): void {
   if (result.itemCountExceeded)
     throw fail(
       "invalid_request",
-      `品目が${result.itemCount.toLocaleString("ja-JP")}件あるため共有できません（上限${result.itemCountLimit.toLocaleString("ja-JP")}件）。`,
+      `アイテムが${result.itemCount.toLocaleString("ja-JP")}件あるため共有できません（上限${result.itemCountLimit.toLocaleString("ja-JP")}件）。`,
     );
   if (!result.shareable)
     throw fail(
       "invalid_request",
-      "共有できない内容の品目があるため、共有を始められません。",
+      "共有できない内容のアイテムがあるため、共有を始められません。",
     );
 }
 
@@ -288,7 +288,7 @@ async function openAfterCount(
   if (count !== expected)
     throw fail(
       "invalid_request",
-      `サーバーに登録された品目の数（${count}件）が、このイベントの品目の数（${expected}件）と一致しません。共有ルームは公開していません。`,
+      `サーバーに登録されたアイテムの数（${count}件）が、このイベントのアイテムの数（${expected}件）と一致しません。共有ルームは公開していません。`,
     );
   await sendSharedContent(context, roomId, shared, hooks);
   await context.server.openRoom(roomId, expected);
@@ -399,7 +399,7 @@ export async function resumeRoomCreation(
     if (!item || !sharedItemFieldsEqual(entry.fields, toSharedItemFields(item)))
       throw fail(
         "invalid_request",
-        "サーバーに登録済みの品目が、この端末のイベントの内容と一致しないため、作成を再開できません。この共有ルームを終了してから、作り直してください。",
+        "サーバーに登録済みのアイテムが、この端末のイベントの内容と一致しないため、作成を再開できません。この共有ルームを終了してから、作り直してください。",
       );
   }
   const done = new Set(registered.map((entry) => entry.itemId));

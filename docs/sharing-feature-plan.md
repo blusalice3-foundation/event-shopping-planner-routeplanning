@@ -4885,7 +4885,8 @@ commitの後に流した検査（2026-12-18。変更をcommitした後（`c4f230
   「要確認」の文など）は、「品目」と書いてある（`SHR-DEC-071`で、用語（品目、共有、参加者）を
   確かめて確定した文を含む）。今回は、答えのとおり、受け渡しの文だけを「アイテム」にした。その結果、
   共有の説明の中に、「品目を1件ずつ追加でき…」と「アイテムの受け渡しの申し出…」が並ぶ。共有の
-  ほかの文も「アイテム」にそろえるかどうかは、決めていない。
+  ほかの文も「アイテム」にそろえるかどうかは、決めていない（同じ日に、利用者が「そろえる」と答えた。
+  11.19、`SHR-DEC-098`）。
 
 確かめたこと（要件8.3、8.4、`AGENTS.md`）:
 
@@ -4932,3 +4933,57 @@ commitの後に流した検査（2026-12-18。commit `5aaadff`の、cleanな作�
   （`artifacts/ui-shots-stage6*`）のために、release buildが「source dirty」と判定し、buildの確認
   （`verify-release-a-build.mjs`）が止めた。このfolderを、手元だけの除外（`.git/info/exclude`。commit
   されない）へ足して、流し直した。
+
+### 11.19 共有の画面の文の「品目」を「アイテム」にそろえる（2026-12-18）
+
+11.18の「伝えきれていなかった点」を報告で伝え、共有の、受け渡しより前からある「品目」の文も
+「アイテム」にそろえるかを尋ねた。利用者の答えは、「そろえる」である。決定の番号は、`SHR-DEC-097`の
+とおり、続きの`SHR-DEC-098`を振った（要件8.1）。
+
+変えたもの:
+
+- 共有機能（`src/features/sharing/`）の、画面に出る文の「品目」を、すべて「アイテム」に直した。
+  13 files、63か所である。ほかの言い回しは、変えていない（`SHR-DEC-071`で確定した文も、この語だけを
+  改めた）。
+  - 共有を始める前と、参加する前の文面（`components/privacyTexts.ts`）。
+  - 共有を始めるdialogと、参加のdialog、取り込みの画面（`CreateRoomDialog.tsx`、`JoinRoomDialog.tsx`。
+    件数の見出しの「品目」も、「アイテム」になった）。
+  - roomの画面と、同期のpanel（`RoomDetail.tsx`、`SharingPanel.tsx`、`SharingSyncAttention.tsx`、
+    `SharingRouteViewButton.tsx`、`SharingDiagnosticsSection.tsx`）。
+  - 変更を断る理由と、お知らせ、止めた理由の文（`domain/itemChangeGuard.ts`、`domain/shareability.ts`、
+    `domain/syncState.ts`、`data/roomService.ts`、`data/sharingSync.ts`）。
+- 試験の中の、画面の文を写した行（40行）を、同じく改めた。作り物のdata（itemのID、表の名前）と、
+  説明のcommentは、変えていない。試験を2件足した（検証計画6.2f）。
+- 設計16.1の文面の写し、設計の2か所の引用、要件4.15と8.1、対応表を、改めた。
+
+変えていないもの:
+
+- 共有機能の外の、appの文。appの文には、もともと「アイテム」と「品目」の両方がある（画面に出る文と
+  commentを合わせて、共有機能の外で、「品目」が50 files・134行、「アイテム」が191行）。たとえば、
+  見出しは「実行リストアイテム」「候補アイテム」、複製のdialogや取り込みの画面には「品目」がある。
+  app全体をそろえるかどうかは、決まっていない（共有機能の仕事の外なので、報告に挙げた）。
+- 文書の本文。設計、契約、検証計画、この計画は、説明の言葉として「品目」を使い続ける。過去の記録
+  （11.12の文の一覧など）は、その時点の記録として、書き換えていない。そこに「品目」とある画面の文は、
+  今は「アイテム」である。
+- 文のほかの部分、画面の作り、rules、保存の形。
+
+検査と結果（2026-12-18。この作業ツリーで、最後の変更の後に流したもの。共有の試験は、emulatorで流した）:
+
+| 検査                                     | 結果                           |
+| ---------------------------------------- | ------------------------------ |
+| `npm run typecheck`                      | 通過                           |
+| `npm run lint`                           | 通過（warning 0件）            |
+| `prettier --check`（`.claude/`を除く）   | 通過                           |
+| `npm run test:encoding`                  | 通過（1,487 files）            |
+| `npm run verify:architecture`            | 通過                           |
+| `npm run verify:test-project-membership` | 通過（419 files）              |
+| `npm run test:unit`                      | 4,567件通過、70件skip（2件増） |
+| `npm run test:integration`               | 1,812件通過、88件skip          |
+| `npm run test:worker`                    | 309件通過                      |
+| `npm run test:sharing-rules`             | 358件通過                      |
+| `npm run test:sharing-client`            | 70件通過                       |
+| `npm run test:sharing-browser`           | 34件通過                       |
+
+- 性能は、測っていない（**性能未確認**。文の語を変えただけで、性能の試験が測る画面と操作は、変えて
+  いない）。`quality`、実際のaccount、Androidの実機も、流していない。
+- push、PR、merge、deploy、`sharingConfig/runtime`の書き換えは、行っていない。rulesは、変えていない。
