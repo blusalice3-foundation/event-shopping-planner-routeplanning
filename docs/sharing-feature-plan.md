@@ -5058,3 +5058,10 @@ commitの後に流した検査（2026-12-18。commit `cce99e6`の、cleanな作�
 - 性能は、測っていない（**性能未確認**。文の語を変えただけで、性能の試験が測る画面と操作、性能のspecは、
   変えていない）。`quality`の全体、実際のaccount、Androidの実機も、流していない。
 - push、PR、merge、deploy、`sharingConfig/runtime`の書き換えは、行っていない。rulesは、変えていない。
+
+commitの後に流した検査（2026-12-18。commit `f8c867a`の、cleanな作業ツリーで。共有を無効にしたbuild）:
+
+| 検査                              | 結果                |
+| --------------------------------- | ------------------- |
+| `npm run test:a11y`               | 2件通過             |
+| `npm run test:browser:functional` | 628件通過、54件skip |
