@@ -1554,6 +1554,70 @@ describe("notices", () => {
     ]);
   });
 
+  // SHR-DEC-146：循環クリックで購入状態を進めても、同じ人・同じアイテムのお知らせは、最後の1件だけを残す。
+  it("keeps only the last of the statuses one member steps an item through", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    b.edit("b", { purchaseStatus: "SoldOut" });
+    await clock.settle();
+    for (const purchaseStatus of ["Purchased", "SoldOut", "Absent"] as const) {
+      b.edit("a", { purchaseStatus });
+      await clock.settle();
+    }
+    // The notice about the other item stays; of item "a", only the last.
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルb / 新刊b」を「売切」にしました。",
+      "メンバー1さんが「サークルa / 新刊a」を「欠席」にしました。",
+    ]);
+    // Going back to a status that was told before: it is the last one again.
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルb / 新刊b」を「売切」にしました。",
+      "メンバー1さんが「サークルa / 新刊a」を「購入済」にしました。",
+    ]);
+    // Each one is a new notice (the unread mark follows the ids).
+    const ids = a.sync.getState().notices.map((notice) => notice.id);
+    expect(ids[1]).toBeGreaterThan(ids[0]);
+  });
+
+  it("does not replace the notice of another member about the same item", async () => {
+    const a = host();
+    const b = member();
+    const c = member("third");
+    await clock.settle();
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    c.edit("a", { purchaseStatus: "SoldOut" });
+    await clock.settle();
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルa / 新刊a」を「購入済」にしました。",
+      "メンバー2さんが「サークルa / 新刊a」を「売切」にしました。",
+    ]);
+  });
+
+  // SHR-DEC-145：限数の買えた数の変更は、「金額またはメモ」とは言わない。
+  it("tells the count bought of a limited item as such", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    b.edit("b", {
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 1,
+    });
+    await clock.settle();
+    b.edit("b", { limitedPurchasedQuantity: 2 });
+    await clock.settle();
+    b.edit("b", { price: 700 });
+    await clock.settle();
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルb / 新刊b」を「限数」にしました。",
+      "メンバー1さんが「サークルb / 新刊b」の購入数を 2/3 に変更しました。",
+      "メンバー1さんが「サークルb / 新刊b」の金額またはメモを変更しました。",
+    ]);
+  });
+
   // 2026-12-16：止める設定は、未読の印だけを止める。通知そのものは残す。
   it("keeps the notices of others' changes while the unread mark is turned off", async () => {
     const a = host();

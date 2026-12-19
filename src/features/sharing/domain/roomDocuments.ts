@@ -9,6 +9,22 @@ import { SHARING_LIMITS } from "./shareability";
 
 export const SHARING_PROTOCOL_VERSION = "sharing-fs-v3";
 
+const protocolNumber = (version: string): number | null => {
+  const match = /^sharing-fs-v(\d+)$/.exec(version);
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * Whether a room was made by a version of the protocol before this app's
+ * own. Such a room cannot be followed, and updating the app does not help:
+ * the host ends it (SHR-DEC-143). False for a name this app cannot read.
+ */
+export const isRoomOfEarlierProtocol = (version: string): boolean => {
+  const room = protocolNumber(version);
+  const own = protocolNumber(SHARING_PROTOCOL_VERSION);
+  return room !== null && own !== null && room < own;
+};
+
 export const MEMBER_COLORS = ["c1", "c2", "c3", "c4", "c5"] as const;
 export type MemberColor = (typeof MEMBER_COLORS)[number];
 

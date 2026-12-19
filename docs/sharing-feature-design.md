@@ -100,7 +100,9 @@ M5の実装（2026-12-14。実行計画9.3のNo. 2）: 3を読むのは、room�
 始めるとき、書込がserverに拒否された後である。同期のsessionは、roomごとに、同期を始めるときに
 1回だけ読む（つなぎ直しのたびには読まない）。`writesEnabled`が閉じているか、文書が無ければ、
 listenerを付けずに`sharing_disabled`で止め、理由を、同期の状態のアイコンから開くパネルに示す
-（13章）。受け付けるprotocol versionにclientのversionが無ければ、`protocol_mismatch`で止める。止まったroomで利用者が「もう一度つなぐ」を
+（13章）。受け付けるprotocol versionにclientのversionが無ければ、`protocol_mismatch`で止める。roomの版が、
+clientの版より前の場合は、`room_outdated`で止め、hostによる終了を求める文を示す（appの更新を求める文では
+ない。`SHR-DEC-143`。protocol 8章）。止まったroomで利用者が「もう一度つなぐ」を
 押すと、もう1回読む。同期中に3が閉じられた場合は、次の書込が拒否された時点で止まる（それまでは
 受信が続く。開いている端末へ、閉じたことを知らせる通信は無い）。
 

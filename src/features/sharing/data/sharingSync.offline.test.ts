@@ -849,9 +849,11 @@ describe("the server's switch (plan 9.3 No. 2)", () => {
       };
       const b = device("member");
       await clock.settle();
+      // Named as a room of an earlier version, not as an app to update
+      // (SHR-DEC-143).
       expect(b.room()).toMatchObject({
         phase: "stopped",
-        stopCode: "protocol_mismatch",
+        stopCode: "room_outdated",
       });
       b.edit("a", { purchaseStatus: "Purchased" });
       await clock.settle(5_000);

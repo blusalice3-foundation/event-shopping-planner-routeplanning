@@ -483,6 +483,13 @@ const App: React.FC = () => {
     if (SHARING_UI_ENABLED) itemEntryRefusals.announce(reason);
   };
   useSharingEditBlockedNotice(showSharingRefusal);
+  // 既存のイベントへアイテムを足したことを、操作を止めない通知で知らせる。
+  const showItemsAdded = useCallback(
+    (message: string) => {
+      overlayCommands.status.showSmartInsertToast(message, "success");
+    },
+    [overlayCommands],
+  );
   const refuseRouteViewChangeRef = useRef(showSharingRefusal);
   refuseRouteViewChangeRef.current = showSharingRefusal;
   const mainExternalRouteView = useMemo(
@@ -1255,7 +1262,13 @@ const App: React.FC = () => {
       areItemsInSameHall,
       areItemsInSameHallGroup,
     },
-    alerts: { notify: alert, placementRejected: showPlacementRejection },
+    alerts: {
+      notify: alert,
+      // 既存のイベントへの追加は、操作を止めない通知で知らせる（確認の箱は、OK を
+      // 押すまで画面と、共有の送信を止めていた。SHR-DEC-142）。
+      notifyAdded: showItemsAdded,
+      placementRejected: showPlacementRejection,
+    },
     persistence: { commitApplicationSnapshotPatch },
   });
 

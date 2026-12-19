@@ -148,9 +148,11 @@ function Members({ view }: { view: RoomSyncView }) {
         const self = member.uid === view.uid;
         const seen = self || memberSeenRecently(member, now);
         const name = self ? "自分" : `${member.nickname}さん`;
+        // The app reports itself only while its screen is in front: a tab left
+        // open behind another one reads as not seen (SHR-DEC-147).
         const presence = seen
-          ? "最近アプリを開いています"
-          : "しばらくアプリを開いていません";
+          ? "最近アプリの画面を見ています"
+          : "しばらくアプリの画面を見ていません";
         return (
           <li
             key={member.uid}

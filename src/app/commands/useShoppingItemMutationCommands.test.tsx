@@ -2221,6 +2221,63 @@ it("returns the actual saved count after deduplicating a new import", async () =
   );
 });
 
+// SHR-DEC-142：既存のイベントへの追加は、操作を止めない通知で知らせる。
+it("tells an addition to an existing event through the non-blocking notice", async () => {
+  const harness = createHarness();
+  const notifyAdded = vi.fn();
+  harness.ports.alerts.notifyAdded = notifyAdded;
+  const { result } = renderHook(() =>
+    useShoppingItemMutationCommands(harness.ports),
+  );
+  let saved;
+  await act(async () => {
+    saved = await result.current.handleBulkAdd(EVENT, [bulkItem("追加")], {
+      source: "app",
+    });
+  });
+  expect(saved).toEqual({ status: "saved", importedItemCount: 1 });
+  expect(notifyAdded).toHaveBeenCalledTimes(1);
+  expect(notifyAdded).toHaveBeenCalledWith("アイテムを1件追加しました。");
+  expect(harness.spies.notify).not.toHaveBeenCalled();
+});
+
+it("falls back to the blocking notice when no non-blocking one is given", async () => {
+  const harness = createHarness();
+  const { result } = renderHook(() =>
+    useShoppingItemMutationCommands(harness.ports),
+  );
+  await act(async () => {
+    await result.current.handleBulkAdd(EVENT, [bulkItem("追加")], {
+      source: "app",
+    });
+  });
+  expect(harness.spies.notify).toHaveBeenCalledWith(
+    "アイテムを1件追加しました。",
+  );
+});
+
+it("keeps the blocking notice for an import into a new event", async () => {
+  const harness = createHarness({
+    activeEventName: null,
+    eventLists: {},
+    items: [],
+  });
+  const notifyAdded = vi.fn();
+  harness.ports.alerts.notifyAdded = notifyAdded;
+  const { result } = renderHook(() =>
+    useShoppingItemMutationCommands(harness.ports),
+  );
+  await act(async () => {
+    await result.current.handleBulkAdd("新規", [bulkItem("ユーザー登録")], {
+      source: "spreadsheet",
+    });
+  });
+  expect(notifyAdded).not.toHaveBeenCalled();
+  expect(harness.spies.notify).toHaveBeenCalledWith(
+    "1 items imported into a new event.",
+  );
+});
+
 it("[ID 9] captures duplicate ownership and its displayed request before choosing a resolution", async () => {
   const h = createHarness();
   const registry = createEventUpdateOperationRegistry();

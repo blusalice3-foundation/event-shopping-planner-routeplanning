@@ -1479,6 +1479,58 @@ describe("leaving a room on this device", () => {
     );
   });
 
+  // SHR-DEC-148：終わったroomを一覧から外すときの確認は、退出の文ではない。
+  it("asks about the list, not about leaving, when a member drops a room that is over", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId } = await joinedDevice(world);
+    click("戻る");
+    world.rooms.set(roomId, {
+      ...world.rooms.get(roomId)!,
+      expiresAt: Date.now() - ROOM_SETTINGS.lifetimeMs,
+    });
+    click("共有ルームを開く");
+    await waitFor(() =>
+      expect(screen.getByTestId("sharing-room-phase")).toHaveTextContent(
+        "期限が切れています。",
+      ),
+    );
+    click("一覧から外す");
+    const group = screen.getByRole("group", { name: "確認" });
+    expect(group).toHaveTextContent(
+      "この共有ルームを、このアカウントの共有ルームの一覧から外します。この端末のイベントはそのまま残ります。よろしいですか？",
+    );
+    expect(group).not.toHaveTextContent("共有から退出します。");
+    expect(
+      within(group).queryByRole("button", { name: "退出する" }),
+    ).toBeNull();
+    fireEvent.click(
+      within(group).getByRole("button", { name: "一覧から外す" }),
+    );
+    await waitFor(() =>
+      expect(world.users.get("guest")?.joinedRoomIds).toEqual([]),
+    );
+  });
+
+  // SHR-DEC-143：前の版で作られたままのroomは、「共有中です。」と言わない。
+  it("says that a room of an earlier version cannot be continued, in place of its state", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId } = await joinedDevice(world);
+    click("戻る");
+    world.rooms.set(roomId, {
+      ...world.rooms.get(roomId)!,
+      protocolVersion: "sharing-fs-v2",
+    });
+    click("共有ルームを開く");
+    await waitFor(() =>
+      expect(screen.getByTestId("sharing-room-phase")).toHaveTextContent(
+        "この共有ルームは、前の版のアプリで作られたため、いまのアプリでは続けられません。作成した人が「共有を終了する」で終了してから、新しく共有を始めてください。この端末のイベントは、そのまま残ります。",
+      ),
+    );
+    expect(screen.getByTestId("sharing-room-phase")).not.toHaveTextContent(
+      "共有中です。",
+    );
+  });
+
   // 2026-12-15（M6の端末での確認で見つかった）：hostに外された人は、共有ルームを読めない。
   // それでも、自分の一覧からは外せる。招待を開けば、一覧に残ったままでも、参加し直せる。
   describe("after the host took the member out", () => {

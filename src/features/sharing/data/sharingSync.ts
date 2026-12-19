@@ -47,6 +47,7 @@ import {
   type RoomPlacementView,
 } from "../domain/otherMemberPlacements";
 import {
+  isRoomOfEarlierProtocol,
   ROOM_SETTINGS,
   SHARING_PROTOCOL_VERSION,
   type MemberDocument,
@@ -462,7 +463,11 @@ export function roomStopCode(
   if (!room) return "room_not_found";
   if (!room.memberUids.includes(uid)) return "member_inactive";
   if (room.protocolVersion !== SHARING_PROTOCOL_VERSION)
-    return "protocol_mismatch";
+    // A room of a version before this app's is named as such: updating the
+    // app does not bring it back (SHR-DEC-143).
+    return isRoomOfEarlierProtocol(room.protocolVersion)
+      ? "room_outdated"
+      : "protocol_mismatch";
   if (room.status === "closed") return "room_closed";
   if (room.expiresAt <= now) return "room_expired";
   if (room.status === "initializing") return "room_initializing";
@@ -661,11 +666,19 @@ export function createSharingSync(
   const notify = (
     text: string,
     tone: SyncNotice["tone"],
-    about?: Pick<SyncNotice, "roomId" | "announce" | "addedItemId">,
+    about?: Pick<
+      SyncNotice,
+      "roomId" | "announce" | "addedItemId" | "replaceKey"
+    >,
   ): void => {
-    if (notices.some((entry) => entry.text === text)) return;
+    // The notices this one takes the place of go first, so that the last
+    // state is the one that stays, at the end, even when it was said before.
+    const kept = about?.replaceKey
+      ? notices.filter((entry) => entry.replaceKey !== about.replaceKey)
+      : notices;
+    if (kept.some((entry) => entry.text === text)) return;
     notices = [
-      ...notices.slice(-(NOTICE_LIMIT - 1)),
+      ...kept.slice(-(NOTICE_LIMIT - 1)),
       { id: ++noticeSequence, text, tone, ...about },
     ];
     publish();
@@ -2210,16 +2223,36 @@ export function createSharingSync(
       const label = labelOf(record.fields);
       const kind = record.lastOperationKind;
       const status = record.fields.purchaseStatus;
+      if (kind !== "purchase") {
+        notify(
+          kind === "delete"
+            ? `${name}さんが「${label}」を削除しました。`
+            : kind === "create"
+              ? `${name}さんが「${label}」を追加しました。`
+              : `${name}さんが「${label}」の内容を変更しました。`,
+          "info",
+        );
+        continue;
+      }
+      if (!before || before.fields.purchaseStatus !== status) {
+        // Stepping an item through the statuses leaves one notice, the last
+        // (SHR-DEC-146).
+        notify(
+          `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+          "info",
+          {
+            replaceKey: `purchase-status:${room.roomId}:${record.itemId}:${uid}`,
+          },
+        );
+        continue;
+      }
+      // The status is the same: the count bought of a limited item is told as
+      // such, not as "the price or the memo" (SHR-DEC-145).
+      const bought = record.fields.limitedPurchasedQuantity;
       notify(
-        kind === "delete"
-          ? `${name}さんが「${label}」を削除しました。`
-          : kind === "create"
-            ? `${name}さんが「${label}」を追加しました。`
-            : kind === "content"
-              ? `${name}さんが「${label}」の内容を変更しました。`
-              : before && before.fields.purchaseStatus === status
-                ? `${name}さんが「${label}」の金額またはメモを変更しました。`
-                : `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+        bought !== null && bought !== before.fields.limitedPurchasedQuantity
+          ? `${name}さんが「${label}」の購入数を ${bought}/${record.fields.quantity} に変更しました。`
+          : `${name}さんが「${label}」の金額またはメモを変更しました。`,
         "info",
       );
     }

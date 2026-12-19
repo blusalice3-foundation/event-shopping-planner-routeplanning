@@ -397,10 +397,22 @@ test("a member adds from the add screen among the days of the event, and is refu
   await member.page
     .getByRole("textbox", { name: "ナンバー", exact: true })
     .fill("04a");
+  // The add screen tells the addition by a notice that goes away by itself,
+  // not by a box of the browser that stops the screen (and the sending)
+  // until it is answered (SHR-DEC-142).
+  const boxes: string[] = [];
+  member.page.on("dialog", (box) => {
+    boxes.push(box.message());
+    void box.dismiss().catch(() => {});
+  });
   await member.page
     .getByRole("button", { name: "リストに追加", exact: true })
     .click();
   await confirmPlacement(member.page);
+  await expect(member.page.locator('[data-app-toast="success"]')).toContainText(
+    "アイテムを1件追加しました。",
+  );
+  expect(boxes).toEqual([]);
 
   // It is the 50th: the server takes it, and the host receives it.
   const itemId = await addedItemId(roomId);

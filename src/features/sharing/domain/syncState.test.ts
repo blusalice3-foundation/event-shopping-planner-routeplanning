@@ -105,6 +105,24 @@ describe("the one line of a room, with its maps and routes", () => {
     }
   });
 
+  // SHR-DEC-143：前の版で作られたroomには、「アプリを更新してから」と言わない。
+  it("names a room of an earlier version as such when it stopped for it", () => {
+    const line = describeRoomSync(
+      room({ phase: "stopped", stopCode: "room_outdated" }),
+    );
+    expect(line).toMatchObject({ tone: "attention", label: "共有停止中" });
+    expect(line.detail).toContain(
+      "この共有ルームは、前の版のアプリで作られたため、いまのアプリでは続けられません。作成した人が「共有を終了する」で終了してから、新しく共有を始めてください。この端末のイベントは、そのまま残ります。",
+    );
+    expect(line.detail).not.toContain("アプリを更新してから");
+    // An app that is behind the server still hears that it must be updated.
+    expect(
+      describeRoomSync(
+        room({ phase: "stopped", stopCode: "protocol_mismatch" }),
+      ).detail,
+    ).toContain("アプリを更新してから、もう一度お試しください。");
+  });
+
   it("shows the state of the purchase records first", () => {
     const troubled = {
       maps: { ...MAPS, unsent: true, problems: ["x"] },

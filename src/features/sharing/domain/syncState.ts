@@ -88,6 +88,12 @@ export interface SyncNotice {
    * open) for it, the notice is not said on the screen (SHR-DEC-116).
    */
   addedItemId?: string;
+  /**
+   * A later notice with the same key takes the place of this one: of the
+   * purchase statuses one member steps an item through, only the last is
+   * kept (SHR-DEC-146).
+   */
+  replaceKey?: string;
 }
 
 /** Who last changed an item's purchase record, as a row shows it. */

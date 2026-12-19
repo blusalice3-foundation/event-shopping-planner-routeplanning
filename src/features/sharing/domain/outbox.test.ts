@@ -146,6 +146,7 @@ describe("which stops let the same operations go on", () => {
     "room_not_found",
     "member_inactive",
     "protocol_mismatch",
+    "room_outdated",
     "not_authorized",
   ] as const)("is not %s", (code) => {
     expect(isResumableStop(code)).toBe(false);

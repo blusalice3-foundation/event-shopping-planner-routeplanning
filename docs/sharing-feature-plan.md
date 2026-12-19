@@ -6305,7 +6305,7 @@ login、consoleでの確認と使用量の読み取りは、利用者が行っ�
 
 見つけた点（直していない。利用者に尋ねるもの）:
 
-1. itemを1件足した後に、appが「1 items added.」を、browserの`alert`で出す（共有より前からある作り。
+1. 「アイテム追加」の画面からitemを1件足した後に、appが「1 items added.」を、browserの`alert`で出す（共有より前からある作り。
    `src/features/events/bulkAdd.ts`）。OKを押すまで画面が止まり、追加は、その間、serverへ送られない。
    memberによる追加で、会場で使う入口になる。
 2. 残ったv2のroomに、v3のclientが示す文（「アプリを更新してから」）が、合っていない（運用計画15.5の3）。
@@ -6321,4 +6321,105 @@ login、consoleでの確認と使用量の読み取りは、利用者が行っ�
 当てはまる）。性能は、測っていない（**性能未確認**）。
 
 次に要るもの（どれも、利用者の承認の後）: 上の「見つけた点」の扱いの決定。push、PR、merge、production用の
-script、productionの切り替え（運用計画15.3）。次の決定の番号は、`SHR-DEC-142`のままである。
+script、productionの切り替え（運用計画15.3）。次の決定の番号は、`SHR-DEC-142`のままである（その後、11.34で
+`142`〜`149`を使った）。
+
+### 11.34 rehearsalで見つけた点の決定と、その実装（2026-12-20）
+
+11.33の「見つけた点」と、残ったv2のroomに出る文を、利用者が、例と選択肢を見て、1点ずつ決めた
+（2026-12-20。答えは、言葉のまま）。直したものは、手元の試験で確かめた。**実際のserverと、実際の
+端末では、見ていない**（rehearsalの後の変更である）。どのprojectへも、deployしていない。pushして
+いない。`firebase/firestore.rules`は、変えていない。
+
+| 番号          | 尋ねた点                                   | 利用者の答え                       | 行ったこと                                                                                                                                          |
+| ------------- | ------------------------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-142` | itemを足した後の、browserの確認の箱        | 「止まらない通知にする」           | 追加の画面と取り込みによる、既存のeventへの追加を、appの通知（緑。約2秒）の「アイテムをN件追加しました。」にした。新しいeventへの取り込みは、下の注 |
+| `SHR-DEC-143` | 前の版で作られたまま残ったroomの文         | 「前の版のルーム用の文にする」     | stopの理由に`room_outdated`を足し、同期のpanelと、roomの画面の「状態」に、hostによる終了を求める文を出す                                            |
+| `SHR-DEC-144` | 位置を決めた後の印（「いまの位置（仮）」） | 「今のままにする」                 | 変えない                                                                                                                                            |
+| `SHR-DEC-145` | 限数の買えた数を入れたときのお知らせ       | 「「購入数を変更しました」にする」 | 購入状態が同じで、買えた数が変わったときは、「…の購入数を 2/3 に変更しました。」と出す                                                              |
+| `SHR-DEC-146` | 循環クリックで並ぶお知らせ                 | 「最後の1件にまとめる」            | 同じ人・同じitemの、購入状態のお知らせは、前のものを消して、最後の1件だけを残す                                                                     |
+| `SHR-DEC-147` | 「しばらくアプリを開いていません」の表示   | 「文を直す」                       | 「最近アプリの画面を見ています」「しばらくアプリの画面を見ていません」にした。判定と、書く間隔は、変えていない                                      |
+| `SHR-DEC-148` | 終了したroomを「一覧から外す」ときの確認   | 「「一覧から外す」の文にする」     | memberが、開いていないroomで押したときの確認の文とbuttonを、「一覧から外す」のものにした。行う処理は、変えていない                                  |
+| `SHR-DEC-149` | 同期済みのときのpanelの「共有を開く」      | 「今のままにする」                 | 変えない                                                                                                                                            |
+
+利用者へ伝えた説明の誤り（2点。どちらも、決定の中身には、影響しない。利用者へ、訂正を伝える）:
+
+- `SHR-DEC-147`を尋ねたとき、「最終確認時刻を15分以上書いていないと、こう出る」と書いた。panelのmemberの
+  表示の判定は、5分である（`MEMBER_SEEN_RECENTLY_MS`）。15分は、渡す相手を選ぶ一覧の「未確認」
+  （`SHR-HAND-017`）の値である。
+- `SHR-DEC-142`を尋ねたとき、「リストの「＋」などから足すと、確認の箱が出る」と書いた。箱が出るのは、
+  追加の画面（「アイテム追加」）と、取り込みによる追加である。リストの「＋」、focus mode、地図のpopup
+  からの追加は、前から、何も出さない。rehearsalのD2も、追加の画面から行っていた（11.33と、README、
+  対応表に、リストの「＋」と書いていたのを、訂正した）。足した画面の試験が、リストの「＋」の試験の中では
+  通らなかったことで、分かった。
+
+`SHR-DEC-142`の注（尋ねた選択肢と、行ったことの差）:
+
+- 選択肢には、「新しいイベントへ取り込んだときの「N items imported into a new event.」も、同じ形に
+  する」と書いた。実装の前に調べると、releaseの検査のscript（`scripts/verify-release-a-browser.mjs`の、
+  rollbackの確認の部分）が、この箱の英語の文を読んで、取り込みの成功を判定していた。このscriptは、古い
+  buildと新しいbuildの両方を相手にするので、文と出し方を変えると、検査の側も変える必要がある。手元では、
+  rollbackの確認を流せない。
+- そのため、新しいeventへの取り込みは、変えていない（英語の箱のまま）。直したのは、既存のeventへの
+  追加だけである（rehearsalで止まったのは、こちらである）。新しいeventへの取り込みを変えるかどうかは、
+  未決として、利用者に尋ねる（要件8.2）。
+- この変更は、共有していないeventと、共有を無効にしたbuildでも、同じに働く（appの全体の変更）。
+
+変えたcode:
+
+- `src/features/events/bulkAdd.ts`: 追加の後の文の計画に、止めない通知で出すかどうか（`nonBlocking`）を
+  足し、既存のeventへの追加の文を、日本語にした。
+- `src/app/commands/useShoppingItemMutationCommands.ts`: 通知の口に、`notifyAdded`（無ければ、今までの
+  `notify`）を足した。
+- `src/App.tsx`: `notifyAdded`を、appの通知（`showSmartInsertToast`の`success`）へつないだ（**`App.tsx`に
+  触れた**。`showItemsAdded`の定義と、口の1か所）。
+- `src/features/sharing/domain/roomDocuments.ts`（`isRoomOfEarlierProtocol`）、`serverErrors.ts`
+  （`room_outdated`と、その文）、`data/sharingSync.ts`（`roomStopCode`）、`components/RoomDetail.tsx`
+  （「状態」の文）。`protocol_mismatch`は、appのほうが古い場合に、今までどおり使う。
+- `src/features/sharing/data/sharingSync.ts`（お知らせ。買えた数の文と、`replaceKey`による置き換え）、
+  `domain/syncState.ts`（`SyncNotice.replaceKey`）。
+- `src/features/sharing/components/SharingSyncIndicator.tsx`（memberの文）、`RoomDetail.tsx`（確認の文と
+  button）。
+- listの行、地図の描画、focus modeの応答のcodeには、触れていない。読み上げ用の領域は、足していない。
+  共有専用のIndexedDBのversion、`ShoppingItem`、XLSX、backupの形は、変えていない。
+
+試験:
+
+- 足した試験: `useShoppingItemMutationCommands.test.tsx`（3件）、`roomDocuments.test.ts`（9件）、
+  `syncState.test.ts`（1件）、`sharingSync.test.ts`（3件）、`SharingFlows.integration.test.tsx`（2件）、
+  `SharingMapStatus.integration.test.tsx`（1件）。`sharing-member-add.spec.ts`に、追加の後に通知が出て、
+  browserの箱が出ないことの確認を足した。
+- 期待を改めた試験: `sharingSync.offline.test.ts`の、前の版のroomを追わない試験（stopの理由を、
+  `protocol_mismatch`から`room_outdated`へ。送受信しないことの確認は、そのまま）。`outbox.test.ts`の、
+  待っても再開しないstopの一覧に、`room_outdated`を足した。
+- お知らせの作り方を改めた試験: `SharingSync.integration.test.tsx`の6件。1つのitemの購入状態を続けて
+  変えて、お知らせを2件、3件と作っていた（`SHR-DEC-146`で、1件にまとまるようになった）。別のitemの変更と、
+  金額の変更で作るように改めた。各試験が確かめること（並び、まとめて閉じる、未読の印、focusの移り先）は、
+  変えていない。2件の試験では、期待する文も、それに合わせて改めた。
+
+検査（変更を入れた作業ツリー。commitの前）:
+
+| 検査                                                                      | 結果                                                    |
+| ------------------------------------------------------------------------- | ------------------------------------------------------- |
+| typecheck、lint、整形（`.claude/`を除く）、`test:encoding`、構成の検査2つ | 通過                                                    |
+| `test:unit`                                                               | 4693件通過（71件skip。11.32から17件増えた）             |
+| `test:integration`                                                        | 1900件通過（88件skip。3件増えた）。1回目は6件失敗（下） |
+| `test:worker`                                                             | 309件通過                                               |
+| `test:sharing-rules`                                                      | 358件通過（rulesは、変えていない）                      |
+| `test:sharing-client`                                                     | 71件通過                                                |
+| `test:sharing-browser`                                                    | 45件通過（7.2分。再試行なし）。1回目は1件失敗（下）     |
+
+- 1回目の`test:integration`の6件の失敗は、`SharingSync.integration.test.tsx`の、上の「お知らせの作り方を
+  改めた試験」である（`SHR-DEC-146`で、動きが変わった所）。試験の側を改めて、流し直した。
+- 1回目の`test:sharing-browser`の1件の失敗は、足した確認（通知が出ること）を、リストの「＋」の試験に
+  置いていたためである（その入口は、前から、何も出さない）。確認を、追加の画面の試験へ移して、流し直した。
+- 開発用のserver（共有を無効にしたbuild）で、追加の画面から、既存のeventへ1件足して、緑の通知
+  「アイテムを1件追加しました。」が約2秒出ることと、browserの箱が出ないことを見た。
+- 実行していないもの: 性能の測定（**性能未確認**）、`npm run quality`、`npm run test:release-a-browser`
+  （新しいeventへの取り込みの箱は、変えていない）、実際の端末と実際のFirestoreでの確認。
+
+文書: 要件8.1（決定の表）と8.2（未決の1点）、protocol 8章（`room_outdated`）、設計（stopの理由）、
+運用計画15.5と15.7（追記）、対応表（決定と試験の表）、rehearsalのREADME（その後の決定）。
+
+次に要るもの: 新しいeventへの取り込みの後の箱の扱い（未決）。push、PR、merge、production用のscript、
+productionの切り替え（運用計画15.3。どれも、利用者の承認の後）。次の決定の番号は、`SHR-DEC-150`である。

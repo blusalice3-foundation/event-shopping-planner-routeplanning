@@ -2,10 +2,14 @@ import React from "react";
 import type { ShoppingItem } from "../../../types/item";
 import { buildInviteUrl } from "../domain/inviteLink";
 import type { OutboxSummary } from "../domain/outbox";
-import type { RoomPhase } from "../domain/roomDocuments";
+import {
+  isRoomOfEarlierProtocol,
+  type RoomPhase,
+} from "../domain/roomDocuments";
 import {
   describeSharingFailure,
   isSharingServerError,
+  ROOM_OUTDATED_TEXT,
 } from "../domain/serverErrors";
 import { handoffLeaveNote, handoffsLeavingWith } from "../domain/handoffTexts";
 import type { SharedEventSource } from "../domain/sharedMap";
@@ -431,6 +435,11 @@ const RoomDetail: React.FC<{
     signedIn &&
     state.status === "failed" &&
     isSharingServerError(state.error, "member_inactive");
+  // The button of a member reads "一覧から外す" for a room that is not open
+  // (ended, expired): there is nothing to leave any more, and the question
+  // asks about the list too (SHR-DEC-148).
+  const dropOnly =
+    notInRoom || (snapshot?.role === "member" && snapshot.phase !== "open");
   // The room is read once, when this screen opens. While this tab follows
   // the room, its sync session receives the member list as it changes; that
   // list is shown, so a member who joins or leaves appears without reading
@@ -587,8 +596,14 @@ const RoomDetail: React.FC<{
           <dl className={cardClass}>
             <div className="flex gap-2">
               <dt className="font-bold">状態</dt>
-              <dd data-testid="sharing-room-phase">
-                {PHASE_TEXT[snapshot.phase]}
+              {/* A room of an earlier version is open on the server, but this
+                  app does not follow it: "共有中です。" would be wrong
+                  (SHR-DEC-143). */}
+              <dd className="min-w-0" data-testid="sharing-room-phase">
+                {snapshot.phase === "open" &&
+                isRoomOfEarlierProtocol(snapshot.room.protocolVersion)
+                  ? ROOM_OUTDATED_TEXT
+                  : PHASE_TEXT[snapshot.phase]}
               </dd>
             </div>
             <div className="flex gap-2">
@@ -739,14 +754,14 @@ const RoomDetail: React.FC<{
               : unsentLeft === confirm
                 ? unsentLeftText(confirm)
                 : `${unconfirmedText(outbox, attentionCount, unsentFate, confirm)}${
-                    confirm === "leave" && notInRoom
+                    confirm === "leave" && dropOnly
                       ? DROP_FROM_LIST_TEXT
                       : CONFIRM_TEXT[confirm]
                   }`
           }
           note={
             confirm === "leave" &&
-            !notInRoom &&
+            !dropOnly &&
             !attentionFirst &&
             unsentLeft !== confirm
               ? handoffLeaveNote(leaving.offers, leaving.entrusted)
@@ -757,7 +772,7 @@ const RoomDetail: React.FC<{
               ? "確かめずに進む"
               : unsentLeft === confirm
                 ? `送らずに${ACTION_LABEL[confirm]}`
-                : confirm === "leave" && notInRoom
+                : confirm === "leave" && dropOnly
                   ? DROP_FROM_LIST_LABEL
                   : ACTION_LABEL[confirm]
           }

@@ -33,6 +33,11 @@ export type BulkAddMetadata = {
 
 export type BulkAddUiPlan = {
   alertMessage: string;
+  /**
+   * 既存のイベントへの追加は、操作を止めない通知で知らせる（2026-12-20、
+   * SHR-DEC-142）。新しいイベントへの取り込みは、従来どおり確認の箱で知らせる。
+   */
+  nonBlocking: boolean;
   nextActiveEventName: string | null;
   nextActiveTab: string | null;
 };
@@ -209,7 +214,8 @@ export function buildBulkAddUiPlan(
   return {
     alertMessage: isNewEvent
       ? `${newItems.length} items imported into a new event.`
-      : `${newItems.length} items added.`,
+      : `アイテムを${newItems.length}件追加しました。`,
+    nonBlocking: !isNewEvent,
     nextActiveEventName: isNewEvent ? eventName : null,
     nextActiveTab,
   };

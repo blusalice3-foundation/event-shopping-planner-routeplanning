@@ -156,6 +156,11 @@ export interface ShoppingItemMutationSelectorPort {
 
 export interface ShoppingItemMutationAlertPort {
   notify(message: string): void;
+  /**
+   * 既存のイベントへアイテムを足したことを、操作を止めずに知らせる。無いときは
+   * `notify` を使う。
+   */
+  notifyAdded?(message: string): void;
   placementRejected?(message: string): void;
 }
 
@@ -382,6 +387,7 @@ export const useShoppingItemMutationCommands = ({
   } = actions;
   const { areItemsInSameHall, areItemsInSameHallGroup } = selectors;
   const { notify } = alerts;
+  const notifyAdded = alerts.notifyAdded ?? notify;
   const placementRejected = alerts.placementRejected ?? notify;
   const selectionRevisionReader = useRef(state.getSelectionRevision);
   selectionRevisionReader.current = state.getSelectionRevision;
@@ -512,7 +518,7 @@ export const useShoppingItemMutationCommands = ({
           isNewEvent,
           ownValue(eventLists, eventName) || [],
         );
-        notify(uiPlan.alertMessage);
+        (uiPlan.nonBlocking ? notifyAdded : notify)(uiPlan.alertMessage);
         if (uiPlan.nextActiveTab) {
           navigation.openEvent(
             uiPlan.nextActiveEventName ?? eventName,
@@ -534,6 +540,7 @@ export const useShoppingItemMutationCommands = ({
       commitApplicationSnapshotPatch,
       navigation,
       notify,
+      notifyAdded,
     ],
   );
 

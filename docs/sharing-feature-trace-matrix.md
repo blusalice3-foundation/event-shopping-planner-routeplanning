@@ -253,7 +253,7 @@
   「誰でも」、位置を決める画面、受託アイテムの一覧、限数の引継ぎ、退出と終了での申し出の削除）。
   `M-ADD-001`、`M-HAND-001`、`M-HAND-008`、`M-HAND-009`、`M-HAND-011`に当たる操作を含むが、開発中の
   確認であり、release候補のcommitでの判定ではない。操作は、Claudeが、scriptと、browserのタッチ入力で
-  行った（利用者の、実際の指での操作ではない）。追加は、4つの入口のうち、listの「＋」だけである。
+  行った（利用者の、実際の指での操作ではない）。追加は、4つの入口のうち、追加の画面（「アイテム追加」）だけである（はじめ、listの「＋」と書いていた。訂正した）。
   手動の行の状態は、変えていない。`M-NFR-009`: 使用量を、利用者が読んだ（始める前は0。終わりは、
   read 746、write 289、delete 182。2台、約1時間半）。5人・1日の利用での値は、測っていない。
 
@@ -809,3 +809,17 @@ E2Eの「新規のspec」に当たる。試験のfileと内容は、検証計画
 | `SHR-DEC-135` | `SHR-HAND-011` | unit（`handoffTexts.test.ts`。文そのもの）。退出とremoveで同じ文になることを見る試験は、無い（端末は、2つを見分けない） |
 | `SHR-DEC-136` | `SHR-HAND-016` | 専用の試験は、無い（消す処理を、足していない）                                                                          |
 | `SHR-DEC-137` | `SHR-NFR-009`  | 試験は、無い（運用の決定。測った値は、運用計画8.6）                                                                     |
+
+rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、利用者が決めた。実行計画11.34。
+`144`と`149`は、実装を変えていない）:
+
+| 決定          | 行                           | 試験                                                                                                                                                                                                                                                                   |
+| ------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-142` | `SHR-ADD-001`、`SHR-LOC-001` | unit（`useShoppingItemMutationCommands.test.tsx`。既存のeventへの追加は、止めない通知。口が無いときは、今までの通知。新しいeventへの取り込みは、今までの通知）、E2E（`sharing-member-add.spec.ts`。通知が出て、browserの箱が出ない）                                   |
+| `SHR-DEC-143` | `SHR-NFR-004`                | unit（`roomDocuments.test.ts`。版の前後、`sharingSync.offline.test.ts`。前の版のroomは`room_outdated`で止まり、送受信しない、`syncState.test.ts`。文、`outbox.test.ts`。待っても再開しない）、integration（`SharingFlows.integration.test.tsx`。roomの画面の「状態」） |
+| `SHR-DEC-144` | `SHR-HAND-008`               | 専用の試験は、無い（変えていない）                                                                                                                                                                                                                                     |
+| `SHR-DEC-145` | `SHR-UX-008`、`SHR-HAND-012` | unit（`sharingSync.test.ts`。買えた数の変更は「購入数を 2/3 に変更しました」、金額の変更は今までの文）                                                                                                                                                                 |
+| `SHR-DEC-146` | `SHR-UX-008`                 | unit（`sharingSync.test.ts`。同じ人・同じitemは最後の1件。戻した場合。ほかの人のお知らせは消さない）                                                                                                                                                                   |
+| `SHR-DEC-147` | `SHR-LIFE-001`               | integration（`SharingMapStatus.integration.test.tsx`。panelのmemberの文）                                                                                                                                                                                              |
+| `SHR-DEC-148` | `SHR-LIFE-008`               | integration（`SharingFlows.integration.test.tsx`。期限が切れたroomで、確認の文とbuttonが「一覧から外す」）                                                                                                                                                             |
+| `SHR-DEC-149` | `SHR-UX-008`                 | 専用の試験は、無い（変えていない）                                                                                                                                                                                                                                     |

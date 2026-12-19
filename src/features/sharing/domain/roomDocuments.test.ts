@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ROOM_SETTINGS,
   SHARING_PROTOCOL_VERSION,
+  isRoomOfEarlierProtocol,
   normalizeNickname,
   parseInviteDocument,
   parseMemberDocument,
@@ -44,6 +45,25 @@ describe("SHARING_PROTOCOL_VERSION", () => {
   // memberによるitemの追加と、道中での引き渡しの版（rulesは段1で確定）。
   it("is the version of the rules that take a member's add", () => {
     expect(SHARING_PROTOCOL_VERSION).toBe("sharing-fs-v3");
+  });
+});
+
+// SHR-DEC-143：前の版で作られたroomを、アプリが古い場合と見分ける。
+describe("isRoomOfEarlierProtocol", () => {
+  it.each(["sharing-fs-v1", "sharing-fs-v2"])("is true for %s", (version) => {
+    expect(isRoomOfEarlierProtocol(version)).toBe(true);
+  });
+
+  it.each([
+    SHARING_PROTOCOL_VERSION,
+    "sharing-fs-v4",
+    "sharing-fs-v12",
+    "sharing-fs-v",
+    "sharing-fs-v2b",
+    "other-v1",
+    "",
+  ])("is false for %j", (version) => {
+    expect(isRoomOfEarlierProtocol(version)).toBe(false);
   });
 });
 

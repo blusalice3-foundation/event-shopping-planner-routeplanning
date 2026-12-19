@@ -1759,6 +1759,17 @@ type SharingError = {
 | `handoff_already_settled` | 書込の前後に読んだ申し出の`status`が、その操作のできる状態でない     | no    | 対象外 |
 | `handoff_target_gone`     | 相手が`memberUids`にいない、itemが削除されている、申し出の文書が無い | no    | 対象外 |
 
+2026-12-20に足したcode（`SHR-DEC-143`。clientの判定だけで、serverの契約は変わらない）:
+
+| code            | 判定方法                                                                   | retry              | outbox  |
+| --------------- | -------------------------------------------------------------------------- | ------------------ | ------- |
+| `room_outdated` | roomの`protocolVersion`が、appの版より前（`sharing-fs-v`の後の数で比べる） | no。hostが終了する | blocked |
+
+`protocol_mismatch`は、`sharingConfig/runtime`の受け付ける版にappの版が無い場合と、roomの版がappの版より
+後（または、読めない名前）の場合に使う（appの更新を求める文）。roomの版がappの版より前の場合は、
+`room_outdated`にする（appを更新しても、そのroomは扱えないので、hostによる終了を求める文）。どちらも、
+送信も受信も行わない。
+
 - `handoff_already_settled`は、「誰でも」の申し出を先に受けた人がいた場合、相手が先に取り消した、
   または断った場合、成立して用を済ませていない申し出がある間に、新しい申し出を出そうとした場合
   （`SHR-DEC-060`）を含む。画面の文は、読んだ`status`と立場に合わせて分ける（「先に受けた人が
