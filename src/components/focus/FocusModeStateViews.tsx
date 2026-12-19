@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useCarriedOverItemIds } from "../../app/state/carriedOverItems";
 import { useModalFocusBoundary } from "../../hooks/useModalFocusBoundary";
 import type { ShoppingItem } from "../../types/item";
 import type React from "react";
@@ -12,6 +13,7 @@ import {
   isCountedAsPurchased,
   isUndefinedPrice,
 } from "../../utils/purchaseQuantity";
+import { isCarriedOverToBuy } from "../../utils/carriedOverItems";
 
 const resumePhaseNameMap = {
   normal: "通常",
@@ -136,9 +138,16 @@ export function TemporaryTourEndStateView({
   onPromote: () => void;
   onBackToRemaining: () => void;
 }) {
-  const purchasedCount = executeItems.filter(isCountedAsPurchased).length;
+  // 引継ぎ中の限数のアイテムは、「購入済み」でなく「未購入」に数える
+  // （共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+  const purchasedCount = executeItems.filter(
+    (item) =>
+      isCountedAsPurchased(item) && !isCarriedOverToBuy(item, carriedOver),
+  ).length;
   const unprocessedCount = executeItems.filter(
-    (item) => item.purchaseStatus === "None",
+    (item) =>
+      item.purchaseStatus === "None" || isCarriedOverToBuy(item, carriedOver),
   ).length;
   const postponedCount = executeItems.filter(
     (item) => item.purchaseStatus === "Postpone",
@@ -272,12 +281,19 @@ export function CompletionStateView({
   onLimitedMissingClick?: () => void;
   prevButtonLeft?: string;
 }) {
-  const purchased = executeItems.filter(isCountedAsPurchased);
+  // 引継ぎ中の限数のアイテムは、「購入済み」でなく「未処理」に数える
+  // （共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+  const purchased = executeItems.filter(
+    (i) => isCountedAsPurchased(i) && !isCarriedOverToBuy(i, carriedOver),
+  );
   const soldOut = executeItems.filter((i) => i.purchaseStatus === "SoldOut");
   const absent = executeItems.filter((i) => i.purchaseStatus === "Absent");
   const postponed = executeItems.filter((i) => i.purchaseStatus === "Postpone");
   const late = executeItems.filter((i) => i.purchaseStatus === "Late");
-  const unprocessed = executeItems.filter((i) => i.purchaseStatus === "None");
+  const unprocessed = executeItems.filter(
+    (i) => i.purchaseStatus === "None" || isCarriedOverToBuy(i, carriedOver),
+  );
   const limitedCounts = getLimitedPurchaseCounts(executeItems);
   const purchasedAmount = executeItems.reduce(
     (sum, i) =>

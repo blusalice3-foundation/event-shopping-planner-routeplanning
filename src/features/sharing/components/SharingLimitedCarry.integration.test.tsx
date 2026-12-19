@@ -9,12 +9,15 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useCarriedOverItemIds } from "../../../app/state/carriedOverItems";
 import LimitedPurchaseDialog from "../../../components/LimitedPurchaseDialog";
 import PostEventDistributionCheckDialog, {
   type PostEventDistributionCheckExtraAction,
   type PostEventDistributionCheckMode,
 } from "../../../components/PostEventDistributionCheckDialog";
 import { postEventHandOverFor } from "../../../components/postEventHandOver";
+import SummaryBar from "../../../components/SummaryBar";
+import { getNavigatorStatusKind } from "../../space-navigation/domain/statusSegments";
 import {
   createFakeSharingWorld,
   type FakeSharingWorld,
@@ -38,6 +41,7 @@ import {
   type SyncDevice,
 } from "../../../test/sharingSyncHarness";
 import type { ShoppingItem } from "../../../types/item";
+import type { CarriedOverItemIds } from "../../../utils/carriedOverItems";
 import type {
   SharingBridge,
   SharingBridgeState,
@@ -707,5 +711,177 @@ describe("記録後誰かに渡す, where the answer about a later sale is recor
     renderCheck(host, "host", ["a"]);
     expect(button()).not.toBeNull();
     expect(await violations()).toEqual([]);
+  });
+});
+
+describe("an item held in trust that is bought in part counts as still to buy (SHR-HAND-014, SHR-DEC-127, SHR-DEC-128)", () => {
+  let seen: CarriedOverItemIds[] = [];
+  let mounts = 0;
+  beforeEach(() => {
+    seen = [];
+    mounts = 0;
+  });
+
+  /**
+   * What the screens outside sharing work out from the set: the footer of
+   * the list, and the kind of the status of each item (the list of the
+   * spaces and the map of the focus mode are built from it).
+   */
+  function Counts({ target, ids }: { target: SyncDevice; ids: string[] }) {
+    const [, setTurn] = React.useState(0);
+    refresh = () => setTurn((turn) => turn + 1);
+    React.useEffect(() => {
+      mounts += 1;
+    }, []);
+    const carriedOver = useCarriedOverItemIds();
+    seen.push(carriedOver);
+    const items = ids.map((id) => target.item(id)!);
+    return (
+      <>
+        <output data-testid="kinds">
+          {items
+            .map((item) => getNavigatorStatusKind(item, carriedOver))
+            .join(",")}
+        </output>
+        <SummaryBar items={items} />
+      </>
+    );
+  }
+  const kinds = () => screen.getByTestId("kinds").textContent;
+  const bought = () =>
+    screen.getByText(/件購入済み/).textContent?.replace(/\s+/g, " ");
+  const left = () =>
+    screen
+      .getByText("残りの合計")
+      .parentElement?.textContent?.replace(/\s+/g, "");
+
+  it("is not counted as bought by the one who took it over, and what is left is still to pay", async () => {
+    renderScreen(member, "member", <Counts target={member} ids={["a", "c"]} />);
+    // Not held in trust yet: bought in part counts as bought, as always.
+    expect(kinds()).toBe("completed,unvisited");
+    expect(bought()).toBe("1 / 2 件購入済み");
+    expect(left()).toBe("残りの合計¥500");
+
+    await receive("a");
+    expect(kinds()).toBe("unvisited,unvisited");
+    expect(bought()).toBe("0 / 2 件購入済み");
+    // "c": 500 × 1. What is left of "a": 500 × (5 − 2).
+    expect(left()).toBe("残りの合計¥2,000");
+  });
+
+  it("stays so while the item is held in trust, whatever is bought of it (SHR-DEC-127)", async () => {
+    renderScreen(member, "member", <Counts target={member} ids={["a", "c"]} />);
+    await receive("a");
+
+    await act(async () => {
+      member.edit("a", { limitedPurchasedQuantity: 3 });
+    });
+    await settleAll();
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(kinds()).toBe("unvisited,unvisited");
+    expect(bought()).toBe("0 / 2 件購入済み");
+    expect(left()).toBe("残りの合計¥1,500");
+
+    // The planned number is bought: the trust ends, and the item is bought.
+    await act(async () => {
+      member.edit("a", {
+        purchaseStatus: "Purchased",
+        limitedPurchasedQuantity: undefined,
+      });
+    });
+    await settleAll();
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(kinds()).toBe("completed,unvisited");
+    expect(bought()).toBe("1 / 2 件購入済み");
+    expect(left()).toBe("残りの合計¥500");
+  });
+
+  it("counts as bought again once the trust is ended without buying the rest", async () => {
+    renderScreen(member, "member", <Counts target={member} ids={["a", "c"]} />);
+    await receive("a");
+    expect(bought()).toBe("0 / 2 件購入済み");
+
+    await act(async () => {
+      await member.sync.answerHandoff(
+        ROOM_ID,
+        handoffIdOf("host", "a"),
+        "done",
+      );
+    });
+    await settleAll();
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(member.item("a")?.purchaseStatus).toBe("LimitedPurchase");
+    expect(kinds()).toBe("completed,unvisited");
+    expect(bought()).toBe("1 / 2 件購入済み");
+    expect(left()).toBe("残りの合計¥500");
+  });
+
+  it("changes nothing for an item bought in part that is one's own", async () => {
+    renderScreen(host, "host", <Counts target={host} ids={["a", "b"]} />);
+    expect(kinds()).toBe("completed,unvisited");
+    expect(bought()).toBe("1 / 2 件購入済み");
+    // "b": 500 × 3.
+    expect(left()).toBe("残りの合計¥1,500");
+
+    // The member holds "a" now; on the host's screen nothing is held.
+    await receive("a");
+    expect(kinds()).toBe("completed,unvisited");
+    expect(bought()).toBe("1 / 2 件購入済み");
+  });
+
+  it("changes nothing for an item held in trust that is not bought in part", async () => {
+    renderScreen(member, "member", <Counts target={member} ids={["b", "c"]} />);
+    await receive("b");
+    expect(kinds()).toBe("unvisited,unvisited");
+    expect(bought()).toBe("0 / 2 件購入済み");
+    // "b": 500 × 3, "c": 500 × 1 — the planned numbers, as always.
+    expect(left()).toBe("残りの合計¥2,000");
+  });
+
+  it("hands out the same set until the items held change, and does not build the screens again", async () => {
+    renderScreen(member, "member", <Counts target={member} ids={["a", "c"]} />);
+    expect(seen.at(-1)?.size).toBe(0);
+    const empty = seen.at(-1);
+
+    await receive("a");
+    const held = seen.at(-1);
+    expect([...(held ?? [])]).toEqual(["a"]);
+
+    // Other news of the room: the same object.
+    await act(async () => {
+      member.edit("c", { remarks: "メモ" });
+      member.edit("a", { limitedPurchasedQuantity: 3 });
+    });
+    await settleAll();
+    expect(seen.at(-1)).toBe(held);
+
+    await receive("b");
+    expect([...(seen.at(-1) ?? [])].sort()).toEqual(["a", "b"]);
+
+    // Nothing is held any more: the one empty set again.
+    await act(async () => {
+      for (const id of ["a", "b"])
+        await member.sync.answerHandoff(
+          ROOM_ID,
+          handoffIdOf("host", id),
+          "done",
+        );
+    });
+    await settleAll();
+    expect(seen.at(-1)).toBe(empty);
+    expect(mounts).toBe(1);
+  });
+
+  it("changes nothing outside a followed room", async () => {
+    const bridge = bridgeOf(member, "member");
+    render(
+      <SharingMarkScope eventName="別のイベント" bridge={bridge}>
+        <Counts target={member} ids={["a", "c"]} />
+      </SharingMarkScope>,
+    );
+    await receive("a");
+    expect(seen.at(-1)?.size).toBe(0);
+    expect(kinds()).toBe("completed,unvisited");
+    expect(bought()).toBe("1 / 2 件購入済み");
   });
 });

@@ -1,3 +1,4 @@
+import { useCarriedOverItemIds } from "../../../app/state/carriedOverItems";
 import { buildExecutionPlacementVisitKey } from "../../../utils/executionPlacement";
 import { measureShoppingOperation } from "../../../utils/shoppingPerformance";
 import { observeNavigationAnchors } from "../domain/navigationAnchors";
@@ -222,7 +223,12 @@ export function useExecutionSpaceNavigator(
     () => createNavigatorEntriesProjector(undefined, true),
     [],
   );
-  const entries = projectEntries(projectVisits(items as ShoppingItem[]).visits);
+  // 引継ぎ中の限数のアイテムは、「未購入」として数える（共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+  const entries = projectEntries(
+    projectVisits(items as ShoppingItem[]).visits,
+    carriedOver,
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [formalIndex, setFormalIndex] = useState(0);
   const currentIndexRef = useRef(0);

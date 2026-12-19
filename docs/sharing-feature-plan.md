@@ -3443,13 +3443,14 @@ production用projectには、触れていない。pushもしていない。
 
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
-最初の版に含めなかった2つの機能（3.3）を作る。段7まで（rules、追加のclientの土台、追加の画面、
+最初の版に含めなかった2つの機能（3.3）を作る。段9まで（rules、追加のclientの土台、追加の画面、
 受け渡しの同期の土台、端末の実行列を変える口、受け渡しを申し出る・応じる画面、受託アイテムの表示と
-位置を決める画面）を作った（11.3の表の
+位置を決める画面、限数の引継ぎの画面、「残り」の扱い）を作った（11.3の表の
 「状態」。段2の後に決まった点と、その実装は、11.9。段3は、11.10。段4は、11.11。段3の画面の文の
 確定は、11.12。段4の判断が要る点への答えは、11.13。段5は、11.14。段5の判断が要る点への答えは、
-11.15。段6は、11.16。段6の後の、スマートフォン表示での確認は、11.17。段7は、11.22と11.23）。
-限数の引継ぎ（段8）、「残り」の扱い（段9）は、
+11.15。段6は、11.16。段6の後の、スマートフォン表示での確認は、11.17。段7は、11.22と11.23。段8は、
+11.25から11.28。段9は、11.29）。
+退出・remove・終了の後始末、診断、読み書き回数の実測（段10）は、
 **未実装**である。段6の画面の文は、2026-12-18に、利用者が確かめて確定した（11.21、`SHR-DEC-100`）。
 段7の画面の文は、2026-12-19に、利用者が確かめて確定した（`SHR-DEC-103`）。段7の、利用者の判断が
 要る点も、同じ日に決まり、実装へ反映した（`SHR-DEC-104`〜`119`。11.23）。
@@ -3513,7 +3514,7 @@ production用projectには、触れていない。pushもしていない。
 | 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 済（11.16）      |
 | 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 済（11.22）      |
 | 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 済（11.25）      |
-| 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 未着手           |
+| 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 済（11.29）      |
 | 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 未着手           |
 | 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.6）                                                                                                    | 運用計画の手順                                         | 未着手           |
 
@@ -3529,6 +3530,8 @@ production用projectには、触れていない。pushもしていない。
   （`SHR-DEC-102`。11.22）。段8に残るのは、限数の残りの印、今回の購入数の入力、合計が予定の数量に
   なったときの扱い、「事後通販･頒布可否確認」の画面の「渡す」である（2026-12-19に作った。11.25。
   表の「主に変えるfile」のうち、`utils/purchaseQuantity.ts`は、変えずに済んだ）。
+- 段9（2026-12-19に作った。11.29）は、表の3つのfileのほかに、集合を渡すための新しいfile2つと、
+  スペース一覧・focus modeの地図・focus modeの画面の、集合を受け取る所を変えた（一覧は、11.29）。
 - 段ごとに、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:encoding`、
   `verify:architecture`、`verify:test-project-membership`を流す。共有の3つの試験
   （`test:sharing-rules`、`test:sharing-client`、`test:sharing-browser`）は、`quality`に含まれない
@@ -5652,8 +5655,10 @@ Auth 9099番）:
 - `SHR-DEC-124`: 対象が複数の画面では、選んでいるitemのうち、限数で、この端末の実行列にあるものを、
   1回の相手選びで渡す（設計19.7のとおり）。回答を選ばずに押したときは、「記録」と同じく、「未確認」で
   記録する。buttonは、「キャンセル」「記録」の左に置き、狭い画面では、1段目に、幅いっぱいで出る。
-- 残りの印は、listの行と、受託アイテムのwindowの行（同じcard）に出る。focus modeのcardには、今、
-  共有の印がどれも無いので、出ない（段9で、あわせて見直す）。
+- 残りの印は、listの行と、受託アイテムのwindowの行（同じcard）に出る。focus modeのcardにも、出る
+  （focus modeのcardは、listの行と同じ部品である。この記録には、はじめ「focus modeのcardには、今、
+  共有の印がどれも無いので、出ない」と書いていたが、確かめずに書いた誤りだった。段9の画面の試験で、
+  出ることを確かめた。11.29）。
 
 残る限り:
 
@@ -5833,3 +5838,122 @@ focus mode）。試験のeventの1つ目と2つ目のitemを、同じスペー�
 
 残る点: 今回より前からある、複数のitemの画面のcheckboxに名前が無い点（axeの`label`）は、直して
 いない（11.25）。
+
+### 11.29 段9: 受託中の限数のitemを「残り」として数える（2026-12-19）
+
+「残り」の扱いを作った（11.3の表の段9。要件`SHR-HAND-014`。設計19.7の5と「段9で作ったもの」）。rules、
+共有専用のdatabaseのversion、server契約（`sharing-fs-v3`）、`ShoppingItem`・XLSX・backupの形は、
+変えていない。新しい画面と、新しい画面の文は、無い（数え方と色が変わるだけである）。段10には、進んで
+いない。
+
+実装の前に、利用者へ、例と選択肢を添えて4点を尋ねた。
+
+| 番号          | 尋ねた点                                            | 利用者の答え（言葉のまま）   | 実装                                                                                         |
+| ------------- | --------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------- |
+| `SHR-DEC-127` | いつまで「残り」として数えるか（買い足して3/5の後） | 「受託している間ずっと残り」 | 受託アイテムで、限数で、買った数が入っている間、ずっと。受託が終わると、今までの数え方に戻る |
+| `SHR-DEC-128` | footerの「残りの合計」の金額                        | 「残りの冊数の分を足す」     | 単価 × （予定の数量 − 買った数）を足す。「N / M 件購入済み」には、数えない                   |
+| `SHR-DEC-129` | スペースを離れるときの確認・通知に含めるか          | 「含めない」                 | 確認と通知のcodeは、変えていない                                                             |
+| `SHR-DEC-130` | focus modeのcardに「託 残り3」の印を出すか          | 「集中モードにも出す」       | codeは、足していない（下の「段8の記録の誤り」。段8から、出ていた）                           |
+
+作ったもの（設計19.7の「段9で作ったもの」に、同じ内容がある）:
+
+- 共有を知らない側に、「引継ぎ中のitem」の集合を置いた。`src/utils/carriedOverItems.ts`（型、空の集合、
+  残りの数）と、`src/app/state/carriedOverItems.ts`（集合を渡すcontextと、読むhook）。共有の側は、
+  画面全体を包んでいる`SharingMarkScope`が、受託アイテムのIDの集合を、そのcontextで渡す。
+- 数え方を変えた所: 実行列のfooter、focus modeのfooter、スペース一覧（実行列と、focus mode）、
+  focus modeの地図のマス、focus modeの訪問先の見出しの色、focus modeの終わりの画面の件数。
+- 変えていない所: スペースを離れるときの確認と通知（`SHR-DEC-129`）、次へ進むbuttonの点滅、
+  focus modeの一時巡回の「残りスペース」の一覧、訪問先の順、phaseの切り替え、再開の位置、listの
+  絞り込み。
+
+指示と仕様から決められず、実装した者の解釈で決めた点（利用者の答えではない）:
+
+- 対象は、「託 残りN」の印が出るitemと同じにした（受託アイテムで、限数で、買った数が1以上、予定の
+  数量より小さい整数）。買った数が未入力の限数の受託アイテムは、今までどおり「限数未入力」として扱う
+  （`SHR-DEC-126`と同じ考え）。未購入のまま受け取った受託アイテムは、もともと「未購入」である。
+- 「未訪問として数える」所を、footerの2つの数とスペース一覧の区分（11.3の表のfile）のほかに、同じ区分を
+  使っている、focus modeの地図のマス、訪問先の見出しの色、終わりの画面の件数へも広げた（同じitemが、
+  画面によって「未購入」と「済」に分かれないようにするため）。
+- focus modeの一時巡回の「残りスペース」の一覧には、含めていない（未購入・後回し・遅参のitemだけを
+  並べる、別の差分の計算で、11.3の表にも無い）。含めるかどうかは、利用者に尋ねていない（下の
+  「利用者の判断が要る点」）。
+- 終わりの画面では、「購入済み」から外した分を、「未処理」（「全ての訪問先を確認しました」の画面）、
+  「未購入」（「一時巡回を終了しました」の画面）に数えた。
+
+共有機能の外のcodeに触れた所（どれも、集合が空のとき、今までと同じ結果になる。共有していないeventと、
+機能フラグがOFFのbuildでは、集合は、いつも同じ空の集合である）:
+
+| file                                                                                             | 変えたこと                                                                       |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `src/utils/carriedOverItems.ts`、`src/app/state/carriedOverItems.ts`                             | 新規                                                                             |
+| `src/utils/executionVisitIndex.ts`                                                               | 2つの数（残りの合計、購入済みの数）の式。集合が変わったときに、2つの数を求め直す |
+| `src/features/space-navigation/domain/statusSegments.ts`                                         | 区分を求める3つの関数に、集合を受け取る引数（省くと、今までと同じ）              |
+| `src/features/space-navigation/domain/buildNavigatorEntries.ts`                                  | 集合を受け取って、区分の関数へ渡す                                               |
+| `src/features/space-navigation/domain/navigatorEntriesProjector.ts`                              | 集合を受け取る。集合が変わったときは、全部のentryを作り直す                      |
+| `src/features/space-navigation/hooks/useExecutionSpaceNavigator.ts`、`useFocusSpaceNavigator.ts` | 集合を読んで渡す                                                                 |
+| `src/features/map/domain/focusCellState.ts`                                                      | 集合を受け取る。集合が変わったときは、全部のマスを求め直す                       |
+| `src/components/FocusModeMapCanvas.tsx`                                                          | 集合を読んで、マスの計算へ渡す（描くcodeは、変えていない）                       |
+| `src/components/FocusMode.tsx`                                                                   | 集合を読んで、訪問先の索引へ渡す（3行）                                          |
+| `src/components/SummaryBar.tsx`                                                                  | 2つの数の式                                                                      |
+| `src/components/focus/FocusModePanels.tsx`、`FocusModeStateViews.tsx`                            | 見出しの色の区分、終わりの画面の件数                                             |
+
+`src/App.tsx`、listの行（`ShoppingItemCard.tsx`）、地図を描くcode、`ShoppingList.tsx`、
+`utils/purchaseQuantity.ts`、`navigationGuard.ts`、`opportunisticNavigation.ts`は、変えていない。
+
+途中で見つけて直したこと:
+
+- はじめ、`SharingMarkScope`の下に、集合を読む部品を1つ足した。同期の状態の購読が、画面全体で2つに
+  なり、今ある2件の試験（「共有していないeventでは、購読は1つ」。`SharingSync.integration.test.tsx`、
+  `SharingPlacements.integration.test.tsx`）が落ちた。試験は変えずに、追っているroomと集合を、1つの
+  購読で読む形（`useFollowedRoomScope`）に直した。使われなくなった`useFollowedRoomId`は、消した。
+
+段8の記録の誤り（訂正した）:
+
+- 段8の記録（11.25、設計19.7）に、「残りの印は、focus modeのcardには出ない（focus modeのcardには、
+  共有の印がどれも無いため）」と書いていた。focus modeのcardは、listの行と同じ部品で、印は、段8から
+  出ていた。確かめずに書いた誤りである。段9の画面の試験で、出ることを確かめ、記録を直した。
+  `SHR-DEC-130`（focus modeにも出す）は、codeを足さずに、満たしている。
+
+試験（検証計画6.2fの「段9で作った試験」）: unit 14件（新規の2 file）、integration 7件（今あるfileへ）、
+2つのbrowser 1件（今あるspecへ。specは9件）。今ある試験は、変えていない。
+
+検査（commitの前の作業ツリー。1つずつ流した）:
+
+| 検査                                     | 結果                                  |
+| ---------------------------------------- | ------------------------------------- |
+| `npm run typecheck`                      | 通過                                  |
+| `npm run lint`                           | 通過（warning 0件）                   |
+| 整形の検査（`.claude/`を除いた指定）     | 通過                                  |
+| `npm run test:encoding`                  | 通過                                  |
+| `npm run verify:architecture`            | 通過（497 file。baselineの例外は0件） |
+| `npm run verify:test-project-membership` | 通過（428 file）                      |
+| `npm run test:unit`                      | 4647件通過、70件skip                  |
+| `npm run test:integration`               | 1896件通過、88件skip                  |
+| `npm run test:worker`                    | 309件通過                             |
+| `npm run test:sharing-rules`             | 358件通過（rulesは、変えていない）    |
+| `npm run test:sharing-client`            | 70件通過                              |
+| `npm run test:sharing-browser`           | 45件通過（7.2分。再試行なし）         |
+
+- 1回目の`test:integration`は、上の2件が落ちた（1894件通過、2件失敗）。直した後に、全部を流し直した
+  結果が、表の値である。`test:sharing-rules`は、1回目の結果である（直したのは、画面のhookだけ）。
+- `useFollowedRoomId`を消した後は、typecheck、共有のcodeのlint、共有のintegration（540件）を流し直した。
+- 新しいbrowserの試験は、1回目で通った。
+- 実行していないもの: 性能の測定（**性能未確認**）、`npm run quality`、実際の端末での確認。
+  `npm run test:a11y`と`npm run test:browser:functional`は、commitの後の作業ツリーで流し、下へ書き足す。
+
+性能を測らないことで残るrisk（`SHR-DEC-056`。11.3）:
+
+- 段9は、性能試験群の対象の計算（訪問先の索引、スペース一覧のentry、focus modeの地図のマス）に触れた。
+  足したのは、呼び出しごとの、集合の参照の比較1回と、限数のitemごとの、集合の大きさの比較1回である。
+  共有していないeventでは、集合は、いつも同じ空の集合なので、差分の計算の道筋は、今までと同じである
+  （今あるunitの試験の、作り直さないことの期待が、変えずに通る）。それでも、操作の反応の時間は、
+  測っていない。
+- 共有中は、受け渡しが成立・終了したとき（集合が変わったとき）に、スペース一覧のentryと、focus modeの
+  地図のマスを、全部作り直す。itemの数が多いeventで、その1回がどれだけかかるかは、測っていない。
+
+利用者の判断が要る点（仮に決めて、実装済み）:
+
+1. focus modeの一時巡回の「残りスペース」の一覧に、限数の受託アイテムがあるスペースを含めるか
+   （今は、含めていない）。
+2. focus modeの終わりの画面で、限数の受託アイテムを「未処理」「未購入」に数えること。
+3. focus modeの地図のマスと、訪問先の見出しの色も、「未購入」の扱いにしたこと。

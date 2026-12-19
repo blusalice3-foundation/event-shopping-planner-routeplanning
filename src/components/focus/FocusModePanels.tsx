@@ -1,4 +1,9 @@
 import React from "react";
+import { useCarriedOverItemIds } from "../../app/state/carriedOverItems";
+import {
+  isCarriedOverToBuy,
+  type CarriedOverItemIds,
+} from "../../utils/carriedOverItems";
 import { recordShoppingRender } from "../../utils/shoppingPerformance";
 import {
   PurchaseStatus,
@@ -111,7 +116,11 @@ const HEADER_STATUS_COLORS: Record<HeaderStatusKind, string> = {
   absent: "#a16207",
 };
 
-const getHeaderStatusKind = (item: ShoppingItem): HeaderStatusKind => {
+// 引継ぎ中の限数のアイテムは、「未購入」の色にする（スペース一覧の区分と同じ）。
+const getHeaderStatusKind = (
+  item: ShoppingItem,
+  carriedOver: CarriedOverItemIds,
+): HeaderStatusKind => {
   switch (item.purchaseStatus) {
     case "None":
       return "unvisited";
@@ -120,7 +129,11 @@ const getHeaderStatusKind = (item: ShoppingItem): HeaderStatusKind => {
     case "Late":
       return "late";
     case "LimitedPurchase":
-      return hasMissingLimitedQuantity(item) ? "limited" : "purchased";
+      return hasMissingLimitedQuantity(item)
+        ? "limited"
+        : isCarriedOverToBuy(item, carriedOver)
+          ? "unvisited"
+          : "purchased";
     case "Purchased":
       return "purchased";
     case "SoldOut":
@@ -132,8 +145,11 @@ const getHeaderStatusKind = (item: ShoppingItem): HeaderStatusKind => {
 
 const getHeaderStatusKinds = (
   items: readonly ShoppingItem[],
+  carriedOver: CarriedOverItemIds,
 ): HeaderStatusKind[] => {
-  const presentKinds = new Set(items.map(getHeaderStatusKind));
+  const presentKinds = new Set(
+    items.map((item) => getHeaderStatusKind(item, carriedOver)),
+  );
   return HEADER_STATUS_ORDER.filter((kind) => presentKinds.has(kind));
 };
 
@@ -561,7 +577,11 @@ export const FocusModeHeader: React.FC<FocusModeHeaderProps> = React.memo(
       : `text-white rounded-lg shadow-lg ${
           isSmartphone ? `px-2 py-1 ${isMapVisible ? "mx-2" : ""}` : "px-3 py-1"
         }`;
-    const headerStatusKinds = getHeaderStatusKinds(currentVisitItems);
+    const carriedOver = useCarriedOverItemIds();
+    const headerStatusKinds = getHeaderStatusKinds(
+      currentVisitItems,
+      carriedOver,
+    );
     const labelClassName =
       size === "expanded" ? "text-sm opacity-80" : "text-xs opacity-80";
     const titleClassName =

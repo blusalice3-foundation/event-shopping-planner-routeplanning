@@ -12,6 +12,10 @@ import {
   type ExternalPlacementMember,
 } from "../../../app/ports/MemberPlacementPort";
 import {
+  NO_CARRIED_OVER_ITEMS,
+  type CarriedOverItemIds,
+} from "../../../utils/carriedOverItems";
+import {
   sharingBridge,
   type SharingBridge,
   type SharingBridgeState,
@@ -157,20 +161,6 @@ export function useSharingSyncState(
     bridge.getSyncState,
     bridge.getSyncState,
   );
-}
-
-/** The followed room of an event, or null. Changes only when that changes. */
-export function useFollowedRoomId(
-  eventName: string | null,
-  bridge: SharingBridge = sharingBridge,
-): string | null {
-  const read = (): string | null =>
-    eventName === null
-      ? null
-      : (bridge
-          .getSyncState()
-          .rooms.find((room) => room.eventName === eventName)?.roomId ?? null);
-  return useSyncExternalStore(bridge.subscribeSync, read, read);
 }
 
 /** The part of the bridge that a reader of the sync state needs. */
@@ -470,6 +460,71 @@ export function useItemHeldInTrust(
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 
+/** What the scope around the screens of an event reads of its followed room. */
+export interface FollowedRoomScope {
+  /** The followed room of the event, or null. */
+  readonly roomId: string | null;
+  /**
+   * The items this account holds in trust in that room (SHR-HAND-009), as
+   * the screens outside sharing read them: they count such an item that is
+   * bought in part as still to buy (SHR-HAND-014). The empty set (always the
+   * same object) outside a followed room and while nothing is held.
+   */
+  readonly entrusted: CarriedOverItemIds;
+}
+
+const NO_FOLLOWED_ROOM: FollowedRoomScope = {
+  roomId: null,
+  entrusted: NO_CARRIED_OVER_ITEMS,
+};
+// The last value handed out for an event of a source: the same object is
+// handed out again while the room and the items held are the same, whatever
+// else of the room changed.
+const lastFollowedRoomScopes = new WeakMap<
+  SharingSyncSource,
+  Map<string, FollowedRoomScope>
+>();
+
+/**
+ * The followed room of an event with the items held in trust in it, through
+ * one subscription. The same object until the room or the items change.
+ */
+export function useFollowedRoomScope(
+  eventName: string | null,
+  source: SharingSyncSource = sharingBridge,
+): FollowedRoomScope {
+  const read = (): FollowedRoomScope => {
+    const room =
+      eventName === null
+        ? undefined
+        : source
+            .getSyncState()
+            .rooms.find((entry) => entry.eventName === eventName);
+    if (eventName === null || !room) return NO_FOLLOWED_ROOM;
+    let byEvent = lastFollowedRoomScopes.get(source);
+    if (!byEvent) {
+      byEvent = new Map();
+      lastFollowedRoomScopes.set(source, byEvent);
+    }
+    const last = byEvent.get(eventName);
+    const held = room.handoffs?.entrusted ?? [];
+    const ids = new Set(held.map((handoff) => handoff.itemId));
+    const entrusted =
+      ids.size === 0
+        ? NO_CARRIED_OVER_ITEMS
+        : last &&
+            last.entrusted.size === ids.size &&
+            [...ids].every((id) => last.entrusted.has(id))
+          ? last.entrusted
+          : ids;
+    if (last && last.roomId === room.roomId && last.entrusted === entrusted)
+      return last;
+    const next: FollowedRoomScope = { roomId: room.roomId, entrusted };
+    byEvent.set(eventName, next);
+    return next;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
 /**
  * The marks of a followed room with everything they show on request (when a
  * member was last confirmed, when a route was last taken). It changes every

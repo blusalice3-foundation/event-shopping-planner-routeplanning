@@ -11,6 +11,7 @@ import {
   HOST_NAME,
   MEMBER_NAME,
   closePanel,
+  closeSyncPanel,
   newDevice,
   openApp,
   openInviteAndSignIn,
@@ -811,4 +812,178 @@ test("全売切 of a space opened from the map of the focus mode marks the item 
     0,
   );
   expect(errors).toEqual([]);
+});
+
+// What an item that was taken over and is bought in part is to the lists of
+// the one who took it over (SHR-HAND-014; SHR-DEC-127 to 130): it is not
+// counted as bought, what is left of it is still to pay, and the list of the
+// spaces shows its space as not bought, in the execute list and in the focus
+// mode, until the trust ends. The card of the focus mode has the mark of what
+// is left as well.
+test("an item bought in part that was taken over counts as still to buy in the execute list and in the focus mode, until the trust ends", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(420_000);
+  const { host, member, errors, roomId, hostUid } = await shareBetween(browser);
+  const shots = process.env.ESP_UI_SHOTS;
+  const shot = async (page: Page, name: string): Promise<void> => {
+    await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+    if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+  };
+  /** The two numbers of a footer: what is bought, and what is left to pay. */
+  const bought = (page: Page): Locator => page.getByText(/件購入済み/).first();
+  const leftToPay = (page: Page): Locator =>
+    page
+      .getByText(/^残りの合計/)
+      .first()
+      .locator("xpath=..");
+  /** The row of a space in the list of the spaces. */
+  const openSpaces = async (page: Page): Promise<Locator> => {
+    await page.getByRole("button", { name: "スペース一覧を開く" }).click();
+    const spaces = page.getByTestId("space-navigator-window");
+    await expect(spaces).toBeVisible();
+    return spaces;
+  };
+  const spaceRow = (spaces: Locator, label: RegExp): Locator =>
+    spaces.getByRole("button").filter({ hasText: label }).first();
+
+  // ── ホスト：アイテム1を限数（2/5）にして、メンバーへ渡す ─────────────
+  await statusButton(host.page, 1, "未購入").click();
+  await host.page
+    .getByRole("radio", { name: "LimitedPurchaseに変更", exact: true })
+    .click();
+  const hostForm = quantityDialog(host.page);
+  await hostForm.getByLabel("実購入数").fill("2");
+  await hostForm.getByRole("button", { name: "保存" }).click();
+  const check = distributionCheck(host.page);
+  await check.getByTestId("sharing-handoff-after-check").click();
+  const dialog = giveDialog(host.page);
+  await dialog
+    .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+    .check();
+  await dialog.getByTestId("sharing-handoff-give-submit").click();
+  await expect(dialog.getByTestId("sharing-handoff-give-result")).toContainText(
+    "1件の申し出を送りました。",
+  );
+  await dialog.getByTestId("sharing-handoff-give-close").click();
+  // The host's own item bought in part counts as bought, as always: one of
+  // the two items of its list, and the five of the second are left to pay.
+  await expect(bought(host.page)).toHaveText(/1\s*\/\s*2\s*件購入済み/);
+  await expect(leftToPay(host.page)).toContainText("¥5,000");
+
+  // ── メンバー：自分のアイテム3を買ってから、アイテム1を受ける ─────────
+  await openApp(member.page);
+  await openEvent(member.page);
+  await synced(member.page);
+  await statusButton(member.page, 3, "未購入").click();
+  await member.page
+    .getByRole("radio", { name: "Purchasedに変更", exact: true })
+    .click();
+  await expect(bought(member.page)).toHaveText(/1\s*\/\s*1\s*件購入済み/);
+  await expect(leftToPay(member.page)).toContainText("¥0");
+
+  const section = (await openSyncPanel(member.page)).getByTestId(
+    "sharing-handoffs",
+  );
+  await expect(section.getByTestId("sharing-handoffs-incoming")).toContainText(
+    labelOf(1),
+    { timeout: 30_000 },
+  );
+  await section.locator('[data-handoff-step="accept"]').click();
+  const place = placeScreen(member.page);
+  await expect(place).toBeVisible({ timeout: 30_000 });
+  await place.getByTestId("sharing-place-close").click();
+  await expect(place).toBeHidden();
+  await closeSyncPanel(member.page);
+
+  // ── 実行リスト：購入済みに数えず、残りの3冊の分が「残りの合計」に入る ──
+  await expect(remainingMark(member.page, 1)).toContainText("託 残り3");
+  await expect(bought(member.page)).toHaveText(/1\s*\/\s*2\s*件購入済み/);
+  // 500 × (5 − 2).
+  await expect(leftToPay(member.page)).toContainText("¥1,500");
+  await row(member.page, 1).scrollIntoViewIfNeeded();
+  await shot(member.page, "17-member-list-still-to-buy");
+
+  let spaces = await openSpaces(member.page);
+  await expect(spaceRow(spaces, /東A-01a/i)).toContainText("未1");
+  await expect(spaceRow(spaces, /東A-01a/i)).not.toContainText("完");
+  await expect(spaceRow(spaces, /東A-03a/i)).toContainText("完1");
+  await shot(member.page, "18-member-spaces-still-to-buy");
+  await member.page
+    .getByRole("button", { name: "スペース一覧を閉じる" })
+    .click();
+  await expect(spaces).toBeHidden();
+
+  // On the host's screen the item has left the list; nothing else changed.
+  await expect(bought(host.page)).toHaveText(/0\s*\/\s*1\s*件購入済み/, {
+    timeout: 30_000,
+  });
+
+  // ── 集中モード：カードの印、フッター、スペース一覧 ───────────────────
+  await member.page.getByTitle("集中モード", { exact: true }).click();
+  const footer = member.page.locator("#focus-mode-footer");
+  await expect(footer).toBeVisible();
+  await expect(footer).toContainText(/1\s*\/\s*2\s*件購入済み/);
+  await expect(footer).toContainText("¥1,500");
+  const card = member.page.locator('[data-item-id="item-1"]').first();
+  const next = member.page.getByRole("button", { name: "次の訪問先へ移動" });
+  for (let step = 0; step < 3 && !(await card.isVisible()); step++) {
+    await next.first().click();
+    await member.page.waitForTimeout(500);
+  }
+  await expect(card).toBeVisible();
+  const cardMark = card.getByTestId("sharing-entrusted-remaining");
+  await expect(cardMark).toContainText("託 残り3");
+  await expect(cardMark).toHaveAttribute(
+    "title",
+    "受託アイテムです。予定5のうち、残りは3です",
+  );
+  await shot(member.page, "19-member-focus-still-to-buy");
+  spaces = await openSpaces(member.page);
+  await expect(spaceRow(spaces, /東A-01a/i)).toContainText("未1");
+  await expect(spaceRow(spaces, /東A-03a/i)).toContainText("完1");
+  await shot(member.page, "20-member-focus-spaces");
+  await member.page
+    .getByRole("button", { name: "スペース一覧を閉じる" })
+    .click();
+  await expect(spaces).toBeHidden();
+
+  // ── 1冊買い足しても、受託している間は、残りのまま（SHR-DEC-127）──────
+  await card.getByRole("button", { name: "2/5" }).click();
+  const form = quantityDialog(member.page);
+  await form.getByLabel("今回の購入数").fill("1");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toBeHidden();
+  await expect(cardMark).toContainText("託 残り2");
+  await expect(footer).toContainText(/1\s*\/\s*2\s*件購入済み/);
+  await expect(footer).toContainText("¥1,000");
+  await member.page.waitForTimeout(6_000);
+  expect(await handoffStatus(roomId, hostUid, 1)).toBe("accepted");
+  await expect(footer).toContainText(/1\s*\/\s*2\s*件購入済み/);
+
+  // ── 「受託を終える」と、今までの数え方に戻る ─────────────────────────
+  await (await openSyncPanel(member.page))
+    .getByTestId("sharing-entrusted-open")
+    .click();
+  const held = member.page.getByTestId("sharing-entrusted-window");
+  await expect(held).toBeVisible();
+  await held.locator('[data-entrusted-action="finish"]').click();
+  await expect
+    .poll(() => handoffStatus(roomId, hostUid, 1), { timeout: 30_000 })
+    .toBe("done");
+  await held.getByTestId("sharing-entrusted-close").click();
+  await expect(held).toBeHidden();
+  await closeSyncPanel(member.page);
+  await expect(footer).toContainText(/2\s*\/\s*2\s*件購入済み/);
+  await expect(footer).toContainText("¥0");
+  await expect(cardMark).toHaveCount(0);
+  expect(await serverPurchase(roomId, 1)).toEqual({
+    status: "LimitedPurchase",
+    bought: "3",
+  });
+  await shot(member.page, "21-member-focus-trust-ended");
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
 });

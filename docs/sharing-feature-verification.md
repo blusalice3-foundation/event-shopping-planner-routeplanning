@@ -1692,6 +1692,39 @@ clientとemulator（`npm run test:sharing-client`。段4）:
   機能フラグがOFFのbuildで、新しい部品が入らないことは、今ある`test:a11y`・`test:browser:functional`
   （共有を無効にしたbuild）が通ることで見る。
 
+段9で作った試験（2026-12-19。`SHR-HAND-014`、`SHR-DEC-127`〜`130`。実行計画11.29）:
+
+- `utils/carriedOverItems.test.ts`（unit。新規。7件）: 残りの数（集合にあって、限数で、買った数が
+  入っているときだけ。ほかは0）。訪問先の索引（`executionVisitIndex`）の2つの数: 集合が無いときは
+  今までと同じ、集合にある限数のitemは「購入済み」に数えず、単価 × 残りの数が「残りの合計」に入る、
+  買い足し・買い終えで差分が合う、集合が変わったときは2つの数だけを求め直して訪問先は同じobjectの
+  まま、itemと集合が同時に変わっても合う。
+- `features/space-navigation/domain/statusSegments.carriedOver.test.ts`（unit。新規。7件）: 区分
+  （集合にある限数は「unvisited」。買った数が未入力なら「limited」のまま。ほかの状態は今までどおり）、
+  件数と帯、スペース一覧のentry。entryの差分の計算は、集合が同じなら何も作り直さず、変われば全部を
+  作り直し、買い足しでは、そのentryだけを作り直す。focus modeの3つのphaseへ集合が渡る。focus modeの
+  地図のマス（`summarizeFocusCell`と、差分の計算）が、「済」にせず、集合が変わると求め直す。
+- `components/SharingLimitedCarry.integration.test.tsx`へ足した7件（integration。fake serverと、
+  実際のsync session）: 受け取った側で、footer（`SummaryBar`）が「0 / 2 件購入済み」「残りの合計
+  ¥2,000」になり、区分が「unvisited」になること。買い足しても、受託している間は変わらないこと
+  （`SHR-DEC-127`）。買い終える、または「受託を終える」で、今までの数え方に戻ること。渡した側の画面、
+  限数でない受託アイテム、追っているroomの外では、変わらないこと。集合は、中身が変わるまで同じobjectで、
+  何も無くなると、いつもの空の集合に戻り、下の画面を作り直さないこと。
+- `tests/sharing-browser/sharing-limited-carry.spec.ts`へ足した1件（2つのbrowser。specは9件）:
+  hostが限数（2/5）にして渡したitemを、memberが受けた後、memberの実行列のfooterが「1 / 2 件購入済み」
+  「残りの合計 ¥1,500」、スペース一覧の、そのスペースが「未1」になること。hostの画面のfooterは、
+  今までどおりであること。focus modeで、cardに「託 残り3」の印が出て、footerとスペース一覧が同じ数に
+  なること（`SHR-DEC-130`）。1冊買い足しても「購入済み」に数えず、「残りの合計」が¥1,000になること。
+  「受託を終える」と、「2 / 2 件購入済み」「¥0」に戻り、印が消えること。
+- 今ある試験（`executionVisitIndex.test.ts`、`statusSegments.test.ts`、
+  `navigatorEntriesProjector.test.ts`、`focusCellState.test.ts`、`SummaryBar.integration.test.tsx`、
+  focus modeとスペース一覧のintegration）は、変えていない。集合を渡さないときに、結果が今までと同じで
+  あることは、これらが通ることで見る。
+- 作っていない試験: focus modeの終わりの画面（`FocusModeStateViews`）と、訪問先の見出しの色
+  （`FocusModePanels`）を、引継ぎ中のitemで見るintegration（同じ関数`isCarriedOverToBuy`を使っている。
+  見出しの色は、上のbrowserの試験の画像で見た）。focus modeの地図のマスを、実際のappで見ること
+  （unitでは、見ている）。
+
 回帰（段ごとと、段10）:
 
 - `test:unit`、`test:integration`、`test:worker`、`test:sharing-rules`、`test:sharing-client`、

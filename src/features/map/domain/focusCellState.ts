@@ -2,7 +2,12 @@ import {
   changedItemPositions,
   registerItemChanges,
 } from "../../../utils/itemIndex";
+import {
+  NO_CARRIED_OVER_ITEMS,
+  type CarriedOverItemIds,
+} from "../../../utils/carriedOverItems";
 import { sameItemRouting } from "../../../utils/executionVisitIndex";
+
 import type { ShoppingItem } from "../../../types/item";
 import type { DayMapData } from "../../../types/map";
 import { normalizeExecutionVisitDay } from "../../../utils/visitProjection";
@@ -46,15 +51,21 @@ export function collectFocusCellItems(
   return { execution, candidates };
 }
 
-export function summarizeFocusCell(items: readonly ShoppingItem[]) {
+export function summarizeFocusCell(
+  items: readonly ShoppingItem[],
+  carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
+) {
   const all = (predicate: (item: ShoppingItem) => boolean) =>
     items.length > 0 && items.every(predicate);
-  const isVisited = all((item) => getNavigatorStatusKind(item) === "completed");
+  const isVisited = all(
+    (item) => getNavigatorStatusKind(item, carriedOver) === "completed",
+  );
   const allPostponed = all((item) => item.purchaseStatus === "Postpone");
   const allLate = all((item) => item.purchaseStatus === "Late");
-  const counts = countNavigatorStatuses([
-    ...new Map(items.map((item) => [item.id, item])).values(),
-  ]);
+  const counts = countNavigatorStatuses(
+    [...new Map(items.map((item) => [item.id, item])).values()],
+    carriedOver,
+  );
   const segments = [
     { label: "未", count: counts.unvisited },
     { label: "後", count: counts.postponed },
@@ -230,7 +241,10 @@ const labelForCell = (
   };
 };
 
-/** Status edits notify one cell; movement touches only the old/new markers. */
+/**
+ * Status edits notify one cell; movement touches only the old/new markers.
+ * A change of the carried-over items works every cell out again.
+ */
 export function createFocusCellDisplayProjector(
   visitKey: (item: ShoppingItem) => string,
 ) {
@@ -242,6 +256,7 @@ export function createFocusCellDisplayProjector(
   let cellCoordinates = new Map<string, { row: number; col: number }>();
   let states = new Map<string, FocusCellDisplayState>();
   let labels = new Map<string, CellLabel>();
+  let previousCarriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS;
   return (
     members: CellMembers,
     position: Positions,
@@ -249,6 +264,7 @@ export function createFocusCellDisplayProjector(
     prev: string | null,
     phase: string,
     phaseIndex: number,
+    carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
   ) => {
     const positions = [
       position.officialVisitKey,
@@ -258,11 +274,14 @@ export function createFocusCellDisplayProjector(
     ];
     const delta = cellChanges.get(members);
     const changed =
-      previous === members
-        ? []
-        : delta && delta.previous.deref() === previous
-          ? delta.keys
-          : null;
+      carriedOver !== previousCarriedOver
+        ? null
+        : previous === members
+          ? []
+          : delta && delta.previous.deref() === previous
+            ? delta.keys
+            : null;
+    previousCarriedOver = carriedOver;
     const touched = new Set<string>();
     if (changed === null) {
       visits = new Map();
@@ -275,7 +294,7 @@ export function createFocusCellDisplayProjector(
         const visitKeys = new Set(items.map(visitKey));
         for (const id of visitKeys) if (!visits.has(id)) visits.set(id, key);
         states.set(key, {
-          ...summarizeFocusCell(items),
+          ...summarizeFocusCell(items, carriedOver),
           items,
           visitKeys,
           isCurrentPosition: false,
@@ -310,7 +329,9 @@ export function createFocusCellDisplayProjector(
       const items = members.get(key)!;
       const state: FocusCellDisplayState = {
         ...before,
-        ...(items !== before.items ? summarizeFocusCell(items) : {}),
+        ...(items !== before.items
+          ? summarizeFocusCell(items, carriedOver)
+          : {}),
         items,
         isCurrentPosition:
           !!position.officialVisitKey &&

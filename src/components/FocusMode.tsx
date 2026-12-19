@@ -1,3 +1,4 @@
+import { useCarriedOverItemIds } from "../app/state/carriedOverItems";
 import { flattenExecutionPlacementItems } from "../utils/executionPlacement";
 import { recordEntry } from "../utils/ownRecord";
 import { ItemGuardContext } from "../features/shopping-list/renderers/ViewportRowState";
@@ -612,7 +613,10 @@ const FocusMode: React.FC<FocusModeProps> = ({
   }, [routePositionSignature, executeItems]);
   // 全訪問先リストを実行列順序で生成
   const projectVisitIndex = useMemo(createExecutionVisitIndex, []);
-  const visitIndex = projectVisitIndex(executeItems);
+  // 引継ぎ中の限数のアイテムは、購入済みに数えず、残りの分を「残りの合計」に足す
+  // （共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+  const visitIndex = projectVisitIndex(executeItems, carriedOver);
   const allVisits = visitIndex.visits;
   const currentPostponedItemIds = visitIndex.postponedItemIds;
   const currentLateItemIds = visitIndex.lateItemIds;

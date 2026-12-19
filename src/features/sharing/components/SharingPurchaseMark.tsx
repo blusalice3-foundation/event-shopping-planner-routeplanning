@@ -1,8 +1,9 @@
 import React from "react";
+import { CarriedOverItemsContext } from "../../../app/state/carriedOverItems";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
 import { MEMBER_COLOR_CLASSES, memberInitial } from "../domain/memberDisplay";
 import {
-  useFollowedRoomId,
+  useFollowedRoomScope,
   usePurchaseMark,
 } from "../hooks/useSharingBridgeState";
 
@@ -18,10 +19,14 @@ export const useFollowedRoom = (): FollowedRoom | null =>
   React.useContext(FollowedRoomContext);
 
 /**
- * Tells the rows below which followed room their items belong to. It reads
- * the sync state itself, so the component that renders it is not drawn
- * again when the sync state changes, and neither are the rows: the value
- * changes only when the event starts or stops being followed.
+ * Tells the rows below which followed room their items belong to, and the
+ * screens below which items this account holds in trust in it (SHR-HAND-014:
+ * the footers, the list of the spaces and the focus mode count such an item
+ * that is bought in part as still to buy). It reads the sync state itself,
+ * through one subscription, so the component that renders it is not drawn
+ * again when the sync state changes, and neither are the rows: the room
+ * changes only when the event starts or stops being followed, and only what
+ * reads the set of the items held is drawn again when that set changes.
  */
 export function SharingMarkScope({
   eventName,
@@ -32,18 +37,19 @@ export function SharingMarkScope({
   bridge?: SharingBridge;
   children: React.ReactNode;
 }) {
-  const roomId = useFollowedRoomId(eventName, bridge);
+  const { roomId, entrusted } = useFollowedRoomScope(eventName, bridge);
   const value = React.useMemo(
     () => (roomId === null ? null : { roomId, bridge }),
     [roomId, bridge],
   );
   return (
     <FollowedRoomContext.Provider value={value}>
-      {children}
+      <CarriedOverItemsContext.Provider value={entrusted}>
+        {children}
+      </CarriedOverItemsContext.Provider>
     </FollowedRoomContext.Provider>
   );
 }
-
 function Mark({ room, itemId }: { room: FollowedRoom; itemId: string }) {
   const mark = usePurchaseMark(room.roomId, itemId, room.bridge);
   if (!mark) return null;

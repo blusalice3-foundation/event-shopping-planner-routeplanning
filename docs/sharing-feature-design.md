@@ -3017,9 +3017,9 @@ server契約と手順は、protocol 3.13、4.5、5.11にある。clientの構成
      押したときの動きは、新しい境界（port）で渡す。
 5. 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」として扱う（未訪問として数える）。
    これは、買い物の操作の中心の計算（`executionVisitIndex`、`statusSegments`）に触れるので、1〜4が
-   動いた後の、別の段にする（計画書の段9）。
+   動いた後の、別の段にする（計画書の段9。2026-12-19に作った。下の「段9で作ったもの」）。
 
-段8で作ったもの（2026-12-19。1〜4。5は、段9で、作っていない）:
+段8で作ったもの（2026-12-19。1〜4）:
 
 - 残りの数と、印の文（`domain/handoffMarks.ts`の`entrustedRemaining`、`entrustedRemainingText`、
   `entrustedRemainingLabel`。listの行が起動時に読むfileなので、小さく保つ）。残りは、購入状態が限数で、
@@ -3030,7 +3030,8 @@ server契約と手順は、protocol 3.13、4.5、5.11にある。clientの構成
   限数でないitemでは、contextを1つ読むだけで、何も描かない。限数のitemでは、そのitemが受託アイテムか
   どうかだけを購読する（`useItemHeldInTrust`）。紫の札に「託 残り3」と書き、`title`と、目に見えない文で
   「受託アイテムです。予定5のうち、残りは3です」と入れる。button、読み上げ用の領域ではない。
-  focus modeのcardには、共有の印が無いので、出ない（段9で、あわせて見直す）。
+  focus modeのcardにも、出る（同じcardを使っている。2026-12-19の段8の記録では「共有の印が無いので、
+  出ない」と書いていたが、誤りだった。下の「段9で作ったもの」）。
 - 限数の入力（`LimitedPurchaseDialog.tsx`）: 開いている間だけ、そのitemが受託アイテムかどうかを読む
   部品（`SharingHeldInTrustProbe`。何も描かない）を置く。受託アイテムで、これまでに買った数（1以上、
   予定の数量より小さい）があるときは、「これまでの購入数 2」「今回の購入数」「合計 3 ／ 予定 5（残り 2）」の
@@ -3059,6 +3060,48 @@ server契約と手順は、protocol 3.13、4.5、5.11にある。clientの構成
     関数（`postEventHandOverFor`）へ渡し、buttonは、読み直したitemで決める。listの「全売切」と、
     focus modeの訪問先の「全売切」は、限数のitemを変えず、画面にも出さないので、buttonは出ない。
 - 受託アイテムのwindowの説明の文を改めた（`SHR-DEC-125`）。
+
+段9で作ったもの（2026-12-19。5。`SHR-HAND-014`、`SHR-DEC-127`〜`130`。計画書11.29）:
+
+- 共有を知らない側の言葉: 「引継ぎ中のitem」（carried-over items）の集合。この端末の利用者が、ほかの人
+  から引き継いで、まだ用を済ませていないitemのIDの集合で、誰が、なぜ引き継いだかは、持たない。
+  - `utils/carriedOverItems.ts`: 型`CarriedOverItemIds`（`ReadonlySet<string>`）、何も無いときの
+    いつも同じ空の集合`NO_CARRIED_OVER_ITEMS`、残りの数`carriedOverRemaining(item, ids)`。残りの数は、
+    itemが集合にあり、購入状態が限数で、買った数が1以上、予定の数量より小さい整数のときだけ、
+    予定の数量 − 買った数。ほかは0（印「託 残りN」を出す条件、`entrustedRemaining`と同じ）。
+  - `app/state/carriedOverItems.ts`: 集合を渡すcontext（`CarriedOverItemsContext`。既定は空の集合）と、
+    読むhook（`useCarriedOverItemIds`）。`itemEntryRules.ts`と同じく、共有を有効にしたbuildと試験でだけ
+    contextを読む。ほかのbuildでは、何も読まずに、空の集合を返す。
+- 共有の側: `SharingMarkScope`（画面全体を包んでいる、今ある部品。`SharingPurchaseMark.tsx`）が、
+  追っているroomの受託アイテム（`RoomHandoffView.entrusted`）のIDの集合を、そのcontextで渡す。
+  追っているroomと、この集合は、1つの購読で読む（`useFollowedRoomScope`。同期の状態の購読は、今までと
+  同じく、画面全体で1つである。今ある試験が、それを見ている）。集合は、中身が変わるまで同じobjectで、
+  何も無い間は、いつも同じ空の集合である。集合が変わったときに描き直るのは、この部品と、contextを読む
+  所だけである（footer、スペース一覧、focus mode。listの行は、描き直らない）。roomを追い始めた・
+  やめたときに、下の画面を作り直さない。`src/App.tsx`は、変えていない。
+- 数え方を変えた所（どれも、空の集合のときは、今までと同じ結果になる）:
+  - `utils/executionVisitIndex.ts`（focus modeのfooterの2つの数）: 「残りの合計」に、単価 × 残りの数を
+    足す。「購入済み」の数に、数えない。集合が変わったときは、2つの数だけを、全itemから求め直す
+    （訪問先の並びと、その差分の計算は、集合によらない）。
+  - `components/SummaryBar.tsx`（実行列のfooter）: 同じ数え方。
+  - `features/space-navigation/domain/statusSegments.ts`（スペース一覧の区分）: 限数で、買った数が
+    入っているitemは、集合にあれば「unvisited」（未購入）、無ければ「completed」。買った数が未入力の
+    限数は、今までどおり「limited」（限数未入力）。`buildNavigatorEntries.ts`と
+    `navigatorEntriesProjector.ts`は、集合を受け取って渡す。集合が変わったときは、差分でなく、全部の
+    entryを作り直す（集合は、受け渡しが成立・終了したときにしか変わらない）。
+  - `features/map/domain/focusCellState.ts`（focus modeの地図のマス）: 同じ区分で、マスを「済」に
+    しない。集合が変わったときは、全部のマスを求め直す。
+  - `components/focus/FocusModePanels.tsx`（訪問先の見出しの色）と、
+    `components/focus/FocusModeStateViews.tsx`（終わりの画面の件数）: 同じ区分。
+  - 集合を読んで渡す所: `FocusMode.tsx`（訪問先の索引へ）、`FocusModeMapCanvas.tsx`（マスの計算へ）、
+    `useExecutionSpaceNavigator.ts`、`useFocusSpaceNavigator.ts`（スペース一覧へ）。
+- 変えていない所（`SHR-DEC-129`と、段の範囲）: スペースを離れるときの確認と通知
+  （`navigationGuard.ts`、`FocusMode.tsx`の「チェック漏れ」）、次へ進むbuttonの点滅、focus modeの
+  一時巡回の「残りスペース」の一覧（`opportunisticNavigation.ts`。未購入・後回し・遅参のitemだけを
+  並べる）、訪問先の順、phaseの切り替え、再開の位置、list（編集mode）の絞り込み。
+- focus modeのcardの印（`SHR-DEC-130`）: focus modeのcardは、listの行と同じ`ShoppingItemCard`なので、
+  段8で足した`SharingEntrustedRemainingMark`が、そのまま出る。段9では、codeを足していない（上の
+  「focus modeのcardには、共有の印が無いので、出ない」は、確かめずに書いた誤りだった）。
 
 変えないもの:
 
