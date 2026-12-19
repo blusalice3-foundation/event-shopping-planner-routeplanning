@@ -26,6 +26,7 @@ import type {
   SharingBridgeState,
 } from "../bridge/sharingBridge";
 import { removeMember } from "../data/roomService";
+import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
 import { parseInviteText } from "../domain/inviteLink";
 import { ROOM_SETTINGS, type MemberDocument } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
@@ -973,6 +974,159 @@ describe("leaving a room on this device", () => {
       lastAttemptAt: null,
     });
     const confirmGroup = () => screen.getByRole("group", { name: "確認" });
+
+    // SHR-DEC-132：受け渡しの途中のものがある人には、件数と、退出するとどうなるかを、確認に足す。
+    it("says before leaving what of the handoffs goes with the member", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      const handoff = (patch: Partial<HandoffDocument>): HandoffDocument => ({
+        handoffId: `${patch.holderUid ?? "guest"}_${patch.itemId ?? "item-0"}`,
+        itemId: "item-0",
+        dayKey: "1日目",
+        holderUid: "guest",
+        takerUid: "host",
+        kind: "give",
+        status: "open",
+        createdByUid: "guest",
+        respondedByUid: null,
+        rowVersion: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        ...patch,
+      });
+      const handoffs = (
+        lists: Partial<RoomHandoffView>,
+      ): Partial<RoomSyncView> => ({
+        handoffs: {
+          source: "live",
+          asOf: 1,
+          incoming: [],
+          outgoing: [],
+          entrusted: [],
+          leaving: new Set(),
+          openByItem: new Map(),
+          people: new Map(),
+          refused: { handoff_already_settled: 0, handoff_target_gone: 0 },
+          ...lists,
+        },
+      });
+      const note = () => screen.queryByTestId("sharing-confirm-note");
+      const held = [
+        handoff({
+          holderUid: "host",
+          itemId: "item-1",
+          createdByUid: "host",
+          takerUid: "guest",
+          status: "accepted",
+          respondedByUid: "guest",
+        }),
+        handoff({
+          holderUid: "host",
+          itemId: "item-2",
+          createdByUid: "host",
+          takerUid: null,
+          status: "accepted",
+          respondedByUid: "guest",
+        }),
+      ];
+
+      // An offer of its own, and two items it holds in trust.
+      act(() =>
+        device.publishSync(
+          followed(
+            roomId,
+            handoffs({ outgoing: [handoff({})], entrusted: held }),
+          ),
+        ),
+      );
+      click("退出する");
+      expect(confirmGroup()).toHaveTextContent("共有から退出します。");
+      expect(note()).toHaveTextContent(
+        "受け渡しの申し出が1件、受託アイテムが2件あります。退出すると、申し出は無くなります。受託アイテムは、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。",
+      );
+      // The question and the note both describe the group and the button
+      // the focus is on.
+      const cancel = within(confirmGroup()).getByRole("button", {
+        name: "やめる",
+      });
+      expect(cancel).toHaveFocus();
+      expect(cancel).toHaveAccessibleDescription(
+        /よろしいですか？ 受け渡しの申し出が1件/,
+      );
+      // Nothing of it is a region that is read out by itself.
+      expect(note()).not.toHaveAttribute("role");
+      expect(note()).not.toHaveAttribute("aria-live");
+      fireEvent.click(cancel);
+
+      // Offers only: one for this account alone counts, one to anyone by
+      // somebody else stays in the room and does not.
+      act(() =>
+        device.publishSync(
+          followed(
+            roomId,
+            handoffs({
+              incoming: [
+                handoff({
+                  holderUid: "host",
+                  itemId: "item-1",
+                  createdByUid: "host",
+                  takerUid: "guest",
+                }),
+                handoff({
+                  holderUid: "host",
+                  itemId: "item-2",
+                  createdByUid: "host",
+                  takerUid: null,
+                }),
+              ],
+            }),
+          ),
+        ),
+      );
+      click("退出する");
+      expect(note()).toHaveTextContent(
+        "受け渡しの申し出が1件あります。退出すると、申し出は無くなります。",
+      );
+      expect(note()).not.toHaveTextContent("受託アイテム");
+      fireEvent.click(
+        within(confirmGroup()).getByRole("button", { name: "やめる" }),
+      );
+
+      // Items held in trust only.
+      act(() =>
+        device.publishSync(followed(roomId, handoffs({ entrusted: held }))),
+      );
+      click("退出する");
+      expect(note()).toHaveTextContent(
+        "受託アイテムが2件あります。退出すると、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。",
+      );
+      fireEvent.click(
+        within(confirmGroup()).getByRole("button", { name: "やめる" }),
+      );
+
+      // Nothing under way, and a tab that does not follow the room: the
+      // question is as it was. Neither does the other way out say it.
+      act(() => device.publishSync(followed(roomId, handoffs({}))));
+      click("退出する");
+      expect(confirmGroup()).toHaveTextContent("共有から退出します。");
+      expect(note()).toBeNull();
+      fireEvent.click(
+        within(confirmGroup()).getByRole("button", { name: "やめる" }),
+      );
+      act(() =>
+        device.publishSync(
+          followed(roomId, handoffs({ outgoing: [handoff({})] })),
+        ),
+      );
+      click("この端末の結び付けを外す");
+      expect(note()).toBeNull();
+      fireEvent.click(
+        within(confirmGroup()).getByRole("button", { name: "やめる" }),
+      );
+      act(() => device.publishSync(EMPTY_SYNC_STATE));
+      click("退出する");
+      expect(note()).toBeNull();
+    });
 
     // 場面③：通信でき、roomも開いている。
     it("sends them first when the room is connected, then takes the room off the device", async () => {

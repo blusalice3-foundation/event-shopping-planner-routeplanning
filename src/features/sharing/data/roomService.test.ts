@@ -17,6 +17,7 @@ import {
   type SharedRoute,
 } from "../domain/sharedMap";
 import {
+  MEMBER_HANDOFF_WRITE_SIZE,
   closeRoom,
   createRoom,
   fetchRoom,
@@ -1562,6 +1563,175 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
     expect(routeCount(world, roomId, "guest")).toBe(2);
   });
 
+  /**
+   * Handoffs of every kind that names the guest, and one between the others:
+   * the guest holds an offer of its own, is named as the taker of one, and
+   * accepted an offer to anyone (it is in `respondedByUid` only).
+   */
+  const withHandoffs = async () => {
+    const env = await withRoutes();
+    const { roomId, guest, other, host } = env;
+    await guest.server.proposeHandoff(roomId, "guest", {
+      kind: "give",
+      itemId: "item-0",
+      dayKey: "1日目",
+      takerUid: "host",
+    });
+    await other.server.proposeHandoff(roomId, "other", {
+      kind: "give",
+      itemId: "item-1",
+      dayKey: "1日目",
+      takerUid: "guest",
+    });
+    await host.server.proposeHandoff(roomId, "host", {
+      kind: "give",
+      itemId: "item-2",
+      dayKey: "1日目",
+      takerUid: null,
+    });
+    await guest.server.changeHandoff(roomId, "guest", "host_item-2", "accept");
+    await other.server.proposeHandoff(roomId, "other", {
+      kind: "take",
+      itemId: "item-0",
+      dayKey: "1日目",
+      holderUid: "host",
+    });
+    env.world.calls.length = 0;
+    return env;
+  };
+  const handoffIds = (world: FakeSharingWorld, roomId: string) =>
+    [...(world.handoffs.get(roomId)?.keys() ?? [])].sort();
+
+  // 退出する人が関わる申し出は、退出と同じ書込でサーバーから消す（SHR-HAND-016）。
+  it("takes the handoffs the leaving member is a party of off the server in the write that leaves, and nobody else's", async () => {
+    const { world, guest, roomId } = await withHandoffs();
+    expect(handoffIds(world, roomId)).toEqual([
+      "guest_item-0",
+      "host_item-0",
+      "host_item-2",
+      "other_item-1",
+    ]);
+
+    await leaveRoom(guest, roomId);
+
+    // What stays is the offer between the host and the other member.
+    expect(handoffIds(world, roomId)).toEqual(["host_item-0"]);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    // Listed first, then deleted in the write that leaves the room.
+    expect(methodsOf(world)).toEqual([
+      "getUserRoomLists",
+      "getRoom",
+      "listRoutes",
+      "listHandoffs",
+      "leaveRoom",
+    ]);
+  });
+
+  it("lists the handoffs again and leaves at the second try when the write that names them is refused", async () => {
+    const { world, guest, roomId } = await withHandoffs();
+    // Another party's device deleted one of them in between: the server
+    // takes a member's delete only of a document that is there.
+    world.failNext("leaveRoom", new SharingServerError("not_authorized"));
+    await leaveRoom(guest, roomId);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    expect(handoffIds(world, roomId)).toEqual(["host_item-0"]);
+    expect(callsOf(world, "listHandoffs")).toBe(2);
+    expect(callsOf(world, "leaveRoom")).toBe(2);
+  });
+
+  it("does not try a second time after another failure, after a second refusal, or when it named no handoff", async () => {
+    const first = await withHandoffs();
+    first.world.failNext("leaveRoom", new SharingServerError("network"));
+    await expect(leaveRoom(first.guest, first.roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(callsOf(first.world, "leaveRoom")).toBe(1);
+    expect(first.world.rooms.get(first.roomId)?.memberUids).toContain("guest");
+    expect(handoffIds(first.world, first.roomId)).toHaveLength(4);
+
+    const second = await withRoutes();
+    second.world.failNext(
+      "leaveRoom",
+      new SharingServerError("not_authorized"),
+    );
+    await expect(leaveRoom(second.guest, second.roomId)).rejects.toMatchObject({
+      code: "not_authorized",
+    });
+    expect(callsOf(second.world, "leaveRoom")).toBe(1);
+  });
+
+  it("passes a failure of reading the handoffs on, and does not leave", async () => {
+    const { world, guest, roomId } = await withHandoffs();
+    world.failNext("listHandoffs", new SharingServerError("network"));
+    await expect(leaveRoom(guest, roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+    expect(handoffIds(world, roomId)).toHaveLength(4);
+  });
+
+  it("deletes the handoffs beyond what one write holds before it leaves", async () => {
+    const { world, guest, roomId } = await withRoutes();
+    const extra = 30;
+    for (let index = 0; index < MEMBER_HANDOFF_WRITE_SIZE + extra; index += 1)
+      await guest.server.proposeHandoff(roomId, "guest", {
+        kind: "give",
+        itemId: `many-${index}`,
+        dayKey: "1日目",
+        takerUid: null,
+      });
+    world.calls.length = 0;
+
+    await leaveRoom(guest, roomId);
+    expect(handoffIds(world, roomId)).toEqual([]);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    expect(callsOf(world, "deleteHandoffs")).toBe(1);
+    const calls = methodsOf(world);
+    expect(calls.indexOf("deleteHandoffs")).toBeLessThan(
+      calls.indexOf("leaveRoom"),
+    );
+  });
+
+  // 終了は、申し出を全部消してから、メンバーを消す（protocol 5.7、SHR-HAND-016）。
+  it("ends a room: every handoff goes before the members, whoever it names", async () => {
+    const { world, host, roomId } = await withHandoffs();
+    await closeRoom(host, roomId);
+    expect(handoffIds(world, roomId)).toEqual([]);
+    expect(world.members.get(roomId)?.size).toBe(0);
+    const calls = methodsOf(world);
+    expect(calls.indexOf("closeRoom")).toBeLessThan(
+      calls.indexOf("listHandoffs"),
+    );
+    expect(calls.indexOf("deleteHandoffs")).toBeLessThan(
+      calls.indexOf("deleteMembers"),
+    );
+    // Asked once more, it finds nothing left to delete.
+    world.calls.length = 0;
+    await closeRoom(host, roomId);
+    expect(callsOf(world, "deleteHandoffs")).toBe(0);
+  });
+
+  it.each(["listHandoffs", "deleteHandoffs"] as const)(
+    "finishes an ending that stopped at %s when it is asked again",
+    async (method) => {
+      const { world, host, roomId } = await withHandoffs();
+      world.failNext(method, new SharingServerError("network"));
+      await expect(closeRoom(host, roomId)).rejects.toMatchObject({
+        code: "network",
+      });
+      expect(world.rooms.get(roomId)?.status).toBe("closed");
+      expect(world.members.get(roomId)?.size).toBe(3);
+
+      await closeRoom(host, roomId);
+      expect(handoffIds(world, roomId)).toEqual([]);
+      expect(world.members.get(roomId)?.size).toBe(0);
+      expect(world.users.get("host")).toEqual({
+        hostedRoomIds: [],
+        joinedRoomIds: [],
+      });
+    },
+  );
+
   // 終了は、地図（部品を含む）・日ごとの設定・全員の回る順番を消してから、メンバーを消す（protocol 5.7）。
   it("ends a room: the maps with their parts, the settings and every member's routes go before the members", async () => {
     const { world, host, roomId } = await withRoutes();
@@ -1701,10 +1871,12 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
       expect(world.routes.get(roomId)?.get("host")?.get(day1)).toMatchObject({
         itemIds: ["item-2", "item-0"],
       });
-      // The routes are read first and go in the write that removes the member.
+      // The routes and the handoffs are read first and go in the write that
+      // removes the member.
       expect(methodsOf(world)).toEqual([
         "getRoom",
         "listRoutes",
+        "listHandoffs",
         "removeMember",
       ]);
       // The invite is left as it is: the host decides about it.
@@ -1720,6 +1892,38 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
       expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([roomId]);
       await leaveRoom(guest, roomId);
       expect((await listAccountRooms(guest)).joinedRoomIds).toEqual([]);
+    });
+
+    // 外される人が関わる申し出は、外す書込と一緒にサーバーから消す（SHR-HAND-016）。
+    it("takes the handoffs the member is a party of out in the same write, and nobody else's", async () => {
+      const { world, host, roomId } = await withHandoffs();
+      await removeMember(host, roomId, "guest");
+      expect(handoffIds(world, roomId)).toEqual(["host_item-0"]);
+      expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+      expect(callsOf(world, "deleteHandoffs")).toBe(0);
+      // A handoff that went meanwhile does not stop the host.
+      const again = await withHandoffs();
+      const stale = again.world.serverFor("host");
+      await stale.removeMember(
+        again.roomId,
+        "guest",
+        [],
+        ["guest_item-0", "gone_item-9"],
+      );
+      expect(again.world.rooms.get(again.roomId)?.memberUids).toEqual([
+        "host",
+        "other",
+      ]);
+    });
+
+    it("passes a failure of reading the handoffs on, and leaves the member in", async () => {
+      const { world, host, roomId } = await withHandoffs();
+      world.failNext("listHandoffs", new SharingServerError("network"));
+      await expect(removeMember(host, roomId, "guest")).rejects.toMatchObject({
+        code: "network",
+      });
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+      expect(handoffIds(world, roomId)).toHaveLength(4);
     });
 
     it("is not an error for a member that is no longer in the room, and writes nothing", async () => {

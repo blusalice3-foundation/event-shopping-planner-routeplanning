@@ -816,6 +816,16 @@ export function createFakeSharingWorld(
         leaveRoom: async (input) => {
           const room = roomOf(input.roomId);
           if (input.uid !== uid || room.hostUid === uid) throw denied();
+          // A handoff goes with the member only while it is there and names
+          // the member (the rules; nothing is written when one does not).
+          const handoffs = handoffsOf(input.roomId);
+          for (const handoffId of input.handoffIds ?? []) {
+            const handoff = handoffs.get(handoffId);
+            if (!handoff || !handoffParties(handoff).includes(uid))
+              throw denied();
+          }
+          for (const handoffId of input.handoffIds ?? [])
+            handoffs.delete(handoffId);
           world.rooms.set(input.roomId, {
             ...room,
             memberUids: room.memberUids.filter((member) => member !== uid),
@@ -825,9 +835,10 @@ export function createFakeSharingWorld(
           for (const dayId of input.routeDayIds ?? []) routes?.delete(dayId);
           world.users.set(uid, input.lists);
           emitShared("routes", input.roomId, uid);
+          if (input.handoffIds?.length) emitShared("handoffs", input.roomId);
           emitRoom(input.roomId);
         },
-        removeMember: async (roomId, memberUid, routeDayIds) => {
+        removeMember: async (roomId, memberUid, routeDayIds, handoffIds) => {
           const room = hostOf(roomId);
           // The host takes out another member, never itself. Taking out a
           // member that has left already changes nothing and is not refused.
@@ -841,7 +852,11 @@ export function createFakeSharingWorld(
           membersOf(roomId).delete(memberUid);
           const routes = world.routes.get(roomId)?.get(memberUid);
           for (const dayId of routeDayIds) routes?.delete(dayId);
+          // The host deletes any handoff, also one that is gone already.
+          for (const handoffId of handoffIds ?? [])
+            handoffsOf(roomId).delete(handoffId);
           emitShared("routes", roomId, memberUid);
+          if (handoffIds?.length) emitShared("handoffs", roomId);
           emitRoom(roomId);
         },
 

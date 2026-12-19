@@ -29,12 +29,18 @@ import {
   HANDOFF_TAKEN_FIRST_TEXT,
   HANDOFF_UNKNOWN_MEMBER_TEXT,
   HANDOFF_WITHDRAWN_TEXT,
+  handoffDepartureNotices,
   handoffGiveCountText,
+  handoffGiverGoneText,
   handoffHandedAlreadyText,
   handoffIncomingText,
+  handoffLeaveNote,
   handoffMemberName,
   handoffNoticesBetween,
+  handoffOfferGoneText,
   handoffOutgoingText,
+  handoffReceiverGoneText,
+  handoffsLeavingWith,
   handoffTakeButtonName,
   handoffTakeSentText,
   type HandoffNames,
@@ -342,5 +348,154 @@ describe("the notices between two lists", () => {
         "a",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("what the question before leaving says of the handoffs (SHR-DEC-132)", () => {
+  it("says how many offers and items held in trust there are, and what leaving does to them", () => {
+    expect(handoffLeaveNote(1, 2)).toBe(
+      "受け渡しの申し出が1件、受託アイテムが2件あります。退出すると、申し出は無くなります。受託アイテムは、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。",
+    );
+    expect(handoffLeaveNote(3, 0)).toBe(
+      "受け渡しの申し出が3件あります。退出すると、申し出は無くなります。",
+    );
+    expect(handoffLeaveNote(0, 2)).toBe(
+      "受託アイテムが2件あります。退出すると、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。",
+    );
+    expect(handoffLeaveNote(0, 0)).toBe("");
+  });
+
+  it("counts the open offers that name the account, and the items it holds in trust", () => {
+    const held = handoff({ status: "accepted", respondedByUid: "b" });
+    expect(
+      handoffsLeavingWith(
+        {
+          // For "b" alone; to anyone (it stays in the room when "b" leaves).
+          incoming: [handoff(), handoff({ itemId: "y", takerUid: null })],
+          outgoing: [take()],
+          entrusted: [held],
+        },
+        "b",
+      ),
+    ).toEqual({ offers: 2, entrusted: 1 });
+    // Nothing known of the room's handoffs, or nobody signed in.
+    expect(handoffsLeavingWith(null, "b")).toEqual({ offers: 0, entrusted: 0 });
+    expect(
+      handoffsLeavingWith(
+        { incoming: [handoff()], outgoing: [], entrusted: [held] },
+        null,
+      ),
+    ).toEqual({ offers: 0, entrusted: 0 });
+  });
+});
+
+describe("the notices about a party who left the room (SHR-DEC-131)", () => {
+  const stayed = (...uids: string[]): ReadonlySet<string> => new Set(uids);
+  const tell = (
+    gone: HandoffDocument[],
+    active: ReadonlySet<string>,
+    uid: string,
+  ) => handoffDepartureNotices(gone, active, uid, NAMES, labelOf);
+
+  it("tells whoever made an open offer that it is gone, on the screen as well", () => {
+    expect(tell([handoff()], stayed("a", "c"), "a")).toEqual({
+      notices: [
+        { announce: true, text: handoffOfferGoneText("べにさん", "品x") },
+      ],
+      explained: [handoffIdOf("a", "x")],
+    });
+    expect(handoffOfferGoneText("べにさん", "品x")).toBe(
+      "べにさんがルームからいなくなったため、「品x」の受け渡しの申し出は、無くなりました。",
+    );
+    // An offer to take over, made by the one who stayed.
+    expect(tell([take()], stayed("b", "c"), "b").notices).toEqual([
+      { announce: true, text: handoffOfferGoneText("あおいさん", "品x") },
+    ]);
+  });
+
+  it("tells whoever could answer an open offer that it is gone, in the panel only", () => {
+    expect(tell([handoff()], stayed("b", "c"), "b").notices).toEqual([
+      { announce: false, text: handoffOfferGoneText("あおいさん", "品x") },
+    ]);
+    // An offer to anyone, to everyone who stayed.
+    expect(
+      tell([handoff({ takerUid: null })], stayed("b", "c"), "c").notices,
+    ).toEqual([
+      { announce: false, text: handoffOfferGoneText("あおいさん", "品x") },
+    ]);
+    // An offer to take over, to the holder.
+    expect(tell([take()], stayed("a", "c"), "a").notices).toEqual([
+      { announce: false, text: handoffOfferGoneText("べにさん", "品x") },
+    ]);
+  });
+
+  it("tells whoever handed an item over that the one who received it left", () => {
+    const accepted = handoff({ status: "accepted", respondedByUid: "b" });
+    expect(tell([accepted], stayed("a", "c"), "a").notices).toEqual([
+      { announce: true, text: handoffReceiverGoneText("べにさん", "品x") },
+    ]);
+    expect(handoffReceiverGoneText("べにさん", "品x")).toBe(
+      "「品x」を受け取ったべにさんが、ルームからいなくなりました。このアイテムは、あなたの実行リストへ自動では戻りません。必要なときは、入れ直してください。",
+    );
+    // Whoever accepted an offer to anyone is the one who received it.
+    const byAnyone = handoff({
+      takerUid: null,
+      status: "accepted",
+      respondedByUid: "c",
+    });
+    expect(tell([byAnyone], stayed("a", "b"), "a").notices).toEqual([
+      { announce: true, text: handoffReceiverGoneText("ちゃさん", "品x") },
+    ]);
+  });
+
+  it("tells whoever holds an item in trust that the one who handed it over left", () => {
+    const accepted = handoff({ status: "accepted", respondedByUid: "b" });
+    expect(tell([accepted], stayed("b", "c"), "b").notices).toEqual([
+      { announce: false, text: handoffGiverGoneText("あおいさん", "品x") },
+    ]);
+    expect(handoffGiverGoneText("あおいさん", "品x")).toBe(
+      "「品x」を渡したあおいさんが、ルームからいなくなりました。受託アイテムから外れますが、あなたの実行リストには残ります。",
+    );
+  });
+
+  it("tells nothing to a member who is no party, of a handoff that was over, or to someone who left", () => {
+    // The third member of an offer between two others.
+    expect(tell([handoff()], stayed("a", "c"), "c")).toEqual({
+      notices: [],
+      explained: [handoffIdOf("a", "x")],
+    });
+    for (const status of ["done", "declined", "cancelled"] as const)
+      expect(
+        tell(
+          [
+            handoff({
+              status,
+              respondedByUid: status === "cancelled" ? null : "b",
+            }),
+          ],
+          stayed("a", "c"),
+          "a",
+        ).notices,
+      ).toEqual([]);
+    expect(tell([handoff()], stayed("b", "c"), "a")).toEqual({
+      notices: [],
+      explained: [],
+    });
+  });
+
+  it("leaves a handoff whose parties are all in the room unexplained", () => {
+    // It went for another reason (the item was deleted, or the member list
+    // has not arrived yet).
+    expect(tell([handoff()], stayed("a", "b", "c"), "a")).toEqual({
+      notices: [],
+      explained: [],
+    });
+  });
+
+  it("names someone it never heard of without a name", () => {
+    expect(
+      handoffDepartureNotices([handoff()], stayed("a"), "a", new Map(), labelOf)
+        .notices[0]?.text,
+    ).toBe(handoffOfferGoneText(HANDOFF_UNKNOWN_MEMBER_TEXT, "品x"));
   });
 });

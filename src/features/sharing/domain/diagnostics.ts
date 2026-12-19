@@ -78,6 +78,13 @@ export interface RoomDiagnostics {
       refusedSettled: number;
       refusedGone: number;
     } | null;
+    /**
+     * Adding items as a member who is not the host (SHR-ADD-005): whether the
+     * device can add one now, by the state's name, and how many this account
+     * has added (deleted ones count: that is what the limit counts). Null on
+     * the host's device, which the limits do not concern.
+     */
+    memberAdd: { state: string; own: number } | null;
   } | null;
   /** Null: the stored outbox could not be read. */
   outbox: RoomOutboxDiagnostics | null;
@@ -168,6 +175,15 @@ function describeSync(
           refusedGone: view.handoffs.refused.handoff_target_gone,
         }
       : null,
+    memberAdd:
+      view.memberAdd === undefined
+        ? null
+        : {
+            state: view.memberAdd,
+            own:
+              view.members.find((member) => member.uid === view.uid)
+                ?.addedItemIds.length ?? 0,
+          },
   };
 }
 
@@ -247,6 +263,9 @@ export function formatSharingDiagnostics(
         sync.handoffs
           ? `  受け渡し: ${sync.handoffs.source} / 自分宛て ${sync.handoffs.incoming}件 / 自分から ${sync.handoffs.outgoing}件 / 受託 ${sync.handoffs.entrusted}件 / 断られた操作: handoff_already_settled ${sync.handoffs.refusedSettled}, handoff_target_gone ${sync.handoffs.refusedGone}`
           : "  受け渡し: -",
+        sync.memberAdd
+          ? `  アイテムの追加: ${sync.memberAdd.state} / 自分が追加 ${sync.memberAdd.own}件`
+          : "  アイテムの追加: -",
       );
     } else lines.push("  同期: このタブでは送受信していません");
     if (room.outbox) {

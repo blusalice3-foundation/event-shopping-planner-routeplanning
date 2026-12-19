@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  abandonedHandoffIds,
   buildHandoffCopy,
   decideHandoffOffer,
   decideHandoffStep,
@@ -485,6 +486,34 @@ describe("departedHandoffIds (SHR-DEC-092)", () => {
   it("names nothing while this account is not among the members itself", () => {
     expect(departedHandoffIds([give()], A, new Set([C]))).toEqual([]);
     expect(departedHandoffIds([give()], A, new Set())).toEqual([]);
+  });
+});
+
+describe("abandonedHandoffIds (SHR-HAND-016)", () => {
+  it("names the handoffs none of whose parties is a member any more, in any state", () => {
+    const handoffs = [
+      // Between A and B, who both left.
+      give(),
+      give({ itemId: "item-2", status: "accepted", respondedByUid: B }),
+      give({ itemId: "item-3", status: "done", respondedByUid: B }),
+      // A's offer to anyone: nobody else is named.
+      give({ itemId: "item-4", takerUid: null }),
+      // C is still there: C's device deletes what stands in the way.
+      give({ itemId: "item-5", takerUid: C }),
+      give({
+        itemId: "item-6",
+        takerUid: null,
+        status: "accepted",
+        respondedByUid: C,
+      }),
+    ];
+    expect(abandonedHandoffIds(handoffs, new Set([C, "host"]))).toEqual([
+      handoffIdOf(A, "item-1"),
+      handoffIdOf(A, "item-2"),
+      handoffIdOf(A, "item-3"),
+      handoffIdOf(A, "item-4"),
+    ]);
+    expect(abandonedHandoffIds(handoffs, new Set([A, B, C]))).toEqual([]);
   });
 });
 

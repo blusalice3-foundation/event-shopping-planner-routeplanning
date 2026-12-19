@@ -30,6 +30,7 @@ import {
   offerCounterpartUid,
   offerHandoffId,
   offerHolderUid,
+  abandonedHandoffIds,
   departedHandoffIds,
   orphanedHandoffIds,
   parseHandoffDeviceRecord,
@@ -49,6 +50,7 @@ import {
 } from "../domain/handoffs";
 import {
   handoffAddedText,
+  handoffDepartureNotices,
   handoffNoticesBetween,
   handoffRemovedText,
 } from "../domain/handoffTexts";
@@ -290,6 +292,17 @@ export function createHandoffSession(
    */
   let told: readonly HandoffDocument[] | null = null;
   /**
+   * The handoffs the user was told about that the device uses no longer,
+   * with the time until which a member who left may explain it (the member
+   * list and the handoffs arrive apart; SHR-DEC-131).
+   */
+  const vanished = new Map<
+    string,
+    { handoff: HandoffDocument; until: number }
+  >();
+  /** The last known name of everyone seen in the room in this session. */
+  const seenNames = new Map<string, HandoffPerson>();
+  /**
    * The changes of a purchase state that are not judged yet, by item: the
    * state before the first of them, the state the item is at, and the count
    * of the changes (a wait that an older change began judges nothing).
@@ -470,8 +483,16 @@ export function createHandoffSession(
    * deleted by the device of the party who stayed, once that has held for a
    * while (SHR-DEC-092).
    */
-  const clearDeparted = (activeUids: ReadonlySet<string>): void => {
-    const found = new Set(departedHandoffIds(readable(), uid, activeUids));
+  const clearDeparted = (
+    activeUids: ReadonlySet<string>,
+    host: boolean,
+  ): void => {
+    // Those this account is a party of; the host's device also takes those
+    // no party is left to delete (SHR-HAND-016).
+    const found = new Set([
+      ...departedHandoffIds(readable(), uid, activeUids),
+      ...(host ? abandonedHandoffIds(readable(), activeUids) : []),
+    ]);
     for (const handoffId of [...departed.keys()])
       if (!found.has(handoffId)) departed.delete(handoffId);
     for (const handoffId of found) {
@@ -493,10 +514,43 @@ export function createHandoffSession(
     }
   };
 
+  /**
+   * Tells the user about the handoffs that went because the other side left
+   * the room or was taken out of it (SHR-DEC-131). A handoff the device uses
+   * no longer waits a while for the member list to explain it: the two
+   * arrive apart, in either order.
+   */
+  const tellDepartures = (
+    usable: readonly HandoffDocument[],
+    activeUids: ReadonlySet<string>,
+  ): void => {
+    const now = room.now();
+    const used = new Set(usable.map((handoff) => handoff.handoffId));
+    for (const handoff of told ?? [])
+      if (!used.has(handoff.handoffId) && !vanished.has(handoff.handoffId))
+        vanished.set(handoff.handoffId, {
+          handoff,
+          until: now + HANDOFF_GONE_WAIT_MS,
+        });
+    for (const [handoffId, entry] of [...vanished])
+      if (used.has(handoffId) || entry.until < now) vanished.delete(handoffId);
+    if (!vanished.size) return;
+    const { notices, explained } = handoffDepartureNotices(
+      [...vanished.values()].map((entry) => entry.handoff),
+      activeUids,
+      uid,
+      seenNames,
+      room.itemLabel,
+    );
+    for (const handoffId of explained) vanished.delete(handoffId);
+    for (const notice of notices) room.notify(notice.text, notice.announce);
+  };
+
   /** What a device does by itself once the server's list is in. */
   const act = (
     usable: readonly HandoffDocument[],
     activeUids: ReadonlySet<string>,
+    host: boolean,
   ): void => {
     if (!recordRead) return;
     const present = new Set((entries ?? []).map((entry) => entry.handoffId));
@@ -514,7 +568,7 @@ export function createHandoffSession(
       tidy(`delete:${handoffId}`, () =>
         server.deleteHandoffs(roomId, [handoffId]),
       );
-    clearDeparted(activeUids);
+    clearDeparted(activeUids, host);
     // An item this account received and handed on (SHR-DEC-059).
     for (const handoff of handoffsToFinish(usable, uid))
       tidy(`done:${handoff.handoffId}:${handoff.rowVersion}`, () =>
@@ -561,6 +615,7 @@ export function createHandoffSession(
       );
       const source = live ? "live" : "kept";
       const names = new Map(people.map((person) => [person.uid, person]));
+      for (const person of people) seenNames.set(person.uid, person);
       const lists = describeHandoffs(usable, uid, record.finishing);
       const leaving = leavingOf(lists.entrusted);
       text = signatureOf(
@@ -589,6 +644,7 @@ export function createHandoffSession(
           room.itemLabel,
         ))
           room.notify(notice.text, notice.announce);
+        tellDepartures(usable, activeUids);
         told = usable;
         // What the device shows before the server answers the next time.
         // Written when its content changed, and otherwise only now and then
@@ -609,7 +665,13 @@ export function createHandoffSession(
           record = { ...record, copy };
           persist();
         }
-        act(usable, activeUids);
+        act(
+          usable,
+          activeUids,
+          members.some(
+            (member) => member.uid === uid && member.role === "host",
+          ),
+        );
       }
     } else if (record.copy) {
       // Nothing was received in this session yet: the kept copy, without
@@ -781,6 +843,7 @@ export function createHandoffSession(
       unsettled.clear();
       entries = null;
       told = null;
+      vanished.clear();
       record = { uid, applied: {}, copy: null };
       storedText = null;
       keptText = null;

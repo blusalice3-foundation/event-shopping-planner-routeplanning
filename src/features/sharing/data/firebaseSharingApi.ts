@@ -782,12 +782,14 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
         });
         for (const dayId of input.routeDayIds ?? [])
           transaction.delete(routeRef(input.roomId, input.uid, dayId));
+        for (const handoffId of input.handoffIds ?? [])
+          transaction.delete(handoffRef(input.roomId, handoffId));
         transaction.delete(memberRef(input.roomId, input.uid));
         transaction.delete(proofRef(input.roomId, input.uid));
         transaction.set(userRef(input.uid), listsData(input.lists));
       }),
 
-    removeMember: (roomId, memberUid, routeDayIds) =>
+    removeMember: (roomId, memberUid, routeDayIds, handoffIds = []) =>
       write((transaction) => {
         transaction.update(roomRef(roomId), {
           memberUids: arrayRemove(memberUid),
@@ -795,6 +797,8 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
         });
         for (const dayId of routeDayIds)
           transaction.delete(routeRef(roomId, memberUid, dayId));
+        for (const handoffId of handoffIds)
+          transaction.delete(handoffRef(roomId, handoffId));
         transaction.delete(memberRef(roomId, memberUid));
         transaction.delete(proofRef(roomId, memberUid));
       }),

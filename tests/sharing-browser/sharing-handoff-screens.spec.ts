@@ -766,11 +766,29 @@ test("a step is refused while a device is not connected, an offer to a member wh
       timeout: 30_000,
     },
   );
+  // Both handoffs are on the server: the one the member accepted (it holds
+  // item 1 in trust), and the open offer of item 3.
+  expect(
+    (await serverDocuments(`sharingRooms/${roomId}/handoffs`)).length,
+  ).toBe(2);
   await openSharingOfOpenEvent(member.page);
   await member.page
     .getByTestId("sharing-room-detail")
     .getByRole("button", { name: "退出する" })
     .click();
+  // The question says what of the handoffs goes with the member
+  // (SHR-DEC-132), also on a screen as narrow as a phone.
+  const leaveNote = panelOf(member.page).getByTestId("sharing-confirm-note");
+  await expect(leaveNote).toHaveText(
+    "受け渡しの申し出が1件、受託アイテムが1件あります。退出すると、申し出は無くなります。受託アイテムは、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。",
+  );
+  await member.page.setViewportSize(PHONE);
+  await leaveNote.scrollIntoViewIfNeeded();
+  await insidePhone(leaveNote);
+  await member.page.screenshot({
+    path: testInfo.outputPath("leave-question-narrow.png"),
+  });
+  await member.page.setViewportSize({ width: 1280, height: 720 });
   await panelOf(member.page)
     .getByRole("button", { name: "退出する", exact: true })
     .last()
@@ -782,21 +800,43 @@ test("a step is refused while a device is not connected, an offer to a member wh
       { timeout: 30_000 },
     )
     .toBe(1);
+  // The leave itself took both handoffs off the server, in the same write
+  // (SHR-HAND-016): they are gone as soon as the member is.
+  expect(await serverDocuments(`sharingRooms/${roomId}/handoffs`)).toEqual([]);
+  // The host is told (SHR-DEC-131): the offer is no more, and the item the
+  // member had received is in nobody's list now.
+  await expect(noticeToast(host.page)).toContainText("ルームからいなくな", {
+    timeout: 60_000,
+  });
+  await host.page.screenshot({
+    path: testInfo.outputPath("departure-notice.png"),
+  });
   // The host's device leaves the offer out: the member is no member any more.
   await expect(handoffMark(host.page, 3)).toHaveCount(0, { timeout: 60_000 });
   const after = await handoffSection(host.page);
   await expect(after.getByTestId("sharing-handoffs-outgoing")).toHaveCount(0);
+  const news = host.page.getByTestId("sharing-sync-notices");
+  await expect(news).toContainText(
+    `${MEMBER_NAME}さんがルームからいなくなったため、「${labelOf(3)}」の受け渡しの申し出は、無くなりました。`,
+  );
+  await expect(news).toContainText(
+    `「${labelOf(1)}」を受け取った${MEMBER_NAME}さんが、ルームからいなくなりました。このアイテムは、あなたの実行リストへ自動では戻りません。必要なときは、入れ直してください。`,
+  );
+  await host.page.screenshot({
+    path: testInfo.outputPath("departure-notices-panel.png"),
+  });
   await closeSyncPanel(host.page);
-  // The host's list is as it was.
+  // The marks of the member's list go with the member: item 1 is shown as
+  // in nobody's list, as the notice says.
+  await expect(host.page.getByTestId("sharing-placement-mark")).toHaveCount(0, {
+    timeout: 60_000,
+  });
+  await host.page.screenshot({
+    path: testInfo.outputPath("after-departure.png"),
+  });
+  // The host's list is as it was: nothing was put back by itself.
   expect(await savedExecuteList(host.page)).toEqual(ids([3]));
-  // The host's device deletes the offer the member cannot answer any more,
-  // so that the item can be offered again (SHR-DEC-092). The leave itself
-  // does not delete it yet (that is for a later stage).
-  await expect
-    .poll(async () => await serverHandoff(roomId, hostUid, 3), {
-      timeout: 60_000,
-    })
-    .toBeNull();
+  expect(await serverHandoff(roomId, hostUid, 3)).toBeNull();
 
   expect(errors).toEqual([]);
   await host.context.close();

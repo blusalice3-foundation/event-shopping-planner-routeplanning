@@ -248,6 +248,9 @@ describe("buildSharingDiagnostics", () => {
             refusedSettled: 2,
             refusedGone: 1,
           },
+          // The view of this fixture does not say whether an item can be
+          // added (as on the host's device).
+          memberAdd: null,
         },
         outbox: {
           byState: { queued: 1, sending: 0, outcome_unknown: 1, blocked: 1 },
@@ -300,6 +303,43 @@ describe("buildSharingDiagnostics", () => {
     });
   });
 
+  // SHR-DEC-133：メンバーがアイテムを追加できる状態かどうかと、自分が追加した件数。
+  it("reports whether a member can add an item, and how many it added (deleted ones count)", () => {
+    const self = {
+      uid: SECRETS.uid,
+      nickname: SECRETS.nickname,
+      addedItemIds: [SECRETS.itemId, "item-2", "item-3"],
+    } as unknown as MemberDocument;
+    const other = {
+      ...member,
+      addedItemIds: ["item-9"],
+    } as unknown as MemberDocument;
+    const of = (patch: Partial<RoomSyncView>) =>
+      buildSharingDiagnostics(input({ rooms: [view(patch)] })).rooms[0]?.sync
+        ?.memberAdd;
+    expect(of({ memberAdd: "own-limit", members: [other, self] })).toEqual({
+      state: "own-limit",
+      own: 3,
+    });
+    // The account's own document has not arrived yet.
+    expect(of({ memberAdd: "unready", members: [other] })).toEqual({
+      state: "unready",
+      own: 0,
+    });
+    // The host's device: the limits do not concern it.
+    expect(of({ role: "host", members: [other, self] })).toBeNull();
+
+    const text = formatSharingDiagnostics(
+      buildSharingDiagnostics(
+        input({
+          rooms: [view({ memberAdd: "room-limit", members: [other, self] })],
+        }),
+      ),
+    );
+    expect(text).toContain("  アイテムの追加: room-limit / 自分が追加 3件");
+    expect(text).not.toContain(SECRETS.itemId);
+  });
+
   it("lists a followed room that has no link", () => {
     const diagnostics = buildSharingDiagnostics(
       input({ links: [], outboxes: new Map() }),
@@ -350,6 +390,7 @@ describe("formatSharingDiagnostics", () => {
       "  最後のサーバー確認: 2026-12-14T03:04:05.000Z / 上限の待ち: -",
       "  地図の問題: 1件 / 回る順番の問題: あり",
       "  受け渡し: live / 自分宛て 1件 / 自分から 0件 / 受託 2件 / 断られた操作: handoff_already_settled 2, handoff_target_gone 1",
+      "  アイテムの追加: -",
       "  保存中の変更: queued 1, sending 0, outcome_unknown 1, blocked 1, unreadable 1 / 最も古いもの: 1970-01-01T00:00:01.000Z",
       "[Zz0Yy1…] 役割: host / 結び付け: event-deleted",
       "  同期: このタブでは送受信していません",

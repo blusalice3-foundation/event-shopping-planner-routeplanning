@@ -52,6 +52,7 @@ export function ErrorNote({ message }: { message: string | null }) {
 export function ConfirmGroup({
   label,
   text,
+  note,
   confirmLabel,
   confirmClassName = primaryButtonClass,
   busy,
@@ -61,6 +62,8 @@ export function ConfirmGroup({
 }: {
   label: string;
   text: string;
+  /** More about what the answer does, below the question; none when empty. */
+  note?: string;
   confirmLabel: string;
   confirmClassName?: string;
   busy: boolean;
@@ -71,6 +74,8 @@ export function ConfirmGroup({
   const groupRef = React.useRef<HTMLDivElement>(null);
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const textId = React.useId();
+  const noteId = React.useId();
+  const describedBy = note ? `${textId} ${noteId}` : textId;
   React.useLayoutEffect(() => {
     cancelRef.current?.focus({ preventScroll: true });
     // jsdom has no scrollIntoView.
@@ -81,12 +86,17 @@ export function ConfirmGroup({
       ref={groupRef}
       role="group"
       aria-label={label}
-      aria-describedby={textId}
+      aria-describedby={describedBy}
       className={className}
     >
       <p id={textId} className="my-1 font-bold">
         {text}
       </p>
+      {note ? (
+        <p id={noteId} className="my-1" data-testid="sharing-confirm-note">
+          {note}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -101,7 +111,7 @@ export function ConfirmGroup({
           type="button"
           className={buttonClass}
           disabled={busy}
-          aria-describedby={textId}
+          aria-describedby={describedBy}
           onClick={onCancel}
         >
           やめる

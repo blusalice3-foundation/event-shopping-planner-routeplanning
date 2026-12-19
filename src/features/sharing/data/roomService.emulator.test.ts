@@ -519,6 +519,115 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
     expect((await listAccountRooms(stayer)).joinedRoomIds).toEqual([]);
   });
 
+  // SHR-HAND-016：退出、remove、終了で、申し出の文書がサーバーから消える（実際のrules）。
+  it("takes the handoffs off the server with a member who leaves or is taken out, and all of them when the room ends", async () => {
+    const host = contextOf("host");
+    const { roomId, invite } = await openRoomOf(host, 3);
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((uid) => contextOf(uid));
+    for (const [index, member] of [a, b, c, d].entries())
+      await joinRoom(member, invite.inviteId, `め${index}`);
+    const handoffIds = async (): Promise<string[]> => {
+      let ids: string[] = [];
+      await admin(async (db) => {
+        ids = (
+          await getDocs(collection(db, `sharingRooms/${roomId}/handoffs`))
+        ).docs.map((entry) => entry.id);
+      });
+      return ids.sort();
+    };
+    const give = (itemId: string, takerUid: string | null) =>
+      ({ kind: "give", itemId, dayKey: "1日目", takerUid }) as const;
+
+    // "a" holds an offer of its own, is named by "b"'s offer, and accepted
+    // the host's offer to anyone (it is in `respondedByUid` only).
+    await a.server.proposeHandoff(roomId, "a", give("item-0", "host"));
+    await b.server.proposeHandoff(roomId, "b", give("item-1", "a"));
+    await host.server.proposeHandoff(roomId, "host", give("item-2", null));
+    await a.server.changeHandoff(roomId, "a", "host_item-2", "accept");
+    // Between the others.
+    await c.server.proposeHandoff(roomId, "c", {
+      kind: "take",
+      itemId: "item-0",
+      dayKey: "1日目",
+      holderUid: "host",
+    });
+    await b.server.proposeHandoff(roomId, "b", give("item-2", "c"));
+    await b.server.proposeHandoff(roomId, "b", give("item-0", "host"));
+    await d.server.proposeHandoff(roomId, "d", give("item-0", "host"));
+    expect(await handoffIds()).toEqual([
+      "a_item-0",
+      "b_item-0",
+      "b_item-1",
+      "b_item-2",
+      "d_item-0",
+      "host_item-0",
+      "host_item-2",
+    ]);
+
+    await leaveRoom(a, roomId);
+    expect(await handoffIds()).toEqual([
+      "b_item-0",
+      "b_item-2",
+      "d_item-0",
+      "host_item-0",
+    ]);
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual([
+      "host",
+      "b",
+      "c",
+      "d",
+    ]);
+
+    // A handoff that went between the list and the write: the rules refuse
+    // a member's delete of a document that is not there, and with it the
+    // whole write. The handoffs are listed again and the member leaves.
+    const real = serverOf("d");
+    let lists = 0;
+    const stale = contextOf("d", {
+      ...real,
+      listHandoffs: async (room) => {
+        const entries = await real.listHandoffs(room);
+        lists += 1;
+        const [first] = entries.filter((entry) => entry.handoff);
+        return lists === 1 && first?.handoff
+          ? [
+              ...entries,
+              {
+                handoffId: "d_item-9",
+                handoff: {
+                  ...first.handoff,
+                  handoffId: "d_item-9",
+                  itemId: "item-9",
+                  holderUid: "d",
+                  createdByUid: "d",
+                },
+              },
+            ]
+          : entries;
+      },
+    });
+    await leaveRoom(stale, roomId);
+    expect(lists).toBe(2);
+    expect(await handoffIds()).toEqual(["b_item-0", "b_item-2", "host_item-0"]);
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual([
+      "host",
+      "b",
+      "c",
+    ]);
+
+    // The host takes "c" out: the handoffs that name "c" go in that write.
+    await removeMember(host, roomId, "c");
+    expect(await handoffIds()).toEqual(["b_item-0"]);
+    // "b" can offer the item again that "c" was offered.
+    await b.server.proposeHandoff(roomId, "b", give("item-2", "host"));
+
+    await closeRoom(host, roomId);
+    expect(await handoffIds()).toEqual([]);
+    expect(await countOf(`sharingRooms/${roomId}/members`)).toBe(0);
+    // Ending again finds nothing left to do.
+    await closeRoom(host, roomId);
+  });
+
   it("ends a room that never opened and replaces an invite", async () => {
     const real = serverOf("host");
     const failing: SharingServerApi = {

@@ -439,6 +439,23 @@ export const departedHandoffIds = (
         .map((handoff) => handoff.handoffId)
     : [];
 
+/**
+ * The handoffs none of whose parties is a member of the room any more: they
+ * left before the write that takes a member out deleted its handoffs, or
+ * could not list them then. No party is there to delete such a document; the
+ * host's device does (the rules let the host delete any; SHR-HAND-016,
+ * SHR-DEC-092).
+ */
+export const abandonedHandoffIds = (
+  handoffs: readonly HandoffDocument[],
+  activeUids: ReadonlySet<string>,
+): string[] =>
+  handoffs
+    .filter((handoff) =>
+      handoffParties(handoff).every((party) => !activeUids.has(party)),
+    )
+    .map((handoff) => handoff.handoffId);
+
 /** A member as the lists of handoffs name it. */
 export interface HandoffPerson {
   uid: string;

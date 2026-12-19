@@ -7,11 +7,13 @@ import {
   describeSharingFailure,
   isSharingServerError,
 } from "../domain/serverErrors";
+import { handoffLeaveNote, handoffsLeavingWith } from "../domain/handoffTexts";
 import type { SharedEventSource } from "../domain/sharedMap";
 import { waitForRoomSent, XLSX_EXPORT_GUIDE_TEXT } from "../domain/syncState";
 import {
   useRoomAttentionCount,
   useRoomCanSend,
+  useRoomHandoffs,
   useRoomMembers,
   useRoomUnsentFate,
   type RoomUnsentFate,
@@ -365,6 +367,14 @@ const RoomDetail: React.FC<{
   }, [confirm, outboxSummary, roomId]);
   const attentionCount = useRoomAttentionCount(roomId, session.syncSource);
   const unsentFate = useRoomUnsentFate(roomId, session.syncSource);
+  // What leaving ends of the handoffs, as far as this tab knows them: said
+  // with the question (SHR-DEC-132). Nothing where the tab does not follow
+  // the room.
+  const handoffs = useRoomHandoffs(roomId, session.syncSource);
+  const leaving = handoffsLeavingWith(
+    handoffs,
+    session.client.auth.status === "signed-in" ? session.client.auth.uid : null,
+  );
   /**
    * The way out that was asked for and could not send the unsent changes
    * first: the user may try again, or go on without sending.
@@ -733,6 +743,14 @@ const RoomDetail: React.FC<{
                       ? DROP_FROM_LIST_TEXT
                       : CONFIRM_TEXT[confirm]
                   }`
+          }
+          note={
+            confirm === "leave" &&
+            !notInRoom &&
+            !attentionFirst &&
+            unsentLeft !== confirm
+              ? handoffLeaveNote(leaving.offers, leaving.entrusted)
+              : ""
           }
           confirmLabel={
             attentionFirst

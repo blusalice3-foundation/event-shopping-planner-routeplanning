@@ -97,6 +97,12 @@ export interface LeaveRoomInput {
   lists: UserRoomLists;
   /** The member's route documents; they go in the same write (protocol 5.7). */
   routeDayIds?: readonly string[];
+  /**
+   * The handoffs the member is a party of; they go in the same write
+   * (SHR-HAND-016). The server takes the delete of a handoff from a member
+   * only while the document is there and names the member.
+   */
+  handoffIds?: readonly string[];
 }
 
 /** A catalog document; `catalog` null when it is not in the known shape. */
@@ -271,14 +277,15 @@ export interface SharingServerApi {
   leaveRoom(input: LeaveRoomInput): Promise<void>;
   /**
    * By the host: takes `memberUid` out of the member list and deletes that
-   * member's document, join proof and the named routes, in one write
-   * (protocol 5.7). The member can read and write nothing of the room after
-   * it.
+   * member's document, join proof, the named routes and the named handoffs
+   * (those the member is a party of; SHR-HAND-016), in one write (protocol
+   * 5.7). The member can read and write nothing of the room after it.
    */
   removeMember(
     roomId: string,
     memberUid: string,
     routeDayIds: readonly string[],
+    handoffIds?: readonly string[],
   ): Promise<void>;
 
   // ---- maps, per-day settings and routes (protocol 3.8 to 3.11) ----------

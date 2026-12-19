@@ -14,6 +14,7 @@ import {
   type HandoffDocument,
   type HandoffPerson,
   type HandoffStep,
+  type RoomHandoffView,
 } from "./handoffs";
 import { describeSharingFailure, isSharingServerError } from "./serverErrors";
 
@@ -253,6 +254,125 @@ export function handoffNoticesBetween(
       });
   }
   return notices;
+}
+
+// What a member who stayed is told when the other side of a handoff left the
+// room or was taken out of it (SHR-DEC-131; the user chose the texts on
+// 2026-12-19).
+
+export const handoffOfferGoneText = (name: string, label: string): string =>
+  `${name}がルームからいなくなったため、「${label}」の受け渡しの申し出は、無くなりました。`;
+export const handoffReceiverGoneText = (name: string, label: string): string =>
+  `「${label}」を受け取った${name}が、ルームからいなくなりました。このアイテムは、あなたの実行リストへ自動では戻りません。必要なときは、入れ直してください。`;
+export const handoffGiverGoneText = (name: string, label: string): string =>
+  `「${label}」を渡した${name}が、ルームからいなくなりました。受託アイテムから外れますが、あなたの実行リストには残ります。`;
+
+/**
+ * What the question before leaving a room adds for a member with handoffs
+ * under way (SHR-DEC-132; the user chose the texts on 2026-12-19): the
+ * offers that name the member (they go with it), and the items it holds in
+ * trust. Empty without either.
+ */
+export const handoffLeaveNote = (offers: number, entrusted: number): string => {
+  if (offers > 0 && entrusted > 0)
+    return `受け渡しの申し出が${offers}件、受託アイテムが${entrusted}件あります。退出すると、申し出は無くなります。受託アイテムは、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。`;
+  if (offers > 0)
+    return `受け渡しの申し出が${offers}件あります。退出すると、申し出は無くなります。`;
+  if (entrusted > 0)
+    return `受託アイテムが${entrusted}件あります。退出すると、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。`;
+  return "";
+};
+
+/**
+ * The open offers of a room's lists that name `uid` (it made them, or they
+ * are for it alone), and the items it holds in trust: what leaving the room
+ * ends. An offer to anyone by somebody else does not name `uid` and stays.
+ */
+export const handoffsLeavingWith = (
+  view: Pick<RoomHandoffView, "incoming" | "outgoing" | "entrusted"> | null,
+  uid: string | null,
+): { offers: number; entrusted: number } =>
+  view && uid !== null
+    ? {
+        offers:
+          view.outgoing.length +
+          view.incoming.filter((handoff) =>
+            handoffParties(handoff).includes(uid),
+          ).length,
+        entrusted: view.entrusted.length,
+      }
+    : { offers: 0, entrusted: 0 };
+
+/**
+ * What `uid` is told about handoffs its device used and uses no longer
+ * (`gone`), as far as a party who is not a member of the room any more
+ * explains it. `explained`: those handoffs, whether something is told about
+ * them or not; the others may still be explained once the member list
+ * arrives. `names` holds the last known name of whoever left.
+ *
+ * - An open offer `uid` made to the one who left: the item stays `uid`'s to
+ *   buy, so it is also said on the screen.
+ * - An open offer `uid` could answer, by the one who left: in the panel.
+ * - An item `uid` handed over, received by the one who left and not dealt
+ *   with: it is in nobody's execute list now; also said on the screen.
+ * - An item `uid` holds in trust, handed over by the one who left: in the
+ *   panel.
+ */
+export function handoffDepartureNotices(
+  gone: readonly HandoffDocument[],
+  activeUids: ReadonlySet<string>,
+  uid: string,
+  names: HandoffNames,
+  labelOf: (itemId: string) => string,
+): { notices: HandoffNotice[]; explained: string[] } {
+  const notices: HandoffNotice[] = [];
+  const explained: string[] = [];
+  if (!activeUids.has(uid)) return { notices, explained };
+  for (const handoff of gone) {
+    const left = handoffParties(handoff).filter(
+      (party) => !activeUids.has(party),
+    );
+    if (!left.length) continue;
+    explained.push(handoff.handoffId);
+    const label = labelOf(handoff.itemId);
+    if (handoff.status === "open") {
+      if (handoff.createdByUid === uid)
+        notices.push({
+          announce: true,
+          text: handoffOfferGoneText(handoffMemberName(names, left[0]), label),
+        });
+      else if (
+        left.includes(handoff.createdByUid) &&
+        handoffAnswerableBy(handoff, uid)
+      )
+        notices.push({
+          announce: false,
+          text: handoffOfferGoneText(
+            handoffMemberName(names, handoff.createdByUid),
+            label,
+          ),
+        });
+    } else if (handoff.status === "accepted") {
+      const receiver = handoffReceiverUid(handoff);
+      if (handoff.holderUid === uid && receiver && left.includes(receiver))
+        notices.push({
+          announce: true,
+          text: handoffReceiverGoneText(
+            handoffMemberName(names, receiver),
+            label,
+          ),
+        });
+      else if (receiver === uid && left.includes(handoff.holderUid))
+        notices.push({
+          announce: false,
+          text: handoffGiverGoneText(
+            handoffMemberName(names, handoff.holderUid),
+            label,
+          ),
+        });
+    }
+  }
+  return { notices, explained };
 }
 
 // ── 受託アイテム (SHR-HAND-009, SHR-HAND-010; design 19.6) ─────────────

@@ -774,6 +774,30 @@ describe("the offers a device does not use", () => {
     expect(calls("member deleteHandoffs")).toBe(0);
   });
 
+  it("deletes an offer none of whose parties is in the room any more, on the host's device alone (SHR-HAND-016)", async () => {
+    const [, member] = await three();
+    // Left behind by two members who are both gone.
+    plant({ holderUid: "gone-1", takerUid: "gone-2", itemId: "c" });
+    plant({
+      holderUid: "gone-1",
+      takerUid: null,
+      itemId: "b",
+      status: "done",
+      respondedByUid: "gone-2",
+    });
+    await clock.settle(HANDOFF_GONE_WAIT_MS - 1_000);
+    expect(calls("host deleteHandoffs")).toBe(0);
+
+    await clock.settle(1_000 + HANDOFF_RETRY_MS);
+    expect(serverHandoff("gone-1", "c")).toBeUndefined();
+    expect(serverHandoff("gone-1", "b")).toBeUndefined();
+    expect(calls("host deleteHandoffs")).toBe(2);
+    // A member is no party and cannot delete it: its device does not try.
+    expect(calls("member deleteHandoffs")).toBe(0);
+    expect(calls("third deleteHandoffs")).toBe(0);
+    expect(viewOf(member).openByItem.size).toBe(0);
+  });
+
   it("deletes the offer of an item that was deleted, on a party's device", async () => {
     const [host, member, third] = await three();
     await host.sync.proposeHandoff(ROOM_ID, give("a"));

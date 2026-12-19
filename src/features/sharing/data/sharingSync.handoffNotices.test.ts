@@ -31,6 +31,9 @@ import {
   describeHandoffFailure,
   HANDOFF_OPEN_WITH_GONE_TEXT,
   handoffAddedText,
+  handoffGiverGoneText,
+  handoffOfferGoneText,
+  handoffReceiverGoneText,
   handoffRemovedText,
 } from "../domain/handoffTexts";
 import { SharingServerError } from "../domain/serverErrors";
@@ -252,9 +255,9 @@ describe("an offer to a member who left the room", () => {
     expect(host.room().handoffs?.outgoing).toEqual([]);
     expect(host.room().handoffs?.openByItem.size).toBe(0);
     expect(third.room().handoffs?.openByItem.size).toBe(0);
-    // Until the leaving itself deletes the offer (plan 11.3, stage 10), the
-    // document is still open on the server: a new offer is refused, and the
-    // sentence says why.
+    // The leaving did not delete the offer here (as when the member could
+    // not list it): the document is still open on the server, a new offer
+    // is refused, and the sentence says why.
     const error: unknown = await host.sync
       .proposeHandoff(ROOM_ID, give("a", "third"))
       .catch((reason: unknown) => reason);
@@ -266,6 +269,138 @@ describe("an offer to a member who left the room", () => {
         host.room().handoffs?.people ?? new Map(),
       ),
     ).toBe(HANDOFF_OPEN_WITH_GONE_TEXT);
+  });
+});
+
+describe("a party who left the room, for whoever stayed (SHR-DEC-131)", () => {
+  const C_LABEL = "サークルc / 新刊c";
+  /** As the app leaves: the member's handoffs go in the same write. */
+  const leave = (uid: string, handoffIds: string[] = []): Promise<void> =>
+    world.serverFor(uid).leaveRoom({
+      roomId: ROOM_ID,
+      uid,
+      lists: { hostedRoomIds: [], joinedRoomIds: [] },
+      handoffIds,
+    });
+  const newTextsOf = (target: SyncDevice, before: number): SyncNotice[] =>
+    noticesOf(target).slice(before);
+
+  it("tells whoever made an open offer that it is gone, on the screen as well", async () => {
+    const [host, , third] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const before = noticesOf(host).length;
+
+    await leave("member", [A_ID]);
+    await settle();
+
+    expect(newTextsOf(host, before)).toMatchObject([
+      {
+        announce: true,
+        tone: "info",
+        text: handoffOfferGoneText("メンバー1さん", A_LABEL),
+      },
+    ]);
+    // A member who is no party is told nothing.
+    expect(noticesOf(third)).toEqual([]);
+    // Nothing is left in the way of a new offer for the item.
+    await host.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    // And it is told once.
+    await settle();
+    expect(newTextsOf(host, before)).toHaveLength(1);
+  });
+
+  it("tells the same when the leaving did not delete the offer", async () => {
+    const [host] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const before = noticesOf(host).length;
+
+    await leave("member");
+    await settle();
+
+    expect(newTextsOf(host, before).map((notice) => notice.text)).toEqual([
+      handoffOfferGoneText("メンバー1さん", A_LABEL),
+    ]);
+  });
+
+  it("tells whoever could answer an offer to take over that it is gone, in the panel only", async () => {
+    const [host, member] = await three();
+    await member.sync.proposeHandoff(ROOM_ID, {
+      kind: "take",
+      itemId: "a",
+      dayKey: DAY,
+      holderUid: "host",
+    });
+    await settle();
+    const before = noticesOf(host).length;
+
+    await leave("member", [A_ID]);
+    await settle();
+
+    expect(newTextsOf(host, before)).toMatchObject([
+      {
+        announce: false,
+        text: handoffOfferGoneText("メンバー1さん", A_LABEL),
+      },
+    ]);
+  });
+
+  it("tells whoever handed an item over that the one who received it left; the item is not put back", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    expect(host.source().executeModeItems[DAY]).toEqual(["b"]);
+    const before = noticesOf(host).length;
+
+    await leave("member", [A_ID]);
+    await settle();
+
+    expect(newTextsOf(host, before)).toMatchObject([
+      {
+        announce: true,
+        text: handoffReceiverGoneText("メンバー1さん", A_LABEL),
+      },
+    ]);
+    expect(host.source().executeModeItems[DAY]).toEqual(["b"]);
+  });
+
+  it("tells whoever holds an item in trust that the one who handed it over left; the item stays in the list", async () => {
+    const [, member, third] = await three();
+    const id = handoffIdOf("member", "c");
+    await member.sync.proposeHandoff(ROOM_ID, give("c", "third"));
+    await settle();
+    await third.sync.answerHandoff(ROOM_ID, id, "accept");
+    await settle();
+    expect(third.room().handoffs?.entrusted).toHaveLength(1);
+    const before = noticesOf(third).length;
+
+    await leave("member", [id]);
+    await settle();
+
+    expect(newTextsOf(third, before)).toMatchObject([
+      {
+        announce: false,
+        text: handoffGiverGoneText("メンバー1さん", C_LABEL),
+      },
+    ]);
+    expect(third.room().handoffs?.entrusted).toEqual([]);
+    expect(third.source().executeModeItems[DAY]).toEqual(["c"]);
+  });
+
+  it("tells nothing when an offer goes while everyone is still in the room", async () => {
+    const [host] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    const before = noticesOf(host).length;
+
+    // As when a party's device deletes the offer of a deleted item.
+    await world.serverFor("member").deleteHandoffs(ROOM_ID, [A_ID]);
+    await settle();
+
+    expect(newTextsOf(host, before)).toEqual([]);
   });
 });
 
