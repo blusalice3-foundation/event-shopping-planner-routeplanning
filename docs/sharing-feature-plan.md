@@ -5544,7 +5544,9 @@ Auth 9099番）:
 
 - 実行していないもの: 性能の測定（**性能未確認**。利用者の決定による）、`npm run quality`、実際の
   端末での確認、実際の大きさの地図での見え方（`M-HAND-008`、`M-HAND-009`）。
-- `npm run test:a11y`と`npm run test:browser:functional`は、commitの後の作業ツリーで流し、下へ
-  書き足す。
+- commitの後（`b159856`。追跡fileに変更が無い作業ツリー）に流したもの: `npm run test:a11y`は、
+  2件通過。`npm run test:browser:functional`（4並列、再試行なし）は、628件通過、54件skip。この2つは、
+  共有を無効にしたbuildの検査で、今回の変更が、共有していないときの画面を変えていないことの確認に
+  なる。性能の合格には、読み替えない。
 - 画面の画像（決定の後。6枚）は、作業ツリーの`artifacts/ui-shots-stage7-decisions/`にある（gitには
   入れていない）。
