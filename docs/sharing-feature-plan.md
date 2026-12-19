@@ -6433,3 +6433,20 @@ productionの切り替え（運用計画15.3。どれも、利用者の承認の
 流せないので、未確認のままになる）だった。答えは、「今のままにする」である。code、試験、releaseの
 検査のscriptは、変えていない（文書だけの変更なので、検査は、整形と`test:encoding`だけを流した）。
 要件8.2の未決は、無くなった。次の決定の番号は、`SHR-DEC-151`である。
+
+### 11.35 productionの切り替えの準備（2026-12-20）
+
+利用者の指示（「段11の本番の切り替えへ進める」）で、運用計画15.3の、手元でできる準備を行った。
+productionには、つないでいない。pushしていない。
+
+- 15.3の0-3: production用のscriptを作った
+  （`artifacts/sharing-v3-switch-production-20261220/production-v3-cli.mjs`。内容と、手元で試した結果は、
+  運用計画15.3の追記）。`check`は、妨げが無い、と表示した。3つのdeployは、`--confirm production`が
+  無いと、CLIを呼ぶ前に止まる。
+- mainとの差: `origin/main`（`f624662`）の変更は、すべて、作業branchに入っている（取り込みは、
+  `46136c4`）。作業branchは、51 commit先にある。
+- PRの検査で前に失敗していた`npm run verify:audit`は、手元で通った（critical 0、high 0）。
+- 検査: 足したのは、scriptと文書だけである。整形と`test:encoding`を流した。codeと試験は、`249b0c1`から
+  変えていない（11.34の検査の結果が、そのまま当てはまる）。
+- 残り（どれも、利用者の承認か、利用者の操作が要る）: 15.3の0-2（push、PR、CI、merge）、1から10。
+  切り替えの日時、`249b0c1`の変更を実際のserverで見てから進めるかどうかは、利用者に尋ねる。

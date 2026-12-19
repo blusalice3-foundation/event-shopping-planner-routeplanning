@@ -1567,7 +1567,25 @@ rulesとclientを同時に非互換にする変更なので（5章の原則の�
   閉じてから、開き直す（14.5の注意）。
 - 8は、productionへ、確認用のroomの文書を書く。終わったら、roomを終了し、残りを9で消す。
 - 9の注意: `sharing-fs-v3`のroomには、申し出の文書（`handoffs`）がある。終了の途中で止まったroomには、
-  残ることがある（11章）。
+  残ることがある（11章）。- 2026-12-20の追記（0-3）: production用のscriptを作った
+  （`artifacts/sharing-v3-switch-production-20261220/production-v3-cli.mjs`）。14.6のscriptと同じ制限で
+  ある（project IDは、production用の設定fileからだけ読む。test用と同じなら止まる。文書を消すcommandは
+  無い。project ID、projectの番号、accountは、出力から伏せる）。
+  - `deploy-rules`（上の4）は、追跡しているfileに未commitの変更が無く、rules、index定義、
+    `firebase.json`が`470de62`（rulesを最後に変えたcommit）と同じで、index定義が`19abf29`と同じで、
+    rulesの3行目が`sharing-fs-v3`で、`hostState`と`handoffs`のmatchと、`addedItemIds`、`createdByUid`が
+    あり、CLIの版が固定の版と同じときだけ進む。
+  - 置くのは、rulesだけである（repositoryの外のfolderから置く。rehearsalと同じ方法）。index定義は、
+    変えていないので、置き直さない（14.6では、index定義も一緒に置いた）。
+  - 戻し方（15.4）として、`deploy-v2-rules`（`f5227f3`のrules。3行目が`sharing-fs-v2`で、SHA-256が、
+    14.6の記録の`5bcc7227…`で始まるときだけ進む）と、`deploy-deny-all`がある。どれも、
+    `--confirm production`を付けないと、止まる。
+  - `check`は、commitが`origin/main`に入っているかどうかも表示する（妨げには、しない。上の「0-2と4の
+    順」が、決まっていないため）。
+  - 手元で試したこと: `check`は、妨げが無い、と表示した（rulesは、scriptの数え方で688行、SHA-256は
+    `c0dd7a46…`。戻し先は541行、`5bcc7227…`。index定義は`3819673e…`で、14.6と同じ）。`--confirm`の無い
+    `deploy-rules`と`deploy-deny-all`、`--confirm`の値が違う`deploy-v2-rules`は、CLIを呼ぶ前に止まった。
+    productionへは、つないでいない（`whoami`と、3つのdeployは、実行していない）。
 
 ### 15.4 戻し方
 
