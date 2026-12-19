@@ -5699,5 +5699,7 @@ Auth 9099番）:
 - 画面の画像5枚を、`artifacts/ui-shots-stage8/`に置いた（gitには入れていない）。
 - 実行していないもの: 性能の測定（**性能未確認**。`SharingEntrustedRemainingMark`を、listの行の
   cardへ足した。追っているroomの外では、contextを1つ読むだけである）、`npm run quality`、実際の端末での
-  確認。`npm run test:a11y`と`npm run test:browser:functional`は、commitの後の作業ツリーで流し、下へ
-  書き足す。
+  確認。
+- commitの後（`a5c1819`。変更の無い作業ツリー）に流したもの: `npm run test:a11y`は、2件通過。
+  `npm run test:browser:functional`は、628件通過、54件skip（13.1分。再試行なし）。どちらも、共有を
+  無効にしたbuildの検査で、段8の画面そのものは、出ない（共有していないときの動きが変わらないことを見る）。
