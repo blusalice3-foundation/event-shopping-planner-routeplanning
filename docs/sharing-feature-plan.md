@@ -6267,8 +6267,9 @@ mainの取り込み（`46136c4`。手元だけ）:
 - 件数は、段10の値（11.30）と同じである。
 - 文書と道具を足した後は、変えた文書の整形と、`test:encoding`を流し直した。道具（`rules-cli.mjs`）は、
   `artifacts/`にあり、lintと整形の対象の外なので、個別に、lint（`--no-ignore`）と整形を見た。
-- commitの後に流すもの（`test:a11y`、`test:browser:functional`）の結果は、下の「commitの後の検査」に
-  書く。
+- commitの後の検査（`a15570a`。変更の無い作業ツリー）: `npm run test:a11y`は、2件通過。
+  `npm run test:browser:functional`は、628件通過、54件skip（14.6分。再試行なし）。どちらも、共有を
+  無効にしたbuildの検査である。件数は、段10の値と同じである。
 - 実行していないもの: 性能の測定（**性能未確認**。`vite`の更新を含む）、`npm run quality`、実際の端末と
   実際のFirestoreでの確認（rehearsalが、それに当たる）。
 
