@@ -805,9 +805,12 @@ test("a step is refused while a device is not connected, an offer to a member wh
   expect(await serverDocuments(`sharingRooms/${roomId}/handoffs`)).toEqual([]);
   // The host is told (SHR-DEC-131): the offer is no more, and the item the
   // member had received is in nobody's list now.
-  await expect(noticeToast(host.page)).toContainText("ルームからいなくな", {
-    timeout: 60_000,
-  });
+  // Of the two notices, the one about the item that is in nobody's list is
+  // the one that stays on the screen.
+  await expect(noticeToast(host.page)).toContainText(
+    `「${labelOf(1)}」を受け取った${MEMBER_NAME}さんが、ルームからいなくなりました。`,
+    { timeout: 60_000 },
+  );
   await host.page.screenshot({
     path: testInfo.outputPath("departure-notice.png"),
   });

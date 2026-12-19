@@ -6041,6 +6041,20 @@ focus mode）。試験のeventの1つ目と2つ目のitemを、同じスペー�
   上限が数えるものと同じ）。hostの端末では、「アイテムの追加: -」と出る。
 - 測定の想定（下）。
 
+commitの後に見つけて直したこと（`ae662e4`の後。同じ日）:
+
+- appの通知は、画面に1つだけ出て、後から出たものが、前のものを置き換える（今までの作り）。相手が
+  いなくなったときに、通知つきのお知らせが2つ同時に出ると（自分が出した申し出が無くなった、と、渡した
+  itemを受け取った人がいなくなった）、はじめの作りでは、後者が先に出て、前者に置き換えられていた
+  （画面の画像で気づいた）。後者は、「入れ直してください」と、利用者の操作を求める文なので、後者が
+  最後に出て、画面に残るように、出す順を直した（`handoffDepartureNotices`）。panelのお知らせには、
+  今までどおり、両方が残る。unitを1件足し、2つのbrowserの試験の、通知の期待を、後者の文に改めた。
+  直した後に流したもの: typecheck、lint、`test:unit`（4676件通過、71件skip）、2つのbrowserの
+  spec（`sharing-handoff-screens.spec.ts`。3件通過）。ほかの検査は、流し直していない（変えたのは、
+  お知らせを並べる順だけである）。
+- 渡したitemを受け取った人がいなくなったお知らせが、同時に2件以上あるときは、最後の1件だけが、
+  画面の通知に残る（ほかは、panelのお知らせで読む）。
+
 共有機能の外のcodeに触れた所: 無い。変えたのは、`src/features/sharing/`（`data/roomService.ts`、
 `sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingHandoffSync.ts`、`domain/handoffs.ts`、
 `handoffTexts.ts`、`diagnostics.ts`、`components/RoomDetail.tsx`、`sharingUi.tsx`、
@@ -6057,7 +6071,8 @@ focus modeのcode、`firebase/firestore.rules`、`data/sharingRoomActions.ts`は
   頼っていない。
 - 画面の画像（gitには入れていない）: `artifacts/ui-shots-stage10/`。
 
-試験（検証計画6.2fの「段10で作った試験」）: unit 28件（今ある6 fileへ）、integration 1件、emulator 1件
+試験（検証計画6.2fの「段10で作った試験」）: unit 28件（今ある6 fileへ。commitの後の直しで、さらに1件）、
+integration 1件、emulator 1件
 （`roomService.emulator.test.ts`）、2つのbrowser（今あるspecの、退出の場面を改めた）。期待を改めた、
 今ある試験は、2件である（removeの、serverへの呼び出しの並びに`listHandoffs`が入った。診断情報の文に
 「アイテムの追加: -」の行が入った）。2つのbrowserの試験の、退出の場面は、「hostの端末が、後で消す」から、

@@ -3169,6 +3169,8 @@ databaseのversion、`ShoppingItem`・XLSX・backupの形は、変えていな�
   - `declined`、`cancelled`、`done`の申し出と、自分が当事者でない申し出では、出さない。自分がroomから
     いなくなったとき（外されたとき）も、出さない。名前は、端末が最後に見たmemberの一覧から取る。
   - 読み上げ用の領域は、足していない（今あるお知らせの一覧と、appの通知を使う）。
+  - appの通知は、画面に1つだけ出て、後のものが前のものを置き換える。同時に出るときは、渡したitemを
+    受け取った人がいなくなったお知らせ（利用者の操作を求める）を、最後に出して、画面に残す。
 - 退出の確認の文（`SHR-DEC-132`。`components/RoomDetail.tsx`、`sharingUi.tsx`の`ConfirmGroup`）:
   追っているroomの、自分が出した申し出と、自分だけに宛てた申し出の数、受託アイテムの数を数え
   （`handoffsLeavingWith`）、どちらかがあるときだけ、確認の問いの下に、1つの段落で足す

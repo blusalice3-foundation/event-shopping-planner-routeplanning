@@ -317,6 +317,10 @@ export const handoffsLeavingWith = (
  *   with: it is in nobody's execute list now; also said on the screen.
  * - An item `uid` holds in trust, handed over by the one who left: in the
  *   panel.
+ *
+ * The notices about an item that is in nobody's list now come last: the
+ * screen shows one notice at a time, and a later one takes the place of an
+ * earlier one, so the one that asks the user to do something stays.
  */
 export function handoffDepartureNotices(
   gone: readonly HandoffDocument[],
@@ -326,6 +330,7 @@ export function handoffDepartureNotices(
   labelOf: (itemId: string) => string,
 ): { notices: HandoffNotice[]; explained: string[] } {
   const notices: HandoffNotice[] = [];
+  const unheld: HandoffNotice[] = [];
   const explained: string[] = [];
   if (!activeUids.has(uid)) return { notices, explained };
   for (const handoff of gone) {
@@ -355,7 +360,7 @@ export function handoffDepartureNotices(
     } else if (handoff.status === "accepted") {
       const receiver = handoffReceiverUid(handoff);
       if (handoff.holderUid === uid && receiver && left.includes(receiver))
-        notices.push({
+        unheld.push({
           announce: true,
           text: handoffReceiverGoneText(
             handoffMemberName(names, receiver),
@@ -372,7 +377,7 @@ export function handoffDepartureNotices(
         });
     }
   }
-  return { notices, explained };
+  return { notices: [...notices, ...unheld], explained };
 }
 
 // ── 受託アイテム (SHR-HAND-009, SHR-HAND-010; design 19.6) ─────────────

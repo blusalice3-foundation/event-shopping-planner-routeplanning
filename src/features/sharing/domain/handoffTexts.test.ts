@@ -448,6 +448,21 @@ describe("the notices about a party who left the room (SHR-DEC-131)", () => {
     ]);
   });
 
+  // The screen shows one notice at a time; the one that asks for something
+  // is the last, so it is the one that stays.
+  it("tells about an item that is in nobody's list after the other notices", () => {
+    const accepted = handoff({ status: "accepted", respondedByUid: "b" });
+    const open = handoff({ itemId: "y" });
+    const texts = (gone: HandoffDocument[]) =>
+      tell(gone, stayed("a", "c"), "a").notices.map((notice) => notice.text);
+    const expected = [
+      handoffOfferGoneText("べにさん", "品y"),
+      handoffReceiverGoneText("べにさん", "品x"),
+    ];
+    expect(texts([accepted, open])).toEqual(expected);
+    expect(texts([open, accepted])).toEqual(expected);
+  });
+
   it("tells whoever holds an item in trust that the one who handed it over left", () => {
     const accepted = handoff({ status: "accepted", respondedByUid: "b" });
     expect(tell([accepted], stayed("b", "c"), "b").notices).toEqual([
