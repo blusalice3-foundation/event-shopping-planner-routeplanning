@@ -6100,8 +6100,12 @@ integration 1件、emulator 1件
 - 途中で流したもの: 足した試験は、どれも、1回目で通った（emulatorの1件、2つのbrowserの改めた場面を
   含む）。2つのbrowserのspec（`sharing-handoff-screens.spec.ts`）は、印が消えることの確認を足した後に、
   もう1回流して、3件とも通った。
-- commitの後に流すもの（`test:a11y`、`test:browser:functional`）の結果は、下の「commitの後の検査」に
-  書く。
+- commitの後の検査（`a885653`。変更の無い作業ツリー）: `npm run test:a11y`は、2件通過。
+  `npm run test:browser:functional`は、628件通過、54件skip（12.8分。再試行なし）。どちらも、共有を
+  無効にしたbuildの検査である（共有していないときの動きが変わらないことを見る）。`test:a11y`は、
+  1つ目のcommit（`ae662e4`）の後にも流して、2件通過だった。
+- commitは、2つである。`ae662e4`（source、試験、文書、測定の記録）と、`a885653`（下の「commitの後に
+  見つけて直したこと」）。
 
 読み書き回数（emulator。運用計画8.6の「`sharing-fs-v3`の作りで測った値」に、表と内訳がある。生の結果は、
 `artifacts/sharing-v3-measurement-20261219/`。以前の測定の記録と同じく、commitに入れた）:
