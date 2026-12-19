@@ -789,3 +789,13 @@ E2Eの「新規のspec」に当たる。試験のfileと内容は、検証計画
 | `SHR-DEC-131` | `SHR-HAND-011`、`SHR-HAND-016` | unit（`handoffTexts.test.ts`、`sharingSync.handoffNotices.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。紫の通知と、panelの2つのお知らせ） |
 | `SHR-DEC-132` | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（同じspec。幅375px）                                     |
 | `SHR-DEC-133` | `SHR-NFR-005`、`SHR-ADD-005`   | unit（`diagnostics.test.ts`）                                                                                                                    |
+
+段10の後に決まった点（`SHR-DEC-134`〜`137`。2026-12-20に、利用者が決めた。実行計画11.31。どれも、
+実装は変えていない）:
+
+| 決定          | 行             | 試験                                                                                                                    |
+| ------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-134` | `SHR-HAND-011` | unit（`handoffTexts.test.ts`。「誰でも」宛ては数えない）、integration（`SharingFlows.integration.test.tsx`）            |
+| `SHR-DEC-135` | `SHR-HAND-011` | unit（`handoffTexts.test.ts`。文そのもの）。退出とremoveで同じ文になることを見る試験は、無い（端末は、2つを見分けない） |
+| `SHR-DEC-136` | `SHR-HAND-016` | 専用の試験は、無い（消す処理を、足していない）                                                                          |
+| `SHR-DEC-137` | `SHR-NFR-009`  | 試験は、無い（運用の決定。測った値は、運用計画8.6）                                                                     |
