@@ -892,10 +892,10 @@ describe("the handoffs a purchase ends (SHR-HAND-010)", () => {
   });
 });
 
-describe("purchaseDealsWithItem (SHR-DEC-107)", () => {
+describe("purchaseDealsWithItem (SHR-DEC-107, SHR-DEC-122)", () => {
   const none = { purchaseStatus: "None" };
 
-  it.each(["Purchased", "SoldOut", "Absent", "LimitedPurchase"])(
+  it.each(["Purchased", "SoldOut", "Absent"])(
     "holds when the item is set to %s",
     (purchaseStatus) => {
       expect(purchaseDealsWithItem(none, { purchaseStatus })).toBe(true);
@@ -908,7 +908,8 @@ describe("purchaseDealsWithItem (SHR-DEC-107)", () => {
     },
   );
 
-  it.each(["Postpone", "Late", "None"])(
+  // Bought in part: the rest is still to be bought (SHR-DEC-122).
+  it.each(["Postpone", "Late", "None", "LimitedPurchase"])(
     "does not hold when the item is set to %s",
     (purchaseStatus) => {
       expect(purchaseDealsWithItem(none, { purchaseStatus })).toBe(false);
@@ -921,13 +922,22 @@ describe("purchaseDealsWithItem (SHR-DEC-107)", () => {
     },
   );
 
-  it("holds when the number bought of a limited purchase changes", () => {
+  it("does not hold when the number bought of a limited purchase changes (SHR-DEC-122)", () => {
     const one = {
       purchaseStatus: "LimitedPurchase",
       limitedPurchasedQuantity: 1,
     };
     expect(
       purchaseDealsWithItem(one, { ...one, limitedPurchasedQuantity: 2 }),
+    ).toBe(false);
+  });
+
+  it("holds when an item bought in part is bought in full (SHR-DEC-122)", () => {
+    expect(
+      purchaseDealsWithItem(
+        { purchaseStatus: "LimitedPurchase", limitedPurchasedQuantity: 2 },
+        { purchaseStatus: "Purchased", limitedPurchasedQuantity: null },
+      ),
     ).toBe(true);
   });
 

@@ -266,7 +266,7 @@ export const entrustedCountLabel = (count: number): string =>
 export const entrustedIconNote = (count: number): string =>
   `${ENTRUSTED_TITLE}が${count}件あります`;
 export const ENTRUSTED_LEAD_TEXT =
-  "メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を「購入済」「売切」「欠席」「限数」にしたアイテムは、この一覧を閉じたときに、一覧から外れます（実行リストには残ります）。「後回し」「遅参」では外れません。";
+  "メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を「購入済」「売切」「欠席」にしたアイテムは、この一覧を閉じたときに、一覧から外れます（実行リストには残ります）。「限数」のアイテムは、予定の数を買い終える（「購入済」になる）か、別のメンバーへ渡すまで、一覧に残ります。「後回し」「遅参」でも外れません。";
 /** On a row whose item leaves the window when it is closed (SHR-DEC-118). */
 export const ENTRUSTED_LEAVING_TEXT = "閉じると、この一覧から外れます";
 export const ENTRUSTED_NONE_TEXT = "受託アイテムは、ありません。";

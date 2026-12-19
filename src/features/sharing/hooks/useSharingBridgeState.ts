@@ -25,6 +25,7 @@ import { watchSharingAddress } from "../data/sharingLaunch";
 import {
   handoffMarkOf,
   handoffMarksOf,
+  heldInTrust,
   type HandoffMarkKind,
 } from "../domain/handoffMarks";
 import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
@@ -447,6 +448,25 @@ export function useItemHandoffMark(
       .rooms.find((room) => room.roomId === roomId)?.handoffs;
     return view ? handoffMarkOf(view, itemId) : null;
   };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * Whether this account holds one item of a followed room in trust (it took
+ * the item over and has not dealt with it; SHR-HAND-009). A row that reads
+ * it is drawn again only when that changes.
+ */
+export function useItemHeldInTrust(
+  roomId: string,
+  itemId: string,
+  source: SharingSyncSource = sharingBridge,
+): boolean {
+  const read = (): boolean =>
+    heldInTrust(
+      source.getSyncState().rooms.find((room) => room.roomId === roomId)
+        ?.handoffs,
+      itemId,
+    );
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 

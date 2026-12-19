@@ -681,12 +681,21 @@ export function handoffsToFinish(
 export type HandoffFinishing = Readonly<Record<string, number>>;
 
 /**
- * The purchase states in which an item has not been dealt with: it is still
- * to be bought, now or on a later visit (SHR-DEC-107).
+ * The purchase states that deal with an item: nothing of it is left to buy
+ * (SHR-DEC-107, SHR-DEC-122). "限数" is not one of them: a part of the
+ * planned number is still to be bought, and the item stays in trust until
+ * the whole number is bought (then it is "購入済").
  */
-const UNDEALT_PURCHASE_STATES: readonly string[] = ["None", "Postpone", "Late"];
+const DEALT_PURCHASE_STATES: readonly string[] = [
+  "Purchased",
+  "SoldOut",
+  "Absent",
+];
 
-/** What of an item's purchase record tells whether the item is dealt with. */
+/**
+ * An item's purchase state with the number bought of it: what tells whether
+ * the user changed the purchase of the item (the price and the note do not).
+ */
 export interface PurchaseStanding {
   purchaseStatus: string;
   limitedPurchasedQuantity?: number | null;
@@ -694,20 +703,18 @@ export interface PurchaseStanding {
 
 /**
  * Whether a change of the purchase record deals with an item held in trust
- * (SHR-HAND-010, SHR-DEC-107): the item was put into a state that settles
- * it (bought, sold out, absent, bought in part), or the number bought was
- * changed in such a state. Putting it off ("後回し", "遅参") or back to
- * "未購入" is not that, and neither is a price or a note.
+ * (SHR-HAND-010, SHR-DEC-107, SHR-DEC-122): the item was put into a state
+ * that settles it (bought, sold out, absent). Buying a part of it ("限数"),
+ * putting it off ("後回し", "遅参") or back to "未購入" is not that, and
+ * neither is a price or a note.
  */
 export function purchaseDealsWithItem(
   before: PurchaseStanding,
   after: PurchaseStanding,
 ): boolean {
-  if (UNDEALT_PURCHASE_STATES.includes(after.purchaseStatus)) return false;
   return (
-    before.purchaseStatus !== after.purchaseStatus ||
-    (before.limitedPurchasedQuantity ?? null) !==
-      (after.limitedPurchasedQuantity ?? null)
+    DEALT_PURCHASE_STATES.includes(after.purchaseStatus) &&
+    before.purchaseStatus !== after.purchaseStatus
   );
 }
 

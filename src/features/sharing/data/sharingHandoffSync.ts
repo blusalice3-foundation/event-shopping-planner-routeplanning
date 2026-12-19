@@ -185,7 +185,7 @@ export interface HandoffSession {
    * state the item rests at: `HANDOFF_PURCHASE_SETTLE_MS` after the last
    * change, or, while the window of the items held in trust is open, when it
    * is closed (SHR-DEC-118, SHR-DEC-119). If the item is dealt with by then
-   * (SHR-DEC-107), a handoff the account holds it in trust by is marked as
+   * (SHR-DEC-107, SHR-DEC-122), a handoff the account holds it in trust by is marked as
    * done (SHR-HAND-010): at once, or, while the server cannot be reached,
    * once it can. This device shows the item as held in trust no longer from
    * that moment on (SHR-DEC-108).

@@ -1433,10 +1433,11 @@ export function createSharingSync(
         // Where the user last was, as far as the purchase records tell.
         room.purchaseChangedAt.set(sync.itemId, now());
         // If the user has dealt with the item once the state rests (it was
-        // bought, sold out, absent or bought in part), a handoff this
-        // account holds it in trust by is over (SHR-HAND-010), whatever
-        // becomes of the change itself. Putting it off or back to "未購入"
-        // is not that (SHR-DEC-107), and neither is a price or a note alone.
+        // bought, sold out or absent), a handoff this account holds it in
+        // trust by is over (SHR-HAND-010), whatever becomes of the change
+        // itself. Putting it off or back to "未購入" is not that
+        // (SHR-DEC-107), neither is buying a part of it (SHR-DEC-122), and
+        // neither is a price or a note alone.
         room.handoffs?.purchaseChanged(sync.itemId, before, after);
       }
     }

@@ -42,6 +42,7 @@ import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
 import { areSameItemSnapshot } from "./itemSnapshot";
 import SharingHandoffMark, {
+  SharingEntrustedRemainingMark,
   SharingHandoffGiveEntry,
 } from "../features/sharing/components/SharingHandoffMark";
 import SharingPlacementMark from "../features/sharing/components/SharingPlacementMark";
@@ -1461,8 +1462,15 @@ const ShoppingItemCardContent: React.FC<ShoppingItemCardContentProps> = ({
   // そのすぐ左に、他のメンバーの実行リストに入っていることを示す四角の印を置く
   // （スマートフォンの表示は1人分、PCの表示は2人分まで。残りは件数）。
   // さらに左に、受け渡しの申し出が開いている品目の印（「受渡」の文字）を置く。
+  // いちばん左は、受託アイテムが限数のときの、残りの数の印（「託 残り3」）。
   const purchaseMark = SHARING_UI_ENABLED ? (
     <>
+      <SharingEntrustedRemainingMark
+        itemId={item.id}
+        purchaseStatus={item.purchaseStatus}
+        quantity={item.quantity}
+        limitedPurchasedQuantity={item.limitedPurchasedQuantity}
+      />
       <SharingHandoffMark itemId={item.id} />
       <SharingPlacementMark
         itemId={item.id}

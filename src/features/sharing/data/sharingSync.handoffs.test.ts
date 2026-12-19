@@ -1022,7 +1022,7 @@ describe("an item held in trust whose purchase record changes (SHR-HAND-010)", (
     },
   );
 
-  it("ends when the item is bought in part (限数)", async () => {
+  it("goes on when the item is bought in part (限数; SHR-DEC-122)", async () => {
     const [host, member] = await three();
     host.edit("a", { quantity: 3 });
     await settle();
@@ -1038,8 +1038,9 @@ describe("an item held in trust whose purchase record changes (SHR-HAND-010)", (
     expect(serverFields(world, "a")).toMatchObject({
       purchaseStatus: "LimitedPurchase",
     });
-    expect(serverHandoff("host", "a")?.status).toBe("done");
-    expect(viewOf(member).entrusted).toEqual([]);
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(viewOf(member).leaving.size).toBe(0);
   });
 
   it("goes on when the change is refused and taken back", async () => {
@@ -1223,7 +1224,7 @@ describe("an item held in trust whose purchase record changes (SHR-HAND-010)", (
     });
   });
 
-  it("ends when the number bought of a limited purchase changes", async () => {
+  it("goes on while the number bought of a limited purchase changes, and ends when the planned number is bought (SHR-DEC-122)", async () => {
     const [host, member] = await three();
     // The host wants three and has bought one.
     host.edit("a", {
@@ -1240,7 +1241,23 @@ describe("an item held in trust whose purchase record changes (SHR-HAND-010)", (
 
     member.edit("a", { limitedPurchasedQuantity: 2 });
     await settle();
+    expect(serverFields(world, "a")).toMatchObject({
+      limitedPurchasedQuantity: 2,
+    });
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+
+    // The third one: bought in full.
+    member.edit("a", {
+      purchaseStatus: "Purchased",
+      limitedPurchasedQuantity: undefined,
+    });
+    await settle();
+    expect(serverFields(world, "a")).toMatchObject({
+      purchaseStatus: "Purchased",
+    });
     expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(viewOf(member).entrusted).toEqual([]);
   });
 
   it("is left alone by a price or a note of the one who received it", async () => {

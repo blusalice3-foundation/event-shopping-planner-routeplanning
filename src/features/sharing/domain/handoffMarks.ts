@@ -25,6 +25,11 @@ export const HANDOFF_MARK_LABEL: Readonly<Record<HandoffMarkKind, string>> = {
 };
 
 export const HANDOFF_GIVE_BUTTON_LABEL = "メンバーへ渡す";
+/**
+ * The same, offered where the answer about a later sale is recorded for an
+ * item that was just bought in part (SHR-HAND-013, SHR-DEC-124).
+ */
+export const HANDOFF_GIVE_AFTER_CHECK_LABEL = "記録後誰かに渡す";
 
 /** The mark of one item; null without an open offer. */
 export function handoffMarkOf(
@@ -38,6 +43,50 @@ export function handoffMarkOf(
     ? "outgoing"
     : "other";
 }
+
+// ── an item held in trust that is bought in part (SHR-HAND-012) ─────────
+
+/** What of an item tells how many of it are left to buy. */
+export interface EntrustedQuantities {
+  purchaseStatus: string;
+  /** The planned number. */
+  quantity: number;
+  /** The number bought so far, of an item bought in part. */
+  limitedPurchasedQuantity?: number | null;
+}
+
+/**
+ * How many of an item are left to buy: the planned number less the number
+ * bought, for an item bought in part ("限数") whose number is known. Null
+ * for every other item.
+ */
+export function entrustedRemaining(item: EntrustedQuantities): number | null {
+  if (item.purchaseStatus !== "LimitedPurchase") return null;
+  const planned =
+    Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
+  const bought = item.limitedPurchasedQuantity;
+  return typeof bought === "number" &&
+    Number.isInteger(bought) &&
+    bought > 0 &&
+    bought < planned
+    ? planned - bought
+    : null;
+}
+
+/** The letters of the mark of such an item (SHR-DEC-121): "託 残り3". */
+export const entrustedRemainingText = (remaining: number): string =>
+  `託 残り${remaining}`;
+export const entrustedRemainingLabel = (
+  planned: number,
+  remaining: number,
+): string => `受託アイテムです。予定${planned}のうち、残りは${remaining}です`;
+
+/** Whether this account holds the item in trust now. */
+export const heldInTrust = (
+  view: Pick<RoomHandoffView, "entrusted"> | null | undefined,
+  itemId: string,
+): boolean =>
+  !!view && view.entrusted.some((handoff) => handoff.itemId === itemId);
 
 const NO_HANDOFF_MARKS: ReadonlyMap<string, HandoffMarkKind> = new Map();
 

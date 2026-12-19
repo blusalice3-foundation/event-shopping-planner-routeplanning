@@ -3512,7 +3512,7 @@ production用projectには、触れていない。pushもしていない。
 | 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 済（11.14）      |
 | 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 済（11.16）      |
 | 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 済（11.22）      |
-| 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 未着手           |
+| 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 済（11.25）      |
 | 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 未着手           |
 | 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 未着手           |
 | 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.6）                                                                                                    | 運用計画の手順                                         | 未着手           |
@@ -3527,7 +3527,8 @@ production用projectには、触れていない。pushもしていない。
   `MapCanvas.tsx`への、任意の値1つである。11.22）。
 - 購入状態か購入数を変えたときの自動の`done`は、表では段8に入っていたが、段7で作った
   （`SHR-DEC-102`。11.22）。段8に残るのは、限数の残りの印、今回の購入数の入力、合計が予定の数量に
-  なったときの扱い、「事後通販･頒布可否確認」の画面の「渡す」である。
+  なったときの扱い、「事後通販･頒布可否確認」の画面の「渡す」である（2026-12-19に作った。11.25。
+  表の「主に変えるfile」のうち、`utils/purchaseQuantity.ts`は、変えずに済んだ）。
 - 段ごとに、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:encoding`、
   `verify:architecture`、`verify:test-project-membership`を流す。共有の3つの試験
   （`test:sharing-rules`、`test:sharing-client`、`test:sharing-browser`）は、`quality`に含まれない
@@ -5572,3 +5573,131 @@ Auth 9099番）:
   （2日、2件）を作り、side menuの行が「2日・2件」と出ることを、画面で見た。
 - 流し直していないもの: `npm run test:browser:functional`と`npm run test:a11y`（この行の文を見る
   試験が無いため。前の結果は、11.23）。性能は、測っていない（**性能未確認**）。
+
+### 11.25 段8の記録（2026-12-19）
+
+限数の引継ぎの画面を作った（11.3の表の段8。要件`SHR-HAND-012`、`013`。設計19.7の1〜4）。rules、
+共有専用のdatabaseのversion、server契約（`sharing-fs-v3`）、`ShoppingItem`・XLSX・backupの形は、
+変えていない。「残り」の扱い（段9。`SHR-HAND-014`）には、進んでいない。
+
+実装の前に、利用者へ、例と選択肢を添えて3点を尋ね、実装の後に、新しい文と、残った1点を尋ねた。
+決定は、1点に1つの番号で、`SHR-DEC-121`〜`126`である（次の番号は、`SHR-DEC-127`）。
+
+| 番号          | 尋ねた点                                                                                                        | 利用者の答え（そのまま）                                                                                                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-121` | 1. 「残り」の印の文字（A「託 残り3」、B「受託 残り3」、C「残り3」）                                             | 「Aを基本として限数アイテムは購入数の分子と分母が同数にならない限り受託アイテム一覧から消さないようにしてください」（前半）                                                                                                                             |
+| `SHR-DEC-122` | （上の答えの後半）                                                                                              | 同上（後半）。`SHR-DEC-107`のうち、「限数」で外すとした部分を改める                                                                                                                                                                                     |
+| `SHR-DEC-123` | 2. 買い足したときの数の入れ方                                                                                   | 「今回の数＋合計へ切り替え可 (Recommended)」                                                                                                                                                                                                            |
+| `SHR-DEC-124` | 3. 「事後通販･頒布可否確認」の画面のbuttonの名前（A「記録してメンバーへ渡す」、B「メンバーへ渡す」、C「渡す」） | 「記録後誰かに渡す」                                                                                                                                                                                                                                    |
+| `SHR-DEC-125` | 段8の画面の文（windowの説明の文、入力の画面の文）                                                               | windowの説明: 「基本はAで良いですが限数アイテムを受託した人が買っても予定購入量に満たなかった場合、再委託できる状態なので厳密には「予定数購入するか委託するまで一覧に残る」という旨の文にしてください」。入力の画面: 「この文で確定する (Recommended)」 |
+| `SHR-DEC-126` | 買った数が未入力の限数の受託アイテムの印                                                                        | 「印を出さない (Recommended)」                                                                                                                                                                                                                          |
+
+確定した文（`SHR-DEC-125`）:
+
+- 受託アイテムのwindowの説明（`ENTRUSTED_LEAD_TEXT`。`SHR-DEC-103`、`118`で確定した文を改めた）:
+  「メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を「購入済」「売切」「欠席」に
+  したアイテムは、この一覧を閉じたときに、一覧から外れます（実行リストには残ります）。「限数」の
+  アイテムは、予定の数を買い終える（「購入済」になる）か、別のメンバーへ渡すまで、一覧に残ります。
+  「後回し」「遅参」でも外れません。」（利用者の「委託するまで」は、画面の言葉「別のメンバーへ渡す」で
+  書いた。実装した者の言い換えである）
+- 残りの印: 「託 残り3」。触れたとき・目に見えない文は、「受託アイテムです。予定5のうち、残りは3です」。
+- 限数の入力: 「これまでの購入数 2」「今回の購入数」「合計 3 ／ 予定 5（残り 2）」「合計 - ／ 予定 5」
+  「合計 5 ／ 予定 5（残りなし）」「合計 6 ／ 予定 5（予定より 1 多い）」「合計で入力する」
+  「今回の購入数で入力する」「今回の購入数を入力してください」「今回の購入数は整数で入力してください」
+  「今回の購入数は1以上で入力してください」。
+- 「事後通販･頒布可否確認」の画面のbutton: 「記録後誰かに渡す」。
+
+作ったもの（設計19.7の「段8で作ったもの」に、作りを書いた）:
+
+- 残りの数と印の文（`domain/handoffMarks.ts`）、受託アイテムかどうかを1つのitemについて読むhook
+  （`hooks/useSharingBridgeState.ts`の`useItemHeldInTrust`）。
+- 行の印`SharingEntrustedRemainingMark`、入力の画面が読む部品`SharingHeldInTrustProbe`、
+  「記録後誰かに渡す」の`SharingHandoffAfterCheckButton`（3つとも、`components/SharingHandoffMark.tsx`。
+  起動時のbundleへ入れてよい共有の画面は、`config/architecture-policy.json`で決まっているので、新しい
+  fileにせず、既に入っているこのfileへ置いた。policyは、変えていない）。
+- 「用が済んだ」の判断（`domain/handoffs.ts`の`purchaseDealsWithItem`）から、「限数」と、限数の買った
+  数の変更を外した（`SHR-DEC-122`）。
+- 受託アイテムのwindowの説明の文（`domain/handoffTexts.ts`）。
+
+共有機能の外のcodeに触れた所（どれも、共有していないeventと、共有を無効にしたbuildでは、動きも
+見え方も変わらない。`SHR-HAND-018`）:
+
+- `src/components/ShoppingItemCard.tsx`（listの行）: 共有の印の並びの左に、残りの印を1つ足した
+  （機能フラグがONのbuildだけ。追っているroomの外と、限数でないitemでは、contextを1つ読むだけで、
+  何も描かない。限数のitemだけが、受託アイテムかどうかを購読する）。
+- `src/components/LimitedPurchaseDialog.tsx`（限数の入力）: 受託アイテムで、買った数があるときの形を
+  足した。受託アイテムかどうかを読む部品は、dialogを開いている間だけ置く（閉じたdialogは、行ごとに
+  あるので、何も読まない）。機能フラグがOFFのbuildでは、この部品は入らず、形は変わらない（試験では、
+  形を確かめるために読む。`app/state/itemEntryRules.ts`と同じ書き方）。入力欄は、同じ要素を使う
+  （今ある試験が見ている、最初のfocusと、入力欄の順は、変わらない）。
+- `src/components/PostEventDistributionCheckDialog.tsx`（「事後通販･頒布可否確認」）: 操作を1つ足せる口
+  （`extraAction`。任意）と、buttonの並びが折り返せる指定（`flex-wrap`）を足した。渡されなければ、
+  今までと同じ2つのbuttonである。
+- `src/components/postEventHandOver.tsx`（新規）: 上の口へ渡す共有の操作。機能フラグがOFFのbuildでは、
+  何も渡さない。
+- `src/components/ShoppingList.tsx`、`src/components/FocusMode.tsx`: 「事後通販･頒布可否確認」の画面へ、
+  上の操作を渡す1行と、importの1行を、それぞれ足した。focus modeの応答の計算、listの行の並べ替え、
+  地図を描くcode、`src/App.tsx`には、触れていない。
+- `utils/purchaseQuantity.ts`、`utils/limitedPurchaseIntent.ts`は、変えていない（保存するのは、今までと
+  同じ合計の値）。
+
+実装した者の解釈（利用者の言葉から決めた所。違っていれば、直す）:
+
+- `SHR-DEC-122`: 未購入のまま受け取ったitemを、受け取った人が限数にしたときも、受託に残る。限数の
+  受託アイテムを「売切」「欠席」にしたときは、今までどおり外れる（買った数は、今までどおり消える）。
+  買い終えられないまま終えるときは、「受託を終える」を押す（windowの下の説明の文は、変えていない）。
+- `SHR-DEC-123`: 「今回の購入数」の形は、受託アイテムで、これまでに買った数（1以上、予定の数量より
+  小さい）があるときだけである。未購入のまま受け取ったitemを、初めて限数にするときは、今までの形
+  （実購入数）で開く。`SHR-DEC-115`（段8まで、今までと同じ入力を出す）は、これで終わった。
+- `SHR-DEC-124`: 対象が複数の画面では、選んでいるitemのうち、限数で、この端末の実行列にあるものを、
+  1回の相手選びで渡す（設計19.7のとおり）。回答を選ばずに押したときは、「記録」と同じく、「未確認」で
+  記録する。buttonは、「キャンセル」「記録」の左に置き、狭い画面では、1段目に、幅いっぱいで出る。
+- 残りの印は、listの行と、受託アイテムのwindowの行（同じcard）に出る。focus modeのcardには、今、
+  共有の印がどれも無いので、出ない（段9で、あわせて見直す）。
+
+残る限り:
+
+- 「記録後誰かに渡す」は、相手を選ぶdialogを開ける場所（headerの同期のicon）が画面に無いとき
+  （headerを隠す設定のとき）は、出ない。行の「メンバーへ渡す」も同じ条件である（段6から）。
+- 設定で「事後通販･頒布可否確認」を止めているとき、listの「編集」modeでは、この画面が出ないので、
+  行の操作から渡す（`SHR-DEC-055`のとおり）。
+- 「これまでの購入数」は、入力の画面を開いている間も、そのitemの今の数に従う（開いている間に、
+  ほかの人の買い足しが届くと、表示と合計が変わる。知らせる表示は、無い）。保存と、ほかの人の記録が
+  重なったときは、今の競合の扱いになる（設計19.7）。
+- 今回より前からある点: 「事後通販･頒布可否確認」の、複数のitemの画面のcheckboxに、名前が無い
+  （axeの`label`）。今回は、直していない（共有機能の外の、前からある画面の作りのため。別の作業の
+  候補である）。
+
+足した試験（検証計画6.2fの「段8で作った試験」に、内容を書いた）: `domain/handoffMarks.test.ts`（unit。
+新規）、`components/SharingLimitedCarry.integration.test.tsx`（integration。新規。19件）、
+`tests/sharing-browser/sharing-limited-carry.spec.ts`（2つのbrowser。新規）。期待を改めた試験:
+`domain/handoffs.test.ts`と`data/sharingSync.handoffs.test.ts`の、限数で受託が終わるとしていた4件
+（`SHR-DEC-122`による。今ある試験は、ほかに変えていない）。
+
+検査（2026-12-19。commitの前の作業ツリー。1つずつ流した）:
+
+| 検査                                     | 結果                                       |
+| ---------------------------------------- | ------------------------------------------ |
+| `npm run typecheck`                      | 通過                                       |
+| `npm run lint`                           | 通過（warning 0件）                        |
+| 整形の検査（`.claude/`を除いた指定）     | 通過                                       |
+| `npm run test:encoding`                  | 通過（1499 file）                          |
+| `npm run verify:architecture`            | 通過（495 file。baselineの例外は0件）      |
+| `npm run verify:test-project-membership` | 通過（425 file）                           |
+| `npm run test:unit`                      | 4633件通過、70件skip（emulatorが要る試験） |
+| `npm run test:integration`               | 1885件通過、88件skip                       |
+| `npm run test:worker`                    | 309件通過                                  |
+| `npm run test:sharing-rules`             | 358件通過（rulesは、変えていない）         |
+| `npm run test:sharing-client`            | 70件通過                                   |
+| `npm run test:sharing-browser`           | 37件通過（5.2分。再試行なし）              |
+
+- 新しいspecは、通るまでに2回、試験の書き方を直した（放射状メニューの項目の名前、「記録」のbuttonの
+  指定）。製品のcodeは、その間、変えていない。
+- 構成の検査（`application-startup-no-sharing-screens`）で、最初に作った新しい部品のfileが、起動時の
+  bundleへ入ってはならない所に当たったので、既に入っている`SharingHandoffMark.tsx`へ移した（policyは、
+  変えていない）。
+- 画面の画像5枚を、`artifacts/ui-shots-stage8/`に置いた（gitには入れていない）。
+- 実行していないもの: 性能の測定（**性能未確認**。`SharingEntrustedRemainingMark`を、listの行の
+  cardへ足した。追っているroomの外では、contextを1つ読むだけである）、`npm run quality`、実際の端末での
+  確認。`npm run test:a11y`と`npm run test:browser:functional`は、commitの後の作業ツリーで流し、下へ
+  書き足す。

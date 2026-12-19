@@ -1,0 +1,345 @@
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import {
+  EVENT,
+  HOST_NAME,
+  MEMBER_NAME,
+  closePanel,
+  newDevice,
+  openApp,
+  openInviteAndSignIn,
+  openSharingOfOpenEvent,
+  openSyncPanel,
+  resetServer,
+  restoreEvent,
+  serverDocuments,
+  signIn,
+  syncIcon,
+  type RestoredEventExtras,
+} from "./sharingDevices";
+
+// An item that is bought in part and handed on to a member, on two devices
+// of the real app (SHR-HAND-012, SHR-HAND-013; design 19.7): the button that
+// hands the item over right after the answer about a later sale is recorded,
+// the mark that says how many are left, the form that takes the number
+// bought this time, and the trust that goes on until the planned number is
+// bought (SHR-DEC-121 to 124). Against the Authentication and Firestore
+// emulators with the real rules. Run with `npm run test:sharing-browser`.
+//
+// The event has three items in the spaces 東A-01a to 03a; five of the first
+// are wanted.
+
+interface Device {
+  context: BrowserContext;
+  page: Page;
+}
+
+const EXTRAS: RestoredEventExtras = {
+  item: (index) => (index === 1 ? { quantity: 5 } : {}),
+};
+const PHONE = { width: 375, height: 700 };
+
+const synced = (page: Page, timeout = 60_000) =>
+  expect(syncIcon(page)).toHaveAttribute("data-sync-tone", "synced", {
+    timeout,
+  });
+const openEvent = async (page: Page): Promise<void> => {
+  await page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name: EVENT })).toBeVisible();
+};
+const textOf = (value: unknown): string =>
+  (value as { stringValue?: string } | undefined)?.stringValue ?? "";
+const labelOf = (index: number): string => `サークル${index} / 新刊${index}`;
+const uidOf = async (roomId: string, nickname: string): Promise<string> => {
+  const members = await serverDocuments(`sharingRooms/${roomId}/members`);
+  return (
+    members.find((entry) => textOf(entry.fields.nickname) === nickname)?.id ??
+    ""
+  );
+};
+/** The status of the handoff of a holder's item on the server. */
+const handoffStatus = async (
+  roomId: string,
+  holderUid: string,
+  index: number,
+): Promise<string | null> => {
+  const handoffs = await serverDocuments(`sharingRooms/${roomId}/handoffs`);
+  const found = handoffs.find(
+    (entry) => entry.id === `${holderUid}_item-${index}`,
+  );
+  return found ? textOf(found.fields.status) : null;
+};
+/** What the server holds of an item's purchase record. */
+const serverPurchase = async (
+  roomId: string,
+  index: number,
+): Promise<{ status: string; bought: string | null }> => {
+  const items = await serverDocuments(`sharingRooms/${roomId}/items`);
+  const fields = items.find((entry) => entry.id === `item-${index}`)?.fields;
+  const bought = fields?.limitedPurchasedQuantity as
+    | { integerValue?: string }
+    | undefined;
+  return {
+    status: textOf(fields?.purchaseStatus),
+    bought: bought?.integerValue ?? null,
+  };
+};
+
+const row = (page: Page, index: number): Locator =>
+  page.locator(`[data-item-id="item-${index}"]`).first();
+const statusButton = (page: Page, index: number, label: string): Locator =>
+  row(page, index).getByRole("button", {
+    name: `Current status: ${label}. Click to change.`,
+    exact: true,
+  });
+const remainingMark = (page: Page, index: number): Locator =>
+  row(page, index).getByTestId("sharing-entrusted-remaining");
+const entrustedMark = (page: Page): Locator =>
+  page.getByTestId("sharing-sync-entrusted-mark");
+const quantityDialog = (page: Page): Locator =>
+  page.getByRole("dialog", { name: "限数購入の数量" });
+const distributionCheck = (page: Page): Locator =>
+  page.getByRole("dialog", { name: "事後通販･頒布可否確認" });
+const giveDialog = (page: Page): Locator =>
+  page.getByTestId("sharing-handoff-give-dialog");
+const placeScreen = (page: Page): Locator =>
+  page.getByTestId("sharing-place-screen");
+/** Inside the width of the phone: not cut off at the left or the right. */
+const insidePhone = async (part: Locator): Promise<void> => {
+  await expect(part).toBeVisible();
+  const box = (await part.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+};
+
+/** The host shares the event; the member joins. Both end in sync. */
+const shareBetween = async (browser: Browser) => {
+  const host: Device = await newDevice(browser, "google-host");
+  const member: Device = await newDevice(browser, "google-member");
+  for (const device of [host, member])
+    await device.context.addInitScript(() =>
+      localStorage.setItem("purchaseStatusControlMode", "radial"),
+    );
+  const errors: string[] = [];
+  for (const device of [host, member])
+    device.page.on("pageerror", (error) => errors.push(error.message));
+
+  await openApp(host.page);
+  await signIn(host.page);
+  await closePanel(host.page);
+  await restoreEvent(host.page, EVENT, "item", true, false, false, [1, 2], {
+    ...EXTRAS,
+  });
+  await openSharingOfOpenEvent(host.page);
+  const create = host.page.getByTestId("sharing-create-room");
+  await create.getByLabel(/ニックネーム/).fill(HOST_NAME);
+  await create.getByRole("button", { name: "共有を始める" }).click();
+  await expect(host.page.getByTestId("sharing-room-phase")).toHaveText(
+    "共有中です。",
+  );
+  const invite = await host.page.getByTestId("sharing-invite-url").inputValue();
+  await closePanel(host.page);
+
+  await openApp(member.page);
+  await restoreEvent(member.page, EVENT, "item", true, false, false, [3], {
+    ...EXTRAS,
+  });
+  await openInviteAndSignIn(member.page, invite);
+  const form = member.page.getByTestId("sharing-join-room");
+  await form.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await form.getByRole("button", { name: "参加する" }).click();
+  const attach = member.page.getByTestId("sharing-attach-room");
+  await attach
+    .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
+    .click();
+  const replace = attach.getByRole("button", { name: "置き換えて結び付ける" });
+  const detail = member.page.getByTestId("sharing-room-detail");
+  await expect(replace.or(detail).first()).toBeVisible();
+  if (await replace.isVisible()) await replace.click();
+  await expect(detail).toBeVisible();
+  await closePanel(member.page);
+  await openEvent(member.page);
+  for (const device of [host, member]) await synced(device.page);
+
+  const rooms = await serverDocuments("sharingRooms");
+  expect(rooms).toHaveLength(1);
+  const roomId = rooms[0].id;
+  const hostUid = await uidOf(roomId, HOST_NAME);
+  return { host, member, errors, roomId, hostUid };
+};
+
+test.beforeEach(resetServer);
+
+test("an item bought in part is handed over after the answer is recorded, shows what is left to the one who received it, and stays held in trust until the planned number is bought", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(420_000);
+  const { host, member, errors, roomId, hostUid } = await shareBetween(browser);
+
+  // ── ホスト：限数にして、「記録後誰かに渡す」 ─────────────────────────
+  await statusButton(host.page, 1, "未購入").click();
+  await host.page
+    .getByRole("radio", { name: "LimitedPurchaseに変更", exact: true })
+    .click();
+  const hostForm = quantityDialog(host.page);
+  await expect(hostForm).toBeVisible();
+  // The host's own item: the form of every item.
+  await expect(hostForm.getByLabel("実購入数")).toBeVisible();
+  await expect(
+    hostForm.getByTestId("limited-purchase-entry-switch"),
+  ).toHaveCount(0);
+  await hostForm.getByLabel("実購入数").fill("2");
+  await hostForm.getByRole("button", { name: "保存" }).click();
+
+  const check = distributionCheck(host.page);
+  await expect(check).toBeVisible();
+  const handOver = check.getByTestId("sharing-handoff-after-check");
+  await expect(handOver).toHaveText("記録後誰かに渡す");
+  await expect(
+    check.getByRole("button", { name: "記録", exact: true }),
+  ).toBeVisible();
+  await expect(check.getByRole("button", { name: "キャンセル" })).toBeVisible();
+  await host.page.screenshot({
+    path: testInfo.outputPath("host-check-hand-over.png"),
+  });
+  // With the keyboard.
+  await handOver.focus();
+  await host.page.keyboard.press("Enter");
+  await expect(check).toBeHidden();
+  const dialog = giveDialog(host.page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("sharing-handoff-give-items")).toContainText(
+    labelOf(1),
+  );
+  await host.page.screenshot({
+    path: testInfo.outputPath("host-give-after-check.png"),
+  });
+  await dialog
+    .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+    .check();
+  await dialog.getByTestId("sharing-handoff-give-submit").click();
+  await expect(dialog.getByTestId("sharing-handoff-give-result")).toContainText(
+    "1件の申し出を送りました。",
+  );
+  await dialog.getByTestId("sharing-handoff-give-close").click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => serverPurchase(roomId, 1), { timeout: 30_000 })
+    .toEqual({ status: "LimitedPurchase", bought: "2" });
+  expect(await handoffStatus(roomId, hostUid, 1)).toBe("open");
+  // The host's own item has no mark of what is left.
+  await expect(remainingMark(host.page, 1)).toHaveCount(0);
+
+  // ── メンバー（スマートフォンの幅）：受けて、残りの印を見る ──────────
+  await member.page.setViewportSize(PHONE);
+  await openApp(member.page);
+  await openEvent(member.page);
+  await synced(member.page);
+  const section = (await openSyncPanel(member.page)).getByTestId(
+    "sharing-handoffs",
+  );
+  await expect(section.getByTestId("sharing-handoffs-incoming")).toContainText(
+    labelOf(1),
+    { timeout: 30_000 },
+  );
+  await section.locator('[data-handoff-step="accept"]').click();
+  const place = placeScreen(member.page);
+  await expect(place).toBeVisible({ timeout: 30_000 });
+  await place.getByTestId("sharing-place-close").click();
+  await expect(place).toBeHidden();
+
+  await expect(entrustedMark(member.page)).toContainText("託1");
+  const mark = remainingMark(member.page, 1);
+  await expect(mark).toContainText("託 残り3");
+  await expect(mark).toHaveAttribute(
+    "title",
+    "受託アイテムです。予定5のうち、残りは3です",
+  );
+  await insidePhone(mark);
+  await row(member.page, 1).scrollIntoViewIfNeeded();
+  await member.page.screenshot({
+    path: testInfo.outputPath("member-row-remaining.png"),
+  });
+
+  // ── 今回の購入数を入れる（1冊） ─────────────────────────────────────
+  await row(member.page, 1).getByRole("button", { name: "2/5" }).click();
+  const form = quantityDialog(member.page);
+  await expect(form).toBeVisible();
+  await expect(form.getByTestId("limited-purchase-previous")).toHaveText(
+    "これまでの購入数 2",
+  );
+  const added = form.getByLabel("今回の購入数");
+  await expect(added).toBeFocused();
+  await expect(added).toHaveValue("");
+  await added.fill("1");
+  await expect(form.getByTestId("limited-purchase-total")).toHaveText(
+    "合計 3 ／ 予定 5（残り 2）",
+  );
+  await insidePhone(added);
+  await insidePhone(form.getByTestId("limited-purchase-entry-switch"));
+  await insidePhone(form.getByRole("button", { name: "保存" }));
+  await member.page.screenshot({
+    path: testInfo.outputPath("member-form-this-time.png"),
+  });
+  // To the sum and back, with the keyboard.
+  const entrySwitch = form.getByTestId("limited-purchase-entry-switch");
+  await expect(entrySwitch).toHaveText("合計で入力する");
+  await entrySwitch.focus();
+  await member.page.keyboard.press("Enter");
+  await expect(form.getByLabel("実購入数")).toHaveValue("2");
+  await expect(form.getByLabel("実購入数")).toBeFocused();
+  await expect(entrySwitch).toHaveText("今回の購入数で入力する");
+  await member.page.screenshot({
+    path: testInfo.outputPath("member-form-total.png"),
+  });
+  await entrySwitch.click();
+  await expect(form.getByLabel("今回の購入数")).toHaveValue("1");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toBeHidden();
+  // Not asked about a later sale again: the item was bought in part before.
+  await expect(distributionCheck(member.page)).toHaveCount(0);
+
+  await expect
+    .poll(() => serverPurchase(roomId, 1), { timeout: 30_000 })
+    .toEqual({ status: "LimitedPurchase", bought: "3" });
+  await expect(mark).toContainText("託 残り2");
+  // The change has rested for longer than it is judged after: the item is
+  // still held in trust (SHR-DEC-122).
+  await member.page.waitForTimeout(6_000);
+  expect(await handoffStatus(roomId, hostUid, 1)).toBe("accepted");
+  await expect(entrustedMark(member.page)).toContainText("託1");
+  await expect(mark).toContainText("託 残り2");
+
+  // ── 残りを買い終える（2冊）→ 購入済 → 受託が終わる ─────────────────
+  await row(member.page, 1).getByRole("button", { name: "3/5" }).click();
+  await expect(form.getByTestId("limited-purchase-previous")).toHaveText(
+    "これまでの購入数 3",
+  );
+  await form.getByLabel("今回の購入数").fill("2");
+  await expect(form.getByTestId("limited-purchase-total")).toHaveText(
+    "合計 5 ／ 予定 5（残りなし）",
+  );
+  await form.getByRole("button", { name: "保存" }).click();
+  await member.page.getByRole("button", { name: "購入済にする" }).click();
+  await expect(form).toBeHidden();
+  await expect(statusButton(member.page, 1, "購入済")).toBeVisible();
+  await expect
+    .poll(() => handoffStatus(roomId, hostUid, 1), { timeout: 30_000 })
+    .toBe("done");
+  await expect(entrustedMark(member.page)).toHaveCount(0);
+  await expect(mark).toHaveCount(0);
+  expect((await serverPurchase(roomId, 1)).status).toBe("Purchased");
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
