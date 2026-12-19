@@ -101,7 +101,7 @@ import {
 import PostEventDistributionCheckDialog, {
   type PostEventDistributionCheckMode,
 } from "./PostEventDistributionCheckDialog";
-import { postEventHandOverAction } from "./postEventHandOver";
+import { postEventHandOverFor } from "./postEventHandOver";
 import {
   type PostEventDistributionAnswer,
   upsertPostEventDistributionRemark,
@@ -3525,7 +3525,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         targets={postEventDistributionCheckContext?.targets ?? []}
         onCancel={handlePostEventDistributionCheckCancel}
         onApply={handlePostEventDistributionCheckApply}
-        extraAction={postEventHandOverAction}
+        extraAction={postEventHandOverFor(getLatestItemById)}
       />
     </>
   );

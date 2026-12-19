@@ -138,7 +138,7 @@ import {
 import PostEventDistributionCheckDialog, {
   type PostEventDistributionCheckMode,
 } from "./PostEventDistributionCheckDialog";
-import { postEventHandOverAction } from "./postEventHandOver";
+import { postEventHandOverFor } from "./postEventHandOver";
 import {
   type PostEventDistributionAnswer,
   upsertPostEventDistributionRemark,
@@ -3256,7 +3256,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
       targets={postEventDistributionCheckContext?.targets ?? []}
       onCancel={handlePostEventDistributionCheckCancel}
       onApply={handlePostEventDistributionCheckApply}
-      extraAction={postEventHandOverAction}
+      extraAction={postEventHandOverFor(getLatestItemById)}
     />
   );
   if (allVisits.length === 0) {

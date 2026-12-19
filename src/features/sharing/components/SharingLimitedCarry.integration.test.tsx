@@ -14,6 +14,7 @@ import PostEventDistributionCheckDialog, {
   type PostEventDistributionCheckExtraAction,
   type PostEventDistributionCheckMode,
 } from "../../../components/PostEventDistributionCheckDialog";
+import { postEventHandOverFor } from "../../../components/postEventHandOver";
 import {
   createFakeSharingWorld,
   type FakeSharingWorld,
@@ -660,6 +661,44 @@ describe("記録後誰かに渡す, where the answer about a later sale is recor
         .getAllByRole("button")
         .map((element) => element.textContent),
     ).toEqual(["キャンセル", "記録"]);
+  });
+
+  // The list and the focus mode give the screen the action through
+  // `postEventHandOverFor`, with a way to read an item again: the screen
+  // keeps the items as they were when it was opened ("全売切" of a space
+  // opens it with the items as they were before the press).
+  describe("as the list and the focus mode add it", () => {
+    const renderAsAdded = (targets: ShoppingItem[]) => {
+      renderScreen(
+        host,
+        "host",
+        <Check
+          targets={targets}
+          mode="bulk"
+          onApply={vi.fn()}
+          extraAction={postEventHandOverFor((id) => host.item(id))}
+        />,
+      );
+    };
+
+    it("is not offered for an item that was bought in part when the screen opened and is sold out now", () => {
+      const asOpened = host.item("a")!;
+      expect(asOpened.purchaseStatus).toBe("LimitedPurchase");
+      host.edit("a", { purchaseStatus: "SoldOut" });
+      renderAsAdded([asOpened, host.item("b")!]);
+      expect(check()).toBeInTheDocument();
+      expect(button()).toBeNull();
+    });
+
+    it("is offered for an item that is bought in part now, whatever it was when the screen opened", () => {
+      const asOpened = { ...host.item("a")!, purchaseStatus: "None" as const };
+      renderAsAdded([asOpened]);
+      expect(button()).not.toBeNull();
+      fireEvent.click(button()!);
+      expect(
+        within(giveDialog()!).getByTestId("sharing-handoff-give-items"),
+      ).toHaveTextContent(A_LABEL);
+    });
   });
 
   // The screen of one item. (The screen of several items has checkboxes

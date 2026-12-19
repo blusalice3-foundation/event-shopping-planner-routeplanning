@@ -125,6 +125,8 @@ const insidePhone = async (part: Locator): Promise<void> => {
 const shareBetween = async (
   browser: Browser,
   extras: RestoredEventExtras = EXTRAS,
+  withMap = false,
+  hostOrder: readonly number[] = [1, 2],
 ) => {
   const host: Device = await newDevice(browser, "google-host");
   const member: Device = await newDevice(browser, "google-member");
@@ -139,9 +141,18 @@ const shareBetween = async (
   await openApp(host.page);
   await signIn(host.page);
   await closePanel(host.page);
-  await restoreEvent(host.page, EVENT, "item", true, false, false, [1, 2], {
-    ...extras,
-  });
+  await restoreEvent(
+    host.page,
+    EVENT,
+    "item",
+    true,
+    withMap,
+    false,
+    hostOrder,
+    {
+      ...extras,
+    },
+  );
   await openSharingOfOpenEvent(host.page);
   const create = host.page.getByTestId("sharing-create-room");
   await create.getByLabel(/ニックネーム/).fill(HOST_NAME);
@@ -153,7 +164,7 @@ const shareBetween = async (
   await closePanel(host.page);
 
   await openApp(member.page);
-  await restoreEvent(member.page, EVENT, "item", true, false, false, [3], {
+  await restoreEvent(member.page, EVENT, "item", true, withMap, false, [3], {
     ...extras,
   });
   await openInviteAndSignIn(member.page, invite);
@@ -597,3 +608,207 @@ for (const mode of ["execute list", "focus mode"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+/** The row of an item on the answer screen for several items. */
+const answerRow = (check: Locator, title: string): Locator =>
+  check
+    .locator("div")
+    .filter({ has: check.page().getByLabel(`${title}の回答内容`) })
+    .last();
+/** The host marks the first item as bought in part (2 of 5), and leaves the answer screen. */
+const buyFirstInPart = async (page: Page): Promise<void> => {
+  await statusButton(page, 1, "未購入").click();
+  await page
+    .getByRole("radio", { name: "LimitedPurchaseに変更", exact: true })
+    .click();
+  const form = quantityDialog(page);
+  await expect(form).toBeVisible();
+  await form.getByLabel("実購入数").fill("2");
+  await form.getByRole("button", { name: "保存" }).click();
+  const check = distributionCheck(page);
+  await expect(check).toBeVisible();
+  await check.getByRole("button", { name: "キャンセル" }).click();
+  await expect(check).toBeHidden();
+};
+
+test("on the answer screen for several items, only the chosen items are handed over", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(420_000);
+  const { host, errors, roomId, hostUid } = await shareBetween(
+    browser,
+    SAME_SPACE,
+  );
+
+  await host.page
+    .getByRole("button", { name: "全限数", exact: true })
+    .first()
+    .click();
+  const form = quantityDialog(host.page);
+  for (let count = 0; count < 2; count += 1) {
+    await expect(form).toBeVisible();
+    const target = form.getByText(/^対象: 新刊[12]$/);
+    const asked = (await target.textContent()) ?? "";
+    await form.getByLabel("実購入数").fill("2");
+    await form.getByRole("button", { name: "保存" }).click();
+    if (count === 0) await expect(target).not.toHaveText(asked);
+  }
+
+  const check = distributionCheck(host.page);
+  await expect(check).toBeVisible();
+  const handOver = check.getByTestId("sharing-handoff-after-check");
+  await expect(handOver).toBeVisible();
+  // The second item is not chosen: its answer is not recorded, and it is
+  // not handed over.
+  await answerRow(check, "新刊2").getByRole("checkbox").uncheck();
+  await expect(check.getByLabel("新刊2の回答内容")).toBeDisabled();
+  await expect(handOver).toBeVisible();
+  await check.getByLabel("新刊1の回答内容").selectOption({ index: 1 });
+  await host.page.screenshot({
+    path: testInfo.outputPath("bulk-one-chosen.png"),
+  });
+  await handOver.click();
+  await expect(check).toBeHidden();
+
+  const dialog = giveDialog(host.page);
+  await expect(dialog).toBeVisible();
+  const items = dialog.getByTestId("sharing-handoff-give-items");
+  await expect(items).toContainText("新刊1");
+  await expect(items).not.toContainText("新刊2");
+  await dialog
+    .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+    .check();
+  await dialog.getByTestId("sharing-handoff-give-submit").click();
+  await expect(dialog.getByTestId("sharing-handoff-give-result")).toContainText(
+    "1件の申し出を送りました。",
+  );
+  await dialog.getByTestId("sharing-handoff-give-close").click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => handoffStatus(roomId, hostUid, 1), { timeout: 30_000 })
+    .toBe("open");
+  expect(await serverDocuments(`sharingRooms/${roomId}/handoffs`)).toHaveLength(
+    1,
+  );
+  // Both are bought in part all the same.
+  for (const index of [1, 2])
+    await expect
+      .poll(() => serverPurchase(roomId, index), { timeout: 30_000 })
+      .toEqual({ status: "LimitedPurchase", bought: "2" });
+
+  expect(errors).toEqual([]);
+});
+
+// "全売切" of a space that has an item bought in part. In the list and at a
+// visit of the focus mode the item bought in part is left as it is and is
+// not asked about: the screen has the other items only, and they are sold
+// out, so there is nothing to hand over.
+for (const mode of ["execute list", "focus mode"] as const) {
+  test(`全売切 of a space with an item bought in part does not offer to hand anything over, in the ${mode}`, async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(420_000);
+    const { host, errors, roomId } = await shareBetween(browser, SAME_SPACE);
+    await buyFirstInPart(host.page);
+    const footer = host.page.locator("#focus-mode-footer");
+    if (mode === "focus mode") {
+      await host.page.getByTitle("集中モード", { exact: true }).click();
+      await expect(footer).toBeVisible();
+    }
+
+    await host.page
+      .getByRole("button", { name: "全売切", exact: true })
+      .first()
+      .click();
+    const check = distributionCheck(host.page);
+    await expect(check).toBeVisible();
+    await expect(check.getByLabel("新刊2の回答内容")).toBeVisible();
+    await expect(check.getByLabel("新刊1の回答内容")).toHaveCount(0);
+    await expect(check.getByTestId("sharing-handoff-after-check")).toHaveCount(
+      0,
+    );
+    await host.page.screenshot({
+      path: testInfo.outputPath("sold-out-with-part.png"),
+    });
+    await check.getByRole("button", { name: "記録", exact: true }).click();
+    await expect(check).toBeHidden();
+
+    await expect
+      .poll(() => serverPurchase(roomId, 2), { timeout: 30_000 })
+      .toEqual({ status: "SoldOut", bought: null });
+    expect(await serverPurchase(roomId, 1)).toEqual({
+      status: "LimitedPurchase",
+      bought: "2",
+    });
+    expect(
+      await serverDocuments(`sharingRooms/${roomId}/handoffs`),
+    ).toHaveLength(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+// A space opened for a while from a cell of the map of the focus mode shows
+// all its items; "全売切" there marks the one bought in part as sold out too,
+// and the screen asks about both. Nothing of them is bought in part any
+// more: there is nothing to hand over.
+test("全売切 of a space opened from the map of the focus mode marks the item bought in part as sold out, and does not offer to hand it over", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(420_000);
+  // The host walks 東A-03a first: the space of the first two items is not
+  // the one of the visit, and can be opened for a while.
+  const { host, errors, roomId } = await shareBetween(
+    browser,
+    SAME_SPACE,
+    true,
+    [3, 1, 2],
+  );
+  await buyFirstInPart(host.page);
+  await host.page.getByTitle("集中モード", { exact: true }).click();
+  await expect(host.page.locator("#focus-mode-footer")).toBeVisible();
+  await host.page.getByTitle("マップを表示", { exact: true }).click();
+  await expect(host.page.locator("canvas").first()).toBeVisible();
+  await host.page.screenshot({ path: testInfo.outputPath("focus-map.png") });
+  // The cell of 東A-1 on the map of the test event: the cells are one under
+  // the other, near the middle of the left half of the window of the test
+  // (1280 x 720). The popup says which cell was pressed.
+  const anyPopup = host.page.getByRole("dialog", { name: /東A-\d+のアイテム/ });
+  const popup = host.page.getByRole("dialog", { name: "東A-1のアイテム" });
+  for (const y of [438, 372, 405, 471, 504, 339, 537]) {
+    await host.page.mouse.click(307, y);
+    const opened = await anyPopup
+      .waitFor({ state: "visible", timeout: 1_500 })
+      .then(() => true)
+      .catch(() => false);
+    if (!opened) continue;
+    if (await popup.isVisible()) break;
+    await anyPopup.getByRole("button", { name: "閉じる" }).first().click();
+    await expect(anyPopup).toBeHidden();
+  }
+  await expect(popup).toBeVisible();
+  await popup.getByRole("button", { name: "東A-01aに一時移動" }).click();
+  await expect(host.page.getByText("一時表示・全フェーズ")).toBeVisible();
+
+  await host.page
+    .getByRole("button", { name: "全売切", exact: true })
+    .first()
+    .click();
+  const check = distributionCheck(host.page);
+  await expect(check).toBeVisible();
+  await expect(check.getByLabel("新刊1の回答内容")).toBeVisible();
+  await expect(check.getByLabel("新刊2の回答内容")).toBeVisible();
+  await expect(check.getByTestId("sharing-handoff-after-check")).toHaveCount(0);
+  await host.page.screenshot({
+    path: testInfo.outputPath("map-space-sold-out.png"),
+  });
+  await check.getByRole("button", { name: "記録", exact: true }).click();
+  await expect(check).toBeHidden();
+  for (const index of [1, 2])
+    await expect
+      .poll(() => serverPurchase(roomId, index), { timeout: 30_000 })
+      .toEqual({ status: "SoldOut", bought: null });
+  expect(await serverDocuments(`sharingRooms/${roomId}/handoffs`)).toHaveLength(
+    0,
+  );
+  expect(errors).toEqual([]);
+});

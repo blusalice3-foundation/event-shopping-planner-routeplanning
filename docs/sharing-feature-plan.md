@@ -5767,5 +5767,67 @@ focus mode）。試験のeventの1つ目と2つ目のitemを、同じスペー�
 性能は、未確認のままである。
 
 残る点: 複数のitemの画面で、一部のitemだけを選んで押すこと、「全売切」で開く画面に限数のitemが
-混ざる場合は、integrationの試験では見ているが、実際のappの画面の試験は、無い。今回より前からある、
-この画面のcheckboxに名前が無い点（axeの`label`）は、直していない（11.25）。
+混ざる場合は、integrationの試験では見ているが、実際のappの画面の試験は、無い（同じ日に足した。
+11.28）。今回より前からある、この画面のcheckboxに名前が無い点（axeの`label`）は、直していない（11.25）。
+
+### 11.28 残っていた画面の試験と、見つけて直した不具合（2026-12-19）
+
+利用者の指示（2026-12-19）: 「まだ実際の画面の試験が無いものを対処したいと思います」。11.27の
+「残る点」の2つである。
+
+見つけて直した不具合（段8で作った「記録後誰かに渡す」の不具合。決定の番号は、振っていない。設計19.7の
+「売切だけのときは、出ない」のとおりに直しただけで、動きを決め直した点が無いため）:
+
+- 「全売切」で開く画面を調べると、限数のitemが画面に入る道が、1つだけあった。focus modeで、地図の
+  マスから、訪問先でないスペースを一時的に開いたとき（「一時表示・全フェーズ」）の「全売切」は、
+  限数のitemも売切にし（買った数は消える）、押す前のitemのまま、「事後通販･頒布可否確認」の画面を
+  開く。buttonは、画面が持つ、開いたときのitemで決めていたので、売切にした直後のitemに
+  「記録後誰かに渡す」が出て、押すと、売切のitemを申し出る画面が開いた。
+- 直し方: buttonが、itemの今の状態で決めるようにした。`src/components/postEventHandOver.tsx`の
+  `postEventHandOverAction`を、itemを読み直す関数を受け取る`postEventHandOverFor`に改め、
+  `src/components/ShoppingList.tsx`と`src/components/FocusMode.tsx`が、今ある`getLatestItemById`を渡す
+  （それぞれ、importの1行と、渡す1行）。`postEventHandOver.tsx`は、`LimitedPurchaseDialog.tsx`と同じく、
+  試験でも共有の部品を読むようにした（機能フラグがOFFのbuildに入らないことは、同じ）。
+- listの「全売切」と、focus modeの訪問先の「全売切」は、限数のitemを変えず、画面にも出さない
+  （今ある動き）。この2つでは、直す前から、buttonは出なかった。
+
+足した試験:
+
+- `tests/sharing-browser/sharing-limited-carry.spec.ts`へ4つ（specは、8件になった）。
+  - 複数のitemの画面で、一部のitemだけを選んで押すと、選んだitemだけが申し出られること。
+  - 限数のitemがあるスペースの「全売切」で、buttonが出ず、限数のitemが変わらないこと（listの「実行」
+    modeと、focus modeの訪問先）。
+  - focus modeの地図のマスから開いたスペースの「全売切」で、2つのitemが売切になり、buttonが出ない
+    こと。修正を外して流すと、この試験だけが、buttonが出て落ちることを、確かめた（7件通過、1件失敗。
+    その後、修正を戻した）。
+- `src/components/FocusMode.postEventHandOver.integration.test.tsx`（新規。2件）と、
+  `SharingLimitedCarry.integration.test.tsx`へ2件（検証計画6.2f）。
+
+共有機能の外のcodeに触れた所: `ShoppingList.tsx`と`FocusMode.tsx`の、上の2行ずつ（段8で足した行を、
+改めた）。listの行、地図を描くcode、focus modeの応答の計算、`src/App.tsx`、rulesは、変えていない。
+共有していないeventと、機能フラグがOFFのbuildでは、動きは変わらない。
+
+検査（commitの前の作業ツリー。1つずつ流した）:
+
+| 検査                                     | 結果                                  |
+| ---------------------------------------- | ------------------------------------- |
+| `npm run typecheck`                      | 通過                                  |
+| `npm run lint`                           | 通過（warning 0件）                   |
+| 整形の検査（`.claude/`を除いた指定）     | 通過                                  |
+| `npm run test:encoding`                  | 通過                                  |
+| `npm run verify:architecture`            | 通過（495 file。baselineの例外は0件） |
+| `npm run verify:test-project-membership` | 通過（426 file）                      |
+| `npm run test:unit`                      | 4633件通過、70件skip                  |
+| `npm run test:integration`               | 1889件通過、88件skip                  |
+| `npm run test:worker`                    | 309件通過                             |
+| `npm run test:sharing-browser`           | 44件通過（6.2分。再試行なし）         |
+
+- `npm run test:sharing-rules`と`npm run test:sharing-client`は、流し直していない（rulesと、共有の
+  dataのcodeを、変えていないため。結果は、11.25のまま）。
+- 地図の試験は、通るまでに3回、試験の書き方を直した（押す場所、今の訪問先へは一時移動できないこと、
+  閉じるbuttonの指定）。
+- 実行していないもの: 性能の測定（**性能未確認**）、`npm run quality`、実際の端末での確認。
+  `npm run test:a11y`と`npm run test:browser:functional`は、commitの後の作業ツリーで流し、下へ書き足す。
+
+残る点: 今回より前からある、複数のitemの画面のcheckboxに名前が無い点（axeの`label`）は、直して
+いない（11.25）。

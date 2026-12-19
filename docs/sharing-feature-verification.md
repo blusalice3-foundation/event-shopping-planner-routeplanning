@@ -1669,8 +1669,26 @@ clientとemulator（`npm run test:sharing-client`。段4）:
   渡す」が出る。itemを1つも選んでいない間は、出ない。押すと、相手を選ぶdialogに2つのitemが並び、
   相手を1回選ぶと、「2件の申し出を送りました。」と出て、2つの申し出がserverへ書かれる（`open`）。
   2つのitemは、serverでも、買った数2の限数である。focus modeは、閉じた後も残る。
-- 作っていない試験: listの画面とfocus modeの画面そのものへ、「記録後誰かに渡す」を置いたintegration
-  （2つの画面は、同じ1行で、同じ部品を渡している。どちらの画面も、上のbrowserの試験で通る）。
+- 同じspecの5つ目から8つ目の試験（2026-12-19に足した。計画書11.28）:
+  - 複数のitemの画面で、2つ目のitemの選択を外し、1つ目だけ回答を選んで「記録後誰かに渡す」を押すと、
+    相手を選ぶdialogに1つ目だけが並び、「1件の申し出を送りました。」と出て、serverの申し出が1つで
+    あること（listの「実行」mode）。
+  - 限数（2/5）のitemと、未購入のitemがあるスペースで「全売切」を押すと、画面には未購入だったitem
+    だけが出て、「記録後誰かに渡す」が出ないこと。「記録」の後、serverで、限数のitemは限数のまま、
+    もう1つは売切で、申し出が無いこと（listの「実行」modeと、focus modeの訪問先）。
+  - focus modeの地図のマスから、訪問先でないスペースを一時的に開き（「一時表示・全フェーズ」）、
+    「全売切」を押すと、画面に2つのitemが出て、「記録後誰かに渡す」が出ないこと。「記録」の後、
+    serverで、2つとも売切で、申し出が無いこと。この試験は、直す前のcodeでは、buttonが出て、落ちる
+    （修正を外して流し、確かめた）。
+- `components/FocusMode.postEventHandOver.integration.test.tsx`（integration。新規。2件）: focus modeが、
+  画面へ足す操作へ、itemを読み直す関数を渡すこと。地図のマスから開いたスペースの「全売切」では、
+  画面が持つitemは限数のままで、読み直すと売切であること。訪問先の「全売切」では、限数のitemが
+  画面に入らないこと。
+- `components/SharingLimitedCarry.integration.test.tsx`へ足した2件: listとfocus modeが足す形
+  （`postEventHandOverFor`）で、画面を開いたときに限数で、今は売切のitemには、buttonが出ないこと。
+  開いたときの状態に関わらず、今、限数のitemには、出ること。
+- 作っていない試験: listの画面そのものへ、「記録後誰かに渡す」を置いたintegration（listとfocus modeは、
+  同じ1行で、同じ部品を渡している。どちらの画面も、上のbrowserの試験で通る）。
   機能フラグがOFFのbuildで、新しい部品が入らないことは、今ある`test:a11y`・`test:browser:functional`
   （共有を無効にしたbuild）が通ることで見る。
 

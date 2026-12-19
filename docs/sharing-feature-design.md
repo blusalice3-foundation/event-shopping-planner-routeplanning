@@ -3051,6 +3051,13 @@ server契約と手順は、protocol 3.13、4.5、5.11にある。clientの構成
   隠しているときは、出ない」と書いたのは、誤りだった。計画書11.26）。同期のiconが画面に無いのは、
   共有を止められて読むだけになったevent（`sharedEventReadOnly`）と、iconのcodeを読み込み終える前の
   短い間だけである。
+  - 限数かどうかは、itemの今の状態で決める（2026-12-19に直した。計画書11.28）。画面は、開いたときの
+    itemを持ち続ける。focus modeで、地図のマスから一時的に開いたスペース（全フェーズの表示）の
+    「全売切」は、限数だったitemも売切にしたうえで、押す前のitemのまま、画面を開く。開いたときの
+    状態で決めていたので、売切にした直後のitemに、buttonが出ていた。`ShoppingList.tsx`と
+    `FocusMode.tsx`が、itemを読み直す関数（どちらも、今ある`getLatestItemById`）を、共有の操作を作る
+    関数（`postEventHandOverFor`）へ渡し、buttonは、読み直したitemで決める。listの「全売切」と、
+    focus modeの訪問先の「全売切」は、限数のitemを変えず、画面にも出さないので、buttonは出ない。
 - 受託アイテムのwindowの説明の文を改めた（`SHR-DEC-125`）。
 
 変えないもの:
