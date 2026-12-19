@@ -3453,7 +3453,8 @@ production用projectには、触れていない。pushもしていない。
 確定は、11.12。段4の判断が要る点への答えは、11.13。段5は、11.14。段5の判断が要る点への答えは、
 11.15。段6は、11.16。段6の後の、スマートフォン表示での確認は、11.17。段7は、11.22と11.23。段8は、
 11.25から11.28。段9は、11.29。段10は、11.30と11.31）。
-test用projectでの確認と、productionの切り替え（段11）は、**行っていない**（別の承認が要る）。
+test用projectでの確認と、productionの切り替え（段11）は、**行っていない**（別の承認が要る）。段11の
+準備（mainの取り込み、`sharing-fs-v3`用の手順、rehearsalの計画と道具）は、2026-12-20に行った（11.32）。
 段6の画面の文は、2026-12-18に、利用者が確かめて確定した（11.21、`SHR-DEC-100`）。
 段7の画面の文は、2026-12-19に、利用者が確かめて確定した（`SHR-DEC-103`）。段7の、利用者の判断が
 要る点も、同じ日に決まり、実装へ反映した（`SHR-DEC-104`〜`119`。11.23）。
@@ -3519,7 +3520,7 @@ test用projectでの確認と、productionの切り替え（段11）は、**行�
 | 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 済（11.25）      |
 | 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 済（11.29）      |
 | 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 済（11.30）      |
-| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.7）                                                                                                    | 運用計画の手順                                         | 未着手           |
+| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v2からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.7）                                                                                                    | 運用計画の手順                                         | 未着手           |
 
 - 段1から段3（追加）と、段4から段6（受け渡し）は、段1のrulesを除けば、互いに独立している。
 - 段7から段9は、段6の後でないと作れない。段9は、買い物の操作の中心の計算（実行列の「残り」）に
@@ -3549,6 +3550,9 @@ test用projectでの確認と、productionの切り替え（段11）は、**行�
 
 ### 11.4 productionの切り替えの方針
 
+- 2026-12-20の訂正: この節は、2026-12-17に書いたままである。その後、`sharing-fs-v2`は、mainへ入り
+  （`f624662`）、利用者の報告（2026-12-20）では、productionも、`sharing-fs-v2`への切り替えを済ませて
+  いる。切り替えは、`sharing-fs-v2`から`sharing-fs-v3`になる。手順は、運用計画15章に書いた（11.32）。
 - productionは、`sharing-fs-v1`のままである（2026-12-16に公開した版）。`sharing-fs-v2`（10章）は、
   mainへ入れていない。
 - productionの切り替えは、`sharing-fs-v1`から`sharing-fs-v3`への1回とする。運用計画14章の、
@@ -6184,3 +6188,90 @@ projectで使ったread、write、deleteの数を見てから、利用者へ尋�
 
 検査: `npx prettier --check`（変えた文書）と`npm run test:encoding`は、通過。codeを変えていないので、
 ほかの検査は、流し直していない（結果は、11.30の値のままである）。次の決定の番号は、`SHR-DEC-138`である。
+
+### 11.32 段11の準備（2026-12-20）
+
+利用者の指示（「段11の準備へ進める」）で、準備だけを行った。test用projectでの確認（rehearsal）と、
+productionの切り替えは、**行っていない**。どのprojectへも、deployしていない。`sharingConfig/runtime`は、
+書き換えていない。pushしていない。
+
+準備の中で分かったこと（この章の前提が、変わっていた）:
+
+- 11.4と、運用計画14.7は、「productionは`sharing-fs-v1`のまま。`sharing-fs-v2`は、mainへ入れていない」と
+  書いていた。`git fetch`で見ると、`origin/main`は`f624662`で、2026-12-17の16:48に、
+  `claude/sharing-multi-device-recovery`が入っていた（`sharing-fs-v2`）。mainの記録（運用計画14.6）では、
+  同じ日の15:17に、productionへ、v2のrulesが置かれていた（gateは閉じたまま）。その先（受け付ける版の
+  書き換え、v2のclientの配信、gateを開く）の記録は、どのbranchにも無かった。
+- 利用者へ尋ねた結果（2026-12-20。答えは、言葉のまま）: 「v2 への切り替えを済ませた」。productionは、
+  `sharing-fs-v2`で、共有を使える。開発機からは、production用projectを見ていない。行った日時、配信した
+  commit、運用計画14.2の8（確認）と9（後始末）をどこまで行ったかは、聞いていない（運用計画15.5の1）。
+- 帰結: `SHR-DEC-042`の「`sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える」は、当てはまらなく
+  なった。切り替えは、`sharing-fs-v2`から`sharing-fs-v3`になる。段取りの表（11.3）の段11を、「v2から
+  v3」に改めた。11.4と、運用計画14章には、日付を付けた追記で、今の状態を書いた（元の文は、残した）。
+
+利用者が決めた点（例と選択肢を見て。答えは、言葉のまま）:
+
+| 番号          | 尋ねた点                               | 利用者の答え                   | 行ったこと                                               |
+| ------------- | -------------------------------------- | ------------------------------ | -------------------------------------------------------- |
+| `SHR-DEC-138` | mainの変更を、作業branchへ取り込む時期 | 「いま、手元で取り込む」       | 取り込み、検査一式を流し直した（下）                     |
+| `SHR-DEC-139` | test用projectでの確認の範囲            | 「最小＋残ったルームの見え方」 | rehearsalの計画へ入れた（戻す手順は、通さない）          |
+| `SHR-DEC-140` | 確認に使う端末                         | 「前回と同じ（PC＋Android）」  | 同上（hostは開発機のChrome、memberはAndroidのChrome）    |
+| `SHR-DEC-141` | 「誰でも」宛ての申し出の確認           | 「2人で確かめる」              | 同上（同時に受けたときの動きは、実際のserverでは見ない） |
+
+mainの取り込み（`46136c4`。手元だけ）:
+
+- `origin/main`の5 commit（productionへv2のrulesを置いたscriptと記録、`vite`の8.2.6への更新、focus modeの
+  試験の待ちの直し1件、mergeのcommit）を、merge commitで取り込んだ。
+- 衝突は、運用計画の2か所だけだった。どちらの側も、14.6という節を書いていた。mainの「productionでの
+  実施」を14.6のままにし、作業branchの「`sharing-fs-v3`への切り替えの方針」を14.7へ改めた。作業branchの
+  側の参照（この文書の4か所と、運用計画の2か所）を、14.7へ直した。両方の文は、どちらも残した。
+- 製品のcodeの差は、`package.json`と`package-lock.json`（`vite`）、`config/toolchain-versions.json`、
+  `FocusMode.limitedInteraction.integration.test.tsx`（試験の待ち）だけである。
+
+作ったもの:
+
+- 運用計画15章（`sharing-fs-v3`への切り替えの手順の案。前提、何が変わるか、手順、戻し方、決まって
+  いない点、rehearsalの計画）。運用計画の冒頭と14章に、日付を付けた追記。
+- `artifacts/sharing-v3-switch-rehearsal-20261220/README.md`（rehearsalの計画と、記録の用紙。手順の表は、
+  A: v2で共有中の状態を作る、B: 切り替え、C: 残ったv2のroomの見え方、D: v3での確認の18項目、E: 使用量、
+  F: 片付け）。
+- 同じfolderの`rules-cli.mjs`（test用projectへ、v2またはv3のrulesだけを置く。`check`は、手元のfile
+  だけを見る。接続設定のproject IDが、production用のfileのものと同じなら、止まる）。`check`だけを
+  流した: v2は542行（SHA-256の先頭は`5bcc72276fcc`。2026-12-17にproductionへ置いたものと同じ）、v3は
+  689行、index定義は同じ。`deploy-v2`と`deploy-v3`は、実行していない。
+- production用のscript（v3のrulesを置くもの）は、作っていない（運用計画15.3の0-3。mainへ入れるcommitが
+  決まってから作る）。
+
+読んで分かった、手順に関わる点（codeを読んだ結果。実機では、確かめていない）:
+
+- `sharing-fs-v3`のrulesでは、v2のroomの、member文書の更新（`addedItemIds`が無い）と、itemの更新
+  （`createdByUid`が無い）が通らない。v2のroomは、切り替えの後は続けられない。
+- v3のclientは、v2のroomを追わず、「このアプリの版では、この共有を扱えません。アプリを更新してから、
+  もう一度お試しください。」と示す見込みである。v3のclientには、合わない文である（更新しても、その
+  roomは扱えない）。rehearsalで見てから、直すかどうかを、利用者に尋ねる。
+- productionは、今、共有を使えるので、切り替えのときに、開いているroomが、ありうる（v2のrehearsalの
+  ときは、gateが閉じていた）。
+
+検査（`46136c4`に、上の文書と道具を足した作業ツリー。依存は、`npm ci`で入れ直した。`vite`は8.2.6）:
+
+| 検査                                                                      | 結果                               |
+| ------------------------------------------------------------------------- | ---------------------------------- |
+| typecheck、lint、整形（`.claude/`を除く）、`test:encoding`、構成の検査2つ | 通過（文書と道具を足す前に流した） |
+| `test:unit`                                                               | 4676件通過（71件skip）             |
+| `test:integration`                                                        | 1897件通過（88件skip）             |
+| `test:worker`                                                             | 309件通過                          |
+| `test:sharing-rules`                                                      | 358件通過                          |
+| `test:sharing-client`                                                     | 71件通過                           |
+| `test:sharing-browser`                                                    | 45件通過（7.5分。再試行なし）      |
+
+- 件数は、段10の値（11.30）と同じである。
+- 文書と道具を足した後は、変えた文書の整形と、`test:encoding`を流し直した。道具（`rules-cli.mjs`）は、
+  `artifacts/`にあり、lintと整形の対象の外なので、個別に、lint（`--no-ignore`）と整形を見た。
+- commitの後に流すもの（`test:a11y`、`test:browser:functional`）の結果は、下の「commitの後の検査」に
+  書く。
+- 実行していないもの: 性能の測定（**性能未確認**。`vite`の更新を含む）、`npm run quality`、実際の端末と
+  実際のFirestoreでの確認（rehearsalが、それに当たる）。
+
+次に要るもの（どれも、利用者の承認の後）: rehearsalの実行（test用projectへの、rulesのdeploy、buildの
+配置、文書の削除。利用者の、loginと、consoleでの受付設定の書き換え）。その後に、push、PR、merge、
+productionの切り替え（運用計画15.3）。次の決定の番号は、`SHR-DEC-142`である。

@@ -21,6 +21,12 @@
 > 決めた。productionは、`sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの
 > 切り替えは、行わない）。方針を14.7へ足した。`sharing-fs-v3`は、未実装で、手順も、まだ書いていない
 > （2026-12-17に、repositoryのrulesだけを`sharing-fs-v3`にした。どのprojectへも、deployしていない）。
+>
+> 2026-12-20に、`sharing-fs-v3`への切り替えの手順の案と、test用projectでのrehearsalの計画を、15章へ
+> 足した。案であり、15章の手順は、1つも実行していない。同じ日の利用者の報告では、productionは、
+> `sharing-fs-v2`への切り替えを済ませている（15.1）。切り替えは、`sharing-fs-v2`から`sharing-fs-v3`に
+> なる（上の「`sharing-fs-v1`から、1回で」は、当てはまらなくなった）。`sharing-fs-v3`のclientは、
+> 作業branchにある（mainへは、入っていない）。
 
 ## 1. 運用原則
 
@@ -1281,10 +1287,16 @@ repositoryへ書かない。
 branch `claude/sharing-multi-device-recovery`にある（mainへは、入っていない。試験は、検証計画6.2d）。
 残りの手順は、それぞれ、利用者の承認の後に行う。
 
+2026-12-20の追記: 上の段落は、2026-12-17の15時ごろの状態である。その後、同じ日に、branchは、mainへ
+入った（`f624662`）。利用者の報告（2026-12-20）では、5から7（受け付ける版の書き換え、clientの配信、
+gateを開く）も済み、productionは、`sharing-fs-v2`で共有を使える。行った日時、配信したcommit、8と9を
+どこまで行ったかは、記録が無い（15.1）。
+
 2026-12-17の決定による注: productionでは、`sharing-fs-v2`だけの切り替えは、行わない。`sharing-fs-v1`
 から`sharing-fs-v3`へ、1回で切り替える（14.7）。14.1から14.4は、`sharing-fs-v2`への切り替えの案として
 書いたもので、`sharing-fs-v3`用に書き直すまでは、productionで、そのまま使わない。14.5（test用projectでの
-rehearsalの記録）は、そのまま残す。
+rehearsalの記録）は、そのまま残す。この注のうち、「`sharing-fs-v2`だけの切り替えは、行わない」は、
+実際には行われた（上の追記）。`sharing-fs-v3`用の手順は、15章に書いた（2026-12-20）。
 
 ### 14.1 何が変わるか
 
@@ -1436,6 +1448,10 @@ project ID、account、room ID、招待の秘密、配信先のaddressは、書�
 4.15、protocol 3.3、3.5、3.13）は、未実装で、rulesもclientも無い。手順は、まだ書いていない。この節の
 内容は、1つも実行していない。
 
+2026-12-20の追記: この節は、2026-12-17に書いたままである。その後、rulesとclientは、作業branchで
+作り終えた（実行計画11章の段1から段10）。手順は、15章に書いた。下の「`sharing-fs-v1`から、1回で
+切り替える」は、productionが`sharing-fs-v2`になったので、当てはまらない（15.1）。
+
 - productionの切り替えは、`sharing-fs-v1`から`sharing-fs-v3`への1回とする。`sharing-fs-v2`だけの
   切り替えは、productionでは行わない（`SHR-DEC-042`）。roomを終了してもらう作業を、1回で済ませる
   ためである。
@@ -1464,3 +1480,137 @@ project ID、account、room ID、招待の秘密、配信先のaddressは、書�
   `sharing-fs-v3`の切り替えの確認には、読み替えない。14.4の「決まっていない点と、確かめていない
   こと」（残ったroomの扱い、戻し方、Service Workerの更新）は、`sharing-fs-v3`の切り替えでも残る。
 - 決まっていない点: 切り替えの日時と、参加者への連絡の方法（14.4と同じ）。
+
+## 15. `sharing-fs-v3`への切り替え（案。2026-12-20）
+
+状態: 案である。この章の手順は、test用projectでも、production用projectでも、1つも実行していない。
+実行は、1件ずつ、利用者の承認の後に行う。project ID、account、接続設定の値、配信先のaddressは、本書と
+repositoryへ書かない。14.7（2026-12-17の方針）のうち、「`sharing-fs-v1`から`sharing-fs-v3`へ、1回で
+切り替える」は、下の15.1の報告で、当てはまらなくなった。切り替えは、`sharing-fs-v2`から
+`sharing-fs-v3`になる。14.7の、そのほかの方針（前の版のroomは移行しない、test用projectでのrehearsalを
+先に行う、手順は14.2と同じ形にする）は、そのまま使う。
+
+### 15.1 前提（今の状態）
+
+- production（利用者の報告。2026-12-20。開発機からは、production用projectを見ていない）:
+  `sharing-fs-v2`への切り替え（14.2の5から7）は、済んでいる。受け付ける版は`sharing-fs-v2`、配信中の
+  clientは`sharing-fs-v2`、3つのgateは開いていて、共有を使える。rulesは、2026-12-17に置いた
+  `sharing-fs-v2`のものである（14.6）。
+  - 記録が無いもの: 14.2の5から7を行った日時、配信したcommit（mainの`f624662`とみられる）、14.2の8
+    （確認）と9（残ったv1のroomの後始末）をどこまで行ったか、今、開いているroomがあるか。切り替えの
+    前に、利用者に確かめる（15.5の1）。
+- main: 先頭は`f624662`（`sharing-fs-v2`。2026-12-17に、`claude/sharing-multi-device-recovery`が入った）。
+- 作業branch（`claude/sharing-v3-add-client-306aef`）: `sharing-fs-v3`。2026-12-20に、mainを、手元で
+  取り込んだ（`46136c4`。pushしていない）。mainへ入れるには、push、PR、CI、mergeが要る（各承認）。
+- test用project（14.5の終わりの状態のままなら）: rulesは全拒否。Firestoreは、受付設定の文書だけ（3つの
+  gateは`true`、`protocolVersions`は`["sharing-fs-v2"]`）。配信先には、`5703232`（v2）のbuildがある
+  （期限は2026-12-24）。2026-12-20の時点では、見ていない。
+
+### 15.2 何が変わるか（`sharing-fs-v2`から）
+
+- rules（`firebase/firestore.rules`。542行から689行）:
+  - member文書に、`addedItemIds`（そのmemberが足したitemのID。50件まで）が、必須になった。
+  - itemの文書に、`createdByUid`（足した人）が、必須になった。
+  - 共有中のmemberが、itemを1件ずつ作れる。足した人は、自分のitemを、変え、消せる（protocol 3.3、3.5）。
+  - 申し出の文書（`sharingRooms/{roomId}/handoffs/{holderUid}_{itemId}`）が加わった（protocol 3.13）。
+  - index定義（`firebase/firestore.indexes.json`）は、変えていない（2026-12-20に、
+    `artifacts/sharing-v3-switch-rehearsal-20261220/rules-cli.mjs check`で、mainのものと同じと見た）。
+- client: protocol versionが`sharing-fs-v3`になった。作るroomは`sharing-fs-v3`になる。作成と参加の
+  画面の説明に、memberによる追加と、受け渡しの申し出が、参加者全員に見えることが加わった。
+- `sharing-fs-v2`のroomは、移行しない。`sharing-fs-v3`のrulesでは、`addedItemIds`の無いmember文書の
+  更新（最終確認時刻）と、`createdByUid`の無いitemの文書の更新（購入の記録を含む）が通らないので、v2の
+  roomは、切り替えの後は続けられない。
+- 版が合わないときの動き（codeと、unitの結果。`sharing-fs-v3`では、実機で確かめていない）:
+  - `protocolVersions`にv2が無いとき、v2のclientは、同期を始めず、「このアプリの版では、この共有を
+    扱えません。アプリを更新してから、もう一度お試しください。」と示す。
+  - v3のclientは、v2のroomを追わない（送りも受け取りもしない）。同じ文を示す見込みである（v3の
+    clientには、合わない文である。更新しても、そのroomは扱えない。rehearsalで見て、直すかどうかを、
+    利用者に尋ねる。15.5の3）。`protocolVersions`がv2だけの間は、roomを作らない。
+  - どちらの場合も、端末のevent（買い物リスト、地図）は残り、そのまま使える。
+- 端末: 共有専用のdatabaseのversionは、変えていない。`sharing-fs-v3`のclientは、同じdatabaseに、
+  申し出の控え（roomごとに1件）を足す。
+- 無料枠: 5人・300 item・受け渡し50件の1日で、readは、無料枠の約32%である（rulesが参照する分を含む
+  計算。8.6）。同じ規模のroomは、1日に3つまでの見込みである（`sharing-fs-v1`のときの測定では、4つまで）。
+
+### 15.3 手順（案）
+
+rulesとclientを同時に非互換にする変更なので（5章の原則の例外）、gateを閉じた状態で行う。14.2と同じ形で
+ある。「承認」は、1件ずつ、利用者の承認が要る。「利用者」は、利用者自身の操作が要る。
+
+| No. | 作業                                                                                                                              | 区分           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| 0-1 | test用projectでのrehearsal（15.6）                                                                                                | 承認と、利用者 |
+| 0-2 | 作業branchを、mainへ入れる（push、PR、CI、merge）                                                                                 | 承認（各1件）  |
+| 0-3 | production用のscriptを作る（14.6のscriptと同じ制限。`sharing-fs-v3`のrulesを置く。戻し用に、`sharing-fs-v2`のrulesを置く）        | 手元           |
+| 1   | 連絡: 参加者へ、切り替えの日時と、共有中のroomを、作った人が先に終了することを伝える                                              | 利用者         |
+| 2   | 開いているroomの確認: consoleの`sharingRooms`で、`status`が`open`で期限内のroomを数える                                           | 利用者         |
+| 3   | gateを閉じる: `sharingConfig/runtime`の3つを`false`にする（`reason`に、切り替えであることを書く）                                 | 利用者         |
+| 4   | rulesのdeploy: 13.4の「deployの前の確認」（二回確認）を行い、`sharing-fs-v3`のrulesをdeployする                                   | 承認           |
+| 5   | 受け付ける版の書き換え: `protocolVersions`を、`["sharing-fs-v3"]`にする（gateは閉じたまま）                                       | 利用者         |
+| 6   | clientの配信: mainのcommitを、Vercelから手動で配信する（13.5の(イ)）。端末が新しいbuildになったことを、アプリの版の表示で確かめる | 承認と、利用者 |
+| 7   | gateを開く（13.6の順）                                                                                                            | 利用者         |
+| 8   | 確認: 作成、参加、同期、memberによる追加、受け渡し（渡す、受ける、位置を決める）、終了を、実際のaccountで、1回だけ通す            | 承認と、利用者 |
+| 9   | 後始末: 残った`sharing-fs-v2`のroomと、確認に使ったroomの残りを、11章の「consoleでの削除の手順」で削除する                        | 利用者         |
+| 10  | 使用量を読み、記録する（10章）。利用のある日の値を見てから、最終確認時刻を書く間隔を決める（`SHR-DEC-137`）                       | 利用者         |
+
+- 0-2と4の順: 14.2の4は、「mainへ入れたcommitの作業ツリーから」としている。`sharing-fs-v2`のときは、
+  mainへ入る前のcommitから置いた（14.6）。今回は、0-2を先に済ませ、mainのcommitから置く案とする
+  （決まっていない。15.5の2）。
+- 2の注意: productionは、今、共有を使える。開いているroomが、ありうる。残したまま進めると、そのroomは、
+  切り替えの後、読めるが書けない状態になる（15.2）。
+- 6の注意: gateを閉じたまま、loginと、作成が「共有の受付を、運用側で止めています」で止まることを
+  確かめる。appの更新は、開き直して出る「保存して更新準備」を押し、そのappのtabとwindowをすべて
+  閉じてから、開き直す（14.5の注意）。
+- 8は、productionへ、確認用のroomの文書を書く。終わったら、roomを終了し、残りを9で消す。
+- 9の注意: `sharing-fs-v3`のroomには、申し出の文書（`handoffs`）がある。終了の途中で止まったroomには、
+  残ることがある（11章）。
+
+### 15.4 戻し方
+
+- 4より前: 何も変わっていない。gateを開き直せば、元に戻る。
+- 4から6の間（gateは閉じている）: `sharing-fs-v2`のrules（mainの`f624662`のもの。2026-12-17に置いた
+  ものと同じ）をdeployし直し、`protocolVersions`を`["sharing-fs-v2"]`へ戻し、直前のclientを配信し直して
+  （Vercelの画面で、直前のdeploymentへ戻す）から、gateを開く。この間に作られたroomは無いので、dataの
+  不整合は起きない。
+- 7より後（v3のroomが作られた後）: v2のrulesは、`addedItemIds`を持つmember文書と、`createdByUid`を持つ
+  itemの文書の更新を拒否し、申し出の文書は、読み書きとも通さない。戻す前に、gateを閉じ、v3のroomを
+  終了してもらう。終了できないroomは、v2へ戻した後、読めるが書けない。
+- 端末: v2のclientへ戻した端末には、v3のclientが足した、申し出の控えが残る。v2のclientが、それを
+  持った端末で起動することは、確かめていない（共有専用のdatabaseのversionは同じである）。
+- どの場合も、outboxと端末のeventは消さない（7.2）。
+- この戻し方は、test用projectでも、通さない（`SHR-DEC-139`）。
+
+### 15.5 決まっていない点と、確かめていないこと
+
+1. productionの今の状態の細部（15.1の「記録が無いもの」）。
+2. 切り替えの日時と、参加者への連絡の方法。mainへ入れる時期（rehearsalの後、rulesのdeployの前、とする
+   案）。
+3. 終了されないまま残ったv2のroomの見え方と、v3のclientからの終了。rehearsalで見る（15.6）。v3の
+   clientが示す文（「アプリを更新してから」）を直すかどうかは、見た後に、利用者に尋ねる。
+4. Service Workerの更新で、v2のbuildが端末に残る時間（7.1の注意）。tabを開いたままの端末と、installした
+   PWAでは、確かめていない。
+5. 15.4の戻し方。通さない。
+6. 「誰でも」宛ての申し出を、2人が同時に受けたときの動きは、実際のserverでは確かめない
+   （`SHR-DEC-141`。emulatorと、2つのbrowserの試験の結果だけである）。
+7. 最終確認時刻を書く間隔（`SHR-DEC-137`。15.3の10の後に決める）。
+8. 性能（性能未確認）。
+
+### 15.6 test用projectでのrehearsalの計画（2026-12-20。未実施）
+
+計画と、記録の用紙は、`artifacts/sharing-v3-switch-rehearsal-20261220/README.md`にある（手順の表、
+見込み、承認が要る操作、確かめないもの）。productionには、触れない。
+
+- 範囲（`SHR-DEC-139`）: 最小（15.3の3から8に当たる操作と、`sharing-fs-v3`の機能の確認）に、終了しない
+  まま残った`sharing-fs-v2`のroomの見え方を足す。15.4の戻し方は、通さない。
+- 端末（`SHR-DEC-140`）: hostは、開発機のChrome。memberは、USBでつないだAndroidのChrome（別のGoogle
+  account）。loginは、利用者が行う。
+- 「誰でも」宛て（`SHR-DEC-141`）: 2人で確かめる（申し出て、もう1人が受ける所まで）。
+- 切り替え前のclientは、mainの`f624662`（v2）、切り替え後は、作業branchの先頭（v3）。rulesは、
+  `rules-cli.mjs`で置く（`deploy-v2`は`origin/main`のもの、`deploy-v3`は作業ツリーのもの。rulesだけ）。
+- 確かめること（README の表のA〜F）: v2で共有中の状態を作る（1つは終了し、1つは、わざと残す）。gateを
+  閉じ、rules、受け付ける版、clientの順に切り替える。gateを開き、残ったv2のroomの見え方を見る。v3で、
+  作成、参加、同期、memberによる追加、受け渡し（渡す、受ける、断る、取り消す、引き受ける、「誰でも」、
+  受託アイテム、位置を決める画面、限数の引継ぎ）、診断情報、退出と終了での申し出の削除、別の端末での
+  復旧を見る。終わりに、使用量を読み、片付ける。
+- 承認が要る操作: test用projectへの、rulesのdeploy（3回）、配信先へのbuildの配置（2回）、最後の文書の
+  削除。受付設定の文書の書き換え（3回）と、使用量の読み取りは、利用者が、consoleで行う。
