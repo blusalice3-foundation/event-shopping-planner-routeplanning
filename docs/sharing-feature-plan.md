@@ -5939,7 +5939,10 @@ focus mode）。試験のeventの1つ目と2つ目のitemを、同じスペー�
 - `useFollowedRoomId`を消した後は、typecheck、共有のcodeのlint、共有のintegration（540件）を流し直した。
 - 新しいbrowserの試験は、1回目で通った。
 - 実行していないもの: 性能の測定（**性能未確認**）、`npm run quality`、実際の端末での確認。
-  `npm run test:a11y`と`npm run test:browser:functional`は、commitの後の作業ツリーで流し、下へ書き足す。
+- commitの後（`2bddd84`。変更の無い作業ツリー）に流したもの: `npm run test:a11y`は、2件通過。
+  `npm run test:browser:functional`は、628件通過、54件skip（14.5分。再試行なし）。どちらも、共有を
+  無効にしたbuildの検査である（footer、スペース一覧、focus modeの、共有していないときの動きが
+  変わらないことを見る）。
 
 性能を測らないことで残るrisk（`SHR-DEC-056`。11.3）:
 
