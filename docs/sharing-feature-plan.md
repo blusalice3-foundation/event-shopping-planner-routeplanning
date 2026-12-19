@@ -5359,8 +5359,10 @@ components/`を変えるとしていたが、変えずに済んだ（地図の�
   押し方、地図が無いeventへの参加）。段6の試験（位置を決める画面を閉じる手順）。製品のcodeで直した
   ものは、1つである（「引き受ける」の後、位置を決める画面が開いている間に、行の印と文がfocusを
   取っていた。上の「変えたfile」の`SharingPlacementMark.tsx`ほか）。
-- `npm run test:a11y`と`npm run test:browser:functional`は、commitした後のcleanな作業ツリーで実行し、
-  結果を、この節の末尾へ書き足す。
+- commitした後（`8fcbf13`。cleanな作業ツリー。2026-12-19）に実行したもの: `npm run test:a11y`は、
+  2件通過。`npm run test:browser:functional`（4並列）は、628件通過、54件skip、失敗0件、再試行で
+  通ったもの0件（約13分）。どちらも、共有を無効にしたbuildの試験である（共有の画面は、
+  `test:sharing-browser`が見る）。性能4群は、含まない。
 - 実行していないもの: 性能の測定（下）、`npm run quality`（カバレッジの検査を含む一括の検査）、
   実際の端末での確認。
 
