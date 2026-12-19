@@ -32,8 +32,8 @@ import {
 // bought (SHR-DEC-121 to 124). Against the Authentication and Firestore
 // emulators with the real rules. Run with `npm run test:sharing-browser`.
 //
-// The event has three items in the spaces 東A-01a to 03a; five of the first
-// are wanted.
+// The event has three items in the spaces 東A-01a to 03a; five each of the
+// first two are wanted.
 
 interface Device {
   context: BrowserContext;
@@ -41,7 +41,7 @@ interface Device {
 }
 
 const EXTRAS: RestoredEventExtras = {
-  item: (index) => (index === 1 ? { quantity: 5 } : {}),
+  item: (index) => (index <= 2 ? { quantity: 5 } : {}),
 };
 const PHONE = { width: 375, height: 700 };
 
@@ -342,4 +342,154 @@ test("an item bought in part is handed over after the answer is recorded, shows 
   expect(errors).toEqual([]);
   await host.context.close();
   await member.context.close();
+});
+
+// The header and the bar of the tabs can be hidden in the execute list and
+// in the focus mode (the settings of what the screen shows). The icon of the
+// sync state then sits in the footer or floats, and still draws the dialog
+// that asks whom to hand an item to: the button is there in both modes.
+test("with the header hidden, an item bought in part is handed over from the answer screen of the execute list and of the focus mode", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(420_000);
+  const { host, errors, roomId, hostUid } = await shareBetween(browser);
+
+  // The host hides the header and the bar of the tabs in both modes.
+  await host.page.evaluate(() => {
+    const hidden = { header: false, tabBar: false };
+    localStorage.setItem(
+      "uiVisibilitySettings",
+      JSON.stringify({
+        focus_sp_mapOn: hidden,
+        focus_sp_mapOff: hidden,
+        focus_pc_mapOn: hidden,
+        focus_pc_mapOff: hidden,
+        execute_sp: hidden,
+        execute_pc: hidden,
+        showPersistenceStatus: true,
+      }),
+    );
+  });
+  await host.page.reload();
+  const showAll = host.page.getByRole("button", {
+    name: "画面要素をすべて表示",
+    exact: true,
+  });
+  const autoHide = host.page.getByRole("button", {
+    name: "自動表示に戻す",
+    exact: true,
+  });
+  const eventRow = host.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true });
+  await expect(showAll.or(eventRow).first()).toBeVisible({ timeout: 60_000 });
+  // The event opens in the execute list, with nothing of the header on the
+  // screen (the heading of the event is in the header).
+  if (!(await showAll.isVisible())) await eventRow.click();
+  await expect(showAll).toBeVisible();
+  await expect(host.page.locator("header")).toHaveCount(0);
+  await synced(host.page);
+  testInfo.annotations.push({
+    type: "sync icon place (execute, header hidden)",
+    description:
+      (await syncIcon(host.page).getAttribute("data-sync-place")) ?? "none",
+  });
+
+  // ── 実行モード（ヘッダーなし）：アイテム2を限数にして渡す ─────────────
+  await statusButton(host.page, 2, "未購入").click();
+  await host.page
+    .getByRole("radio", { name: "LimitedPurchaseに変更", exact: true })
+    .click();
+  const form = quantityDialog(host.page);
+  await expect(form).toBeVisible();
+  await form.getByLabel("実購入数").fill("2");
+  await form.getByRole("button", { name: "保存" }).click();
+  const check = distributionCheck(host.page);
+  await expect(check).toBeVisible();
+  const handOver = check.getByTestId("sharing-handoff-after-check");
+  await expect(handOver).toHaveText("記録後誰かに渡す");
+  await host.page.screenshot({
+    path: testInfo.outputPath("execute-no-header-check.png"),
+  });
+  await handOver.click();
+  await expect(check).toBeHidden();
+  const dialog = giveDialog(host.page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("sharing-handoff-give-items")).toContainText(
+    labelOf(2),
+  );
+  await dialog
+    .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+    .check();
+  await dialog.getByTestId("sharing-handoff-give-submit").click();
+  await expect(dialog.getByTestId("sharing-handoff-give-result")).toContainText(
+    "1件の申し出を送りました。",
+  );
+  await dialog.getByTestId("sharing-handoff-give-close").click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => handoffStatus(roomId, hostUid, 2), { timeout: 30_000 })
+    .toBe("open");
+
+  // ── 集中モード（ヘッダーなし）：アイテム1を限数にして渡す ─────────────
+  await showAll.click();
+  await host.page.getByTitle("集中モード", { exact: true }).click();
+  const footer = host.page.locator("#focus-mode-footer");
+  await expect(footer).toBeVisible();
+  // Changing the mode puts the screen back to what the settings say; if it
+  // did not, the host does.
+  if (await autoHide.isVisible()) await autoHide.click();
+  await expect(showAll).toBeVisible();
+  await expect(host.page.locator("header")).toHaveCount(0);
+  await expect(host.page.getByTestId("focus-mode-header")).toContainText(
+    /訪問先\s*東A-01A/,
+  );
+  testInfo.annotations.push({
+    type: "sync icon place (focus, header hidden)",
+    description:
+      (await syncIcon(host.page).getAttribute("data-sync-place")) ?? "none",
+  });
+  await host.page
+    .getByRole("button", {
+      name: "Current status: 未購入. Click to change.",
+      exact: true,
+    })
+    .first()
+    .click();
+  await host.page
+    .getByRole("radio", { name: "LimitedPurchaseに変更", exact: true })
+    .click();
+  await expect(form).toBeVisible();
+  await form.getByLabel("実購入数").fill("2");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(check).toBeVisible();
+  await expect(handOver).toHaveText("記録後誰かに渡す");
+  await host.page.screenshot({
+    path: testInfo.outputPath("focus-no-header-check.png"),
+  });
+  await handOver.click();
+  await expect(check).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("sharing-handoff-give-items")).toContainText(
+    labelOf(1),
+  );
+  await host.page.screenshot({
+    path: testInfo.outputPath("focus-no-header-give.png"),
+  });
+  await dialog
+    .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+    .check();
+  await dialog.getByTestId("sharing-handoff-give-submit").click();
+  await expect(dialog.getByTestId("sharing-handoff-give-result")).toContainText(
+    "1件の申し出を送りました。",
+  );
+  await dialog.getByTestId("sharing-handoff-give-close").click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => handoffStatus(roomId, hostUid, 1), { timeout: 30_000 })
+    .toBe("open");
+  // The focus mode is still on the screen.
+  await expect(footer).toBeVisible();
+
+  expect(errors).toEqual([]);
 });

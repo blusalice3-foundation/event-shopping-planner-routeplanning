@@ -1657,10 +1657,16 @@ clientとemulator（`npm run test:sharing-client`。段4）:
   待っても、受託が続く（`accepted`のまま。iconは「託1」）。「合計で入力する」と戻すbuttonを、
   keyboardで使える。残り2を入れて「購入済にする」と、`done`になり、印とiconの数が消える。印、入力欄、
   buttonが、幅375pxに収まる。
+- 同じspecの2つ目の試験（2026-12-19に足した。計画書11.26）: hostが、設定で、「実行」modeとfocus modeの
+  headerとtabの行を隠す。「実行」modeのlist（headerが画面に無い）で、予定5のitemを限数（2）にすると、
+  「事後通販･頒布可否確認」の画面に「記録後誰かに渡す」が出て、押すと、相手を選ぶdialogが開き、
+  申し出がserverへ書かれる（`open`）。続けて、focus mode（headerが画面に無い）で、訪問先のitemを
+  限数（2）にし、同じ画面の「記録後誰かに渡す」を押すと、相手を選ぶdialogがfocus modeの上に開き、
+  申し出が書かれ、閉じた後もfocus modeが残る。
 - 作っていない試験: listの画面とfocus modeの画面そのものへ、「記録後誰かに渡す」を置いたintegration
-  （2つの画面は、同じ1行で、同じ部品を渡している。listの画面は、上の2つのbrowserの試験で通る。
-  focus modeの画面で押す試験は、無い）。機能フラグがOFFのbuildで、新しい部品が入らないことは、
-  今ある`test:a11y`・`test:browser:functional`（共有を無効にしたbuild）が通ることで見る。
+  （2つの画面は、同じ1行で、同じ部品を渡している。どちらの画面も、上のbrowserの試験で通る）。
+  機能フラグがOFFのbuildで、新しい部品が入らないことは、今ある`test:a11y`・`test:browser:functional`
+  （共有を無効にしたbuild）が通ることで見る。
 
 回帰（段ごとと、段10）:
 
