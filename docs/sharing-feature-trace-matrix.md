@@ -246,6 +246,16 @@
   行が、その対象である。E2Eがまだない行は、`NOT RUN`（一部）のままにしてある。実際のGoogle accountと
   test用projectでの作成から終了までは、開発中の確認として1回通した（計画5.4）。release候補のcommitでの
   判定ではないので、手動の行の状態は変えていない。実機が要る確認は、まだ行っていない。
+- `sharing-fs-v3`のrehearsal（2026-12-20。test用project。v3のclientは`0ca7087`。記録は
+  `artifacts/sharing-v3-switch-rehearsal-20261220/README.md`、運用計画15.7、実行計画11.33）: 開発機の
+  Chrome（host）と、AndroidのChrome（member）で、17章と18章の機能を、実際のFirestoreで1回通した
+  （memberによる追加と、自分のitemの変更・削除。渡す、受ける、断る、取り消す、引き受けると任せる、
+  「誰でも」、位置を決める画面、受託アイテムの一覧、限数の引継ぎ、退出と終了での申し出の削除）。
+  `M-ADD-001`、`M-HAND-001`、`M-HAND-008`、`M-HAND-009`、`M-HAND-011`に当たる操作を含むが、開発中の
+  確認であり、release候補のcommitでの判定ではない。操作は、Claudeが、scriptと、browserのタッチ入力で
+  行った（利用者の、実際の指での操作ではない）。追加は、4つの入口のうち、listの「＋」だけである。
+  手動の行の状態は、変えていない。`M-NFR-009`: 使用量を、利用者が読んだ（始める前は0。終わりは、
+  read 746、write 289、delete 182。2台、約1時間半）。5人・1日の利用での値は、測っていない。
 
 この表を変えるとき:
 
