@@ -1663,6 +1663,12 @@ clientとemulator（`npm run test:sharing-client`。段4）:
   申し出がserverへ書かれる（`open`）。続けて、focus mode（headerが画面に無い）で、訪問先のitemを
   限数（2）にし、同じ画面の「記録後誰かに渡す」を押すと、相手を選ぶdialogがfocus modeの上に開き、
   申し出が書かれ、閉じた後もfocus modeが残る。
+- 同じspecの3つ目と4つ目の試験（2026-12-19に足した。計画書11.27）: 同じスペースに、hostの実行列の
+  itemが2つある。listの「実行」modeと、focus modeのそれぞれで、スペースの「全限数」を押し、2つの
+  itemの買った数を順に入れると、「事後通販･頒布可否確認」の、複数のitemの画面が開き、「記録後誰かに
+  渡す」が出る。itemを1つも選んでいない間は、出ない。押すと、相手を選ぶdialogに2つのitemが並び、
+  相手を1回選ぶと、「2件の申し出を送りました。」と出て、2つの申し出がserverへ書かれる（`open`）。
+  2つのitemは、serverでも、買った数2の限数である。focus modeは、閉じた後も残る。
 - 作っていない試験: listの画面とfocus modeの画面そのものへ、「記録後誰かに渡す」を置いたintegration
   （2つの画面は、同じ1行で、同じ部品を渡している。どちらの画面も、上のbrowserの試験で通る）。
   機能フラグがOFFのbuildで、新しい部品が入らないことは、今ある`test:a11y`・`test:browser:functional`

@@ -122,7 +122,10 @@ const insidePhone = async (part: Locator): Promise<void> => {
 };
 
 /** The host shares the event; the member joins. Both end in sync. */
-const shareBetween = async (browser: Browser) => {
+const shareBetween = async (
+  browser: Browser,
+  extras: RestoredEventExtras = EXTRAS,
+) => {
   const host: Device = await newDevice(browser, "google-host");
   const member: Device = await newDevice(browser, "google-member");
   for (const device of [host, member])
@@ -137,7 +140,7 @@ const shareBetween = async (browser: Browser) => {
   await signIn(host.page);
   await closePanel(host.page);
   await restoreEvent(host.page, EVENT, "item", true, false, false, [1, 2], {
-    ...EXTRAS,
+    ...extras,
   });
   await openSharingOfOpenEvent(host.page);
   const create = host.page.getByTestId("sharing-create-room");
@@ -151,7 +154,7 @@ const shareBetween = async (browser: Browser) => {
 
   await openApp(member.page);
   await restoreEvent(member.page, EVENT, "item", true, false, false, [3], {
-    ...EXTRAS,
+    ...extras,
   });
   await openInviteAndSignIn(member.page, invite);
   const form = member.page.getByTestId("sharing-join-room");
@@ -493,3 +496,104 @@ test("with the header hidden, an item bought in part is handed over from the ans
 
   expect(errors).toEqual([]);
 });
+
+// The items of one space that are marked as bought in part together ("全限数"):
+// the app asks for the number of each, then shows the answer screen for all
+// of them at once. The button hands over the chosen ones with one choice of
+// the member. The first two items are in the same space here.
+const SAME_SPACE: RestoredEventExtras = {
+  item: (index) => ({
+    quantity: 5,
+    ...(index === 2 ? { number: "01a", circle: "サークル1" } : {}),
+  }),
+};
+
+for (const mode of ["execute list", "focus mode"] as const) {
+  test(`the items of a space that are bought in part together are handed over with one choice, from the answer screen of the ${mode}`, async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(420_000);
+    const { host, errors, roomId, hostUid } = await shareBetween(
+      browser,
+      SAME_SPACE,
+    );
+    const footer = host.page.locator("#focus-mode-footer");
+    if (mode === "focus mode") {
+      await host.page.getByTitle("集中モード", { exact: true }).click();
+      await expect(footer).toBeVisible();
+      await expect(host.page.getByTestId("focus-mode-header")).toContainText(
+        /訪問先\s*東A-01A/,
+      );
+    }
+
+    // "全限数" of the space: the number of each item, one after the other.
+    await host.page
+      .getByRole("button", { name: "全限数", exact: true })
+      .first()
+      .click();
+    const form = quantityDialog(host.page);
+    const asked: string[] = [];
+    for (let count = 0; count < 2; count += 1) {
+      await expect(form).toBeVisible();
+      const target = form.getByText(/^対象: 新刊[12]$/);
+      if (asked.length > 0)
+        await expect(target).not.toHaveText(asked[asked.length - 1]);
+      asked.push((await target.textContent()) ?? "");
+      await form.getByLabel("実購入数").fill("2");
+      await form.getByRole("button", { name: "保存" }).click();
+    }
+    expect([...asked].sort()).toEqual(["対象: 新刊1", "対象: 新刊2"]);
+
+    // The answer screen for both items.
+    const check = distributionCheck(host.page);
+    await expect(check).toBeVisible();
+    await expect(check.getByLabel("一括回答")).toBeVisible();
+    await expect(check.getByLabel("新刊1の回答内容")).toBeVisible();
+    await expect(check.getByLabel("新刊2の回答内容")).toBeVisible();
+    const boxes = check.getByRole("checkbox");
+    await expect(boxes).toHaveCount(3);
+    const handOver = check.getByTestId("sharing-handoff-after-check");
+    await expect(handOver).toHaveText("記録後誰かに渡す");
+    // With no item chosen there is nothing to record or to hand over.
+    await boxes.first().uncheck();
+    await expect(handOver).toHaveCount(0);
+    await boxes.first().check();
+    await expect(handOver).toBeVisible();
+    await host.page.screenshot({
+      path: testInfo.outputPath("bulk-check-hand-over.png"),
+    });
+    await handOver.click();
+    await expect(check).toBeHidden();
+
+    // One choice of the member for both items.
+    const dialog = giveDialog(host.page);
+    await expect(dialog).toBeVisible();
+    const items = dialog.getByTestId("sharing-handoff-give-items");
+    await expect(items).toContainText("新刊1");
+    await expect(items).toContainText("新刊2");
+    await host.page.screenshot({
+      path: testInfo.outputPath("bulk-give.png"),
+    });
+    await dialog
+      .getByRole("radio", { name: new RegExp(`^${MEMBER_NAME}さん`) })
+      .check();
+    await dialog.getByTestId("sharing-handoff-give-submit").click();
+    await expect(
+      dialog.getByTestId("sharing-handoff-give-result"),
+    ).toContainText("2件の申し出を送りました。");
+    await dialog.getByTestId("sharing-handoff-give-close").click();
+    await expect(dialog).toBeHidden();
+    for (const index of [1, 2])
+      await expect
+        .poll(() => handoffStatus(roomId, hostUid, index), { timeout: 30_000 })
+        .toBe("open");
+    // Both are bought in part on the server, with the number that was given.
+    for (const index of [1, 2])
+      await expect
+        .poll(() => serverPurchase(roomId, index), { timeout: 30_000 })
+        .toEqual({ status: "LimitedPurchase", bought: "2" });
+    if (mode === "focus mode") await expect(footer).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+}
