@@ -3409,7 +3409,9 @@ Node.js 24.19.0、npm 11.19.0。
 2. mainへ入れる（記録用のbranchとの、文書の合わせを含む）。pushとPRは、利用者の承認の後に行う。
 3. test用projectでの確認と、切り替えのrehearsal。2026-12-17に、最小の範囲で1回行った（10.9）。
    残り: 実際の別の端末でのloginからの復旧、実際の表での「アイテム更新」。
-4. 運用計画14章の手順での、productionの切り替え（利用者の承認の後）。
+4. 運用計画14章の手順での、productionの切り替え（利用者の承認の後）。2026-12-17に、14.2の3（gateを
+   閉じる。利用者）と4（v2のrulesのdeploy）までを行った（運用計画14.6）。残り: 5（受け付ける版の
+   書き換え）、6（clientの配信。mainへ入れた後）、7（gateを開く）、8、9。
 5. release候補のcommitでの判定（trace matrix 16章の状態は、`NOT RUN`である）。
 
 ### 10.9 test用projectでの切り替えのrehearsal（2026-12-17）
@@ -3475,7 +3477,7 @@ test用projectでの確認と、productionの切り替え（段11）は、**行�
 | 実行列のitemの受け渡し | 4.15（`SHR-HAND-001`〜`018`） | `SHR-DEC-042`、`SHR-DEC-049`〜`056` | 3.13、4.5、5.7、5.9、5.11 | 19.3〜19.8 |
 
 検証は、検証計画6.2eと6.2f、trace matrix 17章と18章にある。運用（切り替えの方針）は、運用計画
-14.6にある。文書へ落とすときに残った10点の決定（`SHR-DEC-057`〜`064`）は、11.5にある。作る途中で
+14.7にある。文書へ落とすときに残った10点の決定（`SHR-DEC-057`〜`064`）は、11.5にある。作る途中で
 決まった点は、`SHR-DEC-065`（11.7）、`SHR-DEC-066`〜`070`（11.9）、`SHR-DEC-071`（11.12）、
 `SHR-DEC-072`〜`078`（11.13）、`SHR-DEC-079`〜`086`（11.15）である。
 
@@ -3517,7 +3519,7 @@ test用projectでの確認と、productionの切り替え（段11）は、**行�
 | 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 済（11.25）      |
 | 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 済（11.29）      |
 | 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 済（11.30）      |
-| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.6）                                                                                                    | 運用計画の手順                                         | 未着手           |
+| 11  | test用projectでの確認と切り替えのrehearsal、productionの切り替え（v1からv3。別の承認）                                       | 運用計画14章と同じ形の手順を、v3用に書く（運用計画14.7）                                                                                                    | 運用計画の手順                                         | 未着手           |
 
 - 段1から段3（追加）と、段4から段6（受け渡し）は、段1のrulesを除けば、互いに独立している。
 - 段7から段9は、段6の後でないと作れない。段9は、買い物の操作の中心の計算（実行列の「残り」）に
@@ -3590,7 +3592,7 @@ test用projectでの確認と、productionの切り替え（段11）は、**行�
 - 行ったこと: 計画書を`docs/`へ置き、決定を、要件（4.14、4.15、`SHR-DEC-042`〜`056`、
   `SHR-DATA-002`、`SHR-DATA-008`、`SHR-DEC-010`、`SHR-DEC-028`、`SHR-DEC-032`、7章）、protocol
   （3.3、3.5、3.13、4.5、5.5、5.7、5.9、5.11、6.2、6.3）、設計（19章ほか）、検証計画（6.2e、6.2f）、
-  trace matrix（17章、18章）、運用計画（14.6）、他のmemberの実行列の印の別紙（10章）、この文書へ
+  trace matrix（17章、18章）、運用計画（14.7）、他のmemberの実行列の印の別紙（10章）、この文書へ
   反映した。
 - 変えていないもの: `src/`、`firebase/`、`scripts/`、`tests/`。既にある記録（rehearsalの結果、
   公開の記録、過去の検査の結果）。
@@ -3634,7 +3636,7 @@ test用projectでの確認と、productionの切り替え（段11）は、**行�
   - `package.json`（`test:sharing-rules`へ、`rules-handoffs.test.mjs`を書き足した）
   - 文書: protocol（冒頭、2章の表、3.3、3.5、3.13、4.5、5.5、5.7、6.2、6.3、10章）、検証計画
     （冒頭、6.2e、6.2f、8章の表）、trace matrix（冒頭、17章、18章）、要件（冒頭）、運用計画
-    （冒頭、2章のgateの初期値、14.6）、この文書。
+    （冒頭、2章のgateの初期値、14.7）、この文書。
 - 変えていないもの: `src/`、`tests/`、`scripts/`、`firebase/firestore.indexes.json`、
   `firebase/measure/`。
 - rulesを書いて確定した細部（protocol 3.3、3.5、3.13の「段1で確定した細部」に書いた）:

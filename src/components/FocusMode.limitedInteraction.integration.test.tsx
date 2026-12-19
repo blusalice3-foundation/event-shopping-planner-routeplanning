@@ -68,6 +68,11 @@ const swipe = (target: HTMLElement, right = false) => {
   fireEvent.touchMove(target, { touches: [to] });
   fireEvent.touchEnd(target, { changedTouches: [to] });
 };
+// Moving on with unchecked items shows this notice from a 100 ms timer. A test
+// that ends with such a move waits for it, so the timer does not fire after
+// the test environment is gone.
+const uncheckedNotice = () =>
+  screen.findByText("前のサークルでチェック漏れがあります");
 
 describe("FocusMode real limited dialog interaction", () => {
   it.each(["limited", "equal", "excess", "defer"])(
@@ -176,6 +181,7 @@ describe("FocusMode real limited dialog interaction", () => {
     await user.keyboard("{Escape}");
     swipe(screen.getByTestId("focus-mode-scroll-region"));
     expect(await screen.findByText("A-02A")).toBeInTheDocument();
+    await uncheckedNotice();
   });
 });
 
@@ -201,4 +207,5 @@ it("does not resume a gesture cancelled inside a dialog after the dialog closes"
   expect(screen.getByText("A-01A")).toBeInTheDocument();
   swipe(region);
   expect(await screen.findByText("A-02A")).toBeInTheDocument();
+  await uncheckedNotice();
 });

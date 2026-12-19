@@ -14,12 +14,12 @@
 > 1つも実行していない。
 >
 > 2026-12-17に、server契約を`sharing-fs-v2`へ切り替える手順の案を、14章へ足した。同じ日に、test用
-> projectで、14.2の2から8を1回通した（14.5）。production用projectでは、14章の手順を、1つも実行して
-> いない。
+> projectで、14.2の2から8を1回通した（14.5）。production用projectでは、同じ日に、14.2の3（利用者）と
+> 4（rulesのdeploy）までを行った（14.6）。5より後は、行っていない。
 >
 > 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（server契約`sharing-fs-v3`）を作ると
 > 決めた。productionは、`sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの
-> 切り替えは、行わない）。方針を14.6へ足した。`sharing-fs-v3`は、未実装で、手順も、まだ書いていない
+> 切り替えは、行わない）。方針を14.7へ足した。`sharing-fs-v3`は、未実装で、手順も、まだ書いていない
 > （2026-12-17に、repositoryのrulesだけを`sharing-fs-v3`にした。どのprojectへも、deployしていない）。
 
 ## 1. 運用原則
@@ -1275,12 +1275,14 @@ repositoryへ書かない。
 ## 14. `sharing-fs-v2`への切り替え（案。2026-12-17）
 
 状態: 案。2026-12-17に、test用projectで、14.2の2から8を1回通した（14.5。v1のroomを残す場合と、
-14.3の戻し方は、通していない）。production用projectでは、この章の手順を、1つも実行していない。codeと
-rulesは、branch `claude/sharing-multi-device-recovery`にある（試験は、検証計画6.2d）。productionへの
-deploy、`sharingConfig/runtime`の書き換え、clientの配信は、利用者の承認の後に、別の作業として行う。
+14.3の戻し方は、通していない）。production用projectでは、同じ日に、14.2の3（gateを閉じる。利用者）と
+4（v2のrulesのdeploy）までを行った（14.6）。5（`protocolVersions`の書き換え）、6（clientの配信）、
+7（gateを開く）、8、9は、行っていない。この間、productionの共有は、止まっている。codeとrulesは、
+branch `claude/sharing-multi-device-recovery`にある（mainへは、入っていない。試験は、検証計画6.2d）。
+残りの手順は、それぞれ、利用者の承認の後に行う。
 
 2026-12-17の決定による注: productionでは、`sharing-fs-v2`だけの切り替えは、行わない。`sharing-fs-v1`
-から`sharing-fs-v3`へ、1回で切り替える（14.6）。14.1から14.4は、`sharing-fs-v2`への切り替えの案として
+から`sharing-fs-v3`へ、1回で切り替える（14.7）。14.1から14.4は、`sharing-fs-v2`への切り替えの案として
 書いたもので、`sharing-fs-v3`用に書き直すまでは、productionで、そのまま使わない。14.5（test用projectでの
 rehearsalの記録）は、そのまま残す。
 
@@ -1391,7 +1393,44 @@ project ID、account、room ID、招待の秘密、配信先のaddressは、書�
 - 終わった後のtest用project: rulesは全拒否。Firestoreは、受付設定の文書だけ（`protocolVersions`は
   `["sharing-fs-v2"]`のまま）。配信先には、`5703232`の共有ONのbuildがある（期限は2026-12-24）。
 
-### 14.6 `sharing-fs-v3`への切り替えの方針（2026-12-17決定）
+### 14.6 productionでの実施（2026-12-17。14.2の4まで）
+
+利用者の指示（「v2のrulesをdeployしてください」。gateについての問いへ「閉じた、deployして」）で、
+開発機のClaudeが、14.2の4だけを行った。project ID、accountは、書いていない。
+
+- 使ったscript: `artifacts/sharing-v2-switch-production-20261217/production-v2-cli.mjs`。2026-12-16の
+  script（13.4）は、`firebase/`がv1の契約でないと止まるので、同じ制限のまま、v2用を別に作った。
+  `deploy-rules`は、`firebase/`が`f5227f3`（契約をv2にしたcommit）と同じで、index定義が`19abf29`と
+  同じで、rulesの3行目が`sharing-fs-v2`で、`hostState`のmatchがあるときだけ進む。戻し方として、
+  `deploy-v1-rules`（`19abf29`のrulesを置く。14.3）と、`deploy-deny-all`がある。
+- deployの前の確認（13.4の「二回確認」）:
+  - 環境の名前、commandが使うproject ID（production用の設定fileから読み、test用とは違う）、commitと
+    作業ツリーは、scriptの`check`で見た。妨げは、無かった。
+  - 設定fileのproject IDと画面のproject IDの見比べ、3つのgateが`false`であること、開いているroomが
+    残っていないことは、利用者へ見るよう頼んだ。利用者は、「閉じた、deployして」と答えた（project IDと
+    roomについての結果は、言葉では、受け取っていない）。開発機からは、受付設定の文書を読んでいない。
+  - deployの前のproductionのrulesは、利用者が画面で見て、3行目が`sharing-fs-v1`だった。
+- 記録: 環境は、production。開始は2026-12-17 15:17（日本時間。06:17:10Z）、所要は35.9秒。commitは、
+  `8c07d02`（未commitの変更は、無かった）。`firestore.rules`は541行、SHA-256は`5bcc7227…`、
+  `firestore.indexes.json`のSHA-256は`3819673e…`（2026-12-16に置いたものと同じ）。CLIは、15.39.0。
+  commandは、13.4と同じである（rulesとindex）。
+- commandの結果: 成功。rulesは、構文の検査を通り、置かれた。index定義は、変わっていない。
+- 手順との違い: 14.2の4は、「mainへ入れたcommitの作業ツリーから」としている。今回は、mainへ入る前の
+  commitから行った（PRは、開いたままである）。置いたrulesの内容は、branchのものと同じである。
+- 確かめていないこと: 置かれたrulesの中身の読み戻し（CLIの成功の表示だけである。利用者に、画面で
+  見てもらう。541行、3行目の注釈、`match /hostState/`、公開の日時）。rulesが、実際に拒否と許可を
+  正しく行うこと（productionでは、照合の文書を書かない）。gateを閉じている間の、productionの
+  clientの表示。
+- この時点の状態（報告と、手順のうえでは）: rulesはv2。`sharingConfig/runtime`は、3つのgateが
+  `false`、`protocolVersions`は`["sharing-fs-v1"]`。配信中のclientは、v1。作成、参加、業務writeは、
+  どれも通らない。端末のevent（買い物リスト、地図）は、そのまま使える。
+- 残り: 14.2の5（利用者がconsoleで行う）、6（v2のclientの配信）、7（gateを開く）、8、9。6は、
+  branchがmainへ入っていないので、まだ行えない。PRの`quality`の検査は、`verify:audit`で失敗している
+  （`vite`に、重大度criticalの報告がある。今回の変更によるものでは、ない。手元でも同じ失敗が出る）。
+- 戻すとき: gateを閉じたまま、`deploy-v1-rules --confirm production`でv1のrulesを置き、gateを開く
+  （14.3の「4から6の間」。`protocolVersions`とclientは、まだ変えていないので、戻すものは無い）。
+
+### 14.7 `sharing-fs-v3`への切り替えの方針（2026-12-17決定）
 
 状態: 方針だけである。`sharing-fs-v3`（memberによるitemの追加と、実行列のitemの受け渡し。要件4.14、
 4.15、protocol 3.3、3.5、3.13）は、未実装で、rulesもclientも無い。手順は、まだ書いていない。この節の
