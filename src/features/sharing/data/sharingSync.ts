@@ -1399,6 +1399,18 @@ export function createSharingSync(
     local: ItemState,
   ): void => {
     let changes = diffItemChanges(base, local);
+    // The user dealt with the item (its purchase state or the number bought
+    // changed): a handoff this account holds it in trust by is over
+    // (SHR-HAND-010), whatever becomes of the change itself. A price or a
+    // note alone is not that.
+    if (
+      base !== null &&
+      local !== null &&
+      (base.purchaseStatus !== local.purchaseStatus ||
+        (base.limitedPurchasedQuantity ?? null) !==
+          (local.limitedPurchasedQuantity ?? null))
+    )
+      room.handoffs?.purchased(sync.itemId);
     // A device that is not the host's sends the purchase record, its own add
     // and the changes of what it added (`sharing-fs-v3`); those go the way
     // of the host's changes below.

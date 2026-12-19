@@ -3443,13 +3443,15 @@ production用projectには、触れていない。pushもしていない。
 
 ## 11. memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。2026-12-17決定）
 
-最初の版に含めなかった2つの機能（3.3）を作る。段6まで（rules、追加のclientの土台、追加の画面、
-受け渡しの同期の土台、端末の実行列を変える口、受け渡しを申し出る・応じる画面）を作った（11.3の表の
+最初の版に含めなかった2つの機能（3.3）を作る。段7まで（rules、追加のclientの土台、追加の画面、
+受け渡しの同期の土台、端末の実行列を変える口、受け渡しを申し出る・応じる画面、受託アイテムの表示と
+位置を決める画面）を作った（11.3の表の
 「状態」。段2の後に決まった点と、その実装は、11.9。段3は、11.10。段4は、11.11。段3の画面の文の
 確定は、11.12。段4の判断が要る点への答えは、11.13。段5は、11.14。段5の判断が要る点への答えは、
-11.15。段6は、11.16。段6の後の、スマートフォン表示での確認は、11.17）。
-受託アイテムの数とwindow、位置を決める画面（段7）、限数の引継ぎ（段8）、「残り」の扱い（段9）は、
+11.15。段6は、11.16。段6の後の、スマートフォン表示での確認は、11.17。段7は、11.22）。
+限数の引継ぎ（段8）、「残り」の扱い（段9）は、
 **未実装**である。段6の画面の文は、2026-12-18に、利用者が確かめて確定した（11.21、`SHR-DEC-100`）。
+段7の画面の文は、実装した者の案で、利用者の確認を待っている（11.22）。
 この章は、段取りと、進み具合の記録を置く場所である。決定の経緯、
 現状の調べ（fileの場所と行番号）、決定の一覧は、
 [実装計画（2026-12-17）](./sharing-feature-member-add-and-handoff-plan-20261217.md)（以下「計画書」）に
@@ -3508,7 +3510,7 @@ production用projectには、触れていない。pushもしていない。
 | 4   | 受け渡し: 申し出の読み書き、状態の計算（純粋な関数）、監視、反映済みの記録                                                   | `domain/handoffs.ts`（新規）、`data/sharingSync.ts`、`sharingServerApi.ts`、`firebaseSharingApi.ts`、`sharingRepository.ts`                                 | unit、`test:sharing-client`                            | 済（11.11）      |
 | 5   | 受け渡し: 実行列へIDを指定して足す／外す／入れ直す口と、その計算。操作中は待つ判定の共用                                     | `src/app/ports/ExternalRoutePort.ts`、`app/state/externalRouteAdapter.ts`、`features/consistency/domain/externalRoutes.ts`                                  | unit、integration                                      | 済（11.14）      |
 | 6   | 受け渡し: 画面（渡す、引き受ける、panelの節、iconの印、行と地図の印、filterの例外）。2つのbrowserでの試験                    | `SharingPlacementMark.tsx`、`SharingSyncIndicator.tsx`、`ShoppingItemCard.tsx`、`MapCanvas.tsx`、`useCandidatePlacementFilter.ts`                           | integration、`test:sharing-browser`、`test:a11y`       | 済（11.16）      |
-| 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 未着手           |
+| 7   | 受け渡し: 受託アイテム（iconの数、panelの印、window）と、位置を決める画面（地図、スペース一覧を元にした2列）                 | `SharingSyncIndicator.tsx`、新しいcomponentとport、`components/map/MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/components/`         | unit、integration、`test:sharing-browser`、`test:a11y` | 済（11.22）      |
 | 8   | 限数の引継ぎ（残りの印、今回の購入数の入力、`done`、「事後通販･頒布可否確認」の画面の「渡す」）                              | `LimitedPurchaseDialog.tsx`、`utils/purchaseQuantity.ts`、`PostEventDistributionCheckDialog.tsx`（開くのは`FocusMode.tsx`と`ShoppingList.tsx`）、新しいport | unit、integration                                      | 未着手           |
 | 9   | 引継ぎ中のitemを、受け取った側のfocus modeと実行列で「残り」にする                                                           | `utils/executionVisitIndex.ts`、`features/space-navigation/domain/statusSegments.ts`、`SummaryBar.tsx`                                                      | unit、integration、`test:browser:functional`           | 未着手           |
 | 10  | 退出・remove・終了の後始末、診断、読み書き回数の実測、6文書とこの章への実装の記録                                            | `data/sharingRoomActions.ts`、`roomService.ts`、`firebase/measure/`、`docs/`                                                                                | 検証計画6.2eと6.2fの全部                               | 未着手           |
@@ -3518,7 +3520,13 @@ production用projectには、触れていない。pushもしていない。
 - 段7から段9は、段6の後でないと作れない。段9は、買い物の操作の中心の計算（実行列の「残り」）に
   触れる。
 - 段7の画面（地図のスマート挿入の流用と、スペース一覧を元にした2列の画面）は、共有していない
-  利用者も使う画面に触れるので、共有していない場合の動きを変えないことを、段の検査で確かめる。
+  利用者も使う画面に触れるので、共有していない場合の動きを変えないことを、段の検査で確かめる
+  （段7では、表の「主に変えるfile」のうち、`MapView.tsx`、`utils/mapSmartInsert.ts`、
+  `features/space-navigation/components/`は、変えずに済んだ。変えたのは、地図の部品
+  `MapCanvas.tsx`への、任意の値1つである。11.22）。
+- 購入状態か購入数を変えたときの自動の`done`は、表では段8に入っていたが、段7で作った
+  （`SHR-DEC-102`。11.22）。段8に残るのは、限数の残りの印、今回の購入数の入力、合計が予定の数量に
+  なったときの扱い、「事後通販･頒布可否確認」の画面の「渡す」である。
 - 段ごとに、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:encoding`、
   `verify:architecture`、`verify:test-project-membership`を流す。共有の3つの試験
   （`test:sharing-rules`、`test:sharing-client`、`test:sharing-browser`）は、`quality`に含まれない
@@ -4234,9 +4242,9 @@ rulesは、変えていない。どのprojectへもdeployしていない。`shar
     そのときに、実際の口に合わせて直す。
   - 画面へつなぐ口（bridge）、お知らせ、panelの節、印、privacyの文面の1文（`SHR-DEC-061`）、
     診断情報での2つのcodeの区別（段6）。
-  - 受託アイテムの数とwindow、位置を決める画面（段7）。
-  - 購入状態か購入数を変えたときの自動の`done`と、つながっていない間の分の後送り、限数の残り
-    （段8）。
+  - 受託アイテムの数とwindow、位置を決める画面（段7。作った。11.22）。
+  - 購入状態か購入数を変えたときの自動の`done`と、つながっていない間の分の後送り（段7で作った。
+    `SHR-DEC-102`）、限数の残り（段8）。
   - 退出、remove、終了の書込へ、申し出の削除を入れること。それを確かめるemulatorの試験（検証計画
     6.2fの「退出、remove、終了で、申し出が消えること」）。読み書き回数の実測（段10）。
 - 利用者の判断が要る点（仕様から決められず、実装した者が仮に決めた。違う決定なら、直す。
@@ -5144,3 +5152,219 @@ commitの後に流した検査（2026-12-18。commit `f8c867a`の、cleanな作�
 
 段6で、利用者の確認を待っている点は、残っていない。段7から後（受託アイテムの数とwindow、位置を
 決める画面など）の文は、その段で作り、あらためて確かめる。
+
+### 11.22 段7の記録（2026-12-18）
+
+受け取ったitemを、利用者が画面で扱えるようにした。受託アイテムの数（同期のicon）、panelの入口、
+一覧のwindow、位置を決める画面（地図と、2列の画面）、購入状態を変えたときの自動の`done`である。
+rules（`firebase/firestore.rules`）は、変えていない。共有専用databaseのversion、outbox、
+`ShoppingItem`・XLSX・backupの形も、変えていない。限数の引継ぎ（段8）と、「残り」の扱い（段9）は、
+作っていない。
+
+始める前に、利用者が決めた点（2026-12-18。事例を示して尋ねた）:
+
+| 決定          | 尋ねた点                                                               | 答え                                                                                                   |
+| ------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `SHR-DEC-101` | 位置を決める画面で、入れられる場所の限り（`SHR-DEC-086`の見直し）      | 限りを外さない。同じhall・同じ優先度の並びの中だけへ入れられる（listのdrag、スマート挿入と同じ決まり） |
+| `SHR-DEC-102` | 購入状態を変えたら、受託アイテムから自動で外す仕組みを、どの段で作るか | 段7で作る（11.3の表では、段8だった）。限数の「今回の購入数」の入力と、「残り」の表示だけを、段8へ残す  |
+
+作ったもの（作りは、設計19.5、19.6の「段7で作ったもの」）:
+
+- 同期のiconの「託N」（上の辺の中央。紫の四角）と、iconの名前の「受託アイテムがN件あります」。
+- panelの「受け渡し」の節の入口「受託アイテム（N件）」。押すと、windowが開き、panelは閉じる。
+- 受託アイテムのwindow: 行ごとに、appのitemのcard（購入状態、金額、メモを変えられる）、渡した人、
+  「位置を決める」「別のメンバーへ渡す」「受託を終える」。
+- 自動の`done`: 受け取った人が、購入状態（「後回し」も含む）か、限数で買った数を変えると、どの画面で
+  変えても、端末が`done`を書く。つながっていない間の分は、端末の記録に残し、つながった後に書く。
+  金額とメモだけの変更では、外れない。
+- 位置を決める画面: `give`を受けた直後、`take`を申し出た直後、windowの「位置を決める」から開く。
+  地図がある日は、地図（スマート挿入の「マップ」方式と同じ線と番号）から開き、2列の画面へ切り替え
+  られる。地図が無い日は、2列の画面だけである。2列の画面は、drag、または「上へ」「下へ」
+  「この位置に決める」で決める。決めずに閉じても、itemは仮の位置のまま残る。
+- 地図の2つの枠（「現在地の目安」は橙の実線、受け取ったitemのスペースは紫の破線）と、凡例の文。
+
+変えたfile:
+
+- 新しいsource（共有）: `src/features/sharing/components/SharingEntrustedHost.tsx`、
+  `SharingPlaceScreen.tsx`、`SharingPlaceMap.tsx`、`hooks/entrustedRequest.ts`、
+  `domain/placeSlots.ts`。
+- 変えたsource（共有）: `domain/handoffs.ts`（「片付ける予定」の記録）、`domain/handoffTexts.ts`
+  （文）、`data/sharingHandoffSync.ts`（`purchased`と、後からの書込）、`data/sharingSync.ts`（購入
+  状態か購入数の変更を、受け渡しのsessionへ伝える12行）、`components/SharingSyncIndicator.tsx`
+  （iconの印）、`SharingHandoffSection.tsx`（入口と、受けた後の依頼）、`SharingHandoffTake.tsx`
+  （申し出た後の依頼。位置を決める画面が開いている間は、文へfocusを移すのを待つ）、
+  `SharingPlacementMark.tsx`と`hooks/handoffGiveRequest.ts`（行の印。「引き受ける」の直後に、
+  位置を決める画面が開いている間は、focusを取るのを、画面が閉じるまで待つ。2つで18行）。
+- 変えたsource（共有の外。3つ）:
+  - `src/App.tsx`: 画面を出す場所（`SharingEntrustedHost`）を、共有を有効にしたbuildで、共有中の
+    eventを開いていて、このtabが送受信を担当している間だけ置く。そのための、読むだけの関数3つ
+    （訪問先の並び、focus modeの記録、入れ直しの口）。共有していないeventと、共有を無効にした
+    buildでは、何も置かれず、関数も呼ばれない。listの行、focus mode、地図の画面へ渡す値は、変えて
+    いない。
+  - `src/components/map/MapCanvas.tsx`（**地図を描くcode**）: 任意の値`markedCell`を足した。渡された
+    ときだけ、そのcellに紫の破線の枠を描く（24行）。appの地図の画面（`MapView.tsx`）は、この値を
+    渡さないので、描画は変わらない（`MapCanvas.markedCell.integration.test.tsx`で確かめた。今ある
+    地図のintegrationの試験も、そのまま通る）。描く処理の順、座標の計算、hit testは、変えていない。
+  - `src/features/consistency/domain/externalRoutes.ts`: 訪問先の並びを読む関数
+    `readExternalRoutePlaces`を足した。入れ直しの計算（`planExternalRouteItems`。段5）と同じ
+    下ごしらえを使うため、その部分を1つの関数へまとめた（計算の内容は同じ。今ある33件の試験が、
+    そのまま通る）。この2つの関数を呼ぶのは、共有の口だけである。
+- 変えていないもの: `MapView.tsx`、`utils/mapSmartInsert.ts`、スペース一覧の部品
+  （`features/space-navigation/`）、`FocusMode.tsx`、`ShoppingList.tsx`、`ShoppingItemCard.tsx`、
+  appのdragの仕組み、性能試験群のspec。**listの行と、focus modeの反応のcodeには、触れていない**。
+  windowの中のcardは、appのcardを、そのまま1件ずつ置いたものである。
+- listの行の中に出る、共有の部品に触れた所が、1つある。行の印（`SharingPlacementMark.tsx`。共有中の
+  eventで、ほかのメンバーの実行列にあるitemの行にだけ出る四角）のうち、「引き受ける」を申し出た
+  直後に1回だけ動く処理（focusを行の印へ移す）である。描く内容、押したときの動き、行の反応は、変えて
+  いない。共有していないeventでは、この部品は描かれない。
+- 試験: 下の「足した試験」。
+- 文書: 要件（冒頭、4.15、8.1）、設計（冒頭、19章の冒頭、19.3、19.5、19.6）、検証計画（6.2f）、
+  trace matrix（18章）、この文書（11章の冒頭、11.3、11.11、11.22）。
+
+足した試験（内容は、検証計画6.2fの「段7で作った試験」）:
+
+- unit: `domain/placeSlots.test.ts`（7件。新しいfile）。足した分: `domain/handoffs.test.ts`
+  （5件）、`data/sharingSync.handoffs.test.ts`（8件）、
+  `features/consistency/domain/externalRoutes.test.ts`（5件）。
+- integration: `components/SharingEntrusted.integration.test.tsx`（21件。axeの検査2件を含む。
+  新しいfile）、`components/SharingPlaceMap.integration.test.tsx`（9件。新しいfile）、
+  `src/components/map/MapCanvas.markedCell.integration.test.tsx`（3件。新しいfile）。足した分:
+  `components/SharingHandoffs.integration.test.tsx`（2件。ほかに、今ある1件へ、期待を1つ足した）。
+- browser（emulatorと、実際のrules）: `tests/sharing-browser/sharing-entrusted-place.spec.ts`（2件。
+  2つのbrowserが1件、3つのbrowserが1件。新しいfile）。
+- 直した試験: `tests/sharing-browser/sharing-handoff-screens.spec.ts`（段6の3件）。受けた後と、
+  「引き受ける」を申し出た後に、位置を決める画面が開くようになったので、決めずに閉じてから、今までの
+  確認を続ける形にした。今までの期待は、外していない（「引き受ける」の後に、行の印へfocusが行く
+  ことは、画面を閉じた後に確かめる）。足した期待は、検証計画6.2fにある。
+- 今ある試験は、弱めていない。
+
+画面の文の一覧（どれも、実装した者の案で、利用者の確認を待っている。用語は、「アイテム」
+「実行リスト」「メンバー」にそろえた（`SHR-DEC-098`、`099`）。定数は`domain/handoffTexts.ts`にある。
+「〜」は、nickname、「…」は、itemの呼び方（サークル名 / タイトル）である）:
+
+- 受託アイテム
+  - iconの印「託N」。iconの名前に足す文「受託アイテムがN件あります」。
+  - panelの入口と、windowの題「受託アイテム（N件）」。
+  - windowの説明「メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を変えると、
+    この一覧から外れます（実行リストには残ります）。」
+  - 行「〜さんから受け取りました」。button「位置を決める」「別のメンバーへ渡す」「受託を終える」
+    （buttonの名前には、「（…）」を添える）。「閉じる」。
+  - 「「受託を終える」は、買えなかったときなどに押します。この一覧から外れ、実行リストには
+    残ります。」
+  - 「受託アイテムは、ありません。」
+  - 「つながっていない間に購入状態を変えたアイテムは、つながると、この一覧から外れます。」
+  - 「このアイテムは、この端末のイベントに見つかりません。」
+- 位置を決める画面
+  - 題「受け取ったアイテムの位置を決める」。「閉じる」。
+  - 「受け取ったアイテムは、仮の位置で実行リストに入っています。回る順番の中の位置を決めて
+    ください。決めずに閉じても、仮の位置のまま実行リストに残ります。」
+  - 切り替え「地図で決める」「スペース一覧で決める」。
+  - 見出し「実行リストのスペースの並び」「受け取ったアイテム」。印「受」。
+  - button「上へ」「下へ」「この位置に決める」。間の文「ここへ入れる」「いまの位置（仮）」。
+    「現在地の目安」。「一緒に回る」。「ホールまたは優先度が違う」。
+  - 「右のアイテムを、左の並びの入れたい位置へドラッグします。「上へ」「下へ」で位置を選び、
+    「この位置に決める」を押しても決められます。」
+  - 「薄い行は、受け取ったアイテムとホールまたは優先度が違うスペースです。その並びの中へは
+    入れられません。」
+  - 「「現在地の目安」は、集中モードで最後に購入状態を変えたスペースです（無いときは、最初の
+    未購入のスペース）。」
+  - 結果「「…」の位置を決めました。」「「…」は、もうその位置にあります。」
+  - 「実行リストへ入るのを待っています。入ると、位置を決められます。」
+  - 「同じスペース（東A-01a）のアイテムが実行リストにあるので、そのスペースと一緒に回ります。
+    位置は選べません。」
+  - 「同じホール・優先度のスペースが実行リストにほかに無いので、位置は選べません。」
+  - 「その位置へは入れられませんでした。実行リストが変わった可能性があります。もう一度、位置を
+    選んでください。」
+  - 「同じ日が2つ保存されているため、いまは位置を変えられません。日の統合を済ませてから、
+    もう一度お試しください。」
+  - 「位置の変更を保存できませんでした。もう一度お試しください。」
+  - 「位置を決めるアイテムは、ありません。」
+- 位置を決める画面の地図
+  - 「順路の線か番号を押すと、その次に回る位置へ入ります。」
+  - 凡例「橙の実線の枠：現在地の目安」「紫の破線の枠：受け取ったアイテムのスペース」。
+  - button「地図を拡大する」「地図を縮小する」（表示は「＋」「−」）。
+  - 「同じ場所に複数のスペースがあります。どの後へ入れるかを選んでください：」
+  - 「このアイテムの場所が、地図に見つかりません。スペース一覧で決めてください。」
+  - 「同じホールの順路に、スペースが2つ以上ありません。スペース一覧で決めてください。」
+  - 「順路を計算しています。」
+  - hallか優先度が違う位置を押したときは、スマート挿入と同じ文「選択した位置は追加対象とホール
+    または優先度が異なります。別のルート線または番号を選んでください。」を出す。
+
+`SHR-DEC-086`（入れ直しは、同じhall・同じ優先度の並びの中だけ）の見直しの結果: 限りを外さない
+（`SHR-DEC-101`）。実行列は、hallごと・優先度ごとにまとまる前提で作られていて、listの「編集」modeの
+dragと、地図のスマート挿入にも、同じ限りがある。位置を決める画面は、入れられない並びを薄く表示して、
+理由を書く。地図では、スマート挿入と同じ検査（`validateMapSmartInsert`）で断る。
+
+文書と、指示の食い違い:
+
+- 自動の`done`は、11.3の表と、検証計画、trace matrixでは段8だったが、今回の指示は、段7に含めて
+  いた。利用者に尋ね、段7で作ると決まった（`SHR-DEC-102`）。文書を、段7へ直した。
+- 11.3の表は、段7で`MapView.tsx`、`utils/mapSmartInsert.ts`、`features/space-navigation/
+components/`を変えるとしていたが、変えずに済んだ（地図の部品`MapCanvas`を、新しい画面の中へ
+  1つ置いた。2列の画面は、新しい部品にした）。計画書5.7の「スペース一覧の画面を元にする」は、見た目と
+  並びを合わせる意味に取り、部品そのものは使っていない（PC表示のスペース一覧は、選んでいる行の前後
+  だけを描く形で、dragの相手にならないため）。
+
+利用者の判断が要る点（仕様から決められず、実装した者が仮に決めた。違う決定なら、直す）:
+
+1. 画面の文（上の一覧）。
+2. iconの印の形（「託N」。紫の四角。上の辺の中央）。自分宛ての申し出の印「渡」（左下）とは、場所と
+   文字で分けた。
+3. windowを開くと、panelが閉じること（windowと位置を決める画面は、画面を覆うため）。
+4. 位置を決める画面が、受けた直後に、自動で開くこと。選べる位置が無いとき（同じスペースのitemが
+   既にある、同じhall・優先度の訪問先がほかに無い）も開き、その文を出す。
+5. 受託から外れる変更の範囲。購入状態（「後回し」へ変えたとき、「未購入」へ戻したときも含む）と、
+   限数で買った数。金額とメモだけの変更では、外れない。
+6. つながっていない間に購入状態を変えたitemは、つながるまで、一覧に残ること（数も減らない。windowに、
+   その旨の文を出す）。
+7. 地図で決められるのは、itemのhallが決まり、同じhallのrouteに点が2つ以上あるときだけであること
+   （それ以外は、文を出して、2列の画面へ案内する）。地図では、押した線や番号の「後」へ入る。
+8. 地図の画面には、keyboardで位置を選ぶ操作が無いこと（keyboardでは、2列の画面のbuttonで決める）。
+9. 地図を描くcode（`MapCanvas.tsx`）に、枠を1つ描く値を足したこと（共有していないときの描画は、
+   変わらない）。
+10. windowの中のcardでは、長押しのmenu（編集、削除）と、複数選択のcheckboxを出さないこと。
+11. 2列の画面は、スマートフォンの幅でも、2列のまま（左3：右2）であること。
+12. 「現在地の目安」が、focus modeの記録の無いときに、最初の未購入のスペースになること。
+13. 限数のitemを、windowのcardで「限数」にすると、今までと同じ数量の入力が出ること（引継ぎ用の
+    入力は、段8）。
+14. 受けた直後は、位置を決める画面の上に、紫の通知（「受け渡しにより、…をあなたの実行リストへ
+    入れました。」。約5秒。`SHR-DEC-089`）が重なり、その間、画面の説明の文が隠れること。
+15. 「引き受ける」を申し出た後、位置を決める画面を閉じたときのfocusの行き先（引き受けた行の印。
+    panelから受けたときは、同期のicon）。
+
+段8へ送ったもの: 限数の「残り」の表示（window、list）、今回の購入数の入力、合計が予定の数量になった
+ときの扱い、「事後通販･頒布可否確認」の画面の「渡す」。段10へ送ったもの（変わらない）: 退出、remove、
+終了の書込での申し出の削除、読み書き回数の実測。
+
+検査（2026-12-19。commitする前の作業ツリーで、1つずつ順に実行した）:
+
+| 検査                                     | 結果                                                 |
+| ---------------------------------------- | ---------------------------------------------------- |
+| `npm run typecheck`                      | 通過                                                 |
+| `npm run lint`                           | 通過（warning 0件）                                  |
+| `format:check`（`.claude/`を除いた指定） | 通過                                                 |
+| `npm run test:encoding`                  | 通過（1496 file。U+FFFDなし。LF 1492、CRLF 3）       |
+| `npm run verify:architecture`            | 通過（494 file。例外 0件）                           |
+| `npm run verify:test-project-membership` | 通過（423 file）                                     |
+| `npm run test:unit`                      | 299 file、4592件通過（70件skip。emulatorが要る試験） |
+| `npm run test:integration`               | 106 file、1847件通過（88件skip）                     |
+| `npm run test:worker`                    | 11 file、309件通過                                   |
+| `npm run test:sharing-rules`             | 358件通過（rulesは、変えていない）                   |
+| `npm run test:sharing-client`            | 6 file、70件通過                                     |
+| `npm run test:sharing-browser`           | 36件通過（段7の2件と、直した段6の3件を含む）         |
+
+- `test:unit`は、PCを起動した直後の1回目に、試験を動かすprocessが21個、始まらなかった（時間切れ。
+  始まった分の4052件は通過し、期待の失敗は0件）。続けて流し直した2回は、どちらも全件が通った。
+- `test:sharing-browser`の途中で直したもの: 段7の試験の書き方（buttonの名前の照らし方、購入状態の
+  押し方、地図が無いeventへの参加）。段6の試験（位置を決める画面を閉じる手順）。製品のcodeで直した
+  ものは、1つである（「引き受ける」の後、位置を決める画面が開いている間に、行の印と文がfocusを
+  取っていた。上の「変えたfile」の`SharingPlacementMark.tsx`ほか）。
+- `npm run test:a11y`と`npm run test:browser:functional`は、commitした後のcleanな作業ツリーで実行し、
+  結果を、この節の末尾へ書き足す。
+- 実行していないもの: 性能の測定（下）、`npm run quality`（カバレッジの検査を含む一括の検査）、
+  実際の端末での確認。
+
+作っていない試験と、確かめていないもの: 検証計画6.2fの「計画にあって、段7では作っていない試験」。
+実際の大きさの地図と、実際の端末での見え方（`M-HAND-008`、`M-HAND-009`。試験の地図は、3つの
+スペースだけの小さな地図である）。性能は、測っていない（**性能未確認**）。新しい画面のdragは、性能
+試験群の測定の対象ではない。

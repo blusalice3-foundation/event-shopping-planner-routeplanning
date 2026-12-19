@@ -6,7 +6,10 @@ import { MutationConfirmationDialog } from "./features/app-shell/components/Muta
 import { requestModalSafeFocus } from "./utils/modalFocusBoundary";
 import { recordEntry } from "./utils/ownRecord";
 import { createItemContentGuard } from "./utils/itemContentGuard";
-import { parseFocusSessionKey } from "./utils/focusSessionKey";
+import {
+  buildFocusSessionKey,
+  parseFocusSessionKey,
+} from "./utils/focusSessionKey";
 import { LegacyConsistencyReview } from "./components/LegacyConsistencyReview";
 import { planLegacyResolution } from "./features/consistency/domain/legacyResolution";
 import {
@@ -69,6 +72,7 @@ import { createExternalEventSheetSourcePort } from "./app/state/externalEventShe
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
 import { createExternalMapLayoutPort } from "./app/state/externalMapLayoutAdapter";
 import { createExternalRoutePort } from "./app/state/externalRouteAdapter";
+import { readExternalRoutePlaces } from "./features/consistency/domain/externalRoutes";
 import type { ExternalRouteView } from "./app/ports/RouteViewPort";
 import { readExternalEventMapSource } from "./features/consistency/domain/externalMapLayout";
 import SharingAccountRow from "./features/sharing/components/SharingAccountRow";
@@ -200,6 +204,10 @@ const SharingPlacementFilterRow = SHARING_UI_ENABLED
   ? lazy(
       () => import("./features/sharing/components/SharingPlacementFilterRow"),
     )
+  : null;
+// 受託アイテムの一覧と、受け取ったアイテムの位置を決める画面は、共有中のイベントを開いたときに読み込む。
+const SharingEntrustedHost = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingEntrustedHost"))
   : null;
 const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
   Object.freeze({});
@@ -806,6 +814,19 @@ const App: React.FC = () => {
     requestExternal,
     userIsOperatingOnLists,
   ]);
+  // 共有の「位置を決める」画面が、実行リストのスペースの並びを読み、受け取ったアイテムを
+  // 入れ直すための入口。共有中のイベントを開いている間だけ使われる。
+  const readSharingRoutePlaces = useCallback(
+    (eventName: string, day: string) =>
+      readExternalRoutePlaces(applicationRawRef.current, eventName, day),
+    [applicationRawRef],
+  );
+  const sharingPlaceRouteItems = useMemo(
+    () =>
+      createExternalRoutePort(requestExternal, userIsOperatingOnLists)
+        .changeRouteItems,
+    [requestExternal, userIsOperatingOnLists],
+  );
   // 共有の画面が、イベントの地図・ホール・日ごとの設定を読むための入口。
   const readSharingEventMaps = useCallback(
     (eventName: string) =>
@@ -1045,6 +1066,28 @@ const App: React.FC = () => {
         focusModeSessions,
       }),
     [activeEventDate, activeEventName, focusModeSessions],
+  );
+  // 共有の「位置を決める」画面の「現在地の目安」：集中モードで最後に購入状態を変えたスペース。
+  const readSharingLastChangedVisit = useCallback(
+    (day: string) =>
+      (activeEventName === null
+        ? undefined
+        : focusModeSessions[buildFocusSessionKey(activeEventName, day)]
+      )?.lastPurchaseChangeAt?.visitKey ?? null,
+    [activeEventName, focusModeSessions],
+  );
+  // `readSharingRoutePlaces` が読むものが変わるたびに、別の値になる。
+  const sharingRoutePlacesRevision = useMemo(
+    () => ({}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      eventLists,
+      executeModeItems,
+      mapData,
+      hallDefinitions,
+      hallRouteSettings,
+      eventConsistency,
+    ],
   );
 
   const handleFocusSessionStateChange = useCallback(
@@ -3002,6 +3045,29 @@ const App: React.FC = () => {
               onAnnounce={(message) =>
                 overlayCommands.status.showSmartInsertToast(message, "notice")
               }
+            />
+          </Suspense>
+        )}
+      {/* 受託アイテムの一覧と、位置を決める画面。求められたときだけ画面を覆って出る。 */}
+      {followedRoomLink !== null &&
+        !sharedEventReadOnly &&
+        activeEventName !== null &&
+        SharingEntrustedHost && (
+          <Suspense fallback={null}>
+            <SharingEntrustedHost
+              roomId={followedRoomLink.roomId}
+              eventName={activeEventName}
+              items={items}
+              onUpdateItem={handleUpdateItem}
+              layoutMode={layoutMode}
+              purchaseStatusControlMode={purchaseStatusControlMode}
+              skipLimitedPurchaseForSingleQuantity={
+                skipLimitedPurchaseForSingleQuantity
+              }
+              readPlaces={readSharingRoutePlaces}
+              revision={sharingRoutePlacesRevision}
+              changeRouteItems={sharingPlaceRouteItems}
+              lastChangedVisit={readSharingLastChangedVisit}
             />
           </Suspense>
         )}

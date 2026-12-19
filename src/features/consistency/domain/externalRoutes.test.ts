@@ -21,7 +21,12 @@ import {
   validateSnapshotReferences,
   validateSnapshotStructure,
 } from "../../../utils/appBackup";
-import { planExternalRouteItems, planExternalRoutes } from "./externalRoutes";
+import { describePlace } from "../../sharing/domain/placeSlots";
+import {
+  planExternalRouteItems,
+  planExternalRoutes,
+  readExternalRoutePlaces,
+} from "./externalRoutes";
 
 const DAY1 = "1日目";
 const DAY2 = "2日目";
@@ -502,6 +507,135 @@ describe("planExternalRouteItems", () => {
       const result = run([place("3", "after", "1")], wide(["1", "3", "2"]));
       expect(result.outcomes).toEqual(["unchanged"]);
       expect(result.plan.skipCommit).toBe(true);
+    });
+  });
+
+  describe("the execute list as its visits (readExternalRoutePlaces)", () => {
+    const places = (source: PersistenceSnapshot, day = DAY1) => {
+      const read = readExternalRoutePlaces(source, "event", day);
+      if (!read) throw new Error("the day cannot be read");
+      return read;
+    };
+
+    it("groups the items of a space, and tells hall and priority apart", () => {
+      const source = wide(["1", "3", "7", "2", "8"]);
+      (source.eventLists.event as ShoppingItem[])[2].priorityLevel = "priority";
+      const read = places(source);
+      expect(read.dayKey).toBe(DAY1);
+      expect(read.itemIds).toEqual(["1", "3", "7", "2", "8"]);
+      expect(read.visits.map((visit) => [visit.space, visit.itemIds])).toEqual([
+        ["A-1", ["1", "7"]],
+        ["A-3", ["3"]],
+        ["B-2", ["2"]],
+        ["B-8", ["8"]],
+      ]);
+      const groups = read.visits.map((visit) => visit.group);
+      // East, east with a priority, west, west.
+      expect(new Set(groups).size).toBe(3);
+      expect(groups[2]).toBe(groups[3]);
+      expect(read.keys.get("6")).toBeUndefined();
+      expect(read.mapName).toBe(MAP1);
+      expect(read.mapData).toEqual(dayMap());
+      // The halls as the lists of the app name them.
+      expect(read.halls.map((entry) => entry.name)).toEqual(["東", "西"]);
+      // Reading changes nothing.
+      expect(source).toEqual(
+        (() => {
+          const same = wide(["1", "3", "7", "2", "8"]);
+          (same.eventLists.event as ShoppingItem[])[2].priorityLevel =
+            "priority";
+          return same;
+        })(),
+      );
+    });
+
+    it("reads a day without a map, and an empty list", () => {
+      const read = places(snapshot(), DAY2);
+      expect(read.mapData).toBeNull();
+      expect(read.mapName).toBeNull();
+      expect(read.visits).toEqual([]);
+      expect([...read.keys.keys()]).toEqual(["4", "5"]);
+    });
+
+    it("cannot tell an event that is not there, nor a day that is stored twice", () => {
+      expect(readExternalRoutePlaces(snapshot(), "missing", DAY1)).toBeNull();
+      const twice = wide(["1"]);
+      twice.executeModeItems.event[`${DAY1}${WIDE_SPACE}`] = ["2"];
+      expect(readExternalRoutePlaces(twice, "event", DAY1)).toBeNull();
+    });
+
+    it("offers exactly the places the planner accepts (SHR-DEC-101)", () => {
+      // 3 is a visit of its own among the east hall's; 2 and 8 are west.
+      const source = wide(["1", "7", "2", "3", "8"]);
+      source.eventLists.event.push(item("10"), item("11", { block: "B" }));
+      source.executeModeItems.event[DAY1] = [
+        "1",
+        "7",
+        "10",
+        "2",
+        "3",
+        "8",
+        "11",
+      ];
+      const read = places(source);
+      const model = describePlace(read.visits, read.keys, "3");
+      expect(model.state).toBe("free");
+      expect(model.rows.map((row) => [row.space, row.allowed])).toEqual([
+        ["A-1", true],
+        ["A-10", true],
+        ["B-2", false],
+        ["B-8", false],
+        ["B-11", false],
+      ]);
+      // Before A-1, after A-1, after A-10: nowhere among the west hall's.
+      expect(model.slots.map((slot) => slot.beforeRow)).toEqual([0, 1, 2]);
+      expect(model.current).toBeNull();
+      const orders = model.slots.map((slot) => {
+        const result = run(
+          [place("3", slot.position, slot.referenceItemId)],
+          source,
+        );
+        expect(result.outcomes).toEqual(["moved"]);
+        noErrors(result.plan.snapshot);
+        return list(result).join(",");
+      });
+      expect(orders).toEqual([
+        "3,1,7,10,2,8,11",
+        "1,7,3,10,2,8,11",
+        "1,7,10,3,2,8,11",
+      ]);
+      // The slot the item is in is named, and placing there changes nothing.
+      const placed = structuredClone(source);
+      placed.executeModeItems.event[DAY1] = [
+        "1",
+        "7",
+        "3",
+        "10",
+        "2",
+        "8",
+        "11",
+      ];
+      const again = places(placed);
+      const now = describePlace(again.visits, again.keys, "3");
+      expect(now.current).toBe(1);
+      const same = now.slots[1];
+      expect(
+        run([place("3", same.position, same.referenceItemId)], placed).outcomes,
+      ).toEqual(["unchanged"]);
+      // What is not offered is refused.
+      expect(run([place("3", "after", "2")], source).outcomes).toEqual([
+        "refused",
+      ]);
+    });
+
+    it("gives no choice for an item that shares its space with one in the list", () => {
+      const read = places(wide(["1", "7", "3"]));
+      expect(describePlace(read.visits, read.keys, "7")).toMatchObject({
+        state: "joined",
+        joinedRow: 0,
+        slots: [],
+      });
+      expect(describePlace(read.visits, read.keys, "8").state).toBe("absent");
     });
   });
 

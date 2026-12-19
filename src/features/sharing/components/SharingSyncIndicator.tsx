@@ -7,7 +7,11 @@ import {
   memberInitial,
   memberSeenRecently,
 } from "../domain/memberDisplay";
-import { HANDOFF_ICON_NOTE } from "../domain/handoffTexts";
+import {
+  ENTRUSTED_ICON_MARK,
+  entrustedIconNote,
+  HANDOFF_ICON_NOTE,
+} from "../domain/handoffTexts";
 import {
   describeRoomSync,
   type RoomSyncView,
@@ -19,6 +23,10 @@ import {
   type SharingClientState,
 } from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord } from "../types";
+import {
+  readEntrustedRequests,
+  subscribeEntrusted,
+} from "../hooks/entrustedRequest";
 import {
   clearHandoffGiveRequest,
   hostHandoffGive,
@@ -405,6 +413,19 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     setOpen(false);
     if (returnFocus) buttonRef.current?.focus({ preventScroll: true });
   }, []);
+  // The window of the items held in trust and the screen that places a
+  // received item cover the screen: the panel gives way to them.
+  const covering = React.useSyncExternalStore(
+    subscribeEntrusted,
+    () => {
+      const asked = readEntrustedRequests();
+      return asked.window !== null || asked.place !== null;
+    },
+    () => false,
+  );
+  React.useEffect(() => {
+    if (covering) setOpen(false);
+  }, [covering]);
   // Opened: the keyboard goes into the panel, so that Escape closes it.
   React.useLayoutEffect(() => {
     if (open) panelRef.current?.focus({ preventScroll: true });
@@ -466,9 +487,13 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   // An offer this account can answer: marked whatever the setting of the
   // unread mark says (SHR-HAND-011).
   const offered = view?.handoffs?.incoming.length ?? 0;
+  // What this account received and has not dealt with yet (SHR-HAND-009).
+  const entrusted = view?.handoffs?.entrusted.length ?? 0;
   const buttonName = `共有の状態：${label}${warned ? "。注意があります" : ""}${
     unread ? "。未読のお知らせがあります" : ""
-  }${offered > 0 ? `。${HANDOFF_ICON_NOTE}` : ""}`;
+  }${offered > 0 ? `。${HANDOFF_ICON_NOTE}` : ""}${
+    entrusted > 0 ? `。${entrustedIconNote(entrusted)}` : ""
+  }`;
 
   const refresh = (): void => {
     if (refreshing || !view) return;
@@ -501,6 +526,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
       data-sync-unread={unread}
       data-sync-warning={warned}
       data-sync-handoffs={offered}
+      data-sync-entrusted={entrusted}
       className={`relative flex h-full w-full touch-manipulation select-none items-center justify-center rounded-full border bg-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${
         TONE_ICON_CLASS[tone]
       } ${open ? "ring-2 ring-blue-500" : ""}`}
@@ -523,6 +549,17 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           data-testid="sharing-sync-unread-mark"
           className="pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white dark:ring-slate-800"
         />
+      )}
+      {/* Top, in the middle: items held in trust, with their number. */}
+      {entrusted > 0 && (
+        <span
+          aria-hidden="true"
+          data-testid="sharing-sync-entrusted-mark"
+          className="pointer-events-none absolute -top-2 left-1/2 flex h-3.5 -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-sm border border-purple-900 bg-purple-100 px-px text-[10px] font-bold leading-none text-purple-950"
+        >
+          {ENTRUSTED_ICON_MARK}
+          {entrusted > 99 ? "99+" : entrusted}
+        </span>
       )}
       {/* Bottom left: an offer of a handoff this account can answer. */}
       {offered > 0 && (

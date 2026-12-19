@@ -176,6 +176,17 @@ const handoffSection = async (page: Page): Promise<Locator> =>
   (await openSyncPanel(page)).getByTestId("sharing-handoffs");
 const stepButton = (section: Locator, step: string): Locator =>
   section.locator(`[data-handoff-step="${step}"]`);
+/**
+ * The screen that decides the place of a received item opens by itself once
+ * an item was received (stage 7; `sharing-entrusted-place.spec.ts` looks at
+ * it). Here it is closed without deciding: the item stays where it is.
+ */
+const closePlaceScreen = async (page: Page): Promise<void> => {
+  const place = page.getByTestId("sharing-place-screen");
+  await expect(place).toBeVisible({ timeout: 30_000 });
+  await place.getByTestId("sharing-place-close").click();
+  await expect(place).toBeHidden();
+};
 
 /**
  * In the edit mode of the host: chooses the rows in its execute list, asks
@@ -481,6 +492,7 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
     status: "accepted",
     respondedByUid: memberUid,
   });
+  await closePlaceScreen(member.page);
   await closeSyncPanel(member.page);
   const hostPanel = await openSyncPanel(host.page);
   await expect(hostPanel).toContainText(
@@ -552,6 +564,20 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
   ).toBeVisible();
   await expectList(member.page, [2, 1, 3]);
   await expect(details).toBeHidden();
+  // The screen that decides the item's place is open over the lists: the
+  // focus is in it, and comes to the mark once it is closed.
+  await expect(member.page.getByTestId("sharing-place-screen")).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(
+    await member.page.evaluate(
+      () =>
+        document.activeElement?.closest(
+          '[data-testid="sharing-place-screen"]',
+        ) !== null,
+    ),
+  ).toBe(true);
+  await closePlaceScreen(member.page);
   await expect(
     row(member.page, 3).getByTestId("sharing-placement-mark"),
   ).toBeFocused();
@@ -718,6 +744,7 @@ test("a step is refused while a device is not connected, an offer to a member wh
   await stepButton(section, "accept").click();
   await expectList(member.page, [2, 1]);
   await expectList(host.page, [3]);
+  await closePlaceScreen(member.page);
   await closeSyncPanel(member.page);
   await asDesktop(member.page);
 
@@ -823,6 +850,11 @@ test("of two members who accept an offer to anyone at the same moment, one recei
   });
   await expect(
     sections[winner].getByTestId("sharing-handoffs-failure"),
+  ).toHaveCount(0);
+  // Only the one who received the item is asked where it goes.
+  await closePlaceScreen(takers[winner].page);
+  await expect(
+    takers[loser].page.getByTestId("sharing-place-screen"),
   ).toHaveCount(0);
   for (const device of takers) await closeSyncPanel(device.page);
   await expectList(takers[winner].page, memberWon ? [2, 1] : [3, 1]);

@@ -3,6 +3,7 @@ import type { SharingBridge } from "../bridge/sharingBridge";
 import type { HandoffDocument, HandoffStep } from "../domain/handoffs";
 import {
   describeHandoffFailure,
+  entrustedCountLabel,
   HANDOFF_ACCEPT_LABEL,
   HANDOFF_ACCEPT_TAKE_LABEL,
   HANDOFF_CANCEL_LABEL,
@@ -17,6 +18,12 @@ import {
   handoffOutgoingText,
 } from "../domain/handoffTexts";
 import type { RoomSyncView } from "../domain/syncState";
+import {
+  entrustedHosted,
+  requestEntrustedWindow,
+  requestPlace,
+  subscribeEntrusted,
+} from "../hooks/entrustedRequest";
 
 type HandoffActions = Pick<SharingBridge, "answerHandoff" | "handoffItemLabel">;
 
@@ -50,8 +57,13 @@ export default function SharingHandoffSection({
     },
     [],
   );
+  const hosted = React.useSyncExternalStore(
+    subscribeEntrusted,
+    entrustedHosted,
+    entrustedHosted,
+  );
   if (!handoffs) return null;
-  const { incoming, outgoing, people } = handoffs;
+  const { incoming, outgoing, people, entrusted } = handoffs;
   const labelOf = (handoff: HandoffDocument): string =>
     actions.handoffItemLabel(view.roomId, handoff.itemId);
   const step = (handoff: HandoffDocument, wanted: HandoffStep): void => {
@@ -61,7 +73,13 @@ export default function SharingHandoffSection({
     void actions
       .answerHandoff(view.roomId, handoff.handoffId, wanted)
       .then(
-        () => null,
+        () => {
+          // A received item sits at a provisional place of the execute
+          // list: where it is visited is decided next (SHR-HAND-007).
+          if (wanted === "accept" && handoff.kind === "give")
+            requestPlace({ roomId: view.roomId, itemIds: [handoff.itemId] });
+          return null;
+        },
         (error: unknown) => describeHandoffFailure(error, wanted, people),
       )
       .then((text) => {
@@ -106,6 +124,18 @@ export default function SharingHandoffSection({
         <p className="m-0 mt-1" data-testid="sharing-handoffs-failure">
           <strong className="font-bold">できませんでした：</strong>
           {failure}
+        </p>
+      )}
+      {hosted && entrusted.length > 0 && (
+        <p className="m-0 mt-1">
+          <button
+            type="button"
+            className={buttonClassName}
+            data-testid="sharing-entrusted-open"
+            onClick={() => requestEntrustedWindow({ roomId: view.roomId })}
+          >
+            {entrustedCountLabel(entrusted.length)}
+          </button>
         </p>
       )}
       {incoming.length === 0 && outgoing.length === 0 && (

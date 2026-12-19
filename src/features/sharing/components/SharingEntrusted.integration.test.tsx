@@ -1,0 +1,739 @@
+/**
+ * The items an account holds in trust and the screen that decides where a
+ * received item is visited (SHR-HAND-007 to 010; design 19.5, 19.6): the
+ * mark of the icon, the entry of the panel, the window, and the list of the
+ * visits with its buttons. The sync session is the real one, on the fake
+ * server and a clock the test moves; the execute list is changed by the
+ * application's own planner.
+ */
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import axe from "axe-core";
+import React from "react";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
+import {
+  createFakeSharingWorld,
+  type FakeSharingWorld,
+} from "../../../test/sharingFakeServer";
+import { shoppingItem } from "../../../test/sharingFakes";
+import { idleSharingSyncBridge } from "../../../test/sharingFixtures";
+import {
+  SHARED_DAY,
+  sharedDayHostStores,
+  sharedDayMemberStores,
+} from "../../../test/sharingSharedDayFixtures";
+import {
+  EVENT_NAME,
+  ROOM_ID,
+  createManualClock,
+  createPlacementStores,
+  createSyncDevice,
+  seedRoom,
+  trackDigests,
+  type ManualClock,
+  type SyncDevice,
+} from "../../../test/sharingSyncHarness";
+import type { ShoppingItem } from "../../../types/item";
+import {
+  planExternalRouteItems,
+  readExternalRoutePlaces,
+} from "../../consistency/domain/externalRoutes";
+import type {
+  SharingBridge,
+  SharingBridgeState,
+} from "../bridge/sharingBridge";
+import { SHARED_SEND_DELAY_MS } from "../data/sharingMapRouteSync";
+import { PLACEMENT_BATCH_MS } from "../data/sharingSync";
+import { handoffIdOf, type HandoffDocument } from "../domain/handoffs";
+import {
+  ENTRUSTED_NONE_TEXT,
+  HANDOFF_OFFLINE_TEXT,
+  PLACE_ABSENT_TEXT,
+  PLACE_NO_SLOT_TEXT,
+  PLACE_TITLE,
+  entrustedIconNote,
+  placeDoneText,
+  placeJoinedText,
+} from "../domain/handoffTexts";
+import { SharingServerError } from "../domain/serverErrors";
+import { readEntrustedRequests, requestPlace } from "../hooks/entrustedRequest";
+import type { SharingClientState } from "../hooks/useSharingBridgeState";
+import type { RoomLinkRecord, SharingRuntimeState } from "../types";
+import SharingEntrustedHost from "./SharingEntrustedHost";
+import { SharingMarkScope } from "./SharingPurchaseMark";
+import SharingSyncIndicator from "./SharingSyncIndicator";
+
+// The map is drawn on a canvas: here it is a button for each item of the
+// route, which chooses the place after that item.
+vi.mock("./SharingPlaceMap", () => ({
+  default: (props: {
+    places: { itemIds: string[] };
+    itemId: string;
+    hereItemId: string | null;
+    enabled: boolean;
+    onPick: (anchorItemId: string) => void;
+  }) => (
+    <div
+      data-testid="fake-place-map"
+      data-here={props.hereItemId ?? ""}
+      data-enabled={props.enabled}
+    >
+      {props.places.itemIds
+        .filter((id) => id !== props.itemId)
+        .map((id) => (
+          <button key={id} type="button" onClick={() => props.onPick(id)}>
+            after {id}
+          </button>
+        ))}
+    </div>
+  ),
+}));
+
+// あ-01a, あ-02a (x and y share it), あ-03a, い-01a.
+const ITEMS: ShoppingItem[] = [
+  shoppingItem("a", { number: "01a" }),
+  shoppingItem("b", { number: "02a" }),
+  shoppingItem("c", { number: "03a" }),
+  shoppingItem("d", { number: "04a" }),
+  shoppingItem("e", { number: "05a", priorityLevel: "priority" }),
+  shoppingItem("x", { number: "02a" }),
+];
+const A_LABEL = "サークルa / 新刊a";
+
+// The screen is loaded when it is first asked for.
+beforeAll(async () => {
+  await import("./SharingPlaceScreen");
+});
+
+let clock: ManualClock;
+let world: FakeSharingWorld;
+let untrack: () => void = () => {};
+let host: SyncDevice;
+let member: SyncDevice;
+/** Brings what the device holds onto the screen. */
+let refresh: () => void = () => {};
+let lastVisit: string | null = null;
+
+const settle = (ms = 0) =>
+  act(async () => {
+    await clock.settle(ms);
+    refresh();
+  });
+const settleAll = () =>
+  settle(SHARED_SEND_DELAY_MS + PLACEMENT_BATCH_MS + 1_000);
+
+const device = (uid: string, execute: string[]): SyncDevice =>
+  createSyncDevice(world, clock, {
+    uid,
+    role: uid === "host" ? "host" : "member",
+    items: ITEMS,
+    shared:
+      uid === "host"
+        ? sharedDayHostStores(execute)
+        : sharedDayMemberStores(execute),
+    placements: createPlacementStores(),
+    handoffs: {},
+  });
+
+beforeEach(async () => {
+  clock = createManualClock();
+  untrack = trackDigests(clock);
+  world = createFakeSharingWorld(clock.now);
+  seedRoom(world, ITEMS, ["member", "third"]);
+  host = device("host", ["a", "x"]);
+  member = device("member", ["b", "c", "d", "e"]);
+  device("third", []);
+  refresh = () => {};
+  lastVisit = null;
+  await clock.settle(SHARED_SEND_DELAY_MS + PLACEMENT_BATCH_MS + 1_000);
+});
+afterEach(() => untrack());
+
+const link = (uid: string): RoomLinkRecord => ({
+  schemaVersion: 1,
+  roomId: ROOM_ID,
+  eventName: EVENT_NAME,
+  state: "linked",
+  uid,
+  role: uid === "host" ? "host" : "member",
+  linkedAt: 1,
+  updatedAt: 1,
+});
+const clientState = (uid: string): SharingClientState => ({
+  connection: "ready",
+  auth: { status: "signed-in", uid },
+  signInNotice: null,
+  pendingInvite: null,
+  inviteNotice: null,
+});
+const runtimeState = (uid: string): SharingRuntimeState => ({
+  database: "ready",
+  databaseMessage: null,
+  lock: { role: "owner", takenOver: false },
+  links: [link(uid)],
+  replicaItemIds: {},
+});
+const bridgeState = (uid: string): SharingBridgeState => ({
+  status: "running",
+  runtime: runtimeState(uid),
+  blockedEvents: new Set(),
+  staleEvents: new Set(),
+});
+const bridgeOf = (target: SyncDevice, uid: string): SharingBridge =>
+  ({
+    ...idleSharingSyncBridge,
+    getState: () => bridgeState(uid),
+    subscribe: () => () => {},
+    getSyncState: () => target.sync.getState(),
+    subscribeSync: (listener: () => void) => target.sync.subscribe(listener),
+    dismissNotice: target.sync.dismissNotice,
+    setNoticesMuted: target.sync.setNoticesMuted,
+    refreshRoom: (roomId: string) => target.sync.refresh(roomId),
+    proposeHandoff: target.sync.proposeHandoff,
+    answerHandoff: target.sync.answerHandoff,
+    handoffDayOf: target.sync.handoffDayOf,
+    handoffItemLabel: target.sync.handoffItemLabel,
+  }) as unknown as SharingBridge;
+
+/** The icon of the event and what the application mounts beside it. */
+function Screen({ target, uid }: { target: SyncDevice; uid: string }) {
+  const bridge = React.useMemo(() => bridgeOf(target, uid), [target, uid]);
+  const [shown, setShown] = React.useState(() => ({
+    items: [...target.items()],
+    revision: 0,
+  }));
+  refresh = () =>
+    setShown((before) => ({
+      items: [...target.items()],
+      revision: before.revision + 1,
+    }));
+  const changeRouteItems = React.useCallback<
+    ExternalRoutePort["changeRouteItems"]
+  >(
+    async (name, day, changes) => {
+      const planned = planExternalRouteItems(
+        structuredClone(target.snapshot()),
+        name,
+        day,
+        changes,
+      );
+      if (!planned.plan.skipCommit)
+        target.save((draft) => Object.assign(draft, planned.plan.snapshot));
+      refresh();
+      return planned.outcomes;
+    },
+    [target],
+  );
+  const readPlaces = React.useCallback(
+    (name: string, day: string) =>
+      readExternalRoutePlaces(target.snapshot(), name, day),
+    [target],
+  );
+  return (
+    <SharingMarkScope eventName={EVENT_NAME} bridge={bridge}>
+      <SharingSyncIndicator
+        link={link(uid)}
+        client={clientState(uid)}
+        mode="edit"
+        onOpenSharing={() => {}}
+        bridge={bridge}
+      />
+      <SharingEntrustedHost
+        roomId={ROOM_ID}
+        eventName={EVENT_NAME}
+        items={shown.items}
+        onUpdateItem={(item) => {
+          target.edit(item.id, item);
+          refresh();
+        }}
+        layoutMode="pc"
+        purchaseStatusControlMode="cycle"
+        skipLimitedPurchaseForSingleQuantity={false}
+        readPlaces={readPlaces}
+        revision={shown.revision}
+        changeRouteItems={changeRouteItems}
+        lastChangedVisit={() => lastVisit}
+        bridge={bridge}
+      />
+    </SharingMarkScope>
+  );
+}
+
+const icon = () => screen.getByTestId("sharing-sync-icon");
+const openPanel = (): HTMLElement => {
+  if (!screen.queryByTestId("sharing-sync-panel")) fireEvent.click(icon());
+  return screen.getByTestId("sharing-sync-panel");
+};
+const press = async (element: Element | null): Promise<void> => {
+  if (!element) throw new Error("the control is not on the screen");
+  // A press on a button gives it the keyboard focus.
+  if (element instanceof HTMLElement) element.focus();
+  fireEvent.click(element);
+  await settleAll();
+  // What is loaded when it is first shown.
+  await act(async () => {
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  });
+};
+const serverHandoff = (
+  holderUid: string,
+  itemId: string,
+): HandoffDocument | undefined =>
+  world.handoffs.get(ROOM_ID)?.get(handoffIdOf(holderUid, itemId));
+const listOf = (target: SyncDevice): readonly string[] =>
+  target.source().executeModeItems[SHARED_DAY] ?? [];
+/** The host gives an item to the member, who accepts on the device. */
+const receive = async (itemId: string): Promise<void> => {
+  await act(async () => {
+    await host.sync.proposeHandoff(ROOM_ID, {
+      kind: "give",
+      itemId,
+      dayKey: SHARED_DAY,
+      takerUid: "member",
+    });
+    await clock.settle(1_000);
+    await member.sync.answerHandoff(
+      ROOM_ID,
+      handoffIdOf("host", itemId),
+      "accept",
+    );
+  });
+  await settleAll();
+};
+const entrustedWindow = () => screen.getByTestId("sharing-entrusted-window");
+const openWindow = async (): Promise<HTMLElement> => {
+  await press(within(openPanel()).getByTestId("sharing-entrusted-open"));
+  return entrustedWindow();
+};
+const rowAction = (action: string): HTMLElement | null =>
+  entrustedWindow().querySelector<HTMLElement>(
+    `[data-entrusted-action="${action}"]`,
+  );
+const placeScreen = () => screen.getByTestId("sharing-place-screen");
+/** The screen is asked for, as a step of a handoff does. */
+const ask = async (itemIds: string[]): Promise<void> => {
+  act(() => requestPlace({ roomId: ROOM_ID, itemIds }));
+  await settleAll();
+  await act(async () => {
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  });
+};
+const toList = async (): Promise<void> => {
+  const button = placeScreen().querySelector('[data-place-switch="list"]');
+  if (button) await press(button);
+};
+const routeRows = (): string[] =>
+  [...placeScreen().querySelectorAll("[data-place-row]")].map(
+    (row) => row.querySelector(".font-bold")?.textContent ?? "",
+  );
+const chosenSlot = (): Element | null =>
+  placeScreen().querySelector("[data-place-chosen]");
+const placeAction = (action: string): HTMLElement =>
+  placeScreen().querySelector<HTMLElement>(`[data-place-action="${action}"]`)!;
+
+describe("the items held in trust", () => {
+  it("are not marked while there is none, and the panel has no entry", () => {
+    render(<Screen target={member} uid="member" />);
+    expect(icon()).toHaveAttribute("data-sync-entrusted", "0");
+    expect(screen.queryByTestId("sharing-sync-entrusted-mark")).toBeNull();
+    expect(
+      within(openPanel()).queryByTestId("sharing-entrusted-open"),
+    ).toBeNull();
+  });
+
+  it("are counted on the icon in words, and listed in a window the panel opens", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託1",
+    );
+    expect(icon().getAttribute("aria-label")).toContain(entrustedIconNote(1));
+    const entry = within(openPanel()).getByTestId("sharing-entrusted-open");
+    expect(entry).toHaveTextContent("受託アイテム（1件）");
+
+    const opened = await openWindow();
+    expect(opened).toHaveAccessibleName("受託アイテム");
+    expect(opened).toHaveAttribute("aria-modal", "true");
+    // The panel gives way to the window.
+    expect(screen.queryByTestId("sharing-sync-panel")).toBeNull();
+    const row = within(opened).getByRole("listitem");
+    expect(row).toHaveTextContent("サークルa");
+    expect(row).toHaveTextContent("新刊a");
+    expect(row).toHaveTextContent("ホストさんから受け取りました");
+    expect(rowAction("place")).toHaveAccessibleName(
+      `位置を決める（${A_LABEL}）`,
+    );
+    expect(rowAction("give")).toHaveAccessibleName(
+      `別のメンバーへ渡す（${A_LABEL}）`,
+    );
+    expect(rowAction("finish")).toHaveAccessibleName(
+      `受託を終える（${A_LABEL}）`,
+    );
+    // The keyboard is inside the window.
+    expect(opened.contains(document.activeElement)).toBe(true);
+    // No region that is read aloud.
+    expect(opened.querySelector('[role="status"], [aria-live]')).toBeNull();
+  });
+
+  it("lose an item whose purchase record is changed in the window; the item stays in the list", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    const opened = await openWindow();
+
+    await press(
+      within(opened).getByRole("button", { name: /^Current status: / }),
+    );
+
+    expect(member.item("a")?.purchaseStatus).not.toBe("None");
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(within(entrustedWindow()).queryByRole("listitem")).toBeNull();
+    expect(entrustedWindow()).toHaveTextContent(ENTRUSTED_NONE_TEXT);
+    expect(listOf(member)).toContain("a");
+    expect(screen.queryByTestId("sharing-sync-entrusted-mark")).toBeNull();
+    // The focus is not left on the button that went away.
+    expect(entrustedWindow().contains(document.activeElement)).toBe(true);
+  });
+
+  it("lose an item with 受託を終える, without a change of the purchase record", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+
+    await press(rowAction("finish"));
+
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(member.item("a")?.purchaseStatus).toBe("None");
+    expect(listOf(member)).toContain("a");
+    expect(entrustedWindow()).toHaveTextContent(ENTRUSTED_NONE_TEXT);
+  });
+
+  it("say why 受託を終える could not be done while the room is not connected", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    world.down = () => new SharingServerError("network");
+    act(() => world.staleListeners());
+    await settleAll();
+
+    await press(rowAction("finish"));
+
+    expect(screen.getByTestId("sharing-entrusted-failure")).toHaveTextContent(
+      HANDOFF_OFFLINE_TEXT,
+    );
+    expect(screen.getByTestId("sharing-entrusted-kept")).toBeVisible();
+    expect(within(entrustedWindow()).getAllByRole("listitem")).toHaveLength(1);
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+  });
+
+  it("can be handed on to another member from the window", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+
+    await press(rowAction("give"));
+
+    const dialog = screen.getByTestId("sharing-handoff-give-dialog");
+    expect(dialog).toHaveTextContent(A_LABEL);
+    fireEvent.click(within(dialog).getByRole("radio", { name: /メンバー2/ }));
+    await press(within(dialog).getByRole("button", { name: "申し出る" }));
+    expect(serverHandoff("member", "a")).toMatchObject({
+      status: "open",
+      takerUid: "third",
+    });
+  });
+
+  it("close with Escape, and give the focus back to the icon", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    const opened = await openWindow();
+
+    fireEvent.keyDown(opened.querySelector("h2")!, { key: "Escape" });
+    await settle();
+
+    expect(screen.queryByTestId("sharing-entrusted-window")).toBeNull();
+    expect(document.activeElement).toBe(icon());
+    expect(readEntrustedRequests()).toEqual({ window: null, place: null });
+  });
+});
+
+describe("the screen that decides the place of a received item", () => {
+  it("opens once an offer was accepted in the panel, for the received item", async () => {
+    render(<Screen target={member} uid="member" />);
+    await act(async () => {
+      await host.sync.proposeHandoff(ROOM_ID, {
+        kind: "give",
+        itemId: "a",
+        dayKey: SHARED_DAY,
+        takerUid: "member",
+      });
+    });
+    await settleAll();
+    const accept = within(openPanel())
+      .getByTestId("sharing-handoffs")
+      .querySelector('[data-handoff-step="accept"]');
+
+    await press(accept);
+
+    const opened = placeScreen();
+    expect(opened).toHaveAccessibleName(PLACE_TITLE);
+    expect(opened).toHaveAttribute("aria-modal", "true");
+    expect(opened).toHaveAttribute("data-place-state", "free");
+    expect(
+      within(opened).getByTestId("sharing-place-chooser"),
+    ).toHaveTextContent(A_LABEL);
+    expect(screen.queryByTestId("sharing-sync-panel")).toBeNull();
+    expect(opened.contains(document.activeElement)).toBe(true);
+    expect(opened.querySelector('[role="status"], [aria-live]')).toBeNull();
+    // The day has a map: the map comes first, and the list can be chosen.
+    expect(opened).toHaveAttribute("data-place-mode", "map");
+    expect(screen.getByTestId("fake-place-map")).toBeVisible();
+  });
+
+  it("is not opened by a declined offer", async () => {
+    render(<Screen target={member} uid="member" />);
+    await act(async () => {
+      await host.sync.proposeHandoff(ROOM_ID, {
+        kind: "give",
+        itemId: "a",
+        dayKey: SHARED_DAY,
+        takerUid: "member",
+      });
+    });
+    await settleAll();
+    await press(
+      within(openPanel())
+        .getByTestId("sharing-handoffs")
+        .querySelector('[data-handoff-step="decline"]'),
+    );
+    expect(screen.queryByTestId("sharing-place-screen")).toBeNull();
+  });
+
+  it("shows the visits of the list without the item, and where it may go", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    // The handoff put the item behind the last visit of its group.
+    expect(listOf(member)).toEqual(["b", "c", "d", "a", "e"]);
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    expect(placeScreen()).toHaveAttribute("data-place-mode", "list");
+    expect(routeRows()).toEqual(["あ-02a", "あ-03a", "あ-04a", "あ-05a"]);
+    // The visit with a priority is of another group: nothing goes there.
+    expect(
+      [...placeScreen().querySelectorAll("[data-place-row]")].map((row) =>
+        row.getAttribute("data-place-allowed"),
+      ),
+    ).toEqual(["true", "true", "true", "false"]);
+    expect(placeScreen().querySelectorAll("[data-place-slot]")).toHaveLength(4);
+    // Where the item is now.
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "3");
+    expect(chosenSlot()).toHaveAttribute("data-place-current", "true");
+    expect(placeAction("confirm")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("places the item with 上へ and この位置に決める", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    await press(placeAction("up"));
+    await press(placeAction("up"));
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "1");
+    expect(chosenSlot()).toHaveTextContent(A_LABEL);
+    // Nothing is changed before the place is confirmed.
+    expect(listOf(member)).toEqual(["b", "c", "d", "a", "e"]);
+    await press(placeAction("confirm"));
+
+    expect(listOf(member)).toEqual(["b", "a", "c", "d", "e"]);
+    expect(screen.getByTestId("sharing-place-message")).toHaveTextContent(
+      placeDoneText(A_LABEL),
+    );
+    expect(chosenSlot()).toHaveAttribute("data-place-current", "true");
+    // The handoff goes on: placing is not dealing with the item.
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+  });
+
+  it("does not go past the first and the last place", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    for (let count = 0; count < 6; count++) await press(placeAction("down"));
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "3");
+    for (let count = 0; count < 6; count++) await press(placeAction("up"));
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "0");
+    await press(placeAction("confirm"));
+    expect(listOf(member)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("places the item at the place that is pressed", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    await press(placeScreen().querySelector('[data-place-slot="2"]'));
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "2");
+    await press(placeAction("confirm"));
+    expect(listOf(member)).toEqual(["b", "c", "a", "d", "e"]);
+  });
+
+  it("places the item after the visit chosen on the map", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+
+    await press(
+      within(screen.getByTestId("fake-place-map")).getByRole("button", {
+        name: "after b",
+      }),
+    );
+
+    expect(listOf(member)).toEqual(["b", "a", "c", "d", "e"]);
+    expect(screen.getByTestId("sharing-place-message")).toHaveTextContent(
+      placeDoneText(A_LABEL),
+    );
+  });
+
+  it("marks the visit the purchase record was last changed at, or else the first one not dealt with", async () => {
+    render(<Screen target={member} uid="member" />);
+    member.edit("b", { purchaseStatus: "Purchased" });
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    expect(screen.getByTestId("fake-place-map")).toHaveAttribute(
+      "data-here",
+      "c",
+    );
+    await toList();
+    expect(
+      screen.getByTestId("sharing-place-here").closest("[data-place-row]"),
+    ).toHaveAttribute("data-place-row", "1");
+
+    const places = readExternalRoutePlaces(
+      member.snapshot(),
+      EVENT_NAME,
+      SHARED_DAY,
+    );
+    lastVisit = places?.visits.find((visit) => visit.space === "あ-04a")
+      ?.focusKey as string;
+    await settle();
+    expect(
+      screen.getByTestId("sharing-place-here").closest("[data-place-row]"),
+    ).toHaveAttribute("data-place-row", "2");
+  });
+
+  it("gives no choice for an item whose space is in the list already", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("x");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    expect(placeScreen()).toHaveAttribute("data-place-state", "joined");
+    expect(screen.getByTestId("sharing-place-state")).toHaveTextContent(
+      placeJoinedText("あ-02a"),
+    );
+    expect(placeScreen().querySelectorAll("[data-place-slot]")).toHaveLength(0);
+    expect(placeAction("up")).toHaveAttribute("aria-disabled", "true");
+    // The item is visited with the space it shares.
+    expect(listOf(member).slice(0, 2)).toEqual(["b", "x"]);
+  });
+
+  it("says so when no other visit is of the item's hall and priority", async () => {
+    render(<Screen target={member} uid="member" />);
+    await ask(["e"]);
+    await toList();
+    expect(screen.getByTestId("sharing-place-state")).toHaveTextContent(
+      PLACE_NO_SLOT_TEXT,
+    );
+    expect(placeAction("confirm")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("waits for an item the list does not hold yet, and takes items that are added while it is open", async () => {
+    render(<Screen target={member} uid="member" />);
+    await ask(["a"]);
+    expect(placeScreen()).toHaveAttribute("data-place-state", "absent");
+    expect(screen.getByTestId("sharing-place-state")).toHaveTextContent(
+      PLACE_ABSENT_TEXT,
+    );
+
+    // The item comes in, and another one is received meanwhile.
+    await receive("a");
+    expect(placeScreen()).toHaveAttribute("data-place-state", "free");
+    await ask(["x", "a"]);
+    const chooser = within(placeScreen()).getByTestId("sharing-place-chooser");
+    expect(
+      [...chooser.querySelectorAll("[data-place-item]")].map((entry) =>
+        entry.getAttribute("data-place-item"),
+      ),
+    ).toEqual(["a", "x"]);
+    // The first one stays chosen; the other can be chosen.
+    expect(
+      within(chooser).getByRole("button", { name: new RegExp(A_LABEL) }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("closes with Escape, back to the window it was opened from", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+
+    fireEvent.keyDown(placeScreen().querySelector("h2")!, { key: "Escape" });
+    await settle();
+
+    expect(screen.queryByTestId("sharing-place-screen")).toBeNull();
+    expect(document.activeElement).toBe(rowAction("place"));
+    // Nothing was decided: the item stays where the handoff put it.
+    expect(listOf(member)).toEqual(["b", "c", "d", "a", "e"]);
+  });
+});
+
+describe("the names, roles and structure of the screens", () => {
+  const violations = async (): Promise<string[]> => {
+    const result = await axe.run(document.body, {
+      rules: { "color-contrast": { enabled: false } },
+    });
+    return result.violations.map(
+      (violation) =>
+        `${violation.id}: ${violation.nodes
+          .map((node) => node.html)
+          .join(" | ")}`,
+    );
+  };
+
+  it("have no violation in the window of the items held in trust", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    vi.useRealTimers();
+    expect(await violations()).toEqual([]);
+  });
+
+  it("have no violation in the screen that places an item, as a list", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+    await press(placeAction("up"));
+    expect(await violations()).toEqual([]);
+  });
+});

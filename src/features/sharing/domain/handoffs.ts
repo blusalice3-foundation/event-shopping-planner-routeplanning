@@ -659,6 +659,77 @@ export function handoffsToFinish(
   );
 }
 
+/**
+ * By handoff: the `rowVersion` of an accepted handoff whose item the account
+ * that received it has dealt with since: it changed the purchase record of
+ * the item (SHR-HAND-010). Its device marks such a handoff as done once the
+ * server can be reached; what is owed is kept across a reload.
+ */
+export type HandoffFinishing = Readonly<Record<string, number>>;
+
+const entrustedTo = (handoff: HandoffDocument, uid: string): boolean =>
+  handoff.status === "accepted" && handoffReceiverUid(handoff) === uid;
+
+/**
+ * `finishing` with the handoffs of one item this account holds in trust
+ * added. The same object when there is nothing to add.
+ */
+export function noteHandoffsFinished(
+  finishing: HandoffFinishing,
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+  itemId: string,
+): HandoffFinishing {
+  const owed = handoffs.filter(
+    (handoff) =>
+      handoff.itemId === itemId &&
+      entrustedTo(handoff, uid) &&
+      finishing[handoff.handoffId] !== handoff.rowVersion,
+  );
+  return owed.length
+    ? {
+        ...finishing,
+        ...Object.fromEntries(
+          owed.map((handoff) => [handoff.handoffId, handoff.rowVersion]),
+        ),
+      }
+    : finishing;
+}
+
+/**
+ * What of `finishing` still holds for the handoffs the server delivered: the
+ * handoff is accepted, this account received it, and it has the version the
+ * note was made for. The same object when all of it holds.
+ */
+export function pruneHandoffFinishing(
+  finishing: HandoffFinishing,
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+): HandoffFinishing {
+  const byId = new Map(handoffs.map((handoff) => [handoff.handoffId, handoff]));
+  const kept = Object.entries(finishing).filter(([id, version]) => {
+    const handoff = byId.get(id);
+    return (
+      !!handoff && entrustedTo(handoff, uid) && handoff.rowVersion === version
+    );
+  });
+  return kept.length === Object.keys(finishing).length
+    ? finishing
+    : Object.fromEntries(kept);
+}
+
+/** The handoffs in use that `finishing` asks to be marked as done. */
+export const dueHandoffFinishes = (
+  finishing: HandoffFinishing,
+  usable: readonly HandoffDocument[],
+  uid: string,
+): HandoffDocument[] =>
+  usable.filter(
+    (handoff) =>
+      entrustedTo(handoff, uid) &&
+      finishing[handoff.handoffId] === handoff.rowVersion,
+  );
+
 // ── what the device keeps (design 5.2, SHR-DEC-063) ────────────────────
 
 /** The handoffs a device last received, as far as it used them. */
@@ -679,6 +750,11 @@ export interface HandoffDeviceRecord {
   applied: Record<string, number>;
   /** Null: nothing was received yet. */
   copy: HandoffCopy | null;
+  /**
+   * The handoffs this device still has to mark as done (`HandoffFinishing`).
+   * Left out while there is none (and in records written before stage 7).
+   */
+  finishing?: Record<string, number>;
 }
 
 export const HANDOFF_RECORD_LIMITS = {
@@ -761,24 +837,38 @@ export function parseHandoffDeviceRecord(
   value: unknown,
 ): HandoffDeviceRecord | null {
   if (!isRaw(value)) return null;
-  const { uid, applied, copy } = value;
+  const { uid, applied, copy, finishing } = value;
   if (!isText(uid) || !isRaw(applied)) return null;
-  const entries = Object.entries(applied);
-  if (
-    entries.length > HANDOFF_RECORD_LIMITS.applied ||
-    !entries.every(
-      ([, version]) =>
-        typeof version === "number" &&
-        Number.isInteger(version) &&
-        version >= 1,
-    )
-  )
-    return null;
+  const versions = (
+    record: Record<string, unknown>,
+    limit: number,
+  ): Record<string, number> | null => {
+    const entries = Object.entries(record);
+    return entries.length <= limit &&
+      entries.every(
+        ([, version]) =>
+          typeof version === "number" &&
+          Number.isInteger(version) &&
+          version >= 1,
+      )
+      ? (Object.fromEntries(entries) as Record<string, number>)
+      : null;
+  };
+  const done = versions(applied, HANDOFF_RECORD_LIMITS.applied);
+  if (!done) return null;
   const kept = copy === null || copy === undefined ? null : parseCopy(copy);
   if (copy !== null && copy !== undefined && !kept) return null;
+  let owed: Record<string, number> | null = {};
+  if (finishing !== null && finishing !== undefined) {
+    owed = isRaw(finishing)
+      ? versions(finishing, HANDOFF_RECORD_LIMITS.handoffs)
+      : null;
+    if (!owed) return null;
+  }
   return {
     uid,
-    applied: Object.fromEntries(entries) as Record<string, number>,
+    applied: done,
     copy: kept,
+    ...(Object.keys(owed).length ? { finishing: owed } : {}),
   };
 }

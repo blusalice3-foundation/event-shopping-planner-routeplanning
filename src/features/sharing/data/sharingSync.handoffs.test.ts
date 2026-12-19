@@ -20,6 +20,7 @@ import {
   type ManualClock,
   type SyncDevice,
   type SyncDeviceOptions,
+  serverFields,
 } from "../../../test/sharingSyncHarness";
 import {
   SHARED_DAY,
@@ -960,5 +961,161 @@ describe("an item that was received and handed on (SHR-DEC-059)", () => {
     expect(serverHandoff("host", "a")?.status).toBe("accepted");
     expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
     expect(listOf(member)).toEqual(["c", "a"]);
+  });
+});
+
+describe("an item held in trust whose purchase record changes (SHR-HAND-010)", () => {
+  /** The member has received `a` from the host. */
+  const received = async (): Promise<[SyncDevice, SyncDevice]> => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    return [host, member];
+  };
+
+  it("is marked as done by the device of whoever received it", async () => {
+    const [, member] = await received();
+
+    member.edit("a", { purchaseStatus: "Purchased" });
+    await settle();
+
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "done",
+      rowVersion: 3,
+    });
+    expect(viewOf(member).entrusted).toEqual([]);
+    // The item stays in the list.
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(member.handoffRecords.get(ROOM_ID)).not.toHaveProperty("finishing");
+  });
+
+  it("ends for any change of the purchase state, also 後回し", async () => {
+    const [, member] = await received();
+    member.edit("a", { purchaseStatus: "Postpone" });
+    await settle();
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+  });
+
+  it("ends when the number bought of a limited purchase changes", async () => {
+    const [host, member] = await three();
+    // The host wants three and has bought one.
+    host.edit("a", {
+      quantity: 3,
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 1,
+    });
+    await settle();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    expect(member.item("a")?.limitedPurchasedQuantity).toBe(1);
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+
+    member.edit("a", { limitedPurchasedQuantity: 2 });
+    await settle();
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+  });
+
+  it("is left alone by a price or a note of the one who received it", async () => {
+    const [, member] = await received();
+    member.edit("a", { price: 800 });
+    member.edit("a", { remarks: "列が長い" });
+    await settle();
+    // The record went to the server as ever; the trust goes on.
+    expect(serverFields(world, "a")).toMatchObject({
+      price: 800,
+      remarks: "列が長い",
+    });
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(member.handoffRecords.get(ROOM_ID)).not.toHaveProperty("finishing");
+  });
+
+  it("is left alone by a change that is not of the purchase record, and by the giver's change", async () => {
+    const [host, member] = await received();
+    host.edit("a", { title: "another title" });
+    host.edit("a", { purchaseStatus: "Purchased" });
+    member.edit("b", { purchaseStatus: "Purchased" });
+    await settle();
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+  });
+
+  it("is marked as done once the server can be reached again", async () => {
+    const [, member] = await received();
+    offline();
+    await clock.settle(1_000);
+
+    member.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(1_000);
+
+    // Nothing was written; the list of the items in trust is as it was kept.
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(viewOf(member).source).toBe("kept");
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(member.handoffRecords.get(ROOM_ID)).toMatchObject({
+      finishing: { [A_ID]: 2 },
+    });
+
+    world.down = null;
+    member.hint("online");
+    await clock.settle(60_000);
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(viewOf(member).entrusted).toEqual([]);
+    expect(member.handoffRecords.get(ROOM_ID)).not.toHaveProperty("finishing");
+  });
+
+  it("is still marked as done when the app was closed before the server could be reached", async () => {
+    const [, member] = await received();
+    offline();
+    await clock.settle(1_000);
+    member.edit("a", { purchaseStatus: "SoldOut" });
+    await clock.settle(1_000);
+
+    const source = member.source();
+    member.sync.stop();
+    world.down = null;
+    const again = device("member", [], {
+      items: member.items(),
+      replicas: member.stored(),
+      outbox: new Map(member.outboxStore),
+      sharedStates: {
+        maps: new Map(member.sharedStates.maps),
+        routes: new Map(member.sharedStates.routes),
+      },
+      shared: {
+        maps: { ...source.maps },
+        consistency: source.consistency,
+        executeModeItems: { ...source.executeModeItems },
+      },
+      handoffs: { records: member.handoffRecords },
+    });
+    await clock.settle(60_000);
+
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(viewOf(again).entrusted).toEqual([]);
+  });
+
+  it("forgets what it owed when the handoff ended in another way meanwhile", async () => {
+    const [, member] = await received();
+    offline();
+    await clock.settle(1_000);
+    member.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(1_000);
+    // Another device of the same account ended the handoff.
+    const handoff = serverHandoff("host", "a")!;
+    world.handoffs
+      .get(ROOM_ID)!
+      .set(A_ID, { ...handoff, status: "done", rowVersion: 3 });
+    const before = calls("changeHandoff");
+
+    world.down = null;
+    member.hint("online");
+    await clock.settle(60_000);
+
+    expect(calls("changeHandoff")).toBe(before);
+    expect(member.handoffRecords.get(ROOM_ID)).not.toHaveProperty("finishing");
   });
 });

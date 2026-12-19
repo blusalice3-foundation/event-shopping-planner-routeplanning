@@ -75,15 +75,18 @@ export function forgetTakenRow(itemId: string): void {
 /**
  * Whether a mark of `itemId` that appears now takes the focus: the item was
  * just taken over, and nothing holds the focus (what held it is gone). Once.
+ * With `covered`, a screen that lies over the lists holds the focus for now
+ * (the one that decides the item's place): the mark is to take it when that
+ * screen is closed.
  */
-export function claimTakenRow(itemId: string): boolean {
+export function claimTakenRow(itemId: string, covered = false): boolean {
   if (takenRow?.itemId !== itemId) return false;
   if (Date.now() > takenRow.until) {
     takenRow = null;
     return false;
   }
   const active = document.activeElement;
-  if (active !== null && active !== document.body) return false;
+  if (!covered && active !== null && active !== document.body) return false;
   takenRow = null;
   return true;
 }

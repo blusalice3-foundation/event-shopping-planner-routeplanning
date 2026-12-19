@@ -22,13 +22,16 @@ import {
   type HallRouteSettings,
 } from "../../../types/map";
 import {
+  buildExecutionPlacementGroupKey,
   buildExecutionPlacementVisitKey,
   findExecutionPlacementGroupTailAnchor,
   isSameExecutionPlacementGroup,
   type ExecutionPlacementContext,
 } from "../../../utils/executionPlacement";
 import { recordEntry, setOwnValue } from "../../../utils/ownRecord";
+import { getSpaceKey } from "../../../utils/spaceGrouping";
 import {
+  buildExecutionVisitProjectionKey,
   normalizeExecutionVisitDay,
   removeExecutionVisitMemberPreservingBasePosition,
 } from "../../../utils/visitProjection";
@@ -233,22 +236,15 @@ export function planExternalRoutes(
  *
  * `snapshot` is the planner's own copy and may be changed in place.
  */
-export function planExternalRouteItems(
+/**
+ * What the place of an item in the execute list of a day is worked out from.
+ * Null: the day's key cannot be told (a day that is stored twice).
+ */
+function routeItemContext(
   snapshot: PersistenceSnapshot,
   eventName: string,
   day: string,
-  changes: readonly ExternalRouteItemChange[],
-): { plan: MutationPlan; outcomes: ExternalRouteItemOutcome[] } {
-  const all = (outcome: ExternalRouteItemOutcome) => ({
-    plan: { snapshot, skipCommit: true },
-    outcomes: changes.map(() => outcome),
-  });
-  if (!recordEntry(snapshot.eventLists, eventName) || !changes.length)
-    return all("refused");
-  // A day stored twice is left as it is until the user merges it.
-  if (duplicateEventDays(snapshot, eventName).some((key) => sameDay(key, day)))
-    return all("later");
-
+) {
   // The items as the lists of the app see them: each with its hall.
   const projection = projectConsistencySnapshot(snapshot, eventName, day);
   const items = (recordEntry(projection.eventLists, eventName) ??
@@ -260,7 +256,7 @@ export function planExternalRouteItems(
   try {
     dayKey = existingDayKey(days, day) ?? normalizeExecutionVisitDay(day);
   } catch {
-    return all("later");
+    return null;
   }
   const active = resolveDayMap(
     recordEntry(snapshot.mapData, eventName) as
@@ -295,6 +291,133 @@ export function planExternalRouteItems(
             | undefined
         )?.[contextKey]?.hallOrder
       : undefined) ?? [];
+  return {
+    projection,
+    items,
+    byId,
+    days,
+    dayKey,
+    placement,
+    hallOrder,
+    mapKey: active.status === "resolved" ? active.key : null,
+  };
+}
+
+/** One visit of the execute list of a day: the items of one space. */
+export interface ExternalRoutePlaceVisit {
+  /** Tells the visits of the list apart (hall, priority and space). */
+  key: string;
+  /**
+   * Hall and priority. An item is placed among the visits of its own group
+   * only (`changeRouteItems`, kind `place`).
+   */
+  group: string;
+  /** The key focus mode names the visit by. */
+  focusKey: string;
+  /** The space, as the lists name it ("A-01a"). */
+  space: string;
+  /** The items of the visit that the list holds, in its order. */
+  itemIds: string[];
+}
+
+/** The execute list of one day, as the screen that places an item needs it. */
+export interface ExternalRoutePlaces {
+  dayKey: string;
+  /** The items of the day, each with its hall. */
+  items: ShoppingItem[];
+  /** The execute list of the day. */
+  itemIds: string[];
+  visits: ExternalRoutePlaceVisit[];
+  /** By item of the day: its visit key and its group. */
+  keys: ReadonlyMap<string, { visit: string; group: string }>;
+  /** The map of the day, where it has one that is chosen. */
+  mapData: DayMapData | null;
+  mapName: string | null;
+  halls: HallDefinition[];
+  hallOrder: string[];
+}
+
+/**
+ * The execute list of a day as its visits, with what tells where an item may
+ * be placed. Reads only. Null: the event is not there, or the day cannot be
+ * told (stored twice).
+ */
+export function readExternalRoutePlaces(
+  snapshot: PersistenceSnapshot,
+  eventName: string,
+  day: string,
+): ExternalRoutePlaces | null {
+  if (!recordEntry(snapshot.eventLists, eventName)) return null;
+  if (duplicateEventDays(snapshot, eventName).some((key) => sameDay(key, day)))
+    return null;
+  const context = routeItemContext(snapshot, eventName, day);
+  if (!context) return null;
+  const { byId, days, dayKey, placement, hallOrder, mapKey } = context;
+  const items = context.items.filter((item) => sameDay(item.eventDate, day));
+  const keys = new Map(
+    items.map((item) => [
+      item.id,
+      {
+        visit: buildExecutionPlacementVisitKey(item, placement),
+        group: buildExecutionPlacementGroupKey(item, placement),
+      },
+    ]),
+  );
+  const itemIds = (recordEntry(days, dayKey) ?? []).filter((id) =>
+    keys.has(id),
+  );
+  const visits: ExternalRoutePlaceVisit[] = [];
+  const byKey = new Map<string, ExternalRoutePlaceVisit>();
+  for (const id of itemIds) {
+    const item = byId.get(id)!;
+    const { visit: key, group } = keys.get(id)!;
+    let visit = byKey.get(key);
+    if (!visit) {
+      visit = {
+        key,
+        group,
+        focusKey: buildExecutionVisitProjectionKey(item),
+        space: getSpaceKey(item.block, item.number),
+        itemIds: [],
+      };
+      byKey.set(key, visit);
+      visits.push(visit);
+    }
+    visit.itemIds.push(id);
+  }
+  return {
+    dayKey,
+    items,
+    itemIds,
+    visits,
+    keys,
+    mapData: placement.mapData ?? null,
+    mapName: mapKey,
+    halls: [...(placement.hallDefinitions ?? [])],
+    hallOrder: [...hallOrder],
+  };
+}
+
+export function planExternalRouteItems(
+  snapshot: PersistenceSnapshot,
+  eventName: string,
+  day: string,
+  changes: readonly ExternalRouteItemChange[],
+): { plan: MutationPlan; outcomes: ExternalRouteItemOutcome[] } {
+  const all = (outcome: ExternalRouteItemOutcome) => ({
+    plan: { snapshot, skipCommit: true },
+    outcomes: changes.map(() => outcome),
+  });
+  if (!recordEntry(snapshot.eventLists, eventName) || !changes.length)
+    return all("refused");
+  // A day stored twice is left as it is until the user merges it.
+  if (duplicateEventDays(snapshot, eventName).some((key) => sameDay(key, day)))
+    return all("later");
+
+  const context = routeItemContext(snapshot, eventName, day);
+  if (!context) return all("later");
+  const { projection, items, byId, days, dayKey, placement, hallOrder } =
+    context;
   const visitKey = (item: ShoppingItem): string =>
     buildExecutionPlacementVisitKey(item, placement);
   const ofDay = (itemId: string): ShoppingItem | null => {

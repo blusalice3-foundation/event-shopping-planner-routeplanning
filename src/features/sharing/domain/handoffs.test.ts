@@ -5,16 +5,19 @@ import {
   decideHandoffStep,
   departedHandoffIds,
   describeHandoffs,
+  dueHandoffFinishes,
   dueHandoffMoves,
   handoffIdOf,
   handoffProposalBlock,
   handoffReceiverUid,
   handoffsToFinish,
   HANDOFF_RECORD_LIMITS,
+  noteHandoffsFinished,
   orphanedHandoffIds,
   parseHandoffDeviceRecord,
   parseHandoffDocument,
   pruneHandoffApplied,
+  pruneHandoffFinishing,
   usableHandoffs,
   type HandoffDecision,
   type HandoffDocument,
@@ -792,5 +795,83 @@ describe("the record a device keeps (SHR-DEC-063)", () => {
       },
     ])
       expect(parseHandoffDeviceRecord(bad)).toBeNull();
+  });
+
+  it("keeps what is still to be marked as done, and reads a record without it", () => {
+    const good = { uid: B, applied: {}, copy: null };
+    // A record written before stage 7 has no such field.
+    expect(parseHandoffDeviceRecord(good)).toEqual(good);
+    expect(parseHandoffDeviceRecord({ ...good, finishing: {} })).toEqual(good);
+    expect(parseHandoffDeviceRecord({ ...good, finishing: null })).toEqual(
+      good,
+    );
+    const owed = { ...good, finishing: { "uid-a_item-1": 2 } };
+    expect(parseHandoffDeviceRecord(structuredClone(owed))).toEqual(owed);
+    for (const finishing of [[], "x", { x: 0 }, { x: "2" }, { x: 1.5 }])
+      expect(parseHandoffDeviceRecord({ ...good, finishing })).toBeNull();
+  });
+});
+
+describe("the handoffs a purchase ends (SHR-HAND-010)", () => {
+  const received = after(give(), B, "accept", 2_000);
+  const taken = after(
+    take({ holderUid: C, itemId: "item-2" }),
+    C,
+    "accept",
+    2_000,
+  );
+
+  it("notes the handoffs the account holds the item in trust by", () => {
+    const noted = noteHandoffsFinished({}, [received, taken], B, "item-1");
+    expect(noted).toEqual({ [received.handoffId]: received.rowVersion });
+    expect(noteHandoffsFinished(noted, [received, taken], B, "item-2")).toEqual(
+      {
+        [received.handoffId]: received.rowVersion,
+        [taken.handoffId]: taken.rowVersion,
+      },
+    );
+  });
+
+  it("notes nothing for an item the account does not hold in trust", () => {
+    const before = {};
+    // Another item, the giver's side, an offer still open, one that is over.
+    expect(noteHandoffsFinished(before, [received], B, "item-9")).toBe(before);
+    expect(noteHandoffsFinished(before, [received], A, "item-1")).toBe(before);
+    expect(noteHandoffsFinished(before, [give()], B, "item-1")).toBe(before);
+    expect(
+      noteHandoffsFinished(
+        before,
+        [after(received, B, "done", 3_000)],
+        B,
+        "item-1",
+      ),
+    ).toBe(before);
+    // Noted already.
+    const noted = noteHandoffsFinished(before, [received], B, "item-1");
+    expect(noteHandoffsFinished(noted, [received], B, "item-1")).toBe(noted);
+  });
+
+  it("asks for the handoffs in use to be marked as done", () => {
+    const noted = noteHandoffsFinished({}, [received, taken], B, "item-1");
+    expect(dueHandoffFinishes(noted, [received, taken], B)).toEqual([received]);
+    expect(dueHandoffFinishes(noted, [taken], B)).toEqual([]);
+    expect(dueHandoffFinishes(noted, [received], A)).toEqual([]);
+  });
+
+  it("forgets what no longer holds", () => {
+    const noted = noteHandoffsFinished({}, [received], B, "item-1");
+    expect(pruneHandoffFinishing(noted, [received], B)).toBe(noted);
+    // Done meanwhile, another version, or gone from the server.
+    expect(
+      pruneHandoffFinishing(noted, [after(received, B, "done", 3_000)], B),
+    ).toEqual({});
+    expect(
+      pruneHandoffFinishing(
+        noted,
+        [{ ...received, rowVersion: received.rowVersion + 2 }],
+        B,
+      ),
+    ).toEqual({});
+    expect(pruneHandoffFinishing(noted, [], B)).toEqual({});
   });
 });

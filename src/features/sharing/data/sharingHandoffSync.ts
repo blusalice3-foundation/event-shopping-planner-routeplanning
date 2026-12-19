@@ -19,7 +19,9 @@ import {
   decideHandoffStep,
   describeHandoffs,
   dueHandoffMoves,
+  dueHandoffFinishes,
   handoffsToFinish,
+  noteHandoffsFinished,
   HANDOFF_DAY_NOT_SHARED_TEXT,
   HANDOFF_NOT_IN_LIST_TEXT,
   HandoffRefusedError,
@@ -31,6 +33,8 @@ import {
   orphanedHandoffIds,
   parseHandoffDeviceRecord,
   pruneHandoffApplied,
+  pruneHandoffFinishing,
+  type HandoffFinishing,
   usableHandoffs,
   type HandoffDecision,
   type HandoffDeviceRecord,
@@ -161,6 +165,12 @@ export interface HandoffSession {
   propose(offer: HandoffOffer): Promise<HandoffDocument>;
   /** A step of this account on an offer. Rejects likewise. */
   answer(handoffId: string, step: HandoffStep): Promise<HandoffDocument>;
+  /**
+   * This device's user changed the purchase record of an item. A handoff the
+   * account holds the item in trust by is marked as done (SHR-HAND-010): at
+   * once, or, while the server cannot be reached, once it can.
+   */
+  purchased(itemId: string): void;
 }
 
 /** The refusals after which the document is read to find out what happened. */
@@ -287,11 +297,13 @@ export function createHandoffSession(
           );
           keptAt = stored.copy.receivedAt;
         }
+        const finishing = { ...stored.finishing, ...record.finishing };
         record = {
           uid,
           // What this session has done meanwhile stands.
           applied: { ...stored.applied, ...record.applied },
           copy: record.copy ?? stored.copy,
+          ...(Object.keys(finishing).length ? { finishing } : {}),
         };
       }
       recordRead = true;
@@ -302,6 +314,14 @@ export function createHandoffSession(
 
   const readable = (): HandoffDocument[] =>
     (entries ?? []).flatMap((entry) => (entry.handoff ? [entry.handoff] : []));
+
+  /** The record with what is still owed; without the field when nothing is. */
+  const setFinishing = (finishing: HandoffFinishing): void => {
+    const { finishing: _before, ...rest } = record;
+    record = Object.keys(finishing).length
+      ? { ...rest, finishing: { ...finishing } }
+      : rest;
+  };
 
   /** The offers of the room whose item this device takes in or gives away. */
   const runMoves = (usable: readonly HandoffDocument[]): void => {
@@ -435,6 +455,20 @@ export function createHandoffSession(
       tidy(`done:${handoff.handoffId}:${handoff.rowVersion}`, () =>
         server.changeHandoff(roomId, uid, handoff.handoffId, "done"),
       );
+    // An item this account received and has dealt with since: it changed
+    // the purchase record, maybe while the server could not be reached
+    // (SHR-HAND-010). What no longer holds is forgotten.
+    if (record.finishing) {
+      const owed = pruneHandoffFinishing(record.finishing, readable(), uid);
+      if (owed !== record.finishing) {
+        setFinishing(owed);
+        persist();
+      }
+      for (const handoff of dueHandoffFinishes(owed, usable, uid))
+        tidy(`done:${handoff.handoffId}:${handoff.rowVersion}`, () =>
+          server.changeHandoff(roomId, uid, handoff.handoffId, "done"),
+        );
+    }
     runMoves(usable);
   };
 
@@ -647,6 +681,20 @@ export function createHandoffSession(
       }
     },
     view: () => current,
+    purchased(itemId) {
+      if (over) return;
+      // As far as this device knows the handoffs: the server's list of this
+      // session, or else what was kept of the last one.
+      const known = entries ? readable() : (record.copy?.handoffs ?? []);
+      const before = record.finishing ?? {};
+      const owed = noteHandoffsFinished(before, known, uid, itemId);
+      if (owed === before) return;
+      setFinishing(owed);
+      persist();
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(recompute);
+    },
     async propose(offer) {
       const members = room.members();
       const days = room.days();

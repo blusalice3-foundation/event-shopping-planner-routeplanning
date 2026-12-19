@@ -63,6 +63,10 @@ import {
   handoffTakeSentText,
 } from "../domain/handoffTexts";
 import { MEMBER_UNCONFIRMED_MS } from "../domain/otherMemberPlacements";
+import {
+  hostEntrusted,
+  readEntrustedRequests,
+} from "../hooks/entrustedRequest";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   useMapMemberPlacements,
@@ -707,6 +711,39 @@ describe("このアイテムを引き受ける", () => {
     expect(
       within(details).queryByTestId("sharing-handoff-take-button"),
     ).toBeNull();
+    // Nothing draws the screen that places an item here: none is asked for.
+    expect(readEntrustedRequests().place).toBeNull();
+  });
+
+  it("asks for the place of the item to be decided, where the application draws that screen", async () => {
+    const unhost = hostEntrusted();
+    try {
+      renderScreen(member, "member", { rows });
+      const details = await openDetails();
+      await press(within(details).getByTestId("sharing-handoff-take-button"));
+      expect(listOf(member)).toEqual(["c", "a"]);
+      expect(readEntrustedRequests().place).toEqual({
+        roomId: ROOM_ID,
+        itemIds: ["a"],
+      });
+    } finally {
+      unhost();
+    }
+    expect(readEntrustedRequests().place).toBeNull();
+  });
+
+  it("is not followed by that screen when the offer could not be made", async () => {
+    const unhost = hostEntrusted();
+    try {
+      renderScreen(member, "member", { rows });
+      const details = await openDetails();
+      await offline();
+      await press(within(details).getByTestId("sharing-handoff-take-button"));
+      expect(listOf(member)).toEqual(["c"]);
+      expect(readEntrustedRequests().place).toBeNull();
+    } finally {
+      unhost();
+    }
   });
 
   it("says that the item came in, and hands the focus to the mark of the row's new place when the row moves", async () => {

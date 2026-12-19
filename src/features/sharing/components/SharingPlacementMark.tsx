@@ -16,7 +16,9 @@ import {
   useItemPlacementOverlap,
   useRoomPlacements,
 } from "../hooks/useSharingBridgeState";
+import { readEntrustedRequests } from "../hooks/entrustedRequest";
 import { claimTakenRow } from "../hooks/handoffGiveRequest";
+import { requestModalSafeFocus } from "../../../utils/modalFocusBoundary";
 import { useFollowedRoom, type FollowedRoom } from "./SharingPurchaseMark";
 
 // "このアイテムを引き受ける" is loaded when the details of a mark are opened: the
@@ -163,10 +165,19 @@ function Marks({
   }, []);
   // The row of an item that was just taken over moved here from the other
   // column: its mark takes the focus the pressed mark lost (SHR-HAND-005).
+  // While the screen that decides the item's place is open, the focus stays
+  // in that screen, and comes here once it is closed (SHR-HAND-007).
   const marked = marks.length > 0;
   React.useEffect(() => {
-    if (marked && buttonRef.current && claimTakenRow(itemId))
-      buttonRef.current.focus();
+    if (!marked || !buttonRef.current) return;
+    const covered = readEntrustedRequests().place !== null;
+    if (!claimTakenRow(itemId, covered)) return;
+    if (covered)
+      requestModalSafeFocus(
+        () => buttonRef.current,
+        () => buttonRef.current?.isConnected === true,
+      );
+    else buttonRef.current.focus();
   }, [itemId, marked]);
   if (!marks.length) return null;
   const shown = marks.slice(0, max);

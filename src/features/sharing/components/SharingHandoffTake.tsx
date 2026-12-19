@@ -12,6 +12,8 @@ import {
 } from "../domain/handoffTexts";
 import type { MemberPlacementMark } from "../domain/otherMemberPlacements";
 import { useRoomHandoffs } from "../hooks/useSharingBridgeState";
+import { readEntrustedRequests, requestPlace } from "../hooks/entrustedRequest";
+import { requestModalSafeFocus } from "../../../utils/modalFocusBoundary";
 import { expectTakenRow, forgetTakenRow } from "../hooks/handoffGiveRequest";
 import type { FollowedRoom } from "./SharingPurchaseMark";
 
@@ -47,10 +49,17 @@ export default function SharingHandoffTake({
     [],
   );
   // The button leaves once the offer is made: the focus goes to the answer.
+  // While the screen that decides the item's place is open, the focus stays
+  // in that screen, and comes here once it is closed.
   React.useEffect(() => {
     if (!moveFocus.current || message === null) return;
     moveFocus.current = false;
-    messageRef.current?.focus({ preventScroll: true });
+    if (readEntrustedRequests().place)
+      requestModalSafeFocus(
+        () => messageRef.current,
+        () => messageRef.current?.isConnected === true,
+      );
+    else messageRef.current?.focus({ preventScroll: true });
   }, [message]);
   // The session does not follow handoffs (or knows nothing of them yet).
   if (!handoffs) return null;
@@ -72,7 +81,12 @@ export default function SharingHandoffTake({
         holderUid: mark.uid,
       })
       .then(
-        () => handoffTakeSentText(holder),
+        () => {
+          // The item is in this device's execute list now, at a provisional
+          // place: where it is visited is decided next (SHR-HAND-007).
+          requestPlace({ roomId: room.roomId, itemIds: [itemId] });
+          return handoffTakeSentText(holder);
+        },
         (error: unknown) => {
           forgetTakenRow(itemId);
           return describeHandoffFailure(error, null, handoffs.people);

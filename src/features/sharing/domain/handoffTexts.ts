@@ -254,3 +254,85 @@ export function handoffNoticesBetween(
   }
   return notices;
 }
+
+// ── 受託アイテム (SHR-HAND-009, SHR-HAND-010; design 19.6) ─────────────
+//
+// The texts of stage 7 are drafts until the user has confirmed them.
+
+export const ENTRUSTED_TITLE = "受託アイテム";
+export const ENTRUSTED_ICON_MARK = "託";
+export const entrustedCountLabel = (count: number): string =>
+  `${ENTRUSTED_TITLE}（${count}件）`;
+export const entrustedIconNote = (count: number): string =>
+  `${ENTRUSTED_TITLE}が${count}件あります`;
+export const ENTRUSTED_LEAD_TEXT =
+  "メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を変えると、この一覧から外れます（実行リストには残ります）。";
+export const ENTRUSTED_NONE_TEXT = "受託アイテムは、ありません。";
+export const entrustedFromText = (giver: string): string =>
+  `${giver}から受け取りました`;
+export const ENTRUSTED_PLACE_LABEL = "位置を決める";
+export const ENTRUSTED_FINISH_LABEL = "受託を終える";
+export const ENTRUSTED_GIVE_LABEL = "別のメンバーへ渡す";
+export const ENTRUSTED_FINISH_HINT_TEXT =
+  "「受託を終える」は、買えなかったときなどに押します。この一覧から外れ、実行リストには残ります。";
+export const ENTRUSTED_MISSING_TEXT =
+  "このアイテムは、この端末のイベントに見つかりません。";
+export const ENTRUSTED_KEPT_TEXT =
+  "つながっていない間に購入状態を変えたアイテムは、つながると、この一覧から外れます。";
+
+// ── 位置を決める画面 (SHR-HAND-007, SHR-HAND-008; design 19.5) ─────────
+
+export const PLACE_TITLE = "受け取ったアイテムの位置を決める";
+export const PLACE_LEAD_TEXT =
+  "受け取ったアイテムは、仮の位置で実行リストに入っています。回る順番の中の位置を決めてください。決めずに閉じても、仮の位置のまま実行リストに残ります。";
+export const PLACE_BY_MAP_LABEL = "地図で決める";
+export const PLACE_BY_LIST_LABEL = "スペース一覧で決める";
+export const PLACE_ITEMS_TITLE = "受け取ったアイテム";
+export const PLACE_ROUTE_TITLE = "実行リストのスペースの並び";
+
+export const PLACE_ABSENT_TEXT =
+  "実行リストへ入るのを待っています。入ると、位置を決められます。";
+export const placeJoinedText = (space: string): string =>
+  `同じスペース（${space}）のアイテムが実行リストにあるので、そのスペースと一緒に回ります。位置は選べません。`;
+export const PLACE_NO_SLOT_TEXT =
+  "同じホール・優先度のスペースが実行リストにほかに無いので、位置は選べません。";
+export const PLACE_OTHER_GROUP_TEXT = "ホールまたは優先度が違う";
+export const PLACE_OTHER_GROUP_NOTE_TEXT =
+  "薄い行は、受け取ったアイテムとホールまたは優先度が違うスペースです。その並びの中へは入れられません。";
+export const PLACE_LIST_HINT_TEXT =
+  "右のアイテムを、左の並びの入れたい位置へドラッグします。「上へ」「下へ」で位置を選び、「この位置に決める」を押しても決められます。";
+export const PLACE_MAP_HINT_TEXT =
+  "順路の線か番号を押すと、その次に回る位置へ入ります。";
+export const PLACE_UP_LABEL = "上へ";
+export const PLACE_DOWN_LABEL = "下へ";
+export const PLACE_CONFIRM_LABEL = "この位置に決める";
+export const PLACE_SLOT_TEXT = "ここへ入れる";
+export const PLACE_SLOT_NOW_TEXT = "いまの位置（仮）";
+export const PLACE_HERE_TEXT = "現在地の目安";
+export const PLACE_HERE_NOTE_TEXT =
+  "「現在地の目安」は、集中モードで最後に購入状態を変えたスペースです（無いときは、最初の未購入のスペース）。";
+export const PLACE_RECEIVED_MARK = "受";
+export const placeDoneText = (label: string): string =>
+  `「${label}」の位置を決めました。`;
+export const placeSameText = (label: string): string =>
+  `「${label}」は、もうその位置にあります。`;
+export const PLACE_REFUSED_TEXT =
+  "その位置へは入れられませんでした。実行リストが変わった可能性があります。もう一度、位置を選んでください。";
+export const PLACE_LATER_TEXT =
+  "同じ日が2つ保存されているため、いまは位置を変えられません。日の統合を済ませてから、もう一度お試しください。";
+export const PLACE_FAILED_TEXT =
+  "位置の変更を保存できませんでした。もう一度お試しください。";
+export const PLACE_MAP_NO_CELL_TEXT =
+  "このアイテムの場所が、地図に見つかりません。スペース一覧で決めてください。";
+export const PLACE_MAP_NO_ROUTE_TEXT =
+  "同じホールの順路に、スペースが2つ以上ありません。スペース一覧で決めてください。";
+export const PLACE_MAP_WAIT_TEXT = "順路を計算しています。";
+export const PLACE_MAP_HERE_LEGEND_TEXT = "橙の実線の枠：現在地の目安";
+export const PLACE_MAP_RECEIVED_LEGEND_TEXT =
+  "紫の破線の枠：受け取ったアイテムのスペース";
+export const PLACE_MAP_SAME_PLACE_TEXT =
+  "同じ場所に複数のスペースがあります。どの後へ入れるかを選んでください：";
+export const PLACE_MAP_ZOOM_IN_LABEL = "地図を拡大する";
+export const PLACE_MAP_ZOOM_OUT_LABEL = "地図を縮小する";
+export const PLACE_JOINED_MARK_TEXT = "一緒に回る";
+export const PLACE_NOTHING_TEXT = "位置を決めるアイテムは、ありません。";
