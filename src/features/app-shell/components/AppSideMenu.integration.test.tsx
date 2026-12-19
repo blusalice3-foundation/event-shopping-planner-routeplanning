@@ -44,6 +44,18 @@ const renderMenu = (overrides: Partial<AppSideMenuProps> = {}) => {
   return props;
 };
 
+// イベントの行の数は「N日・N件」と書く（SHR-DEC-120）。
+describe("AppSideMenu のイベントの行", () => {
+  it("日数とアイテムの数を「N日・N件」で出す", () => {
+    renderMenu({
+      events: [{ name: "イベントA", itemCount: 120, dayCount: 3 }],
+    });
+    const row = screen.getByRole("button", { name: /イベントA/ });
+    expect(within(row).getByText("3日・120件")).toBeInTheDocument();
+    expect(within(row).queryByText(/アイテム/)).toBeNull();
+  });
+});
+
 describe("AppSideMenu のマップ項目", () => {
   it("マップの操作が渡されないときは「このマップ」を出さない", () => {
     renderMenu();
