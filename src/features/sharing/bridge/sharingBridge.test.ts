@@ -469,6 +469,8 @@ describe("the sync session", () => {
       answerHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       handoffDayOf: vi.fn(() => null),
       handoffItemLabel: vi.fn(() => ""),
+      lastPurchaseChangedItem: vi.fn(() => null),
+      keepEntrusted: vi.fn(),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };

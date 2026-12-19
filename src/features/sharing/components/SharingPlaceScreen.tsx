@@ -10,6 +10,7 @@ import {
   PLACE_CONFIRM_LABEL,
   PLACE_DOWN_LABEL,
   PLACE_FAILED_TEXT,
+  PLACE_HELP_LABEL,
   PLACE_HERE_NOTE_TEXT,
   PLACE_HERE_TEXT,
   PLACE_ITEMS_TITLE,
@@ -17,6 +18,7 @@ import {
   PLACE_LATER_TEXT,
   PLACE_LEAD_TEXT,
   PLACE_LIST_HINT_TEXT,
+  PLACE_MARKS_NOTE_TEXT,
   PLACE_NO_SLOT_TEXT,
   PLACE_NOTHING_TEXT,
   PLACE_OTHER_GROUP_NOTE_TEXT,
@@ -29,7 +31,9 @@ import {
   PLACE_TITLE,
   PLACE_UP_LABEL,
   placeDoneText,
+  placeItemToggleLabel,
   placeJoinedText,
+  placeNamesToggleLabel,
   placeSameText,
 } from "../domain/handoffTexts";
 import {
@@ -51,10 +55,25 @@ export interface SharingPlaceScreenProps {
   readPlaces: (day: string) => ExternalRoutePlaces | null;
   revision: unknown;
   changeRouteItems: ExternalRoutePort["changeRouteItems"];
+  /**
+   * Of the given items, the one whose purchase record the account changed
+   * last; null when it changed none of them.
+   */
+  lastChangedItem: (itemIds: readonly string[]) => string | null;
   lastChangedVisit: (day: string) => string | null;
+  /**
+   * The narrow screen (SHR-DEC-113): in the list of the visits, the names of
+   * the circles and items and the explanations are folded away, and shown
+   * in full on a press. The spaces are always shown in full.
+   */
+  compact: boolean;
   fallbackFocusRef: { readonly current: HTMLElement | null };
   onClose: () => void;
 }
+
+/** The small button that opens what the narrow screen folds away. */
+const toggleClass =
+  "shrink-0 rounded border border-slate-400 bg-transparent px-1 text-xs leading-5 text-slate-700 dark:border-slate-500 dark:text-slate-200";
 
 /** How far the pointer moves before a press on the handle is a drag. */
 const DRAG_START_PX = 6;
@@ -85,6 +104,7 @@ function PlaceList({
   busy,
   chooser,
   dragLabel,
+  compact,
 }: {
   model: PlaceModel;
   items: ReadonlyMap<string, ShoppingItem>;
@@ -99,8 +119,18 @@ function PlaceList({
     handle: (itemId: string) => React.HTMLAttributes<HTMLElement>,
   ) => React.ReactNode;
   dragLabel: (itemId: string) => string;
+  compact: boolean;
 }) {
   const listRef = React.useRef<HTMLOListElement>(null);
+  /** The narrow screen: the rows whose names are shown, and the help. */
+  const [named, setNamed] = React.useState<ReadonlySet<string>>(new Set());
+  const [help, setHelp] = React.useState(false);
+  const toggleNamed = (key: string): void =>
+    setNamed((before) => {
+      const next = new Set(before);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const pendingRef = React.useRef(pending);
   pendingRef.current = pending;
   const slotsRef = React.useRef(model.slots);
@@ -223,15 +253,34 @@ function PlaceList({
           if (!busy) onPending(index);
         }}
       >
-        {chosen
-          ? `▶ ${pending === null || pending === model.current ? PLACE_SLOT_NOW_TEXT : PLACE_SLOT_TEXT}：${selectedLabel}`
-          : null}
+        {chosen && (
+          <>
+            ▶{" "}
+            {pending === null || pending === model.current
+              ? PLACE_SLOT_NOW_TEXT
+              : PLACE_SLOT_TEXT}
+            <span className={compact ? "sr-only" : undefined}>
+              ：{selectedLabel}
+            </span>
+          </>
+        )}
       </li>
     );
   };
 
+  const notes = (
+    <>
+      <p className="m-0 text-xs">{PLACE_LIST_HINT_TEXT}</p>
+      <p className="m-0 mt-1 text-xs">{PLACE_OTHER_GROUP_NOTE_TEXT}</p>
+      <p className="m-0 mt-1 text-xs">{PLACE_HERE_NOTE_TEXT}</p>
+    </>
+  );
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+    <div
+      className={`grid min-h-0 flex-1 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 ${
+        compact && help ? "grid-rows-[minmax(0,1fr)_auto]" : ""
+      }`}
+    >
       <section
         className="flex min-h-0 flex-col"
         aria-label={PLACE_ROUTE_TITLE}
@@ -247,6 +296,8 @@ function PlaceList({
               const names = row.itemIds
                 .map((id) => items.get(id)?.circle ?? "")
                 .filter((name) => name !== "");
+              const other = !row.allowed && model.state === "free";
+              const shown = named.has(row.key);
               return [
                 at >= 0 ? slotMark(at) : null,
                 <li
@@ -261,16 +312,21 @@ function PlaceList({
                 >
                   <span className="font-mono">{index + 1}.</span>{" "}
                   <span className="font-bold">{row.space}</span>{" "}
-                  <span>
-                    {names.slice(0, 2).join("、")}
-                    {names.length > 2 ? `・ほか${names.length - 2}件` : ""}
-                  </span>
+                  {!compact && (
+                    <span>
+                      {names.slice(0, 2).join("、")}
+                      {names.length > 2 ? `・ほか${names.length - 2}件` : ""}
+                    </span>
+                  )}
                   {index === hereRow && (
                     <span
                       className="ml-1 rounded border border-orange-700 bg-orange-100 px-1 font-bold text-orange-900"
                       data-testid="sharing-place-here"
                     >
-                      📍{PLACE_HERE_TEXT}
+                      📍
+                      <span className={compact ? "sr-only" : undefined}>
+                        {PLACE_HERE_TEXT}
+                      </span>
                     </span>
                   )}
                   {model.joinedRow === index && (
@@ -278,8 +334,37 @@ function PlaceList({
                       {PLACE_JOINED_MARK_TEXT}
                     </span>
                   )}
-                  {!row.allowed && model.state === "free" && (
-                    <span className="ml-1">（{PLACE_OTHER_GROUP_TEXT}）</span>
+                  {other &&
+                    (compact ? (
+                      <span className="ml-1 font-bold">
+                        <span aria-hidden="true">✕</span>
+                        <span className="sr-only">
+                          {PLACE_OTHER_GROUP_TEXT}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="ml-1">（{PLACE_OTHER_GROUP_TEXT}）</span>
+                    ))}
+                  {compact && (
+                    <button
+                      type="button"
+                      className={`${toggleClass} float-right`}
+                      aria-expanded={shown}
+                      aria-label={placeNamesToggleLabel(row.space)}
+                      data-place-names={index}
+                      onClick={() => toggleNamed(row.key)}
+                    >
+                      ⓘ
+                    </button>
+                  )}
+                  {compact && shown && (
+                    <span
+                      className="block break-words font-normal"
+                      data-testid="sharing-place-names"
+                    >
+                      {names.join("、")}
+                      {other ? `（${PLACE_OTHER_GROUP_TEXT}）` : ""}
+                    </span>
                   )}
                 </li>,
               ];
@@ -331,12 +416,30 @@ function PlaceList({
             >
               {PLACE_CONFIRM_LABEL}
             </button>
+            {compact && (
+              <button
+                type="button"
+                className={buttonClass}
+                aria-expanded={help}
+                data-place-action="help"
+                onClick={() => setHelp((before) => !before)}
+              >
+                {PLACE_HELP_LABEL}
+              </button>
+            )}
           </div>
-          <p className="m-0 mt-2 text-xs">{PLACE_LIST_HINT_TEXT}</p>
-          <p className="m-0 mt-1 text-xs">{PLACE_OTHER_GROUP_NOTE_TEXT}</p>
-          <p className="m-0 mt-1 text-xs">{PLACE_HERE_NOTE_TEXT}</p>
+          {!compact && <div className="mt-2">{notes}</div>}
         </div>
       </section>
+      {compact && help && (
+        <div
+          className="col-span-2 max-h-[35dvh] overflow-y-auto rounded border border-slate-300 p-1 dark:border-slate-600"
+          data-testid="sharing-place-help"
+        >
+          {notes}
+          <p className="m-0 mt-1 text-xs">{PLACE_MARKS_NOTE_TEXT}</p>
+        </div>
+      )}
       {ghost && (
         <div
           aria-hidden="true"
@@ -364,7 +467,9 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
   readPlaces,
   revision,
   changeRouteItems,
+  lastChangedItem,
   lastChangedVisit,
+  compact,
   fallbackFocusRef,
   onClose,
 }) => {
@@ -445,22 +550,30 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
   const hereRow = model
     ? firstShownRow(
         model.rows,
+        lastChangedItem(model.rows.flatMap((row) => row.itemIds)),
         day === null ? null : lastChangedVisit(day),
         (id) => items.get(id)?.purchaseStatus === "None",
       )
     : 0;
   const state = stateText(model);
+  /** The narrow list: the received items whose names are shown. */
+  const [labelled, setLabelled] = React.useState<ReadonlySet<string>>(
+    new Set(),
+  );
   const chooser = (
     handle?: (itemId: string) => React.HTMLAttributes<HTMLElement>,
+    folded = false,
   ): React.ReactNode => (
     <ul className="m-0 list-none p-0" data-testid="sharing-place-chooser">
       {known.map((id) => {
         const on = id === current;
         const entry = items.get(id)!;
+        const space = `${entry.block}-${entry.number}`;
+        const shown = labelled.has(id);
         return (
           <li
             key={id}
-            className={`mb-1 flex items-stretch rounded border-2 ${
+            className={`mb-1 flex flex-wrap items-stretch rounded border-2 ${
               on
                 ? "border-purple-700 bg-purple-50 dark:bg-purple-950"
                 : "border-slate-300 dark:border-slate-600"
@@ -487,14 +600,40 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
               <span className="mr-1 rounded border border-purple-700 px-0.5 font-bold">
                 {PLACE_RECEIVED_MARK}
               </span>
-              <span className="font-bold">
-                {entry.block}-{entry.number}
-              </span>{" "}
-              {labelOf(id)}
+              <span className="font-bold">{space}</span>{" "}
+              <span className={folded ? "sr-only" : undefined}>
+                {labelOf(id)}
+              </span>
               {known.length > 1 && (
                 <span className="sr-only">{on ? "（選択中）" : ""}</span>
               )}
             </button>
+            {folded && (
+              <button
+                type="button"
+                className={`${toggleClass} m-1 self-center`}
+                aria-expanded={shown}
+                aria-label={placeItemToggleLabel(space)}
+                data-place-label={id}
+                onClick={() =>
+                  setLabelled((before) => {
+                    const next = new Set(before);
+                    if (!next.delete(id)) next.add(id);
+                    return next;
+                  })
+                }
+              >
+                ⓘ
+              </button>
+            )}
+            {folded && shown && (
+              <span
+                className="block w-full break-words px-1 pb-1 text-xs"
+                data-testid="sharing-place-item-label"
+              >
+                {labelOf(id)}
+              </span>
+            )}
           </li>
         );
       })}
@@ -579,8 +718,9 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
               if (target) place(target.referenceItemId, target.position);
             }}
             busy={busy}
-            chooser={chooser}
+            chooser={(handle) => chooser(handle, compact)}
             dragLabel={labelOf}
+            compact={compact}
           />
         </div>
       ) : (
@@ -592,14 +732,17 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
               itemId={current!}
               hereItemId={model.rows[hereRow]?.itemIds[0] ?? null}
               enabled={model.state === "free" && !busy}
-              onPick={(anchorItemId) => {
-                // After the visit the pressed number or line belongs to.
+              onPick={(anchorItemId, position) => {
+                // In front of or after the whole visit the pressed number
+                // or line belongs to.
                 const row = model.rows.find((entry) =>
                   entry.itemIds.includes(anchorItemId),
                 );
                 place(
-                  row?.itemIds[row.itemIds.length - 1] ?? anchorItemId,
-                  "after",
+                  (position === "before"
+                    ? row?.itemIds[0]
+                    : row?.itemIds[row.itemIds.length - 1]) ?? anchorItemId,
+                  position,
                 );
               }}
             />

@@ -26,6 +26,7 @@ import type {
   ExternalItemChanges,
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
+import type { PurchaseStanding } from "../domain/handoffs";
 import {
   isResumableBlock,
   isResumableStop,
@@ -323,6 +324,18 @@ interface Room {
   admitted: Map<string, { at: number; seen: boolean }>;
   /** The items the account added, as last published (`RoomSyncView`). */
   ownItemIds: ReadonlySet<string>;
+  /**
+   * When this device's user last changed the purchase state of an item (or
+   * the number bought), by item, in this session: where the user last was
+   * (SHR-DEC-114). Not kept; after a reload the server's records tell.
+   */
+  purchaseChangedAt: Map<string, number>;
+  /**
+   * The purchase state (and the number bought) this device's user last put
+   * an item to in this session, by item: what the next change starts from,
+   * whatever the server holds by then.
+   */
+  purchaseSeen: Map<string, PurchaseStanding>;
   needsApply: Set<string>;
   reapply: Map<string, ItemState>;
   toStore: Map<string, ReplicaRecord>;
@@ -648,7 +661,7 @@ export function createSharingSync(
   const notify = (
     text: string,
     tone: SyncNotice["tone"],
-    about?: Pick<SyncNotice, "roomId" | "announce">,
+    about?: Pick<SyncNotice, "roomId" | "announce" | "addedItemId">,
   ): void => {
     if (notices.some((entry) => entry.text === text)) return;
     notices = [
@@ -1391,6 +1404,15 @@ export function createSharingSync(
     scheduleApply(room);
   };
 
+  const standingOf = (state: PurchaseStanding): PurchaseStanding => ({
+    purchaseStatus: state.purchaseStatus,
+    limitedPurchasedQuantity: state.limitedPurchasedQuantity ?? null,
+  });
+  const sameStanding = (a: PurchaseStanding, b: PurchaseStanding): boolean =>
+    a.purchaseStatus === b.purchaseStatus &&
+    (a.limitedPurchasedQuantity ?? null) ===
+      (b.limitedPurchasedQuantity ?? null);
+
   /** A change of this device, found in the saved items: what to send. */
   const generate = (
     room: Room,
@@ -1399,18 +1421,25 @@ export function createSharingSync(
     local: ItemState,
   ): void => {
     let changes = diffItemChanges(base, local);
-    // The user dealt with the item (its purchase state or the number bought
-    // changed): a handoff this account holds it in trust by is over
-    // (SHR-HAND-010), whatever becomes of the change itself. A price or a
-    // note alone is not that.
-    if (
-      base !== null &&
-      local !== null &&
-      (base.purchaseStatus !== local.purchaseStatus ||
-        (base.limitedPurchasedQuantity ?? null) !==
-          (local.limitedPurchasedQuantity ?? null))
-    )
-      room.handoffs?.purchased(sync.itemId);
+    if (base !== null && local !== null) {
+      // What the user changed now: from the state the item was last put to
+      // in this session (the server may hold an older one for a while, so a
+      // price alone is no change of the purchase state), or else from what
+      // the server holds.
+      const before = room.purchaseSeen.get(sync.itemId) ?? standingOf(base);
+      const after = standingOf(local);
+      if (!sameStanding(before, after)) {
+        room.purchaseSeen.set(sync.itemId, after);
+        // Where the user last was, as far as the purchase records tell.
+        room.purchaseChangedAt.set(sync.itemId, now());
+        // If the user has dealt with the item once the state rests (it was
+        // bought, sold out, absent or bought in part), a handoff this
+        // account holds it in trust by is over (SHR-HAND-010), whatever
+        // becomes of the change itself. Putting it off or back to "未購入"
+        // is not that (SHR-DEC-107), and neither is a price or a note alone.
+        room.handoffs?.purchaseChanged(sync.itemId, before, after);
+      }
+    }
     // A device that is not the host's sends the purchase record, its own add
     // and the changes of what it added (`sharing-fs-v3`); those go the way
     // of the host's changes below.
@@ -1529,6 +1558,16 @@ export function createSharingSync(
       ? applyItemChange(sync.view.fields, sync.inflight)
       : sync.view.fields;
     if (sameState(local, base)) {
+      // The item is back at what the server holds: a change of its purchase
+      // state that is not judged yet ends there.
+      const seen = room.purchaseSeen.get(itemId);
+      if (seen && local) {
+        const after = standingOf(local);
+        if (!sameStanding(seen, after)) {
+          room.purchaseSeen.set(itemId, after);
+          room.handoffs?.purchaseChanged(itemId, null, after);
+        }
+      }
       dropQueued(room, sync);
       sync.revert = false;
       reconcile(room, sync, local);
@@ -2610,6 +2649,8 @@ export function createSharingSync(
       lastSeen: new Map(),
       admitted: new Map(),
       ownItemIds: NO_OWN_ITEMS,
+      purchaseChangedAt: new Map(),
+      purchaseSeen: new Map(),
       needsApply: new Set(),
       reapply: new Map(),
       toStore: new Map(),
@@ -2721,8 +2762,12 @@ export function createSharingSync(
           uid: room.uid,
           server: room.server,
           live: () => room.alive && room.ready && room.phase === "live",
-          notify: (text, announce) =>
-            notify(text, "info", { roomId: room.roomId, announce }),
+          notify: (text, announce, addedItemId) =>
+            notify(text, "info", {
+              roomId: room.roomId,
+              announce,
+              ...(addedItemId === undefined ? {} : { addedItemId }),
+            }),
           itemLabel: (itemId) => itemLabelIn(room, itemId),
           now,
           later: (work, ms) => void later(room, work, ms),
@@ -3177,6 +3222,39 @@ export function createSharingSync(
     handoffItemLabel(roomId, itemId) {
       const room = rooms.get(roomId);
       return room ? itemLabelIn(room, itemId) : labelOf(null);
+    },
+    keepEntrusted: (roomId, kept) =>
+      rooms.get(roomId)?.handoffs?.keepEntrusted(kept),
+    lastPurchaseChangedItem(roomId, itemIds) {
+      const room = rooms.get(roomId);
+      if (!room) return null;
+      const newestOf = (timeOf: (itemId: string) => number): string | null => {
+        let found: string | null = null;
+        let newest = 0;
+        for (const itemId of itemIds) {
+          const at = timeOf(itemId);
+          if (at > newest) {
+            newest = at;
+            found = itemId;
+          }
+        }
+        return found;
+      };
+      // What this device's user did in this session tells it exactly. Before
+      // the first such change (after a reload), the server's records: the
+      // account's last change of a purchase record, which a price or a note
+      // moves as well.
+      return (
+        newestOf((itemId) => room.purchaseChangedAt.get(itemId) ?? 0) ??
+        newestOf((itemId) => {
+          const record = room.items.get(itemId)?.server;
+          return record &&
+            !record.deleted &&
+            record.purchaseUpdatedByUid === room.uid
+            ? (record.purchaseUpdatedAt ?? 0)
+            : 0;
+        })
+      );
     },
     handoffDayOf(roomId, itemId) {
       const room = rooms.get(roomId);

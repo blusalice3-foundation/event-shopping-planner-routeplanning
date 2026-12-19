@@ -14,6 +14,7 @@ import {
   ENTRUSTED_GIVE_LABEL,
   ENTRUSTED_KEPT_TEXT,
   ENTRUSTED_LEAD_TEXT,
+  ENTRUSTED_LEAVING_TEXT,
   ENTRUSTED_MISSING_TEXT,
   ENTRUSTED_NONE_TEXT,
   ENTRUSTED_PLACE_LABEL,
@@ -75,17 +76,22 @@ const fallbackFocus = {
 };
 
 const noop = (): void => {};
+const NONE_LEAVING: ReadonlySet<string> = new Set();
 
 /**
  * The window of the items this account holds in trust (SHR-HAND-009): what
  * it received from a member and has not dealt with yet. The purchase record
- * is changed with the card the lists use; a change takes the item out of
- * the window (SHR-HAND-010), and so does "受託を終える". The item stays in
- * the execute list either way.
+ * is changed with the card the lists use. A change that deals with the item
+ * takes it out of the window (SHR-HAND-010) once the window is closed, by
+ * the state the item is at by then: the control that goes on to the next
+ * state at each press passes states the user does not mean (SHR-DEC-118).
+ * Such an item says so until then. "受託を終える" takes an item out at
+ * once. The item stays in the execute list either way.
  */
 function EntrustedWindow({
   roomId,
   entrusted,
+  leaving,
   kept,
   names,
   items,
@@ -95,6 +101,7 @@ function EntrustedWindow({
 }: {
   roomId: string;
   entrusted: readonly HandoffDocument[];
+  leaving: ReadonlySet<string>;
   kept: boolean;
   names: Parameters<typeof handoffMemberName>[0];
   items: ReadonlyMap<string, ShoppingItem>;
@@ -118,6 +125,12 @@ function EntrustedWindow({
     },
     [],
   );
+  // While the window is open no change of a purchase state ends a trust;
+  // the changes are judged when it is closed.
+  React.useEffect(() => {
+    bridge.keepEntrusted(roomId, true);
+    return () => bridge.keepEntrusted(roomId, false);
+  }, [bridge, roomId]);
   // An item that leaves the list takes its buttons along: the focus goes to
   // the heading instead of being left on nothing.
   const count = entrusted.length;
@@ -230,6 +243,14 @@ function EntrustedWindow({
                           handoffMemberName(names, handoff.holderUid),
                         )}
                       </p>
+                      {leaving.has(handoff.itemId) && (
+                        <p
+                          className="m-0 mt-1 text-xs font-bold"
+                          data-testid="sharing-entrusted-leaving"
+                        >
+                          {ENTRUSTED_LEAVING_TEXT}
+                        </p>
+                      )}
                       <div className="mt-1 flex flex-wrap justify-end gap-2">
                         {item && (
                           <button
@@ -332,6 +353,7 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
         <EntrustedWindow
           roomId={roomId}
           entrusted={handoffs?.entrusted ?? []}
+          leaving={handoffs?.leaving ?? NONE_LEAVING}
           kept={handoffs !== null && handoffs.source === "kept"}
           names={handoffs?.people ?? new Map()}
           items={byId}
@@ -366,7 +388,11 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
             readPlaces={readDayPlaces}
             revision={revision}
             changeRouteItems={changeRouteItems}
+            lastChangedItem={(itemIds) =>
+              bridge.lastPurchaseChangedItem(roomId, itemIds)
+            }
             lastChangedVisit={lastChangedVisit}
+            compact={layoutMode === "smartphone"}
             fallbackFocusRef={fallbackFocus}
             onClose={closePlace}
           />

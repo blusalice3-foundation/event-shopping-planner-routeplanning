@@ -141,8 +141,21 @@ describe("the notices of the handoffs", () => {
     expect(member.source().executeModeItems[DAY]).toContain("a");
     expect(noticesOf(member)).toMatchObject([
       { announce: true },
-      { announce: true, tone: "info", text: handoffAddedText(A_LABEL) },
+      {
+        announce: true,
+        tone: "info",
+        text: handoffAddedText(A_LABEL),
+        // The screen that decides the item's place can tell which notice
+        // says what it says itself (SHR-DEC-116).
+        addedItemId: "a",
+      },
     ]);
+    // No other notice names an item that way.
+    expect(
+      [...noticesOf(host), ...noticesOf(member)].filter(
+        (notice) => notice.addedItemId !== undefined,
+      ),
+    ).toHaveLength(1);
   });
 
   it("tells whoever takes an item over that it came into the list, before the holder agrees", async () => {
@@ -158,7 +171,7 @@ describe("the notices of the handoffs", () => {
 
     expect(member.source().executeModeItems[DAY]).toContain("a");
     expect(noticesOf(member)).toMatchObject([
-      { announce: true, text: handoffAddedText(A_LABEL) },
+      { announce: true, text: handoffAddedText(A_LABEL), addedItemId: "a" },
     ]);
     // The holder is asked; its list is as it was.
     expect(host.source().executeModeItems[DAY]).toContain("a");

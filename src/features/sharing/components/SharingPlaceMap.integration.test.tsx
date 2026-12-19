@@ -14,11 +14,15 @@ import type { DayMapData } from "../../../types/map";
 import type { MapRouteHitResult } from "../../../utils/mapRouteHitTest";
 import type { ExternalRoutePlaces } from "../../consistency/domain/externalRoutes";
 import {
+  PLACE_MAP_AFTER_LABEL,
+  PLACE_MAP_BEFORE_LABEL,
+  PLACE_MAP_CANCEL_LABEL,
   PLACE_MAP_NO_CELL_TEXT,
   PLACE_MAP_NO_ROUTE_TEXT,
   PLACE_MAP_WAIT_TEXT,
   PLACE_MAP_ZOOM_IN_LABEL,
   PLACE_MAP_ZOOM_OUT_LABEL,
+  placeMapSideText,
 } from "../domain/handoffTexts";
 import SharingPlaceMap from "./SharingPlaceMap";
 
@@ -103,7 +107,8 @@ const renderMap = (
   itemId: string,
   more: { hereItemId?: string | null; enabled?: boolean } = {},
 ) => {
-  const onPick = vi.fn<(anchorItemId: string) => void>();
+  const onPick =
+    vi.fn<(anchorItemId: string, position: "before" | "after") => void>();
   render(
     <SharingPlaceMap
       places={places(itemIds)}
@@ -116,6 +121,10 @@ const renderMap = (
   return onPick;
 };
 const root = () => screen.getByTestId("sharing-place-map");
+/** The question a pressed number asks: in front of the visit or after it. */
+const side = () => screen.getByTestId("sharing-place-map-side");
+const number = (itemId: string, order: number): void =>
+  hit({ type: "marker", itemId, order, duplicateCandidates: [] });
 
 beforeEach(() => {
   seen.map = null;
@@ -152,13 +161,48 @@ describe("the map that places a received item", () => {
     expect(screen.queryByTestId("sharing-place-map-trouble")).toBeNull();
   });
 
-  it("places the item after the visit of a pressed line or number", () => {
+  it("places the item after the first visit of a pressed line", () => {
     const onPick = renderMap(["a", "b", "c"], "c");
     hit({ type: "line", fromItemId: "a", segment: {} as never });
-    expect(onPick).toHaveBeenLastCalledWith("a");
-    hit({ type: "marker", itemId: "b", order: 1, duplicateCandidates: [] });
-    expect(onPick).toHaveBeenLastCalledWith("b");
+    expect(onPick).toHaveBeenLastCalledWith("a", "after");
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
+  });
+
+  it("asks whether the item goes in front of or after the visit of a pressed number (SHR-DEC-109)", () => {
+    const onPick = renderMap(["a", "b", "c"], "c");
+    number("b", 1);
+    // Nothing is placed by the press itself.
+    expect(onPick).not.toHaveBeenCalled();
+    expect(side()).toHaveTextContent(placeMapSideText("2番（あ-02a）"));
+    fireEvent.click(
+      within(side()).getByRole("button", { name: PLACE_MAP_BEFORE_LABEL }),
+    );
+    expect(onPick).toHaveBeenLastCalledWith("b", "before");
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
+
+    number("a", 0);
+    expect(side()).toHaveTextContent(placeMapSideText("1番（あ-01a）"));
+    fireEvent.click(
+      within(side()).getByRole("button", { name: PLACE_MAP_AFTER_LABEL }),
+    );
+    expect(onPick).toHaveBeenLastCalledWith("a", "after");
     expect(onPick).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the question back with やめる, and with a press on a line", () => {
+    const onPick = renderMap(["a", "b", "c"], "c");
+    number("b", 1);
+    fireEvent.click(
+      within(side()).getByRole("button", { name: PLACE_MAP_CANCEL_LABEL }),
+    );
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+
+    number("b", 1);
+    hit({ type: "line", fromItemId: "a", segment: {} as never });
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
+    expect(onPick).toHaveBeenCalledTimes(1);
   });
 
   it("asks which visit is meant where several share a number", () => {
@@ -176,9 +220,15 @@ describe("the map that places a received item", () => {
     const choice = screen.getByTestId("sharing-place-map-candidates");
     const buttons = within(choice).getAllByRole("button");
     expect(buttons).toHaveLength(2);
+    expect(buttons[1]).toHaveTextContent("2番（あ-02a）");
     fireEvent.click(buttons[1]);
-    expect(onPick).toHaveBeenCalledWith("b");
+    // The visit is chosen: in front of it or after it is asked next.
     expect(screen.queryByTestId("sharing-place-map-candidates")).toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(side()).getByRole("button", { name: PLACE_MAP_AFTER_LABEL }),
+    );
+    expect(onPick).toHaveBeenCalledWith("b", "after");
   });
 
   it("refuses a place of another priority, as the smart insertion does", () => {
@@ -188,17 +238,24 @@ describe("the map that places a received item", () => {
     expect(screen.getByTestId("sharing-place-map-refusal")).toHaveTextContent(
       "ホールまたは優先度が異なります",
     );
+    // Nothing is asked about a visit the item may not go next to.
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
     // The next press that is allowed takes the refusal away.
     hit({ type: "marker", itemId: "a", order: 0, duplicateCandidates: [] });
-    expect(onPick).toHaveBeenCalledWith("a");
     expect(screen.queryByTestId("sharing-place-map-refusal")).toBeNull();
+    fireEvent.click(
+      within(side()).getByRole("button", { name: PLACE_MAP_AFTER_LABEL }),
+    );
+    expect(onPick).toHaveBeenCalledWith("a", "after");
   });
 
   it("does nothing on a press while a change is on its way", () => {
     const onPick = renderMap(["a", "b", "c"], "c", { enabled: false });
     expect(map().routeInsertSelectionActive).toBe(false);
     hit({ type: "line", fromItemId: "a", segment: {} as never });
+    number("b", 1);
     expect(onPick).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
   });
 
   it("sends an item the map does not hold to the list of the visits", () => {

@@ -3,7 +3,7 @@
  * the rows of the lists and the cells of the map. Kept small and apart from
  * the rest of the handoffs: the rows are part of the startup bundle.
  *
- * The wording is a draft the user confirms (plan 11.16).
+ * The user confirmed the wording (SHR-DEC-100; plan 11.21).
  */
 import type { RoomHandoffView } from "./handoffs";
 

@@ -13,6 +13,7 @@ import {
   handoffsToFinish,
   HANDOFF_RECORD_LIMITS,
   noteHandoffsFinished,
+  purchaseDealsWithItem,
   orphanedHandoffIds,
   parseHandoffDeviceRecord,
   parseHandoffDocument,
@@ -873,5 +874,77 @@ describe("the handoffs a purchase ends (SHR-HAND-010)", () => {
       ),
     ).toEqual({});
     expect(pruneHandoffFinishing(noted, [], B)).toEqual({});
+  });
+
+  it("takes a noted handoff out of what the account holds in trust, at once (SHR-DEC-108)", () => {
+    const noted = noteHandoffsFinished({}, [received, taken], B, "item-1");
+    expect(describeHandoffs([received, taken], B).entrusted).toEqual([
+      received,
+      taken,
+    ]);
+    // Only the handoff of the item that was dealt with.
+    expect(describeHandoffs([received, taken], B, noted).entrusted).toEqual([
+      taken,
+    ]);
+    // A later version of the handoff is not what was noted.
+    const later = { ...received, rowVersion: received.rowVersion + 1 };
+    expect(describeHandoffs([later], B, noted).entrusted).toEqual([later]);
+  });
+});
+
+describe("purchaseDealsWithItem (SHR-DEC-107)", () => {
+  const none = { purchaseStatus: "None" };
+
+  it.each(["Purchased", "SoldOut", "Absent", "LimitedPurchase"])(
+    "holds when the item is set to %s",
+    (purchaseStatus) => {
+      expect(purchaseDealsWithItem(none, { purchaseStatus })).toBe(true);
+      expect(
+        purchaseDealsWithItem(
+          { purchaseStatus: "Postpone" },
+          { purchaseStatus },
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each(["Postpone", "Late", "None"])(
+    "does not hold when the item is set to %s",
+    (purchaseStatus) => {
+      expect(purchaseDealsWithItem(none, { purchaseStatus })).toBe(false);
+      expect(
+        purchaseDealsWithItem(
+          { purchaseStatus: "Purchased" },
+          { purchaseStatus },
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it("holds when the number bought of a limited purchase changes", () => {
+    const one = {
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 1,
+    };
+    expect(
+      purchaseDealsWithItem(one, { ...one, limitedPurchasedQuantity: 2 }),
+    ).toBe(true);
+  });
+
+  it("does not hold when neither the state nor the number bought changes", () => {
+    const bought = { purchaseStatus: "Purchased" };
+    expect(purchaseDealsWithItem(bought, { ...bought })).toBe(false);
+    const one = {
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 1,
+    };
+    expect(purchaseDealsWithItem(one, { ...one })).toBe(false);
+    // No number and a number that was never set are the same.
+    expect(
+      purchaseDealsWithItem(bought, {
+        ...bought,
+        limitedPurchasedQuantity: null,
+      }),
+    ).toBe(false);
   });
 });

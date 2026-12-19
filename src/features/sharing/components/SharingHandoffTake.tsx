@@ -12,7 +12,11 @@ import {
 } from "../domain/handoffTexts";
 import type { MemberPlacementMark } from "../domain/otherMemberPlacements";
 import { useRoomHandoffs } from "../hooks/useSharingBridgeState";
-import { readEntrustedRequests, requestPlace } from "../hooks/entrustedRequest";
+import {
+  awaitPlace,
+  readEntrustedRequests,
+  requestPlace,
+} from "../hooks/entrustedRequest";
 import { requestModalSafeFocus } from "../../../utils/modalFocusBoundary";
 import { expectTakenRow, forgetTakenRow } from "../hooks/handoffGiveRequest";
 import type { FollowedRoom } from "./SharingPurchaseMark";
@@ -73,6 +77,7 @@ export default function SharingHandoffTake({
     // In the lists the row moves to the other column once the item is in
     // this device's execute list, and this control goes with it.
     expectTakenRow(itemId);
+    const placeAwaited = awaitPlace(itemId);
     void room.bridge
       .proposeHandoff(room.roomId, {
         kind: "take",
@@ -92,6 +97,8 @@ export default function SharingHandoffTake({
           return describeHandoffFailure(error, null, handoffs.people);
         },
       )
+      // Not before the screen was asked for: from then on the screen tells.
+      .finally(placeAwaited)
       .then((text) => {
         if (!alive.current) return;
         moveFocus.current = true;

@@ -4,7 +4,7 @@
  * sentences for a step that was not taken. Plain functions: the screens and
  * the sync session both read them.
  *
- * The wording is a draft the user confirms (plan 11.16).
+ * The user confirmed the wording (SHR-DEC-100, SHR-DEC-103; plan 11.21, 11.23).
  */
 import {
   HandoffRefusedError,
@@ -257,7 +257,7 @@ export function handoffNoticesBetween(
 
 // ── 受託アイテム (SHR-HAND-009, SHR-HAND-010; design 19.6) ─────────────
 //
-// The texts of stage 7 are drafts until the user has confirmed them.
+// The texts of stage 7: the user confirmed them on 2026-12-19 (SHR-DEC-103).
 
 export const ENTRUSTED_TITLE = "受託アイテム";
 export const ENTRUSTED_ICON_MARK = "託";
@@ -266,7 +266,9 @@ export const entrustedCountLabel = (count: number): string =>
 export const entrustedIconNote = (count: number): string =>
   `${ENTRUSTED_TITLE}が${count}件あります`;
 export const ENTRUSTED_LEAD_TEXT =
-  "メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を変えると、この一覧から外れます（実行リストには残ります）。";
+  "メンバーから受け取って、まだ用を済ませていないアイテムです。購入状態を「購入済」「売切」「欠席」「限数」にしたアイテムは、この一覧を閉じたときに、一覧から外れます（実行リストには残ります）。「後回し」「遅参」では外れません。";
+/** On a row whose item leaves the window when it is closed (SHR-DEC-118). */
+export const ENTRUSTED_LEAVING_TEXT = "閉じると、この一覧から外れます";
 export const ENTRUSTED_NONE_TEXT = "受託アイテムは、ありません。";
 export const entrustedFromText = (giver: string): string =>
   `${giver}から受け取りました`;
@@ -278,7 +280,7 @@ export const ENTRUSTED_FINISH_HINT_TEXT =
 export const ENTRUSTED_MISSING_TEXT =
   "このアイテムは、この端末のイベントに見つかりません。";
 export const ENTRUSTED_KEPT_TEXT =
-  "つながっていない間に購入状態を変えたアイテムは、つながると、この一覧から外れます。";
+  "購入状態を変えて一覧から外れたことは、つながった後に、メンバーへ伝わります。";
 
 // ── 位置を決める画面 (SHR-HAND-007, SHR-HAND-008; design 19.5) ─────────
 
@@ -302,7 +304,15 @@ export const PLACE_OTHER_GROUP_NOTE_TEXT =
 export const PLACE_LIST_HINT_TEXT =
   "右のアイテムを、左の並びの入れたい位置へドラッグします。「上へ」「下へ」で位置を選び、「この位置に決める」を押しても決められます。";
 export const PLACE_MAP_HINT_TEXT =
-  "順路の線か番号を押すと、その次に回る位置へ入ります。";
+  "順路の線を押すと、その間へ入ります。番号を押すと、そのスペースの前か後かを選べます。";
+/** A visit of the route, as the questions of the map name it. */
+export const placeMapVisitLabel = (order: number, space: string): string =>
+  space === "" ? `${order}番` : `${order}番（${space}）`;
+export const placeMapSideText = (visit: string): string =>
+  `${visit}の前と後の、どちらへ入れますか？`;
+export const PLACE_MAP_BEFORE_LABEL = "前へ";
+export const PLACE_MAP_AFTER_LABEL = "後へ";
+export const PLACE_MAP_CANCEL_LABEL = "やめる";
 export const PLACE_UP_LABEL = "上へ";
 export const PLACE_DOWN_LABEL = "下へ";
 export const PLACE_CONFIRM_LABEL = "この位置に決める";
@@ -310,7 +320,15 @@ export const PLACE_SLOT_TEXT = "ここへ入れる";
 export const PLACE_SLOT_NOW_TEXT = "いまの位置（仮）";
 export const PLACE_HERE_TEXT = "現在地の目安";
 export const PLACE_HERE_NOTE_TEXT =
-  "「現在地の目安」は、集中モードで最後に購入状態を変えたスペースです（無いときは、最初の未購入のスペース）。";
+  "「現在地の目安」（📍）は、あなたが最後に購入状態を変えたアイテムのスペースです（まだ無いときは、最初の未購入のスペース）。";
+/** The narrow screen: what is folded away, and what opens it (SHR-DEC-113). */
+export const PLACE_HELP_LABEL = "？ 使い方";
+export const PLACE_MARKS_NOTE_TEXT =
+  "ⓘ を押すと、サークル名やアイテム名を表示します。✕ は、入れられない並びのスペースです。";
+export const placeNamesToggleLabel = (space: string): string =>
+  `${space}のサークル名を表示`;
+export const placeItemToggleLabel = (space: string): string =>
+  `${space}のアイテム名を表示`;
 export const PLACE_RECEIVED_MARK = "受";
 export const placeDoneText = (label: string): string =>
   `「${label}」の位置を決めました。`;
@@ -331,7 +349,7 @@ export const PLACE_MAP_HERE_LEGEND_TEXT = "橙の実線の枠：現在地の目�
 export const PLACE_MAP_RECEIVED_LEGEND_TEXT =
   "紫の破線の枠：受け取ったアイテムのスペース";
 export const PLACE_MAP_SAME_PLACE_TEXT =
-  "同じ場所に複数のスペースがあります。どの後へ入れるかを選んでください：";
+  "同じ場所に複数のスペースがあります。どのスペースの前後へ入れるかを選んでください：";
 export const PLACE_MAP_ZOOM_IN_LABEL = "地図を拡大する";
 export const PLACE_MAP_ZOOM_OUT_LABEL = "地図を縮小する";
 export const PLACE_JOINED_MARK_TEXT = "一緒に回る";

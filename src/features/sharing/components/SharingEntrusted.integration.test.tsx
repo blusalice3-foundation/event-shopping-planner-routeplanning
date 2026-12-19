@@ -50,18 +50,27 @@ import type {
   SharingBridge,
   SharingBridgeState,
 } from "../bridge/sharingBridge";
+import { HANDOFF_PURCHASE_SETTLE_MS } from "../data/sharingHandoffSync";
 import { SHARED_SEND_DELAY_MS } from "../data/sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "../data/sharingSync";
 import { handoffIdOf, type HandoffDocument } from "../domain/handoffs";
 import {
+  ENTRUSTED_LEAVING_TEXT,
   ENTRUSTED_NONE_TEXT,
   HANDOFF_OFFLINE_TEXT,
   PLACE_ABSENT_TEXT,
+  PLACE_HELP_LABEL,
+  PLACE_HERE_NOTE_TEXT,
+  PLACE_LIST_HINT_TEXT,
+  PLACE_MARKS_NOTE_TEXT,
   PLACE_NO_SLOT_TEXT,
   PLACE_TITLE,
   entrustedIconNote,
+  handoffAddedText,
   placeDoneText,
+  placeItemToggleLabel,
   placeJoinedText,
+  placeNamesToggleLabel,
 } from "../domain/handoffTexts";
 import { SharingServerError } from "../domain/serverErrors";
 import { readEntrustedRequests, requestPlace } from "../hooks/entrustedRequest";
@@ -71,15 +80,15 @@ import SharingEntrustedHost from "./SharingEntrustedHost";
 import { SharingMarkScope } from "./SharingPurchaseMark";
 import SharingSyncIndicator from "./SharingSyncIndicator";
 
-// The map is drawn on a canvas: here it is a button for each item of the
-// route, which chooses the place after that item.
+// The map is drawn on a canvas: here it is two buttons for each item of the
+// route, which choose the place in front of that item and after it.
 vi.mock("./SharingPlaceMap", () => ({
   default: (props: {
     places: { itemIds: string[] };
     itemId: string;
     hereItemId: string | null;
     enabled: boolean;
-    onPick: (anchorItemId: string) => void;
+    onPick: (anchorItemId: string, position: "before" | "after") => void;
   }) => (
     <div
       data-testid="fake-place-map"
@@ -88,11 +97,17 @@ vi.mock("./SharingPlaceMap", () => ({
     >
       {props.places.itemIds
         .filter((id) => id !== props.itemId)
-        .map((id) => (
-          <button key={id} type="button" onClick={() => props.onPick(id)}>
-            after {id}
-          </button>
-        ))}
+        .flatMap((id) =>
+          (["before", "after"] as const).map((position) => (
+            <button
+              key={`${position}-${id}`}
+              type="button"
+              onClick={() => props.onPick(id, position)}
+            >
+              {position} {id}
+            </button>
+          )),
+        )}
     </div>
   ),
 }));
@@ -121,6 +136,10 @@ let member: SyncDevice;
 /** Brings what the device holds onto the screen. */
 let refresh: () => void = () => {};
 let lastVisit: string | null = null;
+/** The layout the application is set to. */
+let layout: "pc" | "smartphone" = "pc";
+/** What the icon asked to be said on the screen for a moment. */
+let announced: string[] = [];
 
 const settle = (ms = 0) =>
   act(async () => {
@@ -153,6 +172,8 @@ beforeEach(async () => {
   device("third", []);
   refresh = () => {};
   lastVisit = null;
+  layout = "pc";
+  announced = [];
   await clock.settle(SHARED_SEND_DELAY_MS + PLACEMENT_BATCH_MS + 1_000);
 });
 afterEach(() => untrack());
@@ -201,6 +222,8 @@ const bridgeOf = (target: SyncDevice, uid: string): SharingBridge =>
     answerHandoff: target.sync.answerHandoff,
     handoffDayOf: target.sync.handoffDayOf,
     handoffItemLabel: target.sync.handoffItemLabel,
+    lastPurchaseChangedItem: target.sync.lastPurchaseChangedItem,
+    keepEntrusted: target.sync.keepEntrusted,
   }) as unknown as SharingBridge;
 
 /** The icon of the event and what the application mounts beside it. */
@@ -244,6 +267,7 @@ function Screen({ target, uid }: { target: SyncDevice; uid: string }) {
         client={clientState(uid)}
         mode="edit"
         onOpenSharing={() => {}}
+        onAnnounce={(text) => announced.push(text)}
         bridge={bridge}
       />
       <SharingEntrustedHost
@@ -254,7 +278,7 @@ function Screen({ target, uid }: { target: SyncDevice; uid: string }) {
           target.edit(item.id, item);
           refresh();
         }}
-        layoutMode="pc"
+        layoutMode={layout}
         purchaseStatusControlMode="cycle"
         skipLimitedPurchaseForSingleQuantity={false}
         readPlaces={readPlaces}
@@ -384,23 +408,142 @@ describe("the items held in trust", () => {
     expect(opened.querySelector('[role="status"], [aria-live]')).toBeNull();
   });
 
-  it("lose an item whose purchase record is changed in the window; the item stays in the list", async () => {
-    render(<Screen target={member} uid="member" />);
-    await receive("a");
-    const opened = await openWindow();
-
-    await press(
-      within(opened).getByRole("button", { name: /^Current status: / }),
+  const pressStatus = (): Promise<void> =>
+    press(
+      within(entrustedWindow()).getByRole("button", {
+        name: /^Current status: /,
+      }),
     );
 
-    expect(member.item("a")?.purchaseStatus).not.toBe("None");
+  it("lose an item whose purchase state deals with it once the window is closed, and say so until then (SHR-DEC-118)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    expect(screen.queryByTestId("sharing-entrusted-leaving")).toBeNull();
+
+    // One press of the control goes on to 購入済.
+    await pressStatus();
+    await settle(60_000);
+
+    // However long the window stays open, the item stays in it.
+    expect(member.item("a")?.purchaseStatus).toBe("Purchased");
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(within(entrustedWindow()).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByTestId("sharing-entrusted-leaving")).toHaveTextContent(
+      ENTRUSTED_LEAVING_TEXT,
+    );
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託1",
+    );
+
+    await press(screen.getByTestId("sharing-entrusted-close"));
+    await settleAll();
+
     expect(serverHandoff("host", "a")?.status).toBe("done");
-    expect(within(entrustedWindow()).queryByRole("listitem")).toBeNull();
-    expect(entrustedWindow()).toHaveTextContent(ENTRUSTED_NONE_TEXT);
-    expect(listOf(member)).toContain("a");
     expect(screen.queryByTestId("sharing-sync-entrusted-mark")).toBeNull();
-    // The focus is not left on the button that went away.
-    expect(entrustedWindow().contains(document.activeElement)).toBe(true);
+    expect(
+      within(screen.getByTestId("sharing-sync-panel")).queryByTestId(
+        "sharing-entrusted-open",
+      ),
+    ).toBeNull();
+    // The item stays in the list.
+    expect(listOf(member)).toContain("a");
+  });
+
+  it("keep an item that only passed 購入済 on the way to 後回し (SHR-DEC-118)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+
+    // 未購入 → 購入済 → 売切 → 欠席 → 後回し.
+    for (const purchaseStatus of ["Purchased", "SoldOut", "Absent"]) {
+      await pressStatus();
+      expect(member.item("a")?.purchaseStatus).toBe(purchaseStatus);
+      expect(screen.getByTestId("sharing-entrusted-leaving")).toBeVisible();
+    }
+    await pressStatus();
+    expect(member.item("a")?.purchaseStatus).toBe("Postpone");
+    expect(screen.queryByTestId("sharing-entrusted-leaving")).toBeNull();
+
+    await press(screen.getByTestId("sharing-entrusted-close"));
+    await settle(60_000);
+
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託1",
+    );
+    expect(
+      within(screen.getByTestId("sharing-sync-panel")).getByTestId(
+        "sharing-entrusted-open",
+      ),
+    ).toHaveTextContent("受託アイテム（1件）");
+  });
+
+  it("lose an item a moment after its purchase state is changed in the lists (SHR-DEC-119)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+
+    act(() => member.edit("a", { purchaseStatus: "Purchased" }));
+    await settle(HANDOFF_PURCHASE_SETTLE_MS - 1);
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託1",
+    );
+
+    await settle(1);
+    expect(screen.queryByTestId("sharing-sync-entrusted-mark")).toBeNull();
+    await settleAll();
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+  });
+
+  it("keep an item that is put off or set back to 未購入 (SHR-DEC-107)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+
+    for (const purchaseStatus of ["Postpone", "Late", "None"] as const) {
+      act(() => member.edit("a", { purchaseStatus }));
+      await settleAll();
+      expect(member.item("a")?.purchaseStatus).toBe(purchaseStatus);
+      expect(within(entrustedWindow()).getAllByRole("listitem")).toHaveLength(
+        1,
+      );
+      expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    }
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託1",
+    );
+  });
+
+  it("lose an item at once when the window is closed while the room is not connected (SHR-DEC-108)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    world.down = () => new SharingServerError("network");
+    act(() => world.staleListeners());
+    await settleAll();
+    expect(within(entrustedWindow()).getAllByRole("listitem")).toHaveLength(1);
+
+    await pressStatus();
+    expect(within(entrustedWindow()).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByTestId("sharing-entrusted-leaving")).toBeVisible();
+    await press(screen.getByTestId("sharing-entrusted-close"));
+
+    // The server has not been told, and the item is out of the count of the
+    // icon and of the panel all the same.
+    expect(serverHandoff("host", "a")?.status).toBe("accepted");
+    expect(screen.queryByTestId("sharing-sync-entrusted-mark")).toBeNull();
+    expect(icon()).toHaveAttribute("data-sync-entrusted", "0");
+    expect(
+      within(screen.getByTestId("sharing-sync-panel")).queryByTestId(
+        "sharing-entrusted-open",
+      ),
+    ).toBeNull();
+    expect(listOf(member)).toContain("a");
+
+    world.down = null;
+    act(() => member.hint("online"));
+    await settle(60_000);
+    expect(serverHandoff("host", "a")?.status).toBe("done");
   });
 
   it("lose an item with 受託を終える, without a change of the purchase record", async () => {
@@ -451,17 +594,56 @@ describe("the items held in trust", () => {
     });
   });
 
-  it("close with Escape, and give the focus back to the icon", async () => {
+  it("close with Escape, back to the panel and the entry that opened them (SHR-DEC-105)", async () => {
     render(<Screen target={member} uid="member" />);
     await receive("a");
     const opened = await openWindow();
+    expect(screen.queryByTestId("sharing-sync-panel")).toBeNull();
 
     fireEvent.keyDown(opened.querySelector("h2")!, { key: "Escape" });
     await settle();
 
     expect(screen.queryByTestId("sharing-entrusted-window")).toBeNull();
-    expect(document.activeElement).toBe(icon());
     expect(readEntrustedRequests()).toEqual({ window: null, place: null });
+    const panel = screen.getByTestId("sharing-sync-panel");
+    expect(icon()).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(
+      within(panel).getByTestId("sharing-entrusted-open"),
+    );
+    // Escape closes the panel from there, as ever.
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByTestId("sharing-sync-panel")).toBeNull();
+    expect(document.activeElement).toBe(icon());
+  });
+
+  it("close with 閉じる, back to the panel itself once nothing is held in trust", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("finish"));
+    expect(entrustedWindow()).toHaveTextContent(ENTRUSTED_NONE_TEXT);
+
+    await press(screen.getByTestId("sharing-entrusted-close"));
+
+    expect(screen.queryByTestId("sharing-entrusted-window")).toBeNull();
+    const panel = screen.getByTestId("sharing-sync-panel");
+    // The entry went with the last item: the focus is on the panel.
+    expect(within(panel).queryByTestId("sharing-entrusted-open")).toBeNull();
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it("stay closed, and the panel with them, while the screen that places an item is open over them", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+
+    fireEvent.keyDown(placeScreen().querySelector("h2")!, { key: "Escape" });
+    await settle();
+
+    // Back in the window: the panel is not opened by that.
+    expect(entrustedWindow()).toBeVisible();
+    expect(screen.queryByTestId("sharing-sync-panel")).toBeNull();
   });
 });
 
@@ -496,6 +678,22 @@ describe("the screen that decides the place of a received item", () => {
     // The day has a map: the map comes first, and the list can be chosen.
     expect(opened).toHaveAttribute("data-place-mode", "map");
     expect(screen.getByTestId("fake-place-map")).toBeVisible();
+    // The screen says that the item is in the list: the notice of it is
+    // kept for the panel, and not said over the screen (SHR-DEC-116).
+    expect(
+      member.sync
+        .getState()
+        .notices.filter((notice) => notice.addedItemId === "a"),
+    ).toHaveLength(1);
+    expect(announced).not.toContain(handoffAddedText(A_LABEL));
+  });
+
+  it("is told of on the screen where the item came in without the screen (SHR-DEC-116)", async () => {
+    render(<Screen target={member} uid="member" />);
+    // Accepted on another device of the account: no screen opens here.
+    await receive("a");
+    expect(screen.queryByTestId("sharing-place-screen")).toBeNull();
+    expect(announced).toContain(handoffAddedText(A_LABEL));
   });
 
   it("is not opened by a declined offer", async () => {
@@ -611,21 +809,42 @@ describe("the screen that decides the place of a received item", () => {
     );
   });
 
-  it("marks the visit the purchase record was last changed at, or else the first one not dealt with", async () => {
+  it("places the item in front of the visit chosen on the map, also the first one (SHR-DEC-109)", async () => {
     render(<Screen target={member} uid="member" />);
-    member.edit("b", { purchaseStatus: "Purchased" });
     await receive("a");
     await openWindow();
     await press(rowAction("place"));
+    const fakeMap = () => within(screen.getByTestId("fake-place-map"));
+
+    await press(fakeMap().getByRole("button", { name: "before d" }));
+    expect(listOf(member)).toEqual(["b", "c", "a", "d", "e"]);
+
+    await press(fakeMap().getByRole("button", { name: "before b" }));
+    expect(listOf(member)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(screen.getByTestId("sharing-place-message")).toHaveTextContent(
+      placeDoneText(A_LABEL),
+    );
+  });
+
+  it("marks the visit of the item whose purchase state the account changed last, in whatever mode (SHR-DEC-114)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    const hereRow = () =>
+      screen
+        .getByTestId("sharing-place-here")
+        .closest("[data-place-row]")
+        ?.getAttribute("data-place-row");
+    // Nothing was changed yet: the first visit that is not dealt with.
     expect(screen.getByTestId("fake-place-map")).toHaveAttribute(
       "data-here",
-      "c",
+      "b",
     );
     await toList();
-    expect(
-      screen.getByTestId("sharing-place-here").closest("[data-place-row]"),
-    ).toHaveAttribute("data-place-row", "1");
+    expect(hereRow()).toBe("0");
 
+    // What focus mode recorded, while the account changed nothing here.
     const places = readExternalRoutePlaces(
       member.snapshot(),
       EVENT_NAME,
@@ -634,9 +853,25 @@ describe("the screen that decides the place of a received item", () => {
     lastVisit = places?.visits.find((visit) => visit.space === "あ-04a")
       ?.focusKey as string;
     await settle();
-    expect(
-      screen.getByTestId("sharing-place-here").closest("[data-place-row]"),
-    ).toHaveAttribute("data-place-row", "2");
+    expect(hereRow()).toBe("2");
+
+    // A change of the purchase state in the lists tells more than that.
+    act(() => member.edit("c", { purchaseStatus: "Purchased" }));
+    await settleAll();
+    expect(hereRow()).toBe("1");
+    // Putting an item off is a change at its space as well.
+    act(() => member.edit("b", { purchaseStatus: "Postpone" }));
+    await settleAll();
+    expect(hereRow()).toBe("0");
+    // A price alone is not.
+    act(() => member.edit("d", { price: 300 }));
+    await settleAll();
+    expect(hereRow()).toBe("0");
+    // What another member changed is not where this user is.
+    act(() => host.edit("d", { purchaseStatus: "Purchased" }));
+    await settleAll();
+    expect(member.item("d")?.purchaseStatus).toBe("Purchased");
+    expect(hereRow()).toBe("0");
   });
 
   it("gives no choice for an item whose space is in the list already", async () => {
@@ -706,6 +941,157 @@ describe("the screen that decides the place of a received item", () => {
   });
 });
 
+describe("the list of the visits on the narrow screen (SHR-DEC-113)", () => {
+  const openList = async (): Promise<void> => {
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+  };
+  const row = (index: number): HTMLElement =>
+    placeScreen().querySelector<HTMLElement>(`[data-place-row="${index}"]`)!;
+
+  it("shows the names and the explanations in full on the wide screen", async () => {
+    render(<Screen target={member} uid="member" />);
+    await openList();
+
+    expect(row(0)).toHaveTextContent("あ-02a");
+    expect(row(0)).toHaveTextContent("サークルb");
+    expect(
+      within(placeScreen()).getByTestId("sharing-place-chooser"),
+    ).toHaveTextContent(A_LABEL);
+    expect(placeScreen()).toHaveTextContent(PLACE_LIST_HINT_TEXT);
+    expect(placeScreen()).toHaveTextContent(PLACE_HERE_NOTE_TEXT);
+    expect(placeScreen().querySelector("[data-place-names]")).toBeNull();
+    expect(placeScreen().querySelector("[data-place-label]")).toBeNull();
+    expect(
+      placeScreen().querySelector('[data-place-action="help"]'),
+    ).toBeNull();
+  });
+
+  it("shows the spaces in full, and the names of the circles on a press", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await openList();
+
+    expect(routeRows()).toEqual(["あ-02a", "あ-03a", "あ-04a", "あ-05a"]);
+    expect(row(0)).not.toHaveTextContent("サークルb");
+    const toggle = within(row(0)).getByRole("button", {
+      name: placeNamesToggleLabel("あ-02a"),
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await press(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(row(0)).getByTestId("sharing-place-names")).toHaveTextContent(
+      "サークルb",
+    );
+    // Only the row that was pressed.
+    expect(row(1)).not.toHaveTextContent("サークルc");
+    // The focus stays on the button, which closes the names again.
+    expect(document.activeElement).toBe(toggle);
+    await press(toggle);
+    expect(within(row(0)).queryByTestId("sharing-place-names")).toBeNull();
+  });
+
+  it("says in words, for whoever cannot see the marks, what a mark stands for", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await openList();
+
+    // The place the user last was at: the mark alone, named in words.
+    const here = screen.getByTestId("sharing-place-here");
+    expect(here).toHaveTextContent("📍現在地の目安");
+    expect(here.querySelector(".sr-only")).toHaveTextContent("現在地の目安");
+    // The visit of another priority: marked, not by its colour alone.
+    expect(row(3)).toHaveAttribute("data-place-allowed", "false");
+    expect(row(3)).toHaveTextContent("✕");
+    expect(row(3).querySelector(".sr-only")).toHaveTextContent(
+      "ホールまたは優先度が違う",
+    );
+    await press(
+      within(row(3)).getByRole("button", {
+        name: placeNamesToggleLabel("あ-05a"),
+      }),
+    );
+    expect(within(row(3)).getByTestId("sharing-place-names")).toHaveTextContent(
+      "サークルe（ホールまたは優先度が違う）",
+    );
+  });
+
+  it("shows the name of the received item on a press, and keeps it in the name of its button", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await openList();
+    const chooser = within(placeScreen()).getByTestId("sharing-place-chooser");
+
+    expect(chooser).toHaveTextContent("あ-01a");
+    expect(
+      within(chooser).queryByTestId("sharing-place-item-label"),
+    ).toBeNull();
+    expect(
+      within(chooser).getByRole("button", { name: new RegExp(A_LABEL) }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const toggle = within(chooser).getByRole("button", {
+      name: placeItemToggleLabel("あ-01a"),
+    });
+    await press(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(chooser).getByTestId("sharing-place-item-label"),
+    ).toHaveTextContent(A_LABEL);
+  });
+
+  it("opens the explanations with ？ 使い方", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await openList();
+
+    expect(screen.queryByTestId("sharing-place-help")).toBeNull();
+    expect(placeScreen()).not.toHaveTextContent(PLACE_LIST_HINT_TEXT);
+    const help = within(placeScreen()).getByRole("button", {
+      name: PLACE_HELP_LABEL,
+    });
+    expect(help).toHaveAttribute("aria-expanded", "false");
+
+    await press(help);
+    expect(help).toHaveAttribute("aria-expanded", "true");
+    const notes = screen.getByTestId("sharing-place-help");
+    expect(notes).toHaveTextContent(PLACE_LIST_HINT_TEXT);
+    expect(notes).toHaveTextContent(PLACE_HERE_NOTE_TEXT);
+    expect(notes).toHaveTextContent(PLACE_MARKS_NOTE_TEXT);
+    await press(help);
+    expect(screen.queryByTestId("sharing-place-help")).toBeNull();
+  });
+
+  it("places an item with the buttons as on the wide screen", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await openList();
+
+    await press(placeAction("up"));
+    await press(placeAction("up"));
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "1");
+    await press(placeAction("confirm"));
+    expect(listOf(member)).toEqual(["b", "a", "c", "d", "e"]);
+  });
+
+  it("keeps the names in full where the map is shown", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+
+    expect(placeScreen()).toHaveAttribute("data-place-mode", "map");
+    expect(
+      within(placeScreen()).getByTestId("sharing-place-chooser"),
+    ).toHaveTextContent(A_LABEL);
+    expect(placeScreen().querySelector("[data-place-label]")).toBeNull();
+  });
+});
+
 describe("the names, roles and structure of the screens", () => {
   const violations = async (): Promise<string[]> => {
     const result = await axe.run(document.body, {
@@ -734,6 +1120,20 @@ describe("the names, roles and structure of the screens", () => {
     await press(rowAction("place"));
     await toList();
     await press(placeAction("up"));
+    expect(await violations()).toEqual([]);
+  });
+
+  it("have no violation in the list of the narrow screen, with what it folds away opened", async () => {
+    layout = "smartphone";
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+    expect(await violations()).toEqual([]);
+    await press(placeScreen().querySelector("[data-place-names]"));
+    await press(placeScreen().querySelector("[data-place-label]"));
+    await press(placeAction("help"));
     expect(await violations()).toEqual([]);
   });
 });

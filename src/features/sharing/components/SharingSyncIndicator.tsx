@@ -24,6 +24,8 @@ import {
 } from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord } from "../types";
 import {
+  entrustedHosted,
+  placeCoversItem,
   readEntrustedRequests,
   subscribeEntrusted,
 } from "../hooks/entrustedRequest";
@@ -355,7 +357,15 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     if (said === null) return;
     const fresh = state.notices.filter(
       (notice) =>
-        notice.id > said && notice.announce && notice.roomId === link.roomId,
+        notice.id > said &&
+        notice.announce &&
+        notice.roomId === link.roomId &&
+        // The screen that decides the item's place says it itself, and the
+        // notice would lie over that screen (SHR-DEC-116).
+        !(
+          notice.addedItemId !== undefined &&
+          placeCoversItem(notice.addedItemId)
+        ),
     );
     const last = fresh[fresh.length - 1];
     if (last) onAnnounceRef.current?.(last.text);
@@ -423,12 +433,40 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     },
     () => false,
   );
+  // The window is opened from the panel: closing it leads back to the panel,
+  // to the entry that opened it (SHR-DEC-105).
+  const windowAsked = React.useSyncExternalStore(
+    subscribeEntrusted,
+    () => readEntrustedRequests().window !== null,
+    () => false,
+  );
+  const windowWasAsked = React.useRef(windowAsked);
+  const backToEntrusted = React.useRef(false);
   React.useEffect(() => {
-    if (covering) setOpen(false);
-  }, [covering]);
+    const before = windowWasAsked.current;
+    windowWasAsked.current = windowAsked;
+    if (covering) {
+      setOpen(false);
+      return;
+    }
+    // Not when the window went with what draws it (the event was left).
+    if (before && !windowAsked && entrustedHosted()) {
+      backToEntrusted.current = true;
+      setOpen(true);
+    }
+  }, [covering, windowAsked]);
   // Opened: the keyboard goes into the panel, so that Escape closes it.
   React.useLayoutEffect(() => {
-    if (open) panelRef.current?.focus({ preventScroll: true });
+    if (!open) return;
+    const back = backToEntrusted.current;
+    backToEntrusted.current = false;
+    (
+      (back
+        ? panelRef.current?.querySelector<HTMLElement>(
+            '[data-testid="sharing-entrusted-open"]',
+          )
+        : null) ?? panelRef.current
+    )?.focus({ preventScroll: true });
   }, [open]);
   // A press anywhere else closes the panel. The list of changes to decide
   // lies over the panel and is not "anywhere else".

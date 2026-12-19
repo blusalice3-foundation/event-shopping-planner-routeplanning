@@ -467,9 +467,18 @@ export interface RoomHandoffView {
   outgoing: readonly HandoffDocument[];
   /**
    * The accepted handoffs whose item this account received and has not
-   * dealt with (SHR-HAND-009): the "受託アイテム".
+   * dealt with (SHR-HAND-009): the "受託アイテム". Without the ones this
+   * device's user has dealt with while the server has not been told yet
+   * (SHR-DEC-108).
    */
   entrusted: readonly HandoffDocument[];
+  /**
+   * The items held in trust whose purchase state this device's user changed
+   * to one that deals with them, and whose trust is not ended yet: that is
+   * judged a moment after the last change, or, while the window of the items
+   * held in trust is open, when it is closed (SHR-DEC-118, SHR-DEC-119).
+   */
+  leaving: ReadonlySet<string>;
   /** Every open offer of the room, by item: for the mark of a row. */
   openByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
   /** The members the lists name, by account. */
@@ -503,11 +512,13 @@ const byOpening = (a: HandoffDocument, b: HandoffDocument): number =>
 /**
  * The lists of one account, from the handoffs its device uses. They are
  * worked out anew from the documents each time, so nothing of them is lost
- * with a reload (SHR-HAND-009, SHR-HAND-011).
+ * with a reload (SHR-HAND-009, SHR-HAND-011). `finishing`: what this device
+ * still owes the server a "done" for; those are held in trust no longer.
  */
 export function describeHandoffs(
   usable: readonly HandoffDocument[],
   uid: string,
+  finishing: HandoffFinishing = {},
 ): Pick<RoomHandoffView, "incoming" | "outgoing" | "entrusted" | "openByItem"> {
   const ordered = [...usable].sort(byOpening);
   const openByItem = new Map<string, HandoffDocument[]>();
@@ -526,7 +537,9 @@ export function describeHandoffs(
     ),
     entrusted: ordered.filter(
       (handoff) =>
-        handoff.status === "accepted" && handoffReceiverUid(handoff) === uid,
+        handoff.status === "accepted" &&
+        handoffReceiverUid(handoff) === uid &&
+        finishing[handoff.handoffId] !== handoff.rowVersion,
     ),
     openByItem,
   };
@@ -666,6 +679,37 @@ export function handoffsToFinish(
  * server can be reached; what is owed is kept across a reload.
  */
 export type HandoffFinishing = Readonly<Record<string, number>>;
+
+/**
+ * The purchase states in which an item has not been dealt with: it is still
+ * to be bought, now or on a later visit (SHR-DEC-107).
+ */
+const UNDEALT_PURCHASE_STATES: readonly string[] = ["None", "Postpone", "Late"];
+
+/** What of an item's purchase record tells whether the item is dealt with. */
+export interface PurchaseStanding {
+  purchaseStatus: string;
+  limitedPurchasedQuantity?: number | null;
+}
+
+/**
+ * Whether a change of the purchase record deals with an item held in trust
+ * (SHR-HAND-010, SHR-DEC-107): the item was put into a state that settles
+ * it (bought, sold out, absent, bought in part), or the number bought was
+ * changed in such a state. Putting it off ("後回し", "遅参") or back to
+ * "未購入" is not that, and neither is a price or a note.
+ */
+export function purchaseDealsWithItem(
+  before: PurchaseStanding,
+  after: PurchaseStanding,
+): boolean {
+  if (UNDEALT_PURCHASE_STATES.includes(after.purchaseStatus)) return false;
+  return (
+    before.purchaseStatus !== after.purchaseStatus ||
+    (before.limitedPurchasedQuantity ?? null) !==
+      (after.limitedPurchasedQuantity ?? null)
+  );
+}
 
 const entrustedTo = (handoff: HandoffDocument, uid: string): boolean =>
   handoff.status === "accepted" && handoffReceiverUid(handoff) === uid;

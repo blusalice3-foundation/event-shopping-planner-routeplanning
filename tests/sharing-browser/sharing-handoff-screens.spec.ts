@@ -553,15 +553,10 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
     path: testInfo.outputPath("member-take-details.png"),
   });
   await take.click();
-  // The item is in the member's list at once, and the member is told so.
-  // Its row moves from the candidates to the execute list: the pressed mark
-  // and its dialog go with it, and the mark of the row's new place takes
-  // the focus. The host's list waits.
-  await expect(
-    member.page.getByText(
-      `受け渡しにより、「${labelOf(3)}」をあなたの実行リストへ入れました。`,
-    ),
-  ).toBeVisible();
+  // The item is in the member's list at once. Its row moves from the
+  // candidates to the execute list: the pressed mark and its dialog go with
+  // it, and the mark of the row's new place takes the focus. The host's
+  // list waits.
   await expectList(member.page, [2, 1, 3]);
   await expect(details).toBeHidden();
   // The screen that decides the item's place is open over the lists: the
@@ -569,6 +564,12 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
   await expect(member.page.getByTestId("sharing-place-screen")).toBeVisible({
     timeout: 30_000,
   });
+  // The screen says that the item is in the list: the notice of it is not
+  // said over the screen, and is kept in the panel (SHR-DEC-116).
+  const addedText = `受け渡しにより、「${labelOf(3)}」をあなたの実行リストへ入れました。`;
+  await expect(
+    noticeToast(member.page).filter({ hasText: "実行リストへ入れました" }),
+  ).toHaveCount(0);
   expect(
     await member.page.evaluate(
       () =>
@@ -581,6 +582,10 @@ test("an item is handed over, declined, accepted, cancelled and taken over betwe
   await expect(
     row(member.page, 3).getByTestId("sharing-placement-mark"),
   ).toBeFocused();
+  await expect(
+    (await openSyncPanel(member.page)).getByTestId("sharing-sync-notices"),
+  ).toContainText(addedText);
+  await closeSyncPanel(member.page);
   await expect(handoffMark(member.page, 3)).toHaveAttribute(
     "data-handoff-mark",
     "outgoing",

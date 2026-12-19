@@ -22,6 +22,7 @@ import {
   dueHandoffFinishes,
   handoffsToFinish,
   noteHandoffsFinished,
+  purchaseDealsWithItem,
   HANDOFF_DAY_NOT_SHARED_TEXT,
   HANDOFF_NOT_IN_LIST_TEXT,
   HandoffRefusedError,
@@ -35,6 +36,7 @@ import {
   pruneHandoffApplied,
   pruneHandoffFinishing,
   type HandoffFinishing,
+  type PurchaseStanding,
   usableHandoffs,
   type HandoffDecision,
   type HandoffDeviceRecord,
@@ -77,6 +79,12 @@ export const HANDOFF_HOLD_CHECK_MS = 250;
  * and an offer of someone who has just joined may be there before its maker.
  */
 export const HANDOFF_GONE_WAIT_MS = 10_000;
+/**
+ * A change of an item's purchase state is judged this long after the last
+ * one (SHR-DEC-119): with the control that goes on to the next state at each
+ * press, the states in between are passed, not chosen.
+ */
+export const HANDOFF_PURCHASE_SETTLE_MS = 3_000;
 /** The kept copy is written again at least this often while lists arrive. */
 export const HANDOFF_COPY_GAP_MS = 2 * 60_000;
 
@@ -115,8 +123,12 @@ export interface HandoffRoom {
   server: SharingServerApi;
   /** The room is followed and the server can be reached. */
   live: () => boolean;
-  /** Tells the user something once; `announce`: also on the screen. */
-  notify: (text: string, announce: boolean) => void;
+  /**
+   * Tells the user something once; `announce`: also on the screen.
+   * `addedItemId`: the notice says that this item came into this device's
+   * execute list by a handoff.
+   */
+  notify: (text: string, announce: boolean, addedItemId?: string) => void;
   /** How the lists and notices name an item (circle and title). */
   itemLabel: (itemId: string) => string;
   now: () => number;
@@ -166,11 +178,29 @@ export interface HandoffSession {
   /** A step of this account on an offer. Rejects likewise. */
   answer(handoffId: string, step: HandoffStep): Promise<HandoffDocument>;
   /**
-   * This device's user changed the purchase record of an item. A handoff the
-   * account holds the item in trust by is marked as done (SHR-HAND-010): at
-   * once, or, while the server cannot be reached, once it can.
+   * This device's user changed the purchase state of an item (or the number
+   * bought), from `before` to `after`; `before` null: the item is back at
+   * what the server holds, which only matters to a change that is not judged
+   * yet. The change is judged from the state before the first press to the
+   * state the item rests at: `HANDOFF_PURCHASE_SETTLE_MS` after the last
+   * change, or, while the window of the items held in trust is open, when it
+   * is closed (SHR-DEC-118, SHR-DEC-119). If the item is dealt with by then
+   * (SHR-DEC-107), a handoff the account holds it in trust by is marked as
+   * done (SHR-HAND-010): at once, or, while the server cannot be reached,
+   * once it can. This device shows the item as held in trust no longer from
+   * that moment on (SHR-DEC-108).
    */
-  purchased(itemId: string): void;
+  purchaseChanged(
+    itemId: string,
+    before: PurchaseStanding | null,
+    after: PurchaseStanding,
+  ): void;
+  /**
+   * The window of the items held in trust is open (`kept`), or was closed:
+   * while it is open no change is judged, and all of them are when it is
+   * closed (SHR-DEC-118).
+   */
+  keepEntrusted(kept: boolean): void;
 }
 
 /** The refusals after which the document is read to find out what happened. */
@@ -196,10 +226,14 @@ const signatureOf = (
   handoffs: readonly HandoffDocument[],
   people: readonly HandoffPerson[],
   refused: Readonly<Record<HandoffRefusalCode, number>> = NO_HANDOFF_REFUSALS,
+  finishing: HandoffFinishing = {},
+  leaving: ReadonlySet<string> = new Set(),
 ): string =>
   JSON.stringify([
     source,
     [refused.handoff_already_settled, refused.handoff_target_gone],
+    Object.entries(finishing).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    [...leaving].sort(),
     handoffs.map((handoff) => [
       handoff.handoffId,
       handoff.rowVersion,
@@ -255,6 +289,17 @@ export function createHandoffSession(
    * the first list of the session is in (what stood before is not news).
    */
   let told: readonly HandoffDocument[] | null = null;
+  /**
+   * The changes of a purchase state that are not judged yet, by item: the
+   * state before the first of them, the state the item is at, and the count
+   * of the changes (a wait that an older change began judges nothing).
+   */
+  const unsettled = new Map<
+    string,
+    { from: PurchaseStanding; to: PurchaseStanding; turn: number }
+  >();
+  /** The window of the items held in trust is open: nothing is judged. */
+  let keeping = false;
   /** The steps of this account that were refused, for the diagnostics. */
   let refused: Readonly<Record<HandoffRefusalCode, number>> =
     NO_HANDOFF_REFUSALS;
@@ -315,6 +360,22 @@ export function createHandoffSession(
   const readable = (): HandoffDocument[] =>
     (entries ?? []).flatMap((entry) => (entry.handoff ? [entry.handoff] : []));
 
+  /**
+   * Of the items held in trust: those a change that is not judged yet deals
+   * with, as it stands.
+   */
+  const leavingOf = (
+    entrusted: readonly HandoffDocument[],
+  ): ReadonlySet<string> =>
+    new Set(
+      entrusted
+        .map((handoff) => handoff.itemId)
+        .filter((itemId) => {
+          const change = unsettled.get(itemId);
+          return change && purchaseDealsWithItem(change.from, change.to);
+        }),
+    );
+
   /** The record with what is still owed; without the field when nothing is. */
   const setFinishing = (finishing: HandoffFinishing): void => {
     const { finishing: _before, ...rest } = record;
@@ -372,7 +433,11 @@ export function createHandoffSession(
         // The item came in: its row appears, or moves from the candidates
         // (and takes the pressed mark with it, after "引き受ける").
         if (outcome === "moved" && due.move === "add")
-          room.notify(handoffAddedText(room.itemLabel(due.itemId)), true);
+          room.notify(
+            handoffAddedText(room.itemLabel(due.itemId)),
+            true,
+            due.itemId,
+          );
         // Done once for this version, whatever became of the list since.
         record = {
           ...record,
@@ -496,12 +561,22 @@ export function createHandoffSession(
       );
       const source = live ? "live" : "kept";
       const names = new Map(people.map((person) => [person.uid, person]));
-      text = signatureOf(source, usable, people, refused);
+      const lists = describeHandoffs(usable, uid, record.finishing);
+      const leaving = leavingOf(lists.entrusted);
+      text = signatureOf(
+        source,
+        usable,
+        people,
+        refused,
+        record.finishing,
+        leaving,
+      );
       if (text !== currentText)
         next = {
           source,
           asOf: receivedAt,
-          ...describeHandoffs(usable, uid),
+          ...lists,
+          leaving,
           people: names,
           refused,
         };
@@ -542,12 +617,22 @@ export function createHandoffSession(
       const usable = record.copy.handoffs.filter((handoff) =>
         room.hasItem(handoff.itemId),
       );
-      text = signatureOf("kept", usable, record.copy.people, refused);
+      const lists = describeHandoffs(usable, uid, record.finishing);
+      const leaving = leavingOf(lists.entrusted);
+      text = signatureOf(
+        "kept",
+        usable,
+        record.copy.people,
+        refused,
+        record.finishing,
+        leaving,
+      );
       if (text !== currentText)
         next = {
           source: "kept",
           asOf: record.copy.receivedAt,
-          ...describeHandoffs(usable, uid),
+          ...lists,
+          leaving,
           people: new Map(
             record.copy.people.map((person) => [person.uid, person]),
           ),
@@ -627,6 +712,38 @@ export function createHandoffSession(
   /** Writes are made from the server's list of this connection only. */
   const writable = (): boolean => fresh && room.live() && !over;
 
+  const recomputeSoon = (): void => {
+    if (scheduled || over) return;
+    scheduled = true;
+    queueMicrotask(recompute);
+  };
+
+  /**
+   * The user dealt with the item: the handoffs the account holds it in trust
+   * by are owed a "done" from now on.
+   */
+  const finish = (itemId: string): void => {
+    // As far as this device knows the handoffs: the server's list of this
+    // session, or else what was kept of the last one.
+    const known = entries ? readable() : (record.copy?.handoffs ?? []);
+    const before = record.finishing ?? {};
+    const owed = noteHandoffsFinished(before, known, uid, itemId);
+    if (owed === before) return;
+    setFinishing(owed);
+    persist();
+  };
+
+  /** Judges the changes of these items as they stand, and forgets them. */
+  const settle = (itemIds: readonly string[]): void => {
+    for (const itemId of itemIds) {
+      const change = unsettled.get(itemId);
+      if (!change) continue;
+      unsettled.delete(itemId);
+      if (purchaseDealsWithItem(change.from, change.to)) finish(itemId);
+    }
+    recomputeSoon();
+  };
+
   return {
     connect() {
       over = false;
@@ -651,11 +768,7 @@ export function createHandoffSession(
         recompute();
       };
     },
-    changed() {
-      if (scheduled || over) return;
-      scheduled = true;
-      queueMicrotask(recompute);
-    },
+    changed: recomputeSoon,
     stopped(ended) {
       fresh = false;
       departed.clear();
@@ -665,6 +778,7 @@ export function createHandoffSession(
       }
       // The room is over: nothing of its handoffs is shown or kept.
       over = true;
+      unsettled.clear();
       entries = null;
       told = null;
       record = { uid, applied: {}, copy: null };
@@ -681,19 +795,28 @@ export function createHandoffSession(
       }
     },
     view: () => current,
-    purchased(itemId) {
+    purchaseChanged(itemId, before, after) {
       if (over) return;
-      // As far as this device knows the handoffs: the server's list of this
-      // session, or else what was kept of the last one.
-      const known = entries ? readable() : (record.copy?.handoffs ?? []);
-      const before = record.finishing ?? {};
-      const owed = noteHandoffsFinished(before, known, uid, itemId);
-      if (owed === before) return;
-      setFinishing(owed);
-      persist();
-      if (scheduled) return;
-      scheduled = true;
-      queueMicrotask(recompute);
+      const pending = unsettled.get(itemId);
+      if (!pending && !before) return;
+      const change = {
+        from: pending?.from ?? (before as PurchaseStanding),
+        to: after,
+        turn: (pending?.turn ?? 0) + 1,
+      };
+      unsettled.set(itemId, change);
+      recomputeSoon();
+      room.later(() => {
+        // A later change waits for its own time, and an open window for
+        // its closing.
+        if (!keeping && unsettled.get(itemId)?.turn === change.turn)
+          settle([itemId]);
+      }, HANDOFF_PURCHASE_SETTLE_MS);
+    },
+    keepEntrusted(kept) {
+      if (keeping === kept) return;
+      keeping = kept;
+      if (!kept && !over) settle([...unsettled.keys()]);
     },
     async propose(offer) {
       const members = room.members();

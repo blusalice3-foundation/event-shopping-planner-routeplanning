@@ -97,15 +97,24 @@ export function describePlace(
 }
 
 /**
- * The row the screen shows first: the visit the purchase record was last
- * changed at in focus mode, or else the first visit with an item that has
- * not been dealt with; the first row when there is neither.
+ * The row the screen shows first, as the place the user last was at
+ * (SHR-DEC-114): the visit of the item whose purchase record the account
+ * changed last, in whatever mode of the lists; or else the visit focus mode
+ * recorded; or else the first visit with an item that has not been dealt
+ * with; the first row when there is none of them.
  */
 export function firstShownRow(
   rows: readonly PlaceRow[],
+  lastChangedItemId: string | null,
   lastChangedFocusKey: string | null,
   isOpen: (itemId: string) => boolean,
 ): number {
+  if (lastChangedItemId !== null) {
+    const last = rows.findIndex((row) =>
+      row.itemIds.includes(lastChangedItemId),
+    );
+    if (last >= 0) return last;
+  }
   if (lastChangedFocusKey !== null) {
     const last = rows.findIndex((row) => row.focusKey === lastChangedFocusKey);
     if (last >= 0) return last;

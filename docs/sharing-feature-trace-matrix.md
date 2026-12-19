@@ -647,6 +647,24 @@ clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と1
 | `SHR-DEC-101` | `SHR-HAND-008` | unit（`placeSlots.test.ts`。入れられる間は、同じhallと優先度の訪問先の前後だけ）、integration（`SharingEntrusted.integration.test.tsx`） |
 | `SHR-DEC-102` | `SHR-HAND-010` | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`。購入状態か購入数の変更で`done`。つながった後の書込）、integration、E2E         |
 
+段7の実装の後に決まった点（`SHR-DEC-103`〜`119`。2026-12-19に、利用者が決めた。実行計画11.23）の
+試験は、次のとおりである（integrationは`SharingEntrusted.integration.test.tsx`、E2Eは
+`tests/sharing-browser/sharing-entrusted-place.spec.ts`。別のfileは、名前を書く）。
+
+| 決定                                             | 行                    | 試験                                                                                                                                                           |
+| ------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-103`                                    | `SHR-HAND-009`        | 文は、integrationとE2Eが見ている（確定で、足した試験は無い）                                                                                                   |
+| `SHR-DEC-104`、`106`、`110`〜`112`、`115`、`117` | `SHR-HAND-007`〜`009` | 今のままの決定。段7の試験のまま（iconの印、自動で開くこと、keyboardでの2列の画面、`MapCanvas.markedCell.integration.test.tsx`、cardのcheckbox、focusの戻り先） |
+| `SHR-DEC-105`                                    | `SHR-HAND-009`        | integration（閉じるとpanelが開き、入口へfocus。入口が無いときはpanelへ。位置を決める画面から戻るときは開かない）、E2E                                          |
+| `SHR-DEC-107`                                    | `SHR-HAND-010`        | unit（`handoffs.test.ts`の`purchaseDealsWithItem`、`sharingSync.handoffs.test.ts`）、integration                                                               |
+| `SHR-DEC-108`                                    | `SHR-HAND-010`        | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`。判断した時に一覧から外れ、再読み込みの後も戻らない）、integration                                    |
+| `SHR-DEC-109`                                    | `SHR-HAND-008`        | integration（`SharingPlaceMap.integration.test.tsx`。番号は前後を尋ね、線は間へ入る。同じ画面の試験で、前へ入ること）、E2E                                     |
+| `SHR-DEC-113`                                    | `SHR-HAND-008`        | integration（畳むこと、押すと開くこと、目に見えない文、PC表示は全文、axe）、E2E（幅375px）                                                                     |
+| `SHR-DEC-114`                                    | `SHR-HAND-008`        | unit（`placeSlots.test.ts`、`sharingSync.handoffs.test.ts`の`lastPurchaseChangedItem`）、integration                                                           |
+| `SHR-DEC-116`                                    | `SHR-HAND-011`        | unit（`sharingSync.handoffNotices.test.ts`。お知らせのitemのID）、integration、E2E（`sharing-handoff-screens.spec.ts`も）                                      |
+| `SHR-DEC-118`                                    | `SHR-HAND-010`        | unit（`sharingSync.handoffs.test.ts`。windowを開いている間は終わらず、閉じた時の状態で判断）、integration（行の文、通り過ぎた「購入済」では外れない）、E2E     |
+| `SHR-DEC-119`                                    | `SHR-HAND-010`        | unit（`sharingSync.handoffs.test.ts`。約3秒後。途中の状態、1周して戻ったとき、断られて戻った変更）、integration                                                |
+
 段4で作った試験（2026-12-17。実行計画11.11。上の表の「自動」の列のうち、unitとemulatorの一部に
 当たる。表の「新規の`handoffs.test.ts`」は`src/features/sharing/domain/handoffs.test.ts`、
 「`sharingSync.test.ts`」と書いた受け渡しの試験は、分けたfile

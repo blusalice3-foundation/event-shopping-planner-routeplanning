@@ -109,17 +109,24 @@ describe("firstShownRow", () => {
     (id: string) =>
       ids.includes(id);
 
-  it("is the visit the purchase record was last changed at", () => {
-    expect(firstShownRow(rows, "focus-A-03", open("a2"))).toBe(2);
+  it("is the visit of the item whose purchase record the account changed last (SHR-DEC-114)", () => {
+    expect(firstShownRow(rows, "a2", "focus-A-03", open("a1"))).toBe(1);
+    expect(firstShownRow(rows, "a3", null, open("a1"))).toBe(2);
+  });
+
+  it("is else the visit focus mode recorded", () => {
+    expect(firstShownRow(rows, null, "focus-A-03", open("a2"))).toBe(2);
+    // An item the list does not hold tells nothing.
+    expect(firstShownRow(rows, "gone", "focus-A-03", open("a2"))).toBe(2);
   });
 
   it("is else the first visit with an item that is not dealt with", () => {
-    expect(firstShownRow(rows, null, open("a2", "a3"))).toBe(1);
-    expect(firstShownRow(rows, "focus-gone", open("a2"))).toBe(1);
+    expect(firstShownRow(rows, null, null, open("a2", "a3"))).toBe(1);
+    expect(firstShownRow(rows, null, "focus-gone", open("a2"))).toBe(1);
   });
 
-  it("is the first row when there is neither", () => {
-    expect(firstShownRow(rows, null, open())).toBe(0);
-    expect(firstShownRow([], null, open())).toBe(0);
+  it("is the first row when there is none of them", () => {
+    expect(firstShownRow(rows, null, null, open())).toBe(0);
+    expect(firstShownRow([], null, null, open())).toBe(0);
   });
 });

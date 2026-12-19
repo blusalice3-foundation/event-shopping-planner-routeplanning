@@ -117,6 +117,7 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     incoming: [handoff(`${SECRETS.otherUid}_${SECRETS.itemId}`)],
     outgoing: [],
     entrusted: [handoff("second"), handoff("third")],
+    leaving: new Set(),
     openByItem: new Map([[SECRETS.itemId, [handoff("first")]]]),
     people: new Map([
       [

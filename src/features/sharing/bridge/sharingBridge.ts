@@ -202,6 +202,20 @@ export interface SharingBridge {
   handoffDayOf(roomId: string, itemId: string): string | null;
   /** How the lists of the handoffs name an item (its circle and title). */
   handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * Of `itemIds`, the item whose purchase record this account changed last;
+   * null when it changed none of them (SHR-DEC-114).
+   */
+  lastPurchaseChangedItem(
+    roomId: string,
+    itemIds: readonly string[],
+  ): string | null;
+  /**
+   * The window of the room's items held in trust is open, or was closed: a
+   * change of a purchase state ends a trust only once it is closed
+   * (SHR-DEC-118).
+   */
+  keepEntrusted(roomId: string, kept: boolean): void;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
@@ -502,6 +516,9 @@ export function createSharingBridge(
       sync?.handoffDayOf(roomId, itemId) ?? null,
     handoffItemLabel: (roomId, itemId) =>
       sync?.handoffItemLabel(roomId, itemId) ?? "",
+    lastPurchaseChangedItem: (roomId, itemIds) =>
+      sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
+    keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),
   };
 }
 

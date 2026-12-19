@@ -11,6 +11,7 @@ import {
   HOST_NAME,
   MEMBER_NAME,
   closePanel,
+  closeSyncPanel,
   newDevice,
   openApp,
   openInviteAndSignIn,
@@ -315,6 +316,13 @@ test("a received item is counted, placed on the map and in the list, and leaves 
   // The item came in behind the last visit; the host's list lost it.
   await expectList(member.page, [2, 3, 1]);
   await expectList(host.page, []);
+  // The screen says that the item is in the list: the notice of it is not
+  // said over the screen (SHR-DEC-116).
+  await expect(
+    member.page
+      .locator('[data-app-toast="notice"]')
+      .filter({ hasText: "実行リストへ入れました" }),
+  ).toHaveCount(0);
   // The day has a map: the map comes first.
   await expect(place).toHaveAttribute("data-place-mode", "map");
   const map = place.getByTestId("sharing-place-map");
@@ -324,21 +332,47 @@ test("a received item is counted, placed on the map and in the list, and leaves 
   await expect(place.getByTestId("sharing-place-map-trouble")).toHaveCount(0);
   await member.page.screenshot({ path: testInfo.outputPath("place-map.png") });
 
-  // A press on the number of space 2 on the route: the item is visited
-  // after it. The map shows the hall (columns 1 to 5 and a margin) in the
-  // middle of its frame.
+  // A press on the number of space 2 on the route asks whether the item is
+  // visited in front of it or after it (SHR-DEC-109). The map shows the hall
+  // (columns 1 to 5 and a margin) in the middle of its frame.
   const canvas = map.locator("canvas");
   const frame = (await canvas.boundingBox())!;
   const CELL = 28;
   const MARGIN = 5; // the blank cells the map keeps around a hall
   const left = (frame.width - (5 + MARGIN) * CELL) / 2;
   const top = (frame.height - (5 + MARGIN) * CELL) / 2;
-  await canvas.click({
-    position: { x: left + CELL + CELL / 2, y: top + 2 * CELL + CELL / 2 },
+  const pressSpaceTwo = () =>
+    canvas.click({
+      position: { x: left + CELL + CELL / 2, y: top + 2 * CELL + CELL / 2 },
+    });
+  const side = place.getByTestId("sharing-place-map-side");
+  await pressSpaceTwo();
+  await expect(side).toContainText(
+    "1番（東A-02a）の前と後の、どちらへ入れますか？",
+  );
+  // Nothing is placed by the press itself.
+  expect(await savedExecuteList(member.page)).toEqual(ids([2, 3, 1]));
+  await member.page.screenshot({
+    path: testInfo.outputPath("place-map-side.png"),
   });
+  // やめる takes the question back.
+  await side.getByRole("button", { name: "やめる" }).click();
+  await expect(side).toHaveCount(0);
+  // 前へ: in front of the first visit, which the map alone can do now.
+  await pressSpaceTwo();
+  await side.getByRole("button", { name: "前へ" }).click();
   await expect(place.getByTestId("sharing-place-message")).toContainText(
     `「${labelOf(1)}」の位置を決めました。`,
   );
+  await expectList(member.page, [1, 2, 3]);
+  await expect(map).toHaveAttribute("data-place-map-ready", "true", {
+    timeout: 30_000,
+  });
+  // 後へ: after it. (The route is shown without the received item, so
+  // space 2 keeps its number.)
+  await pressSpaceTwo();
+  await expect(side).toContainText("1番（東A-02a）");
+  await side.getByRole("button", { name: "後へ" }).click();
   await expectList(member.page, [2, 1, 3]);
   // The route of the member is sent as after any change of the list.
   await expect
@@ -437,31 +471,48 @@ test("a received item is counted, placed on the map and in the list, and leaves 
   await expect(place).toBeHidden();
   await expect(rowAction(member.page, "place")).toBeFocused();
 
-  // ── 購入状態を変えると、受託アイテムから外れる ──────────────────────
+  // ── 購入状態を変えると、一覧を閉じたときに、受託アイテムから外れる ──
   expect(await handoffStatus(roomId, hostUid, 1)).toBe("accepted");
   // The control of the purchase state is the app's own (one press goes on to
-  // 購入済, as the app is set by default).
+  // 購入済, as the app is set by default). The states it passes on the way
+  // to another one end no trust: while the window is open the item stays,
+  // and says that it leaves when the window is closed (SHR-DEC-118).
+  const leaving = opened.getByTestId("sharing-entrusted-leaving");
+  await expect(leaving).toHaveCount(0);
   await opened
     .getByRole("button", {
       name: "Current status: 未購入. Click to change.",
       exact: true,
     })
     .click();
+  await expect(leaving).toHaveText("閉じると、この一覧から外れます");
+  await expect(opened.getByRole("listitem")).toHaveCount(1);
+  await member.page.screenshot({
+    path: testInfo.outputPath("window-leaving.png"),
+  });
+  // Longer than a change in the lists waits, and nothing has ended.
+  await member.page.waitForTimeout(4_000);
+  expect(await handoffStatus(roomId, hostUid, 1)).toBe("accepted");
+  await expect(entrustedMark(member.page)).toContainText("託1");
+
+  await opened.getByTestId("sharing-entrusted-close").click();
+  await expect(opened).toBeHidden();
   await expect
     .poll(() => handoffStatus(roomId, hostUid, 1), { timeout: 30_000 })
     .toBe("done");
-  await expect(opened.getByRole("listitem")).toHaveCount(0);
-  await expect(opened.getByTestId("sharing-entrusted-none")).toBeVisible();
   await expect(syncIcon(member.page)).toHaveAttribute(
     "data-sync-entrusted",
     "0",
   );
   await expect(entrustedMark(member.page)).toHaveCount(0);
-  await member.page.screenshot({
-    path: testInfo.outputPath("window-empty.png"),
-  });
-  await opened.getByTestId("sharing-entrusted-close").click();
-  await expect(opened).toBeHidden();
+  // Closing the window leads back to the panel it was opened from
+  // (SHR-DEC-105). Nothing is held in trust any more: no entry is left, and
+  // the focus is on the panel.
+  const back = member.page.getByTestId("sharing-sync-panel");
+  await expect(back).toBeVisible();
+  await expect(back.getByTestId("sharing-entrusted-open")).toHaveCount(0);
+  await expect(back).toBeFocused();
+  await closeSyncPanel(member.page);
   // The item stays in the member's list, bought.
   expect(await savedExecuteList(member.page)).toEqual(ids([2, 3, 1]));
   await expect(
@@ -521,6 +572,48 @@ test("on a day without a map a received item is placed in the list of the spaces
   await member.page.screenshot({
     path: testInfo.outputPath("phone-place-list.png"),
   });
+  // On the phone the names and the explanations are folded away, and shown
+  // in full on a press; the spaces are shown in full (SHR-DEC-113).
+  const routeRow = place.locator('[data-place-row="0"]');
+  await expect(routeRow).toContainText("東A-03a");
+  await expect(routeRow).not.toContainText("サークル3");
+  const names = routeRow.getByRole("button", {
+    name: "東A-03aのサークル名を表示",
+  });
+  await expect(names).toHaveAttribute("aria-expanded", "false");
+  await names.click();
+  await expect(names).toHaveAttribute("aria-expanded", "true");
+  await expect(routeRow.getByTestId("sharing-place-names")).toHaveText(
+    "サークル3",
+  );
+  const chooser = place.getByTestId("sharing-place-chooser");
+  await expect(chooser).toContainText("東A-01a");
+  await expect(chooser.getByTestId("sharing-place-item-label")).toHaveCount(0);
+  await chooser
+    .getByRole("button", { name: "東A-01aのアイテム名を表示" })
+    .click();
+  await expect(chooser.getByTestId("sharing-place-item-label")).toHaveText(
+    labelOf(1),
+  );
+  await insidePhone(chooser.getByTestId("sharing-place-item-label"));
+  await expect(place.getByTestId("sharing-place-help")).toHaveCount(0);
+  // With the keyboard: the button of the explanations opens and closes them.
+  const help = placeAction(member.page, "help");
+  await insidePhone(help);
+  await help.focus();
+  await member.page.keyboard.press("Enter");
+  const notes = place.getByTestId("sharing-place-help");
+  await expect(notes).toContainText("右のアイテムを、左の並びの入れたい位置へ");
+  await expect(notes).toContainText("現在地の目安");
+  await insidePhone(notes);
+  // The buttons that place the item stay on the screen beside them.
+  for (const action of ["up", "down", "confirm"])
+    await insidePhone(placeAction(member.page, action));
+  await member.page.screenshot({
+    path: testInfo.outputPath("phone-place-list-opened.png"),
+  });
+  await member.page.keyboard.press("Enter");
+  await expect(notes).toHaveCount(0);
   await placeAction(member.page, "up").click();
   await expect(chosenSlot(member.page)).toHaveAttribute("data-place-slot", "0");
   await placeAction(member.page, "confirm").click();
@@ -554,6 +647,26 @@ test("on a day without a map a received item is placed in the list of the spaces
     path: testInfo.outputPath("phone-window.png"),
   });
 
+  // ── 循環クリックで「後回し」まで進めても、受託は続く ────────────────
+  // The control goes on to the next state at each press: 購入済, 売切 and
+  // 欠席 are passed on the way to 後回し, and end no trust (SHR-DEC-118).
+  const first = opened.locator('li[data-item-id="item-1"]');
+  const statusOfFirst = (name: string): Locator =>
+    first.getByRole("button", {
+      name: `Current status: ${name}. Click to change.`,
+      exact: true,
+    });
+  await statusOfFirst("未購入").click();
+  await expect(first.getByTestId("sharing-entrusted-leaving")).toBeVisible();
+  await insidePhone(first.getByTestId("sharing-entrusted-leaving"));
+  await statusOfFirst("購入済").click();
+  await statusOfFirst("売切").click();
+  await statusOfFirst("欠席").click();
+  await expect(statusOfFirst("後回し")).toBeVisible();
+  await expect(first.getByTestId("sharing-entrusted-leaving")).toHaveCount(0);
+  await expect(opened.getByRole("listitem")).toHaveCount(2);
+  expect(await handoffStatus(roomId, hostUid, 1)).toBe("accepted");
+
   // ── 受託を終える ────────────────────────────────────────────────────
   await opened
     .getByRole("button", { name: namedFor("受託を終える", 1) })
@@ -563,7 +676,7 @@ test("on a day without a map a received item is placed in the list of the spaces
     .toBe("done");
   await expect(opened.getByRole("listitem")).toHaveCount(1);
   await expect(entrustedMark(member.page)).toContainText("託1");
-  // The item stays in the list, and its purchase record is as it was.
+  // The item stays in the list; 受託を終える changes no purchase record.
   expect(await savedExecuteList(member.page)).toContain("item-1");
 
   // ── 別のメンバーへ渡す ──────────────────────────────────────────────
@@ -588,6 +701,13 @@ test("on a day without a map a received item is placed in the list of the spaces
   expect(await handoffStatus(roomId, memberUid, 2)).toBe("open");
   await opened.getByTestId("sharing-entrusted-close").click();
   await expect(opened).toBeHidden();
+  // Back in the panel, on the entry the window was opened with
+  // (SHR-DEC-105): item 2 is held in trust until the third member accepts.
+  const back = member.page.getByTestId("sharing-sync-panel");
+  await expect(back).toBeVisible();
+  await expect(back.getByTestId("sharing-entrusted-open")).toBeFocused();
+  await insidePhone(back.getByTestId("sharing-entrusted-open"));
+  await closeSyncPanel(member.page);
   // The third member accepts: the item is theirs to buy now.
   await accept(third!.page, 2);
   await expect(placeScreen(third!.page)).toBeVisible({ timeout: 30_000 });

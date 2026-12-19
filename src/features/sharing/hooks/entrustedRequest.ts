@@ -73,13 +73,46 @@ export function closePlace(): void {
   if (requests.place) set({ ...requests, place: null });
 }
 
+/** The items the screen is about to be asked for, by item: how many times. */
+const awaited = new Map<string, number>();
+
+/**
+ * Says that the screen will be asked for an item once a step that is on its
+ * way has worked (accepting an offer, offering to take an item over). Returns
+ * the function that takes the word back: called when the step is over,
+ * whatever became of it. Without the part that draws the screen, nothing.
+ */
+export function awaitPlace(itemId: string): () => void {
+  if (hosts === 0) return () => {};
+  awaited.set(itemId, (awaited.get(itemId) ?? 0) + 1);
+  let over = false;
+  return () => {
+    if (over) return;
+    over = true;
+    const left = (awaited.get(itemId) ?? 1) - 1;
+    if (left > 0) awaited.set(itemId, left);
+    else awaited.delete(itemId);
+  };
+}
+
+/**
+ * Whether the screen that decides the place of an item is open for it, or
+ * about to be: what the screen itself tells is not said a second time
+ * (SHR-DEC-116).
+ */
+export const placeCoversItem = (itemId: string): boolean =>
+  awaited.has(itemId) || requests.place?.itemIds.includes(itemId) === true;
+
 /** Called by what draws the window and the screen, while it is there. */
 export function hostEntrusted(): () => void {
   hosts += 1;
   for (const listener of [...listeners]) listener();
   return () => {
     hosts -= 1;
-    if (hosts === 0) requests = NONE;
+    if (hosts === 0) {
+      requests = NONE;
+      awaited.clear();
+    }
     for (const listener of [...listeners]) listener();
   };
 }

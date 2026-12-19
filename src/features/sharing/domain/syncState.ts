@@ -82,6 +82,12 @@ export interface SyncNotice {
    * list; SHR-HAND-011). The panel keeps it either way.
    */
   announce?: boolean;
+  /**
+   * The item the notice says came into this device's execute list by a
+   * handoff. While the screen that decides its place is open (or about to
+   * open) for it, the notice is not said on the screen (SHR-DEC-116).
+   */
+  addedItemId?: string;
 }
 
 /** Who last changed an item's purchase record, as a row shows it. */
@@ -351,6 +357,22 @@ export interface SharingSync {
   handoffDayOf(roomId: string, itemId: string): string | null;
   /** How the lists of the handoffs name an item (its circle and title). */
   handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * Of `itemIds`, the item whose purchase record this account changed last:
+   * this device's user in this session (the purchase state or the number
+   * bought), or else by the server's records. Null when it changed none of
+   * them. It tells where the user last was (SHR-DEC-114).
+   */
+  lastPurchaseChangedItem(
+    roomId: string,
+    itemIds: readonly string[],
+  ): string | null;
+  /**
+   * The window of the room's items held in trust is open (`kept`), or was
+   * closed. While it is open, a change of a purchase state ends no trust;
+   * when it is closed, the changes are judged as they stand (SHR-DEC-118).
+   */
+  keepEntrusted(roomId: string, kept: boolean): void;
   stop(): void;
 }
 

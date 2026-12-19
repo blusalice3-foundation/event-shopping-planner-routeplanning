@@ -19,6 +19,7 @@ import {
 } from "../domain/handoffTexts";
 import type { RoomSyncView } from "../domain/syncState";
 import {
+  awaitPlace,
   entrustedHosted,
   requestEntrustedWindow,
   requestPlace,
@@ -70,18 +71,21 @@ export default function SharingHandoffSection({
     if (busy !== null) return;
     setBusy(handoff.handoffId);
     setFailure(null);
+    // A received item sits at a provisional place of the execute list:
+    // where it is visited is decided next (SHR-HAND-007).
+    const placed = wanted === "accept" && handoff.kind === "give";
+    const placeAwaited = placed ? awaitPlace(handoff.itemId) : null;
     void actions
       .answerHandoff(view.roomId, handoff.handoffId, wanted)
       .then(
         () => {
-          // A received item sits at a provisional place of the execute
-          // list: where it is visited is decided next (SHR-HAND-007).
-          if (wanted === "accept" && handoff.kind === "give")
+          if (placed)
             requestPlace({ roomId: view.roomId, itemIds: [handoff.itemId] });
           return null;
         },
         (error: unknown) => describeHandoffFailure(error, wanted, people),
       )
+      .finally(() => placeAwaited?.())
       .then((text) => {
         if (!alive.current) return;
         setBusy(null);

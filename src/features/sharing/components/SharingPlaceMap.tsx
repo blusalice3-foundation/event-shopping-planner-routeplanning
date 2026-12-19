@@ -17,6 +17,9 @@ import {
 } from "../../../utils/mapRoutePoints";
 import { validateMapSmartInsert } from "../../../utils/mapSmartInsert";
 import {
+  PLACE_MAP_AFTER_LABEL,
+  PLACE_MAP_BEFORE_LABEL,
+  PLACE_MAP_CANCEL_LABEL,
   PLACE_MAP_HERE_LEGEND_TEXT,
   PLACE_MAP_HINT_TEXT,
   PLACE_MAP_NO_CELL_TEXT,
@@ -26,6 +29,8 @@ import {
   PLACE_MAP_WAIT_TEXT,
   PLACE_MAP_ZOOM_IN_LABEL,
   PLACE_MAP_ZOOM_OUT_LABEL,
+  placeMapSideText,
+  placeMapVisitLabel,
 } from "../domain/handoffTexts";
 import { buttonClass } from "./sharingUi";
 
@@ -34,9 +39,11 @@ const noCell = (): void => {};
 
 /**
  * The map of the day with the route of the execute list, as the smart
- * insertion of the map shows it (design 19.5): a press on a line or a number
- * of the route chooses the visit the received item is visited after. The
- * item's own space and the place the user last was at are marked.
+ * insertion of the map shows it (design 19.5): a press on a line of the route
+ * puts the received item between the two visits of the line; a press on a
+ * number asks whether it goes in front of that visit or after it
+ * (SHR-DEC-109). The item's own space and the place the user last was at are
+ * marked.
  *
  * Shows the hall of the item where the day has halls; an item the map does
  * not resolve is placed with the list of the visits instead.
@@ -53,8 +60,8 @@ export default function SharingPlaceMap({
   /** An item of the visit the user last was at; null when there is none. */
   hereItemId: string | null;
   enabled: boolean;
-  /** The item of the route the received item is visited after. */
-  onPick: (anchorItemId: string) => void;
+  /** The item of the route the received item is visited before or after. */
+  onPick: (anchorItemId: string, position: "before" | "after") => void;
 }) {
   const { items, itemIds, halls, hallOrder } = places;
   const mapData = places.mapData!;
@@ -160,41 +167,58 @@ export default function SharingPlaceMap({
   const [zoom, setZoom] = React.useState(100);
   const [refusal, setRefusal] = React.useState<string | null>(null);
   const [candidates, setCandidates] = React.useState<MapRoutePoint[]>([]);
+  /** The visit of a pressed number: in front of it or after it is asked. */
+  const [asked, setAsked] = React.useState<MapRoutePoint | null>(null);
   // What was said of one item is not said of the next.
   React.useEffect(() => {
     setRefusal(null);
     setCandidates([]);
+    setAsked(null);
   }, [itemId, points]);
 
-  const pick = (anchorItemId: string): void => {
-    if (!enabled) return;
+  /** Whether the item may go next to a visit; says why when it may not. */
+  const allowed = (anchorItemId: string): boolean => {
     const validation = validateMapSmartInsert({
       anchorItemId,
       pendingItemIds: [itemId],
       routePoints: [...points, ...pending],
     });
     setCandidates([]);
-    if (!validation.ok) {
-      setRefusal(validation.message);
-      return;
-    }
-    setRefusal(null);
-    onPick(anchorItemId);
+    setAsked(null);
+    setRefusal(validation.ok ? null : validation.message);
+    return validation.ok;
+  };
+  const pick = (anchorItemId: string, position: "before" | "after"): void => {
+    if (enabled && allowed(anchorItemId)) onPick(anchorItemId, position);
+  };
+  /** A visit of the route as the questions name it: its number and space. */
+  const visitLabel = (point: MapRoutePoint): string => {
+    const entry = byId.get(point.itemId);
+    return placeMapVisitLabel(
+      point.order + 1,
+      entry ? `${entry.block}-${entry.number}` : "",
+    );
+  };
+  const ask = (anchorItemId: string): void => {
+    if (!enabled || !allowed(anchorItemId)) return;
+    setAsked(points.find((point) => point.itemId === anchorItemId) ?? null);
   };
   const onHit = (hit: MapRouteHitResult): void => {
     if (!enabled) return;
+    // A line: between its two visits, which is after the first of them.
     if (hit.type === "line") {
-      pick(hit.fromItemId);
+      pick(hit.fromItemId, "after");
       return;
     }
     // Several visits at one number: which of them is asked.
     if (hit.duplicateCandidates.length > 1) {
       const ids = new Set(hit.duplicateCandidates.map((entry) => entry.itemId));
       setRefusal(null);
+      setAsked(null);
       setCandidates(points.filter((point) => ids.has(point.itemId)));
       return;
     }
-    pick(hit.itemId);
+    ask(hit.itemId);
   };
 
   const cellOf = (id: string | null): { row: number; col: number } | null => {
@@ -285,11 +309,40 @@ export default function SharingPlaceMap({
               key={point.itemId}
               type="button"
               className={buttonClass}
-              onClick={() => pick(point.itemId)}
+              onClick={() => ask(point.itemId)}
             >
-              {point.anchorLabel}
+              {visitLabel(point)}
             </button>
           ))}
+        </div>
+      )}
+      {asked !== null && (
+        <div
+          className="mt-1 flex shrink-0 flex-wrap items-center gap-1"
+          data-testid="sharing-place-map-side"
+        >
+          <span>{placeMapSideText(visitLabel(asked))}</span>
+          {(["before", "after"] as const).map((position) => (
+            <button
+              key={position}
+              type="button"
+              className={buttonClass}
+              data-place-side={position}
+              onClick={() => pick(asked.itemId, position)}
+            >
+              {position === "before"
+                ? PLACE_MAP_BEFORE_LABEL
+                : PLACE_MAP_AFTER_LABEL}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={buttonClass}
+            data-place-side="cancel"
+            onClick={() => setAsked(null)}
+          >
+            {PLACE_MAP_CANCEL_LABEL}
+          </button>
         </div>
       )}
       <div className="relative mt-1 min-h-0 flex-1 overflow-hidden rounded border border-slate-300 dark:border-slate-600">
