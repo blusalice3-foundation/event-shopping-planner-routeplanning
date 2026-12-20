@@ -483,10 +483,14 @@ function PlaceList({
         </div>
       )}
       {ghost && (
+        // Where the tag is comes from the attributes, as for the other dragged
+        // tags of the app: the CSP allows no style attribute.
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[57] max-w-[60vw] -translate-x-1/2 -translate-y-full truncate rounded border-2 border-purple-700 bg-white px-2 py-1 text-xs font-bold text-purple-900 shadow-lg"
-          style={{ left: ghost.x, top: ghost.y - 8 }}
+          data-testid="sharing-place-ghost"
+          data-layout-left={`${ghost.x}px`}
+          data-layout-top={`${ghost.y - 8}px`}
+          className="esp-layout-left esp-layout-top pointer-events-none fixed z-[57] max-w-[60vw] -translate-x-1/2 -translate-y-full truncate rounded border-2 border-purple-700 bg-white px-2 py-1 text-xs font-bold text-purple-900 shadow-lg"
         >
           {ghost.label}
         </div>

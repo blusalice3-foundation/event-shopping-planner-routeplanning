@@ -844,6 +844,41 @@ describe("the screen that decides the place of a received item", () => {
     expect(listOf(member)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
+  it("shows the dragged tag where the finger is, without a style attribute (the CSP allows none)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+    // jsdom has no layout: nothing is under the finger.
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => null;
+    try {
+      const handle = within(placeScreen()).getByTestId("sharing-place-handle");
+      fireEvent.pointerDown(handle, { clientX: 300, clientY: 200, button: 0 });
+      expect(screen.queryByTestId("sharing-place-ghost")).toBeNull();
+      fireEvent.pointerMove(handle, { clientX: 120.5, clientY: 80 });
+
+      const ghost = screen.getByTestId("sharing-place-ghost");
+      expect(ghost).toHaveAttribute("data-layout-left", "120.5px");
+      // A little above the finger.
+      expect(ghost).toHaveAttribute("data-layout-top", "72px");
+      expect(ghost).toHaveClass("esp-layout-left", "esp-layout-top", "fixed");
+      expect(ghost).not.toHaveAttribute("style");
+
+      fireEvent.pointerMove(handle, { clientX: 60, clientY: 40 });
+      expect(screen.getByTestId("sharing-place-ghost")).toHaveAttribute(
+        "data-layout-top",
+        "32px",
+      );
+      fireEvent.pointerCancel(handle);
+      expect(screen.queryByTestId("sharing-place-ghost")).toBeNull();
+    } finally {
+      document.elementFromPoint = original;
+    }
+    await settleAll();
+  });
+
   it("goes on taking presses after a place was decided, also where the effects of a mount run twice", async () => {
     // StrictMode, as the development server mounts the application.
     render(

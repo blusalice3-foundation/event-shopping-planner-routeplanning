@@ -420,10 +420,23 @@ test("a received item is counted, placed on the map and in the list, and leaves 
     grip.y + grip.height / 2,
   );
   await member.page.mouse.down();
-  await member.page.mouse.move(first.x + first.width / 2, first.y + 2, {
-    steps: 10,
-  });
+  const pointer = { x: first.x + first.width / 2, y: first.y + 2 };
+  await member.page.mouse.move(pointer.x, pointer.y, { steps: 10 });
   await expect(chosenSlot(member.page)).toHaveAttribute("data-place-slot", "0");
+  // The dragged tag is where the pointer is: its lower middle a little above
+  // it. Its place comes from attributes, as the CSP allows no style attribute.
+  const tag = member.page.getByTestId("sharing-place-ghost");
+  await expect(tag).not.toHaveAttribute("style");
+  await expect
+    .poll(async () => {
+      const box = await tag.boundingBox();
+      if (!box) return null;
+      return [
+        Math.abs(box.x + box.width / 2 - pointer.x) <= 1,
+        Math.abs(box.y + box.height - (pointer.y - 8)) <= 1,
+      ];
+    })
+    .toEqual([true, true]);
   await member.page.screenshot({ path: testInfo.outputPath("place-drag.png") });
   await member.page.mouse.up();
   await expectList(member.page, [1, 2, 3]);
