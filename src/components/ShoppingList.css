@@ -146,3 +146,34 @@
     position: relative;
   }
 }
+
+/*
+ * 実行モードの「スペース別」。最後のスペースも画面の真ん中で開けるように、一覧の下へ、
+ * 見える範囲（アプリ上部のヘッダーの下から、下の帯の上まで）の半分の余白を足す
+ * （ESS-DEC-2）。一覧は表示倍率（transform: scale）の枠の中にあるので、倍率で割って、
+ * 画面の上で同じ高さにする。印刷には足さない。
+ */
+@media screen {
+  .esp-execute-space-end-room {
+    padding-bottom: calc(
+      var(--footer-height, 0px) +
+        max(
+          0px,
+          100dvh - var(--app-header-height, 0px) - var(--footer-height, 0px)
+        ) /
+        2 / var(--esp-app-scale, 1)
+    );
+  }
+
+  /*
+   * 表示倍率が 100% を超える（125%・150%）と、画面を送った分だけ、見出しを上へ留める指定
+   * （sticky）の位置がずれ、見出しがスペースの下端まで押し下げられて、アイテムや「スペースを
+   * 閉じて次のスペースを展開」のボタンに重なる。開いたスペースを真ん中へ送ると必ず画面を
+   * 送るので、100% を超える倍率では、留める位置を届かない所まで上げて、留めない
+   * （docs/execute-space-advance-scroll-plan-20261220.md の「尋ねずに決めた点」）。
+   * 100% 以下では 0 のまま（留めた見出しは、アプリ上部のヘッダーの裏にある）。
+   */
+  .esp-execute-space-end-room .esp-list-sticky-header {
+    top: min(0px, (1 - var(--esp-app-scale, 1)) * 10000000px);
+  }
+}

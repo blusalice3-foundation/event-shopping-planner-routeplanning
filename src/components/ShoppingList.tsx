@@ -124,6 +124,10 @@ import {
   resolveListScrollTargetAtX,
   type ListScrollTarget,
 } from "../features/shopping-list/scroll/listScrollContainer";
+import {
+  findSpaceGroupFrame,
+  startSpaceReveal,
+} from "../features/shopping-list/scroll/spaceRevealScroll";
 import { useModalFocusBoundary } from "../hooks/useModalFocusBoundary";
 import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { buildQuantityOptions } from "./quantityOptions";
@@ -868,7 +872,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     (item: ShoppingItem) => getSpaceGroupKeyForItem(item, columnType),
     [getSpaceGroupKeyForItem, columnType],
   );
-  const { isInspecting } = useExecutionSpaceNavigator({
+  const { isInspecting, followExternalReveal } = useExecutionSpaceNavigator({
     enabled: viewMode === "execute" && columnType === "execute",
     registrationId: `execute:${currentDay ?? "all"}`,
     getGroupKeyForItem: getNavigatorGroupKey,
@@ -1929,6 +1933,61 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     mapData,
     showSpaceGroups,
   ]);
+
+  // 実行モードの「スペース別」で、ボタンや見出しで開いたスペースを、画面の真ん中へ送る
+  // （ESS-DEC-1〜4）。押したときに「どのスペースを見せるか」を覚え、開閉の状態が
+  // 変わった描画の直後（画面へ出る前）に送る。
+  const revealsOpenedSpace = viewMode === "execute" && columnType === "execute";
+  const spaceRevealSourceRef = useRef({ collapsedSpaces, spaceGroups });
+  const pendingSpaceRevealRef = useRef<{
+    readonly groupKey: string;
+    readonly collapsedSpaces: ReadonlySet<string> | undefined;
+  } | null>(null);
+  const stopSpaceRevealRef = useRef<(() => void) | null>(null);
+  const requestSpaceReveal = useCallback((groupKey: string) => {
+    pendingSpaceRevealRef.current = {
+      groupKey,
+      collapsedSpaces: spaceRevealSourceRef.current.collapsedSpaces,
+    };
+  }, []);
+  const requestNextSpaceReveal = useCallback(
+    (currentGroupKey: string) => {
+      const groups = spaceRevealSourceRef.current.spaceGroups;
+      const index = groups.findIndex(
+        (group) => group.groupKey === currentGroupKey,
+      );
+      const next = index >= 0 ? groups[index + 1] : undefined;
+      if (next) requestSpaceReveal(next.groupKey);
+    },
+    [requestSpaceReveal],
+  );
+  useLayoutEffect(() => {
+    spaceRevealSourceRef.current = { collapsedSpaces, spaceGroups };
+    const pending = pendingSpaceRevealRef.current;
+    if (!pending || pending.collapsedSpaces === collapsedSpaces) return;
+    pendingSpaceRevealRef.current = null;
+    // 開閉の状態は変わったが、見せるスペースが開いていない（親が開かなかった）。
+    if (collapsedSpaces?.has(pending.groupKey)) return;
+    const view = containerRef.current?.ownerDocument.defaultView;
+    if (!view) return;
+    stopSpaceRevealRef.current?.();
+    const resolveFrame = () =>
+      findSpaceGroupFrame(containerRef.current, pending.groupKey);
+    const visitId = resolveFrame()?.querySelector<HTMLElement>(
+      "[data-space-group-key]",
+    )?.dataset.spaceNavigationVisitId;
+    // スペース一覧の現在地を、開いたスペースへ合わせる。送り終わるまで、現在地を
+    // 「画面の真ん中に一番近い見出し」で決め直させない。
+    const finishFollow = visitId ? followExternalReveal(visitId) : null;
+    const reveal: { stop: (() => void) | null } = { stop: null };
+    reveal.stop = startSpaceReveal(view, resolveFrame, () => {
+      finishFollow?.();
+      if (stopSpaceRevealRef.current === reveal.stop)
+        stopSpaceRevealRef.current = null;
+    });
+    stopSpaceRevealRef.current = reveal.stop;
+  }, [collapsedSpaces, followExternalReveal, spaceGroups]);
+  useEffect(() => () => stopSpaceRevealRef.current?.(), []);
 
   const shouldShowHallGroups =
     showHallGroups &&
@@ -3830,7 +3889,10 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       return (
         <div className="space-y-1">
           {hallSectionHeader}
-          <div className="mb-1 relative">
+          <div
+            className="mb-1 relative"
+            data-space-group-frame={group.groupKey}
+          >
             {/* ドロップ位置ガイド */}
 
             {/* スペースグループヘッダー */}
@@ -3842,7 +3904,12 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                   ? "flex flex-col"
                   : "flex items-center"
               }`}
-              onClick={() => onToggleSpaceCollapse?.(group.groupKey)}
+              onClick={() => {
+                // 畳んであるスペースを開くときは、開いたスペースを画面の真ん中へ送る。
+                if (revealsOpenedSpace && group.isCollapsed)
+                  requestSpaceReveal(group.groupKey);
+                onToggleSpaceCollapse?.(group.groupKey);
+              }}
               data-item-id={group.isCollapsed ? group.items[0]?.id : undefined}
               data-shopping-drag-reference-id={group.items[0]?.id}
               data-space-group-key={group.groupKey}
@@ -4884,6 +4951,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                             ) {
                               return;
                             }
+                            // 次に開くスペースを、画面の真ん中へ送る。
+                            requestNextSpaceReveal(group.groupKey);
                             onCollapseAndOpenNext(group.groupKey);
                           }}
                           className={`w-full mt-2 py-2 rounded-lg font-medium transition-colors bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-600 dark:hover:bg-blue-700 ${
@@ -4936,7 +5005,10 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         focusedRowKey={listControllerState.focusedRowKey}
         rootRef={containerRef}
         rootProps={{
-          className: "relative space-y-1 pb-[var(--footer-height,96px)]",
+          // 実行モードは、最後のスペースも画面の真ん中で開けるように、下へ余白を足す。
+          className: `relative space-y-1 pb-[var(--footer-height,96px)]${
+            revealsOpenedSpace ? " esp-execute-space-end-room" : ""
+          }`,
           onBlurCapture: handleFullListBlurCapture,
           onDragOver: allowReorder ? handleContainerDragOver : undefined,
           onDrop: allowReorder ? handleDrop : undefined,

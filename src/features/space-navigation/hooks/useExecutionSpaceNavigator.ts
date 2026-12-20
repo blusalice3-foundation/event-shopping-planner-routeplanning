@@ -81,6 +81,13 @@ export interface ExecutionSpaceNavigatorState {
   currentIndex: number;
   formalIndex: number;
   isInspecting: boolean;
+  /**
+   * 一覧の側が自分で画面を送って見せるスペースを、現在地にする（ESS-DEC-4 の③）。
+   * 戻り値は、送り終わったときに呼ぶ関数。呼ぶまでの間と、その後に利用者が画面を
+   * 送るまでの間は、「画面の真ん中に一番近い見出し」で現在地を決め直さない。
+   * その訪問先が一覧に無いときは null。
+   */
+  followExternalReveal: (visitId: string) => (() => void) | null;
 }
 
 function getLegacyGroupKey(entry: NavigatorEntry): string {
@@ -440,6 +447,31 @@ export function useExecutionSpaceNavigator(
       await nextFrame();
     },
     [ensureEntryExpanded, findPreferredAnchor],
+  );
+
+  const followExternalReveal = useCallback(
+    (visitId: string): (() => void) | null => {
+      if (!navigatorEntryIndex(entriesRef.current).byId.has(visitId))
+        return null;
+      const operation = beginProgrammaticNavigation(visitId);
+      setDisplayedVisit(visitId, temporaryModeRef.current === null);
+      return () => {
+        if (!isCurrentProgrammaticNavigation(operation)) return;
+        completeProgrammaticNavigation(
+          operation,
+          setDisplayedVisit(
+            operation.targetVisitId,
+            temporaryModeRef.current === null,
+          ),
+        );
+      };
+    },
+    [
+      beginProgrammaticNavigation,
+      completeProgrammaticNavigation,
+      isCurrentProgrammaticNavigation,
+      setDisplayedVisit,
+    ],
   );
 
   const getSnapshot = useCallback((): SpaceNavigatorLocationSnapshot => {
@@ -991,5 +1023,6 @@ export function useExecutionSpaceNavigator(
     currentIndex,
     formalIndex,
     isInspecting: Boolean(enabled && navigator?.isInspecting),
+    followExternalReveal,
   };
 }
