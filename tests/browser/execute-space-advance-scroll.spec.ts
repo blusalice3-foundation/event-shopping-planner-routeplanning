@@ -58,7 +58,32 @@ const backup = {
   },
 };
 
-async function openExecuteList(page: Page) {
+// 「巡回順」の表示に、区切りの見出しを出すためのデータ。優先度が2種類あると、区切りが
+// 2つになり、それぞれに見出しが出る。
+const ROUTE_SECTION_ITEM_COUNT = 20;
+const routeOrderItems = Array.from(
+  { length: ROUTE_SECTION_ITEM_COUNT * 2 },
+  (_, index): ShoppingItem => ({
+    ...makeItem(`route-${index + 1}`, spaceNumber(index)),
+    priorityLevel: index < ROUTE_SECTION_ITEM_COUNT ? "highest" : "none",
+    purchaseStatus: "None",
+  }),
+);
+const routeOrderBackup = {
+  ...backup,
+  data: {
+    ...backup.data,
+    eventLists: { [eventName]: routeOrderItems },
+    executeModeItems: {
+      [eventName]: { [day]: routeOrderItems.map((item) => item.id) },
+    },
+  },
+};
+
+async function openExecuteList(
+  page: Page,
+  { data = backup, grouped = true }: { data?: unknown; grouped?: boolean } = {},
+) {
   await page.goto("/");
   await expect(page.locator("#loading-screen")).toBeHidden();
   await page
@@ -66,7 +91,7 @@ async function openExecuteList(page: Page) {
     .setInputFiles({
       name: "execute-space-advance-scroll.json",
       mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(backup), "utf8"),
+      buffer: Buffer.from(JSON.stringify(data), "utf8"),
     });
   const dialog = page.getByRole("dialog", {
     name: "バックアップからイベントを復元",
@@ -80,8 +105,14 @@ async function openExecuteList(page: Page) {
   const grouping = page
     .getByRole("button", { name: "スペース別", exact: true })
     .first();
-  if (!(await grouping.getAttribute("class"))?.includes("bg-blue-600"))
-    await grouping.click();
+  const groupedNow = Boolean(
+    (await grouping.getAttribute("class"))?.includes("bg-blue-600"),
+  );
+  if (groupedNow !== grouped) await grouping.click();
+  if (!grouped) {
+    await expect(grouping).not.toHaveClass(/bg-blue-600/);
+    return;
+  }
   await expect(grouping).toHaveClass(/bg-blue-600/);
   await expect(frame(page, spaceKey(0))).toBeVisible();
 }
@@ -469,5 +500,94 @@ test.describe("the app header stays in place above 100% display scale", () => {
         `${zoom}% の画面全体の高さ`,
       ).toBeLessThanOrEqual(extent.innerHeight + 1);
     }
+  });
+});
+
+// 実行モードの「巡回順」の表示（「スペース別」を切った表示）の、区切りの見出し。100% を超える
+// 倍率では、画面を送った分だけ、上へ留める位置がずれ、見出しが画面の中ほどに浮いて、
+// アイテムに重なっていた。
+test.describe("execute mode, route order: the section headings stay in place", () => {
+  interface HeadingSample {
+    scrollY: number;
+    text: string;
+    top: number;
+    sectionTop: number;
+    sectionBottom: number;
+  }
+
+  // 画面の高さの半分ずつ、一番下まで送り、描かれている区切りの見出しの位置を読む。
+  const readHeadings = (page: Page) =>
+    page.evaluate(async () => {
+      const seen: HeadingSample[] = [];
+      for (let previous = -1; scrollY !== previous; ) {
+        previous = scrollY;
+        for (const element of document.querySelectorAll(
+          ".esp-list-sticky-header",
+        )) {
+          const section = element.parentElement!.getBoundingClientRect();
+          seen.push({
+            scrollY,
+            text: element.textContent!.trim(),
+            top: element.getBoundingClientRect().top,
+            sectionTop: section.top,
+            sectionBottom: section.bottom,
+          });
+        }
+        scrollBy(0, innerHeight / 2);
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      }
+      return { innerHeight, scrollY, seen };
+    });
+
+  // 区切りの上端が画面の上へ出て、区切りの続きがまだ画面にある所（見出しを上へ留める所）。
+  const whereHeadingWouldPin = (
+    samples: Awaited<ReturnType<typeof readHeadings>>,
+  ) =>
+    samples.seen.filter(
+      (sample) =>
+        sample.sectionTop < -1 &&
+        sample.sectionBottom > samples.innerHeight / 2,
+    );
+
+  for (const { label, width, height } of [
+    { label: "PC", width: 1024, height: 768 },
+    { label: "smartphone", width: 375, height: 812 },
+  ])
+    for (const zoom of ["125", "150"])
+      test(`${label} width, ${zoom}%: a heading stays at the top of its section`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await openExecuteList(page, { data: routeOrderBackup, grouped: false });
+        await setZoom(page, zoom);
+
+        const samples = await readHeadings(page);
+        // 画面の何枚分も送ったこと、区切りの見出しが2つあること、留める所を通ったこと。
+        expect(samples.scrollY).toBeGreaterThan(samples.innerHeight * 2);
+        expect(new Set(samples.seen.map((sample) => sample.text)).size).toBe(2);
+        expect(whereHeadingWouldPin(samples).length).toBeGreaterThan(0);
+        for (const sample of samples.seen)
+          expect(
+            Math.abs(sample.top - sample.sectionTop),
+            `scrollY ${sample.scrollY} での「${sample.text}」のずれ`,
+          ).toBeLessThanOrEqual(1);
+      });
+
+  test("100%: a heading is still pinned to the top of the window", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openExecuteList(page, { data: routeOrderBackup, grouped: false });
+
+    const samples = await readHeadings(page);
+    // 区切りの途中では、見出しは、画面の一番上に留まる（アプリ上部のヘッダーの裏）。
+    const pinned = whereHeadingWouldPin(samples);
+    expect(pinned.length).toBeGreaterThan(0);
+    for (const sample of pinned)
+      expect(
+        Math.abs(sample.top),
+        `scrollY ${sample.scrollY} での「${sample.text}」の上端`,
+      ).toBeLessThanOrEqual(1);
   });
 });
