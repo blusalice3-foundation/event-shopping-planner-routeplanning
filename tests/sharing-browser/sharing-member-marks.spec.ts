@@ -163,6 +163,27 @@ test("a device marks what another member holds, hides it from the candidates on 
     path: testInfo.outputPath("lists-with-filter.png"),
   });
 
+  // With the header of the candidates folded, the folded line tells that the
+  // filter is on (SHR-DEC-159), and the filter keeps working. Unfolded, the
+  // button is still pressed.
+  const candidateHeaderToggle = host.page.locator(
+    '[data-edit-column-header-toggle="candidate"]',
+  );
+  await candidateHeaderToggle.click();
+  await expect(candidateHeaderToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(button).toBeHidden();
+  await expect(
+    host.page.locator('[data-edit-column-header-note="placement-filter"]'),
+  ).toHaveText("他の人の分を隠し中");
+  await expect(row(host.page, 2)).toHaveCount(0);
+  await expect(row(host.page, 3)).toBeVisible();
+  await candidateHeaderToggle.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(host.page.locator("[data-edit-column-header-note]")).toHaveCount(
+    0,
+  );
+  await expect(row(host.page, 2)).toHaveCount(0);
+
   // The panel of the sync state tells when the lists were received.
   const syncPanel = await openSyncPanel(host.page);
   await expect(
