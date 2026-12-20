@@ -22,6 +22,49 @@ export async function readRangeSelectionDomSnapshot({
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise(requestAnimationFrame);
   };
+  // Edit mode scrolls each column inside its own container (AGENTS.md,
+  // 2026-12-20). Walk the container that holds this list. A page without any
+  // such container (the synthetic contract fixture) is still walked by window.
+  const scrollContainer =
+    (
+      document.querySelector(
+        `[data-list-renderer][data-list-row-count="${count}"]`,
+      ) ?? document.querySelector(`[aria-setsize="${count}"]`)
+    )?.closest<HTMLElement>("[data-list-scroll-container]") ?? null;
+  if (
+    !scrollContainer &&
+    document.querySelector("[data-list-scroll-container]")
+  )
+    throw new Error(
+      "DOM scan could not find the scroll container of the scanned list",
+    );
+  const scrollPosition = () =>
+    scrollContainer ? scrollContainer.scrollTop : scrollY;
+  const viewportHeight = () =>
+    scrollContainer ? scrollContainer.clientHeight : innerHeight;
+  const maximumScrollPosition = () =>
+    scrollContainer
+      ? scrollContainer.scrollHeight - scrollContainer.clientHeight
+      : document.documentElement.scrollHeight - innerHeight;
+  const scrollToPosition = (top: number) => {
+    if (scrollContainer) scrollContainer.scrollTop = top;
+    else scrollTo(0, top);
+  };
+  // Bottom edge of a mounted row in the scroll coordinates of its scroller.
+  const scrollBottomOf = (row: HTMLElement) => {
+    const bottom = row.getBoundingClientRect().bottom;
+    if (!scrollContainer) return bottom + scrollY;
+    const bounds = scrollContainer.getBoundingClientRect();
+    const scale =
+      scrollContainer.offsetHeight > 0 && bounds.height > 0
+        ? bounds.height / scrollContainer.offsetHeight
+        : 1;
+    return (
+      (bottom - bounds.top) / scale -
+      scrollContainer.clientTop +
+      scrollContainer.scrollTop
+    );
+  };
   const collect = () => {
     const mounted: Array<{ position: number; row: HTMLElement }> = [];
     let firstNewPosition = Infinity;
@@ -75,7 +118,7 @@ export async function readRangeSelectionDomSnapshot({
     );
     const bottom =
       seen.size < count && strategy !== "fixed" && last
-        ? last.row.getBoundingClientRect().bottom + scrollY
+        ? scrollBottomOf(last.row)
         : undefined;
     return { contiguousThrough, bottom, firstNewPosition };
   };
@@ -86,19 +129,23 @@ export async function readRangeSelectionDomSnapshot({
   }> = [];
   const startAtTop = async () => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      scrollTo({ top: 0, left: 0, behavior: "instant" });
+      (scrollContainer ?? window).scrollTo({
+        top: 0,
+        left: 0,
+        behavior: "instant",
+      });
       await paint();
       const firstMounted = Boolean(
         document.querySelector('[data-item-id="r1"] input[type="checkbox"]'),
       );
       initialScrollAttempts.push({
-        scrollY,
+        scrollY: scrollPosition(),
         firstMounted,
         focusedItemId:
           document.activeElement?.closest<HTMLElement>("[data-item-id]")
             ?.dataset.itemId ?? null,
       });
-      if (scrollY <= 1 && firstMounted) return collect();
+      if (scrollPosition() <= 1 && firstMounted) return collect();
     }
     // Fallback is for traversal coverage only; a failed first-row proof is fatal.
     throw new Error(
@@ -110,21 +157,21 @@ export async function readRangeSelectionDomSnapshot({
   let previous = -1;
   let phaseSteps = 0;
   while (seen.size < count && phaseSteps < count * 4) {
-    const beforeScroll = scrollY;
+    const beforeScroll = scrollPosition();
     const beforeContiguous = observed.contiguousThrough;
-    const bottom = document.documentElement.scrollHeight - innerHeight;
-    const step = Math.max(100, innerHeight * 0.65);
+    const bottom = maximumScrollPosition();
+    const step = Math.max(100, viewportHeight() * 0.65);
     const fixedNext = Math.min(bottom, beforeScroll + step);
     // Keep at least the original 35% viewport overlap with already observed rows.
     const observedNext =
       observed.bottom !== undefined && Number.isFinite(observed.bottom)
-        ? observed.bottom - innerHeight * 0.35
+        ? observed.bottom - viewportHeight() * 0.35
         : fixedNext;
     const next = fixedTraversal
       ? fixedNext
       : Math.min(bottom, Math.max(fixedNext, observedNext));
     const adaptiveStep = !fixedTraversal && next > fixedNext + 1;
-    scrollTo(0, next);
+    scrollToPosition(next);
     await paint();
     observed = collect();
     traversal.steps++;
@@ -139,9 +186,10 @@ export async function readRangeSelectionDomSnapshot({
         observed.firstNewPosition > beforeContiguous + 1
       )
         fallbackReason = "gap-after-adaptive-step";
-      else if (scrollY <= beforeScroll)
+      else if (scrollPosition() <= beforeScroll)
         fallbackReason = "scroll-did-not-advance";
-      else if (scrollY >= bottom - 1) fallbackReason = "incomplete-at-bottom";
+      else if (scrollPosition() >= bottom - 1)
+        fallbackReason = "incomplete-at-bottom";
       else if (phaseSteps >= count * 4) fallbackReason = "adaptive-step-limit";
     }
     if (fallbackReason) {
@@ -156,9 +204,12 @@ export async function readRangeSelectionDomSnapshot({
       phaseSteps = 0;
       continue;
     }
-    if (scrollY === previous || (scrollY >= bottom - 1 && seen.size === count))
+    if (
+      scrollPosition() === previous ||
+      (scrollPosition() >= bottom - 1 && seen.size === count)
+    )
       break;
-    previous = scrollY;
+    previous = scrollPosition();
   }
   // These are actual accessible display positions, never item-ID ordering.
   const rowPositions = [...positions]
