@@ -171,6 +171,44 @@ test.describe("PC の表示", () => {
     expect((await pageScroll(page)).scrollY).toBe(0);
   });
 
+  // 2列の高さは、main の上下の余白を --app-main-content-padding で引いて決める。
+  // main の実際の余白（p-4／sm:p-6／lg:p-8）がこの値と食い違うと、2列の下にすき間が
+  // でき、マップを選ぶ行があるときに、ヘッダーが画面の上端まで届かなくなる。
+  for (const width of [1280, 800, 600]) {
+    test(`main の余白は、高さの計算に使う値と同じである: 幅 ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await restore(page);
+      const padding = await page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        const probe = document.createElement("div");
+        probe.style.paddingTop = "var(--app-main-content-padding)";
+        probe.style.paddingBottom = "var(--footer-height, 0px)";
+        main.append(probe);
+        const expected = getComputedStyle(probe).paddingTop;
+        const footer = getComputedStyle(probe).paddingBottom;
+        probe.remove();
+        const style = getComputedStyle(main);
+        return {
+          expected,
+          footer,
+          top: style.paddingTop,
+          bottom: style.paddingBottom,
+        };
+      });
+      expect(padding.top).toBe(padding.expected);
+      expect(padding.bottom).toBe(padding.expected);
+      // 2列の枠の下端は、画面の下端（フッターがあれば、その上）から、余白の分だけ上に
+      // ある（すき間が増えない）。
+      const frame = (await page.locator(".esp-edit-zoom-frame").boundingBox())!;
+      const below = 720 - parseFloat(padding.footer) - (frame.y + frame.height);
+      expect(
+        Math.abs(below - parseFloat(padding.expected)),
+      ).toBeLessThanOrEqual(1);
+    });
+  }
+
   test("どちらの列も、最後のアイテムまで送れる", async ({ page }) => {
     await restore(page);
     // 候補列は、ブロック→番号の順に並ぶ。最後は、C ブロックの c38 である。

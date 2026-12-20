@@ -73,6 +73,12 @@ const APP_ZOOM_ROOM_CLASS_BY_LEVEL: Readonly<Record<number, string>> = {
   150: "esp-app-zoom-room-150",
 };
 
+// main の class。Tailwind は、source の文字から class の名前を拾う。class の直後に `${` を
+// 続けて書くと（`lg:p-8${...}`）、その class は拾われず、CSS に出ない。PC の幅の余白
+// （lg:p-8）が消えると、--app-main-content-padding（runtime-layout.css）と食い違い、
+// 編集モードの高さが 16px 足りなくなる。区切った文字列のまま置く。
+const APP_MAIN_CLASS = "max-w-7xl mx-auto p-4 sm:p-6 lg:p-8";
+
 /**
  * 日付（またはイベント）を切り替えたら、列の一覧を先頭へ戻す（ECS-DEC-6 の⑤）。
  * 一覧より前に置く。一覧が同じ描画で行う「行へ送る」（検索からの移動）を、後から消さないため。
@@ -798,9 +804,9 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
 
   return (
     <main
-      className={`max-w-7xl mx-auto p-4 sm:p-6 lg:p-8${
-        zoomRoomClass ? ` ${zoomRoomClass}` : ""
-      }`}
+      className={
+        zoomRoomClass ? `${APP_MAIN_CLASS} ${zoomRoomClass}` : APP_MAIN_CLASS
+      }
     >
       {activeTab === "eventList" && (
         <EventListScreen
