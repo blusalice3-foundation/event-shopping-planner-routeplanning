@@ -646,7 +646,7 @@ release build に対して、4並列・各16回。48回。再試行なし）。
 - `npm run test:encoding` は `tests/` を見ない。新しい画面の試験の file は、BOM なし・LF であることを、別に
   確かめた。
 - 性能4群（`shopping`／`range`／`drag`／`transfer`）は、流していない（性能未確認）。通常の検査の通過を、性能の
-  合格へ読み替えない。
+  合格へ読み替えない。→ **17.7 で測った（`shopping` の1条件が基準を超え、不合格）。**
 
 ### 17.6 尋ねずに決めた点・確かめていない点・残っている点
 
@@ -665,7 +665,7 @@ release build に対して、4並列・各16回。48回。再試行なし）。
 - 性能未確認（上のとおり）。編集の画面を開いたときに、一覧が1回描き直される（残す行が変わるため）。
   その時間は、測っていない。
 - 共有の試験（`test:sharing-rules`／`test:sharing-client`／`test:sharing-browser`）と `test:worker` は、流して
-  いない（共有と worker の code には、触れていない）。
+  いない（共有と worker の code には、触れていない）。→ **17.7 で流した（通過）。**
 - 実際のスマートフォンでは、確かめていない。集中モードと編集モードの2列で、編集の画面を開いたアイテムが
   残ることは、画面では確かめていない（同じ `retainedItemIds` が渡ることを、code で確かめただけ）。
 - 利用者への影響（見立て）：編集の画面を開いている間は、画面全体を送れないので、ふだんの操作で行が画面の
@@ -675,3 +675,126 @@ release build に対して、4並列・各16回。48回。再試行なし）。
 
 - `useAppUiState` の `itemToEdit` と、それを受け取る取り込みの画面（`ImportScreen`）の「編集」の分岐は、
   アイテムが入ることが無く、使われていない。今回は、触れていない。取り除くかどうかは、別に決める。
+
+### 17.7 試験・検証・性能の測定（2026-12-21。`a29f57f`。利用者の依頼）
+
+対象は `a29f57f`（直し `652dc4c` に、文書だけを足したもの。製品の code と試験は `652dc4c` と同じ）。作業の枝
+`claude/sharing-v3-add-client-306aef` も、利用者の依頼で、早送りで同じ commit にした（push はしていない）。
+
+**結果の要約：検査は `verify:csp-policy` の1つだけが失敗（今回の直しとは別の所）。試験は、すべて通過。性能は、
+`shopping` の1条件が基準を超えて不合格。その遅さは、今回の直しの前からある。**
+
+#### 検査と試験（この作業ツリー。03:07〜03:25）
+
+`quality:local` の中身を、1つずつ流した（`format:check` は未追跡の `.claude/launch.json` で落ち、lint は
+`.claude/` を除く必要があるので、この2つは 17.5 と同じ形にした）。共有の試験と `test:a11y` を足した。
+
+| 検査                                                               | 結果                                       |
+| ------------------------------------------------------------------ | ------------------------------------------ |
+| `npm run test:encoding`                                            | 通過（1,518 file）                         |
+| `npx prettier --check`（`format:check` の対象。`.claude/` を除く） | 通過                                       |
+| `npm run typecheck`                                                | 通過                                       |
+| `npx eslint . --max-warnings 0`（`.claude/` を除く）               | 通過                                       |
+| `npm run verify:csp-policy`                                        | **失敗**（下の「検査の失敗」）             |
+| そのほかの `verify:*` 17件（下の一覧）                             | 通過                                       |
+| `npm run test:dependency-usage`／`test:coverage-policy`            | 通過                                       |
+| `npm run test:foundation`                                          | 通過（73件と1,569件。失敗0件）             |
+| `npm run test:unit`                                                | 通過（4,713件。対象外 72件）               |
+| `npm run test:integration`                                         | 通過（1,940件。対象外 88件）               |
+| `npm run test:worker`                                              | 通過（309件）                              |
+| `npm run test:api`                                                 | 通過（21件）                               |
+| `npm run test:sharing-rules`（emulator）                           | 通過（358件）                              |
+| `npm run test:sharing-client`（emulator）                          | 通過（72件）                               |
+| `npm run test:sharing-browser`（emulator。4174番）                 | 通過（45件。6.5分）                        |
+| `npm run test:a11y`                                                | 通過（2件）                                |
+| 一般機能の画面の試験（下の性能の測定の中。4並列・再試行なし）      | 662件通過、失敗0件、54件は対象外（14.1分） |
+
+- 通過した `verify:*` の17件：`baseline`、`foundation`、`external-prerequisites`、
+  `artifact-control-store-drill-policy`、`release-state`、`phase-readiness`、`toolchain:policy`、
+  `dependency-usage`、`audit`、`db-compatibility`、`provider-policy`、`metrics-contract`、`metrics-retention`、
+  `performance-policy`、`test-project-membership`、`architecture`、`coverage-policy`。
+- emulator は、`JAVA_HOME`（Android Studio に付いている JDK）で動いた。`PATH` の `java` は 1.8 で、使えない。
+- 流していないもの：`quality` のカバレッジの検査、Foundation の物理性能、1,500アイテムの任意診断。
+
+#### 検査の失敗：`verify:csp-policy`（今回の直しとは別。直していない）
+
+- 内容：`src/features/sharing/components/SharingPlaceScreen.tsx` の489行目に、JSX の `style` 属性が残っている
+  （引きずっている間に指の所へ出す札の位置。`style={{ left: ghost.x, top: ghost.y - 8 }}`）。この検査は、
+  製品の code に `style` 属性があると落ちる。
+- 入った所：`8fcbf13`（2026-12-19。共有の stage 7）。`origin/main` には、この file は無い。今回の直し
+  （`652dc4c`）は、この file に触れていない。
+- 影響：`quality.yml` の91行目が、この検査を流す。このまま PR を出すと、CI が、ここで落ちる見込みである。
+- 共有の画面の code なので、この session では直していない。直すかどうかと、だれが直すかは、別に決める。
+
+#### 性能の測定（`npm run test:browser:short`。03:25〜03:48）
+
+- 環境：`a29f57f` の、未 commit の変更が無い一時の作業ツリー（`D:\esp-rr-perf`。`npm ci` の後）。profile は
+  `short`（各5回）。一般機能は4並列・再試行なし、性能4群は1並列・再試行なし。測定の間、この session では、
+  ほかの command を流していない。
+- run：`2026-12-20T18-26-25-248Z-53c79ba1-0570-4831-bb47-43a7438e4fde`。`status` は `failed`。source state は
+  `clean`。記録は `artifacts/dnd-selection-rendering/after/` の同じ名前の folder（git の対象外）。
+- 一般機能：662件通過、54件は対象外、失敗0件。
+- `shopping`：16件のうち、15件通過、**1件失敗**。
+  - 失敗した条件：500アイテム・`concentrated=true`・`mapVisible=false`・`layout=pc` の `ui:back`
+    （集中モードで「前の訪問先」を押して、490アイテムがある最初の訪問先へ戻る操作）。
+  - 中央値 **69.2ms**（基準は 65.0ms 以下）。5回の値は 68.6／75.0／69.2／69.2／69.2。95%点は 75.0ms（基準の
+    100ms 以下には、収まっている）。
+  - ほかの15件は、基準の内。次に大きい中央値は、150アイテムの同じ操作の 61.6ms。
+- `range`／`drag`／`transfer`：runner は、`shopping` の失敗で止まり、この3群を実行していない（`not-run`）。
+- 判定：**性能は不合格**（`shopping`）。この run を、合格へ読み替えない。
+
+同じ操作（`ui:back`・`concentrated=true`・`layout=pc`）の中央値を、過去の `short` の合格の記録と比べた（ms）：
+
+| commit（測った日） | 150・地図なし | 150・地図あり | 500・地図なし | 500・地図あり |
+| ------------------ | ------------- | ------------- | ------------- | ------------- |
+| `986f865`（12-13） | 40.2          | 35.7          | 46.2          | 47.1          |
+| `2725f1a`（12-14） | 42.5          | 33.2          | 44.6          | 44.5          |
+| `ec50cd5`（12-15） | 37.9          | 32.7          | 43.8          | 43.2          |
+| `19abf29`（12-16） | 37.5          | 34.2          | 45.9          | 49.0          |
+| `a29f57f`（今回）  | 61.6          | 48.1          | **69.2**      | 60.4          |
+
+- `concentrated=true`（アイテムが1つの訪問先に集まった data）の「戻る」は、`19abf29` と比べて、4条件とも
+  約11〜24ms 大きい。ほかの5操作の差は、同じ条件（500・地図なし・PC）で、約+3〜+7ms だった。
+- `19abf29` から `027cd7d` までは、177 commit ある。その間の性能の測定の記録は、無い。
+
+#### 切り分け：今回の直しが原因かどうか（診断。合格の証拠ではない）
+
+同じ一時の作業ツリーで、2条件（150・500アイテム、`concentrated=true`、`mapVisible=false`、`layout=pc`）だけを、
+`short` で、commit ごとに2回ずつ流した（1並列・再試行なし）。`ui:back` の中央値（ms）：
+
+| commit                     | 150アイテム | 500アイテム |
+| -------------------------- | ----------- | ----------- |
+| `a29f57f`（直した後）1回目 | 55.4／52.3  | 59.4／60.1  |
+| `a29f57f`（直した後）2回目 | 55.1／55.1  | 58.8／59.6  |
+| `027cd7d`（直す前）        | 60.5／53.4  | 66.9／62.3  |
+
+- **今回の直し（`652dc4c`）は、原因ではない。** 直す前の `027cd7d` でも、同じ遅さである（500アイテムの1回は、
+  66.9ms で基準を超えた）。
+- 2条件だけを流したときの値（約59〜60ms）は、16条件を続けて流したときの値（69.2ms）より小さい。基準の
+  65.0ms に近く、流し方で、合否が変わる所にある。
+- 分かっていないこと：どの commit で遅くなったか。PC のその日の速さの違いが、どれだけ入っているか（古い
+  commit を、今日は測っていない）。
+
+#### 残り3群を直接流した結果（部分実行。合格の証拠ではない。04:00〜04:33）
+
+runner が実行しなかった3群の状態を知るために、`a29f57f` の同じ一時の作業ツリーで、群ごとの試験を直接流した
+（`short`、1並列、再試行なし）。
+
+| 群         | 結果                |
+| ---------- | ------------------- |
+| `range`    | 20件通過（13.7分）  |
+| `drag`     | 8件通過（1.2分）    |
+| `transfer` | 100件通過（17.6分） |
+
+- 各試験は、中で時間の基準（160／160ms）を確かめている。128件は、基準の内だった。
+- runner を通していないので、`run-result.json` と、証拠の検証（`verify-shopping-performance-evidence`）は、
+  無い。この結果を、全条件の合格や、実装完了の判定の証拠へ読み替えない（`AGENTS.md` の「部分実行」）。
+
+#### 確かめていない点・残っている点
+
+- 性能は、不合格のままである。アイテムが多い訪問先への「戻る」が遅くなった所（commit）を特定し、直してから、
+  `npm run test:browser:short` を、最初から流し直す必要がある。今回は、特定も、直しも、していない。
+- `verify:csp-policy` の失敗（上のとおり。直していない）。
+- 診断と検査の log は、`artifacts/dnd-selection-rendering/diagnostic/2026-12-21-row-retention-a29f57f/`
+  （git の対象外）へ写した。
+- 一時の作業ツリー `D:\esp-rr-perf` は、遅くなった所を調べるときに使えるので、残してある（不要なら消す）。
