@@ -1520,6 +1520,15 @@ export const selectAppOverlayReadModel = (
   };
 };
 
+/**
+ * 編集または削除の画面を開いているアイテムの id（開いていなければ null）。
+ * 一覧は、このアイテムの行を、画面の外へ出ても描いたまま残す。
+ */
+export const selectItemOverlayItemId = (
+  state: AppOverlayState,
+): string | null =>
+  state.item.kind === "inactive" ? null : state.item.item.id;
+
 export type ActiveAppOverlayKind =
   | `item:${Exclude<ItemOverlayState, InactiveOverlayState>["kind"]}`
   | `event:${Exclude<EventOverlayState, InactiveOverlayState>["kind"]}`

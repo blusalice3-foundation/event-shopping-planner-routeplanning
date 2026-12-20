@@ -142,6 +142,7 @@ import {
 import { useAppNavigationController } from "./app/navigation";
 import { selectNavigationReadModel } from "./app/navigation/navigationSelectors";
 import { useAppUiState } from "./app/state/useAppUiState";
+import { selectItemOverlayItemId } from "./app/state/appOverlayState";
 import { useAppOverlayController } from "./app/state/useAppOverlayController";
 import { useApplicationSnapshot } from "./app/state/useApplicationSnapshot";
 import { useMapWorkspaceState } from "./app/state/useMapWorkspaceState";
@@ -1177,9 +1178,12 @@ const App: React.FC = () => {
       getMapTabForDate,
     },
   });
+  // 編集・削除の画面を開いているアイテムの行は、画面の外へ出ても描いたまま残す。
+  // 編集の画面は overlay の状態で開くので、取り込みの画面用の itemToEdit ではなく、overlay から取る。
+  const dialogItemId = selectItemOverlayItemId(overlayController.state);
   const retainedDialogItemIds = useMemo(
-    () => [itemToEdit?.id, itemToDelete?.id].filter((id): id is string => !!id),
-    [itemToEdit?.id, itemToDelete?.id],
+    () => (dialogItemId ? [dialogItemId] : []),
+    [dialogItemId],
   );
   const { showHeaderBar, showTabBar, rawHideSomething } = useMemo(
     () =>

@@ -10,6 +10,7 @@ import {
   selectAppOverlayReadModel,
   selectConcurrentOverlayStatus,
   selectHasBlockingAppOverlay,
+  selectItemOverlayItemId,
   type AppOverlayAction,
   type AppOverlayReadModel,
 } from "./appOverlayState";
@@ -178,6 +179,47 @@ describe("appOverlayState", () => {
         } as AppOverlayAction),
       "overlay.item.item",
     );
+  });
+
+  // 例：最後のアイテムの編集の画面を開いたまま、一覧を先頭へ送っても、その行は描いたまま残る。
+  // 一覧は、ここで返す id の行を残す（App.tsx の retainedDialogItemIds）。
+  it("names the item whose edit or delete dialog is open, and nothing after it closes", () => {
+    const initial = createInitialAppOverlayState();
+    expect(selectItemOverlayItemId(initial)).toBeNull();
+
+    const editing = reduceAppOverlayState(initial, {
+      type: "item/open-edit",
+      requestId: "item-1",
+      item: item("edited"),
+    });
+    expect(selectAppOverlayReadModel(editing).editDialogItem?.id).toBe(
+      "edited",
+    );
+    expect(selectItemOverlayItemId(editing)).toBe("edited");
+
+    const closed = reduceAppOverlayState(editing, {
+      type: "item/close",
+      requestId: "item-1",
+      expectedKind: "edit",
+    });
+    expect(selectItemOverlayItemId(closed)).toBeNull();
+
+    const deleting = reduceAppOverlayState(closed, {
+      type: "item/open-delete",
+      requestId: "item-2",
+      item: item("deleted"),
+    });
+    expect(selectAppOverlayReadModel(deleting).itemToDelete?.id).toBe(
+      "deleted",
+    );
+    expect(selectItemOverlayItemId(deleting)).toBe("deleted");
+
+    const confirmed = reduceAppOverlayState(deleting, {
+      type: "item/confirm",
+      requestId: "item-2",
+      expectedKind: "delete",
+    });
+    expect(selectItemOverlayItemId(confirmed)).toBeNull();
   });
 
   it("keeps status independent from event dialogs and rejects stale status cleanup", () => {
