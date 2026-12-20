@@ -1,7 +1,7 @@
 // Measurements on the Firestore emulator, with the repository's rules:
 //   1. how many documents one batch and one transaction can hold,
-//   2. the first registration of 300 items (writes and time),
-//   3. one day of use by 5 people with 300 items (reads, writes, deletes),
+//   2. the first registration of 600 items (writes and time),
+//   3. one day of use by 5 people with 600 items (reads, writes, deletes),
 //      with what `sharing-fs-v3` added: items added by members, handoffs,
 //      and the routes of all the others that every device follows.
 //
@@ -93,14 +93,14 @@ import {
 } from "../tests/support/harness.mjs";
 
 const FREE_TIER = { reads: 50_000, writes: 20_000, deletes: 20_000 };
-const ITEM_COUNT = 300;
+const ITEM_COUNT = 600; // what a room holds (SHR-DEC-002)
 const DAYS = ["1日目", "2日目"];
 const PEOPLE = ["host", "member-1", "member-2", "member-3", "member-4"];
 
 // The day that is simulated. Every number here is an assumption, not a measurement.
 const DAY_PLAN = {
   sessionsPerPerson: 5, // the app is opened 5 times; each time the listeners start anew
-  purchaseUpdates: 330, // every item once, 30 of them corrected once
+  purchaseUpdates: 660, // every item once, 60 of them corrected once
   hostContentEdits: 10,
   hostTombstones: 3,
   lastSeenUpdatesPerPerson: 180, // 6 hours with the screen open, one update every 2 minutes
@@ -108,7 +108,7 @@ const DAY_PLAN = {
   mapReplacements: 2,
   mapPartBytes: 250_000,
   roomScreenOpensPerPerson: 3, // the sharing room's screen (state, members, invite)
-  // `sharing-fs-v3`. The room holds 300 items in all, which is the most the
+  // `sharing-fs-v3`. The room holds 600 items in all, which is the most the
   // app lets a room hold: the host registers the rest.
   memberAddsPerMember: 10, // each of the 4 members other than the host
   handoffs: 50, // offered, accepted, and done once the receiver bought the item
@@ -117,6 +117,8 @@ const DAY_PLAN = {
 };
 const MEMBER_ADDS = DAY_PLAN.memberAddsPerMember * (PEOPLE.length - 1);
 const HOST_ITEMS = ITEM_COUNT - MEMBER_ADDS;
+// The purchases past one for every item are corrections of the first items.
+const CORRECTED_PURCHASES = DAY_PLAN.purchaseUpdates - ITEM_COUNT;
 
 const sleep = (milliseconds) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -155,7 +157,7 @@ const measureSizes = async () => {
   await env.clearFirestore();
   await setRuntime(env);
   const batches = [];
-  for (const size of [10, 50, 100, 200, 300, 400, 500]) {
+  for (const size of [10, 50, 100, 200, 300, 400, 500, 600]) {
     const host = `bench-host-${size}`;
     const roomId = `bench-batch-${size}`;
     await seedRoom(env, { roomId, host, status: "initializing" });
@@ -171,10 +173,10 @@ const measureSizes = async () => {
     roomId: "bench-tx",
     host: "tx-host",
     members: ["tx-member"],
-    items: 300,
+    items: ITEM_COUNT,
   });
   const transactions = [];
-  for (const size of [10, 50, 100, 200, 300]) {
+  for (const size of [10, 50, 100, 200, 300, ITEM_COUNT]) {
     const db = dbOf(env, "tx-member");
     transactions.push({
       documents: size,
@@ -254,7 +256,7 @@ const measureSizes = async () => {
   };
 };
 
-// ---- 2. the first registration of 300 items --------------------------------
+// ---- 2. the first registration of 600 items --------------------------------
 
 /** Protocol 5.1, steps 1 to 7, with `batchSize` items in one batch. */
 const registerRoom = async (
@@ -735,8 +737,9 @@ const measureDay = async () => {
       share(DAY_PLAN.hostTombstones, segment);
     const tombstones = share(DAY_PLAN.hostTombstones, segment);
     for (let count = 0; count < hostEdits; count += 1) {
-      // Items that were bought earlier in the day and are not corrected later.
-      const itemId = `item-${30 + contentIndex}`;
+      // Items that were bought earlier in the day and are not corrected later
+      // (the corrections go to the first items; a deleted item takes none).
+      const itemId = `item-${CORRECTED_PURCHASES + contentIndex}`;
       const reference = itemRef(hostDb, roomId, itemId);
       const rowVersion = (await getDoc(reference)).data().rowVersion + 1;
       tally.get(1, 1);

@@ -1492,7 +1492,7 @@ export function createSharingSync(
       }
     } else if (
       (local !== null && !isValidSharedItem(local)) ||
-      // The room holds 300 items, or this member has added its 50
+      // The room holds 600 items, or this member has added its 50
       // (SHR-ADD-005): the add is not started.
       (base === null &&
         local !== null &&

@@ -681,8 +681,8 @@ describe("the limits of a member's adds", () => {
     expect(memberDocument("member").addedItemIds).toHaveLength(50);
   });
 
-  // SHR-ADD-005：roomの300件。達していれば、追加を始めない。
-  it("does not start an add while the room holds its 300 items", async () => {
+  // SHR-ADD-005：roomの600件。達していれば、追加を始めない。
+  it("does not start an add while the room holds its 600 items", async () => {
     const many = Array.from(
       { length: SHARING_LIMITS.roomItemCount },
       (_, index) => shoppingItem(`i${String(index).padStart(3, "0")}`),
@@ -918,7 +918,7 @@ describe("several adds of a member, one after the other", () => {
     expect(b.room().attention).toEqual([]);
   });
 
-  it("counts what it let through against the room's 300 items as well", async () => {
+  it("counts what it let through against the room's 600 items as well", async () => {
     const many = Array.from(
       { length: SHARING_LIMITS.roomItemCount - 1 },
       (_, index) => shoppingItem(`i${String(index).padStart(3, "0")}`),

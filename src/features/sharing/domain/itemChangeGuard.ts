@@ -40,7 +40,7 @@ export const MEMBER_BULK_ADD_REASON =
   "共有中のイベントでは、まとめての追加（表やファイルからの取り込み、複数のアイテムの追加）は、共有を作成した人だけができます。アイテムは、1件ずつ追加できます。";
 /** SHR-ADD-005: the account has added its 50 items to the room. */
 export const MEMBER_ADD_OWN_LIMIT_REASON = `この共有には、1人が${SHARING_LIMITS.memberAddedItemCount}件までアイテムを追加できます（削除したアイテムも数えます）。上限に達したため、これ以上は追加できません。`;
-/** SHR-ADD-005: the room holds its 300 items. */
+/** SHR-ADD-005: the room holds its 600 items. */
 export const MEMBER_ADD_ROOM_LIMIT_REASON = `この共有のアイテムが、上限の${SHARING_LIMITS.roomItemCount}件に達しているため、追加できません。`;
 /** The room has stopped, or the event has not been compared with it yet. */
 export const MEMBER_ADD_UNREADY_REASON =

@@ -803,7 +803,7 @@ describe("the sync session", () => {
       ).toBe(MEMBER_BULK_ADD_REASON);
     });
 
-    // SHR-ADD-005：50件・300件に達したとき、roomの状態が分からないときは、追加を断る。
+    // SHR-ADD-005：50件・600件に達したとき、roomの状態が分からないときは、追加を断る。
     it("refuses a member's add the room cannot take, with the reason", async () => {
       // 同期が、その場で答える（画面へ出している状態の遅れに左右されない）。
       const { guard, session } = await following();

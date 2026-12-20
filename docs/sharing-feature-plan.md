@@ -2286,7 +2286,7 @@ G0の未決事項の確定（2026-12-15）:
 
 | ID            | 事項                 | 確定した値                                                      |
 | ------------- | -------------------- | --------------------------------------------------------------- |
-| `SHR-DEC-002` | 商品上限             | 300件                                                           |
+| `SHR-DEC-002` | 商品上限             | 600件（2026-12-20に、300件から変えた。`SHR-DEC-158`。11.37）    |
 | `SHR-DEC-007` | 正式browser          | PCのChrome、PCのEdge、AndroidのChrome、Androidのinstallした画面 |
 | `SHR-DEC-023` | Firestoreのregion    | 東京（production用projectを作るときに決まる）                   |
 | `SHR-DEC-029` | 地図の上限           | 1 roomに6枚、1枚は圧縮後で3.6 MBまで                            |
@@ -3084,7 +3084,7 @@ Googleの秘密の値をserver側で扱う方式へ切り替えた場合だけ�
 
 | 項目                 | 確定した値                                                      | 行った確認と、行っていない確認                                                                                 |
 | -------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 商品上限             | 300件                                                           | 初期登録、取得、無料枠は、emulatorと、test用project（3人）で測った。低速回線と、5人・1日の利用は、測っていない |
+| 商品上限             | 600件（2026-12-20に、300件から変えた。11.37）                   | 初期登録、取得、無料枠は、emulatorと、test用project（3人）で測った。低速回線と、5人・1日の利用は、測っていない |
 | 1回の書込の件数      | 100件（M2で確定）                                               | 確認済み（rulesの上限ではない。emulatorでは500件、実際のFirestoreでは300件まで通った）                         |
 | Firestoreのregion    | 東京                                                            | production用projectを作るときに決まる（変更できない。M6では作らない）                                          |
 | 地図の上限           | 1 roomに6枚、1枚は圧縮後で3.6 MBまで                            | 実際の地図と、それを15万マスまで並べた地図で測った（どちらもpart 1つ）。端末での時間は、測っていない           |
@@ -6621,4 +6621,63 @@ productionには、つないでいない。pushしていない。
 - 見ていない場面: 地図からのスマート挿入（線や番号を押して入れる）の途中で、大きさを変えた場合。
   ずれた場所へ入る見込みがあるが、入った位置は、実行リストで直せる。実際の端末では、確かめていない。
 
-次の決定の番号は、`SHR-DEC-158`である。
+### 11.37 1つのroomのitemの上限を600件へ変える（2026-12-20）
+
+利用者の問い: 「現状300アイテムが共有の上限となっていますが上限は変更できますか」。答えた内容: 変えられる。
+数字は、appの検査と、serverのrules（room文書と招待の`itemCount`、routeの`itemIds`）の両方にあり、同じ数に
+する必要がある（rulesを変えることになる）。300件は、無料枠に対する余裕を見て決めた値である（`SHR-DEC-002`）。
+`sharing-fs-v3`は、まだproductionに出ていないので、切り替えの前に変えるなら、移行は要らない（切り替えの後に
+変えると、古いappを開いたままの端末が、300件を超えるroomを読めない）。
+
+利用者の決定: 「600件に上げます」（`SHR-DEC-158`。`SHR-DEC-002`の値を、300件から600件へ改める）。
+
+変えた所:
+
+- app: `SHARING_LIMITS.roomItemCount`（`shareability.ts`）と、`MAP_LIMITS.routeItemIds`（`sharedMap.ts`。routeの
+  `itemIds`と、日ごとの設定の`assignments`の件数）を、600にした。この2つから決まるもの（共有を始める画面の
+  「上限600件」、追加を断る文の「上限の600件」、room文書と招待の`itemCount`の検査、申し出の覚えの上限）は、
+  codeを変えずに、600になる。commentの数字を直した（`sharingSync.ts`、`handoffs.ts`、`itemChangeGuard.ts`、
+  `syncState.ts`）。
+- rules（`firebase/firestore.rules`）: room文書の`itemCount`、routeの`itemIds`の長さ、招待の`itemCount`の
+  3か所を、600にした。手元のfileとemulatorだけである。どのprojectへも、deployしていない。
+- 変えていない: 1人が追加できる50件、人数の5人、地図の6枚、1回の書込の100件、protocolの名前
+  （`sharing-fs-v3`）、共有専用のIndexedDB、`ShoppingItem`・XLSX・backupの形。list row、地図の描画、
+  focus mode、`App.tsx`のcodeには、触れていない。共有していないeventと、共有の無いbuildの動きは、変わらない。
+- 試験: 境界の値を、600と601へ直した（unitの`shareability.test.ts`、`sharedMap.test.ts`、
+  `itemChangeGuard.test.ts`、`sharingSync.memberAdd.test.ts`。rulesの`rules-rooms.test.mjs`、
+  `rules-members.test.mjs`、`rules-maps-routes.test.mjs`）。画面の文「3件（上限600件）」を見る2か所を直した
+  （`SharingFlows.integration.test.tsx`、`tests/sharing-browser/sharingDevices.ts`）。emulatorへつなぐclientの
+  試験を1件足した（`roomService.emulator.test.ts`。600件のroomを作り、100件ずつ6回で登録され、memberが
+  参加して600件を読む。601件は、何も書かずに断る）。試験を弱めた所は、無い。
+- 測定のscript（`firebase/measure/measure-emulator.mjs`）: 600件の想定にした。1回目は、scriptの想定の
+  置き方（購入を直すitemと、hostが消すitemの番号が重なった）で止まり、番号を直して、測り直した。
+
+測った値（emulator。5人、600商品、1日の想定。運用計画8.6。生の結果は
+`artifacts/sharing-item-limit-600-measurement-20261220/`）: read 15,807（無料枠の31.6%。rulesの参照を足すと
+20,756で41.5%）、write 2,752（13.8%）、delete 670（3.4%）。300件のときは、read 12,027（24.1%。同15,977で
+32.0%）、write 2,122、delete 370だった。この想定で、1日に同じ規模のroomが収まるのは、2つまで（300件の
+ときは、3つまで）。
+
+検査（2026-12-20。commitの前の作業ツリー）:
+
+- `npm run typecheck`: 通過。`npx eslint . --max-warnings 0`（未追跡の`.claude/`を除く）: 0件。
+  `npx prettier --check`（`.claude/`を除く）: 通過。`npm run test:encoding`: PASS。
+  `npm run verify:architecture`、`npm run verify:test-project-membership`: PASS。
+- `npm run test:unit`: 4,693件通過・72件skip。`npm run test:integration`: 1回目は、画面の文「上限300件」を
+  見る1件が失敗し（期待の文を600件へ直した）、流し直して、1,909件通過・88件skip。`npm run test:worker`:
+  309件通過。
+- `npm run test:sharing-rules`: 358件通過・失敗0件。`npm run test:sharing-client`: 72件通過（足した1件を含む）。
+  `npm run test:sharing-browser`: 45件通過。
+- `npm run test:a11y`と`npm run test:browser:functional`は、commitの後に流す（結果は、下の追記）。
+
+確かめていないこと:
+
+- 実際のFirestoreでの600件のroom（作成、最初の取得、終了と削除）。実際のFirestoreで確かめたのは、
+  300件までである。productionの切り替えの確認（11.35の、実際のaccountで1回通す確認）で、600件に近い
+  eventを使うかどうかは、切り替えのときに、利用者に尋ねる。
+- 600件のeventを共有している間の、画面の反応（性能未確認。性能4群は、流していない。appの性能の必須の
+  条件は、150件と500件である）。実際の回線と端末での、600件の初期登録と初期取得の時間。
+- 件数が増えた分だけ、受け渡しや追加も増える使い方の読み書き回数（想定に入れていない）。
+- 2人が同時に追加して、roomの合計が600件を超える場合（rulesでは守れない。前から同じ。要件4.14）。
+
+次の決定の番号は、`SHR-DEC-159`である。

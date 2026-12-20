@@ -150,7 +150,7 @@ export interface RoomRouteShareView {
  * - `open`: it can. While the server cannot be reached, the add waits in the
  *   attention list like every change of an item's content (SHR-ADD-007).
  * - `own-limit`: the account has added its 50 items (deleted ones count).
- * - `room-limit`: the room holds 300 items.
+ * - `room-limit`: the room holds 600 items.
  * - `unready`: the room has stopped, or the event has not been compared with
  *   the room yet; an add made now could not be told from an item the device
  *   holds beside the room (SHR-ADD-011).

@@ -27,7 +27,8 @@ export const SHARING_LIMITS = {
   priceMax: 9_999_999,
   eventLabelMin: 1,
   eventLabelMax: 100,
-  roomItemCount: 300,
+  /** The items of one room (SHR-DEC-002). The rules hold the same number. */
+  roomItemCount: 600,
   /**
    * The items one member who is not the host may add to a room, deleted ones
    * included (SHR-ADD-005). The rules hold the same number.

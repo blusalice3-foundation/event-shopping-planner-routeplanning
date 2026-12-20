@@ -232,7 +232,7 @@ describe("creating a room", () => {
     });
     const dialog = await screen.findByTestId("sharing-create-room");
     expect(dialog).toHaveTextContent(`「${EVENT}」の共有を始める`);
-    expect(dialog).toHaveTextContent("3件（上限300件）");
+    expect(dialog).toHaveTextContent("3件（上限600件）");
     expect(dialog).toHaveTextContent("あなたを含めて5人まで");
     expect(dialog).toHaveTextContent("始めてから72時間");
     expect(within(dialog).getByTestId("sharing-privacy-notice")).toBeVisible();

@@ -826,7 +826,7 @@ export interface HandoffDeviceRecord {
 }
 
 export const HANDOFF_RECORD_LIMITS = {
-  /** Five members and 300 items: no room has more handoffs in use. */
+  /** Five members and 600 items: no room has more handoffs in use. */
   handoffs: ROOM_SETTINGS.maxMembers * SHARING_LIMITS.roomItemCount,
   applied: 2 * ROOM_SETTINGS.maxMembers * SHARING_LIMITS.roomItemCount,
   people: 20,

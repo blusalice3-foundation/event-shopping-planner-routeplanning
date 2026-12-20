@@ -23,6 +23,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ShoppingItem } from "../../../types/item";
 import { ROOM_SETTINGS } from "../domain/roomDocuments";
+import { SHARING_LIMITS } from "../domain/shareability";
 import { createFirebaseSharingApi } from "./firebaseSharingApi";
 import {
   closeRoom,
@@ -217,6 +218,46 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
       joinedRoomIds: [created.roomId],
     });
   });
+
+  // SHR-DEC-002: a room holds 600 items. The rules hold the same number.
+  it("opens a room with as many items as a room holds, and lets a member read them all", async () => {
+    const limit = SHARING_LIMITS.roomItemCount;
+    expect(limit).toBe(600);
+    const host = contextOf("host");
+    const progress: number[] = [];
+    const created = await createRoom(
+      host,
+      { eventLabel: "夏の即売会", items: items(limit), nickname: "ほすと" },
+      { onProgress: (registered) => progress.push(registered) },
+    );
+    expect(progress).toEqual([100, 200, 300, 400, 500, 600]);
+    expect(await read(`sharingRooms/${created.roomId}`)).toMatchObject({
+      status: "open",
+      itemCount: limit,
+    });
+    expect(await countOf(`sharingRooms/${created.roomId}/items`)).toBe(limit);
+
+    const invite = await issueInvite(host, created.roomId);
+    const member = contextOf("member");
+    expect((await previewInvite(member, invite.inviteId)).invite).toMatchObject(
+      { itemCount: limit },
+    );
+    await joinRoom(member, invite.inviteId, "めんばー");
+    const snapshot = await fetchRoom(member, created.roomId);
+    expect(snapshot.phase).toBe("open");
+    expect(snapshot.items).toHaveLength(limit);
+    expect(snapshot.records).toHaveLength(limit);
+
+    // One more than a room holds: refused on the device, nothing is written.
+    await expect(
+      createRoom(contextOf("other"), {
+        eventLabel: "多すぎる",
+        items: items(limit + 1),
+        nickname: "べつ",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(await read("sharingUsers/other")).toBeUndefined();
+  }, 120_000);
 
   it("shows the invite, joins once and reads the room from a second device", async () => {
     const host = contextOf("host");

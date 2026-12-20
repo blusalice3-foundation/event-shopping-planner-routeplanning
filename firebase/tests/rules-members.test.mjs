@@ -154,7 +154,7 @@ describe("invites: the document ID is the secret (SHR-SEC-013, SHR-JOIN-001)", (
     await denied(
       setDoc(inviteRef(db, INVITE_B), invite({ hostNickname: "x".repeat(21) })),
     );
-    await denied(setDoc(inviteRef(db, INVITE_B), invite({ itemCount: 301 })));
+    await denied(setDoc(inviteRef(db, INVITE_B), invite({ itemCount: 601 })));
     await denied(setDoc(inviteRef(db, INVITE_B), invite({ maxMembers: 6 })));
     await denied(
       setDoc(inviteRef(db, INVITE_B), invite({ roomId: "no-room" })),

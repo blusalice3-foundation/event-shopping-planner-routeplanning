@@ -2362,7 +2362,7 @@ objectを1つ返し、itemごとの判定を持たない。
     出さない（`SHR-ADD-001`）。
   - 参加日は、そのeventに既にある日だけを選べる（`SHR-ADD-002`）。
   - 断る文（今の`MEMBER_ADD_REASON`など）を、理由（まとめての追加はhostだけ、50件に達した、roomが
-    300件に達した）に合わせて分ける（`SHR-ADD-008`）。
+    600件に達した）に合わせて分ける（`SHR-ADD-008`）。
   - 品目の編集dialogに、「追加した人」を1行出す。行の印は増やさない（`SHR-ADD-009`）。
   - 作成のdialogとroomの画面には、設定を足さない（許可の設定を持たないため）。
 - お知らせは、今ある文（「Aさんが品目を追加しました」）を使う。
@@ -2395,7 +2395,7 @@ objectを1つ返し、itemごとの判定を持たない。
   - `ownItemIds`: 自分が追加したitemのIDの集合。serverが`createdByUid`を自分と答えたもの（削除済みを
     除く）と、この端末が今追加している途中のもの。
   - `memberAdd`: 今、1件追加できるか。`open`（できる）、`own-limit`（自分の50件に達した）、
-    `room-limit`（roomが300件に達した）、`unready`（保存してあるitemをまだ見ていない、roomが止まって
+    `room-limit`（roomが600件に達した）、`unready`（保存してあるitemをまだ見ていない、roomが止まって
     いる、eventとroomが合っていない）。
 - 保存の時点の検査（`domain/itemChangeGuard.ts`、`app/state/eventEditGuard.ts`、
   `bridge/sharingBridge.ts`）:
@@ -2428,8 +2428,8 @@ objectを1つ返し、itemごとの判定を持たない。
   - memberの`create`は、ほかの操作と分けて、1回の要求に1件だけ入れて、先に送る（rulesが、1回の
     書込でmemberの一覧へ足せるIDを1件にしているため）。同じ保存に入った購入の記録の変更は、次の
     要求で送る。
-  - 自分の50件、またはroomの300件に達しているときは、追加を始めず、「要確認」（種類`unshareable`）
-    へ入れる（端末のitemは残る。hostの300件のときと同じ）。serverが追加を拒否したとき（51件目など）
+  - 自分の50件、またはroomの600件に達しているときは、追加を始めず、「要確認」（種類`unshareable`）
+    へ入れる（端末のitemは残る。hostの600件のときと同じ）。serverが追加を拒否したとき（51件目など）
     は、今の拒否と同じく、端末のitemを消し、「要確認」（種類`failed`）として示す。
   - つながっていない間の追加と、自分のitemの変更・削除は、「要確認」（種類`offline`）へ入り、
     outboxへは入らない（hostの内容の変更と同じ枝）。
@@ -2514,7 +2514,7 @@ objectを1つ返し、itemごとの判定を持たない。
 - 断る文（`domain/itemChangeGuard.ts`）: `MEMBER_CONTENT_REASON`と`MEMBER_DELETE_REASON`を、「ほかの
   人が追加した品目」についての文に改めた（自分のitemでは、出ない）。表からの「アイテム更新」には、
   専用の文（`MEMBER_SHEET_UPDATE_REASON`）を、新しい参加日には、`MEMBER_NEW_DAY_REASON`を足した。
-  段2の4つの文（まとめての追加、50件、300件、`unready`）は、案のまま、画面へ出した
+  段2の4つの文（まとめての追加、50件、300件（2026-12-20から、600件）、`unready`）は、案のまま、画面へ出した
   （`SHR-DEC-070`）。文の一覧は、実行計画11.10にある。2026-12-17に、利用者が、一覧を確かめ、
   `MEMBER_CONTENT_REASON`の括弧の中の項目の列挙を省き、元へ戻したときのお知らせ
   （`MEMBER_CONTENT_NOTICE`）を、断る文に合わせて直した。ほかの文は、確定した（実行計画11.12）。

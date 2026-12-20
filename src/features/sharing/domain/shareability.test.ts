@@ -156,25 +156,25 @@ describe("findItemShareabilityIssues", () => {
 
 describe("assessEventShareability", () => {
   it("passes an event within every limit", () => {
-    const items = Array.from({ length: 300 }, (_, index) =>
+    const items = Array.from({ length: 600 }, (_, index) =>
       item({ id: `item-${index}` }),
     );
     expect(assessEventShareability(items)).toEqual({
       shareable: true,
-      itemCount: 300,
-      itemCountLimit: 300,
+      itemCount: 600,
+      itemCountLimit: 600,
       itemCountExceeded: false,
       issues: [],
     });
   });
 
   it("reports more items than a room holds", () => {
-    const items = Array.from({ length: 301 }, (_, index) =>
+    const items = Array.from({ length: 601 }, (_, index) =>
       item({ id: `item-${index}` }),
     );
     expect(assessEventShareability(items)).toMatchObject({
       shareable: false,
-      itemCount: 301,
+      itemCount: 601,
       itemCountExceeded: true,
       issues: [],
     });

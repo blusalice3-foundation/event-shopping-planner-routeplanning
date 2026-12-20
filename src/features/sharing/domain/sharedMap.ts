@@ -45,7 +45,8 @@ export const MAP_LIMITS = {
   blockNameMax: 40,
   layoutDays: 10,
   dayKeyMax: 40,
-  routeItemIds: 300,
+  /** As many as a room holds items (SHR-DEC-002); the rules hold the same number. */
+  routeItemIds: 600,
   routeHallOrder: 200,
   routeHallVisitLists: 200,
   itemIdMax: 128,

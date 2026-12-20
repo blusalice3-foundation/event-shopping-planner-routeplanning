@@ -458,7 +458,7 @@ export const hostSharesEvent = async (
 
   const create = page.getByTestId("sharing-create-room");
   await expect(create).toContainText(`「${EVENT}」の共有を始める`);
-  await expect(create).toContainText("3件（上限300件）");
+  await expect(create).toContainText("3件（上限600件）");
   await create.getByLabel(/ニックネーム/).fill(HOST_NAME);
   await create.getByRole("button", { name: "共有を始める" }).click();
 

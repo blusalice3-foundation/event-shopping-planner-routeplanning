@@ -82,7 +82,7 @@ service cloud.firestore {
           && d.maxMembers is int && d.maxMembers >= 2 && d.maxMembers <= 5
           && d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= d.maxMembers
           && d.acceptingMembers is bool
-          && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 300
+          && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 600
           && d.mapIds is list && d.mapIds.size() <= 6
           && d.mapIds.toSet().size() == d.mapIds.size()
           && mapIdOk(d.mapIds, 0) && mapIdOk(d.mapIds, 1) && mapIdOk(d.mapIds, 2)
@@ -233,7 +233,7 @@ service cloud.firestore {
               && textBetween(d.dayKey, 1, 40)
               // `toHexString()` gives upper case on the emulator; the ID is lower case.
               && dayId == hashing.sha256(d.dayKey).toHexString().lower()
-              && d.itemIds is list && d.itemIds.size() <= 300
+              && d.itemIds is list && d.itemIds.size() <= 600
               && d.hallOrder is list && d.hallOrder.size() <= 200
               && d.hallVisitLists is list && d.hallVisitLists.size() <= 200
               && d.rowVersion is int
@@ -631,7 +631,7 @@ service cloud.firestore {
         && textBetween(request.resource.data.eventLabel, 1, 100)
         && textBetween(request.resource.data.hostNickname, 1, 20)
         && request.resource.data.itemCount is int
-        && request.resource.data.itemCount >= 0 && request.resource.data.itemCount <= 300
+        && request.resource.data.itemCount >= 0 && request.resource.data.itemCount <= 600
         && request.resource.data.maxMembers is int
         && request.resource.data.maxMembers >= 2 && request.resource.data.maxMembers <= 5
         && request.resource.data.createdAt == request.time

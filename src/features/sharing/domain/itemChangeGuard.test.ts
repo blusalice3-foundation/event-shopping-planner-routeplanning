@@ -294,7 +294,7 @@ describe("sharedItemAdditionsBlockedReason", () => {
     expect(sharedItemAdditionsBlockedReason("member", 0, "unready")).toBeNull();
   });
 
-  // SHR-ADD-005：1人50件、roomの300件。roomの状態が分からない間は、追加を始めない。
+  // SHR-ADD-005：1人50件、roomの600件。roomの状態が分からない間は、追加を始めない。
   it("stops a member's add the room cannot take, with the reason", () => {
     expect(sharedItemAdditionsBlockedReason("member", 1, "own-limit")).toBe(
       MEMBER_ADD_OWN_LIMIT_REASON,
@@ -303,7 +303,7 @@ describe("sharedItemAdditionsBlockedReason", () => {
     expect(sharedItemAdditionsBlockedReason("member", 1, "room-limit")).toBe(
       MEMBER_ADD_ROOM_LIMIT_REASON,
     );
-    expect(MEMBER_ADD_ROOM_LIMIT_REASON).toContain("300件");
+    expect(MEMBER_ADD_ROOM_LIMIT_REASON).toContain("600件");
     for (const state of ["unready", undefined] as const)
       expect(sharedItemAdditionsBlockedReason("member", 1, state)).toBe(
         MEMBER_ADD_UNREADY_REASON,
