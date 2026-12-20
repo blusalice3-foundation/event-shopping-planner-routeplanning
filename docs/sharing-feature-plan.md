@@ -6588,3 +6588,6 @@ productionには、つないでいない。pushしていない。
   押せないbuttonの見た目と文の場所。番号の確認は、今ある試験へ足した）。`React.StrictMode`の試験は、
   直す前のcodeでは落ちることを確かめた。`externalRoutes.test.ts`は、2つの期待を、新しい並びへ改めた。
 - `test:a11y`と`test:browser:functional`は、commitの後に流す（結果は、下の追記）。
+
+2026-12-20の追記（commit `a2137d2`の後）: `npm run test:a11y`は、2件通過。`npm run test:browser:functional`
+（4並列）は、628件通過・54件skip・失敗0件（13.2分）。性能4群は、流していない（性能未確認）。
