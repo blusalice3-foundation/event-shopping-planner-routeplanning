@@ -234,3 +234,22 @@
 - 画面の試験（`tests/browser/execute-space-advance-scroll.spec.ts` へ5件を足した）：PC の幅・スマートフォンの幅で、
   125%・150% のとき、30スペースを開いたまま一番下まで少しずつ送り、どの位置でもヘッダーの上端が 0 であること。
   編集モードで、125%・150% のとき、画面全体が送れないこと。
+
+### 10.6 検査（2026-12-20。直しは `0ae22ec`、試験は `b1efbda`、build は `b2646e6`）
+
+| 検査                                                     | 結果                                                        |
+| -------------------------------------------------------- | ----------------------------------------------------------- |
+| `npm run typecheck`                                      | 通過                                                        |
+| `npx eslint . --max-warnings 0`（`.claude/` を除く）     | 通過（warning 0件）                                         |
+| `npx prettier --check`（`.claude/` を除く）              | 通過                                                        |
+| `npm run test:encoding`                                  | 通過（1,518 file。BOM なし、U+FFFD なし、LF 1,514・CRLF 3） |
+| `npm run test:unit`                                      | 通過（304 file、4,712件。対象外 72件）                      |
+| `npm run test:integration`                               | 通過（112 file、1,940件。対象外 88件）                      |
+| 一般機能の画面の試験（`test:browser:functional` と同じ） | 4並列で 652件通過、失敗 0件、54件は対象外（13.5分）         |
+| `test:a11y` と同じ（`@a11y`）                            | 通過（2件）                                                 |
+
+- 流し方は 8.2 と同じ（`npm run build:release-a` の後、出力先だけ repo の外にした Playwright）。
+- 8.2 で4並列のときに失敗した2件は、今回の4並列では通過した。
+- release build の CSS に、`calc-size()` の指定が、そのまま残っていることを確かめた。
+- 今回足した画面の試験（13件。うち、ヘッダーの5件が今回の分）は、上の 652件に含まれ、通過した。
+- 性能4群（`shopping`／`range`／`drag`／`transfer`）は、流していない（性能未確認）。
