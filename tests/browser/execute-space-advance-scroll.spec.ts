@@ -1,0 +1,407 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { ShoppingItem } from "../../src/types/item";
+
+// 実行モードの「スペース別」で、「スペースを閉じて次のスペースを展開」や見出しで開いた
+// スペースを、画面の真ん中へ送る（docs/execute-space-advance-scroll-plan-20261220.md）。
+// 例：ボタンを押し進めても、開いたスペースが下の帯の裏へ隠れず、真ん中に出続ける。
+
+const eventName = "次のスペースを真ん中へ";
+const day = "1日目";
+const NEXT_BUTTON = "スペースを閉じて次のスペースを展開";
+const SPACE_COUNT = 30;
+// 10番目のスペースだけ、画面に入りきらない数のアイテムを持つ。
+const TALL_SPACE_INDEX = 9;
+const TALL_SPACE_ITEM_COUNT = 14;
+
+const spaceNumber = (index: number) => `${String(index + 1).padStart(2, "0")}a`;
+const spaceKey = (index: number) => `A-${spaceNumber(index)}`;
+
+const makeItem = (id: string, number: string): ShoppingItem => ({
+  id,
+  eventDate: day,
+  block: "A",
+  number,
+  circle: `サークル${id}`,
+  title: `新刊 ${id}`,
+  priorityLevel: "none",
+  price: 500,
+  quantity: 1,
+  // 全部「購入済」にして、どのスペースにもボタンを出す。
+  purchaseStatus: "Purchased",
+  remarks: "ユーザー登録 エラーが発生しました",
+});
+
+const items = Array.from({ length: SPACE_COUNT }, (_, index) =>
+  index === TALL_SPACE_INDEX
+    ? Array.from({ length: TALL_SPACE_ITEM_COUNT }, (_, itemIndex) =>
+        makeItem(`tall-${itemIndex + 1}`, spaceNumber(index)),
+      )
+    : [makeItem(`space-${index + 1}`, spaceNumber(index))],
+).flat();
+
+const backup = {
+  kind: "event-shopping-planner-backup",
+  version: 1,
+  exportedAt: "2026-12-20T00:00:00.000Z",
+  eventSettings: { blockDetectionSettings: {} },
+  data: {
+    eventLists: { [eventName]: items },
+    eventMetadata: {},
+    executeModeItems: { [eventName]: { [day]: items.map((item) => item.id) } },
+    dayModes: { [eventName]: { [day]: "execute" } },
+    mapData: {},
+    mapRotationSettings: {},
+    mapViewportSettings: {},
+    routeSettings: {},
+    hallDefinitions: {},
+    hallRouteSettings: {},
+  },
+};
+
+async function openExecuteList(page: Page) {
+  await page.goto("/");
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  await page
+    .locator('input[aria-label="バックアップファイルを選択"]')
+    .setInputFiles({
+      name: "execute-space-advance-scroll.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup), "utf8"),
+    });
+  const dialog = page.getByRole("dialog", {
+    name: "バックアップからイベントを復元",
+  });
+  await dialog.getByRole("radio", { name: /同名で置換/ }).check();
+  await dialog.getByRole("button", { name: "置換して復元" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: eventName, exact: true }),
+  ).toBeVisible();
+  const grouping = page
+    .getByRole("button", { name: "スペース別", exact: true })
+    .first();
+  if (!(await grouping.getAttribute("class"))?.includes("bg-blue-600"))
+    await grouping.click();
+  await expect(grouping).toHaveClass(/bg-blue-600/);
+  await expect(frame(page, spaceKey(0))).toBeVisible();
+}
+
+const frame = (page: Page, key: string) =>
+  page.locator(`[data-space-group-frame="${key}"]`);
+const heading = (page: Page, key: string) =>
+  frame(page, key).locator("[data-space-group-key]");
+
+interface Placement {
+  headingTop: number;
+  top: number;
+  bottom: number;
+  center: number;
+  bandTop: number;
+  bandBottom: number;
+  bandCenter: number;
+  scrollY: number;
+  closed: boolean;
+}
+
+// 見える範囲は、画面に実際に出ているものから測る（アプリ上部のヘッダーの下から、
+// 画面の下端に固定された帯の上端まで）。
+const placement = (page: Page, key: string): Promise<Placement> =>
+  page.evaluate((groupKey) => {
+    const element = [
+      ...document.querySelectorAll<HTMLElement>("[data-space-group-frame]"),
+    ].find((candidate) => candidate.dataset.spaceGroupFrame === groupKey);
+    if (!element) throw new Error(`space not found: ${groupKey}`);
+    const rect = element.getBoundingClientRect();
+    // ヘッダーは画面の上端に留まる前提で、その高さを見える範囲の上端にする。100% を超える
+    // 倍率では、リストの終わりのほうでヘッダーが上へ流れる（この変更より前からある動き）
+    // ので、ヘッダーの下端の位置ではなく、高さで測る。
+    const bandTop =
+      document
+        .querySelector('[data-testid="app-shell-header"]')
+        ?.getBoundingClientRect().height ?? 0;
+    let footer = document.elementFromPoint(innerWidth / 2, innerHeight - 4);
+    while (footer && getComputedStyle(footer).position !== "fixed")
+      footer = footer.parentElement;
+    const bandBottom = footer?.getBoundingClientRect().top ?? innerHeight;
+    return {
+      headingTop:
+        element.querySelector("[data-space-group-key]")?.getBoundingClientRect()
+          .top ?? Number.NaN,
+      top: rect.top,
+      bottom: rect.bottom,
+      center: (rect.top + rect.bottom) / 2,
+      bandTop,
+      bandBottom,
+      bandCenter: (bandTop + bandBottom) / 2,
+      scrollY,
+      closed:
+        element
+          .querySelector("[data-space-group-key]")
+          ?.hasAttribute("data-item-id") ?? false,
+    };
+  }, key);
+
+type Kind = "middle" | "top-edge" | "tall";
+
+/** 開いたスペースが、決めた位置にあるか。位置の種類を返す。 */
+const settledKind = async (page: Page, key: string): Promise<Kind> => {
+  let kind: Kind | "moving" = "moving";
+  await expect
+    .poll(
+      async () => {
+        const at = await placement(page, key);
+        if (at.closed) return (kind = "moving");
+        if (at.bottom - at.top > at.bandBottom - at.bandTop - 16)
+          // 入りきらないスペースは、見出しをヘッダーのすぐ下（すき間 8）へ置く。
+          return (kind =
+            Math.abs(at.top - (at.bandTop + 8)) <= 2 ? "tall" : "moving");
+        if (Math.abs(at.center - at.bandCenter) <= 2) return (kind = "middle");
+        // リストの最初のほうは、上へ送る余地が無い。一番上のまま、上から順に開く。
+        return (kind =
+          at.scrollY === 0 && at.center < at.bandCenter
+            ? "top-edge"
+            : "moving");
+      },
+      { message: `${key} が決めた位置に来ること` },
+    )
+    .not.toBe("moving");
+  return kind as Kind;
+};
+
+const pressNext = (page: Page, key: string) =>
+  frame(page, key).getByRole("button", { name: NEXT_BUTTON }).click();
+
+async function setZoom(page: Page, percent: string) {
+  await page
+    .getByRole("button", { name: "メインメニュー", exact: true })
+    .click();
+  await page.getByTitle("表示項目の設定", { exact: true }).click();
+  const zoomSelect = page.locator("#app-display-zoom");
+  await expect(zoomSelect).toBeVisible();
+  await zoomSelect.selectOption(percent);
+  await expect(zoomSelect).toHaveValue(percent);
+  await page
+    .locator("div.fixed.inset-0.z-40")
+    .click({ position: { x: 1, y: 1 } });
+  await expect(zoomSelect).toBeHidden();
+}
+
+/** 先頭から最後まで押し進めて、開いたスペースの位置の種類を順に返す。 */
+async function advanceThroughList(page: Page): Promise<Kind[]> {
+  const kinds: Kind[] = [];
+  for (let index = 0; index < SPACE_COUNT - 1; index++) {
+    await pressNext(page, spaceKey(index));
+    const next = spaceKey(index + 1);
+    const kind = await settledKind(page, next);
+    kinds.push(kind);
+    const at = await placement(page, next);
+    // 見出しは、いつも見える範囲の中にある（下の帯の裏へ隠れない）。
+    expect(at.top, `${next} の見出しの位置`).toBeGreaterThanOrEqual(
+      at.bandTop - 1,
+    );
+    // 見出しは、スペースの一番上にある（アイテムやボタンの上へ重ならない）。
+    expect(
+      Math.abs(at.headingTop - at.top),
+      `${next} の見出しのずれ`,
+    ).toBeLessThanOrEqual(1);
+    // 入りきるスペースは、ボタンまで全部が見える範囲に入る。
+    if (kind !== "tall")
+      expect(at.bottom, `${next} の下端`).toBeLessThanOrEqual(
+        at.bandBottom + 1,
+      );
+  }
+  return kinds;
+}
+
+const expectFixedInMiddleAfterTopEdge = (kinds: readonly Kind[]) => {
+  const firstMiddle = kinds.indexOf("middle");
+  // 最初のほうだけが「上から順」で、真ん中に届いた後は、最後のスペースまで真ん中に出る
+  // （入りきらないスペースは、見出しを上へ寄せる）。
+  expect(firstMiddle).toBeGreaterThan(0);
+  expect(kinds.slice(0, firstMiddle).every((kind) => kind === "top-edge")).toBe(
+    true,
+  );
+  expect(kinds.slice(firstMiddle)).not.toContain("top-edge");
+  expect(kinds[TALL_SPACE_INDEX - 1]).toBe("tall");
+  expect(kinds.filter((kind) => kind === "tall")).toHaveLength(1);
+  // 最後のスペースも、下の余白があるので、真ん中に出る。
+  expect(kinds.at(-1)).toBe("middle");
+};
+
+test.describe("execute mode: the opened space stays in the middle", () => {
+  test("PC width: pressing the button through the whole list", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openExecuteList(page);
+
+    const kinds = await advanceThroughList(page);
+    expectFixedInMiddleAfterTopEdge(kinds);
+
+    // 最後のスペースには、次へ進むボタンが無い。
+    await expect(
+      frame(page, spaceKey(SPACE_COUNT - 1)).getByRole("button", {
+        name: NEXT_BUTTON,
+      }),
+    ).toHaveCount(0);
+    // スペース一覧の現在地は、開いたスペース（最後）になる。
+    await page.getByRole("button", { name: "スペース一覧を開く" }).click();
+    await expect(
+      page.getByText(`${SPACE_COUNT} / ${SPACE_COUNT} 訪問`),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("smartphone width: pressing the button through the whole list", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openExecuteList(page);
+
+    const kinds = await advanceThroughList(page);
+    expectFixedInMiddleAfterTopEdge(kinds);
+  });
+
+  test("the space is in place in the same frame as the list changes", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openExecuteList(page);
+    // 真ん中に届く所まで進める（入りきらないスペースの先）。
+    for (let index = 0; index < 14; index++) {
+      await pressNext(page, spaceKey(index));
+      await settledKind(page, spaceKey(index + 1));
+    }
+
+    const current = spaceKey(14);
+    const next = spaceKey(15);
+    // 描画のたびに、「いまのスペースが畳まれたか」と「次のスペースの真ん中の位置」を記録する。
+    await page.evaluate(
+      ([currentKey, nextKey]) => {
+        const find = (key: string) =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-space-group-frame]",
+            ),
+          ].find((candidate) => candidate.dataset.spaceGroupFrame === key);
+        const samples: { closed: boolean; center: number }[] = [];
+        Object.assign(window, { __spaceRevealSamples: samples });
+        const sample = () => {
+          const currentFrame = find(currentKey);
+          const nextFrame = find(nextKey);
+          if (currentFrame && nextFrame) {
+            const rect = nextFrame.getBoundingClientRect();
+            samples.push({
+              closed:
+                currentFrame
+                  .querySelector("[data-space-group-key]")
+                  ?.hasAttribute("data-item-id") ?? false,
+              center: (rect.top + rect.bottom) / 2,
+            });
+          }
+          if (samples.length < 30) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      },
+      [current, next],
+    );
+    await pressNext(page, current);
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __spaceRevealSamples: unknown[] })
+          .__spaceRevealSamples.length >= 30,
+    );
+    const samples = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __spaceRevealSamples: { closed: boolean; center: number }[];
+          }
+        ).__spaceRevealSamples,
+    );
+    const { bandCenter } = await placement(page, next);
+    const afterChange = samples.filter((sample) => sample.closed);
+    expect(afterChange.length).toBeGreaterThan(0);
+    // 畳まれた後の描画では、最初から真ん中にある（ずれた位置が、1回も画面に出ない）。
+    for (const sample of afterChange)
+      expect(Math.abs(sample.center - bandCenter)).toBeLessThanOrEqual(2);
+  });
+
+  test("pressing a closed heading moves that space to the middle", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openExecuteList(page);
+    await page
+      .locator("main")
+      .getByRole("button", { name: "全て折りたたむ", exact: true })
+      .click();
+    await expect(heading(page, spaceKey(0))).toHaveAttribute("data-item-id");
+
+    // 畳んである18番目の見出しを押して開く。
+    const key = spaceKey(17);
+    await heading(page, key).scrollIntoViewIfNeeded();
+    await heading(page, key).click();
+    expect(await settledKind(page, key)).toBe("middle");
+
+    // 開いている見出しを押して畳むときは、画面を動かさない。
+    const before = await placement(page, key);
+    await heading(page, key).click();
+    await expect(heading(page, key)).toHaveAttribute("data-item-id");
+    const after = await placement(page, key);
+    expect(after.scrollY).toBe(before.scrollY);
+    expect(after.top).toBeCloseTo(before.top, 0);
+  });
+
+  test("keyboard: Enter on the button moves the next space too", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openExecuteList(page);
+    // 入りきらないスペースの先まで進めてから、keyboard で押す。
+    for (let index = 0; index < 12; index++) {
+      await pressNext(page, spaceKey(index));
+      await settledKind(page, spaceKey(index + 1));
+    }
+
+    for (let index = 12; index < 16; index++) {
+      const button = frame(page, spaceKey(index)).getByRole("button", {
+        name: NEXT_BUTTON,
+      });
+      await button.focus();
+      await expect(button).toBeFocused();
+      await page.keyboard.press("Enter");
+      expect(await settledKind(page, spaceKey(index + 1))).toBe("middle");
+    }
+    // Tab で、開いたスペースの中の操作へ進める（focus が画面の外へ行かない）。
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => {
+      const rect = document.activeElement?.getBoundingClientRect();
+      return rect
+        ? {
+            top: rect.top,
+            bottom: rect.bottom,
+            tag: document.activeElement?.tagName,
+          }
+        : null;
+    });
+    expect(focused?.tag).not.toBe("BODY");
+    expect(focused?.top).toBeGreaterThanOrEqual(0);
+    expect(focused?.bottom).toBeLessThanOrEqual(768);
+  });
+
+  // 100% を超える倍率では、画面を送ると見出しがスペースの下へずれていた（見出しがボタンに
+  // 重なり、押せなかった）。倍率を変えても、同じ位置に出て、見出しがずれないこと。
+  for (const zoom of ["75", "125", "150"])
+    test(`the position holds at a ${zoom}% display scale`, async ({ page }) => {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await openExecuteList(page);
+      await setZoom(page, zoom);
+
+      const kinds = await advanceThroughList(page);
+      expect(kinds.at(-1)).toBe("middle");
+      expect(kinds.slice(kinds.indexOf("middle"))).not.toContain("top-edge");
+    });
+});
