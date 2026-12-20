@@ -279,7 +279,12 @@ async function hover(
         : target;
       let bounds = owner.getBoundingClientRect();
       const desired = edge === "before" ? bounds.top + 8 : bounds.bottom - 8;
-      window.scrollBy(0, desired - window.innerHeight * 0.55);
+      // 編集モードは、列ごとの入れ物の中でスクロールする
+      // （docs/edit-mode-column-scroll-plan-20261220.md）。対象の列の入れ物を動かす。
+      const scroller = target.closest<HTMLElement>(
+        "[data-list-scroll-container]",
+      )!;
+      scroller.scrollTop += desired - window.innerHeight * 0.55;
       await new Promise(requestAnimationFrame);
       bounds = owner.getBoundingClientRect();
       const rect = target.getBoundingClientRect();
@@ -292,7 +297,8 @@ async function hover(
         throw new Error(
           `Placement point missed ${id}: ${point.clientX},${point.clientY}`,
         );
-      const beforeScroll = window.scrollY;
+      const beforeScroll = scroller.scrollTop;
+      const scrollColumn = scroller.dataset.listScrollContainer!;
       const state = window as unknown as {
         __placementSource: string;
         __placementTransfer: DataTransfer;
@@ -324,7 +330,7 @@ async function hover(
           }),
         );
       await new Promise(requestAnimationFrame);
-      return { beforeScroll };
+      return { beforeScroll, scrollColumn };
     },
     { id, touch, edge, groupBoundary },
   );
@@ -492,9 +498,19 @@ for (const touch of [false, true])
         const itemsBefore = (await readBrowserEventLists(page))[eventName];
         await begin(page, "merge-a", touch);
         const guidePoint = await hover(page, "hall-b", touch, "after", grouped);
+        // 案内の位置への補正スクロールは、その列の入れ物を動かす。画面全体は動かない。
         await expect
-          .poll(() => page.evaluate(() => window.scrollY))
+          .poll(() =>
+            page.evaluate(
+              (column) =>
+                document.querySelector<HTMLElement>(
+                  `[data-list-scroll-container="${column}"]`,
+                )!.scrollTop,
+              guidePoint.scrollColumn,
+            ),
+          )
           .not.toBe(guidePoint.beforeScroll);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
         await expect(
           page.locator('[data-shopping-drag-guide="suggestion"]'),
         ).toBeAttached();
