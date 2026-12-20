@@ -117,6 +117,13 @@ import {
 } from "../features/space-navigation/hooks/useExecutionSpaceNavigator";
 import { acquireBodyScrollLock } from "../utils/bodyScrollLock";
 import { acquireShoppingTouchDragDefaultGuard } from "../features/shopping-list/drag/touchDragDefaultGuard";
+import {
+  findListScrollContainer,
+  listScrollContainerScale,
+  resolveDragEdgeScrollDirection,
+  resolveListScrollTargetAtX,
+  type ListScrollTarget,
+} from "../features/shopping-list/scroll/listScrollContainer";
 import { useModalFocusBoundary } from "../hooks/useModalFocusBoundary";
 import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { buildQuantityOptions } from "./quantityOptions";
@@ -338,6 +345,36 @@ const getTopScrollTriggerPx = (): number => {
     : TOP_SCROLL_TRIGGER_FALLBACK_PX;
 };
 const BOTTOM_SCROLL_TRIGGER_PX = 100;
+// 端の自動スクロールの1回分の動き。動かさない位置では null。
+// 編集モードでは列の入れ物を送り、入れ物の無い画面では window を送る。
+const resolveDragEdgeScrollStep = (
+  target: ListScrollTarget,
+  clientY: number,
+): (() => void) | null => {
+  if (target.kind === "none") return null;
+  if (target.kind === "window") {
+    if (clientY < getTopScrollTriggerPx())
+      return () => window.scrollBy(0, -SCROLL_SPEED);
+    if (clientY > window.innerHeight - BOTTOM_SCROLL_TRIGGER_PX)
+      return () => window.scrollBy(0, SCROLL_SPEED);
+    return null;
+  }
+  const container = target.element;
+  const rect = container.getBoundingClientRect();
+  const direction = resolveDragEdgeScrollDirection(
+    clientY,
+    { top: rect.top, bottom: Math.min(rect.bottom, window.innerHeight) },
+    TOP_SCROLL_TRIGGER_BELOW_HEADER_PX,
+    BOTTOM_SCROLL_TRIGGER_PX,
+  );
+  if (direction === 0) return null;
+  // 画面の上で SCROLL_SPEED ずつ動くよう、表示倍率の分を戻す。
+  const distance =
+    (direction * SCROLL_SPEED) / listScrollContainerScale(container);
+  return () => {
+    container.scrollTop += distance;
+  };
+};
 const EMPTY_HALL_DEFINITIONS: HallDefinition[] = [];
 const EMPTY_HALL_ORDER: string[] = [];
 const EMPTY_DUPLICATE_CIRCLE_ITEM_IDS = new Set<string>();
@@ -2803,6 +2840,14 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         currentDay,
       ]);
     }
+    // 範囲選択の鎖は列の外（列の間のすき間）へ描く。鎖のある一覧に印を付け、
+    // 列のスクロールの入れ物が、その間だけすき間まで広がるようにする（鎖が切れないように）。
+    if (containerRef.current) {
+      const showsRangeChain =
+        resolvedRange !== null && !isInspecting && !!onToggleRangeSelection;
+      if (showsRangeChain) containerRef.current.dataset.listRangeChain = "true";
+      else delete containerRef.current.dataset.listRangeChain;
+    }
   });
   const handleDragStart = (
     e: React.DragEvent<HTMLDivElement>,
@@ -2847,13 +2892,16 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     }, 0);
   };
 
-  // 画面の上端・下端の近くへドラッグしたら、一覧を自動でスクロールする。
+  // 上端・下端の近くへドラッグしたら、一覧を自動でスクロールする。
+  // 行の上で呼ぶので、送るのは、この一覧の列の入れ物（無ければ画面全体）である。
   const scrollAtDragEdge = (clientY: number) => {
-    if (clientY < getTopScrollTriggerPx()) {
-      window.scrollBy(0, -SCROLL_SPEED);
-    } else if (clientY > window.innerHeight - BOTTOM_SCROLL_TRIGGER_PX) {
-      window.scrollBy(0, SCROLL_SPEED);
-    }
+    const container = findListScrollContainer(containerRef.current);
+    resolveDragEdgeScrollStep(
+      container
+        ? { kind: "container", element: container }
+        : { kind: "window" },
+      clientY,
+    )?.();
   };
   // カードが低いと、ポインターが1回の移動で次のカードへ入り、同じカードの上での
   // dragover が続かないことがある。カードへ入った時点でも端の自動スクロールを行う。
@@ -3282,24 +3330,17 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         touchDragClone.current.dataset.layoutTop = `${touch.clientY - 20}px`;
       }
 
-      // 自動スクロール
-      const clientY = touch.clientY;
-      const windowHeight = window.innerHeight;
+      // 自動スクロール。指の下にある列の入れ物（無ければ画面全体）を送る。
       if (touchScrollInterval.current) {
         clearInterval(touchScrollInterval.current);
         touchScrollInterval.current = null;
       }
-      if (clientY < getTopScrollTriggerPx()) {
-        touchScrollInterval.current = setInterval(
-          () => window.scrollBy(0, -SCROLL_SPEED),
-          16,
-        );
-      } else if (clientY > windowHeight - BOTTOM_SCROLL_TRIGGER_PX) {
-        touchScrollInterval.current = setInterval(
-          () => window.scrollBy(0, SCROLL_SPEED),
-          16,
-        );
-      }
+      const edgeScrollStep = resolveDragEdgeScrollStep(
+        resolveListScrollTargetAtX(document, touch.clientX),
+        touch.clientY,
+      );
+      if (edgeScrollStep)
+        touchScrollInterval.current = setInterval(edgeScrollStep, 16);
 
       touchDragClone.current?.classList.add("esp-shopping-touch-clone-hidden");
       const elementUnder = document.elementFromPoint(
@@ -3693,7 +3734,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
             }
             return (
               <div
-                className={`sticky top-0 z-30 flex items-center justify-between overflow-hidden rounded-t-lg px-4 py-2 ${headerStyle.bgClass} ${groupIndex > 0 ? "mt-3" : ""}`}
+                className={`esp-list-sticky-header sticky top-0 z-30 flex items-center justify-between overflow-hidden rounded-t-lg px-4 py-2 ${headerStyle.bgClass} ${groupIndex > 0 ? "mt-3" : ""}`}
               >
                 <svg
                   aria-hidden="true"
@@ -3794,7 +3835,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
 
             {/* スペースグループヘッダー */}
             <div
-              className={`esp-shopping-drag-header-opacity sticky top-0 z-20 rounded-lg border-l-4 border-l-[#9CA3AF] select-none cursor-pointer ${
+              className={`esp-list-sticky-header esp-shopping-drag-header-opacity sticky top-0 z-20 rounded-lg border-l-4 border-l-[#9CA3AF] select-none cursor-pointer ${
                 blockColor?.light || "bg-slate-100 dark:bg-slate-800"
               } hover:brightness-95 dark:hover:brightness-110 transition-all ${
                 layoutMode === "smartphone" && group.isCollapsed && allowReorder
@@ -5420,7 +5461,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         <div key={group.groupId ?? `no-hall-${groupIndex}`} className="mb-4">
           {/* グループヘッダー */}
           <div
-            className={`sticky top-0 z-20 flex items-center justify-between overflow-hidden rounded-t-lg px-4 py-2 ${headerStyle.bgClass}`}
+            className={`esp-list-sticky-header sticky top-0 z-20 flex items-center justify-between overflow-hidden rounded-t-lg px-4 py-2 ${headerStyle.bgClass}`}
           >
             <svg
               aria-hidden="true"

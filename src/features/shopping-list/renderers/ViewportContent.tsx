@@ -133,7 +133,13 @@ const getRegistry = (document: Document): ViewportRegistry => {
       if (registry.retainedLists.size > 0) flushSync(updateEntries);
       else updateEntries();
     },
-    { rootMargin: PRELOAD_MARGIN_PX + "px" },
+    // scrollMargin は、列の入れ物（編集モード）の中でも、見える範囲の外を同じ分だけ
+    // 先に描くためのもの。対応していないブラウザーは無視し、行は入れ物の見える範囲へ
+    // 入ったときに描かれる。
+    {
+      rootMargin: PRELOAD_MARGIN_PX + "px",
+      scrollMargin: PRELOAD_MARGIN_PX + "px",
+    } as IntersectionObserverInit,
   );
   const registry: ViewportRegistry = {
     observer,

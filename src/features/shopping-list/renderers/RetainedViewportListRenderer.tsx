@@ -4,6 +4,11 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { recordShoppingRender } from "../../../utils/shoppingPerformance";
 import type { ShoppingListGroupRow } from "../model/buildListRows";
 import {
+  findListScrollContainer,
+  resolveListViewportBounds,
+  scrollListContainerByScreenDistance,
+} from "../scroll/listScrollContainer";
+import {
   ViewportRowStateContext,
   type CardExpansion,
 } from "./ViewportRowState";
@@ -453,14 +458,18 @@ export const RetainedViewportListRenderer = (
     const capture = () => {
       frame = null;
       const rows = anchors.candidates();
-      const viewportTop = Math.max(
-        0,
-        document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
-      );
+      // 編集モードでは、列の入れ物の見えている範囲の中で、先頭の行を覚える。
+      const viewport = resolveListViewportBounds(listRoot.current, {
+        top: Math.max(
+          0,
+          document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+        ),
+        bottom: window.innerHeight,
+      });
       let first: { key: string; top: number } | undefined;
       for (const row of rows) {
         const rect = row.getBoundingClientRect();
-        if (rect.bottom > viewportTop && rect.top < window.innerHeight) {
+        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
           if (!first || rect.top < first.top)
             first = { key: row.dataset.rowKey!, top: rect.top };
         }
@@ -480,9 +489,13 @@ export const RetainedViewportListRenderer = (
     );
     capture();
     window.addEventListener("scroll", scroll, { passive: true });
+    // 列の入れ物の scroll は window へ届かないので、入れ物でも聞く。
+    const scrollContainer = findListScrollContainer(root);
+    scrollContainer?.addEventListener("scroll", scroll, { passive: true });
     return () => {
       anchors.dispose();
       window.removeEventListener("scroll", scroll);
+      scrollContainer?.removeEventListener("scroll", scroll);
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, []);
@@ -492,11 +505,12 @@ export const RetainedViewportListRenderer = (
     const anchor = anchorRef.current;
     if (!anchor) return;
     const row = findViewportRow(listRoot.current, anchor.key);
-    if (row)
-      window.scrollBy({
-        top: row.getBoundingClientRect().top - anchor.top,
-        behavior: "instant",
-      });
+    if (!row) return;
+    const distance = row.getBoundingClientRect().top - anchor.top;
+    const scrollContainer = findListScrollContainer(listRoot.current);
+    if (scrollContainer)
+      scrollListContainerByScreenDistance(scrollContainer, distance);
+    else window.scrollBy({ top: distance, behavior: "instant" });
   }, [props.zoomPercent]);
   useEffect(() => {
     const ids = new Set(props.model.itemRows.map((row) => row.itemId));

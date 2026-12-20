@@ -3381,6 +3381,12 @@ const App: React.FC = () => {
               </Suspense>
             ) : null
           }
+          candidateFilterCollapsedNote={
+            placementFilterState.availability !== "absent" &&
+            placementFilterState.chosen
+              ? "他の人の分を隠し中"
+              : null
+          }
           eventGeneration={
             activeEventName
               ? application.coordinator.generation(activeEventName)

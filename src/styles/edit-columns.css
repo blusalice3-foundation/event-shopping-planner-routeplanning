@@ -1,0 +1,116 @@
+/*
+ * 編集モードの2列（実行列・候補列）。
+ *
+ * 画面全体は送らず、列ごとの入れ物（[data-list-scroll-container]）の中で一覧を送る。
+ * 2列の高さは「画面の高さ − アプリ上部のヘッダー − フッター − main の上下の余白」。
+ * 2列は表示倍率（transform: scale）を掛けた枠の中にあるので、中の高さは倍率で割る。
+ * 枠そのものの高さは、縮小（倍率 1 未満）では割らない（割ると、layout の高さが画面より
+ * 高くなり、画面全体が余分に送れてしまう）。拡大（倍率 1 超）では割る（割らないと、
+ * 拡大後の枠が画面の下へはみ出し、同じく画面全体が送れてしまう）。
+ */
+.esp-edit-zoom-frame {
+  --esp-edit-columns-height: max(
+    18rem,
+    calc(
+      100dvh - var(--app-header-height, 0px) - var(--footer-height, 0px) -
+        var(--app-main-content-padding, 1rem) * 2
+    )
+  );
+
+  height: calc(
+    var(--esp-edit-columns-height) / max(1, var(--esp-app-scale, 1))
+  );
+}
+
+.esp-edit-columns {
+  height: calc(var(--esp-edit-columns-height) / var(--esp-app-scale, 1));
+}
+
+[data-list-scroll-container] {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+
+  /* 行の枠と影が端で切れないよう、入れ物を 4px だけ外へ広げる。 */
+  margin-inline: -4px;
+  padding: 4px 4px 3rem;
+}
+
+/*
+ * 実行列の scrollbar は左へ出す（列の間のすき間は、範囲選択の鎖に使う）。
+ * 中身の向きは元へ戻す。
+ */
+[data-list-scroll-container="execute"] {
+  direction: rtl;
+}
+
+[data-list-scroll-container="execute"] > * {
+  direction: ltr;
+}
+
+/*
+ * 範囲選択の鎖は、行から列の間のすき間（44px）へはみ出して描く。
+ * 鎖のある一覧の入れ物だけ、すき間の端まで広げる（入れ物の外は描かれないため）。
+ * 範囲は一度に1つの列にしか無いので、2つの入れ物が同時に広がることは無い。
+ */
+[data-list-scroll-container="execute"]:has(> [data-list-range-chain]) {
+  margin-right: -44px;
+  padding-right: 44px;
+}
+
+[data-list-scroll-container="candidate"]:has(> [data-list-range-chain]) {
+  margin-left: -44px;
+  padding-left: 44px;
+}
+
+/*
+ * 一覧の中で上端へ貼り付く見出し（ホール・スペースの区切り）。
+ * ダークの配色では見出しの背景が半透明で、貼り付いている間、下を通る行が透けて見える。
+ * 見出しの色は変えずに、下へ不透明な面を敷く（::before はページの背景色、::after は
+ * 見出し自身の背景をもう一度）。
+ */
+/*
+ * 行の中身（z-index 10〜30）が、貼り付いた見出しの上へ出ないようにする。
+ * 鎖と D&D の案内（40 以上）よりは下に置く。ホールの見出し（.z-30）は、スペースの
+ * 見出しより上のままにする。
+ */
+[data-list-scroll-container] .esp-list-sticky-header {
+  /* 入れ物の上の余白（4px）の分も上げ、余白から下の行が見えないようにする。 */
+  top: -4px;
+  z-index: 35;
+}
+
+[data-list-scroll-container] .esp-list-sticky-header.z-30 {
+  z-index: 36;
+}
+
+[data-list-scroll-container] .esp-list-sticky-header::before,
+[data-list-scroll-container] .esp-list-sticky-header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+[data-list-scroll-container] .esp-list-sticky-header::before {
+  background-color: var(--bg-primary);
+}
+
+[data-list-scroll-container] .esp-list-sticky-header::after {
+  background: inherit;
+}
+
+@media print {
+  .esp-edit-zoom-frame,
+  .esp-edit-columns {
+    height: auto;
+  }
+
+  [data-list-scroll-container] {
+    overflow: visible;
+  }
+}
