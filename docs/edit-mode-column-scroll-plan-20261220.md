@@ -199,4 +199,51 @@ window のままにした所（検証スクリプトが、window の大きさで
 
 ### 7.5 検査
 
-（下の 7.6 に書く。）
+commit `b977b8f`（製品の code と計測器は、この commit で最後）の作業ツリーで、手元で流した（2026-12-20）。
+
+| 検査                                                               | 結果                                                                           |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `npm run typecheck`                                                | 通過                                                                           |
+| `npx eslint src tests scripts --max-warnings 0`                    | 0件（`npm run lint` は、未追跡の `.claude/` を拾うので、対象を絞って確かめた） |
+| `npx prettier --check`（変えた file）                              | 通過                                                                           |
+| `npm run test:encoding`                                            | 通過（1,512 file。LF 1,508、CRLF 3）                                           |
+| `npm run verify:architecture`                                      | 通過（500 file）                                                               |
+| `npm run test:unit`                                                | 303 file 通過・6 skip。4,706件通過・72件 skip                                  |
+| `npm run test:integration`                                         | 110 file 通過・1 skip。1,925件通過・88件 skip                                  |
+| `npm run test:browser:functional`（release build、4並列）          | 639件通過・54件 skip・失敗 0件（13.9分）                                       |
+| `npm run test:a11y`（release build）                               | 2件通過（畳んだ見出しの状態の検査を含む）                                      |
+| `npm run test:sharing-browser`（共有を有効にした build、emulator） | 45件通過（7.1分）。候補列を畳んだときの「他の人の分を隠し中」の確認を含む      |
+
+`npm run test:sharing-rules`・`npm run test:sharing-client` は、流していない（共有機能の code と rules に触れて
+いないため）。`npm run test:worker` も、流していない（worker の code に触れていないため）。
+
+計測器が最後まで動くことの確認（`ESP_PERFORMANCE_PROFILE=pr`、1並列、retry 0。**測定ではない。性能の合格の
+証拠に使わない**）: `range` 20件通過、`transfer` 100件通過、`drag` 8件通過（`drag` の baseline 用の8件は、
+作りのとおり skip）。`preflight` と証拠の runner は、通していない。
+
+追加した試験:
+
+- `tests/browser/edit-column-scroll.spec.ts`（11件）: 別々のスクロールと見出しの常時表示、最後のアイテムまで
+  送れること、表示倍率 50%・150% で画面全体が送れないこと、表示倍率を変えても見ていた行が列に残ること、見出しの
+  開閉と端末での記憶と「絞込 1」、日付・モードの切り替えで先頭へ戻ること、ドラッグ中の端の自動スクロールが
+  その列だけに効くこと（mouse・touch）、スマートフォンモードで複数選択の帯の上まで送れること、畳むと1行に
+  なること。
+- `tests/browser/a11y-flows.spec.ts`: 両方の見出しを畳んだ状態の axe の検査。
+- `tests/sharing-browser/sharing-member-marks.spec.ts`: 畳んだ候補列の「他の人の分を隠し中」。
+- `src` の試験: `EditColumnHeader.integration.test.tsx`、`editColumnHeaderCollapse.test.ts`、
+  `listScrollContainer.integration.test.ts`。
+
+### 7.6 手元の画面での確認と、確かめていない点
+
+確かめた（開発サーバー、Chromium）: PC の幅とスマートフォンモードでの、開いた状態・畳んだ状態、列ごとの
+スクロール、列の間のすき間の範囲選択の鎖、貼り付く見出し、開閉の記憶（再読み込みの後）、表示倍率
+15〜150%、複数選択の帯と最後の行。変更後のスクリーンショット4枚を、利用者へ送った。
+
+確かめていない:
+
+- 性能4群の手動測定（**性能未確認**）。
+- 実機（Android・iOS）での touch の操作。Chromium の touch の emulation だけで確かめた。
+- Firefox・Safari。実行列の scrollbar の位置（左側）は、Chromium でだけ確かめた。
+- ライトの配色での、貼り付く見出しの下地（ダークの配色で確かめた）。印刷。
+- 予備の描画（`IntersectionObserver` の無い環境）での、表示倍率を変えたときの位置の保持。
+- GitHub 上の検査（push していない）。

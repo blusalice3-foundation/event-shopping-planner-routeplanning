@@ -6701,5 +6701,8 @@ productionには、つないでいない。pushしていない。
   いない。`App.tsx`は、`AppMainContent`へ渡す値を1つ足しただけである（`placementFilterState`が「有り」で
   「選ばれている」ときに、文を渡す）。共有していないeventと、共有の無いbuildでは、何も出ない。
 - 候補列の見出しを開いているときの、「他の人の分を隠す」の行の中身と動きは、変えていない。
+- 確認（commit `b977b8f`、2026-12-20）: `npm run test:sharing-browser`は、45件通過（7.1分。畳んだ行の表示の
+  確認を、`sharing-member-marks.spec.ts`へ足した）。`test:sharing-rules`・`test:sharing-client`は、流していない
+  （共有機能のcodeとrulesに触れていないため）。性能4群は、流していない（性能未確認）。
 
 次の決定の番号は、`SHR-DEC-160`である。
