@@ -222,6 +222,60 @@ test.describe("PC の表示", () => {
       expect(await pageScroll(page)).toEqual({ scrollY: 0, scrollable: 0 });
     });
 
+  test("表示倍率を変えても、見ていた行は列の中に残る", async ({ page }) => {
+    await restore(page);
+    await wheelOver(page, "candidate", 2500);
+    await wheelOver(page, "execute", 1800);
+    await expect.poll(() => scrollTop(page, "candidate")).toBeGreaterThan(900);
+    await expect.poll(() => scrollTop(page, "execute")).toBeGreaterThan(600);
+    // 列の見える範囲の中で、いちばん上にある行（上端が見えているもの）。
+    const firstVisible = (column: Column) =>
+      scroller(page, column).evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return (
+          Array.from(
+            element.querySelectorAll<HTMLElement>(
+              "[data-item-id]:not([data-space-group-key])",
+            ),
+          )
+            .filter((row) => row.getBoundingClientRect().top >= bounds.top)
+            .sort(
+              (a, b) =>
+                a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+            )[0]?.dataset.itemId ?? null
+        );
+      });
+    await page.evaluate(
+      () => new Promise((resolve) => setTimeout(resolve, 200)),
+    );
+    const anchors = {
+      execute: (await firstVisible("execute"))!,
+      candidate: (await firstVisible("candidate"))!,
+    };
+    expect(anchors.execute).not.toBe("e0");
+    expect(anchors.candidate).not.toBe("c0");
+
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page.getByTitle("表示項目の設定", { exact: true }).click();
+    await page.getByLabel("画面の表示倍率").selectOption("75");
+    await page
+      .locator("div.fixed.inset-0.z-40")
+      .first()
+      .click({ position: { x: 2, y: 100 } });
+
+    for (const column of ["execute", "candidate"] as const) {
+      const row = card(page, anchors[column]);
+      await expect(row).toBeInViewport();
+      const bounds = await box(page, column);
+      const rowBox = (await row.boundingBox())!;
+      expect(rowBox.y + rowBox.height).toBeGreaterThan(bounds.y);
+      expect(rowBox.y).toBeLessThan(bounds.y + bounds.height);
+    }
+    expect((await pageScroll(page)).scrollY).toBe(0);
+  });
+
   test("見出しは列ごとに畳め、開閉をこの端末で覚える", async ({ page }) => {
     await restore(page);
     // 最初は、どちらも開いている。
