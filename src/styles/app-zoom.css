@@ -1,0 +1,32 @@
+/*
+ * 表示倍率（transform: scale）が 100% を超えるとき（125%・150%）の、main の高さ。
+ *
+ * 倍率を掛けた枠は、layout の上では元の高さのままで、見た目だけが下へ伸びる。画面は、伸びた
+ * 分まで下へ送れる。しかし、アプリ上部のヘッダー（sticky）は、親の箱の中でしか留まれず、
+ * 親の箱は layout の高さしか無いので、リストの終わりのほうで、ヘッダーが画面の上へ流れて
+ * 消えていた。
+ *
+ * main の高さを「上下の余白 + 枠の高さ × 倍率」にして、layout の高さを、見た目の高さに
+ * 合わせる。main の中身は、倍率を掛けた枠だけである（AppMainContent.tsx が、そのときだけ
+ * class を付ける）。main は border-box なので、auto の高さ（余白 × 2 + 枠の高さ）に倍率を掛け、
+ * 余白の分の増えすぎを引く。
+ *
+ * calc-size() を知らない browser では、この指定は無視され、今までどおりになる。
+ */
+.esp-app-zoom-room-125 {
+  --esp-app-zoom-room-scale: 1.25;
+}
+
+.esp-app-zoom-room-150 {
+  --esp-app-zoom-room-scale: 1.5;
+}
+
+.esp-app-zoom-room-125,
+.esp-app-zoom-room-150 {
+  height: calc-size(
+    auto,
+    size * var(--esp-app-zoom-room-scale) -
+      (var(--esp-app-zoom-room-scale) - 1) * 2 *
+      var(--app-main-content-padding, 1rem)
+  );
+}

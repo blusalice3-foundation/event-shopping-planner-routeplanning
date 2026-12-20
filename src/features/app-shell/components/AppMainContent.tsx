@@ -64,6 +64,15 @@ const APP_ZOOM_CLASS_BY_LEVEL: Readonly<Record<number, string>> = {
   150: "origin-top-left scale-150 w-2/3 [--esp-app-scale:1.5]",
 };
 
+// 100% を超える表示倍率では、拡大した枠が、layout の箱より下へはみ出す。その分だけ、画面は
+// 下へ送れるのに、アプリ上部のヘッダーの親の箱は短いままなので、リストの終わりのほうで、
+// ヘッダーが画面の上へ流れて消えていた。main の高さを、拡大後の高さに合わせる
+// （app-zoom.css）。100% 以下では、class を付けない（何も変えない）。
+const APP_ZOOM_ROOM_CLASS_BY_LEVEL: Readonly<Record<number, string>> = {
+  125: "esp-app-zoom-room-125",
+  150: "esp-app-zoom-room-150",
+};
+
 /**
  * 日付（またはイベント）を切り替えたら、列の一覧を先頭へ戻す（ECS-DEC-6 の⑤）。
  * 一覧より前に置く。一覧が同じ描画で行う「行へ送る」（検索からの移動）を、後から消さないため。
@@ -779,9 +788,20 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   const executeScrollRef = React.useRef<HTMLDivElement>(null);
   const candidateScrollRef = React.useRef<HTMLDivElement>(null);
   const editScrollResetKey = JSON.stringify([activeEventName, activeEventDate]);
+  // 表示倍率を掛けた枠を出しているとき（下の、日付のタブの中身）だけ、main の高さを合わせる。
+  const zoomFrameVisible = Boolean(
+    activeEventName && mainContentVisible && !isMapTab,
+  );
+  const zoomRoomClass = zoomFrameVisible
+    ? APP_ZOOM_ROOM_CLASS_BY_LEVEL[zoomLevel]
+    : undefined;
 
   return (
-    <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+    <main
+      className={`max-w-7xl mx-auto p-4 sm:p-6 lg:p-8${
+        zoomRoomClass ? ` ${zoomRoomClass}` : ""
+      }`}
+    >
       {activeTab === "eventList" && (
         <EventListScreen
           eventNames={Object.keys(eventLists).sort()}
