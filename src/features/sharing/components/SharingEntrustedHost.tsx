@@ -119,12 +119,14 @@ function EntrustedWindow({
   const [busy, setBusy] = React.useState<string | null>(null);
   const [failure, setFailure] = React.useState<string | null>(null);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  // Set again on every mount: under StrictMode the effects of a mount run
+  // twice, and a flag that is only cleared would stay cleared.
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   // While the window is open no change of a purchase state ends a trust;
   // the changes are judged when it is closed.
   React.useEffect(() => {

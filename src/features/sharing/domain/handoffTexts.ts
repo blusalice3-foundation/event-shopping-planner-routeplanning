@@ -427,9 +427,12 @@ export const PLACE_OTHER_GROUP_TEXT = "ホールまたは優先度が違う";
 export const PLACE_OTHER_GROUP_NOTE_TEXT =
   "薄い行は、受け取ったアイテムとホールまたは優先度が違うスペースです。その並びの中へは入れられません。";
 export const PLACE_LIST_HINT_TEXT =
-  "右のアイテムを、左の並びの入れたい位置へドラッグします。「上へ」「下へ」で位置を選び、「この位置に決める」を押しても決められます。";
+  "右のアイテムを、左の並びの入れたい位置へドラッグします。左の並びを押すか、「上へ」「下へ」で位置を選び、「この位置に決める」を押しても決められます。";
 export const PLACE_MAP_HINT_TEXT =
   "順路の線を押すと、その間へ入ります。番号を押すと、そのスペースの前か後かを選べます。";
+/** A press on the received item itself, or on a line that ends at it. */
+export const PLACE_MAP_NOW_TEXT =
+  "そこは、受け取ったアイテムのいまの位置です。別の線か番号を押すと、位置を変えられます。";
 /** A visit of the route, as the questions of the map name it. */
 export const placeMapVisitLabel = (order: number, space: string): string =>
   space === "" ? `${order}番` : `${order}番（${space}）`;

@@ -522,17 +522,20 @@ describe("planExternalRouteItems", () => {
       (source.eventLists.event as ShoppingItem[])[2].priorityLevel = "priority";
       const read = places(source);
       expect(read.dayKey).toBe(DAY1);
+      // The list as it is stored.
       expect(read.itemIds).toEqual(["1", "3", "7", "2", "8"]);
+      // The visits as the lists and the map show them: group by group, not
+      // in the stored order (the visit with a priority is stored second).
       expect(read.visits.map((visit) => [visit.space, visit.itemIds])).toEqual([
         ["A-1", ["1", "7"]],
-        ["A-3", ["3"]],
         ["B-2", ["2"]],
         ["B-8", ["8"]],
+        ["A-3", ["3"]],
       ]);
       const groups = read.visits.map((visit) => visit.group);
-      // East, east with a priority, west, west.
+      // East, west, west, east with a priority.
       expect(new Set(groups).size).toBe(3);
-      expect(groups[2]).toBe(groups[3]);
+      expect(groups[1]).toBe(groups[2]);
       expect(read.keys.get("6")).toBeUndefined();
       expect(read.mapName).toBe(MAP1);
       expect(read.mapData).toEqual(dayMap());
@@ -589,7 +592,9 @@ describe("planExternalRouteItems", () => {
       ]);
       // Before A-1, after A-1, after A-10: nowhere among the west hall's.
       expect(model.slots.map((slot) => slot.beforeRow)).toEqual([0, 1, 2]);
-      expect(model.current).toBeNull();
+      // Stored among the west hall's, the item is shown at the end of the
+      // east hall's: that is the slot it is in.
+      expect(model.current).toBe(2);
       const orders = model.slots.map((slot) => {
         const result = run(
           [place("3", slot.position, slot.referenceItemId)],

@@ -26,6 +26,7 @@ import {
   buildExecutionPlacementVisitKey,
   findExecutionPlacementGroupTailAnchor,
   isSameExecutionPlacementGroup,
+  projectExecutionPlacementVisits,
   type ExecutionPlacementContext,
 } from "../../../utils/executionPlacement";
 import { recordEntry, setOwnValue } from "../../../utils/ownRecord";
@@ -325,8 +326,12 @@ export interface ExternalRoutePlaces {
   dayKey: string;
   /** The items of the day, each with its hall. */
   items: ShoppingItem[];
-  /** The execute list of the day. */
+  /** The execute list of the day, in the order it is stored in. */
   itemIds: string[];
+  /**
+   * The visits in the order the lists and the map show them: hall by hall
+   * and priority by priority, as the order of the halls of the day says.
+   */
   visits: ExternalRoutePlaceVisit[];
   /** By item of the day: its visit key and its group. */
   keys: ReadonlyMap<string, { visit: string; group: string }>;
@@ -366,25 +371,22 @@ export function readExternalRoutePlaces(
   const itemIds = (recordEntry(days, dayKey) ?? []).filter((id) =>
     keys.has(id),
   );
-  const visits: ExternalRoutePlaceVisit[] = [];
-  const byKey = new Map<string, ExternalRoutePlaceVisit>();
-  for (const id of itemIds) {
-    const item = byId.get(id)!;
-    const { visit: key, group } = keys.get(id)!;
-    let visit = byKey.get(key);
-    if (!visit) {
-      visit = {
-        key,
-        group,
-        focusKey: buildExecutionVisitProjectionKey(item),
-        space: getSpaceKey(item.block, item.number),
-        itemIds: [],
-      };
-      byKey.set(key, visit);
-      visits.push(visit);
-    }
-    visit.itemIds.push(id);
-  }
+  // The stored order may mix the groups; the lists, the map and the numbers
+  // they show follow the projection, and so do the visits here.
+  const visits = projectExecutionPlacementVisits(
+    itemIds.map((id) => byId.get(id)!),
+    placement,
+    hallOrder,
+  ).map((visit): ExternalRoutePlaceVisit => {
+    const first = visit.items[0]!;
+    return {
+      key: visit.key,
+      group: keys.get(first.id)!.group,
+      focusKey: buildExecutionVisitProjectionKey(first),
+      space: getSpaceKey(first.block, first.number),
+      itemIds: [...visit.itemIds],
+    };
+  });
   return {
     dayKey,
     items,

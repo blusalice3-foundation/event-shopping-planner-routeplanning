@@ -80,6 +80,12 @@ const DRAG_START_PX = 6;
 /** Near the edge of the list a drag scrolls it. */
 const DRAG_SCROLL_EDGE_PX = 36;
 const DRAG_SCROLL_STEP_PX = 14;
+/**
+ * A button that cannot be pressed now looks so. These stay in the order of
+ * the keyboard (`aria-disabled`, not `disabled`), which the shared classes
+ * do not dim.
+ */
+const offClass = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const stateText = (model: PlaceModel | null): string | null => {
   if (!model || model.state === "absent") return PLACE_ABSENT_TEXT;
@@ -229,15 +235,43 @@ function PlaceList({
     onPointerCancel: endDrag,
   });
 
+  /**
+   * A press on a row chooses the place next to it (SHR-DEC-155): in front
+   * of the row on its upper half, after it on its lower half, as a drag
+   * over the row does. Nothing where the item cannot go.
+   */
+  const pressRow = (
+    index: number,
+    event: React.MouseEvent<HTMLLIElement>,
+  ): void => {
+    if (!free || busy) return;
+    if ((event.target as HTMLElement).closest("button")) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const want = event.clientY < box.top + box.height / 2 ? index : index + 1;
+    const found = model.slots.findIndex((slot) => slot.beforeRow === want);
+    if (found >= 0) onPending(found);
+  };
   const move = (step: number): void => {
     if (!free || busy) return;
     const from = pending ?? model.current ?? (step > 0 ? -1 : 0);
     onPending(Math.min(model.slots.length - 1, Math.max(0, from + step)));
   };
+  // The numbers of the execute list and of the map count the received item
+  // as a visit where it is now (SHR-DEC-154): so do the numbers here.
+  const nowBefore =
+    model.current === null
+      ? null
+      : (model.slots[model.current]?.beforeRow ?? null);
+  const numberOf = (index: number): number =>
+    index + 1 + (nowBefore !== null && index >= nowBefore ? 1 : 0);
   const slotMark = (index: number): React.ReactNode => {
     const slot: PlaceSlot | undefined = model.slots[index];
     if (!slot) return null;
     const chosen = shown === index;
+    const now = model.current === index;
+    const nowNumber = now && nowBefore !== null && (
+      <span className="font-mono">{nowBefore + 1}. </span>
+    );
     return (
       <li
         key={`slot-${index}`}
@@ -247,15 +281,22 @@ function PlaceList({
         className={
           chosen
             ? "my-0.5 rounded border-2 border-purple-700 bg-purple-50 px-1 py-0.5 text-xs font-bold text-purple-900 dark:bg-purple-950 dark:text-purple-100"
-            : "my-0.5 h-4 rounded border border-dashed border-slate-400"
+            : "my-0.5 h-6 cursor-pointer rounded border border-dashed border-slate-400 px-1 text-xs text-slate-500 dark:text-slate-400"
         }
         onClick={() => {
           if (!busy) onPending(index);
         }}
       >
+        {/* Where the item is now, while another place is looked at. */}
+        {!chosen && now && (
+          <>
+            {nowNumber}
+            {PLACE_SLOT_NOW_TEXT}
+          </>
+        )}
         {chosen && (
           <>
-            ▶{" "}
+            ▶ {nowNumber}
             {pending === null || pending === model.current
               ? PLACE_SLOT_NOW_TEXT
               : PLACE_SLOT_TEXT}
@@ -306,11 +347,12 @@ function PlaceList({
                   data-place-allowed={row.allowed}
                   className={`rounded px-1 py-0.5 text-xs ${
                     row.allowed
-                      ? "bg-slate-100 dark:bg-slate-700"
+                      ? `bg-slate-100 dark:bg-slate-700 ${free ? "cursor-pointer" : ""}`
                       : "text-slate-500 dark:text-slate-400"
                   }`}
+                  onClick={(event) => pressRow(index, event)}
                 >
-                  <span className="font-mono">{index + 1}.</span>{" "}
+                  <span className="font-mono">{numberOf(index)}.</span>{" "}
                   <span className="font-bold">{row.space}</span>{" "}
                   {!compact && (
                     <span>
@@ -389,7 +431,7 @@ function PlaceList({
           <div className="mt-2 flex flex-wrap gap-1">
             <button
               type="button"
-              className={buttonClass}
+              className={`${buttonClass} ${offClass}`}
               aria-disabled={!free || busy}
               data-place-action="up"
               onClick={() => move(-1)}
@@ -398,7 +440,7 @@ function PlaceList({
             </button>
             <button
               type="button"
-              className={buttonClass}
+              className={`${buttonClass} ${offClass}`}
               aria-disabled={!free || busy}
               data-place-action="down"
               onClick={() => move(1)}
@@ -407,7 +449,7 @@ function PlaceList({
             </button>
             <button
               type="button"
-              className={primaryButtonClass}
+              className={`${primaryButtonClass} ${offClass}`}
               aria-disabled={!free || busy || pending === null}
               data-place-action="confirm"
               onClick={() => {
@@ -506,12 +548,14 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  // Set again on every mount: under StrictMode the effects of a mount run
+  // twice, and a flag that is only cleared would stay cleared.
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   // A place chosen for one item, or in a list that has changed since, is
   // not a place of the next.
   const slotsKey = JSON.stringify([current, model?.slots]);
@@ -692,14 +736,6 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
           {state}
         </p>
       )}
-      {message !== null && (
-        <p
-          className="m-0 mt-1 shrink-0 font-bold"
-          data-testid="sharing-place-message"
-        >
-          {message}
-        </p>
-      )}
       {known.length === 0 || !model || !places ? (
         <p className="m-0 mt-2" data-testid="sharing-place-nothing">
           {known.length === 0 ? PLACE_NOTHING_TEXT : PLACE_LATER_TEXT}
@@ -748,6 +784,15 @@ const SharingPlaceScreen: React.FC<SharingPlaceScreenProps> = ({
             />
           </React.Suspense>
         </div>
+      )}
+      {/* Below the map and the list: what is said never moves them. */}
+      {message !== null && (
+        <p
+          className="m-0 mt-1 shrink-0 font-bold"
+          data-testid="sharing-place-message"
+        >
+          {message}
+        </p>
       )}
     </div>
   );

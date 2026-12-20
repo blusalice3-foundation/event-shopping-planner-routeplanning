@@ -346,10 +346,14 @@ test("a received item is counted, placed on the map and in the list, and leaves 
       position: { x: left + CELL + CELL / 2, y: top + 2 * CELL + CELL / 2 },
     });
   const side = place.getByTestId("sharing-place-map-side");
+  // What is asked is below the map: the map does not move when it comes.
+  const mapTop = (await canvas.boundingBox())!.y;
   await pressSpaceTwo();
   await expect(side).toContainText(
     "1番（東A-02a）の前と後の、どちらへ入れますか？",
   );
+  expect((await canvas.boundingBox())!.y).toBe(mapTop);
+  expect((await side.boundingBox())!.y).toBeGreaterThan(mapTop);
   // Nothing is placed by the press itself.
   expect(await savedExecuteList(member.page)).toEqual(ids([2, 3, 1]));
   await member.page.screenshot({
@@ -368,10 +372,10 @@ test("a received item is counted, placed on the map and in the list, and leaves 
   await expect(map).toHaveAttribute("data-place-map-ready", "true", {
     timeout: 30_000,
   });
-  // 後へ: after it. (The route is shown without the received item, so
-  // space 2 keeps its number.)
+  // 後へ: after it. (The route is shown with the received item where it is
+  // now, SHR-DEC-153: it is the first visit, and space 2 the second.)
   await pressSpaceTwo();
-  await expect(side).toContainText("1番（東A-02a）");
+  await expect(side).toContainText("2番（東A-02a）");
   await side.getByRole("button", { name: "後へ" }).click();
   await expectList(member.page, [2, 1, 3]);
   // The route of the member is sent as after any change of the list.
@@ -392,6 +396,19 @@ test("a received item is counted, placed on the map and in the list, and leaves 
     "true",
   );
   await member.page.screenshot({ path: testInfo.outputPath("place-list.png") });
+  // The numbers count the received item where it is now (SHR-DEC-154).
+  await expect(place.locator('[data-place-row="0"]')).toContainText("1.");
+  await expect(chosenSlot(member.page)).toContainText("2.");
+  await expect(place.locator('[data-place-row="1"]')).toContainText("3.");
+  // A press on a row chooses the place next to it (SHR-DEC-155): on its
+  // lower half, the place after it. Nothing is placed by the press itself.
+  const second = (await place.locator('[data-place-row="1"]').boundingBox())!;
+  await member.page.mouse.click(
+    second.x + second.width / 2,
+    second.y + second.height - 3,
+  );
+  await expect(chosenSlot(member.page)).toHaveAttribute("data-place-slot", "2");
+  expect(await savedExecuteList(member.page)).toEqual(ids([2, 1, 3]));
 
   // The received item is dragged from the right to the top of the list on
   // the left, and let go there.

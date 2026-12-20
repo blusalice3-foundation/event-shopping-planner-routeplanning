@@ -24,6 +24,7 @@ import {
   PLACE_MAP_HINT_TEXT,
   PLACE_MAP_NO_CELL_TEXT,
   PLACE_MAP_NO_ROUTE_TEXT,
+  PLACE_MAP_NOW_TEXT,
   PLACE_MAP_RECEIVED_LEGEND_TEXT,
   PLACE_MAP_SAME_PLACE_TEXT,
   PLACE_MAP_WAIT_TEXT,
@@ -38,11 +39,12 @@ const ZOOM_STEP = 20;
 const noCell = (): void => {};
 
 /**
- * The map of the day with the route of the execute list, as the smart
- * insertion of the map shows it (design 19.5): a press on a line of the route
- * puts the received item between the two visits of the line; a press on a
- * number asks whether it goes in front of that visit or after it
- * (SHR-DEC-109). The item's own space and the place the user last was at are
+ * The map of the day with the route of the execute list (design 19.5): a
+ * press on a line of the route puts the received item between the two visits
+ * of the line; a press on a number asks whether it goes in front of that
+ * visit or after it (SHR-DEC-109). The route holds the received item at the
+ * place it is in now, so it is drawn again whenever the place changes
+ * (SHR-DEC-153). The item's own space and the place the user last was at are
  * marked.
  *
  * Shows the hall of the item where the day has halls; an item the map does
@@ -94,8 +96,8 @@ export default function SharingPlaceMap({
     pending: MapRoutePoint[];
   } => {
     if (!usable) return { points: [], pending: [] };
-    const others = itemIds.filter((id) => {
-      if (id === itemId) return false;
+    // The received item too: the route shows it where it is now.
+    const shown = itemIds.filter((id) => {
       const entry = byId.get(id);
       if (!entry) return false;
       if (selectedHallId === "all") return true;
@@ -123,7 +125,7 @@ export default function SharingPlaceMap({
       ...common,
       itemIds: buildMapRouteExecuteItemIds({
         ...common,
-        executeModeItemIds: others,
+        executeModeItemIds: shown,
         hallOrder,
       }),
       requireCellInMap: selectedHallId !== "all",
@@ -169,19 +171,27 @@ export default function SharingPlaceMap({
   const [candidates, setCandidates] = React.useState<MapRoutePoint[]>([]);
   /** The visit of a pressed number: in front of it or after it is asked. */
   const [asked, setAsked] = React.useState<MapRoutePoint | null>(null);
-  // What was said of one item is not said of the next.
+  // What was said of one item, or of one route, is not said of the next.
+  // The route as its visits and their cells: a change of another member
+  // that leaves the route as it is takes no question away.
+  const routeKey = points
+    .map((point) => `${point.itemId}:${point.row}:${point.col}`)
+    .join("|");
   React.useEffect(() => {
     setRefusal(null);
     setCandidates([]);
     setAsked(null);
-  }, [itemId, points]);
+  }, [itemId, routeKey]);
 
   /** Whether the item may go next to a visit; says why when it may not. */
   const allowed = (anchorItemId: string): boolean => {
     const validation = validateMapSmartInsert({
       anchorItemId,
       pendingItemIds: [itemId],
-      routePoints: [...points, ...pending],
+      routePoints: [
+        ...points.filter((point) => point.itemId !== itemId),
+        ...pending,
+      ],
     });
     setCandidates([]);
     setAsked(null);
@@ -203,31 +213,83 @@ export default function SharingPlaceMap({
     if (!enabled || !allowed(anchorItemId)) return;
     setAsked(points.find((point) => point.itemId === anchorItemId) ?? null);
   };
+  /** The received item is there already: nothing is asked for. */
+  const sayNow = (): void => {
+    setCandidates([]);
+    setAsked(null);
+    setRefusal(PLACE_MAP_NOW_TEXT);
+  };
   const onHit = (hit: MapRouteHitResult): void => {
     if (!enabled) return;
-    // A line: between its two visits, which is after the first of them.
     if (hit.type === "line") {
+      // A line that begins or ends at the received item: where it is now.
+      const from = points.findIndex((point) => point.itemId === hit.fromItemId);
+      if (
+        hit.fromItemId === itemId ||
+        hit.segment.toItemId === itemId ||
+        (from >= 0 && points[from + 1]?.itemId === itemId)
+      ) {
+        sayNow();
+        return;
+      }
+      // Between its two visits, which is after the first of them.
       pick(hit.fromItemId, "after");
       return;
     }
+    // The received item is no visit to go next to.
+    const others = (
+      hit.duplicateCandidates.length > 0
+        ? hit.duplicateCandidates
+        : [{ itemId: hit.itemId, order: hit.order }]
+    ).filter((entry) => entry.itemId !== itemId);
+    if (others.length === 0) {
+      sayNow();
+      return;
+    }
     // Several visits at one number: which of them is asked.
-    if (hit.duplicateCandidates.length > 1) {
-      const ids = new Set(hit.duplicateCandidates.map((entry) => entry.itemId));
+    if (others.length > 1) {
+      const ids = new Set(others.map((entry) => entry.itemId));
       setRefusal(null);
       setAsked(null);
       setCandidates(points.filter((point) => ids.has(point.itemId)));
       return;
     }
-    ask(hit.itemId);
+    ask(others[0]!.itemId);
   };
 
+  /** A press on nothing takes back what was said of the press before. */
+  const clearRefusal = (): void => setRefusal(null);
   const cellOf = (id: string | null): { row: number; col: number } | null => {
     const entry = id === null ? undefined : byId.get(id);
     return entry
       ? (resolveMapRouteCellForItem({ mapData, item: entry })?.cell ?? null)
       : null;
   };
-  const received = cellOf(itemId);
+  // The map draws when it is rendered, not when its container changes size:
+  // after a resized window or a turned phone the old picture would be shown
+  // stretched, and a press would not meet what is seen. The size is followed
+  // here, and the marked cell is handed over anew so that the map draws again.
+  const frame = React.useRef<HTMLDivElement>(null);
+  const [frameSize, setFrameSize] = React.useState("");
+  React.useEffect(() => {
+    const element = frame.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      setFrameSize(`${element.clientWidth}x${element.clientHeight}`),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const receivedCell = cellOf(itemId);
+  const receivedRow = receivedCell?.row ?? null;
+  const receivedCol = receivedCell?.col ?? null;
+  const received = React.useMemo(() => {
+    // A new object for each size of the container.
+    void frameSize;
+    return receivedRow === null || receivedCol === null
+      ? null
+      : { row: receivedRow, col: receivedCol };
+  }, [receivedRow, receivedCol, frameSize]);
   const here = cellOf(hereItemId);
 
   const trouble =
@@ -282,6 +344,32 @@ export default function SharingPlaceMap({
           </button>
         </span>
       </div>
+      <div
+        ref={frame}
+        className="relative mt-1 min-h-0 flex-1 overflow-hidden rounded border border-slate-300 dark:border-slate-600"
+      >
+        <MapCanvas
+          mapData={hallRoute?.strictFilteredMapData ?? mapData}
+          mapName={places.mapName ?? ""}
+          eventDate={dayName}
+          items={items}
+          executeModeItemIds={itemIds}
+          zoomLevel={zoom}
+          onZoomChange={setZoom}
+          isRouteVisible={ready}
+          forceRouteVisible={ready}
+          routePointsOverride={ready ? points : []}
+          routeSegmentsOverride={ready ? segments : []}
+          routeInsertSelectionActive={ready && enabled}
+          onRouteInsertHit={onHit}
+          onRouteInsertMiss={clearRefusal}
+          onCellClick={noCell}
+          selectedHall={hallRoute ? hall : undefined}
+          highlightedCell={here}
+          markedCell={received}
+        />
+      </div>
+      {/* Below the map: what is said and asked never moves the map. */}
       {trouble !== null && (
         <p
           className="m-0 mt-1 shrink-0"
@@ -345,27 +433,6 @@ export default function SharingPlaceMap({
           </button>
         </div>
       )}
-      <div className="relative mt-1 min-h-0 flex-1 overflow-hidden rounded border border-slate-300 dark:border-slate-600">
-        <MapCanvas
-          mapData={hallRoute?.strictFilteredMapData ?? mapData}
-          mapName={places.mapName ?? ""}
-          eventDate={dayName}
-          items={items}
-          executeModeItemIds={itemIds}
-          zoomLevel={zoom}
-          onZoomChange={setZoom}
-          isRouteVisible={ready}
-          forceRouteVisible={ready}
-          routePointsOverride={ready ? points : []}
-          routeSegmentsOverride={ready ? segments : []}
-          routeInsertSelectionActive={ready && enabled}
-          onRouteInsertHit={onHit}
-          onCellClick={noCell}
-          selectedHall={hallRoute ? hall : undefined}
-          highlightedCell={here}
-          markedCell={received}
-        />
-      </div>
     </div>
   );
 }

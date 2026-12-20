@@ -89,12 +89,14 @@ export default function SharingHandoffGiveDialog({
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  // Set again on every mount: under StrictMode the effects of a mount run
+  // twice, and a flag that is only cleared would stay cleared.
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   React.useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
   }, []);

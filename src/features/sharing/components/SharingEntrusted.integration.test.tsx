@@ -737,6 +737,23 @@ describe("the screen that decides the place of a received item", () => {
     expect(chosenSlot()).toHaveAttribute("data-place-slot", "3");
     expect(chosenSlot()).toHaveAttribute("data-place-current", "true");
     expect(placeAction("confirm")).toHaveAttribute("aria-disabled", "true");
+    // The numbers count the item where it is now, as the execute list and
+    // the map do (SHR-DEC-154): it is the fourth visit.
+    const numbers = (): string[] =>
+      [...placeScreen().querySelectorAll("[data-place-row]")].map(
+        (row) => row.textContent?.match(/^\d+\./)?.[0] ?? "",
+      );
+    expect(numbers()).toEqual(["1.", "2.", "3.", "5."]);
+    expect(chosenSlot()).toHaveTextContent("4.");
+    // Another place is looked at: the numbers stay, and so does the mark of
+    // where the item is.
+    await press(placeAction("up"));
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "2");
+    expect(chosenSlot()).not.toHaveTextContent("4.");
+    expect(numbers()).toEqual(["1.", "2.", "3.", "5."]);
+    expect(
+      placeScreen().querySelector('[data-place-current="true"]'),
+    ).toHaveTextContent("4.");
   });
 
   it("places the item with 上へ and この位置に決める", async () => {
@@ -789,6 +806,89 @@ describe("the screen that decides the place of a received item", () => {
     expect(chosenSlot()).toHaveAttribute("data-place-slot", "2");
     await press(placeAction("confirm"));
     expect(listOf(member)).toEqual(["b", "c", "a", "d", "e"]);
+  });
+
+  it("chooses the place next to a pressed row: in front of it on its upper half, after it on its lower half (SHR-DEC-155)", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+    const row = (index: number): HTMLElement => {
+      const found = placeScreen().querySelector<HTMLElement>(
+        `[data-place-row="${index}"]`,
+      )!;
+      found.getBoundingClientRect = () => ({ top: 100, height: 20 }) as DOMRect;
+      return found;
+    };
+    const pressAt = async (index: number, clientY: number): Promise<void> => {
+      fireEvent.click(row(index), { clientY });
+      await settleAll();
+    };
+
+    // あ-03a is the second row: its upper half is the place in front of it.
+    await pressAt(1, 104);
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "1");
+    await pressAt(1, 116);
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "2");
+    // Nothing is changed before the place is confirmed.
+    expect(listOf(member)).toEqual(["b", "c", "d", "a", "e"]);
+    // The row of another group: only its upper half borders a place.
+    await pressAt(3, 116);
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "2");
+    await pressAt(3, 104);
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "3");
+    await pressAt(0, 104);
+    expect(chosenSlot()).toHaveAttribute("data-place-slot", "0");
+    await press(placeAction("confirm"));
+    expect(listOf(member)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("goes on taking presses after a place was decided, also where the effects of a mount run twice", async () => {
+    // StrictMode, as the development server mounts the application.
+    render(
+      <React.StrictMode>
+        <Screen target={member} uid="member" />
+      </React.StrictMode>,
+    );
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    await press(placeAction("up"));
+    await press(placeAction("confirm"));
+    expect(listOf(member)).toEqual(["b", "c", "a", "d", "e"]);
+    // The answer came back to the screen: it says so and is not busy.
+    expect(screen.getByTestId("sharing-place-message")).toHaveTextContent(
+      placeDoneText(A_LABEL),
+    );
+    expect(placeAction("up")).toHaveAttribute("aria-disabled", "false");
+
+    await press(placeAction("up"));
+    await press(placeAction("confirm"));
+    expect(listOf(member)).toEqual(["b", "a", "c", "d", "e"]);
+  });
+
+  it("shows as such the buttons that cannot be pressed, and says what happened below the list", async () => {
+    render(<Screen target={member} uid="member" />);
+    await receive("a");
+    await openWindow();
+    await press(rowAction("place"));
+    await toList();
+
+    // No place is chosen yet: the button is there for the keyboard, dimmed.
+    expect(placeAction("confirm")).toHaveAttribute("aria-disabled", "true");
+    for (const action of ["up", "down", "confirm"] as const)
+      expect(placeAction(action).className).toContain(
+        "aria-disabled:opacity-50",
+      );
+    await press(placeAction("up"));
+    await press(placeAction("confirm"));
+    const position = screen
+      .getByTestId("sharing-place-route")
+      .compareDocumentPosition(screen.getByTestId("sharing-place-message"));
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("places the item after the visit chosen on the map", async () => {

@@ -46,12 +46,14 @@ export default function SharingHandoffTake({
   const messageRef = React.useRef<HTMLParagraphElement>(null);
   const moveFocus = React.useRef(false);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  // Set again on every mount: under StrictMode the effects of a mount run
+  // twice, and a flag that is only cleared would stay cleared.
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   // The button leaves once the offer is made: the focus goes to the answer.
   // While the screen that decides the item's place is open, the focus stays
   // in that screen, and comes here once it is closed.

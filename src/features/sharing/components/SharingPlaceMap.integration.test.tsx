@@ -19,6 +19,7 @@ import {
   PLACE_MAP_CANCEL_LABEL,
   PLACE_MAP_NO_CELL_TEXT,
   PLACE_MAP_NO_ROUTE_TEXT,
+  PLACE_MAP_NOW_TEXT,
   PLACE_MAP_WAIT_TEXT,
   PLACE_MAP_ZOOM_IN_LABEL,
   PLACE_MAP_ZOOM_OUT_LABEL,
@@ -137,12 +138,13 @@ beforeEach(() => {
 });
 
 describe("the map that places a received item", () => {
-  it("shows the route of the list without the item, and marks the item's space and the place the user was at", () => {
-    renderMap(["a", "b", "c"], "c", { hereItemId: "b" });
+  it("shows the route of the list with the item where it is now (SHR-DEC-153), and marks the item's space and the place the user was at", () => {
+    renderMap(["a", "c", "b"], "c", { hereItemId: "b" });
 
     expect(root()).toHaveAttribute("data-place-map-ready", "true");
     expect(map().routePointsOverride?.map((point) => point.itemId)).toEqual([
       "a",
+      "c",
       "b",
     ]);
     expect(map().routeSegmentsOverride).toEqual([{ id: "segment" }]);
@@ -270,7 +272,8 @@ describe("the map that places a received item", () => {
   });
 
   it("says so when the list has no route to press", () => {
-    renderMap(["a", "c"], "c");
+    // The received item is the only visit of the route.
+    renderMap(["c"], "c");
     expect(screen.getByTestId("sharing-place-map-trouble")).toHaveTextContent(
       PLACE_MAP_NO_ROUTE_TEXT,
     );
@@ -278,6 +281,130 @@ describe("the map that places a received item", () => {
       params: { includeMapInsertRoute: false },
     });
     expect(map().routeInsertSelectionActive).toBe(false);
+  });
+
+  it("has a route to press with one other visit: the item is a visit of the route", () => {
+    const onPick = renderMap(["a", "c"], "c");
+    expect(root()).toHaveAttribute("data-place-map-ready", "true");
+    expect(map().routeInsertSelectionActive).toBe(true);
+    number("a", 0);
+    fireEvent.click(
+      within(side()).getByRole("button", { name: PLACE_MAP_BEFORE_LABEL }),
+    );
+    expect(onPick).toHaveBeenCalledWith("a", "before");
+  });
+
+  it("says that the item is there already on a press on its own number or on a line that ends at it", () => {
+    const onPick = renderMap(["a", "c", "b"], "c");
+    const refusal = () => screen.getByTestId("sharing-place-map-refusal");
+    // Its own number.
+    number("c", 1);
+    expect(refusal()).toHaveTextContent(PLACE_MAP_NOW_TEXT);
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
+    // A press on nothing takes that back.
+    act(() => map().onRouteInsertMiss?.({ kind: "blank" }));
+    expect(screen.queryByTestId("sharing-place-map-refusal")).toBeNull();
+    // The line from the visit before it, and the line to the visit after it.
+    hit({ type: "line", fromItemId: "a", segment: {} as never });
+    expect(refusal()).toHaveTextContent(PLACE_MAP_NOW_TEXT);
+    act(() => map().onRouteInsertMiss?.({ kind: "cell" }));
+    hit({ type: "line", fromItemId: "c", segment: {} as never });
+    expect(refusal()).toHaveTextContent(PLACE_MAP_NOW_TEXT);
+    act(() => map().onRouteInsertMiss?.({ kind: "cell" }));
+    hit({
+      type: "line",
+      fromItemId: "x",
+      segment: { toItemId: "c" } as never,
+    });
+    expect(refusal()).toHaveTextContent(PLACE_MAP_NOW_TEXT);
+    expect(onPick).not.toHaveBeenCalled();
+    // Another visit of the route is asked about as before.
+    number("b", 2);
+    expect(screen.queryByTestId("sharing-place-map-refusal")).toBeNull();
+    expect(side()).toHaveTextContent(placeMapSideText("3番（あ-02a）"));
+  });
+
+  it("asks about the other visit where the item shares a number with one", () => {
+    const onPick = renderMap(["a", "c", "b"], "c");
+    hit({
+      type: "marker",
+      itemId: "a",
+      order: 0,
+      duplicateCandidates: [
+        { itemId: "a", order: 0 },
+        { itemId: "c", order: 1 },
+      ],
+    });
+    // The item itself is no choice: the one other visit is asked about.
+    expect(screen.queryByTestId("sharing-place-map-candidates")).toBeNull();
+    expect(side()).toHaveTextContent(placeMapSideText("1番（あ-01a）"));
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("keeps a question while the list is read again unchanged, and drops it when the route changes", () => {
+    const again = (itemIds: string[]) => (
+      <SharingPlaceMap
+        places={places(itemIds)}
+        itemId="c"
+        hereItemId={null}
+        enabled
+        onPick={() => {}}
+      />
+    );
+    const view = render(again(["a", "b", "c"]));
+    number("b", 1);
+    expect(side()).toBeInTheDocument();
+    // A change of another member: the list is read again, the route is the same.
+    view.rerender(again(["a", "b", "c"]));
+    expect(side()).toHaveTextContent(placeMapSideText("2番（あ-02a）"));
+    // The route itself changed: the question was about another route.
+    view.rerender(again(["b", "a", "c"]));
+    expect(screen.queryByTestId("sharing-place-map-side")).toBeNull();
+  });
+
+  it("has the map drawn again when the size of its container changes", () => {
+    let resized: (() => void) | null = null;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    try {
+      renderMap(["a", "b", "c"], "c");
+      const before = map().markedCell;
+      const container = screen.getByTestId("fake-map").parentElement!;
+      Object.defineProperty(container, "clientWidth", { value: 640 });
+      Object.defineProperty(container, "clientHeight", { value: 360 });
+      act(() => resized?.());
+      // The same cell as a new object: the map takes that as a reason to draw.
+      expect(map().markedCell).toEqual(before);
+      expect(map().markedCell).not.toBe(before);
+      // The same size again is no reason.
+      const after = map().markedCell;
+      act(() => resized?.());
+      expect(map().markedCell).toBe(after);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says and asks below the map, so that the map does not move", () => {
+    renderMap(["a", "b", "p", "c"], "c");
+    const below = (testId: string): void => {
+      const position = screen
+        .getByTestId("fake-map")
+        .compareDocumentPosition(screen.getByTestId(testId));
+      expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    };
+    hit({ type: "marker", itemId: "p", order: 2, duplicateCandidates: [] });
+    below("sharing-place-map-refusal");
+    number("a", 0);
+    below("sharing-place-map-side");
   });
 
   it("waits for the route, and says what went wrong with it", () => {
