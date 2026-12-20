@@ -5533,7 +5533,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         <div key={group.groupId ?? `no-hall-${groupIndex}`} className="mb-4">
           {/* グループヘッダー */}
           <div
-            className={`esp-list-sticky-header sticky top-0 z-20 flex items-center justify-between overflow-hidden rounded-t-lg px-4 py-2 ${headerStyle.bgClass}`}
+            className={`esp-list-sticky-header sticky top-0 z-20 flex items-center justify-between overflow-hidden rounded-t-lg px-4 py-2 ${headerStyle.bgClass}${
+              // 実行モードの一覧は、画面全体で送る。100% を超える表示倍率では、見出しを
+              // 上へ留めない（ShoppingList.css）。
+              revealsOpenedSpace ? " esp-execute-section-heading" : ""
+            }`}
           >
             <svg
               aria-hidden="true"

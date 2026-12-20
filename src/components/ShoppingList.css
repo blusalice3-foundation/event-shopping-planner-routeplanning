@@ -172,8 +172,12 @@
    * 送るので、100% を超える倍率では、留める位置を届かない所まで上げて、留めない
    * （docs/execute-space-advance-scroll-plan-20261220.md の「尋ねずに決めた点」）。
    * 100% 以下では 0 のまま（留めた見出しは、アプリ上部のヘッダーの裏にある）。
+   *
+   * 「巡回順」の表示の区切りの見出し（.esp-execute-section-heading）も、同じ理由で、
+   * 100% を超える倍率では、画面の中ほどに浮いてアイテムに重なるので、留めない。
    */
-  .esp-execute-space-end-room .esp-list-sticky-header {
+  .esp-execute-space-end-room .esp-list-sticky-header,
+  .esp-execute-section-heading {
     top: min(0px, (1 - var(--esp-app-scale, 1)) * 10000000px);
   }
 }
