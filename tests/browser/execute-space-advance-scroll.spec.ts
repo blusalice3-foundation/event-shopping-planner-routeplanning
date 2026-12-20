@@ -405,3 +405,69 @@ test.describe("execute mode: the opened space stays in the middle", () => {
       expect(kinds.slice(kinds.indexOf("middle"))).not.toContain("top-edge");
     });
 });
+
+// 100% を超える倍率では、多くのスペースを開いたままリストの終わりまで送ると、アプリ上部の
+// ヘッダーが画面の上へ流れて消えていた（拡大した枠が、layout の箱より下へはみ出すため）。
+test.describe("the app header stays in place above 100% display scale", () => {
+  for (const { label, width, height } of [
+    { label: "PC", width: 1024, height: 768 },
+    { label: "smartphone", width: 375, height: 812 },
+  ])
+    for (const zoom of ["125", "150"])
+      test(`${label} width, ${zoom}%: the header stays at the top to the end of the list`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await openExecuteList(page);
+        await setZoom(page, zoom);
+
+        // 全部のスペースを開いたまま、一番下まで、少しずつ送る。
+        const samples = await page.evaluate(async () => {
+          const header = document.querySelector(
+            '[data-testid="app-shell-header"]',
+          )!;
+          const seen: { scrollY: number; top: number }[] = [];
+          // 後から描かれるスペースで全体の高さが変わるので、送れなくなるまで送る。
+          for (let previous = -1; scrollY !== previous; ) {
+            previous = scrollY;
+            seen.push({ scrollY, top: header.getBoundingClientRect().top });
+            scrollBy(0, innerHeight / 2);
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+          }
+          return {
+            end: document.documentElement.scrollHeight - innerHeight,
+            innerHeight,
+            seen,
+          };
+        });
+        // 変更前にヘッダーが流れた長さ（画面の高さの何倍も）を、一番下まで送ったこと。
+        expect(samples.end).toBeGreaterThan(samples.innerHeight * 3);
+        expect(samples.seen.at(-1)!.scrollY).toBeGreaterThan(samples.end - 2);
+        for (const sample of samples.seen)
+          expect(
+            Math.abs(sample.top),
+            `scrollY ${sample.scrollY} でのヘッダーの上端`,
+          ).toBeLessThanOrEqual(1);
+      });
+
+  test("edit mode still does not scroll the window at 125% and 150%", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openExecuteList(page);
+    await page.getByRole("button", { name: "編集モード", exact: true }).click();
+    await expect(page.locator("[data-list-scroll-container]")).toHaveCount(2);
+    for (const zoom of ["125", "150"]) {
+      await setZoom(page, zoom);
+      const extent = await page.evaluate(() => ({
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight,
+      }));
+      expect(
+        extent.scrollHeight,
+        `${zoom}% の画面全体の高さ`,
+      ).toBeLessThanOrEqual(extent.innerHeight + 1);
+    }
+  });
+});
