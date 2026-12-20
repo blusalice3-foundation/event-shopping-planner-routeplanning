@@ -725,6 +725,7 @@ release build に対して、4並列・各16回。48回。再試行なし）。
   （`652dc4c`）は、この file に触れていない。
 - 影響：`quality.yml` の91行目が、この検査を流す。このまま PR を出すと、CI が、ここで落ちる見込みである。
 - 共有の画面の code なので、この session では直していない。直すかどうかと、だれが直すかは、別に決める。
+  → **利用者の指示で、この session で直した（17.8）。**
 
 #### 性能の測定（`npm run test:browser:short`。03:25〜03:48）
 
@@ -798,3 +799,44 @@ runner が実行しなかった3群の状態を知るために、`a29f57f` の�
 - 診断と検査の log は、`artifacts/dnd-selection-rendering/diagnostic/2026-12-21-row-retention-a29f57f/`
   （git の対象外）へ写した。
 - 一時の作業ツリー `D:\esp-rr-perf` は、遅くなった所を調べるときに使えるので、残してある（不要なら消す）。
+
+### 17.8 直し：`verify:csp-policy` の失敗（2026-12-21。`497b96e`。利用者の指示）
+
+17.7 の「検査の失敗」を、画面の動きを変えずに直した。
+
+- 原因：共有の「受け取ったアイテムの位置を決める」画面で、アイテムを引きずっている間に出す札の位置を、JSX の
+  `style` 属性（`left`・`top`）で決めていた。この app は、CSP で inline の style を禁じていて、検査
+  （`scripts/verify-csp-policy.mjs`）は、製品の code に `style` 属性があると落ちる。
+- 直し（`src/features/sharing/components/SharingPlaceScreen.tsx` の札の1か所だけ）：`style` 属性をやめ、位置を
+  `data-layout-left`・`data-layout-top` の属性と、`esp-layout-left`・`esp-layout-top` の class で決める形にした。
+  これは、ほかの引きずりの札（`VisitListPanel.tsx`）や、行の menu（`ShoppingItemCard.tsx`）と同じ方式で、
+  `src/styles/runtime-layout.css` と `runtimeLayoutCompatibility.ts` が、属性の値を位置へ反映する。試験から
+  札を見つけるために、`data-testid="sharing-place-ghost"` を足した。
+- 変えていないもの：札の見た目（色・枠・大きさ）、位置（指の8px 上・横は真ん中）、引きずりの動き、検査の
+  script と規則、CSP の設定。リストの行・地図・集中モード・`App.tsx` には、触れていない。
+- 足した試験：
+  - `SharingEntrusted.integration.test.tsx` に1件。引きずると、札に位置の属性と class が付き、`style` 属性が
+    無いこと、指を動かすと位置が変わること、やめると札が消えること。
+  - `tests/sharing-browser/sharing-entrusted-place.spec.ts` の、引きずって位置を決める試験へ、確認を足した。
+    実際の browser で、札の下辺の真ん中が、pointer の8px 上（誤差 1px 以内）にあること。`style` 属性が無いこと。
+
+確かめた結果（`497b96e` の内容。commit の前の作業ツリーで流した）：
+
+| 検査                                                                | 結果                         |
+| ------------------------------------------------------------------- | ---------------------------- |
+| `npm run verify:csp-policy`                                         | 通過（直す前は失敗）         |
+| `npm run typecheck`                                                 | 通過                         |
+| `npx eslint . --max-warnings 0`（`.claude/` を除く）                | 通過                         |
+| `npx prettier --check`（`format:check` の対象。`.claude/` を除く）  | 通過                         |
+| `npm run test:encoding`                                             | 通過                         |
+| `npm run verify:architecture`／`verify:test-project-membership`     | 通過                         |
+| `npm run test:unit`                                                 | 通過（4,713件。対象外 72件） |
+| `npm run test:integration`                                          | 通過（1,941件。対象外 88件） |
+| `npm run test:sharing-browser -- …/sharing-entrusted-place.spec.ts` | 通過（2件。emulator）        |
+
+- 画面の試験が引きずりの途中で撮った画像で、札が、pointer の少し上に出ていることを、目でも確かめた。
+- 確かめていない点：`test:sharing-browser` の残りの spec、`test:sharing-rules`、`test:sharing-client`、
+  `test:worker`、一般機能の画面の試験、`test:a11y` は、この直しの後には流していない（17.7 で、直す前の
+  `a29f57f` では通っている）。実際のスマートフォンでの指の引きずりは、確かめていない。属性を位置へ反映する
+  2つの道（browser が属性を直接読む道と、古い browser 用の補いの道）のうち、試験の Chromium が通る道だけを
+  確かめた。性能は、17.7 のとおり不合格のままである（この直しでは、測っていない）。
