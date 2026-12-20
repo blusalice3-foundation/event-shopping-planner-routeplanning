@@ -1,5 +1,8 @@
 import {
   defaultRangeExtractor,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
   useWindowVirtualizer,
   type Range,
   type VirtualItem,
@@ -17,6 +20,10 @@ import type {
   ShoppingListRow,
 } from "../model/buildListRows";
 import type { ListScrollRequest } from "../controller/listController";
+import {
+  findListScrollContainer,
+  listScrollContainerScale,
+} from "../scroll/listScrollContainer";
 import { getShoppingListRowAccessibilityAttributes } from "./rowAccessibility";
 
 export interface VirtualListWindow {
@@ -132,6 +139,69 @@ const assignRef = <T,>(
   }
 };
 
+// 「全部見えている」と見なすときの、端の誤差（小数点以下の位置の丸め）。
+const COLUMN_VISIBILITY_TOLERANCE_PX = 1;
+
+type WindowVirtualizerOptions = Parameters<
+  typeof useWindowVirtualizer<HTMLDivElement>
+>[0];
+
+/**
+ * 列の入れ物の中での、一覧の上端の位置（入れ物のスクロールの長さ。表示倍率を掛ける前）。
+ */
+const resolveScrollMarginInContainer = (
+  rootElement: HTMLElement,
+  container: HTMLElement,
+): number =>
+  (rootElement.getBoundingClientRect().top -
+    container.getBoundingClientRect().top) /
+    listScrollContainerScale(container) -
+  container.clientTop +
+  container.scrollTop;
+
+/**
+ * 列の入れ物をスクロールの対象にするための設定。入れ物が無ければ、何も上書きしない。
+ * useWindowVirtualizer は、これらの設定を渡すと window の代わりに使う。型は window 用なので、
+ * 要素用の関数を、ここでだけ window 用の型として渡す。
+ */
+const resolveColumnContainerOptions = (
+  container: HTMLElement | null,
+): Partial<WindowVirtualizerOptions> =>
+  container
+    ? ({
+        getScrollElement: () => container,
+        observeElementRect,
+        observeElementOffset,
+        scrollToFn: elementScroll,
+        initialOffset: () => container.scrollTop,
+      } as unknown as Partial<WindowVirtualizerOptions>)
+    : {};
+
+/**
+ * 行が、列の入れ物の見えている範囲に全部入っているか。入れ物が無い（window でスクロールする）
+ * とき、行が描かれていないときは false（これまでどおり、スクロールの要求を処理する）。
+ */
+const isRowFullyVisibleInColumnContainer = (
+  rootElement: HTMLElement | null,
+  rowKey: string,
+): boolean => {
+  const container = findListScrollContainer(rootElement);
+  if (!rootElement || !container) return false;
+  const rowElement = Array.from(
+    rootElement.querySelectorAll<HTMLElement>(
+      ".esp-virtual-list-row[data-row-key]",
+    ),
+  ).find((element) => element.dataset.rowKey === rowKey);
+  if (!rowElement) return false;
+  const row = rowElement.getBoundingClientRect();
+  const visible = container.getBoundingClientRect();
+  return (
+    row.height > 0 &&
+    row.top >= visible.top - COLUMN_VISIBILITY_TOLERANCE_PX &&
+    row.bottom <= visible.bottom + COLUMN_VISIBILITY_TOLERANCE_PX
+  );
+};
+
 interface MeasuredVirtualRowProps {
   readonly modelRow: ShoppingListRow;
   readonly virtualItem: VirtualItem;
@@ -219,9 +289,18 @@ const RuntimeVirtualListRenderer = ({
     [estimateSizePx],
   );
 
-  const scrollMargin = rootElement
-    ? rootElement.getBoundingClientRect().top + window.scrollY
-    : 0;
+  // 編集モードでは、一覧は列の入れ物の中でスクロールする。入れ物があれば、window の代わりに
+  // 入れ物のスクロールを見る（無ければ、これまでどおり window）。
+  const scrollContainer = findListScrollContainer(rootElement);
+  const scrollMargin = !rootElement
+    ? 0
+    : scrollContainer
+      ? resolveScrollMarginInContainer(rootElement, scrollContainer)
+      : rootElement.getBoundingClientRect().top + window.scrollY;
+  const scrollElementOptions = useMemo(
+    () => resolveColumnContainerOptions(scrollContainer),
+    [scrollContainer],
+  );
   const initialRect = useMemo(
     () => ({
       width: typeof window === "undefined" ? 0 : window.innerWidth,
@@ -239,6 +318,7 @@ const RuntimeVirtualListRenderer = ({
     overscan,
     rangeExtractor,
     scrollMargin,
+    ...scrollElementOptions,
   });
   const virtualItems = virtualizer.getVirtualItems();
   const rowKeySignature = useMemo(
@@ -348,7 +428,16 @@ const RuntimeVirtualListRenderer = ({
     }
     signal?.addEventListener("abort", cancel, { once: true });
     const rowIndex = rowIndexByKey.get(scrollRequest.rowKey);
-    if (rowIndex !== undefined) {
+    // 列の入れ物の中で、行がすでに全部見えているときは、「近い所へ」の要求では送らない
+    // （scrollIntoView の nearest と同じ）。TanStack の "auto" は、端にちょうど接している行を
+    // 「見えていない」と扱い、最後の行では下の余白の分だけ列を送ってしまう。
+    const alreadyVisible =
+      scrollRequest.alignment === "nearest" &&
+      isRowFullyVisibleInColumnContainer(
+        rootElementRef.current,
+        scrollRequest.rowKey,
+      );
+    if (rowIndex !== undefined && !alreadyVisible) {
       virtualizer.scrollToIndex(rowIndex, {
         align:
           scrollRequest.alignment === "nearest"
