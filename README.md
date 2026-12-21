@@ -714,6 +714,8 @@ cleanなworktreeでpreviewを停止した後、`npm run test:release-a-rollback`
 
 2026-12-21のユーザー指定により、`shopping` の `concentrated=true` の8条件で使う測定用の data は、1つの訪問先（同じスペース）へ集めるアイテムを50にします（それより前は、150アイテムで140、500アイテムで490）。1つの訪問先に140や490のアイテムがあることは、実際の運用では起きないためです。残りのアイテムは1アイテムずつ別の訪問先にします。操作・回数・時間基準・対象条件は変えません。data が違うので、変更前の記録を変更後の合格証拠や前後比較に使いません。数の定義は `tests/browser/shopping-operation-sampling.ts` の `concentratedVisitItemCount` です。
 
+同じ2026-12-21のユーザー指定により、性能4群で測る一覧のアイテム数を固定しました。`shopping`／`range`／`drag` は50アイテム、`transfer` は100アイテムです。150／500品目の条件は測定から外し、必須の測定は全104ケース（`shopping` 8・`range` 8・`drag` 4・`transfer` 84）になりました（それより前は全144ケース）。`shopping` の `concentrated=true` の data は、50アイテムのうち40を1つの訪問先へ集め、残りの10を1アイテムずつ別の訪問先にします。`range` の「スマートフォンの1列の一覧」（`virtual`）は、80行以上で働く作りなので、測定から外しました（機能の試験は残しています）。操作・回数・時間基準・終了点は変えていません。1,500品目の任意診断は残しています。一覧の大きさが違うので、変更前の記録を変更後の合格証拠や前後比較に使いません。件の一覧の定義は[測定する件の一覧](scripts/shopping-performance-case-inventory.mjs)です。
+
 2026-10-28の最新ユーザー指定により、D&D・選択・描画改善プランに直接関連する動作だけ、中央値・95%点ともに160.0ms以下を通過基準とします。変更・追加する操作の内容から、次の性能試験群を選んでください。
 
 | 性能試験群                    | 対象                                |      中央値 |       95%点 |                      測定回数 |
@@ -723,14 +725,14 @@ cleanなworktreeでpreviewを停止した後、`npm run test:release-a-rollback`
 
 通常6操作など本プランの対象外の動作は、計画書に回帰確認として掲載されている場合も従来の65.0ms／100ms基準を維持します。保存完了時間は操作反応と分けた補助指標です。
 
-2026-10-30の最新ユーザー指定により、PRとmainへのpushの通常CIでは性能4群を測定せず、一般機能のブラウザテストを実行します。毎回の実装完了に性能測定を必須とはせず、必要なときに手動で測定します。2026-12-08のユーザー指定により、実装完了判定の標準は `short` の全144ケース・各5回です。`completion` の各10回も完了判定に使え、前後比較には `completion` を使用します。各2回の `pr` profileは過去の記録と明示実行用に保持し、性能runnerの既定は引き続き `completion` です。
+2026-10-30の最新ユーザー指定により、PRとmainへのpushの通常CIでは性能4群を測定せず、一般機能のブラウザテストを実行します。毎回の実装完了に性能測定を必須とはせず、必要なときに手動で測定します。2026-12-08のユーザー指定により、実装完了判定の標準は `short` の各5回です（2026-12-21 からは全104ケース。それより前は全144ケース）。`completion` の各10回も完了判定に使え、前後比較には `completion` を使用します。各2回の `pr` profileは過去の記録と明示実行用に保持し、性能runnerの既定は引き続き `completion` です。
 
 - `npm run test:browser:functional`／`npm run test:browser:pr`: 日常・CIの一般機能テスト。性能4群と1,500品目の任意診断を除外します。
-- `npm run test:browser:completion`: 必要時の手動測定。一般機能と、性能4群・全144ケースの各10回測定を実行します。一般機能のテストは4並列で実行します（2026-12-04 変更。`npm run test:browser:functional`／`test:browser:pr` も4並列。GitHub Actions 上だけは、workflow の指定で1並列）。この runner の一般機能の部分だけは、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で並列数を変えられます。性能4群はこの指定の影響を受けず、常に1並列・再試行なしで測定します。
-- `npm run test:browser:short`: 5回の測定（2026-12-08 追加）。一般機能と、性能4群・全144ケースの各5回測定を実行します。時間基準・対象条件・1並列・再試行なしは `completion` と同じです。同日のユーザー指定により、実装完了判定の標準はこの5回の測定です（合格を完了判定の証拠に使えます）。10回より、まれに起きる遅れを拾いにくい点に注意してください。5回の記録は10回の記録と混ぜません。前後比較は、`completion`（各10回）の記録どうしで行います。
+- `npm run test:browser:completion`: 必要時の手動測定。一般機能と、性能4群・全104ケースの各10回測定を実行します。一般機能のテストは4並列で実行します（2026-12-04 変更。`npm run test:browser:functional`／`test:browser:pr` も4並列。GitHub Actions 上だけは、workflow の指定で1並列）。この runner の一般機能の部分だけは、環境変数 `ESP_FUNCTIONAL_WORKERS`（1～99）で並列数を変えられます。性能4群はこの指定の影響を受けず、常に1並列・再試行なしで測定します。
+- `npm run test:browser:short`: 5回の測定（2026-12-08 追加）。一般機能と、性能4群・全104ケースの各5回測定を実行します。時間基準・対象条件・1並列・再試行なしは `completion` と同じです。同日のユーザー指定により、実装完了判定の標準はこの5回の測定です（合格を完了判定の証拠に使えます）。10回より、まれに起きる遅れを拾いにくい点に注意してください。5回の記録は10回の記録と混ぜません。前後比較は、`completion`（各10回）の記録どうしで行います。
 - `npm run test:browser`: 性能を含む手動実行用の互換コマンド。`ESP_PERFORMANCE_PROFILE` でprofileを選択し、未指定なら10回です。通常CIからは呼びません。
 
-開発中に短時間で傾向を確認する場合は、`npm run test:performance:quick` を使用してください。性能4群の代表5ケースを既存の `pr` profile（各2回）で実行し、一般機能テストは含めません。500品目の通常買い物（地図ありPC）・長い範囲選択（スマートフォンvirtual）・touchグループ移動・実用負荷でのtouch列間移動（response／frame）を選びます。`npm run test:performance:quick -- range` のように `shopping`／`range`／`drag`／`transfer` を指定すると、その群だけ実行できます。
+開発中に短時間で傾向を確認する場合は、`npm run test:performance:quick` を使用してください。性能4群の代表5ケースを既存の `pr` profile（各2回）で実行し、一般機能テストは含めません。50アイテムの通常買い物（地図ありPC）・長い範囲選択（スマートフォン・`auto`）・touchグループ移動・実用負荷でのtouch列間移動（100アイテム。response／frame）を選びます（2026-12-21 に、500品目の件から改めました）。`npm run test:performance:quick -- range` のように `shopping`／`range`／`drag`／`transfer` を指定すると、その群だけ実行できます。
 
 製品コードを変更せず、同じビルドを再利用する場合は `npm run test:performance:quick:run -- range` でビルドを省略できます。製品コード変更後はビルドを含むコマンドを使用してください。選択内容だけの表示は `node scripts/run-performance-quick-check.mjs --list` で確認できます。群別の所要時間と結果は `artifacts/performance-quick-check/<run ID>/quick-check-result.json` に保存し、各測定artifactも `diagnosticOnly: true`／`acceptanceMeasurement: false` とします。簡易確認の通過は全144ケースの正式測定・完了判定には使用できません。既存の正式測定・通常CI・閾値・ウォームアップ・各終了点・保存整合性検証は引き続き同じです。
 

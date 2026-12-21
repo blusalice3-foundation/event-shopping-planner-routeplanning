@@ -84,10 +84,11 @@ chcp 65001 > $null
 以下の日付付きの各節を順に適用した結果の要約。食い違う場合は日付付きの節を優先し、本節を直す。
 
 - 通常CI（PR・main への push）と日常の確認：性能4群は実行しない。`npm run test:browser:functional`（`test:browser:pr` も同じ）で一般機能だけを実行する。手元は4並列、GitHub Actions は1並列。
-- 性能測定：必要時だけ手動。実装完了判定の標準は `npm run test:browser:short`（`short` 各5回）。`npm run test:browser:completion` または Actions の `Shopping and D&D performance (manual)`（どちらも `completion` 各10回）の合格も完了判定に使える。変更前後比較は `completion` 各10回の記録どうしで行う。どれも全144ケース（shopping16・range20・drag8・transfer100）・全群1並列・retry 0。
+- 性能測定：必要時だけ手動。実装完了判定の標準は `npm run test:browser:short`（`short` 各5回）。`npm run test:browser:completion` または Actions の `Shopping and D&D performance (manual)`（どちらも `completion` 各10回）の合格も完了判定に使える。変更前後比較は `completion` 各10回の記録どうしで行う。どれも全104ケース（shopping8・range8・drag4・transfer84）・全群1並列・retry 0。
+- 測る一覧のアイテム数：`shopping`／`range`／`drag` は50、`transfer` は100（2026-12-21 の節「性能4群のアイテム数を固定する」。それより前は、150と500で、全144ケース）。
 - 時間基準：`shopping` は中央値65.0ms以下・95%点100ms以下。`range`／`drag`／`transfer` は中央値・95%点とも160.0ms以下（`dnd-selection-rendering-160-160-2026-10-28`）。
 - 1,500品目：任意診断（`npm run test:shopping-large-list-diagnostic:run`）。合格の証拠に使わない。
-- `shopping` の測定用の data：`concentrated=true` の条件で、1つの訪問先へ集めるアイテムは50（2026-12-21 の節。それより前は、150アイテムで140、500アイテムで490）。
+- `shopping` の測定用の data：`concentrated=true` の条件で、1つの訪問先へ集めるアイテムは、多くても50（2026-12-21 の節。それより前は、150アイテムで140、500アイテムで490）。測定の一覧は50アイテムなので、40を1つの訪問先へ集め、残りの10は1アイテムずつ別の訪問先にする。
 - 編集モードの画面：実行列と候補列は、列ごとの入れ物の中でスクロールする。`range`／`drag`／`transfer` の計測器は、window ではなく、列の入れ物のスクロールを見る（2026-12-20 の節）。
 - 測定していない変更は「性能未確認」と書く。通常CI・`test:performance:quick`・部分実行・`pr` profile の通過を性能合格へ読み替えない。
 - 過去のraw・当初合否・元artifactは書き換えない。基準や計測器が変わったら別記録にする。
@@ -278,3 +279,23 @@ chcp 65001 > $null
 - 数の定義は `tests/browser/shopping-operation-sampling.ts` の `concentratedVisitItemCount` に置く。測定で押すアイテムが、この数の中に収まることを、`scripts/shopping-operation-sampling.test.mjs` で確かめる。
 - 計測器と fixture の hash が変わる。過去のraw・当初合否・元artifactは保持し、変更前の記録（140／490 アイテムの訪問先）を変更後の合格証拠へ読み替えない。data が違うため、変更前の記録を、変更前後比較の「前」に使わない。変更後の性能は、手動測定を行うまで性能未確認とする。
 - 経緯と測った値は `docs/execute-space-advance-scroll-plan-20261220.md`（17.7、17.9、17.10、17.11）。変更後の最初の合格の記録は、run `2026-12-21T01-57-41-787Z-adeacf17-0253-4870-b860-065d9ebf47d5`（`short`、コミット `776745d`）。
+
+## 性能4群のアイテム数を固定する（2026-12-21 ユーザー指定）
+
+- 性能試験群 `shopping`／`range`／`drag` で測る一覧のアイテム数を50に、`transfer` で測る一覧のアイテム数を100に固定する。150アイテムと500アイテムの条件は、測定から外す。本節は、以前の各節の「対象条件（shopping 150／500アイテム16条件・range20・drag8・transfer100 の全144ケース）は変更しない」「fixture は変更しない」のうち、アイテム数と、それで決まる件数の部分だけを上書きする。
+- 件数：全104ケース（それより前は全144ケース）。主指標324・保存の補助38（それより前は530・46）。
+  - `shopping` 8：50アイテム × `concentrated`（2通り）× 地図の表示（2通り）× PC／スマートフォン。各6操作。
+  - `range` 8：50アイテム × 一覧の描き方（`auto`／`full`）× PC／スマートフォン × 範囲の長さ（`short` は3アイテム、`long` は全50アイテム）。
+  - `drag` 4：50アイテム × マウス／指 × スペース別の表示（2通り）。
+  - `transfer` 84：100アイテム。基本の移動32（軽い data 16、地図40,000マスと過去10,000アイテムを足した data 16）、込み入った移動40、移さずに終わる操作12。
+- 同じ日に、利用者が決めた点：
+  - `shopping` の `concentrated=true` の data は、50アイテムのうち40を1つの訪問先へ集め、残りの10は1アイテムずつ別の訪問先にする（「次へ」「戻る」を測るには、次の訪問先が要るため）。集中モードの「戻る」は、40アイテムの訪問先へ戻る操作になる。上の節の「1つの訪問先は最大50」は、60アイテム以上の一覧（1,500アイテムの任意診断、一般機能の試験）で、そのまま働く。
+  - `range` の「スマートフォンの1列の一覧」（`virtual`）は、80行以上の一覧だけで働く作りなので、50アイテムでは測れない。この条件は、測定から外す。作りそのものと、その機能の試験（`@range-selection-regression`。150／500アイテム）は、取り除かない。
+  - 150／500アイテムの測定は、任意診断としても残さない。1,500アイテムの `shopping` の任意診断（`npm run test:shopping-large-list-diagnostic:run`）は、残す。
+- `transfer` の「画面の外」の場面の合流先は、列の最後のアイテムとする（500アイテムの一覧では249番、100アイテムの一覧では49番）。
+- 測る操作、入力、時計、終了点、ウォームアップ、回数（`short` 各5回・`completion` 各10回）、時間基準（`shopping` は65／100ms、対象3群は160／160ms）、基準識別子、保存の原子性・整合性の検証、1並列、retry 0、地図40,000マスと過去10,000アイテムの負荷、製品のコードは変更しない。`shopping` の基準識別子 `shopping-operations-150-500-65-100-2026-10-25` は、時間基準が同じなので変えない（名前の 150-500 は、当時の対象を示す）。
+- 測定の対象から外れるもの：150アイテム・500アイテムの一覧での速さ。80行以上の一覧だけで働く作り（`src/components/ShoppingList.tsx` の `VIRTUAL_LIST_MINIMUM_ROW_COUNT`）の時間も、測定の対象から外れる。32行以上で働く作り（同じ file の `RETAINED_VIEWPORT_MINIMUM_ROW_COUNT`）は、対象に残る。
+- 件の一覧の定義は `scripts/shopping-performance-case-inventory.mjs` に置く。spec の側の数は `tests/browser/performance-item-counts.ts` に置き、2つが同じであることを `scripts/shopping-performance-case-inventory.test.mjs` で確かめる。`scripts/shopping-performance-evidence-contract.mjs` は、過去の基準変更の再判定の検証がこのファイルの内容の一致を前提にしているため変更しない（144件の一覧を持ったままになる。現行の検証・比較は、新しい一覧を使う）。
+- 検証・比較のスクリプトは、新しい一覧の記録だけを受け付ける。144件の記録は、当時のコミット（`eb7b7d1`）のスクリプトで検証できる。短い確認（`npm run test:performance:quick`）の代表5ケースも、50／100アイテムの件へ改めた。
+- 計測器と fixture の hash が変わる。過去のraw・当初合否・元artifactは保持し、変更前の記録（150／500アイテム・144件）を変更後の合格証拠へ読み替えない。一覧の大きさが違うため、変更前の記録を、変更前後比較の「前」に使わない。変更後の性能は、手動測定を行うまで性能未確認とする。
+- 経緯と測った値は `docs/execute-space-advance-scroll-plan-20261220.md`（17.12）。変更後の最初の合格の記録は、run `2026-12-21T04-19-49-643Z-b84f6d99-ae53-4de3-a8a9-78b3d3aafefe`（`short`、コミット `4583636`）。
