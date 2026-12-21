@@ -15,7 +15,7 @@ export const QUICK_CASES = [
     group: "shopping",
     spec: "tests/browser/responsive-performance.spec.ts",
     titles: [
-      "local shopping operations: 500 items, concentrated=false, mapVisible=true, layout=pc @shopping-performance",
+      "local shopping operations: 50 items, concentrated=false, mapVisible=true, layout=pc @shopping-performance",
     ],
     expectedTests: 1,
   },
@@ -23,7 +23,7 @@ export const QUICK_CASES = [
     group: "range",
     spec: "tests/browser/edit-execute-range-selection.spec.ts",
     titles: [
-      "edit execute chain response: 500 items, smartphone, virtual, long @range-selection-performance @shopping-performance",
+      "edit execute chain response: 50 items, smartphone, auto, long @range-selection-performance @shopping-performance",
     ],
     expectedTests: 1,
   },
@@ -31,7 +31,7 @@ export const QUICK_CASES = [
     group: "drag",
     spec: "tests/browser/shopping-cross-column-drag.spec.ts",
     titles: [
-      "@shopping-performance @shopping-drag-performance 500 touch grouping on",
+      "@shopping-performance @shopping-drag-performance 50 touch grouping on",
     ],
     expectedTests: 1,
   },
@@ -39,8 +39,8 @@ export const QUICK_CASES = [
     group: "transfer",
     spec: "tests/browser/shopping-transfer-rendering.performance.spec.ts",
     titles: [
-      "@shopping-performance @shopping-transfer-rendering-performance 500 touch grouping on practical candidate-to-execute response",
-      "@shopping-performance @shopping-transfer-rendering-performance 500 touch grouping on practical candidate-to-execute frame",
+      "@shopping-performance @shopping-transfer-rendering-performance 100 touch grouping on practical candidate-to-execute response",
+      "@shopping-performance @shopping-transfer-rendering-performance 100 touch grouping on practical candidate-to-execute frame",
     ],
     expectedTests: 2,
   },

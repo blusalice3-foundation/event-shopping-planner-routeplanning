@@ -13,6 +13,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { summarizePerformanceSamples } from "./performance-summary";
+import { rangePerformanceItemCount } from "./performance-item-counts";
 import { readRangeSelectionDomSnapshot } from "./range-selection-dom-snapshot";
 
 // Match responsive-performance.spec.ts: no trace/video overhead in response timings.
@@ -63,6 +64,20 @@ const conditions: Condition[] = (["auto", "full", "virtual"] as const).flatMap(
             rangeLength,
           })),
         ),
+    ),
+);
+// The measured list has 50 items (AGENTS.md, 2026-12-21). The single-column
+// TanStack list (`virtual`) starts at 80 rows, so it is not among the measured
+// conditions; the regression tests above keep all three renderers.
+const performanceConditions: Condition[] = (["auto", "full"] as const).flatMap(
+  (renderer) =>
+    (["pc", "smartphone"] as const).flatMap((layout) =>
+      (["short", "long"] as const).map((rangeLength) => ({
+        count: rangePerformanceItemCount,
+        layout,
+        renderer,
+        rangeLength,
+      })),
     ),
 );
 
@@ -1177,7 +1192,9 @@ for (const condition of conditions) {
     expect(errors).toEqual([]);
     expect(await rangeCspViolations(page)).toEqual([]);
   });
+}
 
+for (const condition of performanceConditions) {
   test(`edit execute chain response: ${conditionName(condition)} @range-selection-performance @shopping-performance`, async ({
     page,
   }, testInfo) => {

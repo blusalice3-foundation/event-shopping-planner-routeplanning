@@ -320,6 +320,7 @@ export async function collectBrowserProvenance(cwd, env) {
       "tests/browser/performance-summary.ts",
       "tests/browser/shopping-performance-evidence.ts",
       "tests/browser/shopping-operation-sampling.ts",
+      "tests/browser/performance-item-counts.ts",
       "tests/browser/range-selection-dom-snapshot.ts",
       "tests/browser/evidence-file-writes.ts",
       "tests/browser/shopping-transfer-measurement.ts",
@@ -333,6 +334,7 @@ export async function collectBrowserProvenance(cwd, env) {
       "scripts/lib/performance-worker-policy.mjs",
       "scripts/shopping-performance-evidence-contract.mjs",
       "scripts/shopping-performance-sampling-profiles.mjs",
+      "scripts/shopping-performance-case-inventory.mjs",
       "scripts/performance-quick-check-metadata.mjs",
       ...transferSources,
     ]),
@@ -350,6 +352,7 @@ export async function collectBrowserProvenance(cwd, env) {
       ...new Set([
         ...specs,
         "tests/browser/shopping-operation-sampling.ts",
+        "tests/browser/performance-item-counts.ts",
         ...transferSources,
       ]),
     ]),

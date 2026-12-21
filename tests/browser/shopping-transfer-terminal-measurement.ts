@@ -14,6 +14,7 @@ import {
   installCommitProbe,
   restoreTransferFixture,
   transferEventName,
+  transferPerformanceItemCount,
   transferRow,
   waitForTransferIdle,
   type TransferCondition,
@@ -28,7 +29,7 @@ import {
 } from "./shopping-transfer-terminal-observation";
 
 export type TerminalCondition = {
-  count: 500;
+  count: number;
   grouped: false;
   load: "light";
   input: "native" | "touch";
@@ -39,7 +40,7 @@ export const terminalConditions: TerminalCondition[] = (
   ["native", "touch"] as const
 ).flatMap((input) =>
   (["noop", "reject", "cancel", "same-column"] as const).map((scenario) => ({
-    count: 500 as const,
+    count: transferPerformanceItemCount,
     grouped: false as const,
     load: "light" as const,
     input,

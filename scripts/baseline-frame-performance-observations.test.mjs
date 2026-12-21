@@ -31,8 +31,8 @@ const png = Buffer.from(
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const moved = ["c1", "c2", "c3"];
 const allIds = Array.from(
-  { length: 500 },
-  (_, index) => `${index < 250 ? "c" : "e"}${index % 250}`,
+  { length: 100 },
+  (_, index) => `${index < 50 ? "c" : "e"}${index % 50}`,
 );
 const execute = allIds.filter((id) => id.startsWith("e"));
 const rects = (role, height = 100) =>
@@ -139,7 +139,7 @@ function fixtureArtifact(
       index: sampleIndex,
       measurementId,
       fixtureHash,
-      initialCount: 500,
+      initialCount: 100,
       isolation: "new-browser-context-per-sample",
       baselineItemOrder: [...allIds],
       baselineExecuteIds: [...execute],
@@ -267,7 +267,7 @@ function fixtureArtifact(
     acceptanceMeasurement: true,
     ...performanceAcceptanceCriteriaForGroup("transfer", profile),
     condition: {
-      count: 500,
+      count: 100,
       input: "native",
       grouped: true,
       load: "light",
@@ -425,7 +425,7 @@ for (const code of ["identity-clipped", "no-content-verified-frame"])
 test("v4 failed forward order inputs cannot replace the original fixture", () => {
   const artifact = fixtureArtifact();
   const ids = artifact.fixtures[0].baselineItemOrder;
-  [ids[100], ids[101]] = [ids[101], ids[100]];
+  [ids[60], ids[61]] = [ids[61], ids[60]];
   assert.throws(() => validateV4(artifact), /original fixture/);
 });
 test("v4 failed reverse raw order cannot consistently forge an unrelated before item", () => {

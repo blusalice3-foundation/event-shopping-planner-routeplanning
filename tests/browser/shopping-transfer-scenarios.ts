@@ -6,6 +6,7 @@ import {
   readTransferDurable,
   restoreTransferFixture,
   transferEventName,
+  transferPerformanceItemCount,
   transferRow,
   waitForTransferIdle,
   type TransferCondition,
@@ -37,7 +38,7 @@ export const acceptedTransferConditions: AcceptedTransferCondition[] =
     ).flatMap((input) =>
       (["candidate-to-execute", "execute-to-candidate"] as const).map(
         (direction) => ({
-          count: 500,
+          count: transferPerformanceItemCount,
           input,
           grouped: true,
           load: "light",
@@ -278,6 +279,10 @@ type SelectionPreparationProof = {
     anchorVisible: boolean;
   } | null;
 };
+// The last item of a column: the offscreen merge target (index 249 of a
+// 500-item list, 49 of the measured 100-item list).
+const lastTransferColumnIndex = (condition: { count: number }) =>
+  Math.floor(condition.count / 2) - 1;
 export function acceptedScenarioFixture(condition: AcceptedTransferCondition) {
   const backup = createTransferFixture(condition);
   const sourcePrefix =
@@ -322,9 +327,10 @@ export function acceptedScenarioFixture(condition: AcceptedTransferCondition) {
       effectiveIds = [source(1), source(2)];
       mergePairs.push({ source: source(2), target: target(0) });
     } else if (condition.scenario === "offscreen") {
-      number(target(249), "9999a");
+      const last = lastTransferColumnIndex(condition);
+      number(target(last), "9999a");
       number(source(2), "9999a2");
-      mergePairs.push({ source: source(2), target: target(249) });
+      mergePairs.push({ source: source(2), target: target(last) });
     } else {
       number(source(2), "100a2");
       mergePairs.push({ source: source(2), target: target(1) });
@@ -819,7 +825,7 @@ export async function prepareAcceptedScenario(
     };
   }
   if (condition.scenario === "offscreen") {
-    const targetId = `${scenario.targetPrefix}249`;
+    const targetId = `${scenario.targetPrefix}${lastTransferColumnIndex(condition)}`;
     // A virtualized offscreen row may not exist. Do not wait for it or reveal it.
     const observation = await page.evaluate((targetId) => {
       const row = document.querySelector<HTMLElement>(
@@ -1004,8 +1010,10 @@ export async function verifyAcceptedScenario(
 ) {
   const after = await readTransferDurable(page);
   const beforeById = new Map(before.items.map((item) => [item.id, item]));
-  expect(after.items).toHaveLength(500);
-  expect(new Set(after.items.map((item) => item.id)).size).toBe(500);
+  expect(after.items).toHaveLength(condition.count);
+  expect(new Set(after.items.map((item) => item.id)).size).toBe(
+    condition.count,
+  );
   for (const item of after.items) expect(item).toEqual(beforeById.get(item.id));
   const wanted = new Set(before.executeIds);
   for (const id of scenario.effectiveIds)
@@ -1210,7 +1218,9 @@ export async function verifyAcceptedScenario(
       condition.scenario === "offscreen"
         ? {
             ...mergeProof.find(
-              (pair) => pair.target === `${scenario.targetPrefix}249`,
+              (pair) =>
+                pair.target ===
+                `${scenario.targetPrefix}${lastTransferColumnIndex(condition)}`,
             )!,
             beforeItemPreserved: true,
           }

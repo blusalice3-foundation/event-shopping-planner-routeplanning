@@ -19,6 +19,7 @@ import {
   shoppingPerformanceTestTag,
 } from "../../scripts/shopping-performance-sampling-profiles.mjs";
 import { performanceCollectionMetadata } from "../../scripts/performance-quick-check-metadata.mjs";
+import { shoppingPerformanceItemCount } from "./performance-item-counts";
 
 import {
   concentratedVisitItemCount,
@@ -87,10 +88,10 @@ const makeBackup = (
     circle: "ユーザー登録" + index,
     title: "新刊" + index,
     block: "A",
-    // `concentrated`: one visit of concentratedVisitItemCount items, then one
-    // item a visit.
+    // `concentrated`: one visit of concentratedVisitItemCount(count) items,
+    // then one item a visit.
     number: String(
-      concentrated && index < concentratedVisitItemCount ? 1 : index + 1,
+      concentrated && index < concentratedVisitItemCount(count) ? 1 : index + 1,
     ),
     price: 500,
     quantity: 1,
@@ -702,7 +703,9 @@ const shoppingProfiles = [false, true].flatMap((concentrated) =>
     })),
   ),
 );
-for (const count of [150, 500, 1500])
+// The measured list has 50 items (AGENTS.md, 2026-12-21); 1,500 items stay the
+// optional diagnostic.
+for (const count of [shoppingPerformanceItemCount, 1500])
   for (const { concentrated, mapVisible, layout } of shoppingProfiles) {
     test(`local shopping operations: ${count} items, concentrated=${concentrated}, mapVisible=${mapVisible}, layout=${layout} ${shoppingPerformanceTestTag(count)}`, async ({
       page,
@@ -920,14 +923,14 @@ for (const count of [150, 500, 1500])
         const nextIndex = focusVisitIndex + (direction === "next" ? 1 : -1);
         const itemIndex =
           concentrated && nextIndex > 0
-            ? concentratedVisitItemCount - 1 + nextIndex
+            ? concentratedVisitItemCount(count) - 1 + nextIndex
             : nextIndex;
         const expected: ShoppingUiExpectation = {
           targetId: `perf-${itemIndex}`,
           ...(concentrated && nextIndex === 0
             ? {
                 visitItemIds: Array.from(
-                  { length: concentratedVisitItemCount },
+                  { length: concentratedVisitItemCount(count) },
                   (_, index) => `perf-${index}`,
                 ),
               }
@@ -1233,8 +1236,9 @@ for (const count of [150, 500, 1500])
         : undefined;
       await backProfiler?.send("Profiler.enable");
       await backProfiler?.send("Profiler.start");
-      // Returning to the first space, the one with concentratedVisitItemCount
-      // items, also exercises retained input state.
+      // Returning to the first space, the one with
+      // concentratedVisitItemCount(count) items, also exercises retained input
+      // state.
       for (const cycle of samplingPlan.returnCycles) {
         await navigateResponse(
           "back",

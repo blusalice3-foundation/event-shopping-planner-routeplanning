@@ -13,6 +13,7 @@ import {
   measureTransfer,
   prepareTransferSourceOrigin,
   readTransferDurable,
+  transferPerformanceItemCount,
   transferRow,
   type TransferSample,
   type BaselineFrameObservation,
@@ -66,7 +67,7 @@ for (const condition of acceptedTransferConditions)
         phase === "before" &&
         measurementKind === "frame" &&
         condition.scenario === "range" &&
-        condition.count === 500
+        condition.count === transferPerformanceItemCount
           ? resolveBaselineProductObservation({ phase })
           : undefined;
       const baselineFrameMode = isTerminalBaselineObservation(

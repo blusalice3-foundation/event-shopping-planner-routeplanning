@@ -34,10 +34,30 @@ test("pr and completion are answered by the pinned contract unchanged", () => {
         }),
       );
     }
-    for (const count of [150, 500, 1500])
-      assert.deepEqual(
-        profiles.shoppingCollectionMetadataForCount(count, profile),
-        contract.shoppingCollectionMetadataForCount(count, profile),
+    // The measured shopping list has 50 items since 2026-12-21; the contract
+    // still answers 150 and 500, and the profiles no longer do.
+    assert.deepEqual(
+      profiles.shoppingCollectionMetadataForCount(50, profile),
+      contract.shoppingCollectionMetadataForCount(150, profile),
+    );
+    const diagnostic = contract.shoppingCollectionMetadataForCount(
+      1500,
+      profile,
+    );
+    assert.deepEqual(
+      profiles.shoppingCollectionMetadataForCount(1500, profile),
+      {
+        ...diagnostic,
+        acceptanceExclusion: {
+          ...diagnostic.acceptanceExclusion,
+          mandatoryItemCounts: [50],
+        },
+      },
+    );
+    for (const count of [150, 500])
+      assert.throws(
+        () => profiles.shoppingCollectionMetadataForCount(count, profile),
+        /Unknown shopping item count/,
       );
   }
   assert.equal(profiles.performanceSamplingProfile().id, "completion");
@@ -49,7 +69,11 @@ test("pr and completion are answered by the pinned contract unchanged", () => {
     Object.keys(profiles)
       .filter((name) => !Object.hasOwn(contract, name))
       .sort(),
-    ["shortPerformanceProfileId"],
+    [
+      "performanceCaseInventoryDate",
+      "performanceItemCountByGroup",
+      "shortPerformanceProfileId",
+    ],
   );
   assert.deepEqual(
     Object.keys(contract).filter((name) => !Object.hasOwn(profiles, name)),
@@ -114,7 +138,7 @@ test("short changes only the repetition count and the sampling profile", () => {
     assert.ok(Object.isFrozen(short.acceptanceThresholds));
     assert.equal(
       profiles.expectedPerformanceCases(group).length,
-      { shopping: 16, range: 20, drag: 8, transfer: 100 }[group],
+      { shopping: 8, range: 8, drag: 4, transfer: 84 }[group],
     );
   }
   assert.throws(
@@ -418,17 +442,23 @@ test("profile resolution follows the contract rules with short added", () => {
   );
 });
 
-test("short keeps the shopping collection scope of the contract", () => {
-  for (const count of [150, 500])
-    assert.equal(
-      profiles.shoppingCollectionMetadataForCount(count, "short"),
-      contract.shoppingCollectionMetadataForCount(count),
-    );
+test("short keeps the shopping collection scope of the case inventory", () => {
+  assert.deepEqual(profiles.shoppingCollectionMetadataForCount(50, "short"), {
+    diagnosticOnly: false,
+    acceptanceMeasurement: true,
+  });
   const diagnostic = profiles.shoppingCollectionMetadataForCount(1500, "short");
   const reference = contract.shoppingCollectionMetadataForCount(1500);
   assert.deepEqual(
     { ...diagnostic, referenceAcceptanceCriteria: null },
-    { ...reference, referenceAcceptanceCriteria: null },
+    {
+      ...reference,
+      acceptanceExclusion: {
+        ...reference.acceptanceExclusion,
+        mandatoryItemCounts: [50],
+      },
+      referenceAcceptanceCriteria: null,
+    },
   );
   assert.equal(diagnostic.diagnosticOnly, true);
   assert.equal(diagnostic.acceptanceMeasurement, false);
@@ -436,7 +466,7 @@ test("short keeps the shopping collection scope of the contract", () => {
     diagnostic.referenceAcceptanceCriteria,
     profiles.performanceAcceptanceCriteriaForGroup("shopping", "short"),
   );
-  for (const count of [0, 149, 1000, "150", undefined])
+  for (const count of [0, 49, 150, 500, 1000, "50", undefined])
     assert.throws(
       () => profiles.shoppingCollectionMetadataForCount(count, "short"),
       /Unknown shopping item count/,

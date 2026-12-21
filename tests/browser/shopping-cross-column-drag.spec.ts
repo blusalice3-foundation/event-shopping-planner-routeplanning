@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { dragPerformanceItemCount } from "./performance-item-counts";
 import { summarizePerformanceSamples } from "./performance-summary";
 import {
   shoppingEvidenceIdentity,
@@ -198,7 +199,7 @@ function performanceFixture(count: number) {
   return backup;
 }
 // Independent load guard for the narrowly authorized fixture revision.
-for (const count of [150, 500])
+for (const count of [dragPerformanceItemCount, 150, 500])
   test(`same-hall drag fixture preserves original load: ${count}`, () => {
     const original = fixture(count);
     const revised = performanceFixture(count);
@@ -3623,7 +3624,8 @@ test.describe("held touch drag cleanup", () => {
       }
     });
 });
-for (const count of [150, 500])
+// The measured list has 50 items (AGENTS.md, 2026-12-21).
+for (const count of [dragPerformanceItemCount])
   for (const input of ["native", "touch"] as const)
     for (const grouped of [true, false])
       test(`@shopping-performance @shopping-drag-performance ${count} ${input} grouping ${grouped ? "on" : "off"}`, async ({

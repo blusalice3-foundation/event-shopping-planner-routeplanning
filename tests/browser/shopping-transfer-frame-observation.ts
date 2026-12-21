@@ -1,3 +1,4 @@
+import { transferPerformanceItemCount } from "./performance-item-counts.ts";
 import { performanceMeasurementSampleCount } from "./shopping-performance-evidence.ts";
 import {
   isTerminalBaselineObservation,
@@ -117,7 +118,7 @@ export function canRecordBaselineFrameObservation(
   if (
     phase !== "before" ||
     measurementKind !== "frame" ||
-    condition.count !== 500 ||
+    condition.count !== transferPerformanceItemCount ||
     condition.scenario !== "range" ||
     !isTerminalBaselineObservation(observation) ||
     !(error instanceof FrameObservationError)

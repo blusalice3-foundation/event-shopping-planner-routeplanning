@@ -13,8 +13,11 @@ import {
   verifyFrameFiles,
 } from "./verify-shopping-performance-evidence.mjs";
 import { allowedPerformanceWorkers } from "./lib/performance-worker-policy.mjs";
+// The cases compared are the current inventory's (2026-12-21), not the pinned
+// contract's 144; profiles and criteria stay the contract's, so `short` is
+// still not accepted here.
+import { expectedPerformanceCases } from "./shopping-performance-case-inventory.mjs";
 import {
-  expectedPerformanceCases,
   performanceGroupSpecs,
   expectedTransferMetricNames,
   performanceAcceptanceCriteriaByGroupForProfile,

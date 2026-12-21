@@ -11,6 +11,7 @@ import {
 } from "@playwright/test";
 import { performanceMeasurementSampleCount } from "./shopping-performance-evidence";
 import { FrameObservationError } from "./shopping-transfer-frame-observation";
+import { transferPerformanceItemCount } from "./performance-item-counts";
 export {
   FrameObservationError,
   appendBaselineFrameObservation,
@@ -147,9 +148,11 @@ declare global {
 }
 export const transferEventName = "列間移動の描画性能";
 const day = "1日目";
+// The measured transfer list has 100 items (AGENTS.md, 2026-12-21).
+export { transferPerformanceItemCount };
 export const transferConditions: TransferCondition[] = [];
 for (const load of ["light", "practical"] as const)
-  for (const count of load === "light" ? [150, 500] : [500])
+  for (const count of [transferPerformanceItemCount])
     for (const input of ["native", "touch"] as const)
       for (const grouped of [false, true])
         for (const direction of [
