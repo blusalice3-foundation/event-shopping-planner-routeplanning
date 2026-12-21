@@ -273,7 +273,8 @@ chcp 65001 > $null
 - 理由：1つの訪問先に140や490のアイテムがあることは、実際の運用では起きない。1つの訪問先のアイテムは、多くても50とする（利用者の判断。2026-12-21）。
 - 同じ data を使う、1,500アイテムの任意診断（1,490から50へ）と、一般機能の試験「mode transitions … concentrated=true」（490から50へ）も、同じ数になる。
 - 測る操作（集中モードの「戻る」は、50アイテムの訪問先へ戻る操作になる）、測定で押すアイテム（`perf-0`〜`perf-39`。どれも、50アイテムの訪問先の中にある）、入力、時計、終了点、ウォームアップ、回数（`short` 各5回・`completion` 各10回）、時間基準（65／100ms）、対象条件（shopping 150／500アイテム・16条件。全144ケース）、保存の原子性・整合性の検証、1並列、retry 0 は変更しない。`concentrated=false` の8条件と、`range`／`drag`／`transfer` は変更しない。
-- 性能の測定が通らなくなる所：集中モードには、80アイテム以上の訪問先だけで働く作りが2つある（画面の外のカードを後から描く。次へ進んだ後も、前の訪問先の行を保持して、戻るときの作り直しを減らす。`src/components/focus/FocusModePanels.tsx`）。50アイテムの訪問先では、どちらも働かない。この2つの作りの時間は、性能の測定の対象から外れる。作りそのものと、その機能の試験（`FocusModePanels.visitReuse.integration.test.tsx` など）は、取り除かない。
+- 性能の測定が通らなくなる所：集中モードの「次へ進んだ後も、前の訪問先の行を保持して、戻るときの作り直しを減らす」作りは、80アイテム以上の訪問先だけで働く（`src/components/focus/FocusModePanels.tsx` の `PARKED_FOCUS_VISIT_MINIMUM_ITEM_COUNT`）。50アイテムの訪問先では働かないので、この作りの時間は、性能の測定の対象から外れる。作りそのものと、その機能の試験（`FocusModePanels.visitReuse.integration.test.tsx` など）は、取り除かない。
+- 「画面の外のカードを後から描く」作りは、同じ日に、働く境を80アイテムから16アイテムへ下げた（同じ file の `DEFERRED_FOCUS_VISIT_MINIMUM_ITEM_COUNT`。利用者の「直す」の指定。2026-12-21）。50アイテムの訪問先でも働き、測定の対象に入る。下げる前は、50アイテムの訪問先へ「戻る」ときに、50枚のカードを一度に作っていた。
 - 数の定義は `tests/browser/shopping-operation-sampling.ts` の `concentratedVisitItemCount` に置く。測定で押すアイテムが、この数の中に収まることを、`scripts/shopping-operation-sampling.test.mjs` で確かめる。
 - 計測器と fixture の hash が変わる。過去のraw・当初合否・元artifactは保持し、変更前の記録（140／490 アイテムの訪問先）を変更後の合格証拠へ読み替えない。data が違うため、変更前の記録を、変更前後比較の「前」に使わない。変更後の性能は、手動測定を行うまで性能未確認とする。
-- 経緯と測った値は `docs/execute-space-advance-scroll-plan-20261220.md`（17.7、17.9、17.10）。
+- 経緯と測った値は `docs/execute-space-advance-scroll-plan-20261220.md`（17.7、17.9、17.10、17.11）。変更後の最初の合格の記録は、run `2026-12-21T01-57-41-787Z-adeacf17-0253-4870-b860-065d9ebf47d5`（`short`、コミット `776745d`）。
