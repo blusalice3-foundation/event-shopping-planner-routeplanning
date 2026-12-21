@@ -1632,6 +1632,15 @@ rulesとclientを同時に非互換にする変更なので（5章の原則の�
     `c0dd7a46…`。戻し先は541行、`5bcc7227…`。index定義は`3819673e…`で、14.6と同じ）。`--confirm`の無い
     `deploy-rules`と`deploy-deny-all`、`--confirm`の値が違う`deploy-v2-rules`は、CLIを呼ぶ前に止まった。
     productionへは、つないでいない（`whoami`と、3つのdeployは、実行していない）。
+- 2026-12-21の追記（0-3）: scriptが比べるrulesのcommitを、`470de62`から`2478fdd`（1つのroomのitemの上限を
+  600件へ変えたcommit。`SHR-DEC-158`）へ改めた（commit `2d04d1e`）。改める前は、`check`が、今のrulesで
+  「rules, indexes or firebase.json differ from 470de62」と止まっていた。改めた後の`check`（作業branchの
+  `2d04d1e`）は、妨げが無い、と表示した（rulesは688行、SHA-256は`a621be98…`。戻し先は541行、`5bcc7227…`。
+  index定義は`3819673e…`で、14.6と同じ。CLIは固定の版と同じ）。productionへは、つないでいない（`whoami`と、
+  3つのdeployは、実行していない）。
+- 2026-12-21の追記（rehearsalとの違い）: 15.7のrehearsalで置いたrulesは、上限が300件のものである
+  （`470de62`）。上限が600件のrules（`2478fdd`）は、emulatorの試験だけで確かめていて、実際のprojectへは、
+  まだ置いていない。違いは、3つの数（room文書と招待の`itemCount`、routeの`itemIds`の上限）だけである。
 
 ### 15.4 戻し方
 
@@ -1670,6 +1679,10 @@ rulesとclientを同時に非互換にする変更なので（5章の原則の�
    （`SHR-DEC-141`。emulatorと、2つのbrowserの試験の結果だけである）。
 7. 最終確認時刻を書く間隔（`SHR-DEC-137`。15.3の10の後に決める）。
 8. 性能（性能未確認）。
+   - 2026-12-21の追記: 測った。作業branchの`0f65187`で、`npm run test:browser:short`（各5回）が合格した
+     （run `2026-12-21T06-05-15-778Z-39ea75f9-383f-4314-ad50-0bb904276270`。実行計画11.39）。測ったのは、
+     共有していないeventの、買い物の6操作と、編集モードの範囲選択・drag・移動である。共有中の操作の時間は、
+     測る試験が無い（測っていない）。
 
 ### 15.6 test用projectでのrehearsalの計画（2026-12-20。同じ日に実施した。結果は15.7）
 
