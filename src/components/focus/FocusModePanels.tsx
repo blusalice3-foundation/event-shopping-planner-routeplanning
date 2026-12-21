@@ -197,6 +197,22 @@ const bulkStatusOptions: {
   },
 ];
 
+/**
+ * A visit with at least this many items draws only the cards on and near the
+ * screen at first; the others keep a placeholder until they come near. 16 is
+ * about what the screen and its margin hold, so a smaller visit would defer
+ * nothing. It was 80: going back to a visit of 50 items then drew all 50 cards
+ * at once (about 115 ms; about 52 ms with 16, measured 2026-12-21).
+ */
+export const DEFERRED_FOCUS_VISIT_MINIMUM_ITEM_COUNT = 16;
+/**
+ * A visit with at least this many items keeps its rows, hidden, after moving
+ * on, so that going back does not build them again. Below it, building the
+ * visit again is faster than bringing the hidden rows back (measured
+ * 2026-12-21 with 50 items), so this stays 80.
+ */
+export const PARKED_FOCUS_VISIT_MINIMUM_ITEM_COUNT = 80;
+
 type FocusItemRowProps = Pick<
   FocusModeItemListProps,
   | "layoutMode"
@@ -299,7 +315,7 @@ const FocusItemRow = React.memo(
           estimatedHeight={layoutMode === "pc" ? 52 : 80}
           defer={
             !prewarm &&
-            size >= 80 &&
+            size >= DEFERRED_FOCUS_VISIT_MINIMUM_ITEM_COUNT &&
             typeof IntersectionObserver === "function" &&
             typeof ResizeObserver === "function"
           }
@@ -443,7 +459,8 @@ export const FocusModeItemList: React.FC<FocusModeItemListProps> = React.memo(
     const moved = currentKey !== committedVisit.current.key;
     const previous = cachePreviousVisit
       ? moved
-        ? committedVisit.current.items.length >= 80
+        ? committedVisit.current.items.length >=
+          PARKED_FOCUS_VISIT_MINIMUM_ITEM_COUNT
           ? committedVisit.current
           : null
         : parkedVisit
