@@ -20,7 +20,10 @@ import {
 } from "../../scripts/shopping-performance-sampling-profiles.mjs";
 import { performanceCollectionMetadata } from "../../scripts/performance-quick-check-metadata.mjs";
 
-import { shoppingOperationSamplingPlan } from "./shopping-operation-sampling";
+import {
+  concentratedVisitItemCount,
+  shoppingOperationSamplingPlan,
+} from "./shopping-operation-sampling";
 
 const shoppingOperationEvidenceIdentity = (count: number) => ({
   ...shoppingEvidenceIdentity("shopping"),
@@ -84,7 +87,11 @@ const makeBackup = (
     circle: "ユーザー登録" + index,
     title: "新刊" + index,
     block: "A",
-    number: String(concentrated && index < count - 10 ? 1 : index + 1),
+    // `concentrated`: one visit of concentratedVisitItemCount items, then one
+    // item a visit.
+    number: String(
+      concentrated && index < concentratedVisitItemCount ? 1 : index + 1,
+    ),
     price: 500,
     quantity: 1,
     purchaseStatus: "None",
@@ -912,13 +919,15 @@ for (const count of [150, 500, 1500])
       ) => {
         const nextIndex = focusVisitIndex + (direction === "next" ? 1 : -1);
         const itemIndex =
-          concentrated && nextIndex > 0 ? count - 11 + nextIndex : nextIndex;
+          concentrated && nextIndex > 0
+            ? concentratedVisitItemCount - 1 + nextIndex
+            : nextIndex;
         const expected: ShoppingUiExpectation = {
           targetId: `perf-${itemIndex}`,
           ...(concentrated && nextIndex === 0
             ? {
                 visitItemIds: Array.from(
-                  { length: count - 10 },
+                  { length: concentratedVisitItemCount },
                   (_, index) => `perf-${index}`,
                 ),
               }
@@ -1224,7 +1233,8 @@ for (const count of [150, 500, 1500])
         : undefined;
       await backProfiler?.send("Profiler.enable");
       await backProfiler?.send("Profiler.start");
-      // Returning to the large first space also exercises retained input state.
+      // Returning to the first space, the one with concentratedVisitItemCount
+      // items, also exercises retained input state.
       for (const cycle of samplingPlan.returnCycles) {
         await navigateResponse(
           "back",

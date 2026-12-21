@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shoppingOperationSamplingPlan } from "../tests/browser/shopping-operation-sampling.ts";
+import {
+  concentratedVisitItemCount,
+  shoppingOperationSamplingPlan,
+} from "../tests/browser/shopping-operation-sampling.ts";
+
+test("the large visit of the concentrated fixture holds 50 items (user decision, 2026-12-21)", () =>
+  assert.equal(concentratedVisitItemCount, 50));
+for (const count of [2, 5, 10])
+  test(`${count} samples: every item named for the concentrated fixture is in its large visit`, () => {
+    const plan = shoppingOperationSamplingPlan(count, true);
+    const indexes = [
+      ...plan.execute,
+      ...plan.focus,
+      plan.focusSoldOut,
+      ...(plan.extraFocusPurchase ? [plan.extraFocusPurchase] : []),
+    ].map((entry) => Number(/^perf-(\d+)$/.exec(entry.targetId)[1]));
+    assert.ok(indexes.length > 0);
+    assert.ok(indexes.every((index) => index < concentratedVisitItemCount));
+  });
 for (const count of [2, 5, 10])
   for (const concentrated of [false, true]) {
     test(`${count} samples retain every original shopping subcondition: concentrated=${concentrated}`, () => {

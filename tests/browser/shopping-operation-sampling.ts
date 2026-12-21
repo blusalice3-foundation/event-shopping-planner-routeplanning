@@ -1,3 +1,12 @@
+/**
+ * How many items the `concentrated` fixture puts into its one large visit:
+ * the first of these share a space, every other item has a space of its own.
+ * 50 is the most a visit holds in real use (user decision, 2026-12-21); it
+ * was `count - 10` (140 / 490 / 1,490 items) before. Every item the plan
+ * below names for `concentrated` must be among them.
+ */
+export const concentratedVisitItemCount = 50;
+
 /** Decide every measured input before execution; fixed fixture preparation stays explicit. */
 export function shoppingOperationSamplingPlan(
   sampleCount: number,
