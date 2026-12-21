@@ -166,6 +166,27 @@ export const transferRow = (page: Page, id: string) =>
   );
 const sha256 = (bytes: Buffer | string) =>
   createHash("sha256").update(bytes).digest("hex");
+const practicalMapSide = 200;
+const practicalMapItemCoords = (i: number) => ({
+  row: 2 + Math.floor(i / 99) * 2,
+  col: 2 + (i % 99) * 2,
+});
+// The practical fixture hands the app a 200 x 200 map (40,000 cells). The app
+// stores only the cells that hold a number or a colour: every third cell is
+// coloured (13,334), and the numbered cells that are not coloured come on top.
+// That makes 13,401 for 100 items and 13,668 for 500 items.
+const practicalStoredMapCellCount = (count: number) => {
+  const numbered = new Set(
+    Array.from({ length: count }, (_, i) => {
+      const { row, col } = practicalMapItemCoords(i);
+      return (row - 1) * practicalMapSide + (col - 1);
+    }),
+  );
+  let stored = 0;
+  for (let i = 0; i < practicalMapSide * practicalMapSide; i += 1)
+    if (numbered.has(i) || i % 3 === 0) stored += 1;
+  return stored;
+};
 export function createTransferFixture(condition: TransferCondition) {
   const half = Math.floor(condition.count / 2);
   const makeItem = (id: string, number: number) => ({
@@ -199,10 +220,7 @@ export function createTransferFixture(condition: TransferCondition) {
           ]),
         )
       : {};
-  const coords = (i: number) => ({
-    row: 2 + Math.floor(i / 99) * 2,
-    col: 2 + (i % 99) * 2,
-  });
+  const coords = practicalMapItemCoords;
   const numbered = new Map(
     items.map((item, i) => {
       const point = coords(i);
@@ -407,7 +425,10 @@ export async function restoreTransferFixture(
   expect(size).toEqual({
     count: condition.count,
     historicalItems: condition.load === "practical" ? 10000 : 0,
-    mapCells: condition.load === "practical" ? 13668 : 0,
+    mapCells:
+      condition.load === "practical"
+        ? practicalStoredMapCellCount(condition.count)
+        : 0,
   });
   return {
     fixtureHash,
