@@ -6,7 +6,10 @@ import { MutationConfirmationDialog } from "./features/app-shell/components/Muta
 import { requestModalSafeFocus } from "./utils/modalFocusBoundary";
 import { recordEntry } from "./utils/ownRecord";
 import { createItemContentGuard } from "./utils/itemContentGuard";
-import { parseFocusSessionKey } from "./utils/focusSessionKey";
+import {
+  buildFocusSessionKey,
+  parseFocusSessionKey,
+} from "./utils/focusSessionKey";
 import { LegacyConsistencyReview } from "./components/LegacyConsistencyReview";
 import { planLegacyResolution } from "./features/consistency/domain/legacyResolution";
 import {
@@ -69,6 +72,7 @@ import { createExternalEventSheetSourcePort } from "./app/state/externalEventShe
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
 import { createExternalMapLayoutPort } from "./app/state/externalMapLayoutAdapter";
 import { createExternalRoutePort } from "./app/state/externalRouteAdapter";
+import { readExternalRoutePlaces } from "./features/consistency/domain/externalRoutes";
 import type { ExternalRouteView } from "./app/ports/RouteViewPort";
 import { readExternalEventMapSource } from "./features/consistency/domain/externalMapLayout";
 import SharingAccountRow from "./features/sharing/components/SharingAccountRow";
@@ -85,7 +89,10 @@ import {
 } from "./app/state/itemEntryRules";
 import { ItemEntryRefusalAnnouncer } from "./components/ItemEntryNotice";
 import {
+  sharedItemAddedBy,
+  sharedOwnItems,
   useMapMemberPlacements,
+  useMemberAddState,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -135,6 +142,7 @@ import {
 import { useAppNavigationController } from "./app/navigation";
 import { selectNavigationReadModel } from "./app/navigation/navigationSelectors";
 import { useAppUiState } from "./app/state/useAppUiState";
+import { selectItemOverlayItemId } from "./app/state/appOverlayState";
 import { useAppOverlayController } from "./app/state/useAppOverlayController";
 import { useApplicationSnapshot } from "./app/state/useApplicationSnapshot";
 import { useMapWorkspaceState } from "./app/state/useMapWorkspaceState";
@@ -197,6 +205,10 @@ const SharingPlacementFilterRow = SHARING_UI_ENABLED
   ? lazy(
       () => import("./features/sharing/components/SharingPlacementFilterRow"),
     )
+  : null;
+// 受託アイテムの一覧と、受け取ったアイテムの位置を決める画面は、共有中のイベントを開いたときに読み込む。
+const SharingEntrustedHost = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingEntrustedHost"))
   : null;
 const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
   Object.freeze({});
@@ -305,6 +317,14 @@ const App: React.FC = () => {
       },
     }),
     [application.previewRef],
+  );
+  /** 追加を渡した直後に呼ぶ。受け付け済みの一覧に無ければ、追加は断られている。 */
+  const isItemAddRefused = useCallback(
+    (eventName: string, itemId: string): boolean =>
+      !(recordEntry(eventListsRef.current, eventName) ?? []).some(
+        (candidate) => candidate.id === itemId,
+      ),
+    [eventListsRef],
   );
   const captureItemGuard = useCallback<CaptureItemGuard>(
     (item, kind) =>
@@ -464,6 +484,13 @@ const App: React.FC = () => {
     if (SHARING_UI_ENABLED) itemEntryRefusals.announce(reason);
   };
   useSharingEditBlockedNotice(showSharingRefusal);
+  // 既存のイベントへアイテムを足したことを、操作を止めない通知で知らせる。
+  const showItemsAdded = useCallback(
+    (message: string) => {
+      overlayCommands.status.showSmartInsertToast(message, "success");
+    },
+    [overlayCommands],
+  );
   const refuseRouteViewChangeRef = useRef(showSharingRefusal);
   refuseRouteViewChangeRef.current = showSharingRefusal;
   const mainExternalRouteView = useMemo(
@@ -478,31 +505,51 @@ const App: React.FC = () => {
     [externalRouteView],
   );
   // 共有中のイベントで、品目を入力・変更する画面が従う規則（通常は null）。
-  // 役割が変わらない限り同じ値なので、行は描き直されない。
+  // 役割と、追加できるかどうかの状態が変わらない限り同じ値なので、行は描き直されない。
   const refuseItemEntryRef = useRef<(reason: string) => void>(() => {});
   refuseItemEntryRef.current = showSharingRefusal;
   const followedRole =
     followedRoomLink === null ? undefined : followedRoomLink.role;
-  const itemEntryScope = useMemo<ItemEntryScope | null>(
-    () =>
-      SHARING_UI_ENABLED && followedRole !== undefined
-        ? {
-            rules: sharedItemEntryRules(followedRole),
-            refuse: (reason) => refuseItemEntryRef.current(reason),
-          }
-        : null,
-    [followedRole],
-  );
-  /** 入口で止める理由があれば表示して true を返す。 */
+  const followedEventName =
+    followedRoomLink === null ? null : followedRoomLink.eventName;
+  // 共有を作成した人ではない参加者の端末で、いま品目を1件追加できるか（SHR-ADD-001）。
+  // 共有していないイベントと、共有を作成した人の端末では null。
+  const memberAddState = useMemberAddState(followedEventName);
+  const itemEntryScope = useMemo<ItemEntryScope | null>(() => {
+    if (
+      !SHARING_UI_ENABLED ||
+      followedRole === undefined ||
+      followedEventName === null
+    )
+      return null;
+    const refuse = (reason: string) => refuseItemEntryRef.current(reason);
+    const itemAddedBy = sharedItemAddedBy(followedEventName);
+    // 参加者の端末は、1件ずつ追加でき、自分が追加した品目の内容の変更と削除ができる。
+    // 同期の状態がまだ分からない間は、追加を受け付けない（"unready"）。
+    return followedRole === "member"
+      ? {
+          rules: sharedItemEntryRules("member", memberAddState ?? "unready"),
+          refuse,
+          ownItems: sharedOwnItems(followedEventName),
+          itemAddedBy,
+        }
+      : { rules: sharedItemEntryRules(followedRole), refuse, itemAddedBy };
+  }, [followedEventName, followedRole, memberAddState]);
+  /**
+   * 入口で止める理由があれば表示して true を返す。品目を指定した場合は、その品目を
+   * この端末の利用者が追加したかどうかで判定する（SHR-ADD-004）。
+   */
   const refuseItemEntry = useCallback(
-    (kind: "add" | "delete" | "content"): boolean => {
+    (kind: "add" | "delete" | "content", itemId?: string): boolean => {
       if (!itemEntryScope) return false;
+      const own =
+        itemId !== undefined && (itemEntryScope.ownItems?.has(itemId) ?? false);
       const reason =
         kind === "add"
           ? itemEntryScope.rules.addBlockedReason
           : kind === "delete"
-            ? itemEntryScope.rules.deleteBlockedReason
-            : itemEntryScope.rules.contentBlockedReason;
+            ? itemEntryScope.rules.itemDeleteBlockedReason(own)
+            : itemEntryScope.rules.itemContentBlockedReason(own);
       if (reason === null) return false;
       itemEntryScope.refuse(reason);
       return true;
@@ -644,6 +691,7 @@ const App: React.FC = () => {
   const placementFilterState = placementFilter.state;
   const hiddenCandidateItemIds = placementFilter.hiddenItemIds;
   const setHiddenByOthers = placementFilter.setHidden;
+  const userIsOperatingOnLists = placementFilter.userIsOperating;
   // 地図の cell へ出す印。他のメンバーの回る順番を表示している間は、そのメンバーの印を出さない
   // （線と訪問地点で示しているため）。
   const mapMemberPlacements = useMapMemberPlacements(
@@ -764,9 +812,29 @@ const App: React.FC = () => {
         requestExternal,
       ),
       // 自分の回る順番。同じアカウントの別の端末が送ったものを戻すときに使う。
-      ...createExternalRoutePort(requestExternal),
+      // 受け渡しで、実行列へ品目を足す・外すときにも使う。外すほうは、
+      // 利用者の操作中（ドラッグ、範囲選択、ダイアログ）は待つ。
+      ...createExternalRoutePort(requestExternal, userIsOperatingOnLists),
     });
-  }, [isInitialized, applicationRawRef, requestExternal]);
+  }, [
+    isInitialized,
+    applicationRawRef,
+    requestExternal,
+    userIsOperatingOnLists,
+  ]);
+  // 共有の「位置を決める」画面が、実行リストのスペースの並びを読み、受け取ったアイテムを
+  // 入れ直すための入口。共有中のイベントを開いている間だけ使われる。
+  const readSharingRoutePlaces = useCallback(
+    (eventName: string, day: string) =>
+      readExternalRoutePlaces(applicationRawRef.current, eventName, day),
+    [applicationRawRef],
+  );
+  const sharingPlaceRouteItems = useMemo(
+    () =>
+      createExternalRoutePort(requestExternal, userIsOperatingOnLists)
+        .changeRouteItems,
+    [requestExternal, userIsOperatingOnLists],
+  );
   // 共有の画面が、イベントの地図・ホール・日ごとの設定を読むための入口。
   const readSharingEventMaps = useCallback(
     (eventName: string) =>
@@ -1007,6 +1075,28 @@ const App: React.FC = () => {
       }),
     [activeEventDate, activeEventName, focusModeSessions],
   );
+  // 共有の「位置を決める」画面の「現在地の目安」：集中モードで最後に購入状態を変えたスペース。
+  const readSharingLastChangedVisit = useCallback(
+    (day: string) =>
+      (activeEventName === null
+        ? undefined
+        : focusModeSessions[buildFocusSessionKey(activeEventName, day)]
+      )?.lastPurchaseChangeAt?.visitKey ?? null,
+    [activeEventName, focusModeSessions],
+  );
+  // `readSharingRoutePlaces` が読むものが変わるたびに、別の値になる。
+  const sharingRoutePlacesRevision = useMemo(
+    () => ({}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      eventLists,
+      executeModeItems,
+      mapData,
+      hallDefinitions,
+      hallRouteSettings,
+      eventConsistency,
+    ],
+  );
 
   const handleFocusSessionStateChange = useCallback(
     (state: FocusModeSessionState) => {
@@ -1088,9 +1178,12 @@ const App: React.FC = () => {
       getMapTabForDate,
     },
   });
+  // 編集・削除の画面を開いているアイテムの行は、画面の外へ出ても描いたまま残す。
+  // 編集の画面は overlay の状態で開くので、取り込みの画面用の itemToEdit ではなく、overlay から取る。
+  const dialogItemId = selectItemOverlayItemId(overlayController.state);
   const retainedDialogItemIds = useMemo(
-    () => [itemToEdit?.id, itemToDelete?.id].filter((id): id is string => !!id),
-    [itemToEdit?.id, itemToDelete?.id],
+    () => (dialogItemId ? [dialogItemId] : []),
+    [dialogItemId],
   );
   const { showHeaderBar, showTabBar, rawHideSomething } = useMemo(
     () =>
@@ -1173,7 +1266,13 @@ const App: React.FC = () => {
       areItemsInSameHall,
       areItemsInSameHallGroup,
     },
-    alerts: { notify: alert, placementRejected: showPlacementRejection },
+    alerts: {
+      notify: alert,
+      // 既存のイベントへの追加は、操作を止めない通知で知らせる（確認の箱は、OK を
+      // 押すまで画面と、共有の送信を止めていた。SHR-DEC-142）。
+      notifyAdded: showItemsAdded,
+      placementRejected: showPlacementRejection,
+    },
     persistence: { commitApplicationSnapshotPatch },
   });
 
@@ -1324,7 +1423,7 @@ const App: React.FC = () => {
 
   const handleDeleteRequest = useCallback(
     (item: ShoppingItem) => {
-      if (refuseItemEntry("delete")) return;
+      if (refuseItemEntry("delete", item.id)) return;
       overlayCommands.item.openDelete(item);
     },
     [overlayCommands.item, refuseItemEntry],
@@ -1332,7 +1431,7 @@ const App: React.FC = () => {
 
   const handleDeleteItemFromMap = useCallback(
     (itemId: string) => {
-      if (refuseItemEntry("delete")) return;
+      if (refuseItemEntry("delete", itemId)) return;
       const item = firstItemById.get(itemId);
       if (item) overlayCommands.item.openDelete(item);
     },
@@ -1578,7 +1677,7 @@ const App: React.FC = () => {
               )
             : undefined;
         const reason = link
-          ? sharedItemEntryRules(link.role).contentBlockedReason
+          ? sharedItemEntryRules(link.role).sheetUpdateBlockedReason
           : null;
         if (reason !== null) {
           // ほかの入口と同じ関数で出す（通知と、読み上げ用の領域）。
@@ -1748,6 +1847,10 @@ const App: React.FC = () => {
       getMapTabForDate,
       getItemHallId,
       areItemsInSameHallGroup,
+      // 共有中のイベントでは、保存の前の検査が追加を断ることがある（上限、同期の状態）。
+      // 断られた品目は、受け付け済みの一覧に入らないので、それで見分ける。
+      // 共有していないイベントでは渡さない（動きを変えない）。
+      isItemAddRefused: itemEntryScope ? isItemAddRefused : undefined,
     },
     effects: {
       selectionEventTarget: window,
@@ -1766,7 +1869,7 @@ const App: React.FC = () => {
   );
   const handleUpdateItemPriority = useCallback<typeof updateItemPriority>(
     (itemId, priorityLevel) => {
-      if (refuseItemEntry("content")) return;
+      if (refuseItemEntry("content", itemId)) return;
       updateItemPriority(itemId, priorityLevel);
     },
     [refuseItemEntry, updateItemPriority],
@@ -1775,7 +1878,7 @@ const App: React.FC = () => {
     typeof updateItemPriorityFromEdit
   >(
     (itemId, priorityLevel) => {
-      if (refuseItemEntry("content")) return;
+      if (refuseItemEntry("content", itemId)) return;
       updateItemPriorityFromEdit(itemId, priorityLevel);
     },
     [refuseItemEntry, updateItemPriorityFromEdit],
@@ -2955,6 +3058,33 @@ const App: React.FC = () => {
               onStopped={(message) =>
                 overlayCommands.status.showSmartInsertToast(message, "error")
               }
+              // 受け渡しのお知らせは、成功（緑）・失敗（赤）と別の色で、長めに出す（SHR-DEC-089）。
+              onAnnounce={(message) =>
+                overlayCommands.status.showSmartInsertToast(message, "notice")
+              }
+            />
+          </Suspense>
+        )}
+      {/* 受託アイテムの一覧と、位置を決める画面。求められたときだけ画面を覆って出る。 */}
+      {followedRoomLink !== null &&
+        !sharedEventReadOnly &&
+        activeEventName !== null &&
+        SharingEntrustedHost && (
+          <Suspense fallback={null}>
+            <SharingEntrustedHost
+              roomId={followedRoomLink.roomId}
+              eventName={activeEventName}
+              items={items}
+              onUpdateItem={handleUpdateItem}
+              layoutMode={layoutMode}
+              purchaseStatusControlMode={purchaseStatusControlMode}
+              skipLimitedPurchaseForSingleQuantity={
+                skipLimitedPurchaseForSingleQuantity
+              }
+              readPlaces={readSharingRoutePlaces}
+              revision={sharingRoutePlacesRevision}
+              changeRouteItems={sharingPlaceRouteItems}
+              lastChangedVisit={readSharingLastChangedVisit}
             />
           </Suspense>
         )}
@@ -3254,6 +3384,12 @@ const App: React.FC = () => {
                 />
               </Suspense>
             ) : null
+          }
+          candidateFilterCollapsedNote={
+            placementFilterState.availability !== "absent" &&
+            placementFilterState.chosen
+              ? "他の人の分を隠し中"
+              : null
           }
           eventGeneration={
             activeEventName

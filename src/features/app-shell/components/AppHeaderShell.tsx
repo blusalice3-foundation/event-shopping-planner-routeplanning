@@ -42,6 +42,10 @@ import type {
   LayoutMode,
   SmartInsertMode,
 } from "../types";
+import { SharingHandoffGiveButton } from "../../sharing/components/SharingHandoffMark";
+
+// 共有を無効にした版には、共有の入口を出さない。
+const SHARING_UI_ENABLED = import.meta.env.VITE_SHARING_ENABLED === "true";
 
 const selectDayCounts = createDayItemCountSelector();
 
@@ -1505,6 +1509,15 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                           {formatMovePlanCount(executeMovePlan)})
                         </button>
                       )}
+                      {/* 共有: 実行列で選んだ品目を、メンバーへ渡す。共有していないときは出ない。 */}
+                      {SHARING_UI_ENABLED &&
+                        showMoveButtons &&
+                        hasExecuteSelection && (
+                          <SharingHandoffGiveButton
+                            itemIds={executeMovePlan.requested}
+                            className="flex h-6 flex-shrink-0 items-center whitespace-nowrap rounded-full bg-slate-200 px-3 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+                          />
+                        )}
                     </>
                   )}
                 {activeEventName &&

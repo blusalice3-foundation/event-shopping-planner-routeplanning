@@ -99,7 +99,7 @@ const SharingDiagnosticsSection: React.FC<SharingDiagnosticsSectionProps> = ({
     <section data-testid="sharing-diagnostics">
       <h3 className={headingClass}>診断情報</h3>
       <p className={noteClass}>
-        共有がうまく動かないときに、状態を確かめるための情報です。版、状態、件数、時刻、エラーの種類だけを表示します。アカウントの情報、ニックネーム、イベントや品目の内容、招待のURLは含みません。表示するだけで、どこへも送りません。
+        共有がうまく動かないときに、状態を確かめるための情報です。版、状態、件数、時刻、エラーの種類だけを表示します。アカウントの情報、ニックネーム、イベントやアイテムの内容、招待のURLは含みません。表示するだけで、どこへも送りません。
       </p>
       {/* Not `disabled` while it is made: a disabled button gives up the
           keyboard focus. A second press is ignored instead. */}

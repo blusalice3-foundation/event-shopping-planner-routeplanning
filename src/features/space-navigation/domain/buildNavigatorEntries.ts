@@ -1,4 +1,5 @@
 import type { ShoppingItem } from "../../../types/item";
+import type { CarriedOverItemIds } from "../../../utils/carriedOverItems";
 import { buildExecutionNavigationVisitId } from "../../../utils/executionPlacement";
 import type {
   FocusNavigatorSources,
@@ -65,7 +66,12 @@ function uniqueInOrder(values: readonly string[]): string[] {
  */
 export function buildNavigatorEntries(
   sources: readonly NavigatorBuildSource[],
-  options: { phase?: NavigatorPhase; executionPlacement?: boolean } = {},
+  options: {
+    phase?: NavigatorPhase;
+    executionPlacement?: boolean;
+    /** The items counted as still to buy although bought in part. */
+    carriedOver?: CarriedOverItemIds;
+  } = {},
 ): NavigatorEntry[] {
   const order: string[] = [];
   const grouped = new Map<string, MutableEntrySource>();
@@ -120,8 +126,8 @@ export function buildNavigatorEntries(
       ),
       itemIds: uniqueInOrder(items.map((item) => item.id)),
       items,
-      statusCounts: countNavigatorStatuses(items),
-      statusSegments: buildStatusSegments(items),
+      statusCounts: countNavigatorStatuses(items, options.carriedOver),
+      statusSegments: buildStatusSegments(items, options.carriedOver),
       warningKinds: getNavigatorWarningKinds(items),
     };
   });

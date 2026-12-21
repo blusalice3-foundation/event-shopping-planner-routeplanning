@@ -5,6 +5,12 @@
  */
 import type { PurchaseStatus, ShoppingItem } from "../../../types/item";
 import type { SharingRole } from "../types";
+import type {
+  HandoffDocument,
+  HandoffOffer,
+  HandoffStep,
+  RoomHandoffView,
+} from "./handoffs";
 import type { RoomPlacementView } from "./otherMemberPlacements";
 import type { MemberDocument } from "./roomDocuments";
 import type { RoomLinkStopCause } from "./roomLink";
@@ -68,6 +74,26 @@ export interface SyncNotice {
   id: number;
   text: string;
   tone: "info" | "warning";
+  /** The room the notice is about, where it is about one. */
+  roomId?: string;
+  /**
+   * Said on the screen for a moment as well, while the event of the room is
+   * open (an offer of a handoff that arrived, an item that left the execute
+   * list; SHR-HAND-011). The panel keeps it either way.
+   */
+  announce?: boolean;
+  /**
+   * The item the notice says came into this device's execute list by a
+   * handoff. While the screen that decides its place is open (or about to
+   * open) for it, the notice is not said on the screen (SHR-DEC-116).
+   */
+  addedItemId?: string;
+  /**
+   * A later notice with the same key takes the place of this one: of the
+   * purchase statuses one member steps an item through, only the last is
+   * kept (SHR-DEC-146).
+   */
+  replaceKey?: string;
 }
 
 /** Who last changed an item's purchase record, as a row shows it. */
@@ -117,6 +143,20 @@ export interface RoomRouteShareView {
   restoreDays: readonly string[];
 }
 
+/**
+ * Whether a member who is not the host can add an item to the room now
+ * (SHR-ADD-001, SHR-ADD-005):
+ *
+ * - `open`: it can. While the server cannot be reached, the add waits in the
+ *   attention list like every change of an item's content (SHR-ADD-007).
+ * - `own-limit`: the account has added its 50 items (deleted ones count).
+ * - `room-limit`: the room holds 600 items.
+ * - `unready`: the room has stopped, or the event has not been compared with
+ *   the room yet; an add made now could not be told from an item the device
+ *   holds beside the room (SHR-ADD-011).
+ */
+export type MemberAddState = "open" | "own-limit" | "room-limit" | "unready";
+
 export interface RoomSyncView {
   roomId: string;
   eventName: string;
@@ -150,8 +190,23 @@ export interface RoomSyncView {
   members: readonly MemberDocument[];
   /** By item ID. Only items whose purchase status is not "None". */
   marks: ReadonlyMap<string, PurchaseMark>;
+  /**
+   * By item ID: the account that added the item (SHR-ADD-003), for the items
+   * the server holds and has a creator for. The same object until its
+   * content changes.
+   */
+  creators?: ReadonlyMap<string, string>;
   /** When the server last confirmed that this device is up to date. */
   lastConfirmedAt: number | null;
+  /**
+   * The items of the room this device's account added (SHR-ADD-004): those
+   * the server holds as such and are not deleted, and the adds of this
+   * session the server has not answered yet. The same object until its
+   * content changes. Absent on the host's device, which changes every item.
+   */
+  ownItemIds?: ReadonlySet<string>;
+  /** Whether this device can add an item now. Absent on the host's device. */
+  memberAdd?: MemberAddState;
   /** Absent where the session does not share maps and routes. */
   maps?: RoomMapShareView;
   routes?: RoomRouteShareView;
@@ -167,6 +222,44 @@ export interface RoomSyncView {
    * hides the items other members hold. Absent with `placements`.
    */
   hideOthers?: boolean;
+  /**
+   * The handoffs of items between the members (SHR-HAND-001 to 018): the
+   * offers this account can answer, those it made, and the items it
+   * received and has not dealt with. Null while nothing is known of them
+   * (nothing received in this session and no kept copy) and once the room is
+   * over. Absent where the session does not follow them.
+   */
+  handoffs?: RoomHandoffView | null;
+}
+
+/** SHR-ADD-009: the line of the edit dialog for an item the user added. */
+export const ITEM_ADDED_BY_SELF_TEXT = "追加した人: 自分";
+/** The same for an item of someone who is not a member of the room now. */
+export const ITEM_ADDED_BY_GONE_TEXT = "追加した人: いまは参加していない人";
+export const itemAddedByMemberText = (nickname: string): string =>
+  `追加した人: ${nickname}さん`;
+
+/**
+ * Who added an item of a room, as one line for the dialog that edits the
+ * item (SHR-ADD-009), or null while that is not known: the server has not
+ * told (an item from before `sharing-fs-v3` whose document has not arrived),
+ * or the item is not in the room.
+ */
+export function describeItemAddedBy(
+  view: RoomSyncView | undefined,
+  itemId: string,
+): string | null {
+  if (!view) return null;
+  const uid =
+    view.creators?.get(itemId) ??
+    // An add of this device the server has not answered yet.
+    (view.ownItemIds?.has(itemId) ? view.uid : null);
+  if (uid === null) return null;
+  if (uid === view.uid) return ITEM_ADDED_BY_SELF_TEXT;
+  const member = view.members.find((candidate) => candidate.uid === uid);
+  return member
+    ? itemAddedByMemberText(member.nickname)
+    : ITEM_ADDED_BY_GONE_TEXT;
 }
 
 export interface SharingSyncState {
@@ -205,6 +298,15 @@ export interface SharingSync {
     itemId: string,
     choice: SyncAttentionChoice,
   ): void;
+  /**
+   * The check before saving asks to let one new item of a member through
+   * (SHR-ADD-001). "open": taken; the item is sent as this account's add once
+   * it is saved, however many such adds are on their way (SHR-DEC-067), and
+   * it stays an add of this account after the tab is reopened (SHR-DEC-066).
+   * Any other value: why it is not taken. An item that was not taken here is
+   * never sent by a device that is not the host's.
+   */
+  admitMemberAdd(eventName: string, itemId: string): MemberAddState;
   dismissNotice(id: number): void;
   setNoticesMuted(muted: boolean): void;
   /**
@@ -232,6 +334,51 @@ export interface SharingSync {
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
   /** The user's answer for the days that are asked about. */
   answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /**
+   * A new offer of this account: to hand an item of its own execute list
+   * over, or to take one over from another member (protocol 5.11). Made only
+   * while the room is connected; never kept for later (SHR-HAND-015).
+   * Resolves with the offer as written. Rejects with a `SharingServerError`:
+   * `handoff_already_settled` while an offer for the same holder and item is
+   * open or not dealt with, `handoff_target_gone` when the other member or
+   * the item is not there, `network` while the room is not connected.
+   */
+  proposeHandoff(roomId: string, offer: HandoffOffer): Promise<HandoffDocument>;
+  /**
+   * A step of this account on an offer: accept, decline, cancel, or mark an
+   * accepted one as dealt with. Rejects like `proposeHandoff`; when someone
+   * else was first, the error (`HandoffRefusedError`) carries the offer as it
+   * is now.
+   */
+  answerHandoff(
+    roomId: string,
+    handoffId: string,
+    step: HandoffStep,
+  ): Promise<HandoffDocument>;
+  /**
+   * The day of the room's per-day settings whose execute list of this device
+   * holds the item: the day an offer to hand the item over names. Null when
+   * no such list holds it, or the room does not follow handoffs.
+   */
+  handoffDayOf(roomId: string, itemId: string): string | null;
+  /** How the lists of the handoffs name an item (its circle and title). */
+  handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * Of `itemIds`, the item whose purchase record this account changed last:
+   * this device's user in this session (the purchase state or the number
+   * bought), or else by the server's records. Null when it changed none of
+   * them. It tells where the user last was (SHR-DEC-114).
+   */
+  lastPurchaseChangedItem(
+    roomId: string,
+    itemIds: readonly string[],
+  ): string | null;
+  /**
+   * The window of the room's items held in trust is open (`kept`), or was
+   * closed. While it is open, a change of a purchase state ends no trust;
+   * when it is closed, the changes are judged as they stand (SHR-DEC-118).
+   */
+  keepEntrusted(roomId: string, kept: boolean): void;
   stop(): void;
 }
 
@@ -253,7 +400,7 @@ export type SyncStatusTone = "synced" | "working" | "offline" | "attention";
 
 /** Shown while a room is stopped because its event holds none of the room's items. */
 export const ROOM_IDENTITY_MISMATCH_TEXT =
-  "このイベントに、共有していた品目が1件も含まれていないため、送受信を止めています（別の内容へ置き換わった可能性があります）。共有していた品目を含む内容へ戻すと、内容を確かめてから再開します。";
+  "このイベントに、共有していたアイテムが1件も含まれていないため、送受信を止めています（別の内容へ置き換わった可能性があります）。共有していたアイテムを含む内容へ戻すと、内容を確かめてから再開します。";
 
 /** Shown while the session waits because the server's free quota ran out. */
 export const QUOTA_WAIT_TEXT =

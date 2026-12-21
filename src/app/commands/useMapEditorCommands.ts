@@ -128,6 +128,12 @@ export interface MapEditorSelectorPort {
     secondItemId: string,
     eventDate: string,
   ): boolean;
+  /**
+   * Asked right after a new item was handed to the application: whether the
+   * add was refused (an event with rules for its items; sharing). Absent
+   * where no add is refused this way.
+   */
+  isItemAddRefused?(eventName: string, itemId: string): boolean;
 }
 
 export interface MapEditorEffectPort {
@@ -298,6 +304,9 @@ export const useMapEditorCommands = ({
   const { getMapTabForDate, getItemHallId, areItemsInSameHallGroup } =
     selectors;
   const { notify, selectionEventTarget } = effects;
+  // Read when a command runs: the commands are not made again for it.
+  const isItemAddRefused = useRef(selectors.isItemAddRefused);
+  isItemAddRefused.current = selectors.isItemAddRefused;
   const editorWritePending = useRef(false);
   const isEditorWritePending = useCallback(
     () => editorWritePending.current,
@@ -552,10 +561,21 @@ export const useMapEditorCommands = ({
         newItem,
         recordEntry(executeModeItemsRef.current, activeEventName) ?? {},
       );
+      const added = result.items[result.items.length - 1];
+      // The item is put after the items as they are now, not after the copy
+      // this command was made with: a change that was taken since that copy
+      // was drawn is not written back with the add.
       setEventLists((previous) => ({
         ...previous,
-        [activeEventName]: result.items,
+        [activeEventName]: [
+          ...(recordEntry(previous, activeEventName) ?? []),
+          added,
+        ],
       }));
+      // A refused add is not put into the execute list, and the caller is not
+      // told of an item that does not exist.
+      if (isItemAddRefused.current?.(activeEventName, result.newItemId))
+        return undefined;
       updateExecuteModeItems((previous) => ({
         ...previous,
         [activeEventName]: result.executeModeItems,

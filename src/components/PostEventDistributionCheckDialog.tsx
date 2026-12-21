@@ -11,6 +11,20 @@ import {
 
 export type PostEventDistributionCheckMode = "single" | "bulk";
 
+/**
+ * One more action next to "記録", drawn by what opens the dialog (sharing:
+ * handing the items over to a member after the answers are recorded). The
+ * dialog does not know what it is.
+ */
+export type PostEventDistributionCheckExtraAction = (context: {
+  /** The items the answers are recorded for, as chosen now. */
+  items: ShoppingItem[];
+  /** Records the answers and closes the dialog, as "記録" does. */
+  record: () => void;
+  /** The look of a button of the dialog that is not the main one. */
+  className: string;
+}) => React.ReactNode;
+
 type PostEventDistributionCheckDialogProps = {
   open: boolean;
   mode: PostEventDistributionCheckMode;
@@ -19,6 +33,7 @@ type PostEventDistributionCheckDialogProps = {
   onApply: (
     answers: { itemId: string; answer: PostEventDistributionAnswer }[],
   ) => void;
+  extraAction?: PostEventDistributionCheckExtraAction;
 };
 
 const getItemLabel = (item: ShoppingItem): string => {
@@ -31,7 +46,7 @@ const getItemLabel = (item: ShoppingItem): string => {
 
 const PostEventDistributionCheckDialog: React.FC<
   PostEventDistributionCheckDialogProps
-> = ({ open, mode, targets, onCancel, onApply }) => {
+> = ({ open, mode, targets, onCancel, onApply, extraAction }) => {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useModalFocusBoundary({ isOpen: open && targets.length > 0, dialogRef });
   const isVisible = open && targets.length > 0;
@@ -209,7 +224,14 @@ const PostEventDistributionCheckDialog: React.FC<
           )}
         </div>
 
-        <div className="esp-dialog-actions mt-5 flex justify-end gap-2">
+        <div className="esp-dialog-actions mt-5 flex flex-wrap justify-end gap-2">
+          {canApply &&
+            extraAction?.({
+              items: targets.filter((item) => applyTargetIds.includes(item.id)),
+              record: handleApply,
+              className:
+                "min-h-11 rounded-lg border border-blue-300 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950/30 w-full sm:w-auto",
+            })}
           <button
             type="button"
             onClick={onCancel}

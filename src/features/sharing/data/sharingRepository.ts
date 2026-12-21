@@ -10,13 +10,18 @@ import {
   SHARING_DEVICE_SETTINGS_KEY,
   SHARING_PLACEMENT_FILTER_KEY,
   SHARING_RECORD_SCHEMA_VERSION,
+  MEMBER_ADDS_RECORD_LIMIT,
+  handoffRecordKey,
   hostStateMarkKey,
   mapsSeededRecord,
+  memberAddsKey,
   placementSnapshotKey,
   type DeviceSettingsRecord,
+  type HandoffStateRecord,
   type HostStateMarkRecord,
   type LocalEventIdentityChange,
   type MapStateRecord,
+  type MemberAddsRecord,
   type NewRoomLink,
   type OutboxRecord,
   type PlacementFilterRecord,
@@ -103,7 +108,62 @@ export interface SharingRepository {
   readHostStateMark(roomId: string): Promise<HostStateMark | null>;
   /** Stores the record; null deletes it. */
   saveHostStateMark(roomId: string, mark: HostStateMark | null): Promise<void>;
+  /**
+   * The items a member's device added one at a time and the room has not
+   * confirmed yet (SHR-DEC-066); empty when there is no record or this
+   * version cannot read it. Without it such an item is shown after a reload
+   * like the extra item of a linked event, and cannot be sent.
+   */
+  readMemberAdds(roomId: string, uid: string): Promise<string[]>;
+  /** Stores the list; an empty one deletes the record. */
+  saveMemberAdds(
+    roomId: string,
+    uid: string,
+    itemIds: readonly string[],
+  ): Promise<void>;
+  /**
+   * What the device keeps about the handoffs of a room (SHR-DEC-063): the
+   * handoffs it last received, and up to which version of each it changed
+   * its own execute list. As stored; null when there is none or this version
+   * cannot read the record. Without it the device shows no handoff until the
+   * server has answered.
+   */
+  readHandoffRecord(roomId: string): Promise<unknown>;
+  /** Stores the record; null deletes it. */
+  saveHandoffRecord(roomId: string, record: unknown): Promise<void>;
 }
+
+const isHandoffStateRecord = (
+  value: unknown,
+  roomId: string,
+): value is HandoffStateRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<HandoffStateRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === handoffRecordKey(roomId) &&
+    record.room === roomId
+  );
+};
+
+const isMemberAddsRecord = (
+  value: unknown,
+  roomId: string,
+): value is MemberAddsRecord => {
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Partial<MemberAddsRecord>;
+  return (
+    record.schemaVersion === SHARING_RECORD_SCHEMA_VERSION &&
+    record.roomId === memberAddsKey(roomId) &&
+    record.room === roomId &&
+    typeof record.uid === "string" &&
+    Array.isArray(record.itemIds) &&
+    record.itemIds.length <= MEMBER_ADDS_RECORD_LIMIT &&
+    record.itemIds.every(
+      (itemId) => typeof itemId === "string" && itemId.length > 0,
+    )
+  );
+};
 
 const isHostStateMarkRecord = (
   value: unknown,
@@ -387,6 +447,9 @@ export function createSharingRepository(
           await sharingRequest(roomState.delete(placementSnapshotKey(roomId)));
           // A device that takes the room in again asks the server first.
           await sharingRequest(roomState.delete(hostStateMarkKey(roomId)));
+          await sharingRequest(roomState.delete(memberAddsKey(roomId)));
+          // What the device kept about the room's handoffs goes with it.
+          await sharingRequest(roomState.delete(handoffRecordKey(roomId)));
           await sharingRequest(
             transaction.objectStore(SHARING_STORES.roomLinks).delete(roomId),
           );
@@ -691,6 +754,85 @@ export function createSharingRepository(
             room: roomId,
             rowVersion: mark.rowVersion,
             sent: mark.sent,
+            updatedAt: now(),
+          };
+          await sharingRequest(store.put(record));
+        },
+      ),
+
+    readMemberAdds: (roomId, uid) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.roomState)
+              .get(memberAddsKey(roomId)),
+          );
+          return isMemberAddsRecord(stored, roomId) && stored.uid === uid
+            ? [...stored.itemIds]
+            : [];
+        },
+      ),
+
+    saveMemberAdds: (roomId, uid, itemIds) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.roomState);
+          const key = memberAddsKey(roomId);
+          if (!itemIds.length) {
+            await sharingRequest(store.delete(key));
+            return;
+          }
+          const record: MemberAddsRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: key,
+            room: roomId,
+            uid,
+            itemIds: itemIds.slice(-MEMBER_ADDS_RECORD_LIMIT),
+            updatedAt: now(),
+          };
+          await sharingRequest(store.put(record));
+        },
+      ),
+
+    readHandoffRecord: (roomId) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readonly",
+        async (transaction) => {
+          const stored: unknown = await sharingRequest(
+            transaction
+              .objectStore(SHARING_STORES.roomState)
+              .get(handoffRecordKey(roomId)),
+          );
+          return isHandoffStateRecord(stored, roomId) ? stored.record : null;
+        },
+      ),
+
+    saveHandoffRecord: (roomId, value) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomState],
+        "readwrite",
+        async (transaction) => {
+          const store = transaction.objectStore(SHARING_STORES.roomState);
+          const key = handoffRecordKey(roomId);
+          if (value === null || value === undefined) {
+            await sharingRequest(store.delete(key));
+            return;
+          }
+          const record: HandoffStateRecord = {
+            schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+            roomId: key,
+            room: roomId,
+            record: value,
             updatedAt: now(),
           };
           await sharingRequest(store.put(record));

@@ -156,25 +156,25 @@ describe("findItemShareabilityIssues", () => {
 
 describe("assessEventShareability", () => {
   it("passes an event within every limit", () => {
-    const items = Array.from({ length: 300 }, (_, index) =>
+    const items = Array.from({ length: 600 }, (_, index) =>
       item({ id: `item-${index}` }),
     );
     expect(assessEventShareability(items)).toEqual({
       shareable: true,
-      itemCount: 300,
-      itemCountLimit: 300,
+      itemCount: 600,
+      itemCountLimit: 600,
       itemCountExceeded: false,
       issues: [],
     });
   });
 
   it("reports more items than a room holds", () => {
-    const items = Array.from({ length: 301 }, (_, index) =>
+    const items = Array.from({ length: 601 }, (_, index) =>
       item({ id: `item-${index}` }),
     );
     expect(assessEventShareability(items)).toMatchObject({
       shareable: false,
-      itemCount: 301,
+      itemCount: 601,
       itemCountExceeded: true,
       issues: [],
     });
@@ -215,11 +215,11 @@ describe("describeShareabilityIssue", () => {
       item({ id: "ok" }),
     ]);
     expect(issues.map(describeShareabilityIssue)).toEqual([
-      "2件目: 品目のIDを共有に使えません（「/」を含んでいます）。",
+      "2件目: アイテムのIDを共有に使えません（「/」を含んでいます）。",
       "2件目: タイトルが401文字あります（上限400文字）。",
       "2件目: 数量が共有できる範囲（1〜999の整数）の外です。",
       "2件目: 価格が共有できる範囲（未入力または0〜9,999,999）の外です。",
-      "3件目: 品目のIDが他の品目と重複しています。",
+      "3件目: アイテムのIDが他のアイテムと重複しています。",
     ]);
   });
 });

@@ -907,7 +907,7 @@ describe("appBackup", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error("invalid backup was accepted");
-    expect(result.errors.join("\n")).toContain("品目ID「item-1」が重複");
+    expect(result.errors.join("\n")).toContain("アイテムID「item-1」が重複");
   });
 
   it("rejects duplicate definitions and unknown events even when repairable references coexist", () => {

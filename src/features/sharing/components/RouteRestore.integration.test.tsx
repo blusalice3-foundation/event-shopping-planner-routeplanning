@@ -64,6 +64,7 @@ const roomOf = (
       role: "member",
       joinedAt: 1,
       lastSeenAt: Date.now(),
+      addedItemIds: [],
     },
   ],
   marks: new Map(),

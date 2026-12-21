@@ -1,5 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef } from "react";
 import { ShoppingItem } from "../types/item";
+import { useCarriedOverItemIds } from "../app/state/carriedOverItems";
+import { carriedOverRemaining } from "../utils/carriedOverItems";
 import {
   getLimitedPurchaseCounts,
   getPlannedBudgetQuantity,
@@ -52,25 +54,30 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
     };
   }, [footerHeightOwnerId]);
 
+  // 引継ぎ中の限数のアイテムは、購入済みに数えず、残りの分を「残りの合計」に足す
+  // （共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+
   const summary = useMemo(() => {
     const totalItems = items.length;
-    const purchasedItems = items.filter(isCountedAsPurchased).length;
+    const purchasedItems = items.filter(
+      (item) =>
+        isCountedAsPurchased(item) &&
+        carriedOverRemaining(item, carriedOver) === 0,
+    ).length;
     const limitedCounts = getLimitedPurchaseCounts(items);
 
-    const remainingCost = items
-      .filter(
-        (item) =>
-          item.purchaseStatus === "None" ||
+    const remainingCost = items.reduce(
+      (sum, item) =>
+        sum +
+        getSafePriceForCalculation(item.price) *
+          (item.purchaseStatus === "None" ||
           item.purchaseStatus === "Postpone" ||
-          item.purchaseStatus === "Late",
-      )
-      .reduce(
-        (sum, item) =>
-          sum +
-          getSafePriceForCalculation(item.price) *
-            getPlannedBudgetQuantity(item),
-        0,
-      );
+          item.purchaseStatus === "Late"
+            ? getPlannedBudgetQuantity(item)
+            : carriedOverRemaining(item, carriedOver)),
+      0,
+    );
 
     return {
       totalItems,
@@ -78,7 +85,7 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
       limitedMissingItems: limitedCounts.missing,
       remainingCost,
     };
-  }, [items]);
+  }, [items, carriedOver]);
 
   const purchasedSummary = (
     <div

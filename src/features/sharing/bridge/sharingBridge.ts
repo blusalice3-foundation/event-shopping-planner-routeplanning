@@ -9,10 +9,20 @@ import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
-import { sharedItemChangeBlockedReason } from "../domain/itemChangeGuard";
+import type {
+  HandoffDocument,
+  HandoffOffer,
+  HandoffStep,
+} from "../domain/handoffs";
+import {
+  sharedItemAdditionsBlockedReason,
+  sharedItemChangeBlockedReason,
+} from "../domain/itemChangeGuard";
 import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
+import { SharingServerError } from "../domain/serverErrors";
 import {
   EMPTY_SYNC_STATE,
+  type RoomSyncView,
   type RouteRestoreChoice,
   type RouteRestoreOutcome,
   type SharingSync,
@@ -173,6 +183,39 @@ export interface SharingBridge {
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
   /** The user's answer for the days whose route differs on both sides. */
   answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /**
+   * A new offer of a handoff, and a step on one (SHR-HAND-001 to 003). Made
+   * only by the tab in charge while its room is connected: otherwise they
+   * reject with the code `network`, and nothing is kept for later
+   * (SHR-HAND-015).
+   */
+  proposeHandoff(roomId: string, offer: HandoffOffer): Promise<HandoffDocument>;
+  answerHandoff(
+    roomId: string,
+    handoffId: string,
+    step: HandoffStep,
+  ): Promise<HandoffDocument>;
+  /**
+   * The day of this device's execute lists that holds the item, as an offer
+   * to hand it over names it; null when none of the shared days does.
+   */
+  handoffDayOf(roomId: string, itemId: string): string | null;
+  /** How the lists of the handoffs name an item (its circle and title). */
+  handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * Of `itemIds`, the item whose purchase record this account changed last;
+   * null when it changed none of them (SHR-DEC-114).
+   */
+  lastPurchaseChangedItem(
+    roomId: string,
+    itemIds: readonly string[],
+  ): string | null;
+  /**
+   * The window of the room's items held in trust is open, or was closed: a
+   * change of a purchase state ends a trust only once it is closed
+   * (SHR-DEC-118).
+   */
+  keepEntrusted(roomId: string, kept: boolean): void;
 }
 
 const NO_EVENTS: ReadonlySet<string> = new Set<string>();
@@ -201,6 +244,18 @@ export function createSharingBridge(
   const publishSync = (): void => {
     for (const listener of [...syncListeners]) listener();
   };
+  // The items a member's device added through this tab (SHR-ADD-001). The
+  // sync session learns of an add only after the save: until then the check
+  // before saving takes the item as the account's own from here, so it can
+  // be changed right after it was added. An ID is made once and never used
+  // again, so one that stays here after its item is gone does no harm.
+  const admitted = new Set<string>();
+  const roomOf = (eventName: string): RoomSyncView | undefined =>
+    sync?.getState().rooms.find((room) => room.eventName === eventName);
+  /** Whether this device's account added the item (SHR-ADD-004). */
+  const ownsItem = (eventName: string, itemId: string): boolean =>
+    admitted.has(itemId) ||
+    (roomOf(eventName)?.ownItemIds?.has(itemId) ?? false);
   const endSync = (): void => {
     releaseSync?.();
     releaseSync = null;
@@ -277,6 +332,8 @@ export function createSharingBridge(
           followedRooms.set(link.eventName, link.role);
     roles = followedRooms.size ? followedRooms : NO_ROLES;
     checked = followedRooms.size ? new Set(followedRooms.keys()) : NO_EVENTS;
+    // Without a room this tab follows as a member there is nothing to keep.
+    if (![...followedRooms.values()].includes("member")) admitted.clear();
     ensureSync();
     set({
       status: "running",
@@ -289,6 +346,12 @@ export function createSharingBridge(
     // A failure leaves the link naming the old event. The next resolution
     // finds no such event and offers to relink by item ID (SHR-ID-007).
     void target.applyEventIdentityChange(change).catch(() => {});
+  };
+  /** No session to make a step of a handoff with: nothing was sent. */
+  const noSession = (): Promise<never> => {
+    const error = new SharingServerError("network");
+    error.notApplied = true;
+    return Promise.reject(error);
   };
   const running = (): Promise<SharingRuntime> =>
     runtime ??
@@ -334,14 +397,35 @@ export function createSharingBridge(
         for (const listener of [...blockListeners]) listener(eventName, reason);
       },
       checkedEventNames: () => checked,
-      itemChangeBlockedReason: (eventName, previous, next) =>
-        roles.has(eventName)
-          ? sharedItemChangeBlockedReason(
-              roles.get(eventName) ?? null,
-              previous,
-              next,
-            )
-          : null,
+      itemChangeBlockedReason(eventName, previous, next) {
+        if (!roles.has(eventName)) return null;
+        const role = roles.get(eventName) ?? null;
+        return sharedItemChangeBlockedReason(
+          role,
+          previous,
+          next,
+          role === "member" &&
+            previous !== null &&
+            ownsItem(eventName, previous.id),
+        );
+      },
+      itemAdditionsBlockedReason(eventName, added) {
+        if (!roles.has(eventName)) return null;
+        const role = roles.get(eventName) ?? null;
+        const one = role === "member" && added.length === 1 ? added[0] : null;
+        // A member's one new item of a save is put to the sync session: it
+        // takes the item as this account's add, to be sent by itself, or
+        // says why the room cannot take it now (SHR-DEC-067). Whatever is
+        // not put to it here (several new items of one save, a save that
+        // goes round this check) is never sent from a member's device.
+        const reason = sharedItemAdditionsBlockedReason(
+          role,
+          added.length,
+          one ? sync?.admitMemberAdd(eventName, one.id) : undefined,
+        );
+        if (reason === null && one) admitted.add(one.id);
+        return reason;
+      },
     },
     onEditBlocked(listener) {
       blockListeners.add(listener);
@@ -424,6 +508,17 @@ export function createSharingBridge(
       sync?.restoreRoutes(roomId) ?? Promise.resolve("unavailable"),
     answerRouteRestore: (roomId, choice) =>
       sync?.answerRouteRestore(roomId, choice) ?? Promise.resolve(),
+    proposeHandoff: (roomId, offer) =>
+      sync?.proposeHandoff(roomId, offer) ?? noSession(),
+    answerHandoff: (roomId, handoffId, step) =>
+      sync?.answerHandoff(roomId, handoffId, step) ?? noSession(),
+    handoffDayOf: (roomId, itemId) =>
+      sync?.handoffDayOf(roomId, itemId) ?? null,
+    handoffItemLabel: (roomId, itemId) =>
+      sync?.handoffItemLabel(roomId, itemId) ?? "",
+    lastPurchaseChangedItem: (roomId, itemIds) =>
+      sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
+    keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),
   };
 }
 

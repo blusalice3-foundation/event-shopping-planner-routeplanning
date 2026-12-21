@@ -8,9 +8,21 @@
 // pass is completion evidence. A record taken while `completionEligible` was
 // still false (commit 194d994) does not validate here and is not promoted.
 // Short records are never mixed with or compared against ten-sample records.
-// Budgets, cases, fixtures and endpoints are the contract's own.
+// Budgets, fixtures and endpoints are the contract's own. The cases (which
+// item counts and conditions are measured) are those of
+// shopping-performance-case-inventory.mjs since 2026-12-21; the names
+// re-exported from it below take the place of the contract's.
 import * as contract from "./shopping-performance-evidence-contract.mjs";
+import * as inventory from "./shopping-performance-case-inventory.mjs";
 export * from "./shopping-performance-evidence-contract.mjs";
+export {
+  expectedPerformanceCases,
+  expectedPerformanceConditions,
+  performanceCaseInventoryDate,
+  performanceItemCountByGroup,
+  shoppingAcceptanceItemCounts,
+  shoppingPerformanceTestTag,
+} from "./shopping-performance-case-inventory.mjs";
 
 export const shortPerformanceProfileId = "short";
 const shortSamplingProfile = Object.freeze({
@@ -128,8 +140,8 @@ export function shoppingCollectionMetadataForCount(
   profile = "completion",
 ) {
   if (!isShort(profile))
-    return contract.shoppingCollectionMetadataForCount(count, profile);
-  const collection = contract.shoppingCollectionMetadataForCount(count);
+    return inventory.shoppingCollectionMetadataForCount(count, profile);
+  const collection = inventory.shoppingCollectionMetadataForCount(count);
   return collection.diagnosticOnly
     ? Object.freeze({
         ...collection,

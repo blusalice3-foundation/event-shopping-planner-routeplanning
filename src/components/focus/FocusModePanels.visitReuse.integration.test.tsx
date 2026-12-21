@@ -8,7 +8,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShoppingItem } from "../../types/item";
-import { FocusModeItemList } from "./FocusModePanels";
+import {
+  DEFERRED_FOCUS_VISIT_MINIMUM_ITEM_COUNT,
+  FocusModeItemList,
+  PARKED_FOCUS_VISIT_MINIMUM_ITEM_COUNT,
+} from "./FocusModePanels";
 import { createFocusVisitDisplayItemsProjector } from "./focusVisitDisplayItems";
 import FocusMode from "../FocusMode";
 import { minimalProps } from "../FocusMode.fixtures";
@@ -443,6 +447,99 @@ describe("focus visit head survives parked visibility without another IO deliver
     expect(
       visit.querySelectorAll('[data-viewport-active="false"]'),
     ).toHaveLength(78);
+  });
+
+  const renderVisit = (size: number, prefix: string) => {
+    const visitItems = Array.from({ length: size }, (_, index) =>
+      makeItem(`${prefix}-${index}`),
+    );
+    const small = makeItem(`${prefix}-small`);
+    const shared = {
+      itemListRef: React.createRef<HTMLDivElement>(),
+      layoutMode: "pc" as const,
+      isMapVisible: false,
+      blinkingPriceItemIds: new Set<string>(),
+      blinkingLimitedMissingItemIds: new Set<string>(),
+      retainedItemIds: new Set<string>(),
+      skipLimitedPurchaseForSingleQuantity: false,
+      onUpdateItem: vi.fn(),
+    };
+    const view = render(
+      <FocusModeItemList
+        {...shared}
+        visitId={prefix}
+        currentVisitDisplayItems={visitItems}
+      />,
+    );
+    const show = (visit: "large" | "small") =>
+      view.rerender(
+        <FocusModeItemList
+          {...shared}
+          visitId={visit === "large" ? prefix : `${prefix}-small`}
+          currentVisitDisplayItems={visit === "large" ? visitItems : [small]}
+        />,
+      );
+    return { view, show };
+  };
+
+  it("draws every card of a 15-item visit, and only the cards near the screen from 16 items", () => {
+    expect(DEFERRED_FOCUS_VISIT_MINIMUM_ITEM_COUNT).toBe(16);
+    // Every row of these visits is reported far below the screen.
+    const all = renderVisit(15, "all");
+    expect(all.view.container.querySelectorAll("input")).toHaveLength(15);
+    expect(
+      all.view.container.querySelectorAll('[data-viewport-active="false"]'),
+    ).toHaveLength(0);
+    all.view.unmount();
+
+    const { view } = renderVisit(16, "near");
+    // The first row is always drawn; the other 15 wait as placeholders, one
+    // slot each, so the visit keeps its 16 rows.
+    expect(view.container.querySelectorAll("input")).toHaveLength(1);
+    expect(
+      view.container.querySelectorAll('[data-viewport-active="false"]'),
+    ).toHaveLength(15);
+    expect(
+      view.container.querySelector("[data-viewport-list]")!.children,
+    ).toHaveLength(16);
+    expect(within(view.container).getAllByRole("listitem")).toHaveLength(16);
+    const waiting = view.container.querySelector<HTMLElement>(
+      '[data-viewport-row-key="focus:near-9"]',
+    )!;
+    expect(waiting.querySelector("input")).toBeNull();
+    act(() => reportVisibility(true, [waiting]));
+    expect(
+      waiting.querySelector('[data-item-id="near-9"] input'),
+    ).not.toBeNull();
+    expect(view.container.querySelectorAll("input")).toHaveLength(2);
+  });
+
+  it("builds a 50-item visit again on back, and keeps the rows of an 80-item visit", () => {
+    expect(PARKED_FOCUS_VISIT_MINIMUM_ITEM_COUNT).toBe(80);
+    const medium = renderVisit(50, "medium");
+    medium.show("small");
+    expect(
+      medium.view.container.querySelectorAll("[data-focus-parked]"),
+    ).toHaveLength(0);
+    expect(
+      medium.view.container.querySelectorAll('[data-row-key^="focus:medium-"]'),
+    ).toHaveLength(1);
+    medium.show("large");
+    // Back: the first card and 49 placeholders, not 50 cards at once.
+    expect(
+      medium.view.container.querySelector("[data-viewport-list]")!.children,
+    ).toHaveLength(50);
+    expect(medium.view.container.querySelectorAll("input")).toHaveLength(1);
+    expect(counters.mounts.get("medium-0")).toBe(2);
+    medium.view.unmount();
+
+    const large = renderVisit(80, "kept");
+    large.show("small");
+    expect(
+      large.view.container.querySelectorAll("[data-focus-parked]"),
+    ).toHaveLength(1);
+    large.show("large");
+    expect(counters.mounts.get("kept-0")).toBe(1);
   });
 });
 describe("real FocusMode caller preserves unchanged warning membership", () => {

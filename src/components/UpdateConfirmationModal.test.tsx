@@ -60,7 +60,7 @@ describe("UpdateConfirmationModal quantity confirmation", () => {
       screen.getByText("数量を反映できなかった行: 1件"),
     ).toBeInTheDocument();
     expect(screen.getByText(/数量は1～20の整数/)).toBeInTheDocument();
-    expect(screen.getByText(/品目を追加しません/)).toBeInTheDocument();
+    expect(screen.getByText(/アイテムを追加しません/)).toBeInTheDocument();
   });
 
   it("購入済み予定数量を既定では反映せず、チェック時だけ許可する", () => {
@@ -222,7 +222,7 @@ describe("UpdateConfirmationModal quantity confirmation", () => {
     );
 
     expect(
-      screen.getByText("限数購入の予定数量を反映できない品目: 1件"),
+      screen.getByText("限数購入の予定数量を反映できないアイテム: 1件"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/予定数量は実購入数より多い必要があります/),
@@ -248,7 +248,7 @@ describe("UpdateConfirmationModal quantity confirmation", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("新刊一覧")).toBeInTheDocument();
     expect(
-      screen.getByText("キャンセルすると、品目も更新元も変更されません。"),
+      screen.getByText("キャンセルすると、アイテムも更新元も変更されません。"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "更新元を切り替えて更新" }),
@@ -332,7 +332,7 @@ describe("UpdateConfirmationModal automatic update review", () => {
 
     expect(
       screen.getByText(
-        "保護なしの品目の購入金額・利用者メモは、空欄を含めてシートの価格・備考で上書きされます。ロック中の品目は維持します。",
+        "保護なしのアイテムの購入金額・利用者メモは、空欄を含めてシートの価格・備考で上書きされます。ロック中のアイテムは維持します。",
       ),
     ).toBeInTheDocument();
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
@@ -383,7 +383,7 @@ describe("UpdateConfirmationModal automatic update review", () => {
       screen.getByRole("region", { name: "シート取込結果" }),
     ).toHaveTextContent("取込対象: 4件、必須項目不足による除外: 1行");
     expect(
-      screen.getByText("除外後の品目: 4件、削除候補: 1件"),
+      screen.getByText("除外後のアイテム: 4件、削除候補: 1件"),
     ).toBeInTheDocument();
     expect(
       screen.getByText("必須項目が不足した行は取り込みません。"),

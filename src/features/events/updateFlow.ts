@@ -54,7 +54,7 @@ export type EventUpdateCommitState = {
 export class EventUpdateInvalidatedError extends Error {
   constructor() {
     super(
-      "確認中にイベントの品目または更新元が変更・削除されたため、更新元も品目も変更していません。もう一度更新してください。",
+      "確認中にイベントのアイテムまたは更新元が変更・削除されたため、更新元もアイテムも変更していません。もう一度更新してください。",
     );
     this.name = "EventUpdateInvalidated";
   }

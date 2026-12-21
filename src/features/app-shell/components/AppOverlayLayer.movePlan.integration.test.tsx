@@ -104,6 +104,67 @@ describe("AppOverlayLayer move plan integration", () => {
     expect(toast).not.toHaveClass("animate-pulse");
   });
 
+  it("shows a notice toast in purple, apart from success and error", () => {
+    const plan = {
+      requested: [],
+      effective: [],
+      implicit: [],
+      excluded: { missing: [], wrongDate: [], notInSourceColumn: [] },
+    };
+    const props = {
+      overlay: selectAppOverlayReadModel(
+        reduceAppOverlayState(createInitialAppOverlayState(), {
+          type: "status/show-smart-insert-toast",
+          requestId: "toast-1",
+          message: "申し出が届きました",
+          tone: "notice",
+        }),
+      ),
+      overlayCommands: { item: {}, event: {}, mapEditor: {} },
+      model: {
+        item: { items: [] },
+        event: { activeEventName: "Event" },
+        mapEditor: {},
+        visitList: { layoutMode: "smartphone" },
+        imports: {},
+        list: {
+          mainContentVisible: true,
+          currentMode: "execute",
+          selectedItemIds: new Set<string>(),
+          showMoveButtons: false,
+          hasCandidateSelection: false,
+          candidateMovePlan: plan,
+          hasExecuteSelection: false,
+          executeMovePlan: plan,
+        },
+      },
+      actions: {
+        item: {},
+        event: {},
+        mapEditor: {},
+        visitList: {},
+        imports: {},
+        list: {
+          handleMoveToExecuteColumn: vi.fn(),
+          handleRemoveFromExecuteColumn: vi.fn(),
+          handleBulkSort: vi.fn(),
+          handleClearSelection: vi.fn(),
+        },
+      },
+    } as unknown as ComponentProps<typeof AppOverlayLayer>;
+
+    render(<AppOverlayLayer {...props} />);
+
+    const toast = screen.getByText("申し出が届きました");
+    expect(toast).toHaveClass(
+      "bg-purple-700",
+      "animate-attention-outline",
+      "attention-outline-purple",
+    );
+    expect(toast).not.toHaveClass("bg-green-700");
+    expect(toast).not.toHaveClass("bg-red-600");
+  });
+
   it("keeps smartphone number sorting for an execute-column selection", () => {
     const handleBulkSort = vi.fn();
     const executePlan = {

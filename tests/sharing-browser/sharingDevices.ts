@@ -158,7 +158,7 @@ export const resetServer = async (): Promise<void> => {
       body: {
         fields: {
           protocolVersions: {
-            arrayValue: { values: [{ stringValue: "sharing-fs-v2" }] },
+            arrayValue: { values: [{ stringValue: "sharing-fs-v3" }] },
           },
           createEnabled: { booleanValue: true },
           joinEnabled: { booleanValue: true },
@@ -194,6 +194,24 @@ export const serverDocuments = async (
     fields: document.fields ?? {},
   }));
 };
+
+/**
+ * Writes fields of a document on the server past the rules, leaving its
+ * other fields as they are: to bring the server into a state that would take
+ * many steps on the screen. `fields` is in Firestore's own notation.
+ */
+export const patchServerDocument = (
+  documentPath: string,
+  fields: Record<string, unknown>,
+): Promise<void> =>
+  emulatorRequest(
+    `${FIRESTORE}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${documentPath}?${Object.keys(
+      fields,
+    )
+      .map((field) => `updateMask.fieldPaths=${encodeURIComponent(field)}`)
+      .join("&")}`,
+    { method: "PATCH", body: { fields } },
+  );
 
 /**
  * What the application has saved in one of its stores, without its own
@@ -440,7 +458,7 @@ export const hostSharesEvent = async (
 
   const create = page.getByTestId("sharing-create-room");
   await expect(create).toContainText(`「${EVENT}」の共有を始める`);
-  await expect(create).toContainText("3件（上限300件）");
+  await expect(create).toContainText("3件（上限600件）");
   await create.getByLabel(/ニックネーム/).fill(HOST_NAME);
   await create.getByRole("button", { name: "共有を始める" }).click();
 

@@ -55,14 +55,14 @@ const KIND_TEXT: Readonly<Record<SyncAttentionKind, string>> = {
   failed:
     "サーバーがこの変更を受け付けなかったため、サーバーの内容へ戻しました。",
   offline:
-    "サーバーとつながっていない間に行った、品目の内容の変更です（追加・削除を含みます）。自動では送りません。サーバーとつながってから、内容を確かめて送ってください。",
+    "サーバーとつながっていない間に行った、アイテムの内容の変更です（追加・削除を含みます）。自動では送りません。サーバーとつながってから、内容を確かめて送ってください。",
 };
 
 const show = (
   fields: SharedItemFields | null,
   name: keyof SharedItemFields,
 ): string => {
-  if (!fields) return "（品目なし）";
+  if (!fields) return "（アイテムなし）";
   const value = fields[name];
   if (name === "purchaseStatus")
     return PURCHASE_STATUS_LABELS[fields.purchaseStatus];
@@ -161,10 +161,12 @@ function AttentionCard({
       ) : (
         <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <dt className="font-bold">この端末</dt>
-          <dd>{wanted ? "品目があります" : "品目がありません"}</dd>
+          <dd>{wanted ? "アイテムがあります" : "アイテムがありません"}</dd>
           <dt className="font-bold">サーバー</dt>
           <dd>
-            {server ? "品目があります" : "品目がありません（削除済みを含む）"}
+            {server
+              ? "アイテムがあります"
+              : "アイテムがありません（削除済みを含む）"}
           </dd>
         </dl>
       )}

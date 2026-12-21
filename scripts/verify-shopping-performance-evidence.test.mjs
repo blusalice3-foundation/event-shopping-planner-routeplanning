@@ -22,7 +22,7 @@ import {
   expectedTransferMetricNames,
   shoppingPerformanceThresholds,
   shoppingCollectionMetadataForCount,
-} from "./shopping-performance-evidence-contract.mjs";
+} from "./shopping-performance-sampling-profiles.mjs";
 const identity = { phase: "after", runId: "fixture-run" };
 const env = {
   ESP_EVIDENCE_PHASE: identity.phase,
@@ -887,7 +887,7 @@ test("known normal matrices pass with exact expected coverage and response/frame
     ["shopping", "range", "drag", "transfer"].map(
       (g) => expectedConditions(g).length,
     ),
-    [16, 20, 8, 52],
+    [8, 8, 4, 44],
   );
   for (const group of ["shopping", "range", "drag", "transfer"]) {
     const f = await fixture(t, group);
@@ -1922,7 +1922,7 @@ test("all accepted category proof fixtures retain direction-specific raw and dis
 });
 test("collapsed forward header preserves its independent after-reference-visit boundary", () => {
   const condition = {
-    count: 500,
+    count: 100,
     input: "native",
     grouped: true,
     load: "light",
@@ -1947,7 +1947,7 @@ const acceptedCondition = (
   scenario = "same-visit-merge",
   direction = "execute-to-candidate",
 ) => ({
-  count: 500,
+  count: 100,
   input: "native",
   grouped: true,
   load: "light",
@@ -2842,7 +2842,7 @@ function baselineFrameIntegrationFixture(partial = false) {
       index: index + 1,
       measurementId: sample.measurementId,
       fixtureHash,
-      initialCount: 500,
+      initialCount: 100,
       isolation: "new-browser-context-per-sample",
       baselineItemOrder: [...sample.durableProof.actualItemOrder],
       baselineExecuteIds: [

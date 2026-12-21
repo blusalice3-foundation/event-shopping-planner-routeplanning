@@ -1,6 +1,8 @@
 import type { MapEditorSession } from "../../features/map/domain/mapEditorSession";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import {
+  APP_TOAST_MS,
+  APP_TOAST_NOTICE_MS,
   AppOverlayInvariantError,
   assertAppOverlayState,
   createInitialAppOverlayState,
@@ -13,6 +15,7 @@ import {
   type AppOverlayAction,
   type AppOverlayReadModel,
   type AppOverlayState,
+  type AppToastTone,
   type BackupOverlayState,
   type ConcurrentOverlayStatus,
   type EventOverlayState,
@@ -152,7 +155,7 @@ export interface AppOverlayStatusCommands {
     activity: XlsxOperationOverlayActivity,
   ): void;
   clearXlsxOperation(requestId: string): void;
-  showSmartInsertToast(message: string, tone: "success" | "error"): string;
+  showSmartInsertToast(message: string, tone: AppToastTone): string;
   clearSmartInsertToast(requestId: string): void;
 }
 
@@ -329,12 +332,15 @@ export const useAppOverlayController = (
   useEffect(() => {
     const toast = state.concurrentStatus.smartInsertToast;
     if (!toast) return;
-    const timer = window.setTimeout(() => {
-      dispatch({
-        type: "status/clear-smart-insert-toast",
-        requestId: toast.requestId,
-      });
-    }, 2000);
+    const timer = window.setTimeout(
+      () => {
+        dispatch({
+          type: "status/clear-smart-insert-toast",
+          requestId: toast.requestId,
+        });
+      },
+      toast.tone === "notice" ? APP_TOAST_NOTICE_MS : APP_TOAST_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [state.concurrentStatus.smartInsertToast]);
 

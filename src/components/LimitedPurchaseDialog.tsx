@@ -13,6 +13,13 @@ import {
 } from "../utils/purchaseQuantity";
 import { useItemEntryGate } from "../app/state/itemEntryRules";
 import { ItemEntryNotice } from "./ItemEntryNotice";
+import { SharingHeldInTrustProbe } from "../features/sharing/components/SharingHandoffMark";
+
+// 共有: 受託アイテム（メンバーから受け取ったアイテム）の入力だけ、形が変わる。
+// 機能フラグがOFFの版には入らない（試験は、形を確かめるために読む）。
+const SHARING_ENTRY_BUILT_IN: boolean =
+  import.meta.env.VITE_SHARING_ENABLED === "true" ||
+  import.meta.env.MODE === "test";
 
 type LimitedPurchaseDialogProps = {
   isOpen: boolean;
@@ -39,6 +46,30 @@ const toMessage = (error: LimitedPurchaseValidationError): string => {
   return "限数購入では実購入数を購入予定量より少なくしてください";
 };
 
+const ADDED_REQUIRED_MESSAGE = "今回の購入数を入力してください";
+const ADDED_NOT_INTEGER_MESSAGE = "今回の購入数は整数で入力してください";
+const ADDED_NOT_POSITIVE_MESSAGE = "今回の購入数は1以上で入力してください";
+
+/** 「合計 3 ／ 予定 5（残り 2）」。今回の購入数が読めない間は、合計を「-」にする。 */
+const describeAddedTotal = (
+  previous: number,
+  added: number | undefined,
+  planned: number | undefined,
+): string => {
+  const total =
+    added !== undefined && Number.isInteger(added) && added >= 1
+      ? previous + added
+      : null;
+  const plannedKnown =
+    planned !== undefined && Number.isInteger(planned) && planned >= 1;
+  const head = `合計 ${total ?? "-"} ／ 予定 ${plannedKnown ? planned : "-"}`;
+  if (total === null || !plannedKnown) return head;
+  if (total < planned) return `${head}（残り ${planned - total}）`;
+  return total === planned
+    ? `${head}（残りなし）`
+    : `${head}（予定より ${total - planned} 多い）`;
+};
+
 const SINGLE_QUANTITY_LIMITED_MESSAGE =
   "限数として保存するには、購入予定数を2以上に変更してください。";
 
@@ -54,13 +85,16 @@ const stopDialogEvent = (event: React.SyntheticEvent) => {
  * rules.
  */
 function PlannedQuantityField({
+  itemId,
   value,
   onChange,
 }: {
+  itemId?: string;
   value: string;
   onChange: (value: string) => void;
 }) {
-  const entryGate = useItemEntryGate();
+  // The user who added the item may change its content.
+  const entryGate = useItemEntryGate(itemId ?? null);
   const locked = entryGate.contentBlockedReason !== null;
   return (
     <>
@@ -96,6 +130,11 @@ export default function LimitedPurchaseDialog({
   onCancel,
 }: LimitedPurchaseDialogProps) {
   const [actualText, setActualText] = useState("");
+  // 受託アイテムで、これまでに買った数があるときは、「今回の購入数」を入れる形で開く
+  // （SHR-HAND-012、SHR-DEC-123）。「合計で入力する」で、今までの形へ切り替えられる。
+  const [heldInTrust, setHeldInTrust] = useState(false);
+  const [entryByTotal, setEntryByTotal] = useState(false);
+  const [addedText, setAddedText] = useState("");
   const [plannedText, setPlannedText] = useState(String(initialPlanned));
   const [error, setError] = useState<string | null>(null);
   const [excessConfirm, setExcessConfirm] = useState<{
@@ -181,6 +220,8 @@ export default function LimitedPurchaseDialog({
       initialValues.current;
     plannedEdited.current = false;
     baselinePlanned.current = planned;
+    setEntryByTotal(false);
+    setAddedText("");
     setActualText(actual === undefined ? "" : String(actual));
     setPlannedText(String(planned));
     setError(null);
@@ -227,21 +268,49 @@ export default function LimitedPurchaseDialog({
     restoreSaveFocus();
   };
 
-  const handleSubmit = () => {
-    const actual = parseDecimalIntegerInput(actualText);
-    const planned = parseDecimalIntegerInput(plannedText);
+  // これまでに買った数（受託アイテムで、限数の数が入っているときだけ）。
+  const previousActual =
+    heldInTrust &&
+    initialActual !== undefined &&
+    initialActual >= 1 &&
+    initialActual < initialPlanned
+      ? initialActual
+      : null;
+  const entryByAdded = previousActual !== null && !entryByTotal;
 
-    if (actual === undefined) {
-      setError(toMessage("actual_required"));
-      return;
-    }
-    if (!Number.isInteger(actual)) {
-      setError(toMessage("actual_not_integer"));
-      return;
-    }
-    if (actual < 1) {
-      setError(toMessage("actual_not_positive"));
-      return;
+  const handleSubmit = () => {
+    const planned = parseDecimalIntegerInput(plannedText);
+    let actual: number | undefined;
+
+    if (entryByAdded) {
+      const added = parseDecimalIntegerInput(addedText);
+      if (added === undefined) {
+        setError(ADDED_REQUIRED_MESSAGE);
+        return;
+      }
+      if (!Number.isInteger(added)) {
+        setError(ADDED_NOT_INTEGER_MESSAGE);
+        return;
+      }
+      if (added < 1) {
+        setError(ADDED_NOT_POSITIVE_MESSAGE);
+        return;
+      }
+      actual = previousActual + added;
+    } else {
+      actual = parseDecimalIntegerInput(actualText);
+      if (actual === undefined) {
+        setError(toMessage("actual_required"));
+        return;
+      }
+      if (!Number.isInteger(actual)) {
+        setError(toMessage("actual_not_integer"));
+        return;
+      }
+      if (actual < 1) {
+        setError(toMessage("actual_not_positive"));
+        return;
+      }
     }
     if (planned === undefined) {
       setError(toMessage("planned_required"));
@@ -331,20 +400,71 @@ export default function LimitedPurchaseDialog({
               対象: {itemTitle}
             </p>
           )}
-          <label className="mt-4 block text-sm font-medium text-slate-700 dark:text-slate-200">
-            実購入数
+          {SHARING_ENTRY_BUILT_IN && itemId !== undefined && (
+            <SharingHeldInTrustProbe
+              itemId={itemId}
+              onChange={setHeldInTrust}
+            />
+          )}
+          {entryByAdded && (
+            <p
+              data-testid="limited-purchase-previous"
+              className="mt-4 text-sm text-slate-700 dark:text-slate-200"
+            >
+              これまでの購入数{" "}
+              <span className="font-semibold tabular-nums">
+                {previousActual}
+              </span>
+            </p>
+          )}
+          {/* 入力欄は、2つの形で同じ要素を使う（形を切り替えても、focusが外れない）。 */}
+          <label
+            className={`${
+              entryByAdded ? "mt-2" : "mt-4"
+            } block text-sm font-medium text-slate-700 dark:text-slate-200`}
+          >
+            {entryByAdded ? "今回の購入数" : "実購入数"}
             <input
               ref={actualInputRef}
-              value={actualText}
+              value={entryByAdded ? addedText : actualText}
               onChange={(e) => {
-                setActualText(e.target.value);
+                if (entryByAdded) setAddedText(e.target.value);
+                else setActualText(e.target.value);
                 setError(null);
               }}
               className="min-h-11 mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               inputMode="numeric"
             />
           </label>
+          {entryByAdded && (
+            <p
+              data-testid="limited-purchase-total"
+              className="mt-1 text-sm tabular-nums text-slate-700 dark:text-slate-200"
+            >
+              {describeAddedTotal(
+                previousActual,
+                parseDecimalIntegerInput(addedText),
+                parseDecimalIntegerInput(plannedText),
+              )}
+            </p>
+          )}
+          {previousActual !== null && (
+            <button
+              type="button"
+              data-testid="limited-purchase-entry-switch"
+              onClick={() => {
+                setEntryByTotal((byTotal) => !byTotal);
+                setError(null);
+                // 続けて数を入れられるよう、入力欄へ戻す。
+                actualInputRef.current?.focus();
+              }}
+              className="mt-2 min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {entryByTotal ? "今回の購入数で入力する" : "合計で入力する"}
+            </button>
+          )}
           <PlannedQuantityField
+            itemId={itemId}
             value={plannedText}
             onChange={(value) => {
               plannedEdited.current = true;

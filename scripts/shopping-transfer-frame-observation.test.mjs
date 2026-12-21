@@ -17,7 +17,7 @@ const proof = {
   sourceCommit: "a".repeat(40),
   sourceState: "clean",
 };
-const condition = { count: 500, scenario: "range" };
+const condition = { count: 100, scenario: "range" };
 const hash = "b".repeat(64);
 const evidence = () => ({
   postInput: true,
@@ -127,6 +127,7 @@ test("only the two known guards on the pinned clean before range frame can conti
       [undefined, "frame", condition, proof],
       ["before", "response", condition, proof],
       ["before", "frame", { ...condition, count: 150 }, proof],
+      ["before", "frame", { ...condition, count: 500 }, proof],
       ["before", "frame", { ...condition, scenario: "multiple" }, proof],
       ["before", "frame", condition, undefined],
       ["before", "frame", condition, { ...proof, sourceTree: "f".repeat(40) }],

@@ -237,6 +237,69 @@ describe("when the candidate list takes the filter over", () => {
   });
 });
 
+// The same judgment holds back an item that leaves the execute list because
+// it was handed over (SHR-HAND-016): the app hands this function on.
+describe("whether the user is in the middle of an operation", () => {
+  const filter = (selecting = false) => {
+    const a = host();
+    return renderHook(
+      (props: { selecting: boolean }) =>
+        useCandidatePlacementFilter(EVENT_NAME, props.selecting, bridgeOf(a)),
+      { initialProps: { selecting } },
+    );
+  };
+
+  it("is no while the user does nothing, also for an event that is not shared", () => {
+    expect(filter().result.current.userIsOperating()).toBe(false);
+    const a = host();
+    const { result } = renderHook(() =>
+      useCandidatePlacementFilter("別のイベント", false, bridgeOf(a)),
+    );
+    expect(result.current.userIsOperating()).toBe(false);
+  });
+
+  it("is yes during a drag", () => {
+    const { result } = filter();
+    act(() => result.current.reportDrag(true));
+    expect(result.current.userIsOperating()).toBe(true);
+    act(() => result.current.reportDrag(false));
+    expect(result.current.userIsOperating()).toBe(false);
+  });
+
+  it("is yes while the end of a range is being chosen", () => {
+    const { result, rerender } = filter(true);
+    expect(result.current.userIsOperating()).toBe(true);
+    rerender({ selecting: false });
+    expect(result.current.userIsOperating()).toBe(false);
+  });
+
+  it.each(["dialog", "alertdialog", "menu"])(
+    "is yes while a %s is open",
+    (role) => {
+      const { result } = filter();
+      const open = document.createElement("div");
+      open.setAttribute("role", role);
+      document.body.append(open);
+      try {
+        expect(result.current.userIsOperating()).toBe(true);
+      } finally {
+        open.remove();
+      }
+      expect(result.current.userIsOperating()).toBe(false);
+    },
+  );
+
+  it("stays the same function, so that the app can hand it on once", () => {
+    const { result, rerender } = filter();
+    const first = result.current.userIsOperating;
+    act(() => result.current.reportDrag(true));
+    rerender({ selecting: true });
+    expect(result.current.userIsOperating).toBe(first);
+    // Asked through the function handed on earlier: the answer of this moment.
+    expect(first()).toBe(true);
+  });
+});
+
 describe("the line of the filter in the candidate frame", () => {
   const state = (
     patch: Partial<PlacementFilterState> = {},

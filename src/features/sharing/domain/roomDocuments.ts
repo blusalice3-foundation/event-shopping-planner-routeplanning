@@ -7,7 +7,23 @@
  */
 import { SHARING_LIMITS } from "./shareability";
 
-export const SHARING_PROTOCOL_VERSION = "sharing-fs-v2";
+export const SHARING_PROTOCOL_VERSION = "sharing-fs-v3";
+
+const protocolNumber = (version: string): number | null => {
+  const match = /^sharing-fs-v(\d+)$/.exec(version);
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * Whether a room was made by a version of the protocol before this app's
+ * own. Such a room cannot be followed, and updating the app does not help:
+ * the host ends it (SHR-DEC-143). False for a name this app cannot read.
+ */
+export const isRoomOfEarlierProtocol = (version: string): boolean => {
+  const room = protocolNumber(version);
+  const own = protocolNumber(SHARING_PROTOCOL_VERSION);
+  return room !== null && own !== null && room < own;
+};
 
 export const MEMBER_COLORS = ["c1", "c2", "c3", "c4", "c5"] as const;
 export type MemberColor = (typeof MEMBER_COLORS)[number];
@@ -73,6 +89,14 @@ export interface MemberDocument {
    * "connected lately"; the server does not detect a lost connection.
    */
   lastSeenAt?: number;
+  /**
+   * The IDs of the items this member added to the room, in the order they
+   * were added (protocol 3.3, `sharing-fs-v3`). The list only grows: a
+   * deleted item stays in it, so its length is what counts against the limit
+   * of one member (SHR-ADD-005). Empty for a document from before
+   * `sharing-fs-v3`, which has no such list.
+   */
+  addedItemIds: readonly string[];
 }
 
 /** The rooms of one account (`sharingUsers/{uid}`). */
@@ -179,10 +203,14 @@ export function parseMemberDocument(
 ): MemberDocument | null {
   if (!isRaw(value)) return null;
   const { nickname, color, role, joinedAt, lastSeenAt } = value;
+  // Absent in a document from before `sharing-fs-v3`: read as empty, so the
+  // members of such a room can still be listed when the room is cleared away.
+  const addedItemIds = value.addedItemIds ?? [];
   if (!isText(nickname, 1, ROOM_SETTINGS.nicknameMaxLength)) return null;
   if (!MEMBER_COLORS.includes(color as MemberColor)) return null;
   if (role !== "host" && role !== "member") return null;
   if (!isTime(joinedAt)) return null;
+  if (!isIdList(addedItemIds, SHARING_LIMITS.memberAddedItemCount)) return null;
   return {
     uid,
     nickname,
@@ -190,6 +218,7 @@ export function parseMemberDocument(
     role,
     joinedAt,
     ...(isTime(lastSeenAt) ? { lastSeenAt } : {}),
+    addedItemIds: [...addedItemIds],
   };
 }
 

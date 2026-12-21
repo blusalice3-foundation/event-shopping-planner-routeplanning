@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Server contract of the sharing feature, protocol `sharing-fs-v2`.
+// Server contract of the sharing feature, protocol `sharing-fs-v3`.
 // The normative text is docs/sharing-feature-protocol.md (chapters 2 to 6).
 // Whatever is not allowed below is denied.
 service cloud.firestore {
@@ -82,7 +82,7 @@ service cloud.firestore {
           && d.maxMembers is int && d.maxMembers >= 2 && d.maxMembers <= 5
           && d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= d.maxMembers
           && d.acceptingMembers is bool
-          && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 300
+          && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 600
           && d.mapIds is list && d.mapIds.size() <= 6
           && d.mapIds.toSet().size() == d.mapIds.size()
           && mapIdOk(d.mapIds, 0) && mapIdOk(d.mapIds, 1) && mapIdOk(d.mapIds, 2)
@@ -179,17 +179,32 @@ service cloud.firestore {
       // ---- members (3.3) ---------------------------------------------
       match /members/{memberUid} {
         function validMember(d) {
-          return d.keys().hasOnly(['nickname', 'color', 'role', 'joinedAt', 'lastSeenAt'])
-            && d.keys().hasAll(['nickname', 'color', 'role', 'joinedAt', 'lastSeenAt'])
+          return d.keys().hasOnly(['nickname', 'color', 'role', 'joinedAt', 'lastSeenAt',
+                   'addedItemIds'])
+            && d.keys().hasAll(['nickname', 'color', 'role', 'joinedAt', 'lastSeenAt',
+                   'addedItemIds'])
             && textBetween(d.nickname, 1, 20)
             && d.color in ['c1', 'c2', 'c3', 'c4', 'c5']
             && d.role in ['host', 'member']
             && d.joinedAt is timestamp
-            && d.lastSeenAt == request.time;
+            && d.lastSeenAt == request.time
+            // The items this member added to the room: 50 at most (SHR-ADD-005).
+            && d.addedItemIds is list && d.addedItemIds.size() <= 50;
+        }
+        // The list stays as it is, or takes one new ID at its end. Nothing is ever
+        // taken out, so the 50 are not given back. An ID is text of at most 1,500
+        // UTF-16 units, which every document ID fits.
+        function addedItemIdsStep(before, after) {
+          return after == before
+            || (after.size() == before.size() + 1
+                && textBetween(after[before.size()], 1, 1500)
+                && !(after[before.size()] in before)
+                && after == before.concat([after[before.size()]]));
         }
         allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
         allow create: if signedIn() && memberUid == uid()
           && validMember(request.resource.data)
+          && request.resource.data.addedItemIds.size() == 0
           && request.resource.data.joinedAt == request.time
           && uid() in roomAfter(roomId).memberUids
           && roomAfter(roomId).status in ['initializing', 'open']
@@ -198,6 +213,7 @@ service cloud.firestore {
         allow update: if signedIn() && memberUid == uid()
           && validMember(request.resource.data)
           && unchanged(['role', 'joinedAt'])
+          && addedItemIdsStep(resource.data.addedItemIds, request.resource.data.addedItemIds)
           && (activeOpen(room(roomId)) || hostActive(room(roomId)));
         allow delete: if signedIn()
           && ((memberUid == uid() && !(uid() in roomAfter(roomId).memberUids))
@@ -217,7 +233,7 @@ service cloud.firestore {
               && textBetween(d.dayKey, 1, 40)
               // `toHexString()` gives upper case on the emulator; the ID is lower case.
               && dayId == hashing.sha256(d.dayKey).toHexString().lower()
-              && d.itemIds is list && d.itemIds.size() <= 300
+              && d.itemIds is list && d.itemIds.size() <= 600
               && d.hallOrder is list && d.hallOrder.size() <= 200
               && d.hallVisitLists is list && d.hallVisitLists.size() <= 200
               && d.rowVersion is int
@@ -257,15 +273,19 @@ service cloud.firestore {
           return d.keys().hasOnly(['circle', 'eventDate', 'block', 'number', 'title', 'quantity',
                    'priorityLevel', 'purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
                    'url', 'protectionLevel', 'source', 'sheetIdentityFingerprint',
+                   'createdByUid',
                    'rowVersion', 'deleted', 'updatedByUid', 'updatedAt',
                    'purchaseUpdatedByUid', 'purchaseUpdatedAt',
                    'lastOperationId', 'lastOperationKind'])
             && d.keys().hasAll(['circle', 'eventDate', 'block', 'number', 'title', 'quantity',
                    'priorityLevel', 'purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
                    'url', 'protectionLevel', 'source', 'sheetIdentityFingerprint',
+                   'createdByUid',
                    'rowVersion', 'deleted', 'updatedByUid', 'updatedAt',
                    'purchaseUpdatedByUid', 'purchaseUpdatedAt',
                    'lastOperationId', 'lastOperationKind'])
+            // Who added the item. Checked against the writer at creation, never changed after.
+            && d.createdByUid is string
             && shortText(d.circle, 200) && shortText(d.eventDate, 40)
             && shortText(d.block, 40) && shortText(d.number, 40)
             && shortText(d.title, 400) && shortText(d.remarks, 2000)
@@ -313,31 +333,63 @@ service cloud.firestore {
             && request.resource.data.purchaseUpdatedByUid == uid()
             && request.resource.data.purchaseUpdatedAt == request.time;
         }
-        function hostContentUpdate(r) {
-          return isHost(r)
-            && request.resource.data.lastOperationKind in ['content', 'delete']
+        // A content edit or a tombstone: the purchase record stays as it is.
+        function contentUpdate() {
+          return request.resource.data.lastOperationKind in ['content', 'delete']
             && unchanged(['purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
                  'purchaseUpdatedByUid', 'purchaseUpdatedAt'])
             && request.resource.data.deleted == (request.resource.data.lastOperationKind == 'delete');
         }
+        function hostContentUpdate(r) {
+          return isHost(r) && contentUpdate();
+        }
+        // Whoever added the item edits and removes it as the host does, the URL and the
+        // protection level included, but not where the item came from (SHR-ADD-004,
+        // SHR-DEC-057). Being an active member is checked by the caller: after leaving,
+        // only the host can; after joining again, the same account can (SHR-DEC-058).
+        function creatorContentUpdate() {
+          return resource.data.createdByUid == uid()
+            && contentUpdate()
+            && unchanged(['source', 'sheetIdentityFingerprint']);
+        }
+        function ownMember() {
+          return get(/databases/$(database)/documents/sharingRooms/$(roomId)/members/$(uid())).data;
+        }
+        function ownMemberAfter() {
+          return getAfter(/databases/$(database)/documents/sharingRooms/$(roomId)/members/$(uid())).data;
+        }
+        // An active member adds one item, as the app's single add does (SHR-ADD-001).
+        // The same write puts the item's ID into the member's own `addedItemIds`, which
+        // takes one ID per write and 50 in all: that is the limit per member, and why a
+        // member creates one item per write (3.3).
+        function memberCreate(r) {
+          return activeOpen(r)
+            && request.resource.data.source == 'app'
+            && request.resource.data.sheetIdentityFingerprint == null
+            && itemId in ownMemberAfter().addedItemIds
+            && !(itemId in ownMember().addedItemIds);
+        }
 
         allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
         allow create: if signedIn()
-          && hostActive(room(roomId)) && writesOpen(room(roomId))
+          && writesOpen(room(roomId))
           && validItem(request.resource.data)
+          && request.resource.data.createdByUid == uid()
           && request.resource.data.rowVersion == 1
           && request.resource.data.deleted == false
           && request.resource.data.lastOperationKind == 'create'
           && (request.resource.data.purchaseUpdatedByUid == null
               || request.resource.data.purchaseUpdatedByUid == uid())
           && (request.resource.data.purchaseUpdatedAt == null
-              || request.resource.data.purchaseUpdatedAt == request.time);
+              || request.resource.data.purchaseUpdatedAt == request.time)
+          && (hostActive(room(roomId)) || memberCreate(room(roomId)));
         allow update: if signedIn()
           && activeOpen(room(roomId)) && writesOpen(room(roomId))
           && validItem(request.resource.data)
           && resource.data.deleted == false
           && request.resource.data.rowVersion == resource.data.rowVersion + 1
-          && (purchaseUpdate() || hostContentUpdate(room(roomId)));
+          && unchanged(['createdByUid'])
+          && (purchaseUpdate() || hostContentUpdate(room(roomId)) || creatorContentUpdate());
         allow delete: if signedIn() && hostCleanup(room(roomId));
       }
 
@@ -465,6 +517,101 @@ service cloud.firestore {
           && request.resource.data.rowVersion == resource.data.rowVersion + 1;
         allow delete: if signedIn() && stateId == 'current' && hostCleanup(room(roomId));
       }
+
+      // ---- handoffs of items in the execution column (3.13, 4.5) ------
+      // One document per holder and item: `{holderUid}_{itemId}`. A settled one is
+      // opened again in place. Every update advances `rowVersion` by exactly 1, so
+      // of two members who accept at the same time, one is rejected.
+      match /handoffs/{handoffId} {
+        function validHandoff(d) {
+          return d.keys().hasOnly(['itemId', 'dayKey', 'holderUid', 'takerUid', 'kind', 'status',
+                   'createdByUid', 'respondedByUid', 'rowVersion', 'createdAt', 'updatedAt'])
+            && d.keys().hasAll(['itemId', 'dayKey', 'holderUid', 'takerUid', 'kind', 'status',
+                   'createdByUid', 'respondedByUid', 'rowVersion', 'createdAt', 'updatedAt'])
+            && d.itemId is string && d.itemId.size() >= 1
+            && d.holderUid is string && d.holderUid.size() >= 1
+            && handoffId == d.holderUid + '_' + d.itemId
+            // Whether the day is one of the layout's is the app's check (SHR-DEC-062).
+            && textBetween(d.dayKey, 1, 40)
+            && d.kind in ['give', 'take']
+            // "Anyone" (no taker) is for an offer to give only. Nobody hands over to oneself.
+            && ((d.takerUid == null && d.kind == 'give')
+                || (d.takerUid is string && d.takerUid.size() >= 1 && d.takerUid != d.holderUid))
+            && d.status in ['open', 'accepted', 'declined', 'cancelled', 'done']
+            && d.createdByUid == (d.kind == 'give' ? d.holderUid : d.takerUid)
+            // Who accepted or declined: nobody yet while open, nobody when cancelled.
+            && ((d.respondedByUid == null && d.status in ['open', 'cancelled'])
+                || (d.respondedByUid is string && d.status in ['accepted', 'declined', 'done']))
+            && d.rowVersion is int
+            && d.createdAt is timestamp
+            && d.updatedAt == request.time;
+        }
+        // A new offer by the writer, in a new document or in a settled one. The other
+        // side is a member of the room at that time: the taker an offer to give names,
+        // the holder of an offer to take. (The writer is one: see the allow lines.)
+        function opens(d) {
+          return d.status == 'open'
+            && d.createdByUid == uid()
+            && d.createdAt == request.time
+            && (d.kind == 'give'
+                ? (d.takerUid == null || d.takerUid in room(roomId).memberUids)
+                : d.holderUid in room(roomId).memberUids);
+        }
+        // Who answers an open offer: the taker of an offer to give (anyone but the
+        // holder when no taker is named), the holder of an offer to take.
+        function answers(before) {
+          return before.kind == 'give'
+            ? (before.takerUid == uid() || (before.takerUid == null && before.holderUid != uid()))
+            : before.holderUid == uid();
+        }
+        // Who received the item of an accepted offer. The taker field is not rewritten
+        // when an offer to anyone is accepted (SHR-DEC-062).
+        function received(before) {
+          return before.kind == 'give' ? before.respondedByUid == uid() : before.takerUid == uid();
+        }
+        function handoffUpdate() {
+          let before = resource.data;
+          let after = request.resource.data;
+          // Opened again. An accepted one is not: it has to be done first (SHR-DEC-060).
+          return (before.status in ['declined', 'cancelled', 'done'] && opens(after))
+            // Cancelled by whoever made the offer.
+            || (before.status == 'open' && after.status == 'cancelled'
+                && before.createdByUid == uid()
+                && changedOnly(['status', 'rowVersion', 'updatedAt']))
+            // Accepted or declined. An offer to anyone cannot be declined.
+            || (before.status == 'open' && after.status in ['accepted', 'declined']
+                && answers(before)
+                && (after.status == 'accepted' || before.takerUid != null)
+                && after.respondedByUid == uid()
+                && changedOnly(['status', 'respondedByUid', 'rowVersion', 'updatedAt']))
+            // Done, by whoever received the item.
+            || (before.status == 'accepted' && after.status == 'done'
+                && received(before)
+                && changedOnly(['status', 'rowVersion', 'updatedAt']));
+        }
+        // The holder, the taker, or whoever accepted or declined.
+        function party(d) {
+          return d.holderUid == uid() || d.takerUid == uid() || d.respondedByUid == uid();
+        }
+
+        allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
+        allow create: if signedIn()
+          && activeOpen(room(roomId)) && writesOpen(room(roomId))
+          && validHandoff(request.resource.data)
+          && opens(request.resource.data)
+          && request.resource.data.rowVersion == 1;
+        allow update: if signedIn()
+          && activeOpen(room(roomId)) && writesOpen(room(roomId))
+          && validHandoff(request.resource.data)
+          && request.resource.data.rowVersion == resource.data.rowVersion + 1
+          && unchanged(['itemId', 'holderUid'])
+          && handoffUpdate();
+        // Tidying up when a member leaves or is removed, when the item is gone, and
+        // after the room ended: in any state of the room.
+        allow delete: if signedIn()
+          && (isHost(room(roomId))
+              || (uid() in room(roomId).memberUids && party(resource.data)));
+      }
     }
 
     // ---- invites (3.6): the document ID is the invite secret -----------
@@ -484,7 +631,7 @@ service cloud.firestore {
         && textBetween(request.resource.data.eventLabel, 1, 100)
         && textBetween(request.resource.data.hostNickname, 1, 20)
         && request.resource.data.itemCount is int
-        && request.resource.data.itemCount >= 0 && request.resource.data.itemCount <= 300
+        && request.resource.data.itemCount >= 0 && request.resource.data.itemCount <= 600
         && request.resource.data.maxMembers is int
         && request.resource.data.maxMembers >= 2 && request.resource.data.maxMembers <= 5
         && request.resource.data.createdAt == request.time

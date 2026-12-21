@@ -14,6 +14,7 @@ import {
   installCommitProbe,
   restoreTransferFixture,
   transferEventName,
+  transferPerformanceItemCount,
   transferRow,
   waitForTransferIdle,
   type TransferCondition,
@@ -28,7 +29,7 @@ import {
 } from "./shopping-transfer-terminal-observation";
 
 export type TerminalCondition = {
-  count: 500;
+  count: number;
   grouped: false;
   load: "light";
   input: "native" | "touch";
@@ -39,7 +40,7 @@ export const terminalConditions: TerminalCondition[] = (
   ["native", "touch"] as const
 ).flatMap((input) =>
   (["noop", "reject", "cancel", "same-column"] as const).map((scenario) => ({
-    count: 500 as const,
+    count: transferPerformanceItemCount,
     grouped: false as const,
     load: "light" as const,
     input,
@@ -472,7 +473,17 @@ export async function measureTerminal(
     anchor = condition.scenario === "reject" ? "e1" : "e3";
   const measurementId = `terminal-${condition.scenario}-${index}`;
   await selectRange(page, selected);
-  await page.evaluate(() => window.scrollTo(0, 100));
+  // Edit mode scrolls each column inside its own container, not the window, and
+  // the column headers stay outside the lists (AGENTS.md, 2026-12-20). The
+  // window used to be sent to 100px here. The selected cards are the first rows
+  // of their column, so the same scroll inside a column would hide them: both
+  // lists start from the top.
+  await page.evaluate(() => {
+    for (const container of document.querySelectorAll<HTMLElement>(
+      "[data-list-scroll-container]",
+    ))
+      container.scrollTo(0, 0);
+  });
   await waitForTransferIdle(page);
   const beforeOrder = await page
     .locator(
@@ -488,8 +499,21 @@ export async function measureTerminal(
       selected.map(async (itemId) => {
         const box = await transferRow(page, itemId).boundingBox();
         expect(box).not.toBeNull();
-        expect(box!.y).toBeGreaterThanOrEqual(0);
-        expect(box!.y + Math.min(box!.height, 180)).toBeLessThanOrEqual(1000);
+        // The visible area of a card is its column container's rect
+        // intersected with the window.
+        const visible = await transferRow(page, itemId).evaluate((row) => {
+          const container = row
+            .closest<HTMLElement>("[data-list-scroll-container]")!
+            .getBoundingClientRect();
+          return {
+            top: Math.max(0, container.top),
+            bottom: Math.min(innerHeight, container.bottom),
+          };
+        });
+        expect(box!.y).toBeGreaterThanOrEqual(visible.top);
+        expect(box!.y + Math.min(box!.height, 180)).toBeLessThanOrEqual(
+          Math.min(1000, visible.bottom),
+        );
         return { ...box!, height: Math.min(box!.height, 180), itemId, role };
       }),
     );
@@ -614,7 +638,10 @@ export async function measureTerminal(
               "[data-shopping-drag-guide],[data-shopping-drag-status]",
             ),
             clone: !!document.querySelector(".esp-shopping-touch-clone"),
-            scrollY,
+            // The execute column scrolls inside its own container.
+            scrollY: document.querySelector<HTMLElement>(
+              '[data-list-scroll-container="execute"]',
+            )?.scrollTop,
           })),
         }),
         contentType: "application/json",
@@ -744,7 +771,15 @@ export async function measureTerminal(
                 rect.y + Math.min(40, rect.height / 2),
               );
               ready &&= opacity >= 0.999 && row.contains(hit);
-              return [rect.x, rect.y, rect.width, rect.height, scrollY];
+              return [
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                // The scroll position of this row's column container.
+                row.closest<HTMLElement>("[data-list-scroll-container]")!
+                  .scrollTop,
+              ];
             }),
           );
           stable = ready && geometry === previous ? stable + 1 : 0;

@@ -115,7 +115,7 @@ const SharingRouteViewButton: React.FC<SharingRouteViewButtonProps> = ({
           : `最後の更新 ${timeText(viewed.updatedAt)}`
       }（その後の変更が、まだ届いていないことがあります）。${
         viewed.missingItemCount > 0
-          ? `この端末で場所を決められない品目が${viewed.missingItemCount}件あり、地図と一覧には出ていません。`
+          ? `この端末で場所を決められないアイテムが${viewed.missingItemCount}件あり、地図と一覧には出ていません。`
           : ""
       }`;
     }

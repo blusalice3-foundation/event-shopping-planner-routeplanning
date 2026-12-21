@@ -1,5 +1,10 @@
 import type { ShoppingItem } from "../../../types/item";
+import {
+  NO_CARRIED_OVER_ITEMS,
+  type CarriedOverItemIds,
+} from "../../../utils/carriedOverItems";
 import { buildExecutionNavigationVisitId } from "../../../utils/executionPlacement";
+
 import { registerNavigatorEntryChanges } from "./navigatorEntryIndex";
 import { buildNavigatorEntries } from "./buildNavigatorEntries";
 import { buildVisitIdentity } from "./visitIdentity";
@@ -37,7 +42,11 @@ const identityForSource = (
   }).id;
 };
 
-/** Content changes rebuild the affected entry, preserving other visits and indexes. */
+/**
+ * Content changes rebuild the affected entry, preserving other visits and
+ * indexes. A change of the carried-over items rebuilds every entry: the
+ * kinds of the statuses depend on the set, and it changes rarely.
+ */
 export function createNavigatorEntriesProjector(
   phase?: NavigatorPhase,
   executionPlacement = false,
@@ -49,9 +58,18 @@ export function createNavigatorEntriesProjector(
     { sourceIndices: number[]; entryIndex: number }
   >();
   let result: NavigatorEntry[] = [];
-  return (sources: readonly NavigatorBuildSource[]): NavigatorEntry[] => {
-    if (previous === sources) return result;
-    const changes = previous ? changedItemPositions(previous, sources) : null;
+  let previousCarriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS;
+  return (
+    sources: readonly NavigatorBuildSource[],
+    carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
+  ): NavigatorEntry[] => {
+    const sameCarriedOver = carriedOver === previousCarriedOver;
+    if (previous === sources && sameCarriedOver) return result;
+    previousCarriedOver = carriedOver;
+    const changes =
+      previous && sameCarriedOver
+        ? changedItemPositions(previous, sources)
+        : null;
     if (
       changes === null ||
       changes.some(
@@ -78,7 +96,7 @@ export function createNavigatorEntriesProjector(
       for (const group of groups.values()) {
         const entry = buildNavigatorEntries(
           group.sourceIndices.map((index) => sources[index]),
-          { phase, executionPlacement },
+          { phase, executionPlacement, carriedOver },
         )[0];
         if (!entry) continue;
         const phaseIndex = counts.get(entry.phase) ?? 0;
@@ -98,7 +116,7 @@ export function createNavigatorEntriesProjector(
         const before = result[group.entryIndex];
         const entry = buildNavigatorEntries(
           group.sourceIndices.map((index) => sources[index]),
-          { phase, executionPlacement },
+          { phase, executionPlacement, carriedOver },
         )[0];
         const sameMembers =
           entry.itemIds.length === before.itemIds.length &&
@@ -126,9 +144,12 @@ export function createFocusNavigatorEntriesProjector() {
   );
   let previous: NavigatorEntry[][] | undefined;
   let result: NavigatorEntry[] = [];
-  return (sources: FocusNavigatorSources) => {
+  return (
+    sources: FocusNavigatorSources,
+    carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
+  ) => {
     const phases = NAVIGATOR_PHASE_ORDER.map((phase, index) =>
-      projectors[index](sources[phase] ?? EMPTY_SOURCES),
+      projectors[index](sources[phase] ?? EMPTY_SOURCES, carriedOver),
     );
     if (
       previous &&

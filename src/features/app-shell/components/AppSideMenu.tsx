@@ -224,7 +224,7 @@ const AppSideMenu: React.FC<AppSideMenuProps> = ({
                         {event.name}
                       </span>
                       <span className="text-xs text-slate-500 dark:text-slate-400">
-                        {event.dayCount}日・{event.itemCount}品目
+                        {event.dayCount}日・{event.itemCount}件
                       </span>
                     </span>
                     {isCurrent && (

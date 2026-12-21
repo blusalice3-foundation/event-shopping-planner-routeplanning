@@ -1,5 +1,10 @@
 import type { ShoppingItem } from "../types/item";
 import {
+  carriedOverRemaining,
+  NO_CARRIED_OVER_ITEMS,
+  type CarriedOverItemIds,
+} from "./carriedOverItems";
+import {
   changedItemPositions,
   itemPositions,
   registerItemChanges,
@@ -24,10 +29,17 @@ export const sameItemRouting = (
   before.number === after.number &&
   before.priorityLevel === after.priorityLevel &&
   before.manualHallId === after.manualHallId;
-const remaining = (item: ShoppingItem) =>
+// A carried-over item bought in part is still to buy: what is left of it is
+// still to pay, and it is not counted as bought (SHR-HAND-014).
+const remaining = (item: ShoppingItem, carriedOver: CarriedOverItemIds) =>
   ["None", "Postpone", "Late"].includes(item.purchaseStatus)
     ? getSafePriceForCalculation(item.price) * getPlannedBudgetQuantity(item)
-    : 0;
+    : getSafePriceForCalculation(item.price) *
+      carriedOverRemaining(item, carriedOver);
+const bought = (item: ShoppingItem, carriedOver: CarriedOverItemIds) =>
+  Number(
+    isCountedAsPurchased(item) && carriedOverRemaining(item, carriedOver) === 0,
+  );
 export interface ExecutionVisitIndex {
   visits: ProjectedVisit[];
   itemMembership: ReadonlyMap<
@@ -47,10 +59,20 @@ export function createExecutionVisitIndex(
   keyForItem: (item: ShoppingItem) => string = buildExecutionVisitProjectionKey,
 ) {
   let previous: ShoppingItem[] | undefined;
+  let previousCarriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS;
   let value: ExecutionVisitIndex | undefined;
-  return (items: ShoppingItem[]): ExecutionVisitIndex => {
-    if (items === previous) return value!;
-    const changed = previous ? changedItemPositions(previous, items) : null;
+  return (
+    items: ShoppingItem[],
+    carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
+  ): ExecutionVisitIndex => {
+    const sameCarriedOver = carriedOver === previousCarriedOver;
+    if (items === previous && sameCarriedOver) return value!;
+    const changed =
+      items === previous
+        ? []
+        : previous
+          ? changedItemPositions(previous, items)
+          : null;
     if (
       !value ||
       changed === null ||
@@ -78,8 +100,8 @@ export function createExecutionVisitIndex(
         updatedVisitCount: visits.length,
       };
       for (const item of items) {
-        value.remainingCost += remaining(item);
-        value.purchasedCount += Number(isCountedAsPurchased(item));
+        value.remainingCost += remaining(item, carriedOver);
+        value.purchasedCount += bought(item, carriedOver);
         if (item.purchaseStatus === "Postpone")
           value.postponedItemIds.add(item.id);
         if (item.purchaseStatus === "Late") value.lateItemIds.add(item.id);
@@ -94,10 +116,8 @@ export function createExecutionVisitIndex(
       for (const index of changed) {
         const before = previous![index];
         const after = items[index];
-        cost += remaining(after) - remaining(before);
-        purchased +=
-          Number(isCountedAsPurchased(after)) -
-          Number(isCountedAsPurchased(before));
+        cost += remaining(after, carriedOver) - remaining(before, carriedOver);
+        purchased += bought(after, carriedOver) - bought(before, carriedOver);
         if (
           (before.purchaseStatus === "Postpone") !==
           (after.purchaseStatus === "Postpone")
@@ -149,7 +169,25 @@ export function createExecutionVisitIndex(
         updatedVisitCount: updates.size,
       };
     }
+    if (!sameCarriedOver) {
+      // The set changed: the two sums are worked out again. The visits and
+      // their order do not depend on it.
+      let cost = 0;
+      let purchased = 0;
+      for (const item of items) {
+        cost += remaining(item, carriedOver);
+        purchased += bought(item, carriedOver);
+      }
+      if (cost !== value.remainingCost || purchased !== value.purchasedCount)
+        value = {
+          ...value,
+          remainingCost: cost,
+          purchasedCount: purchased,
+          updatedVisitCount: items === previous ? 0 : value.updatedVisitCount,
+        };
+    }
     previous = items;
+    previousCarriedOver = carriedOver;
     return value!;
   };
 }

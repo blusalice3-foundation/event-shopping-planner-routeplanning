@@ -13,6 +13,14 @@ import SortAscendingIcon from "../../../components/icons/SortAscendingIcon";
 import SortDescendingIcon from "../../../components/icons/SortDescendingIcon";
 import { MapView } from "../../../components/map";
 import {
+  readEditColumnHeaderCollapse,
+  writeEditColumnHeaderCollapse,
+  type EditColumn,
+} from "../editColumnHeaderCollapse";
+import EditColumnHeader, {
+  type EditColumnHeaderNote,
+} from "./EditColumnHeader";
+import {
   CANDIDATE_COLUMN_PLACEMENT_CONTEXT,
   collectSpaceGroupKeys,
 } from "../../shopping-list/model/spaceGroupKey";
@@ -45,14 +53,47 @@ import type {
   VertexSelectionMode,
 } from "../types";
 
+// --esp-app-scale は、編集モードの2列の高さを倍率で割るのに使う（edit-columns.css）。
 const APP_ZOOM_CLASS_BY_LEVEL: Readonly<Record<number, string>> = {
-  15: "origin-top-left scale-[0.15] w-[666.666667%]",
-  30: "origin-top-left scale-[0.3] w-[333.333333%]",
-  50: "origin-top-left scale-50 w-[200%]",
-  75: "origin-top-left scale-75 w-[133.333333%]",
-  100: "origin-top-left scale-100 w-full",
-  125: "origin-top-left scale-125 w-4/5",
-  150: "origin-top-left scale-150 w-2/3",
+  15: "origin-top-left scale-[0.15] w-[666.666667%] [--esp-app-scale:0.15]",
+  30: "origin-top-left scale-[0.3] w-[333.333333%] [--esp-app-scale:0.3]",
+  50: "origin-top-left scale-50 w-[200%] [--esp-app-scale:0.5]",
+  75: "origin-top-left scale-75 w-[133.333333%] [--esp-app-scale:0.75]",
+  100: "origin-top-left scale-100 w-full [--esp-app-scale:1]",
+  125: "origin-top-left scale-125 w-4/5 [--esp-app-scale:1.25]",
+  150: "origin-top-left scale-150 w-2/3 [--esp-app-scale:1.5]",
+};
+
+// 100% を超える表示倍率では、拡大した枠が、layout の箱より下へはみ出す。その分だけ、画面は
+// 下へ送れるのに、アプリ上部のヘッダーの親の箱は短いままなので、リストの終わりのほうで、
+// ヘッダーが画面の上へ流れて消えていた。main の高さを、拡大後の高さに合わせる
+// （app-zoom.css）。100% 以下では、class を付けない（何も変えない）。
+const APP_ZOOM_ROOM_CLASS_BY_LEVEL: Readonly<Record<number, string>> = {
+  125: "esp-app-zoom-room-125",
+  150: "esp-app-zoom-room-150",
+};
+
+// main の class。Tailwind は、source の文字から class の名前を拾う。class の直後に `${` を
+// 続けて書くと（`lg:p-8${...}`）、その class は拾われず、CSS に出ない。PC の幅の余白
+// （lg:p-8）が消えると、--app-main-content-padding（runtime-layout.css）と食い違い、
+// 編集モードの高さが 16px 足りなくなる。区切った文字列のまま置く。
+const APP_MAIN_CLASS = "max-w-7xl mx-auto p-4 sm:p-6 lg:p-8";
+
+/**
+ * 日付（またはイベント）を切り替えたら、列の一覧を先頭へ戻す（ECS-DEC-6 の⑤）。
+ * 一覧より前に置く。一覧が同じ描画で行う「行へ送る」（検索からの移動）を、後から消さないため。
+ */
+const EditColumnScrollReset: React.FC<{
+  readonly containerRef: React.RefObject<HTMLDivElement | null>;
+  readonly resetKey: string;
+}> = ({ containerRef, resetKey }) => {
+  const previousKey = React.useRef(resetKey);
+  React.useLayoutEffect(() => {
+    if (previousKey.current === resetKey) return;
+    previousKey.current = resetKey;
+    if (containerRef.current) containerRef.current.scrollTop = 0;
+  }, [containerRef, resetKey]);
+  return null;
 };
 
 const ImportScreen = React.lazy(
@@ -437,6 +478,11 @@ export type AppMainContentProps = {
    * ブロックが無く、絞り込みの行が出ない場合も出す。
    */
   readonly candidateFilterSlot?: React.ReactNode;
+  /**
+   * 候補アイテムの見出しを畳んでいる間、畳んだ行へ出す文（共有の filter が入っているとき）。
+   * 絞り込みが、見えないまま効くのを避ける。
+   */
+  readonly candidateFilterCollapsedNote?: string | null;
   /** 一覧のドラッグが始まった・終わったことを知らせる。 */
   readonly onDragActivityChange?: (active: boolean) => void;
   /** 共有: 他のメンバーの実行リストにある品目の印（地図へ出す）。 */
@@ -454,6 +500,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   onPlacementRejected,
   eventListSharing = null,
   candidateFilterSlot = null,
+  candidateFilterCollapsedNote = null,
   onDragActivityChange,
   memberPlacements = null,
   externalRouteView = null,
@@ -718,8 +765,49 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
     editSpaceGroupKeys.length > 0 &&
     editSpaceGroupKeys.every((groupKey) => collapsedSpaces.has(groupKey));
 
+  // 編集モードの列の見出しを畳んでいるか。列ごとに別々で、この端末に覚える（ECS-DEC-4・5）。
+  const [editHeaderCollapse, setEditHeaderCollapse] = React.useState(() =>
+    readEditColumnHeaderCollapse(),
+  );
+  // 続けて押しても前の押下を落とさないよう、最新の値は ref で持つ。
+  const editHeaderCollapseRef = React.useRef(editHeaderCollapse);
+  const toggleEditHeader = (column: EditColumn) => {
+    const current = editHeaderCollapseRef.current;
+    const next = { ...current, [column]: !current[column] };
+    editHeaderCollapseRef.current = next;
+    setEditHeaderCollapse(next);
+    writeEditColumnHeaderCollapse(next);
+  };
+  const candidateCollapsedNotes: EditColumnHeaderNote[] = [];
+  if (selectedBlockFilters.size > 0)
+    candidateCollapsedNotes.push({
+      key: "block-filter",
+      text: `絞込 ${selectedBlockFilters.size}`,
+      tone: "filter",
+    });
+  if (candidateFilterCollapsedNote)
+    candidateCollapsedNotes.push({
+      key: "placement-filter",
+      text: candidateFilterCollapsedNote,
+      tone: "notice",
+    });
+  const executeScrollRef = React.useRef<HTMLDivElement>(null);
+  const candidateScrollRef = React.useRef<HTMLDivElement>(null);
+  const editScrollResetKey = JSON.stringify([activeEventName, activeEventDate]);
+  // 表示倍率を掛けた枠を出しているとき（下の、日付のタブの中身）だけ、main の高さを合わせる。
+  const zoomFrameVisible = Boolean(
+    activeEventName && mainContentVisible && !isMapTab,
+  );
+  const zoomRoomClass = zoomFrameVisible
+    ? APP_ZOOM_ROOM_CLASS_BY_LEVEL[zoomLevel]
+    : undefined;
+
   return (
-    <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+    <main
+      className={
+        zoomRoomClass ? `${APP_MAIN_CLASS} ${zoomRoomClass}` : APP_MAIN_CLASS
+      }
+    >
       {activeTab === "eventList" && (
         <EventListScreen
           eventNames={Object.keys(eventLists).sort()}
@@ -810,9 +898,9 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       )}
       {activeEventName && mainContentVisible && !isMapTab && (
         <div
-          className={
+          className={`${
             APP_ZOOM_CLASS_BY_LEVEL[zoomLevel] ?? APP_ZOOM_CLASS_BY_LEVEL[100]
-          }
+          }${currentMode === "edit" ? " esp-edit-zoom-frame" : ""}`}
         >
           {currentMode === "edit" ? (
             <ShoppingDragProvider
@@ -824,23 +912,25 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
               {onDragActivityChange && (
                 <ShoppingDragActivity onChange={onDragActivityChange} />
               )}
-              {/* Reserve 40px chain targets with 2px clearance on both sides. */}
-              <div className="grid min-h-[calc(100dvh-var(--app-header-height,0px)-var(--footer-height,0px)-var(--app-main-content-padding,1rem)*2)] grid-cols-2 gap-x-11 gap-y-4">
+              {/*
+                Reserve 40px chain targets with 2px clearance on both sides.
+                2列の高さは画面に合わせ、一覧は列ごとの入れ物の中でスクロールする
+                （画面全体はスクロールしない。見出しは、いつも表示する）。
+              */}
+              <div className="esp-edit-columns grid grid-cols-2 grid-rows-[minmax(0,1fr)] gap-x-11">
                 {/* 表示処理の補足 */}
                 <ShoppingDragColumnSurface
                   column="execute"
-                  className="space-y-2"
+                  className="flex min-h-0 min-w-0 flex-col gap-2"
                 >
-                  <div className="bg-blue-50 dark:bg-blue-900/20 border-2 border-blue-300 dark:border-blue-700 rounded-lg p-3">
-                    {/* 狭い列では、見出しの横に記号のボタンだけを置き、「全て折りたたむ」は下の行へ送る */}
-                    <div
-                      className={`mb-2 flex items-center justify-between ${
-                        layoutMode === "smartphone" ? "flex-wrap gap-1" : ""
-                      }`}
-                    >
-                      <h2 className="min-w-0 flex-1 text-sm font-semibold text-blue-900 dark:text-blue-100">
-                        実行リストアイテム
-                      </h2>
+                  <EditColumnHeader
+                    column="execute"
+                    collapsed={editHeaderCollapse.execute}
+                    onToggle={() => toggleEditHeader("execute")}
+                    layoutMode={layoutMode}
+                    title="実行リストアイテム"
+                    shortTitle="実行リスト"
+                    actions={
                       <div
                         className={
                           layoutMode === "smartphone"
@@ -898,69 +988,88 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                           </button>
                         )}
                       </div>
-                    </div>
+                    }
+                  >
                     <p className="text-xs text-blue-700 dark:text-blue-300 mb-3">
                       実行対象として選択中のアイテムを管理します。
                     </p>
+                  </EditColumnHeader>
+                  <div
+                    ref={executeScrollRef}
+                    data-list-scroll-container="execute"
+                  >
+                    <EditColumnScrollReset
+                      containerRef={executeScrollRef}
+                      resetKey={editScrollResetKey}
+                    />
+                    <ShoppingList
+                      dragSourceItems={items}
+                      dragExecuteOrder={
+                        executeModeItems[activeEventName]?.[activeEventDate]
+                      }
+                      items={executeColumnItems}
+                      onUpdateItem={handleUpdateItem}
+                      onMoveItem={handleMoveItem}
+                      onEditRequest={handleEditRequest}
+                      retainedItemIds={retainedItemIds}
+                      appZoomLevel={zoomLevel}
+                      onDeleteRequest={handleDeleteRequest}
+                      selectedItemIds={selectedItemIds}
+                      onSelectItem={handleSelectItem}
+                      onRemoveFromColumn={handleRemoveFromExecuteColumn}
+                      onMoveToColumn={handleMoveToExecuteColumn}
+                      columnType="execute"
+                      currentDay={activeEventDate}
+                      rangeScopeId={activeEventName ?? ""}
+                      onMoveItemUp={handleMoveItemUp}
+                      onMoveItemDown={handleMoveItemDown}
+                      rangeStart={rangeStart}
+                      rangeEnd={rangeEnd}
+                      onToggleRangeSelection={handleToggleRangeSelection}
+                      duplicateCircleItemIds={duplicateCircleItemIds}
+                      highlightedItemId={highlightedItemId}
+                      searchScrollRequest={searchScrollRequest}
+                      onSearchScrollRequestConsumed={
+                        onSearchScrollRequestConsumed
+                      }
+                      layoutMode={layoutMode}
+                      viewMode="edit"
+                      showHallGroups={!spaceGroupingEnabled}
+                      hallDefinitions={getHallsForDate(activeEventDate)}
+                      hallOrder={getHallOrderForDate(activeEventDate)}
+                      mapData={getMapDataForDate(activeEventDate)}
+                      showSpaceGroups={spaceGroupingEnabled}
+                      collapsedSpaces={collapsedSpaces}
+                      onToggleSpaceCollapse={handleToggleSpaceCollapse}
+                      onSetSpaceGroupDragItemIds={
+                        handleSetSpaceGroupDragItemIds
+                      }
+                      onSelectSpaceGroupForRange={
+                        handleSelectSpaceGroupForRange
+                      }
+                      onAddItem={handleAddItemFromFocusMode}
+                      purchaseStatusControlMode={purchaseStatusControlMode}
+                      skipLimitedPurchaseForSingleQuantity={
+                        skipLimitedPurchaseForSingleQuantity
+                      }
+                    />
                   </div>
-                  <ShoppingList
-                    dragSourceItems={items}
-                    dragExecuteOrder={
-                      executeModeItems[activeEventName]?.[activeEventDate]
-                    }
-                    items={executeColumnItems}
-                    onUpdateItem={handleUpdateItem}
-                    onMoveItem={handleMoveItem}
-                    onEditRequest={handleEditRequest}
-                    retainedItemIds={retainedItemIds}
-                    appZoomLevel={zoomLevel}
-                    onDeleteRequest={handleDeleteRequest}
-                    selectedItemIds={selectedItemIds}
-                    onSelectItem={handleSelectItem}
-                    onRemoveFromColumn={handleRemoveFromExecuteColumn}
-                    onMoveToColumn={handleMoveToExecuteColumn}
-                    columnType="execute"
-                    currentDay={activeEventDate}
-                    rangeScopeId={activeEventName ?? ""}
-                    onMoveItemUp={handleMoveItemUp}
-                    onMoveItemDown={handleMoveItemDown}
-                    rangeStart={rangeStart}
-                    rangeEnd={rangeEnd}
-                    onToggleRangeSelection={handleToggleRangeSelection}
-                    duplicateCircleItemIds={duplicateCircleItemIds}
-                    highlightedItemId={highlightedItemId}
-                    searchScrollRequest={searchScrollRequest}
-                    onSearchScrollRequestConsumed={
-                      onSearchScrollRequestConsumed
-                    }
-                    layoutMode={layoutMode}
-                    viewMode="edit"
-                    showHallGroups={!spaceGroupingEnabled}
-                    hallDefinitions={getHallsForDate(activeEventDate)}
-                    hallOrder={getHallOrderForDate(activeEventDate)}
-                    mapData={getMapDataForDate(activeEventDate)}
-                    showSpaceGroups={spaceGroupingEnabled}
-                    collapsedSpaces={collapsedSpaces}
-                    onToggleSpaceCollapse={handleToggleSpaceCollapse}
-                    onSetSpaceGroupDragItemIds={handleSetSpaceGroupDragItemIds}
-                    onSelectSpaceGroupForRange={handleSelectSpaceGroupForRange}
-                    onAddItem={handleAddItemFromFocusMode}
-                    purchaseStatusControlMode={purchaseStatusControlMode}
-                    skipLimitedPurchaseForSingleQuantity={
-                      skipLimitedPurchaseForSingleQuantity
-                    }
-                  />
                 </ShoppingDragColumnSurface>
 
                 {/* 表示処理の補足 */}
                 <ShoppingDragColumnSurface
                   column="candidate"
-                  className="space-y-2"
+                  className="flex min-h-0 min-w-0 flex-col gap-2"
                 >
-                  <div className="bg-slate-100 dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 rounded-lg p-3">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
-                      候補アイテム
-                    </h2>
+                  <EditColumnHeader
+                    column="candidate"
+                    collapsed={editHeaderCollapse.candidate}
+                    onToggle={() => toggleEditHeader("candidate")}
+                    layoutMode={layoutMode}
+                    title="候補アイテム"
+                    shortTitle="候補"
+                    collapsedNotes={candidateCollapsedNotes}
+                  >
                     <p className="text-xs text-slate-600 dark:text-slate-400 mb-2">
                       このリストから選択したアイテムを実行リストへ移動します。
                     </p>
@@ -1029,46 +1138,61 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                         )}
                       </div>
                     )}
+                  </EditColumnHeader>
+                  <div
+                    ref={candidateScrollRef}
+                    data-list-scroll-container="candidate"
+                  >
+                    <EditColumnScrollReset
+                      containerRef={candidateScrollRef}
+                      resetKey={editScrollResetKey}
+                    />
+                    <ShoppingList
+                      candidateNumberSortDirection={
+                        candidateNumberSortDirection
+                      }
+                      dragSourceItems={items}
+                      items={candidateColumnItems}
+                      onUpdateItem={handleUpdateItem}
+                      onMoveItem={handleMoveItem}
+                      onEditRequest={handleEditRequest}
+                      retainedItemIds={retainedItemIds}
+                      appZoomLevel={zoomLevel}
+                      onDeleteRequest={handleDeleteRequest}
+                      selectedItemIds={selectedItemIds}
+                      onSelectItem={handleSelectItem}
+                      onMoveToColumn={handleMoveToExecuteColumn}
+                      onRemoveFromColumn={handleRemoveFromExecuteColumn}
+                      columnType="candidate"
+                      currentDay={activeEventDate}
+                      rangeScopeId={activeEventName ?? ""}
+                      rangeStart={rangeStart}
+                      rangeEnd={rangeEnd}
+                      onToggleRangeSelection={handleToggleRangeSelection}
+                      duplicateCircleItemIds={duplicateCircleItemIds}
+                      highlightedItemId={highlightedItemId}
+                      searchScrollRequest={searchScrollRequest}
+                      onSearchScrollRequestConsumed={
+                        onSearchScrollRequestConsumed
+                      }
+                      layoutMode={layoutMode}
+                      viewMode="edit"
+                      showSpaceGroups={spaceGroupingEnabled}
+                      collapsedSpaces={collapsedSpaces}
+                      onToggleSpaceCollapse={handleToggleSpaceCollapse}
+                      onSetSpaceGroupDragItemIds={
+                        handleSetSpaceGroupDragItemIds
+                      }
+                      onSelectSpaceGroupForRange={
+                        handleSelectSpaceGroupForRange
+                      }
+                      onAddItem={handleAddItemFromFocusMode}
+                      purchaseStatusControlMode={purchaseStatusControlMode}
+                      skipLimitedPurchaseForSingleQuantity={
+                        skipLimitedPurchaseForSingleQuantity
+                      }
+                    />
                   </div>
-                  <ShoppingList
-                    candidateNumberSortDirection={candidateNumberSortDirection}
-                    dragSourceItems={items}
-                    items={candidateColumnItems}
-                    onUpdateItem={handleUpdateItem}
-                    onMoveItem={handleMoveItem}
-                    onEditRequest={handleEditRequest}
-                    retainedItemIds={retainedItemIds}
-                    appZoomLevel={zoomLevel}
-                    onDeleteRequest={handleDeleteRequest}
-                    selectedItemIds={selectedItemIds}
-                    onSelectItem={handleSelectItem}
-                    onMoveToColumn={handleMoveToExecuteColumn}
-                    onRemoveFromColumn={handleRemoveFromExecuteColumn}
-                    columnType="candidate"
-                    currentDay={activeEventDate}
-                    rangeScopeId={activeEventName ?? ""}
-                    rangeStart={rangeStart}
-                    rangeEnd={rangeEnd}
-                    onToggleRangeSelection={handleToggleRangeSelection}
-                    duplicateCircleItemIds={duplicateCircleItemIds}
-                    highlightedItemId={highlightedItemId}
-                    searchScrollRequest={searchScrollRequest}
-                    onSearchScrollRequestConsumed={
-                      onSearchScrollRequestConsumed
-                    }
-                    layoutMode={layoutMode}
-                    viewMode="edit"
-                    showSpaceGroups={spaceGroupingEnabled}
-                    collapsedSpaces={collapsedSpaces}
-                    onToggleSpaceCollapse={handleToggleSpaceCollapse}
-                    onSetSpaceGroupDragItemIds={handleSetSpaceGroupDragItemIds}
-                    onSelectSpaceGroupForRange={handleSelectSpaceGroupForRange}
-                    onAddItem={handleAddItemFromFocusMode}
-                    purchaseStatusControlMode={purchaseStatusControlMode}
-                    skipLimitedPurchaseForSingleQuantity={
-                      skipLimitedPurchaseForSingleQuantity
-                    }
-                  />
                 </ShoppingDragColumnSurface>
               </div>
             </ShoppingDragProvider>

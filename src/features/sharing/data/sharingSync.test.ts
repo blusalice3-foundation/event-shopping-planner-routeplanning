@@ -673,6 +673,76 @@ describe("what a device may not change", () => {
     ]);
   });
 
+  // 内容を戻す書込が、購入の記録の送信より先に終わっても、そのitemは、その後もserverに従う
+  // （実行計画11.8の「見つけた既存の問題」）。
+  describe("when the content is undone before the purchase record is sent", () => {
+    const undoneWhileReconnecting = async (): Promise<{
+      a: SyncDevice;
+      b: SyncDevice;
+    }> => {
+      const a = host();
+      const b = member();
+      await clock.settle();
+      world.failNext("getRoom", new SharingServerError("network"));
+      b.hint("offline");
+      await clock.settle();
+      expect(b.room().phase).toBe("reconnecting");
+      // The purchase record waits; the content is undone at once.
+      b.edit("a", { title: "勝手な改題", purchaseStatus: "Purchased" });
+      await clock.settle(5_000);
+      expect(b.room().phase).toBe("live");
+      expect(b.fields("a")).toMatchObject({
+        title: "新刊a",
+        purchaseStatus: "Purchased",
+      });
+      expect(serverFields(world, "a")).toMatchObject({
+        title: "新刊a",
+        purchaseStatus: "Purchased",
+      });
+      expect(b.room().pendingCount).toBe(0);
+      expect(b.room().attention).toEqual([]);
+      return { a, b };
+    };
+
+    it("follows a later change of the content by the host", async () => {
+      const { a, b } = await undoneWhileReconnecting();
+      a.edit("a", { title: "hostの改題" });
+      await clock.settle();
+
+      expect(serverFields(world, "a")?.title).toBe("hostの改題");
+      expect(b.fields("a")).toMatchObject({
+        title: "hostの改題",
+        purchaseStatus: "Purchased",
+      });
+      expect(b.stored().find((record) => record.itemId === "a")).toMatchObject({
+        rowVersion: world.items.get(ROOM_ID)?.get("a")?.rowVersion,
+      });
+    });
+
+    it("follows a later delete by the host", async () => {
+      const { a, b } = await undoneWhileReconnecting();
+      a.remove("a");
+      await clock.settle();
+
+      expect(world.items.get(ROOM_ID)?.get("a")?.deleted).toBe(true);
+      expect(b.item("a")).toBeUndefined();
+      expect(b.room().attention).toEqual([]);
+    });
+
+    it("sends a later purchase change of the same device", async () => {
+      const { a, b } = await undoneWhileReconnecting();
+      b.edit("a", { purchaseStatus: "None" });
+      await clock.settle();
+
+      expect(serverFields(world, "a")?.purchaseStatus).toBe("None");
+      expect(a.fields("a")?.purchaseStatus).toBe("None");
+      expect(b.fields("a")).toMatchObject({
+        title: "新刊a",
+        purchaseStatus: "None",
+      });
+    });
+  });
+
   it("undoes a member's addition and removal", async () => {
     const b = member();
     await clock.settle();
@@ -1480,7 +1550,71 @@ describe("notices", () => {
     });
     await clock.settle();
     expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
-      "メンバー1さんが2件の品目を変更しました。",
+      "メンバー1さんが2件のアイテムを変更しました。",
+    ]);
+  });
+
+  // SHR-DEC-146：循環クリックで購入状態を進めても、同じ人・同じアイテムのお知らせは、最後の1件だけを残す。
+  it("keeps only the last of the statuses one member steps an item through", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    b.edit("b", { purchaseStatus: "SoldOut" });
+    await clock.settle();
+    for (const purchaseStatus of ["Purchased", "SoldOut", "Absent"] as const) {
+      b.edit("a", { purchaseStatus });
+      await clock.settle();
+    }
+    // The notice about the other item stays; of item "a", only the last.
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルb / 新刊b」を「売切」にしました。",
+      "メンバー1さんが「サークルa / 新刊a」を「欠席」にしました。",
+    ]);
+    // Going back to a status that was told before: it is the last one again.
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルb / 新刊b」を「売切」にしました。",
+      "メンバー1さんが「サークルa / 新刊a」を「購入済」にしました。",
+    ]);
+    // Each one is a new notice (the unread mark follows the ids).
+    const ids = a.sync.getState().notices.map((notice) => notice.id);
+    expect(ids[1]).toBeGreaterThan(ids[0]);
+  });
+
+  it("does not replace the notice of another member about the same item", async () => {
+    const a = host();
+    const b = member();
+    const c = member("third");
+    await clock.settle();
+    b.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle();
+    c.edit("a", { purchaseStatus: "SoldOut" });
+    await clock.settle();
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルa / 新刊a」を「購入済」にしました。",
+      "メンバー2さんが「サークルa / 新刊a」を「売切」にしました。",
+    ]);
+  });
+
+  // SHR-DEC-145：限数の買えた数の変更は、「金額またはメモ」とは言わない。
+  it("tells the count bought of a limited item as such", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    b.edit("b", {
+      purchaseStatus: "LimitedPurchase",
+      limitedPurchasedQuantity: 1,
+    });
+    await clock.settle();
+    b.edit("b", { limitedPurchasedQuantity: 2 });
+    await clock.settle();
+    b.edit("b", { price: 700 });
+    await clock.settle();
+    expect(a.sync.getState().notices.map((notice) => notice.text)).toEqual([
+      "メンバー1さんが「サークルb / 新刊b」を「限数」にしました。",
+      "メンバー1さんが「サークルb / 新刊b」の購入数を 2/3 に変更しました。",
+      "メンバー1さんが「サークルb / 新刊b」の金額またはメモを変更しました。",
     ]);
   });
 

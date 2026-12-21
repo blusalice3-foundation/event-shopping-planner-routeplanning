@@ -30,7 +30,7 @@ import {
   shoppingPerformanceThresholds,
   performanceAcceptanceCriteriaByGroup,
   performanceSamplingMetadata,
-} from "./shopping-performance-evidence-contract.mjs";
+} from "./shopping-performance-sampling-profiles.mjs";
 const browserEnvironment = {
   browserVersion: "140.0.0.0",
   userAgent: "fixture-browser",
@@ -48,7 +48,7 @@ function shopping(base = 10) {
     ...evidenceIdentity("shopping"),
     errors: [],
     environment: browserEnvironment,
-    count: 150,
+    count: 50,
     concentrated: false,
     mapVisible: false,
     layout: "pc",
@@ -195,53 +195,53 @@ async function partialShoppingRun(directory, phase, base = 10, options = {}) {
     config: { workers: 1, projects: [{ retries: 0 }] },
     suites: [
       {
-        specs: expectedPerformanceConditions("shopping").map(
-          (condition, index) => {
-            const data = {
-              ...shopping(base),
-              environment: {
-                ...browserEnvironment,
-                ...options.artifactEnvironment,
+        specs: (options.conditionsFor ?? expectedPerformanceConditions)(
+          "shopping",
+        ).map((condition, index) => {
+          const data = {
+            ...shopping(base),
+            environment: {
+              ...browserEnvironment,
+              ...options.artifactEnvironment,
+            },
+            ...condition,
+            ...(options.identityFactory ?? evidenceIdentity)(
+              "shopping",
+              "response",
+              {
+                ESP_EVIDENCE_PHASE: phase,
+                ESP_EVIDENCE_RUN_ID: runId,
               },
-              ...condition,
-              ...(options.identityFactory ?? evidenceIdentity)(
-                "shopping",
-                "response",
-                {
-                  ESP_EVIDENCE_PHASE: phase,
-                  ESP_EVIDENCE_RUN_ID: runId,
-                },
-              ),
-            };
-            if (index === 0 && options.omitUi) delete data.uiSummary;
-            return {
-              file: "responsive-performance.spec.ts",
-              title: `shopping-${index}`,
-              ok: phase === "after",
-              tests: [
-                {
-                  expectedStatus: "passed",
-                  status: phase === "after" ? "expected" : "unexpected",
-                  results: [
-                    {
-                      retry: 0,
-                      status: phase === "after" ? "passed" : "failed",
-                      attachments: [
-                        {
-                          name: "shopping-operation-timings",
-                          contentType: "application/json",
-                          body: Buffer.from(JSON.stringify(data)).toString(
-                            "base64",
-                          ),
-                        },
-                      ],
-                    },
-                  ],
-                },
-              ],
-            };
-          },
-        ),
+            ),
+          };
+          if (index === 0 && options.omitUi) delete data.uiSummary;
+          return {
+            file: "responsive-performance.spec.ts",
+            title: `shopping-${index}`,
+            ok: phase === "after",
+            tests: [
+              {
+                expectedStatus: "passed",
+                status: phase === "after" ? "expected" : "unexpected",
+                results: [
+                  {
+                    retry: 0,
+                    status: phase === "after" ? "passed" : "failed",
+                    attachments: [
+                      {
+                        name: "shopping-operation-timings",
+                        contentType: "application/json",
+                        body: Buffer.from(JSON.stringify(data)).toString(
+                          "base64",
+                        ),
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }),
       },
     ],
   };
@@ -272,14 +272,14 @@ test("missing extra categories retain every valid core before/after row and expl
   assert.equal(exitCode, 1);
   assert.equal(result.status, "incomplete");
   assert.deepEqual(result.coverage, {
-    expectedMetrics: 576,
-    compared: 192,
-    uncomparable: 384,
+    expectedMetrics: 362,
+    compared: 96,
+    uncomparable: 266,
     baselineUnobservable: 0,
-    unmeasuredMissing: 384,
+    unmeasuredMissing: 266,
   });
-  assert.equal(result.rows.filter((row) => !row.auxiliary).length, 530);
-  assert.equal(result.rows.filter((row) => row.auxiliary).length, 46);
+  assert.equal(result.rows.filter((row) => !row.auxiliary).length, 324);
+  assert.equal(result.rows.filter((row) => row.auxiliary).length, 38);
   const core = result.rows.find(
     (row) => row.group === "shopping" && row.metric === "ui",
   );
@@ -329,7 +329,7 @@ for (const [label, metadata] of [
       launchRunOptions(metadata),
     );
     const { result } = await compareBrowserEvidence({ beforeRoot, afterRoot });
-    assert.equal(result.coverage.compared, 192);
+    assert.equal(result.coverage.compared, 96);
     assert.ok(
       result.rows
         .filter((row) => row.group === "shopping")
@@ -482,7 +482,7 @@ test("a missing UI condition leaves its rows incomparable while other valid cond
     }),
     afterRoot = await partialShoppingRun(directory, "after", 12);
   const { result } = await compareBrowserEvidence({ beforeRoot, afterRoot });
-  assert.equal(result.coverage.compared, 180);
+  assert.equal(result.coverage.compared, 84);
   assert.ok(result.before.errors.some((error) => error.includes("uiSummary")));
   assert.ok(
     result.rows.some(
@@ -557,7 +557,7 @@ test("comparison requires actual clean release capability and allows different p
   assert.equal(
     (await compareBrowserEvidence({ beforeRoot, afterRoot })).result.coverage
       .compared,
-    192,
+    96,
   );
   delete run.releaseCapability;
   await writeFile(file, JSON.stringify(run), "utf8");
@@ -665,6 +665,7 @@ async function addRangeReport(
   values,
   identityFactory = evidenceIdentity,
   producerStatus = "passed",
+  conditionsFor = expectedPerformanceConditions,
 ) {
   const operations = [
     "firstEndpoint",
@@ -677,59 +678,57 @@ async function addRangeReport(
     config: { workers: 1, projects: [{ retries: 0 }] },
     suites: [
       {
-        specs: expectedPerformanceConditions("range").map(
-          (condition, index) => ({
-            file: "edit-execute-range-selection.spec.ts",
-            title: `range-${index}`,
-            tests: [
-              {
-                expectedStatus: "passed",
-                status: producerStatus === "passed" ? "expected" : "unexpected",
-                results: [
-                  {
-                    retry: 0,
-                    status: producerStatus,
-                    attachments: [
-                      {
-                        name: "edit-execute-range-selection-timings",
-                        contentType: "application/json",
-                        body: Buffer.from(
-                          JSON.stringify({
-                            ...identityFactory("range", "response", {
-                              ESP_EVIDENCE_PHASE: phase,
-                              ESP_EVIDENCE_RUN_ID: `${phase}-run`,
-                            }),
-                            environment: {
-                              ...browserEnvironment,
-                              ...condition,
-                              requestedRenderer: condition.renderer,
-                            },
-                            errors: [],
-                            timings: Object.fromEntries(
-                              operations.map((op) => [op, values]),
-                            ),
-                            summary: Object.fromEntries(
-                              operations.map((op) => [
-                                op,
-                                summarizeSamples(values),
-                              ]),
-                            ),
-                            samples: values.map((value, repeat) => ({
-                              repeat,
-                              durations: Object.fromEntries(
-                                operations.map((op) => [op, value]),
-                              ),
-                            })),
+        specs: conditionsFor("range").map((condition, index) => ({
+          file: "edit-execute-range-selection.spec.ts",
+          title: `range-${index}`,
+          tests: [
+            {
+              expectedStatus: "passed",
+              status: producerStatus === "passed" ? "expected" : "unexpected",
+              results: [
+                {
+                  retry: 0,
+                  status: producerStatus,
+                  attachments: [
+                    {
+                      name: "edit-execute-range-selection-timings",
+                      contentType: "application/json",
+                      body: Buffer.from(
+                        JSON.stringify({
+                          ...identityFactory("range", "response", {
+                            ESP_EVIDENCE_PHASE: phase,
+                            ESP_EVIDENCE_RUN_ID: `${phase}-run`,
                           }),
-                        ).toString("base64"),
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          }),
-        ),
+                          environment: {
+                            ...browserEnvironment,
+                            ...condition,
+                            requestedRenderer: condition.renderer,
+                          },
+                          errors: [],
+                          timings: Object.fromEntries(
+                            operations.map((op) => [op, values]),
+                          ),
+                          summary: Object.fromEntries(
+                            operations.map((op) => [
+                              op,
+                              summarizeSamples(values),
+                            ]),
+                          ),
+                          samples: values.map((value, repeat) => ({
+                            repeat,
+                            durations: Object.fromEntries(
+                              operations.map((op) => [op, value]),
+                            ),
+                          })),
+                        }),
+                      ).toString("base64"),
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        })),
       },
     ],
   };
@@ -861,9 +860,13 @@ for (const historical of [false, true])
       [`${name}Path`]: sharedImage.framePath,
       [`${name}Sha256`]: sharedImage.frameSha256,
     });
+    // The pinned historical policy measures a 500-item list; the current
+    // inventory measures 100 items (2026-12-21).
+    const transferCount = historical ? 500 : 100;
     const allIds = Array.from(
-      { length: 500 },
-      (_, index) => `${index < 250 ? "c" : "e"}${index % 250}`,
+      { length: transferCount },
+      (_, index) =>
+        `${index < transferCount / 2 ? "c" : "e"}${index % (transferCount / 2)}`,
     );
     const executeIds = allIds.filter((id) => id.startsWith("e"));
     const effectiveIds = ["c1", "c2", "c3"];
@@ -1043,7 +1046,7 @@ for (const historical of [false, true])
         index: sampleIndex,
         measurementId,
         fixtureHash,
-        initialCount: 500,
+        initialCount: transferCount,
         isolation: "new-browser-context-per-sample",
         baselineItemOrder: [...allIds],
         baselineExecuteIds: [...executeIds],
@@ -1068,7 +1071,7 @@ for (const historical of [false, true])
         ESP_EVIDENCE_RUN_ID: metadata.runId,
       }),
       condition: {
-        count: 500,
+        count: transferCount,
         input: "native",
         grouped: true,
         load: "light",
@@ -1243,7 +1246,7 @@ test("normal and censored comparison reporting retains original partial function
     ],
   };
   const original = structuredClone(artifact);
-  const key = 'frame:[["count",500],["scenario","range"]]';
+  const key = 'frame:[["count",100],["scenario","range"]]';
   const failure = comparisonFunctionalFailure(
     artifact,
     "transfer",
@@ -1375,7 +1378,7 @@ test("comparison requires the same explicit sampling profile and cannot reuse PR
     profile: "pr",
     env: {},
   });
-  assert.equal(pr.result.coverage.compared, 192);
+  assert.equal(pr.result.coverage.compared, 96);
   assert.equal(pr.result.samplingProfile.completionEligible, false);
   assert.equal(
     pr.result.rows.find((row) => row.group === "shopping").after.count,
@@ -1621,6 +1624,7 @@ async function historicalComparisonFixture(t, { currentPolicy = false } = {}) {
     fixtureSources,
     finishedAt: "2026-10-26T00:00:00.000Z",
     producerStatus: "failed",
+    conditionsFor: legacyPolicy.expectedPerformanceConditions,
   });
   const afterRoot = await partialShoppingRun(directory, "after", 60, {
     criteria: targetPolicy.performanceAcceptanceCriteriaByGroup,
@@ -1630,6 +1634,7 @@ async function historicalComparisonFixture(t, { currentPolicy = false } = {}) {
     fixtureSources,
     finishedAt: "2026-10-26T01:00:00.000Z",
     producerStatus: "passed",
+    conditionsFor: legacyPolicy.expectedPerformanceConditions,
   });
   await addRangeReport(
     beforeRoot,
@@ -1637,12 +1642,15 @@ async function historicalComparisonFixture(t, { currentPolicy = false } = {}) {
     Array(10).fill(130),
     legacyVerifier.evidenceIdentity,
     "failed",
+    legacyPolicy.expectedPerformanceConditions,
   );
   await addRangeReport(
     afterRoot,
     "after",
     Array(10).fill(130),
     historicalAfterVerifier.evidenceIdentity,
+    "passed",
+    legacyPolicy.expectedPerformanceConditions,
   );
   const read = async (phase) =>
     JSON.parse(

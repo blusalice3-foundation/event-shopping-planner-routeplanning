@@ -1,3 +1,5 @@
+import { useCarriedOverItemIds } from "../../../app/state/carriedOverItems";
+import type { CarriedOverItemIds } from "../../../utils/carriedOverItems";
 import { indexedItem } from "../../../utils/itemIndex";
 import {
   useCallback,
@@ -142,6 +144,7 @@ const getBlockingMessage = (result: NavigationGuardResult): string => {
 const refreshDisplaySnapshot = (
   snapshot: DisplaySnapshot,
   latestItemsById: ReadonlyMap<string, ShoppingItem>,
+  carriedOver: CarriedOverItemIds,
 ): DisplaySnapshot => {
   const latestItems = snapshot.entry.itemIds.map((itemId) => {
     const latest = latestItemsById.get(itemId);
@@ -171,8 +174,8 @@ const refreshDisplaySnapshot = (
       itemIds: items.map((item) => item.id),
       items,
       circles,
-      statusCounts: countNavigatorStatuses(items),
-      statusSegments: buildStatusSegments(items),
+      statusCounts: countNavigatorStatuses(items, carriedOver),
+      statusSegments: buildStatusSegments(items, carriedOver),
       warningKinds: getNavigatorWarningKinds(items),
     },
   };
@@ -256,13 +259,15 @@ export function useFocusSpaceNavigator({
   }, [enabled, registrationId]);
 
   const projectEntries = useMemo(createFocusNavigatorEntriesProjector, []);
-  const baseEntries = projectEntries(sourcesByPhase);
+  // 引継ぎ中の限数のアイテムは、「未購入」として数える（共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+  const baseEntries = projectEntries(sourcesByPhase, carriedOver);
   const refreshedDisplaySnapshot = useMemo(
     () =>
       displaySnapshot
-        ? refreshDisplaySnapshot(displaySnapshot, latestItemsById)
+        ? refreshDisplaySnapshot(displaySnapshot, latestItemsById, carriedOver)
         : null,
-    [displaySnapshot, latestItemsById],
+    [displaySnapshot, latestItemsById, carriedOver],
   );
   const refreshedRetainedEntry = useMemo(
     () => refreshedDisplaySnapshot?.entry ?? null,
@@ -358,13 +363,13 @@ export function useFocusSpaceNavigator({
           itemIds: [...aggregate.itemIds],
           items,
           circles: [...aggregate.circles],
-          statusCounts: countNavigatorStatuses(items),
-          statusSegments: buildStatusSegments(items),
+          statusCounts: countNavigatorStatuses(items, carriedOver),
+          statusSegments: buildStatusSegments(items, carriedOver),
           warningKinds: getNavigatorWarningKinds(items),
         },
       };
     },
-    [baseEntries, latestItemsById],
+    [baseEntries, latestItemsById, carriedOver],
   );
 
   const runGuard = useCallback(

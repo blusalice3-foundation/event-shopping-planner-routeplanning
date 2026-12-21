@@ -174,7 +174,7 @@ export function itemContentGuardFailure(
     | ShoppingItem[]
     | undefined;
   const item = items && indexedItem(items, edit.itemId);
-  if (!item) return "品目が削除されました。";
+  if (!item) return "アイテムが削除されました。";
   if (normalizeExecutionVisitDay(item.eventDate) !== guard.day)
     return "参加日が変更されました。";
   if (

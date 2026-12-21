@@ -5,11 +5,16 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import type { ItemEntryOwnItems } from "../../../app/ports/ItemEntryRulesPort";
 import {
   NO_HIDDEN_ITEM_IDS,
   type ExternalMemberPlacements,
   type ExternalPlacementMember,
 } from "../../../app/ports/MemberPlacementPort";
+import {
+  NO_CARRIED_OVER_ITEMS,
+  type CarriedOverItemIds,
+} from "../../../utils/carriedOverItems";
 import {
   sharingBridge,
   type SharingBridge,
@@ -21,6 +26,13 @@ import {
   type SharingClientState,
 } from "../data/sharingClient";
 import { watchSharingAddress } from "../data/sharingLaunch";
+import {
+  handoffMarkOf,
+  handoffMarksOf,
+  heldInTrust,
+  type HandoffMarkKind,
+} from "../domain/handoffMarks";
+import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
 import type {
   MemberPlacementMark,
   RoomPlacementView,
@@ -28,7 +40,9 @@ import type {
 import { MEMBER_COLOR_HEX, memberInitial } from "../domain/memberDisplay";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
+  describeItemAddedBy,
   roomCanSendNow,
+  type MemberAddState,
   type PurchaseMark,
   type ReceivedRoute,
   type RoomSyncView,
@@ -147,20 +161,6 @@ export function useSharingSyncState(
     bridge.getSyncState,
     bridge.getSyncState,
   );
-}
-
-/** The followed room of an event, or null. Changes only when that changes. */
-export function useFollowedRoomId(
-  eventName: string | null,
-  bridge: SharingBridge = sharingBridge,
-): string | null {
-  const read = (): string | null =>
-    eventName === null
-      ? null
-      : (bridge
-          .getSyncState()
-          .rooms.find((room) => room.eventName === eventName)?.roomId ?? null);
-  return useSyncExternalStore(bridge.subscribeSync, read, read);
 }
 
 /** The part of the bridge that a reader of the sync state needs. */
@@ -316,6 +316,59 @@ export function usePurchaseMark(
   return useSyncExternalStore(bridge.subscribeSync, read, read);
 }
 
+// ── what a member adds itself (SHR-ADD-001 to SHR-ADD-005) ───────────────
+
+/**
+ * Whether this device, as a member who is not the host, can add an item to
+ * the room of an event now. Null: this tab follows no room for the event,
+ * or the device is the host's, which is not limited this way.
+ */
+export function useMemberAddState(
+  eventName: string | null,
+  source: SharingSyncSource = sharingBridge,
+): MemberAddState | null {
+  const read = (): MemberAddState | null =>
+    eventName === null
+      ? null
+      : (source
+          .getSyncState()
+          .rooms.find((room) => room.eventName === eventName)?.memberAdd ??
+        null);
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * The items of an event's room this device's account added, in the form the
+ * screens ask for them (`ItemEntryScope.ownItems`). It holds no state of its
+ * own: make it once per event and keep it (`useMemo`), so the rows that
+ * read it stay subscribed.
+ */
+export function sharedOwnItems(
+  eventName: string,
+  source: SharingSyncSource = sharingBridge,
+): ItemEntryOwnItems {
+  return {
+    has: (itemId) =>
+      source
+        .getSyncState()
+        .rooms.find((room) => room.eventName === eventName)
+        ?.ownItemIds?.has(itemId) ?? false,
+    subscribe: (listener) => source.subscribeSync(listener),
+  };
+}
+
+/**
+ * Who added an item of an event's room, as the edit dialog shows it
+ * (`ItemEntryScope.itemAddedBy`; SHR-ADD-009). Read when it is asked for.
+ */
+export const sharedItemAddedBy =
+  (eventName: string, source: SharingSyncSource = sharingBridge) =>
+  (itemId: string): string | null =>
+    describeItemAddedBy(
+      source.getSyncState().rooms.find((room) => room.eventName === eventName),
+      itemId,
+    );
+
 // ── the marks of other members' execute lists (SHR-DEC-034) ─────────────
 
 const NO_MARKS: readonly MemberPlacementMark[] = [];
@@ -352,6 +405,126 @@ export function useItemPlacementOverlap(
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 
+/**
+ * The handoffs of a followed room (SHR-HAND-011): the offers this account
+ * can answer, those it made, and every open one by item. Null while the tab
+ * does not follow the room or nothing of them is known. The same object
+ * until the lists change.
+ */
+export function useRoomHandoffs(
+  roomId: string | null,
+  source: SharingSyncSource = sharingBridge,
+): RoomHandoffView | null {
+  const read = (): RoomHandoffView | null =>
+    roomId === null
+      ? null
+      : (source.getSyncState().rooms.find((room) => room.roomId === roomId)
+          ?.handoffs ?? null);
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * What an open offer on one item is to this account; null without one. A
+ * row that reads it is drawn again only when that changes.
+ */
+export function useItemHandoffMark(
+  roomId: string,
+  itemId: string,
+  source: SharingSyncSource = sharingBridge,
+): HandoffMarkKind | null {
+  const read = (): HandoffMarkKind | null => {
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId)?.handoffs;
+    return view ? handoffMarkOf(view, itemId) : null;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * Whether this account holds one item of a followed room in trust (it took
+ * the item over and has not dealt with it; SHR-HAND-009). A row that reads
+ * it is drawn again only when that changes.
+ */
+export function useItemHeldInTrust(
+  roomId: string,
+  itemId: string,
+  source: SharingSyncSource = sharingBridge,
+): boolean {
+  const read = (): boolean =>
+    heldInTrust(
+      source.getSyncState().rooms.find((room) => room.roomId === roomId)
+        ?.handoffs,
+      itemId,
+    );
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/** What the scope around the screens of an event reads of its followed room. */
+export interface FollowedRoomScope {
+  /** The followed room of the event, or null. */
+  readonly roomId: string | null;
+  /**
+   * The items this account holds in trust in that room (SHR-HAND-009), as
+   * the screens outside sharing read them: they count such an item that is
+   * bought in part as still to buy (SHR-HAND-014). The empty set (always the
+   * same object) outside a followed room and while nothing is held.
+   */
+  readonly entrusted: CarriedOverItemIds;
+}
+
+const NO_FOLLOWED_ROOM: FollowedRoomScope = {
+  roomId: null,
+  entrusted: NO_CARRIED_OVER_ITEMS,
+};
+// The last value handed out for an event of a source: the same object is
+// handed out again while the room and the items held are the same, whatever
+// else of the room changed.
+const lastFollowedRoomScopes = new WeakMap<
+  SharingSyncSource,
+  Map<string, FollowedRoomScope>
+>();
+
+/**
+ * The followed room of an event with the items held in trust in it, through
+ * one subscription. The same object until the room or the items change.
+ */
+export function useFollowedRoomScope(
+  eventName: string | null,
+  source: SharingSyncSource = sharingBridge,
+): FollowedRoomScope {
+  const read = (): FollowedRoomScope => {
+    const room =
+      eventName === null
+        ? undefined
+        : source
+            .getSyncState()
+            .rooms.find((entry) => entry.eventName === eventName);
+    if (eventName === null || !room) return NO_FOLLOWED_ROOM;
+    let byEvent = lastFollowedRoomScopes.get(source);
+    if (!byEvent) {
+      byEvent = new Map();
+      lastFollowedRoomScopes.set(source, byEvent);
+    }
+    const last = byEvent.get(eventName);
+    const held = room.handoffs?.entrusted ?? [];
+    const ids = new Set(held.map((handoff) => handoff.itemId));
+    const entrusted =
+      ids.size === 0
+        ? NO_CARRIED_OVER_ITEMS
+        : last &&
+            last.entrusted.size === ids.size &&
+            [...ids].every((id) => last.entrusted.has(id))
+          ? last.entrusted
+          : ids;
+    if (last && last.roomId === room.roomId && last.entrusted === entrusted)
+      return last;
+    const next: FollowedRoomScope = { roomId: room.roomId, entrusted };
+    byEvent.set(eventName, next);
+    return next;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
 /**
  * The marks of a followed room with everything they show on request (when a
  * member was last confirmed, when a route was last taken). It changes every
@@ -442,6 +615,12 @@ export function usePlacementFilterState(
       ? view.placements.hideable
       : NO_HIDDEN_ITEM_IDS;
   };
+  const readIncoming = (): readonly HandoffDocument[] => {
+    const view = room();
+    return view && view.phase !== "stopped" && view.handoffs
+      ? view.handoffs.incoming
+      : NO_HANDOFFS;
+  };
   const roomId = useSyncExternalStore(
     bridge.subscribeSync,
     readRoomId,
@@ -469,17 +648,33 @@ export function usePlacementFilterState(
     readChosen,
     readChosen,
   );
-  const hideableItemIds = useSyncExternalStore(
+  const heldByOthers = useSyncExternalStore(
     bridge.subscribeSync,
     readHideable,
     readHideable,
   );
+  const incoming = useSyncExternalStore(
+    bridge.subscribeSync,
+    readIncoming,
+    readIncoming,
+  );
+  // An item with an offer this account can answer stays in the list
+  // (SHR-HAND-011): the user has to see what the offer is about.
+  const hideableItemIds = useMemo(() => {
+    if (!incoming.some((handoff) => heldByOthers.has(handoff.itemId)))
+      return heldByOthers;
+    const kept = new Set(heldByOthers);
+    for (const handoff of incoming) kept.delete(handoff.itemId);
+    return kept.size === 0 ? NO_HIDDEN_ITEM_IDS : kept;
+  }, [heldByOthers, incoming]);
   const hiddenItemIds = chosen ? hideableItemIds : NO_HIDDEN_ITEM_IDS;
   return useMemo(
     () => ({ roomId, availability, chosen, hiddenItemIds, hideableItemIds }),
     [roomId, availability, chosen, hiddenItemIds, hideableItemIds],
   );
 }
+
+const NO_HANDOFFS: readonly HandoffDocument[] = [];
 
 const NO_MAP_MARKS: ReadonlyMap<string, readonly MemberPlacementMark[]> =
   new Map();
@@ -505,8 +700,24 @@ export function useMapMemberPlacements(
       : NO_MAP_MARKS;
   };
   const byItem = useSyncExternalStore(source.subscribeSync, read, read);
+  const readHandoffs = (): RoomHandoffView | null => {
+    if (eventName === null) return null;
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.eventName === eventName);
+    return view && view.phase !== "stopped" ? (view.handoffs ?? null) : null;
+  };
+  const handoffs = useSyncExternalStore(
+    source.subscribeSync,
+    readHandoffs,
+    readHandoffs,
+  );
+  const handoffByItem = useMemo(() => handoffMarksOf(handoffs), [handoffs]);
   return useMemo(() => {
-    if (byItem.size === 0) return null;
+    if (byItem.size === 0)
+      return handoffByItem.size === 0
+        ? null
+        : { byItem: NO_MAP_HOLDERS, handoffByItem };
     const shown = new Map<string, readonly ExternalPlacementMember[]>();
     for (const [itemId, marks] of byItem) {
       const members = marks
@@ -520,9 +731,13 @@ export function useMapMemberPlacements(
         }));
       if (members.length > 0) shown.set(itemId, members);
     }
+    if (handoffByItem.size > 0) return { byItem: shown, handoffByItem };
     return shown.size === 0 ? null : { byItem: shown };
-  }, [byItem, exceptUid]);
+  }, [byItem, exceptUid, handoffByItem]);
 }
+
+const NO_MAP_HOLDERS: ReadonlyMap<string, readonly ExternalPlacementMember[]> =
+  new Map();
 
 // The line above the event list takes this type from here: it is part of the
 // startup bundle and must not pull the room operations in.

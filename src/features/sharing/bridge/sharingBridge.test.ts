@@ -6,8 +6,20 @@ import {
   enabledSharingAvailability as enabled,
   incompleteSharingAvailability,
 } from "../../../test/sharingFixtures";
-import { MEMBER_CONTENT_REASON } from "../domain/itemChangeGuard";
-import { EMPTY_SYNC_STATE, type SharingSync } from "../domain/syncState";
+import {
+  MEMBER_ADD_OWN_LIMIT_REASON,
+  MEMBER_ADD_ROOM_LIMIT_REASON,
+  MEMBER_ADD_UNREADY_REASON,
+  MEMBER_BULK_ADD_REASON,
+  MEMBER_CONTENT_REASON,
+  MEMBER_DELETE_REASON,
+} from "../domain/itemChangeGuard";
+import {
+  EMPTY_SYNC_STATE,
+  type MemberAddState,
+  type RoomSyncView,
+  type SharingSync,
+} from "../domain/syncState";
 import type {
   LocalEventIdentityChange,
   RoomLinkRecord,
@@ -66,6 +78,10 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     storePlacementFilterRoom: vi.fn(() => Promise.resolve()),
     readHostStateMark: vi.fn(() => Promise.resolve(null)),
     storeHostStateMark: vi.fn(() => Promise.resolve()),
+    readMemberAdds: vi.fn(() => Promise.resolve([])),
+    storeMemberAdds: vi.fn(() => Promise.resolve()),
+    readHandoffRecord: vi.fn(() => Promise.resolve(null)),
+    storeHandoffRecord: vi.fn(() => Promise.resolve()),
     listMapStates: vi.fn(() => Promise.resolve([])),
     storeMapStates: vi.fn(() => Promise.resolve()),
     listRouteStates: vi.fn(() => Promise.resolve([])),
@@ -441,6 +457,7 @@ describe("the sync session", () => {
       },
       notifyCommitted: vi.fn(),
       resolveAttention: vi.fn(),
+      admitMemberAdd: vi.fn((): MemberAddState => "open"),
       dismissNotice: vi.fn(),
       setNoticesMuted: vi.fn(),
       refresh: vi.fn(() => Promise.resolve()),
@@ -448,6 +465,12 @@ describe("the sync session", () => {
       setHideOthers: vi.fn(),
       restoreRoutes: vi.fn(() => Promise.resolve("same" as const)),
       answerRouteRestore: vi.fn(() => Promise.resolve()),
+      proposeHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
+      answerHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
+      handoffDayOf: vi.fn(() => null),
+      handoffItemLabel: vi.fn(() => ""),
+      lastPurchaseChangedItem: vi.fn(() => null),
+      keepEntrusted: vi.fn(),
       stop: vi.fn(),
     };
     return { sync, emit: () => listeners.forEach((listener) => listener()) };
@@ -531,6 +554,51 @@ describe("the sync session", () => {
       "room-1",
       "device",
     );
+  });
+
+  // 受け渡しの操作（SHR-HAND-015）は、同期の本体へそのまま渡す。同期の本体が無い間は、
+  // 何も送らずに、通信できないという理由で断る。
+  it("forwards the steps of a handoff, and refuses them while nothing follows the room", async () => {
+    const { bridge, session } = setup("owner", [shared("member")]);
+    const offer = {
+      kind: "give" as const,
+      itemId: "item-1",
+      dayKey: "1日目",
+      takerUid: null,
+    };
+    await expect(bridge.proposeHandoff("room-1", offer)).rejects.toMatchObject({
+      code: "network",
+      notApplied: true,
+    });
+    await expect(
+      bridge.answerHandoff("room-1", "handoff-1", "accept"),
+    ).rejects.toMatchObject({ code: "network", notApplied: true });
+    expect(bridge.handoffDayOf("room-1", "item-1")).toBeNull();
+    expect(bridge.handoffItemLabel("room-1", "item-1")).toBe("");
+    expect(session.sync.proposeHandoff).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    vi.mocked(session.sync.handoffDayOf).mockReturnValue("1日目");
+    vi.mocked(session.sync.handoffItemLabel).mockReturnValue("サークル / 新刊");
+    await expect(bridge.proposeHandoff("room-1", offer)).rejects.toThrow(
+      "unused",
+    );
+    expect(session.sync.proposeHandoff).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      offer,
+    );
+    await expect(
+      bridge.answerHandoff("room-1", "handoff-1", "cancel"),
+    ).rejects.toThrow("unused");
+    expect(session.sync.answerHandoff).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      "handoff-1",
+      "cancel",
+    );
+    expect(bridge.handoffDayOf("room-1", "item-1")).toBe("1日目");
+    expect(bridge.handoffItemLabel("room-1", "item-1")).toBe("サークル / 新刊");
   });
 
   it("starts once for a room this tab is in charge of, and forwards to it", async () => {
@@ -668,5 +736,167 @@ describe("the sync session", () => {
 
     fake.set({ links: [{ ...shared("member"), state: "event-deleted" }] });
     expect(guard.checkedEventNames?.().size).toBe(0);
+  });
+
+  describe("what a member adds itself (sharing-fs-v3)", () => {
+    const roomView = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
+      roomId: "room-即売会",
+      eventName: "即売会",
+      role: "member",
+      uid: "uid-a",
+      phase: "live",
+      stopCode: null,
+      linkStop: null,
+      pendingCount: 0,
+      unknownCount: 0,
+      isolatedCount: 0,
+      quotaRetryAt: null,
+      attention: [],
+      members: [],
+      marks: new Map(),
+      lastConfirmedAt: 1,
+      ownItemIds: new Set(),
+      memberAdd: "open",
+      ...patch,
+    });
+    const following = async (role: "host" | "member" = "member") => {
+      const made = setup("owner", [shared(role)]);
+      made.bridge.attachApplication(port);
+      made.bridge.start();
+      await settle();
+      const show = (...rooms: RoomSyncView[]): void => {
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms,
+        });
+      };
+      show(roomView());
+      return { ...made, guard: made.bridge.editGuard, show };
+    };
+    const own = shoppingItem("x", { source: "app" });
+    const other = shoppingItem("a");
+
+    // SHR-ADD-001、SHR-ADD-002：1回の保存で追加できるのは、1件まで。
+    // SHR-DEC-067：通した1件だけを、同期へ「memberの追加」として知らせる。
+    it("lets a member's save add one item, and no more", async () => {
+      const { guard, session } = await following();
+      const admit = vi.mocked(session.sync.admitMemberAdd);
+      expect(guard.itemChangeBlockedReason?.("即売会", null, own)).toBeNull();
+      expect(admit).not.toHaveBeenCalled();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      expect(admit.mock.calls).toEqual([["即売会", "x"]]);
+      expect(
+        guard.itemAdditionsBlockedReason?.("即売会", [
+          shoppingItem("y", { source: "app" }),
+          shoppingItem("z", { source: "app" }),
+        ]),
+      ).toBe(MEMBER_BULK_ADD_REASON);
+      // まとめての追加は、同期へ知らせない（送られない）。
+      expect(admit.mock.calls).toEqual([["即売会", "x"]]);
+      // アプリで追加したもの以外は、1件でも断る。
+      expect(
+        guard.itemChangeBlockedReason?.(
+          "即売会",
+          null,
+          shoppingItem("s", { source: "spreadsheet" }),
+        ),
+      ).toBe(MEMBER_BULK_ADD_REASON);
+    });
+
+    // SHR-ADD-005：50件・600件に達したとき、roomの状態が分からないときは、追加を断る。
+    it("refuses a member's add the room cannot take, with the reason", async () => {
+      // 同期が、その場で答える（画面へ出している状態の遅れに左右されない）。
+      const { guard, session } = await following();
+      const admit = vi.mocked(session.sync.admitMemberAdd);
+      admit.mockReturnValue("own-limit");
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_OWN_LIMIT_REASON,
+      );
+      admit.mockReturnValue("room-limit");
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_ROOM_LIMIT_REASON,
+      );
+      // roomが止まっている、または、同期がこのeventのroomを持たない。
+      admit.mockReturnValue("unready");
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBe(
+        MEMBER_ADD_UNREADY_REASON,
+      );
+      // 断った追加は、自分のitemとして覚えない。
+      admit.mockReturnValue("open");
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+    });
+
+    it("refuses an add before the sync session is loaded", async () => {
+      const { bridge } = setup("owner", [shared("member")]);
+      bridge.start();
+      await settle();
+      expect(
+        bridge.editGuard.itemAdditionsBlockedReason?.("即売会", [own]),
+      ).toBe(MEMBER_ADD_UNREADY_REASON);
+    });
+
+    // SHR-ADD-004：自分が追加したitemは、内容の変更と削除ができる。
+    it("lets a member change and delete what its account added", async () => {
+      const { guard, show } = await following();
+      const edited = { ...own, title: "改題" };
+      expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+      show(roomView({ ownItemIds: new Set(["x"]) }));
+      expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBeNull();
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBeNull();
+      // ほかの人のitemは、今までどおり。
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", other, {
+          ...other,
+          title: "改題",
+        }),
+      ).toBe(MEMBER_CONTENT_REASON);
+      expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+      // 別のevent（別のroom）の一覧は、見ない。
+      show(roomView({ eventName: "夏", ownItemIds: new Set(["x"]) }));
+      expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+    });
+
+    // 追加した直後（同期が保存を見る前）でも、通した追加は、自分のitemとして直せる。
+    it("takes an add it let through as the account's own at once", async () => {
+      const { guard } = await following();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", own, {
+          ...own,
+          title: "すぐに直した題",
+        }),
+      ).toBeNull();
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBeNull();
+    });
+
+    it("forgets the adds it let through when this tab follows no room as a member", async () => {
+      const { guard, fake } = await following();
+      expect(guard.itemAdditionsBlockedReason?.("即売会", [own])).toBeNull();
+      fake.set({ links: [] });
+      fake.set({ links: [shared("member")] });
+      expect(guard.itemChangeBlockedReason?.("即売会", own, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+    });
+
+    // hostの端末と、共有していないeventは、今までどおり。
+    it("does not limit the host, or an event that is not shared", async () => {
+      const { guard, show } = await following("host");
+      show(
+        roomView({ role: "host", memberAdd: undefined, ownItemIds: undefined }),
+      );
+      const many = [own, shoppingItem("y"), shoppingItem("z")];
+      expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
+      expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBeNull();
+      expect(guard.itemAdditionsBlockedReason?.("夏", many)).toBeNull();
+    });
   });
 });

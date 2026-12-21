@@ -18,7 +18,11 @@ import {
   planExternalMapLayout,
   readExternalEventMapSource,
 } from "../features/consistency/domain/externalMapLayout";
-import { planExternalRoutes } from "../features/consistency/domain/externalRoutes";
+import {
+  planExternalRouteItems,
+  planExternalRoutes,
+} from "../features/consistency/domain/externalRoutes";
+import type { HandoffMoveOutcome } from "../features/sharing/data/sharingHandoffSync";
 import {
   createSharingSync,
   type ConnectivityHint,
@@ -35,7 +39,10 @@ import {
   type ServerItemRecord,
   type SharedItemFields,
 } from "../features/sharing/domain/sharedItem";
-import type { RoomSyncView } from "../features/sharing/domain/syncState";
+import type {
+  MemberAddState,
+  RoomSyncView,
+} from "../features/sharing/domain/syncState";
 import {
   MAPS_SEEDED_STATE_ID,
   mapsSeededRecord,
@@ -138,7 +145,7 @@ export function seedRoom(
 ): void {
   world.rooms.set(ROOM_ID, {
     roomId: ROOM_ID,
-    protocolVersion: "sharing-fs-v2",
+    protocolVersion: "sharing-fs-v3",
     eventLabel: EVENT_NAME,
     hostUid: "host",
     status: "open",
@@ -163,6 +170,7 @@ export function seedRoom(
           role: uid === "host" ? ("host" as const) : ("member" as const),
           joinedAt: now,
           lastSeenAt: now,
+          addedItemIds: [],
         },
       ]),
     ),
@@ -183,6 +191,8 @@ export function seedRoom(
           purchaseUpdatedAt: null,
           lastOperationId: `create-${item.id}`,
           lastOperationKind: "create",
+          // The host registered the items the room was opened with.
+          createdByUid: "host",
         },
       ]),
     ),
@@ -264,13 +274,27 @@ export interface SyncDevice {
   /** A change the user made on this device, already saved. */
   edit(itemId: string, patch: Partial<ShoppingItem>): void;
   editMany(patches: Readonly<Record<string, Partial<ShoppingItem>>>): void;
-  add(item: ShoppingItem): void;
+  /**
+   * The app's add of one item. On a device that is not the host's, the check
+   * before saving puts the item to the sync session first, as the bridge
+   * does (`admitMemberAdd`): what it answered is returned, and with any
+   * answer but "open" nothing is saved. The host's device saves and returns
+   * "open".
+   */
+  add(item: ShoppingItem): MemberAddState;
   remove(itemId: string): void;
   /**
    * The event is saved with other items in one step, as a restore from a
-   * backup does. Null: the event is gone from the device.
+   * backup does: nothing is put to the check before saving. Null: the event
+   * is gone from the device.
    */
   replace(items: readonly ShoppingItem[] | null): void;
+  /**
+   * The list of the sharing database with the adds of this account the room
+   * has not confirmed, by room. Handed to a second device, it is the same
+   * database after a reload.
+   */
+  memberAdds: Map<string, { uid: string; itemIds: string[] }>;
   /** Every change the sync session brought into the event. */
   applied: ExternalItemChanges[];
   /** While true the application refuses changes from outside. */
@@ -316,6 +340,17 @@ export interface SyncDevice {
   sheetSource(): ExternalEventSheetSource | null;
   /** What the device recorded about the host's document, by room. */
   hostStateMarks: Map<string, HostStateMark>;
+  /**
+   * What the sharing database keeps about the handoffs, by room. Handed to a
+   * second device, it is the same database after a reload.
+   */
+  handoffRecords: Map<string, unknown>;
+  /** Every change a handoff made to an execute list of this device. */
+  handoffMoves: Array<{ dayKey: string; itemId: string; move: string }>;
+  /** While set, the application answers every such change with it. */
+  moveAnswer: HandoffMoveOutcome | null;
+  /** The user is in the middle of an operation on the lists. */
+  operating: boolean;
 }
 
 /** The maps, halls, per-day settings and execute lists of a device's event. */
@@ -375,6 +410,12 @@ export interface SyncDeviceOptions {
   /** While true the outbox store refuses writes. */
   refuseOutbox?: () => boolean;
   /**
+   * The list of the sharing database with the adds of this account the room
+   * has not confirmed, by room. Handed to a second device, it is the same
+   * database after a reload. Default: empty.
+   */
+  memberAdds?: Map<string, { uid: string; itemIds: string[] }>;
+  /**
    * What the sharing database holds about the maps and the own routes.
    * Handed to a second device, it is the same database after a reload.
    */
@@ -403,6 +444,14 @@ export interface SyncDeviceOptions {
     source?: EventMetadata;
     marks?: Map<string, HostStateMark>;
   };
+  /**
+   * With it (and `shared`) the device follows the handoffs of the room.
+   * `records`: what the sharing database keeps about them, by room.
+   * `moves: false`: the application offers no way to change an execute list
+   * for a handoff (default: it does, through a stand-in that edits the list
+   * of the day).
+   */
+  handoffs?: { records?: Map<string, unknown>; moves?: boolean };
   /**
    * Where in its range (0 to 1) a wait before a retry falls. Default: the
    * middle, so a wait is as long as its base.
@@ -491,8 +540,12 @@ export function createSyncDevice(
   const routeStates =
     options.sharedStates?.routes ?? new Map<string, RouteStateRecord>();
   const outbox = options.outbox ?? new Map<string, unknown>();
+  const memberAdds =
+    options.memberAdds ?? new Map<string, { uid: string; itemIds: string[] }>();
   const hostStateMarks =
     options.sheet?.marks ?? new Map<string, HostStateMark>();
+  const handoffRecords =
+    options.handoffs?.records ?? new Map<string, unknown>();
   const hintListeners = new Set<(hint: ConnectivityHint) => void>();
   const device: SyncDevice = {
     sync: null as unknown as SharingSync,
@@ -512,7 +565,15 @@ export function createSyncDevice(
         }),
       );
     },
-    add: (item) => commit([...device.items(), item]),
+    add(item) {
+      const answer =
+        options.role === "host"
+          ? "open"
+          : device.sync.admitMemberAdd(eventName, item.id);
+      if (answer === "open") commit([...device.items(), item]);
+      return answer;
+    },
+    memberAdds,
     remove: (itemId) =>
       commit(device.items().filter((item) => item.id !== itemId)),
     replace(items) {
@@ -579,6 +640,10 @@ export function createSyncDevice(
     sheetSource: () =>
       readExternalEventSheetSource(device.snapshot(), eventName),
     hostStateMarks,
+    handoffRecords,
+    handoffMoves: [],
+    moveAnswer: null,
+    operating: false,
   };
   const commit = (next: readonly ShoppingItem[]): void => {
     lists = { ...lists, [eventName]: next };
@@ -641,6 +706,15 @@ export function createSyncDevice(
       storeDeviceSettings: async (next) => {
         if (settings.refuseStore) throw new Error("refused");
         settings.stored = { ...next };
+      },
+      readMemberAdds: async (room, account) => {
+        const record = memberAdds.get(room);
+        return record?.uid === account ? [...record.itemIds] : [];
+      },
+      storeMemberAdds: async (room, account, itemIds) => {
+        if (itemIds.length)
+          memberAdds.set(room, { uid: account, itemIds: [...itemIds] });
+        else memberAdds.delete(room);
       },
     },
     session: () =>
@@ -736,6 +810,50 @@ export function createSyncDevice(
                 else hostStateMarks.delete(room);
               },
             },
+          },
+        }
+      : {}),
+    ...(options.handoffs
+      ? {
+          handoffs: {
+            store: {
+              readHandoffRecord: async (room) =>
+                structuredClone(handoffRecords.get(room) ?? null),
+              storeHandoffRecord: async (room, record) => {
+                if (record === null || record === undefined)
+                  handoffRecords.delete(room);
+                else handoffRecords.set(room, structuredClone(record));
+              },
+            },
+            ...(options.handoffs.moves === false
+              ? {}
+              : {
+                  routes: {
+                    userIsOperating: () => device.operating,
+                    // The application's own planner, on the device's data.
+                    async changeRouteItems(name, dayKey, changes) {
+                      if (device.moveAnswer)
+                        return changes.map(() => device.moveAnswer!);
+                      const planned = planExternalRouteItems(
+                        structuredClone(device.snapshot()),
+                        name,
+                        dayKey,
+                        changes,
+                      );
+                      changes.forEach((change, index) => {
+                        if (planned.outcomes[index] === "moved")
+                          device.handoffMoves.push({
+                            dayKey,
+                            itemId: change.itemId,
+                            move: change.kind,
+                          });
+                      });
+                      if (!planned.plan.skipCommit)
+                        adopt(planned.plan.snapshot);
+                      return planned.outcomes;
+                    },
+                  },
+                }),
           },
         }
       : {}),

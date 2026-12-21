@@ -6,7 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { PendingEventUpdate } from "../../features/events/updateFlow";
 import type { PreparedMapImport } from "../../features/map/domain/mapImportFlow";
 import type { ShoppingItem } from "../../types/item";
-import { AppOverlayInvariantError } from "./appOverlayState";
+import {
+  APP_TOAST_MS,
+  APP_TOAST_NOTICE_MS,
+  AppOverlayInvariantError,
+} from "./appOverlayState";
 import { useAppOverlayController } from "./useAppOverlayController";
 
 const item = (id: string): ShoppingItem => ({
@@ -290,6 +294,27 @@ describe("useAppOverlayController", () => {
 
     act(() => vi.advanceTimersByTime(1));
     expect(result.current.readModel.smartInsertToast).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("keeps a notice toast for longer than a success or error toast", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useAppOverlayController());
+
+    act(() =>
+      result.current.commands.status.showSmartInsertToast("offer", "notice"),
+    );
+    expect(result.current.readModel.smartInsertToastType).toBe("notice");
+    // Still there after the time of a success or error toast.
+    act(() => vi.advanceTimersByTime(APP_TOAST_MS + 1));
+    expect(result.current.readModel.smartInsertToast).toBe("offer");
+    act(() => vi.advanceTimersByTime(APP_TOAST_NOTICE_MS - APP_TOAST_MS - 2));
+    expect(result.current.readModel.smartInsertToast).toBe("offer");
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.readModel.smartInsertToast).toBeNull();
+    expect(APP_TOAST_MS).toBe(2000);
+    expect(APP_TOAST_NOTICE_MS).toBe(5000);
     vi.useRealTimers();
   });
 

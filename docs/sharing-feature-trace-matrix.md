@@ -3,7 +3,13 @@
 > 状態: 初版（2026-12-10。M1の完了時点）。M2とM3で追加した試験を反映した（2026-12-11）。M4で追加した試験を
 > 反映した（2026-12-12）。M4bとM5で追加した試験と、M5の決定（実行計画5.6）で足した試験を反映した（2026-12-14）。
 > M6で追加した試験を反映した（2026-12-14）。他のmemberの実行列の印とfilter（`SHR-MARK-*`）の8件を
-> 足した（2026-12-17）。別の端末での復旧（`SHR-DEV-*`）の5件を足した（2026-12-17。16章）
+> 足した（2026-12-17）。別の端末での復旧（`SHR-DEV-*`）の5件を足した（2026-12-17。16章）。memberによる
+> itemの追加（`SHR-ADD-*`）の12件と、実行列のitemの受け渡し（`SHR-HAND-*`）の18件を足した（2026-12-17。
+> 17章、18章。`sharing-fs-v3`。rulesとrulesの試験、追加のclientの土台とその試験を、2026-12-17に作った。
+> 同じ日に、1件ずつの追加の見分け方と、端末の控えの試験を足し、追加の画面と、その試験を作った。
+> 受け渡しのclientは、申し出の読み書き、状態の計算、監視、端末の記録と、その試験まで作った（18章の
+> 「段4で作った試験」）。端末の実行列を変える口と、その試験も作った（18章の「段5で作った試験」）。
+> 受け渡しの画面は、未実装）
 >
 > [検証計画](./sharing-feature-verification.md) 5章の付表である。[要件](./sharing-feature-requirements.md)の
 > 要件IDを1行ずつ、受入方法へ対応させる。試験の結果は書かない（結果は、対象commitと環境を特定できる
@@ -11,8 +17,9 @@
 
 ## 1. 読み方
 
-- 対象は、要件の4章から6章の135件である（2026-12-17に、4.12の`SHR-MARK-*`の8件と、4.13の
-  `SHR-DEV-*`の5件を足した。それまでは122件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
+- 対象は、要件の4章から6章の165件である（2026-12-17に、4.12の`SHR-MARK-*`の8件と、4.13の
+  `SHR-DEV-*`の5件を足した。それまでは122件。同じ日に、4.14の`SHR-ADD-*`の12件と、4.15の
+  `SHR-HAND-*`の18件を足した。それまでは135件）。決定の記録（`SHR-DEC-*`）は、要件ではないので含めない。
 - 「期待結果」は、検証計画の節の番号である。その節の箇条が、期待結果の正本である。
 - 試験case IDは、要件IDから機械的に作る。`SHR-FLG-001`の自動試験は`A-FLG-001`、手動試験は`M-FLG-001`と
   する。1つのcaseが複数の試験fileや手順にまたがってよい。試験を書くときは、試験名かcommentに要件IDを
@@ -239,6 +246,16 @@
   行が、その対象である。E2Eがまだない行は、`NOT RUN`（一部）のままにしてある。実際のGoogle accountと
   test用projectでの作成から終了までは、開発中の確認として1回通した（計画5.4）。release候補のcommitでの
   判定ではないので、手動の行の状態は変えていない。実機が要る確認は、まだ行っていない。
+- `sharing-fs-v3`のrehearsal（2026-12-20。test用project。v3のclientは`0ca7087`。記録は
+  `artifacts/sharing-v3-switch-rehearsal-20261220/README.md`、運用計画15.7、実行計画11.33）: 開発機の
+  Chrome（host）と、AndroidのChrome（member）で、17章と18章の機能を、実際のFirestoreで1回通した
+  （memberによる追加と、自分のitemの変更・削除。渡す、受ける、断る、取り消す、引き受けると任せる、
+  「誰でも」、位置を決める画面、受託アイテムの一覧、限数の引継ぎ、退出と終了での申し出の削除）。
+  `M-ADD-001`、`M-HAND-001`、`M-HAND-008`、`M-HAND-009`、`M-HAND-011`に当たる操作を含むが、開発中の
+  確認であり、release候補のcommitでの判定ではない。操作は、Claudeが、scriptと、browserのタッチ入力で
+  行った（利用者の、実際の指での操作ではない）。追加は、4つの入口のうち、追加の画面（「アイテム追加」）だけである（はじめ、listの「＋」と書いていた。訂正した）。
+  手動の行の状態は、変えていない。`M-NFR-009`: 使用量を、利用者が読んだ（始める前は0。終わりは、
+  read 746、write 289、delete 182。2台、約1時間半）。5人・1日の利用での値は、測っていない。
 
 この表を変えるとき:
 
@@ -500,3 +517,316 @@ Firestoreでの読み書き回数は、測っていない。production用のproj
 
 hostの別の端末がroomの地図を消さないこと（`SHR-MAP-001`、`SHR-MAP-006`に関わる不具合の修正）は、
 unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts`）で確かめている。
+
+## 17. memberによるitemの追加
+
+2026-12-17に、作ると決めた（要件4.14。server契約は`sharing-fs-v3`）。rulesと、rulesの試験（「自動」の
+列の「rules」）は、2026-12-17に作り、emulatorで通った（実行計画11章の段1）。clientの土台（画面を
+除く）と、「自動」の列のunit、emulator、`memberAddEntry.integration.test.tsx`は、同じ日に作った
+（段2。実行計画11.8）。同じ日に、1件ずつの追加の見分け方と、送る前の追加の端末の控え
+（`SHR-DEC-066`、`067`）を作り、試験を足した（実行計画11.9。`SHR-ADD-001`、`005`、`007`、`011`の行）。
+画面と、その試験（「integration」のうち画面のもの、「E2E」の`sharing-member-add.spec.ts`）も、同じ日に
+作った（段3。実行計画11.10）。状態は、どの行も`NOT RUN`（試験はあるが、release候補では、まだ判定して
+いない）とする。計画にあって作っていない試験は、行の「自動」に「試験は無い」と書いた（検証計画6.2eの
+「計画にあって、作っていない試験」）。試験の内容は、検証計画6.2eにある。「段階」の「段」は、
+[実行計画](./sharing-feature-plan.md) 11.3の段である。性能は、測らないと決めた（`SHR-DEC-056`）ので、
+この章の試験が揃っても、性能は未確認のままである。
+
+この変更は、上の章の次の行の試験も変える見込みである。それらの行の`PASS`と`NOT RUN`は、
+`sharing-fs-v1`または`sharing-fs-v2`での状態であり、`sharing-fs-v3`のrelease候補では、判定し直す:
+`SHR-DATA-002`、`SHR-DATA-008`（memberの追加と、自分のitemの変更・削除を通す）、`SHR-DATA-004`、
+`SHR-DATA-005`（itemの`createdByUid`）、`SHR-SYNC-007`、`SHR-UX-008`（お知らせ）、`SHR-LIFE-002`、
+`SHR-LIFE-009`（member文書の`addedItemIds`）、`SHR-SEC-005`、`SHR-SEC-006`（文面）、`SHR-NFR-004`
+（protocol version）。
+
+| 要件ID        | 期待結果       | 自動                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 手動                                                                | 段階                    | 状態      |
+| ------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------- | --------- |
+| `SHR-ADD-001` | 6.2e、8.1      | `A-ADD-001`: rules（`rules-items.test.mjs`。memberの作成）、unit（`itemEntryRules.test.ts`、`itemChangeGuard.test.ts`、`sharingBridge.test.ts`と`sharingSync.memberAdd.test.ts`。1件ずつの追加だけを通し、続けての追加を1件ずつ送る）、emulator（`sharingMemberAdd.emulator.test.ts`。続けての2件）、integration（`SharingMemberItemEntry.integration.test.tsx`。listの「＋」、focus mode、追加の画面のmember用の形。`useMapEditorCommands.test.tsx`。追加の処理）、E2E（`sharing-member-add.spec.ts`。listの「＋」と追加の画面からの追加。`sharing-sync.spec.ts`。地図のpopupは、dialogが開くところまで） | `M-ADD-001`: memberの端末で、4つの入口から1件ずつ追加する（利用者） | sharing-fs-v3（段1〜3） | `NOT RUN` |
+| `SHR-ADD-002` | 6.2e           | `A-ADD-002`: rules（`rules-items.test.mjs`。`source`と`sheetIdentityFingerprint`）、unit（`sharedItem.test.ts`、`itemChangeGuard.test.ts`、`sharingSync.memberAdd.test.ts`）、integration（`SharingMemberItemEntry.integration.test.tsx`。追加の画面と編集のdialogの、参加日の選択肢）、E2E（`sharing-member-add.spec.ts`。参加日が、eventの日だけ）                                                                                                                                                                                                                                                       | ―                                                                   | sharing-fs-v3（段1〜3） | `NOT RUN` |
+| `SHR-ADD-003` | 6.2e、8.1      | `A-ADD-003`: rules（`rules-items.test.mjs`。`createdByUid`の詐称と書き換え）、unit（`sharedItem.test.ts`、`sharingRoomActions.test.ts`）、emulator（`sharingMemberAdd.emulator.test.ts`、`roomService.emulator.test.ts`）                                                                                                                                                                                                                                                                                                                                                                                  | ―                                                                   | sharing-fs-v3（段1、2） | `NOT RUN` |
+| `SHR-ADD-004` | 6.2e、8.1      | `A-ADD-004`: rules（`rules-items.test.mjs`。作成者の更新と削除、他人のitemの拒否）、unit（`itemChangeGuard.test.ts`、`itemEntryRules.test.ts`、`sharingBridge.test.ts`、`sharingSync.memberAdd.test.ts`）、emulator（`sharingMemberAdd.emulator.test.ts`）、integration（`memberAddEntry.integration.test.tsx`、`SharingMemberItemEntry.integration.test.tsx`。行、編集のdialog、予定数量）、E2E（`sharing-member-add.spec.ts`。自分のitemの変更と削除、他人のitemの拒否）                                                                                                                                 | ―                                                                   | sharing-fs-v3（段1〜3） | `NOT RUN` |
+| `SHR-ADD-005` | 6.2e、8.1、8.5 | `A-ADD-005`: rules（`rules-items.test.mjs`、`rules-members.test.mjs`。50件、51件目、1回の書込での複数の作成、一覧を減らす更新、他人の一覧）、unit（`roomDocuments.test.ts`、`sharingSync.memberAdd.test.ts`。保存の前の検査が、通した追加をその場で数える）、emulator（`sharingMemberAdd.emulator.test.ts`）                                                                                                                                                                                                                                                                                               | ―                                                                   | sharing-fs-v3（段1、2） | `NOT RUN` |
+| `SHR-ADD-006` | 6.2e           | `A-ADD-006`: unit（`itemEntryRules.test.ts`、`itemChangeGuard.test.ts`、`sharingSync.memberAdd.test.ts`。600件のとき送らない）                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | ―                                                                   | sharing-fs-v3（段2）    | `NOT RUN` |
+| `SHR-ADD-007` | 6.2e、10       | `A-ADD-007`: unit（`sharingSync.memberAdd.test.ts`。「要確認」へ入り、outboxへ入らない。tabを開き直した後も、送り直せる）、integration（`sharingRepository.integration.test.ts`。端末の控え）、emulator（`sharingMemberAdd.emulator.test.ts`。開き直した後の送り直し）                                                                                                                                                                                                                                                                                                                                     | ―                                                                   | sharing-fs-v3（段2）    | `NOT RUN` |
+| `SHR-ADD-008` | 6.2e           | `A-ADD-008`: unit（`itemEntryRules.test.ts`、`itemChangeGuard.test.ts`、`eventEditGuard.test.ts`。理由ごとの文、`sharingSync.memberAdd.test.ts`。拒否された追加）、integration（`SharingMemberItemEntry.integration.test.tsx`。断る文。50件、300件、`unready`）、E2E（`sharing-member-add.spec.ts`。50件の枠。300件の画面の試験は無い）                                                                                                                                                                                                                                                                    | ―                                                                   | sharing-fs-v3（段2、3） | `NOT RUN` |
+| `SHR-ADD-009` | 6.2e           | `A-ADD-009`: unit（`syncState.test.ts`、`sharingSync.memberAdd.test.ts`。追加した人）、integration（`SharingMemberItemEntry.integration.test.tsx`。編集dialogの「追加した人」、行に印が無いこと。地図の試験は無い）、E2E（`sharing-member-add.spec.ts`。お知らせと「追加した人」）                                                                                                                                                                                                                                                                                                                         | ―                                                                   | sharing-fs-v3（段3）    | `NOT RUN` |
+| `SHR-ADD-010` | 6.2e           | `A-ADD-010`: unit（`sharingSync.memberAdd.test.ts`）、emulator（`sharingMemberAdd.emulator.test.ts`。退出の後もitemが残る）、unit（`privacyTexts.test.ts`。文面）、E2E（`sharing-member-add.spec.ts`。退出の後もitemが残り、hostが削除できる）。作成のdialogとroomの画面に設定が無いことの試験は無い                                                                                                                                                                                                                                                                                                       | ―                                                                   | sharing-fs-v3（段2、3） | `NOT RUN` |
+| `SHR-ADD-011` | 6.2e           | `A-ADD-011`: unit（`sharingSync.memberAdd.test.ts`。結び付けた端末の余分なitemを送らない。端末の控えにある追加とは、区別する）                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | ―                                                                   | sharing-fs-v3（段2）    | `NOT RUN` |
+| `SHR-ADD-012` | 6.2e           | `A-ADD-012`: unit（`sharingSync.test.ts`と`sharingSync.memberAdd.test.ts`。hostの動きが変わらない）、emulator（`sharingMemberAdd.emulator.test.ts`。hostの追加）、integration（`SharingMemberItemEntry.integration.test.tsx`。hostの画面が変わらない）、E2E（`sharing-member-add.spec.ts`。hostの「＋」が開く。`sharing-sync.spec.ts`の回帰）。「アイテム更新」で消えないことを、通して確かめる試験は無い                                                                                                                                                                                                  | ―                                                                   | sharing-fs-v3（段2、3） | `NOT RUN` |
+
+2026-12-17に決まった点（追加した人によるURLと保護設定の変更は`SHR-DEC-057`、参加し直した人の扱いは
+`SHR-DEC-058`）の試験は、`SHR-ADD-004`と`SHR-ADD-010`の行のrulesとunitに含める（検査の内容は、
+検証計画6.2eのrulesの箇条）。`SHR-DATA-008`と`SHR-DEV-003`の行も、`sharing-fs-v3`のrelease候補で、
+判定し直す。追加の画面の文の確定（`SHR-DEC-071`。実行計画11.12）の試験は、`SHR-ADD-008`の行
+（断る文。`itemEntryRules.test.ts`）と、`SHR-ADD-009`の行（お知らせ。`sharing-member-add.spec.ts`、
+`sharing-sync.spec.ts`）に含まれる。
+
+## 18. 実行列のitemの受け渡し
+
+2026-12-17に、作ると決めた（要件4.15。server契約は`sharing-fs-v3`）。rulesと、
+rulesの試験（`rules-handoffs.test.mjs`）は、2026-12-17に作り、emulatorで通った（実行計画11章の段1）。
+clientは、同じ日に、申し出の読み書き、状態の計算、監視、端末の記録と、その試験まで作った（段4。
+実行計画11.11。下の「段4で作った試験」）。端末の実行列を変える口と、その試験は、段5で作った
+（実行計画11.14。下の「段5で作った試験」）。申し出る・応じる画面と、その試験は、2026-12-18に作った
+（段6。実行計画11.16。下の「段6で作った試験」）。受託アイテムの表示、位置を決める画面と、その試験は、
+同じ日に作った（段7。実行計画11.22。下の「段7で作った試験」）。限数の引継ぎの画面と、その試験は、
+2026-12-19に作った（段8。実行計画11.25。下の「段8で作った試験」）。「残り」の計算と、その試験は、
+同じ日に作った（段9。実行計画11.29。下の「段9で作った試験」）。退出・remove・終了での申し出の削除、
+残った人へのお知らせと、その試験は、同じ日に作った（段10。実行計画11.30。下の「段10で作った試験」）。
+画面と試験がそろった行（`SHR-HAND-001`〜`018`）の状態は、17章と同じく、`NOT RUN`（試験はあるが、
+release候補では、まだ判定していない）とする。後の段で作る部分が残っていた行（`SHR-HAND-016`、`018`）も、
+段10で、`NOT AVAILABLE`から`NOT RUN`にした。表の「自動」の列は、
+作る前の計画の書き方のままである（「新規のspec」は、段5の`sharing-handoff-lists.spec.ts`、段6の
+`sharing-handoff-screens.spec.ts`、段7の`sharing-entrusted-place.spec.ts`になった。`SHR-HAND-008`と
+`009`の`test:a11y`は、共有を無効にしたbuildの検査なので、これらの画面は出ない。axeの検査は、
+integrationで行う。`SHR-HAND-009`の「再読み込み」のE2Eは、無い）。列の読み方は、17章と同じである（期待結果は、
+検証計画6.2f）。性能は、測らないと決めた（`SHR-DEC-056`）。
+
+この変更は、上の章の次の行の試験も変える見込みである。`sharing-fs-v3`のrelease候補では、判定し直す:
+`SHR-ROUTE-001`、`SHR-ROUTE-008`、`SHR-LIFE-002`、`SHR-LIFE-009`、`SHR-LIFE-010`（退出、remove、終了での
+申し出の削除）、`SHR-MARK-001`、`SHR-MARK-005`、`SHR-MARK-006`（申し出中の印、filterの例外、操作中の
+待ち）、`SHR-DEV-005`（比べ終わるまで待つ）、`SHR-UX-004`、`SHR-UX-008`（同期のiconとpanel）、
+`SHR-SEC-005`、`SHR-SEC-006`（文面）、`SHR-NFR-010`、`SHR-NFR-011`（性能未確認）。
+
+| 要件ID         | 期待結果       | 自動                                                                                                                                                                                                                                                                                                               | 手動                                                                | 段階                        | 状態      |
+| -------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | --------------------------- | --------- |
+| `SHR-HAND-001` | 6.2f、8.1      | `A-HAND-001`: rules（新規の`rules-handoffs.test.mjs`。`give`と`take`の作成）、unit（新規の`handoffs.test.ts`）、integration（行の「メンバーへ渡す」、印の「引き受ける」）、E2E（新規のspec）                                                                                                                       | `M-HAND-001`: 実際の2つの端末で、渡す、引き受ける、を行う（利用者） | sharing-fs-v3（段1、4、6）  | `NOT RUN` |
+| `SHR-HAND-002` | 6.2f、8.1      | `A-HAND-002`: rules（新規の`rules-handoffs.test.mjs`。「誰でも」、未知field）、unit（新規の`handoffs.test.ts`）、integration（相手の一覧）                                                                                                                                                                         | ―                                                                   | sharing-fs-v3（段1、4、6）  | `NOT RUN` |
+| `SHR-HAND-003` | 6.2f、8.1、8.4 | `A-HAND-003`: rules（新規の`rules-handoffs.test.mjs`。遷移、先着、当事者、read）、emulator（2つのclientの同時の受諾）、unit（`sharingSync.test.ts`）、E2E（新規のspec。3つのbrowser）                                                                                                                              | ―                                                                   | sharing-fs-v3（段1、4、6）  | `NOT RUN` |
+| `SHR-HAND-004` | 6.2f、8.1      | `A-HAND-004`: unit（新規の`handoffs.test.ts`、`externalRoutes.test.ts`）、rules（`rules-maps-routes.test.mjs`。他人のrouteを書けないことの回帰）、E2E（新規のspec）                                                                                                                                                | ―                                                                   | sharing-fs-v3（段4〜6）     | `NOT RUN` |
+| `SHR-HAND-005` | 6.2f           | `A-HAND-005`: unit（新規の`handoffs.test.ts`、`sharingSync.test.ts`）、E2E（新規のspec。「引き受ける」）                                                                                                                                                                                                           | ―                                                                   | sharing-fs-v3（段4〜6）     | `NOT RUN` |
+| `SHR-HAND-006` | 6.2f           | `A-HAND-006`: unit（新規の`handoffs.test.ts`。反映済みの記録、`externalRoutes.test.ts`）、integration（drag、範囲選択、dialogの間は待つ）、E2E（新規のspec）                                                                                                                                                       | ―                                                                   | sharing-fs-v3（段4〜6）     | `NOT RUN` |
+| `SHR-HAND-007` | 6.2f           | `A-HAND-007`: unit（`externalRoutes.test.ts`。仮の位置、modeを変えない）、integration（画面を閉じても残る）                                                                                                                                                                                                        | ―                                                                   | sharing-fs-v3（段5、7）     | `NOT RUN` |
+| `SHR-HAND-008` | 6.2f、13       | `A-HAND-008`: unit（`mapSmartInsert.test.ts`。入れ直し）、integration（地図と2列の画面、切り替え、keyboardとbutton）、E2E（新規のspec）、`test:a11y`                                                                                                                                                               | `M-HAND-008`: 実際の地図と、狭い画面で、位置を決める（利用者）      | sharing-fs-v3（段7）        | `NOT RUN` |
+| `SHR-HAND-009` | 6.2f、13       | `A-HAND-009`: unit（新規の`handoffs.test.ts`。受託アイテムの数）、integration（iconの数、panelの印、window）、E2E（新規のspec。再読み込み）                                                                                                                                                                        | `M-HAND-009`: 狭いheaderで、iconの2つの数字の見え方を確かめる       | sharing-fs-v3（段7）        | `NOT RUN` |
+| `SHR-HAND-010` | 6.2f、10       | `A-HAND-010`: unit（新規の`handoffs.test.ts`、`sharingSync.test.ts`。`done`、つながった後の書込）、integration（window）                                                                                                                                                                                           | ―                                                                   | sharing-fs-v3（段7）        | `NOT RUN` |
+| `SHR-HAND-011` | 6.2f、13       | `A-HAND-011`: integration（panelの節、iconの印、通知が1回、行と地図の印、filterの例外）、E2E（新規のspec）、`test:a11y`                                                                                                                                                                                            | `M-HAND-011`: 実際の大きさの地図での、cellの印の見え方              | sharing-fs-v3（段6）        | `NOT RUN` |
+| `SHR-HAND-012` | 6.2f           | `A-HAND-012`: unit（`purchaseQuantity.test.ts`。残りと合計）、integration（限数の入力の、引継ぎ中の形）、E2E（新規のspec。買い足しが全員へ届く）                                                                                                                                                                   | ―                                                                   | sharing-fs-v3（段8）        | `NOT RUN` |
+| `SHR-HAND-013` | 6.2f           | `A-HAND-013`: integration（「事後通販･頒布可否確認」の画面の「渡す」。出る条件と、出ない条件。focus modeとlistの「実行」mode）                                                                                                                                                                                     | ―                                                                   | sharing-fs-v3（段8）        | `NOT RUN` |
+| `SHR-HAND-014` | 6.2f           | `A-HAND-014`: unit（`carriedOverItems.test.ts`、`statusSegments.carriedOver.test.ts`。今ある`executionVisitIndex.test.ts`、`statusSegments.test.ts`は、変えずに通る）、integration（`SharingLimitedCarry.integration.test.tsx`）、2つのbrowser（`sharing-limited-carry.spec.ts`）、`test:browser:functional`の回帰 | ―                                                                   | sharing-fs-v3（段9）        | `NOT RUN` |
+| `SHR-HAND-015` | 6.2f、10、11   | `A-HAND-015`: unit（`sharingSync.test.ts`、`sharingSync.offline.test.ts`。断ること、表示が残ること）、integration（送受信を担当していないtab）                                                                                                                                                                     | ―                                                                   | sharing-fs-v3（段4、6）     | `NOT RUN` |
+| `SHR-HAND-016` | 6.2f、8.1      | `A-HAND-016`: rules（新規の`rules-handoffs.test.mjs`。削除、`rules-members.test.mjs`。退出とremove）、unit（`roomService.test.ts`、`sharingSync.test.ts`）、emulator、E2E（新規のspec）                                                                                                                            | ―                                                                   | sharing-fs-v3（段1、4、10） | `NOT RUN` |
+| `SHR-HAND-017` | 6.2f           | `A-HAND-017`: unit（新規の`handoffs.test.ts`）、integration（相手の一覧の「未確認」）                                                                                                                                                                                                                              | ―                                                                   | sharing-fs-v3（段6）        | `NOT RUN` |
+| `SHR-HAND-018` | 6.2f、13       | `A-HAND-018`: 既にあるunit、integration、`test:browser:functional`、`test:a11y`の回帰（共有していないevent）。integration（新しい表示に、読み上げ用の領域が無いこと）                                                                                                                                              | ―                                                                   | sharing-fs-v3（段5〜9）     | `NOT RUN` |
+
+2026-12-17に決まった点（`SHR-DEC-059`〜`064`）の試験は、次の行に含める（検査の内容は、検証計画6.2fの
+rulesとunitの箇条）: 出し直しができないことと、申し出の文書の細部は`SHR-HAND-003`、続けて渡した
+ときの`done`は`SHR-HAND-010`、端末の控えは`SHR-HAND-009`と`SHR-HAND-015`、拒否の原因の区別は
+`SHR-HAND-003`と`SHR-HAND-016`、privacyの文面は`SHR-HAND-011`（unitの`privacyTexts.test.ts`と、
+2つのbrowserの試験。段6）。
+
+clientを作る途中で決まった点（`SHR-DEC-072`〜`086`。2026-12-17と18に、利用者が決めた。番号は、
+2026-12-18に振った。実行計画11.13、11.15）の試験は、次の行に含まれる。
+
+| 決定                         | 行                             | 試験                                                                                                                                     |
+| ---------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-072`、`SHR-DEC-073` | `SHR-HAND-005`、`SHR-HAND-006` | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`。版ごとに1回。反映済みの記録があれば、入れ直さない、外さない）                  |
+| `SHR-DEC-074`                | `SHR-HAND-004`                 | 2台の端末での試験は無い（検証計画6.2fの「確かめないもの」）。1台ごとの動きは、上と同じ試験                                               |
+| `SHR-DEC-075`                | `SHR-HAND-005`、`SHR-HAND-015` | unit（`sharingSync.handoffs.test.ts`。渡す人の実行列にあることを確かめられない申し出を、送らずに断る）                                   |
+| `SHR-DEC-076`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`。文）。文の一覧は、実行計画11.16（2026-12-18に確定。`SHR-DEC-100`）                                         |
+| `SHR-DEC-077`                | `SHR-HAND-015`                 | unit（`sharingSyncStart.test.ts`）                                                                                                       |
+| `SHR-DEC-078`                | `SHR-HAND-016`                 | unit（`sharingSync.handoffs.test.ts`。削除と`done`。失敗したときに、お知らせが出ないことだけを見る試験は、無い）                         |
+| `SHR-DEC-079`、`SHR-DEC-081` | `SHR-HAND-006`                 | unit（`sharingSync.handoffs.test.ts`。受け取る側は操作中でも入る、渡す側は操作が終わるまで待つ）、E2E（`sharing-handoff-lists.spec.ts`） |
+| `SHR-DEC-080`                | `SHR-HAND-007`                 | unit（`externalRoutes.test.ts`。同じスペースのほかのitemを、連れて入らない。外すのは1件だけ）                                            |
+| `SHR-DEC-082`                | `SHR-HAND-006`、`SHR-HAND-011` | E2E（`sharing-handoff-lists.spec.ts`。次の訪問先へ切り替わる）、unit（`sharingSync.handoffNotices.test.ts`。外れたことのお知らせ）       |
+| `SHR-DEC-083`、`SHR-DEC-084` | `SHR-HAND-007`                 | unit（`externalRoutes.test.ts`。日が2つの書き方のときは「後で」。地図を選ぶ必要がある日）                                                |
+| `SHR-DEC-085`                | `SHR-HAND-006`                 | unit、integration（`externalRouteAdapter.test.ts`、`externalRouteAdapter.integration.test.tsx`。お知らせを出さずに、失敗として返す）     |
+| `SHR-DEC-086`                | `SHR-HAND-008`                 | unit（`externalRoutes.test.ts`。入れ直しは、同じhallと優先度の中だけ）。画面は、段7で作った                                              |
+
+段6の画面を見て決まった点（`SHR-DEC-087`〜`097`。2026-12-18に、利用者が決め、同じ日に番号を振った。
+実行計画11.17、11.18）の試験は、次の行に含まれる（試験の内容は、検証計画6.2fの「2026-12-18の決定で
+足した試験」）。
+
+| 決定                         | 行                             | 試験                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-087`                | `SHR-HAND-018`                 | E2E（`sharing-handoff-screens.spec.ts`。スマートフォン表示のfooterが1行であること）。PC表示の細い幅のfooterは、変えていないので、足した試験は無い                                                               |
+| `SHR-DEC-088`                | `SHR-HAND-001`、`SHR-HAND-018` | integration（`ShoppingItemCard.protectionMenu.integration.test.tsx`、`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`。PC表示）                                                 |
+| `SHR-DEC-089`                | `SHR-HAND-011`                 | unit（`useAppOverlayController.test.tsx`）、integration（`AppOverlayLayer.movePlan.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）                                                            |
+| `SHR-DEC-090`                | `SHR-HAND-004`、`SHR-HAND-005` | unit（`sharingSync.handoffNotices.test.ts`）、integration、E2E（段6の試験のまま）                                                                                                                               |
+| `SHR-DEC-091`                | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。断られた側の画面の通知）                                                                                                                |
+| `SHR-DEC-092`                | `SHR-HAND-016`                 | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。退出の後に、serverの文書が消える）                                                                          |
+| `SHR-DEC-093`、`SHR-DEC-096` | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`、`privacyTexts.test.ts`）、integration（`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）                                                         |
+| `SHR-DEC-094`、`SHR-DEC-095` | `SHR-HAND-011`                 | 段6の試験のまま（行の印、iconの印、地図の印、診断情報の行）                                                                                                                                                     |
+| `SHR-DEC-097`                | ―                              | 文書の決まりで、試験は無い                                                                                                                                                                                      |
+| `SHR-DEC-098`                | `SHR-HAND-018`、`SHR-ADD-004`  | unit（`privacyTexts.test.ts`、`itemEntryRules.test.ts`。「品目」と書かないこと）。今ある試験の、文の期待を改めた（unit、integration、E2E。検証計画6.2f）                                                        |
+| `SHR-DEC-099`                | `SHR-HAND-018`                 | 今ある試験の、文の期待を改めた（unit、integration、`tests/browser/`の1行。実行計画11.20）。足した試験は無い                                                                                                     |
+| `SHR-DEC-100`                | `SHR-HAND-011`                 | 文を変えていないので、足した試験は無い。文は、unit（`handoffTexts.test.ts`、`privacyTexts.test.ts`）、integration（`SharingHandoffs.integration.test.tsx`）、E2E（`sharing-handoff-screens.spec.ts`）が見ている |
+
+段7で決まった点（`SHR-DEC-101`、`102`。2026-12-18に、利用者が決めた。実行計画11.22）の試験は、次の
+行に含まれる。
+
+| 決定          | 行             | 試験                                                                                                                                     |
+| ------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-101` | `SHR-HAND-008` | unit（`placeSlots.test.ts`。入れられる間は、同じhallと優先度の訪問先の前後だけ）、integration（`SharingEntrusted.integration.test.tsx`） |
+| `SHR-DEC-102` | `SHR-HAND-010` | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`。購入状態か購入数の変更で`done`。つながった後の書込）、integration、E2E         |
+
+段7の実装の後に決まった点（`SHR-DEC-103`〜`119`。2026-12-19に、利用者が決めた。実行計画11.23）の
+試験は、次のとおりである（integrationは`SharingEntrusted.integration.test.tsx`、E2Eは
+`tests/sharing-browser/sharing-entrusted-place.spec.ts`。別のfileは、名前を書く）。
+
+| 決定                                             | 行                    | 試験                                                                                                                                                           |
+| ------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-103`                                    | `SHR-HAND-009`        | 文は、integrationとE2Eが見ている（確定で、足した試験は無い）                                                                                                   |
+| `SHR-DEC-104`、`106`、`110`〜`112`、`115`、`117` | `SHR-HAND-007`〜`009` | 今のままの決定。段7の試験のまま（iconの印、自動で開くこと、keyboardでの2列の画面、`MapCanvas.markedCell.integration.test.tsx`、cardのcheckbox、focusの戻り先） |
+| `SHR-DEC-105`                                    | `SHR-HAND-009`        | integration（閉じるとpanelが開き、入口へfocus。入口が無いときはpanelへ。位置を決める画面から戻るときは開かない）、E2E                                          |
+| `SHR-DEC-107`                                    | `SHR-HAND-010`        | unit（`handoffs.test.ts`の`purchaseDealsWithItem`、`sharingSync.handoffs.test.ts`）、integration                                                               |
+| `SHR-DEC-108`                                    | `SHR-HAND-010`        | unit（`handoffs.test.ts`、`sharingSync.handoffs.test.ts`。判断した時に一覧から外れ、再読み込みの後も戻らない）、integration                                    |
+| `SHR-DEC-109`                                    | `SHR-HAND-008`        | integration（`SharingPlaceMap.integration.test.tsx`。番号は前後を尋ね、線は間へ入る。同じ画面の試験で、前へ入ること）、E2E                                     |
+| `SHR-DEC-113`                                    | `SHR-HAND-008`        | integration（畳むこと、押すと開くこと、目に見えない文、PC表示は全文、axe）、E2E（幅375px）                                                                     |
+| `SHR-DEC-114`                                    | `SHR-HAND-008`        | unit（`placeSlots.test.ts`、`sharingSync.handoffs.test.ts`の`lastPurchaseChangedItem`）、integration                                                           |
+| `SHR-DEC-116`                                    | `SHR-HAND-011`        | unit（`sharingSync.handoffNotices.test.ts`。お知らせのitemのID）、integration、E2E（`sharing-handoff-screens.spec.ts`も）                                      |
+| `SHR-DEC-118`                                    | `SHR-HAND-010`        | unit（`sharingSync.handoffs.test.ts`。windowを開いている間は終わらず、閉じた時の状態で判断）、integration（行の文、通り過ぎた「購入済」では外れない）、E2E     |
+| `SHR-DEC-119`                                    | `SHR-HAND-010`        | unit（`sharingSync.handoffs.test.ts`。約3秒後。途中の状態、1周して戻ったとき、断られて戻った変更）、integration                                                |
+
+段4で作った試験（2026-12-17。実行計画11.11。上の表の「自動」の列のうち、unitとemulatorの一部に
+当たる。表の「新規の`handoffs.test.ts`」は`src/features/sharing/domain/handoffs.test.ts`、
+「`sharingSync.test.ts`」と書いた受け渡しの試験は、分けたfile
+`src/features/sharing/data/sharingSync.handoffs.test.ts`にある。emulatorの試験は
+`src/features/sharing/data/sharingHandoff.emulator.test.ts`、端末の記録の保存は
+`sharingRepository.integration.test.ts`）:
+
+| 要件ID         | 段4の試験が確かめること                                                                                                                                                         | 段4では確かめていないこと                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `SHR-HAND-001` | `give`と`take`の申し出の作成（unit、作り物のserver、emulator）                                                                                                                  | 画面の操作（段6）                                                         |
+| `SHR-HAND-002` | 「誰でも」の申し出、文書の形（unit、emulator）                                                                                                                                  | 相手の一覧の画面（段6）                                                   |
+| `SHR-HAND-003` | 遷移、先着、開き直し、`open`／`accepted`の間は出せないこと、拒否の原因の区別（unit、作り物のserver、emulatorの同時の受諾）                                                      | 3つのbrowserでの試験（段6）                                               |
+| `SHR-HAND-004` | 成立で、受けた端末へ入り、渡した端末から外れること。各端末が、自分のrouteだけを送ること（代わりの口で。emulatorを含む）                                                         | appの実行列の口（段5）                                                    |
+| `SHR-HAND-005` | `take`を申し出た端末へ、すぐ入ること。応じなければ、渡す側は変わらないこと（代わりの口で）                                                                                      | appの実行列の口（段5）、印（段6）                                         |
+| `SHR-HAND-006` | 版ごとに1回。入れ直したitemを外さないこと。「後で」と答えた後に行うこと                                                                                                         | drag、範囲選択、dialogの間の判定（段5）                                   |
+| `SHR-HAND-009` | 受託アイテムの一覧が求まること。開き直した後も、控えから求まること                                                                                                              | iconの数、window（段7）                                                   |
+| `SHR-HAND-010` | 手動の`done`の書込。続けて渡したときの`done`                                                                                                                                    | 購入状態を変えたときの自動の`done`（段7、8）                              |
+| `SHR-HAND-015` | つながっていない間は断り、outboxへ入れず、表示が残ること。控えから書込と出し入れを行わないこと。日ごとの設定に無い日は申し出られないこと                                        | 送受信を担当していないtabの画面（段6）                                    |
+| `SHR-HAND-016` | itemが削除された申し出の削除。削除できる人（emulator）。当事者が退出した申し出を使わないこと。roomが終わると表示と端末の記録を消すこと。routeを比べ終わるまで出し入れを待つこと | ―（退出、remove、終了での削除は、段10で作った。下の「段10で作った試験」） |
+
+段5で作った試験（2026-12-17。実行計画11.14。上の表の「自動」の列のうち、`externalRoutes.test.ts`と、
+操作中の待ちのintegrationに当たる。試験のfileと内容は、検証計画6.2fの「段5で作った試験」。申し出る
+画面が無いので、2つのbrowserの試験は、成立した後の申し出の文書を、rulesを通さずに書く）:
+
+| 要件ID         | 段5の試験が確かめること                                                                                                                                                    | 段5では確かめていないこと                         |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `SHR-HAND-004` | appの計算と、appの保存の列で、受けた端末へ入り、渡した端末から外れること。実際のapp（2つのbrowser）で、実行列が変わり、それぞれが自分のrouteを送ること                     | 画面の操作からの一連の動き（段6）                 |
+| `SHR-HAND-005` | `take`を申し出た端末へ、appの計算で、すぐ入ること（unit）                                                                                                                  | 実際のappでの`take`、印（段6）                    |
+| `SHR-HAND-006` | 確認なしで外れること。操作中（drag、範囲選択、dialog、menu）は外さず、終わると外すこと（unit、integration）。実際のappで、dialogが開いている間は外れず、閉じると外れること | 実際のappでの、dragと範囲選択の間の待ち。お知らせ |
+| `SHR-HAND-007` | 仮の位置（同じスペース、同じhallと優先度、hallの順）。その日のmodeを変えないこと（unit、integration、2つのbrowser）                                                        | 位置を決める画面と、その画面を閉じたとき（段7）   |
+| `SHR-HAND-008` | 入れ直しの計算（同じhallと優先度の中だけ。別のhallの位置は断る）                                                                                                           | 位置を決める画面（段7）                           |
+| `SHR-HAND-018` | 今あるunit、integration、worker、2つのbrowserの試験（29件）が、そのまま通ること。候補列のfilterの待ち方が、変わらないこと                                                  | 段6から後の画面                                   |
+
+段6で作った試験（2026-12-18。実行計画11.16。上の表の「自動」の列のうち、画面のintegrationと、
+E2Eの「新規のspec」に当たる。試験のfileと内容は、検証計画6.2fの「段6で作った試験」）:
+
+| 要件ID         | 段6の試験が確かめること                                                                                                                                                                                                                                        | 段6では確かめていないこと                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `SHR-HAND-001` | 「メンバーへ渡す」（複数選択のbarと、行の長押しのmenu）と「このアイテムを引き受ける」から、申し出が作られること（integration、実際のappの2つのbrowser。PC表示の行のmenuは、2026-12-18に足した。`SHR-DEC-088`）。hostとmemberの両方が、申し出て、応じられること | スマートフォン表示の長押しのmenuを、実際のappで開くこと（menuの中身は、integration）               |
+| `SHR-HAND-002` | 相手の一覧（memberごとと「誰でも」）。「誰でも」の申し出に「断る」が無いこと（integration、2つのbrowser）                                                                                                                                                      | 期限と文を持たないことだけを見る試験は、無い                                                       |
+| `SHR-HAND-003` | 受ける、断る、取り消す（integration、2つのbrowser）。「誰でも」を2人が同時に受けると、1人だけが受け取り、もう1人に「先に受けた人がいます。」と出て、実行列が変わらないこと（3つのbrowser。実際のrules）                                                        | ―                                                                                                  |
+| `SHR-HAND-004` | 画面の操作から、受けた端末へ入り、渡した端末から外れること（2つのbrowser）。申し出が開いている間は、どちらも変わらないこと                                                                                                                                     | 片方の端末だけが反映した状態の印を、実際のappで見ること                                            |
+| `SHR-HAND-005` | 「引き受ける」を押すと、すぐ自分の実行列へ入り、相手の実行列は、相手が応じるまで変わらないこと（integration、2つのbrowser）。行が移った先の印へ、focusが移ること                                                                                               | ―                                                                                                  |
+| `SHR-HAND-006` | 渡した側で、確認なしで外れ、外れたことのお知らせが出ること。panelを開いている間は外れず、閉じると外れること（2つのbrowser）                                                                                                                                    | 実際のappでの、dragと範囲選択の間の待ち                                                            |
+| `SHR-HAND-011` | panelの節、iconの印（未読の設定に従わない）、届いたときの1回の通知（開く前からあった申し出では出ない）、行の印（3種類。色に頼らない）、地図のcellの印、filterの例外、privacyの1文（unit、integration、E2E）                                                    | 実際の大きさの地図での、cellの印の見え方（`M-HAND-011`）                                           |
+| `SHR-HAND-015` | つながっていない間は、申し出る・受ける・断る・取り消す・引き受けるを、理由を示して断り、serverへ書かず、つながった後にも送らないこと。表示が残ること。入口が、送受信を担当するtabの、共有中のeventでだけ出る                                                   | 送受信を担当していないtabを、実際のappの2つのtabで見ること                                         |
+| `SHR-HAND-016` | 相手が退出した申し出が、表示と印から消えること（unit、2つのbrowser）。残った申し出のために断られたとき、理由の文が出ること。残った当事者の端末が、10秒待ってから、serverの文書を消し、もう一度申し出られること（unit、2つのbrowser。`SHR-DEC-092`）            | ―（退出、remove、終了の書込の中での削除と、当事者が1人も残っていない申し出の削除は、段10で作った） |
+| `SHR-HAND-017` | 15分確認できていないmemberに「未確認」が出て、選べること（integration）。つながっているmemberには、出なくなること（2つのbrowser）                                                                                                                              | ―                                                                                                  |
+| `SHR-HAND-018` | 今あるunit、integration、worker、browserの試験が、そのまま通ること。新しい表示に、読み上げ用の領域が無いこと。名前・役割・構造のaxeの検査（integration）                                                                                                       | 段7から後の画面                                                                                    |
+
+段7で作った試験（2026-12-18。実行計画11.22。上の表の「自動」の列のうち、受託アイテムと、位置を決める
+画面の分に当たる。試験のfileと内容は、検証計画6.2fの「段7で作った試験」）:
+
+| 要件ID         | 段7の試験が確かめること                                                                                                                                                                                                                                                                | 段7では確かめていないこと                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `SHR-HAND-007` | 受けた直後と、「引き受ける」を申し出た直後に、位置を決める画面が開くこと。断ったとき、失敗したときは、開かないこと。決めずに閉じても、itemが仮の位置のまま実行列に残ること（integration、2つのbrowser）                                                                                | ―                                                                                               |
+| `SHR-HAND-008` | 地図がある日は地図から開き、2列の画面へ切り替えられること。地図の番号を押して入れ直せること。地図が無い日は2列の画面だけであること。drag、「上へ」「下へ」「この位置に決める」（keyboardを含む）で入れ直し、自分のrouteが送られること（unit、integration、2つと3つのbrowser。幅375px） | 実際の大きさの地図での見え方（`M-HAND-008`）。itemの場所が地図に無いときを、実際のappで見ること |
+| `SHR-HAND-009` | iconの「託N」と名前、panelの入口、window（一覧、渡した人、3つのbutton）。Escapeで閉じ、focusが戻ること。読み上げ用の領域が無いこと。axeの検査（integration、2つと3つのbrowser）                                                                                                        | 再読み込みの後の表示を、実際のappで見ること（控えからの一覧は、段4のunit）。`M-HAND-009`        |
+| `SHR-HAND-010` | 購入状態か、限数で買った数を変えると`done`になり、itemは実行列に残ること。金額、メモ、内容の変更、ほかの人の変更では、ならないこと。つながっていない間の分を、つながった後、appを開き直した後に書くこと。「受託を終える」。windowから別のmemberへ渡せること（unit、integration、E2E）  | 続けて渡して成立したときの`done`を、実際のappで、最後まで見ること（段4のunitにある）            |
+| `SHR-HAND-018` | 共有していないeventの地図で、新しい枠（`markedCell`）を描かないこと（integration）。今あるunit、integration、worker、browserの試験が、そのまま通ること                                                                                                                                 | 段8から後の画面                                                                                 |
+
+段8で作った試験（2026-12-19。実行計画11.25。上の表の「自動」の列のうち、限数の引継ぎの分に当たる。
+表の`SHR-HAND-012`の「`purchaseQuantity.test.ts`」は、新規の`domain/handoffMarks.test.ts`になった
+（残りの数は、共有の側で求める。`utils/purchaseQuantity.ts`は、変えていない）。「新規のspec」は、
+`sharing-limited-carry.spec.ts`である。試験のfileと内容は、検証計画6.2fの「段8で作った試験」）:
+
+| 要件ID         | 段8の試験が確かめること                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 段8では確かめていないこと                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `SHR-HAND-010` | 限数にしただけ、限数の買った数を変えただけでは、`done`にならないこと。限数から「購入済」になると、`done`になること（unit、integration、2つのbrowser。`SHR-DEC-122`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | ―                                                                                                                   |
+| `SHR-HAND-012` | 残りの数と印（「託 残り3」。色に頼らない文。受託アイテムでないitem、買った数が未入力の限数、追っているroomの外では出ない）。限数の入力の、「これまでの購入数」「今回の購入数」の形と、合計、残り、切り替え、今ある確認へ進むこと。受託アイテムでないitemの入力が変わらないこと。買い足しがserverへ届くこと（unit、integration、2つのbrowser。幅375px。axe）                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 受け取った側のfocus modeのcardでの印（focus modeのcardには、共有の印が無い。段9で見直す）                           |
+| `SHR-HAND-013` | 「記録後誰かに渡す」が、共有中で、選んでいるitemに、限数で、この端末の実行列にあるものがあるときだけ出ること。押すと、回答を記録して、相手を選ぶdialogが開き、申し出が書かれること。売切、実行列に無いitem、追っているroomの外では出ず、画面が今までと同じであること（integration。listの「実行」modeは、2つのbrowser。keyboard）。headerを隠す設定のときも、listの「実行」modeとfocus modeで出て、押すと申し出が書かれること。「全限数」で開く、複数のitemの画面で押すと、選んだitemが、1回の相手選びで申し出られること（listの「実行」modeとfocus mode）。一部のitemだけを選んで押すと、選んだitemだけが申し出られること。「全売切」の後の画面では、出ないこと（listの「実行」mode、focus modeの訪問先、地図のマスから開いたスペース。限数だったitemを売切にした直後を含む）（どれも、2つのbrowser。2026-12-19に足した） | 設定で「事後通販･頒布可否確認」を止めているときに、画面が出ないこと（今ある試験で、画面そのものについては見ている） |
+| `SHR-HAND-018` | 共有していないeventの、限数の入力と、「事後通販･頒布可否確認」の画面が、今までの形であること（integration。今あるunit、integration、browserの試験が、そのまま通ること）。新しい表示に、読み上げ用の領域が無いこと                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 段9の画面                                                                                                           |
+
+段8で決まった点（`SHR-DEC-121`〜`126`。2026-12-19に、利用者が決めた。実行計画11.25）の試験は、次の
+行に含まれる。
+
+| 決定          | 行                    | 試験                                                                                                                                         |
+| ------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-121` | `SHR-HAND-012`        | unit（`handoffMarks.test.ts`。印の文）、integration、E2E                                                                                     |
+| `SHR-DEC-122` | `SHR-HAND-010`        | unit（`handoffs.test.ts`の`purchaseDealsWithItem`、`sharingSync.handoffs.test.ts`。期待を改めた）、integration、E2E（6秒待っても受託が続く） |
+| `SHR-DEC-123` | `SHR-HAND-012`        | integration（2つの形、切り替え、focus、合計の文、確認へ進むこと）、E2E                                                                       |
+| `SHR-DEC-124` | `SHR-HAND-013`        | unit（buttonの名前）、integration、E2E                                                                                                       |
+| `SHR-DEC-125` | `SHR-HAND-009`、`012` | 入力の画面の文は、integrationとE2Eが見ている。windowの説明の文を、そのまま見る試験は、無い（文は`handoffTexts.ts`の1か所）                   |
+| `SHR-DEC-126` | `SHR-HAND-012`        | unit（買った数が未入力のとき、残りを求めない）、integration（印が出ない）                                                                    |
+
+段9で作った試験（2026-12-19。実行計画11.29。上の表の`SHR-HAND-014`の分に当たる。試験のfileと内容は、
+検証計画6.2fの「段9で作った試験」）:
+
+| 要件ID         | 段9の試験が確かめること                                                                                                                                                                                                                                                                                                                                                                                                                                                               | まだ無い試験                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `SHR-HAND-014` | 受け取った側で、限数の受託アイテムが、「購入済み」に数えられず、残りの数の分が「残りの合計」に入り、スペース一覧とfocus modeの地図のマスで「未購入」になること（unit、integration、2つのbrowser。地図のマスは、unitだけ）。受託している間は、買い足しても変わらず、買い終える・「受託を終える」で、今までの数え方に戻ること。渡した側、限数でない受託アイテム、買った数が未入力の限数、追っているroomの外では、変わらないこと。focus modeのcardに、残りの印が出ること（2つのbrowser） | focus modeの終わりの画面の件数と、訪問先の見出しの色を見るintegration。focus modeの地図のマスを、実際のappで見ること |
+| `SHR-HAND-018` | 集合を渡さないとき（共有していないevent）に、訪問先の索引、スペース一覧の区分とentry、地図のマス、footerの結果が、今までと同じであること（今あるunit、integration、browserの試験が、変えずに通ること）。新しい表示と、読み上げ用の領域を、足していないこと                                                                                                                                                                                                                            | 性能の測定（測らない。`SHR-DEC-056`）                                                                                |
+
+段9で決まった点（`SHR-DEC-127`〜`130`。2026-12-19に、利用者が決めた。実行計画11.29）の試験は、次の
+行に含まれる。
+
+| 決定          | 行             | 試験                                                                                                                      |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-127` | `SHR-HAND-014` | unit（買い足しの後も残りのまま）、integration、E2E（買い足して6秒待っても「購入済み」に数えない。「受託を終える」で戻る） |
+| `SHR-DEC-128` | `SHR-HAND-014` | unit（単価 × 残りの数）、integration、E2E（¥1,500、買い足して¥1,000）                                                     |
+| `SHR-DEC-129` | `SHR-HAND-014` | 専用の試験は、無い（確認と通知のcode`navigationGuard.ts`を、変えていない。今ある試験が、そのまま通る）                    |
+| `SHR-DEC-130` | `SHR-HAND-012` | E2E（focus modeのcardの印と、その文）                                                                                     |
+
+段10で作った試験（2026-12-19。実行計画11.30。rulesは、変えていない。試験の内容は、検証計画6.2fの
+「段10で作った試験」）:
+
+| 要件ID         | 段10の試験が確かめること                                                                                                                                                                                                                                                                                                                                                                  | まだ無い試験                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `SHR-HAND-016` | 退出とremoveが、その人が当事者の申し出（「誰でも」を受けた人の分を含む）だけを、同じ書込で消すこと。終了が、memberの削除の前に、全部の申し出を消すこと（unit、emulator、2つのbrowser。browserは、退出だけ）。memberの退出の書込が、もう無い申し出のために断られたとき、読み直して、2回目で退出すること（unit、emulator）。当事者が1人も残っていない申し出を、hostの端末が消すこと（unit） | removeと終了を、実際のappで見ること。100件を超える申し出を、実際のrulesで消すこと |
+| `SHR-HAND-011` | 相手がroomからいなくなったときのお知らせ（文と、通知を出すかどうか。unit、2つのbrowser）。退出の確認に、件数と結果の文が出ること（unit、integration、2つのbrowser。幅375px）                                                                                                                                                                                                              | removeされたときのお知らせを、実際のappで見ること                                 |
+| `SHR-HAND-018` | 新しい文に、読み上げ用の領域が無いこと（integration）。今あるunit、integration、worker、browserの試験が、そのまま通ること（期待を改めたのは、removeの呼び出しの並びの1件と、診断情報の文の1件）                                                                                                                                                                                           | 性能の測定（測らない。`SHR-DEC-056`）                                             |
+| `SHR-NFR-005`  | 診断情報に、itemの追加の状態と、自分が追加した件数が出て、itemのIDが出ないこと（unit）                                                                                                                                                                                                                                                                                                    | ―                                                                                 |
+
+段10で決まった点（`SHR-DEC-131`〜`133`。2026-12-19に、利用者が決めた。実行計画11.30）の試験は、次の
+行に含まれる。
+
+| 決定          | 行                             | 試験                                                                                                                                             |
+| ------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SHR-DEC-131` | `SHR-HAND-011`、`SHR-HAND-016` | unit（`handoffTexts.test.ts`、`sharingSync.handoffNotices.test.ts`）、E2E（`sharing-handoff-screens.spec.ts`。紫の通知と、panelの2つのお知らせ） |
+| `SHR-DEC-132` | `SHR-HAND-011`                 | unit（`handoffTexts.test.ts`）、integration（`SharingFlows.integration.test.tsx`）、E2E（同じspec。幅375px）                                     |
+| `SHR-DEC-133` | `SHR-NFR-005`、`SHR-ADD-005`   | unit（`diagnostics.test.ts`）                                                                                                                    |
+
+段10の後に決まった点（`SHR-DEC-134`〜`137`。2026-12-20に、利用者が決めた。実行計画11.31。どれも、
+実装は変えていない）:
+
+| 決定          | 行             | 試験                                                                                                                    |
+| ------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `SHR-DEC-134` | `SHR-HAND-011` | unit（`handoffTexts.test.ts`。「誰でも」宛ては数えない）、integration（`SharingFlows.integration.test.tsx`）            |
+| `SHR-DEC-135` | `SHR-HAND-011` | unit（`handoffTexts.test.ts`。文そのもの）。退出とremoveで同じ文になることを見る試験は、無い（端末は、2つを見分けない） |
+| `SHR-DEC-136` | `SHR-HAND-016` | 専用の試験は、無い（消す処理を、足していない）                                                                          |
+| `SHR-DEC-137` | `SHR-NFR-009`  | 試験は、無い（運用の決定。測った値は、運用計画8.6）                                                                     |
+
+rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、利用者が決めた。実行計画11.34。
+`144`と`149`は、実装を変えていない）:
+
+| 決定          | 行                           | 試験                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SHR-DEC-142` | `SHR-ADD-001`、`SHR-LOC-001` | unit（`useShoppingItemMutationCommands.test.tsx`。既存のeventへの追加は、止めない通知。口が無いときは、今までの通知。新しいeventへの取り込みは、今までの通知）、E2E（`sharing-member-add.spec.ts`。通知が出て、browserの箱が出ない）                                                                                                                                           |
+| `SHR-DEC-143` | `SHR-NFR-004`                | unit（`roomDocuments.test.ts`。版の前後、`sharingSync.offline.test.ts`。前の版のroomは`room_outdated`で止まり、送受信しない、`syncState.test.ts`。文、`outbox.test.ts`。待っても再開しない）、integration（`SharingFlows.integration.test.tsx`。roomの画面の「状態」）                                                                                                         |
+| `SHR-DEC-144` | `SHR-HAND-008`               | 専用の試験は、無い（変えていない）                                                                                                                                                                                                                                                                                                                                             |
+| `SHR-DEC-145` | `SHR-UX-008`、`SHR-HAND-012` | unit（`sharingSync.test.ts`。買えた数の変更は「購入数を 2/3 に変更しました」、金額の変更は今までの文）                                                                                                                                                                                                                                                                         |
+| `SHR-DEC-146` | `SHR-UX-008`                 | unit（`sharingSync.test.ts`。同じ人・同じitemは最後の1件。戻した場合。ほかの人のお知らせは消さない）                                                                                                                                                                                                                                                                           |
+| `SHR-DEC-147` | `SHR-LIFE-001`               | integration（`SharingMapStatus.integration.test.tsx`。panelのmemberの文）                                                                                                                                                                                                                                                                                                      |
+| `SHR-DEC-148` | `SHR-LIFE-008`               | integration（`SharingFlows.integration.test.tsx`。期限が切れたroomで、確認の文とbuttonが「一覧から外す」）                                                                                                                                                                                                                                                                     |
+| `SHR-DEC-149` | `SHR-UX-008`                 | 専用の試験は、無い（変えていない）                                                                                                                                                                                                                                                                                                                                             |
+| `SHR-DEC-150` | `SHR-LOC-001`                | 専用の試験は、無い（変えていない。今までの箱は、unitの「新しいeventへの取り込みは、今までの通知」が見ている）                                                                                                                                                                                                                                                                  |
+| `SHR-DEC-153` | `SHR-HAND-008`               | integration（`SharingPlaceMap.integration.test.tsx`。受け取ったitemを入れた順路を渡す。自身の番号と、その前後の線は「いまの位置」。同じ番号に重なるときは、ほかの訪問先を尋ねる。ほかの訪問先が1つでも押せる）                                                                                                                                                                 |
+| `SHR-DEC-154` | `SHR-HAND-008`               | unit（`externalRoutes.test.ts`。訪問先は、まとまりの順。画面が出す場所は、どれも入れ直しの計算が受け付ける）、integration（`SharingEntrusted.integration.test.tsx`。番号は、受け取ったitemを数える）                                                                                                                                                                           |
+| `SHR-DEC-155` | `SHR-HAND-008`               | integration（`SharingEntrusted.integration.test.tsx`。行の上半分は前、下半分は後。入れられない並びの行は、接している側だけ）                                                                                                                                                                                                                                                   |
+| `SHR-DEC-156` | `SHR-HAND-008`               | integration（`SharingPlaceMap.integration.test.tsx`。断りの文と質問は、地図の後に置く。`SharingEntrusted.integration.test.tsx`。結果の文は、並びの後に置く）                                                                                                                                                                                                                   |
+| `SHR-DEC-157` | `SHR-HAND-008`               | 専用の試験は、無い（appの地図は、変えていない。位置を決める画面の補いは、`SharingPlaceMap.integration.test.tsx`の`has the map drawn again when the size of its container changes`が見ている）                                                                                                                                                                                  |
+| `SHR-DEC-158` | `SHR-ADD-006`                | unit（`shareability.test.ts`、`sharedMap.test.ts`、`itemChangeGuard.test.ts`、`sharingSync.memberAdd.test.ts`。600件は通り、601件は断る）、rules（`rules-rooms.test.mjs`、`rules-members.test.mjs`、`rules-maps-routes.test.mjs`。600は通り、601は拒否）、emulatorのclient（`roomService.emulator.test.ts`。600件のroomを作り、memberが全件を読む。601件は、何も書かずに断る） |

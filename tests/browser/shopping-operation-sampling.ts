@@ -1,3 +1,23 @@
+/** The most items a visit holds in real use (user decision, 2026-12-21). */
+export const concentratedVisitMaximumItemCount = 50;
+/** The `concentrated` fixture always ends with this many one-item visits. */
+export const concentratedSingleItemVisitCount = 10;
+/**
+ * How many items the `concentrated` fixture puts into its one large visit:
+ * the first of these share a space, every other item has a space of its own.
+ * It was `count - 10` (140 / 490 / 1,490 items) before 2026-12-21. Since the
+ * measured list has 50 items in all (second decision of that day), its large
+ * visit holds 40 and the other 10 items are the visits `next` and `back`
+ * move between; a longer list (the 1,500-item diagnostic, the 500-item mode
+ * transition test) keeps a 50-item visit. Every item the plan below names
+ * for `concentrated` must be among them.
+ */
+export const concentratedVisitItemCount = (count: number) =>
+  Math.min(
+    concentratedVisitMaximumItemCount,
+    count - concentratedSingleItemVisitCount,
+  );
+
 /** Decide every measured input before execution; fixed fixture preparation stays explicit. */
 export function shoppingOperationSamplingPlan(
   sampleCount: number,

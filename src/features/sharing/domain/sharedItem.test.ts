@@ -4,6 +4,7 @@ import type { ShoppingItem } from "../../../types/item";
 import {
   SHARED_ITEM_FIELD_NAMES,
   parseSharedItemFields,
+  readItemCreator,
   sharedItemFieldsEqual,
   toLocalItem,
   toSharedItemFields,
@@ -247,5 +248,37 @@ describe("toLocalItem", () => {
       "sheetIdentityFingerprint",
     ])
       expect(name in plain).toBe(false);
+  });
+});
+
+describe("readItemCreator", () => {
+  // SHR-ADD-004：itemを追加した人（sharing-fs-v3のserverの文書と、端末の記録が持つ）。
+  it("reads the account that added an item", () => {
+    expect(readItemCreator("uid-a")).toBe("uid-a");
+  });
+
+  // sharing-fs-v2以前の文書と記録には無い。分からないものとして読み、誰のitemともしない。
+  it("reads an absent creator as not known", () => {
+    expect(readItemCreator(undefined)).toBeNull();
+    expect(readItemCreator(null)).toBeNull();
+  });
+
+  it("refuses a value that names no account", () => {
+    for (const value of ["", 1, true, {}, ["uid-a"]])
+      expect(readItemCreator(value)).toBeUndefined();
+  });
+
+  // 追加した人は、共有する項目ではない。端末のitem（ShoppingItem）、XLSX、backupの形は変わらない。
+  it("is not a shared field, and never part of a local item", () => {
+    expect(SHARED_ITEM_FIELD_NAMES).not.toContain("createdByUid");
+    const shared = toSharedItemFields({
+      ...shoppingItem("a"),
+      createdByUid: "uid-a",
+    } as ShoppingItem);
+    expect("createdByUid" in shared).toBe(false);
+    expect("createdByUid" in toLocalItem("a", fields())).toBe(false);
+    expect(
+      parseSharedItemFields({ ...fields(), createdByUid: "uid-a" }),
+    ).toEqual(fields());
   });
 });

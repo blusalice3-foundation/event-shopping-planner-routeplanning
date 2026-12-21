@@ -15,7 +15,10 @@ import {
   parseQuickOptions,
   runPerformanceQuickCheck,
 } from "./run-performance-quick-check.mjs";
-import { expectedPerformanceCases } from "./shopping-performance-evidence-contract.mjs";
+import {
+  expectedPerformanceCases,
+  performanceItemCountByGroup,
+} from "./shopping-performance-case-inventory.mjs";
 
 async function fixture(t) {
   const cwd = await mkdtemp(
@@ -109,7 +112,7 @@ async function filesWithin(root) {
   return files;
 }
 
-test("quick selection is a five-case subset of the formal 144-case inventory", () => {
+test("quick selection is a five-case subset of the formal 104-case inventory", () => {
   assert.deepEqual(
     QUICK_CASES.map(({ group }) => group),
     ["shopping", "range", "drag", "transfer"],
@@ -123,14 +126,17 @@ test("quick selection is a five-case subset of the formal 144-case inventory", (
       (sum, group) => sum + expectedPerformanceCases(group).length,
       0,
     ),
-    144,
+    104,
   );
   for (const definition of QUICK_CASES) {
     assert.equal(definition.titles.length, definition.expectedTests);
     assert.equal(new Set(definition.titles).size, definition.titles.length);
     for (const title of definition.titles) {
       assert.ok(expectedTitles(definition.group).includes(title), title);
-      assert.ok(title.includes("500"), title);
+      assert.ok(
+        title.includes(String(performanceItemCountByGroup[definition.group])),
+        title,
+      );
     }
     assert.ok(
       expectedPerformanceCases(definition.group).some(

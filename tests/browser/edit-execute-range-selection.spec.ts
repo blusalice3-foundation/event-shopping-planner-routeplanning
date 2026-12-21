@@ -13,6 +13,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { summarizePerformanceSamples } from "./performance-summary";
+import { rangePerformanceItemCount } from "./performance-item-counts";
 import { readRangeSelectionDomSnapshot } from "./range-selection-dom-snapshot";
 
 // Match responsive-performance.spec.ts: no trace/video overhead in response timings.
@@ -63,6 +64,20 @@ const conditions: Condition[] = (["auto", "full", "virtual"] as const).flatMap(
             rangeLength,
           })),
         ),
+    ),
+);
+// The measured list has 50 items (AGENTS.md, 2026-12-21). The single-column
+// TanStack list (`virtual`) starts at 80 rows, so it is not among the measured
+// conditions; the regression tests above keep all three renderers.
+const performanceConditions: Condition[] = (["auto", "full"] as const).flatMap(
+  (renderer) =>
+    (["pc", "smartphone"] as const).flatMap((layout) =>
+      (["short", "long"] as const).map((rangeLength) => ({
+        count: rangePerformanceItemCount,
+        layout,
+        renderer,
+        rangeLength,
+      })),
     ),
 );
 
@@ -353,12 +368,23 @@ async function prepareItem(page: Page, condition: Condition, id: string) {
               ".esp-virtual-list-canvas",
             )!;
             const bounds = canvas.getBoundingClientRect();
-            scrollTo(
+            // Edit mode scrolls the list inside its column container, not
+            // the window (AGENTS.md, 2026-12-20).
+            const container = root.closest<HTMLElement>(
+              "[data-list-scroll-container]",
+            )!;
+            const containerBounds = container.getBoundingClientRect();
+            const scale =
+              container.offsetHeight > 0 && containerBounds.height > 0
+                ? containerBounds.height / container.offsetHeight
+                : 1;
+            container.scrollTo(
               0,
-              bounds.top +
-                scrollY +
-                (bounds.height * index) / count -
-                innerHeight / 2,
+              (bounds.top - containerBounds.top) / scale -
+                container.clientTop +
+                container.scrollTop +
+                (bounds.height / scale) * (index / count) -
+                container.clientHeight / 2,
             );
           },
           { id, index, count: condition.count },
@@ -1166,7 +1192,9 @@ for (const condition of conditions) {
     expect(errors).toEqual([]);
     expect(await rangeCspViolations(page)).toEqual([]);
   });
+}
 
+for (const condition of performanceConditions) {
   test(`edit execute chain response: ${conditionName(condition)} @range-selection-performance @shopping-performance`, async ({
     page,
   }, testInfo) => {
@@ -1315,6 +1343,10 @@ for (const condition of conditions) {
               },
               scrollWidth: element.scrollWidth,
               scrollHeight: element.scrollHeight,
+              // Edit mode scrolls inside the column container; the window's
+              // scrollY above stays 0 there.
+              scrollLeft: element.scrollLeft,
+              scrollTop: element.scrollTop,
               clientWidth: element.clientWidth,
               clientHeight: element.clientHeight,
               position: style.position,
@@ -2383,7 +2415,10 @@ for (const { count, rangeLength } of [
     const endpointStages = [];
     const endpointState = () =>
       page.evaluate(() => ({
-        scrollY,
+        // The execute column scrolls inside its own container in edit mode.
+        scrollY: document.querySelector<HTMLElement>(
+          '[data-list-scroll-container="execute"]',
+        )!.scrollTop,
         focusedItemId:
           document.activeElement?.closest<HTMLElement>("[data-item-id]")
             ?.dataset.itemId ?? null,
@@ -2525,9 +2560,20 @@ test("Virtual empty candidate keeps its drop hit without intercepting the chain 
     await expect(candidate).toHaveCSS("pointer-events", "auto");
     const duringDrag = await candidate.evaluate((root) => {
       const bounds = root.getBoundingClientRect();
+      // The visible part of the list is the column container's rect
+      // intersected with the window.
+      const visible = root
+        .closest<HTMLElement>("[data-list-scroll-container]")!
+        .getBoundingClientRect();
       const center = {
-        x: (Math.max(0, bounds.left) + Math.min(innerWidth, bounds.right)) / 2,
-        y: (Math.max(0, bounds.top) + Math.min(innerHeight, bounds.bottom)) / 2,
+        x:
+          (Math.max(0, visible.left, bounds.left) +
+            Math.min(innerWidth, visible.right, bounds.right)) /
+          2,
+        y:
+          (Math.max(0, visible.top, bounds.top) +
+            Math.min(innerHeight, visible.bottom, bounds.bottom)) /
+          2,
       };
       const hit = document.elementFromPoint(center.x, center.y);
       return {

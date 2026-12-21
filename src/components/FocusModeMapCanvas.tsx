@@ -1,3 +1,4 @@
+import { useCarriedOverItemIds } from "../app/state/carriedOverItems";
 import { getCanvasBackingSize } from "../features/map/canvas/canvasBackingSize";
 import { minimum, maximum } from "../utils/numericExtrema";
 import { recordShoppingRender } from "../utils/shoppingPerformance";
@@ -440,6 +441,8 @@ const FocusModeMapCanvas: React.FC<FocusModeMapCanvasProps> = ({
     () => createFocusCellDisplayProjector(getVisitKey),
     [],
   );
+  // 引継ぎ中の限数のアイテムがあるマスは、「済」にしない（共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
   const cellDisplay = projectCellDisplay(
     cellItems.execution,
     positionKeys,
@@ -447,6 +450,7 @@ const FocusModeMapCanvas: React.FC<FocusModeMapCanvasProps> = ({
     prevVisitKey,
     resolvedFormalPhase,
     resolvedFormalPhaseIndex,
+    carriedOver,
   );
   const cellStates = cellDisplay.states;
   const cellLabels = cellDisplay.labels;

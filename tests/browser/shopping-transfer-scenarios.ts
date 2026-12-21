@@ -6,6 +6,7 @@ import {
   readTransferDurable,
   restoreTransferFixture,
   transferEventName,
+  transferPerformanceItemCount,
   transferRow,
   waitForTransferIdle,
   type TransferCondition,
@@ -37,7 +38,7 @@ export const acceptedTransferConditions: AcceptedTransferCondition[] =
     ).flatMap((input) =>
       (["candidate-to-execute", "execute-to-candidate"] as const).map(
         (direction) => ({
-          count: 500,
+          count: transferPerformanceItemCount,
           input,
           grouped: true,
           load: "light",
@@ -278,6 +279,10 @@ type SelectionPreparationProof = {
     anchorVisible: boolean;
   } | null;
 };
+// The last item of a column: the offscreen merge target (index 249 of a
+// 500-item list, 49 of the measured 100-item list).
+const lastTransferColumnIndex = (condition: { count: number }) =>
+  Math.floor(condition.count / 2) - 1;
 export function acceptedScenarioFixture(condition: AcceptedTransferCondition) {
   const backup = createTransferFixture(condition);
   const sourcePrefix =
@@ -322,9 +327,10 @@ export function acceptedScenarioFixture(condition: AcceptedTransferCondition) {
       effectiveIds = [source(1), source(2)];
       mergePairs.push({ source: source(2), target: target(0) });
     } else if (condition.scenario === "offscreen") {
-      number(target(249), "9999a");
+      const last = lastTransferColumnIndex(condition);
+      number(target(last), "9999a");
       number(source(2), "9999a2");
-      mergePairs.push({ source: source(2), target: target(249) });
+      mergePairs.push({ source: source(2), target: target(last) });
     } else {
       number(source(2), "100a2");
       mergePairs.push({ source: source(2), target: target(1) });
@@ -411,6 +417,24 @@ export async function acceptedRangeFrameGeometry(
       );
       const headerRect = header?.getBoundingClientRect();
       const headerBottom = headerRect?.bottom ?? null;
+      // Edit mode scrolls each column inside its own container (AGENTS.md,
+      // 2026-12-20): a row is visible only inside the container's rect,
+      // intersected with the window.
+      const scrollContainer = (column: "execute" | "candidate") =>
+        document.querySelector<HTMLElement>(
+          `[data-list-scroll-container="${column}"]`,
+        )!;
+      const visibleBounds = (element: Element) => {
+        const bounds = element
+          .closest<HTMLElement>("[data-list-scroll-container]")!
+          .getBoundingClientRect();
+        return {
+          left: Math.max(0, bounds.left),
+          top: Math.max(0, bounds.top),
+          right: Math.min(innerWidth, bounds.right),
+          bottom: Math.min(innerHeight, bounds.bottom),
+        };
+      };
       const row = (id: string) => {
         const element = document.querySelector<HTMLElement>(
           `[data-item-id="${id}"]:not([data-space-group-key]):not(.esp-shopping-touch-clone)`,
@@ -425,6 +449,7 @@ export async function acceptedRangeFrameGeometry(
             dropHit: null,
           };
         const r = element.getBoundingClientRect();
+        const visible = visibleBounds(element);
         const point = {
           x: r.x + 4,
           y: r.y + Math.min(r.height - 4, r.height * 0.8),
@@ -453,10 +478,10 @@ export async function acceptedRangeFrameGeometry(
               fullyVisible:
                 cr.width > 0 &&
                 cr.height > 0 &&
-                cr.left >= 0 &&
-                cr.right <= innerWidth &&
-                cr.top >= (headerBottom ?? Infinity) &&
-                cr.bottom <= innerHeight,
+                cr.left >= visible.left &&
+                cr.right <= visible.right &&
+                cr.top >= Math.max(headerBottom ?? Infinity, visible.top) &&
+                cr.bottom <= visible.bottom,
             };
           })
           .filter((control) => control.visible);
@@ -466,10 +491,10 @@ export async function acceptedRangeFrameGeometry(
           rect: box(r),
           fullyVisible:
             headerBottom !== null &&
-            r.left >= 0 &&
-            r.right <= innerWidth &&
-            r.top >= headerBottom &&
-            r.bottom <= innerHeight,
+            r.left >= visible.left &&
+            r.right <= visible.right &&
+            r.top >= Math.max(headerBottom, visible.top) &&
+            r.bottom <= visible.bottom,
           controls,
           dropHit: {
             point,
@@ -480,9 +505,22 @@ export async function acceptedRangeFrameGeometry(
           },
         };
       };
+      const columnScrollTop = {
+        execute: scrollContainer("execute").scrollTop,
+        candidate: scrollContainer("candidate").scrollTop,
+      };
+      const firstCardContainer =
+        document
+          .querySelector<HTMLElement>(
+            `[data-item-id="${ids[0]}"]:not([data-space-group-key]):not(.esp-shopping-touch-clone)`,
+          )
+          ?.closest<HTMLElement>("[data-list-scroll-container]") ?? null;
       return {
         epoch: performance.timeOrigin + performance.now(),
-        scrollY,
+        // The scroll position of the column container that holds the first
+        // requested card (the source column before the drop).
+        scrollY: firstCardContainer ? firstCardContainer.scrollTop : null,
+        columnScrollTop,
         viewport: { width: innerWidth, height: innerHeight },
         header: headerRect ? box(headerRect) : null,
         source: ids.map(row),
@@ -500,7 +538,12 @@ export async function prepareAcceptedRangeFrame(
 ) {
   const before = await acceptedRangeFrameGeometry(page, sourceIds, anchorId);
   // Fixture preparation only; all response/frame clocks remain in measureTransfer.
-  await page.evaluate(() => window.scrollBy(0, 180));
+  // Edit mode scrolls each column inside its own container, not the window, and
+  // the column headers stay outside the lists (AGENTS.md, 2026-12-20). The
+  // window used to be sent 180px here, to bring the three cards and the anchor
+  // below the app header. They are the first rows of their columns, so the same
+  // scroll inside a column would hide them: the columns are left where they
+  // are, and the geometry is recorded and verified as before.
   await waitForTransferIdle(page);
   await page.evaluate(async () => {
     await new Promise<void>((resolve) =>
@@ -511,8 +554,8 @@ export async function prepareAcceptedRangeFrame(
   });
   const after = await acceptedRangeFrameGeometry(page, sourceIds, anchorId);
   return {
-    method: "real-window-scrollBy-preclock" as const,
-    requestedDeltaY: 180,
+    method: "column-container-no-scroll-preclock" as const,
+    requestedDeltaY: 0,
     expectedSourceIds: [...sourceIds],
     anchorId,
     before,
@@ -527,9 +570,22 @@ export function verifyAcceptedRangeFramePreparation(
   expect(expectedSourceIds).toHaveLength(3);
   expect(after.source.map((row) => row.id)).toEqual(expectedSourceIds);
   expect(
-    Math.abs(after.scrollY - before.scrollY - preparation.requestedDeltaY),
-    "Range frame preparation must move the actual window by +180px",
+    Math.abs(
+      (after.scrollY ?? Number.NaN) -
+        (before.scrollY ?? Number.NaN) -
+        preparation.requestedDeltaY,
+    ),
+    "Range frame preparation must leave the actual source column in place",
   ).toBeLessThanOrEqual(1);
+  for (const column of ["execute", "candidate"] as const)
+    expect(
+      Math.abs(
+        after.columnScrollTop[column] -
+          before.columnScrollTop[column] -
+          preparation.requestedDeltaY,
+      ),
+      `Range frame preparation must leave the actual ${column} column in place`,
+    ).toBeLessThanOrEqual(1);
   expect(
     after.header,
     "Actual sticky header must be observable",
@@ -588,7 +644,9 @@ export async function prepareAcceptedScenario(
         return {
           targetId,
           checked: (input as HTMLInputElement).checked,
-          scrollY,
+          // The scroll position of this checkbox's column container.
+          scrollY: input.closest<HTMLElement>("[data-list-scroll-container]")!
+            .scrollTop,
           rect: {
             x: rect.x,
             y: rect.y,
@@ -626,7 +684,9 @@ export async function prepareAcceptedScenario(
             return {
               targetId,
               checked: (input as HTMLInputElement).checked,
-              scrollY,
+              scrollY: input.closest<HTMLElement>(
+                "[data-list-scroll-container]",
+              )!.scrollTop,
               rect: {
                 x: rect.x,
                 y: rect.y,
@@ -641,16 +701,35 @@ export async function prepareAcceptedScenario(
     condition.scenario === "offscreen" &&
     scenario.sourcePrefix === "c"
   ) {
-    const before = await page.evaluate(() => scrollY);
+    // The candidate (source) column scrolls inside its own container.
+    const sourceScrollTop = () =>
+      page.evaluate(
+        () =>
+          document.querySelector<HTMLElement>(
+            '[data-list-scroll-container="candidate"]',
+          )!.scrollTop,
+      );
+    const before = await sourceScrollTop();
     await checkActualCheckbox(scenario.requestedIds[0]);
-    await page.evaluate(() =>
-      scrollTo(0, document.documentElement.scrollHeight),
-    );
+    await page.evaluate(() => {
+      const container = document.querySelector<HTMLElement>(
+        '[data-list-scroll-container="candidate"]',
+      )!;
+      container.scrollTo(0, container.scrollHeight);
+    });
     await checkActualCheckbox(scenario.requestedIds[1]);
-    await page.evaluate((top) => scrollTo(0, top), before);
+    await page.evaluate(
+      (top) =>
+        document
+          .querySelector<HTMLElement>(
+            '[data-list-scroll-container="candidate"]',
+          )!
+          .scrollTo(0, top),
+      before,
+    );
     await expect(transferRow(page, scenario.sourceId)).toBeInViewport();
     await expect(transferRow(page, scenario.anchorId)).toBeInViewport();
-    const after = await page.evaluate(() => scrollY);
+    const after = await sourceScrollTop();
     expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
     await expect(
       transferRow(page, scenario.sourceId).locator('input[type="checkbox"]'),
@@ -746,7 +825,7 @@ export async function prepareAcceptedScenario(
     };
   }
   if (condition.scenario === "offscreen") {
-    const targetId = `${scenario.targetPrefix}249`;
+    const targetId = `${scenario.targetPrefix}${lastTransferColumnIndex(condition)}`;
     // A virtualized offscreen row may not exist. Do not wait for it or reveal it.
     const observation = await page.evaluate((targetId) => {
       const row = document.querySelector<HTMLElement>(
@@ -798,31 +877,51 @@ export async function prepareAcceptedScenario(
         scenario.anchorId,
         { guideKind: "either" },
       );
-      const before = await page.evaluate(() => scrollY);
-      const point = await page.evaluate(
-        (column) => {
-          const root = document.querySelector<HTMLElement>(
-            `[data-shopping-drag-column="${column}"]`,
-          )!;
-          for (const row of root.querySelectorAll<HTMLElement>(
-            "[data-item-id]:not([data-space-group-key])",
-          )) {
-            const r = row.getBoundingClientRect();
-            const y = Math.min(innerHeight - 8, r.bottom - 3);
-            if (y >= innerHeight - 90 && r.top < y) return { x: r.left + 8, y };
-          }
-          throw new Error(
-            "No actual destination card in the product auto-scroll edge",
-          );
-        },
-        scenario.targetPrefix === "e" ? "execute" : "candidate",
-      );
+      // The product now scrolls the container of the column under the
+      // pointer; its edge is the bottom of that container inside the window.
+      const destinationColumn =
+        scenario.targetPrefix === "e" ? "execute" : "candidate";
+      const destinationScrollTop = () =>
+        page.evaluate(
+          (column) =>
+            document.querySelector<HTMLElement>(
+              `[data-list-scroll-container="${column}"]`,
+            )!.scrollTop,
+          destinationColumn,
+        );
+      const before = await destinationScrollTop();
+      const point = await page.evaluate((column) => {
+        const root = document.querySelector<HTMLElement>(
+          `[data-shopping-drag-column="${column}"]`,
+        )!;
+        const edge = Math.min(
+          innerHeight,
+          root
+            .closest<HTMLElement>("[data-list-scroll-container]")!
+            .getBoundingClientRect().bottom,
+        );
+        for (const row of root.querySelectorAll<HTMLElement>(
+          "[data-item-id]:not([data-space-group-key])",
+        )) {
+          const r = row.getBoundingClientRect();
+          const y = Math.min(edge - 8, r.bottom - 3);
+          if (y >= edge - 90 && r.top < y) return { x: r.left + 8, y };
+        }
+        throw new Error(
+          "No actual destination card in the product auto-scroll edge",
+        );
+      }, destinationColumn);
       const began = Date.now();
       await page.mouse.move(point.x, point.y, { steps: 4 });
-      await page.waitForFunction((before) => scrollY > before, before, {
-        timeout: 3000,
-      });
-      const after = await page.evaluate(() => scrollY);
+      await page.waitForFunction(
+        ({ column, before }) =>
+          document.querySelector<HTMLElement>(
+            `[data-list-scroll-container="${column}"]`,
+          )!.scrollTop > before,
+        { column: destinationColumn, before },
+        { timeout: 3000 },
+      );
+      const after = await destinationScrollTop();
       const box = await transferRow(page, scenario.anchorId).boundingBox();
       expect(box).not.toBeNull();
       await page.mouse.move(box!.x + 5, box!.y + box!.height * 0.8, {
@@ -911,8 +1010,10 @@ export async function verifyAcceptedScenario(
 ) {
   const after = await readTransferDurable(page);
   const beforeById = new Map(before.items.map((item) => [item.id, item]));
-  expect(after.items).toHaveLength(500);
-  expect(new Set(after.items.map((item) => item.id)).size).toBe(500);
+  expect(after.items).toHaveLength(condition.count);
+  expect(new Set(after.items.map((item) => item.id)).size).toBe(
+    condition.count,
+  );
   for (const item of after.items) expect(item).toEqual(beforeById.get(item.id));
   const wanted = new Set(before.executeIds);
   for (const id of scenario.effectiveIds)
@@ -1083,13 +1184,18 @@ export async function verifyAcceptedScenario(
         );
         if (!row) return false;
         const rect = row.getBoundingClientRect();
+        // Visible means inside the row's column container, intersected with
+        // the window (edit mode scrolls each column in its own container).
+        const container = row
+          .closest<HTMLElement>("[data-list-scroll-container]")!
+          .getBoundingClientRect();
         return (
           rect.width > 0 &&
           rect.height > 0 &&
-          rect.x < innerWidth &&
-          rect.right > 0 &&
-          rect.y < innerHeight &&
-          rect.bottom > 0
+          rect.x < Math.min(innerWidth, container.right) &&
+          rect.right > Math.max(0, container.left) &&
+          rect.y < Math.min(innerHeight, container.bottom) &&
+          rect.bottom > Math.max(0, container.top)
         );
       })
       .sort((a, b) => {
@@ -1112,7 +1218,9 @@ export async function verifyAcceptedScenario(
       condition.scenario === "offscreen"
         ? {
             ...mergeProof.find(
-              (pair) => pair.target === `${scenario.targetPrefix}249`,
+              (pair) =>
+                pair.target ===
+                `${scenario.targetPrefix}${lastTransferColumnIndex(condition)}`,
             )!,
             beforeItemPreserved: true,
           }

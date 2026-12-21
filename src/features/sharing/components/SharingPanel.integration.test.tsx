@@ -305,7 +305,7 @@ describe("SharingPanel", () => {
     await settle();
     const row = screen.getByTestId("sharing-room-link-stopped");
     expect(row).toHaveTextContent("結び付けていたイベントが見つからないため");
-    expect(row).toHaveTextContent("「新しい名前」 （一致する品目 2件）");
+    expect(row).toHaveTextContent("「新しい名前」 （一致するアイテム 2件）");
 
     fireEvent.click(
       within(row).getByRole("button", { name: "このイベントへ結び直す" }),
@@ -343,10 +343,10 @@ describe("SharingPanel", () => {
     await settle();
     const row = screen.getByTestId("sharing-room-link-stopped");
     expect(row).toHaveTextContent(
-      "共有していた品目を含むイベントが複数あるため、自動では結び付けません。 結び付けるイベントを選んでください。",
+      "共有していたアイテムを含むイベントが複数あるため、自動では結び付けません。 結び付けるイベントを選んでください。",
     );
-    expect(row).toHaveTextContent("元（一致する品目 2件）");
-    expect(row).toHaveTextContent("複製（一致する品目 1件）");
+    expect(row).toHaveTextContent("元（一致するアイテム 2件）");
+    expect(row).toHaveTextContent("複製（一致するアイテム 1件）");
     expect(
       within(row)
         .getAllByRole("button")
@@ -453,7 +453,7 @@ describe("SharingPanel", () => {
     await settle();
     const rows = screen.getAllByTestId("sharing-room-link-stopped");
     expect(rows[0]).toHaveTextContent(
-      "共有していた品目を含むイベントが、この端末に見つかりません。",
+      "共有していたアイテムを含むイベントが、この端末に見つかりません。",
     );
     expect(rows[1]).toHaveTextContent(
       "結び付けていたイベントが削除されたため、送受信を止めています。",
@@ -644,7 +644,7 @@ describe("the diagnostics of sharing", () => {
       before + 1,
     );
     const text = output.textContent ?? "";
-    expect(text).toContain("protocol: sharing-fs-v2");
+    expect(text).toContain("protocol: sharing-fs-v3");
     expect(text).toContain("共有の部品: running");
     expect(text).toContain("保存領域: ready");
     expect(text).toContain("タブの役割: owner");

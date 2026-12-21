@@ -562,7 +562,7 @@ describe("routes: one per member and day (protocol 3.11, SHR-ROUTE-001)", () => 
       { updatedAt: pastTime() },
       { extra: 1 },
       { updatedByUid: "alice" },
-      { itemIds: Array.from({ length: 301 }, (_, index) => `item-${index}`) },
+      { itemIds: Array.from({ length: 601 }, (_, index) => `item-${index}`) },
       { itemIds: "item-0" },
       { hallOrder: Array.from({ length: 201 }, (_, index) => `hall-${index}`) },
       { hallVisitLists: Array.from({ length: 201 }, () => ({ itemIds: [] })) },
@@ -576,7 +576,7 @@ describe("routes: one per member and day (protocol 3.11, SHR-ROUTE-001)", () => 
       setDoc(
         route("alice"),
         routeData(DAY, {
-          itemIds: Array.from({ length: 300 }, (_, index) => `item-${index}`),
+          itemIds: Array.from({ length: 600 }, (_, index) => `item-${index}`),
           hallOrder: Array.from({ length: 200 }, (_, index) => `hall-${index}`),
           hallVisitLists: Array.from({ length: 200 }, () => ({ itemIds: [] })),
         }),

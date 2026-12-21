@@ -1,6 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shoppingOperationSamplingPlan } from "../tests/browser/shopping-operation-sampling.ts";
+import {
+  concentratedVisitItemCount,
+  shoppingOperationSamplingPlan,
+} from "../tests/browser/shopping-operation-sampling.ts";
+
+test("the large visit of the concentrated fixture holds 40 of 50 items, and at most 50 (user decisions, 2026-12-21)", () => {
+  assert.equal(concentratedVisitItemCount(50), 40);
+  assert.equal(concentratedVisitItemCount(60), 50);
+  assert.equal(concentratedVisitItemCount(500), 50);
+  assert.equal(concentratedVisitItemCount(1500), 50);
+});
+for (const count of [2, 5, 10])
+  test(`${count} samples: every item named for the concentrated fixture is in its large visit`, () => {
+    const plan = shoppingOperationSamplingPlan(count, true);
+    const indexes = [
+      ...plan.execute,
+      ...plan.focus,
+      plan.focusSoldOut,
+      ...(plan.extraFocusPurchase ? [plan.extraFocusPurchase] : []),
+    ].map((entry) => Number(/^perf-(\d+)$/.exec(entry.targetId)[1]));
+    assert.ok(indexes.length > 0);
+    // 50 is the measured list's size, the smallest one this fixture is built for.
+    assert.ok(indexes.every((index) => index < concentratedVisitItemCount(50)));
+  });
+for (const count of [2, 5, 10])
+  test(`${count} samples: every item named for either fixture is in the measured 50-item list`, () => {
+    for (const concentrated of [false, true]) {
+      const plan = shoppingOperationSamplingPlan(count, concentrated);
+      const indexes = [
+        ...plan.execute,
+        ...plan.focus,
+        plan.focusSoldOut,
+        ...(plan.extraFocusPurchase ? [plan.extraFocusPurchase] : []),
+      ].map((entry) => Number(/^perf-(\d+)$/.exec(entry.targetId)[1]));
+      assert.ok(indexes.every((index) => index < 50));
+    }
+  });
 for (const count of [2, 5, 10])
   for (const concentrated of [false, true]) {
     test(`${count} samples retain every original shopping subcondition: concentrated=${concentrated}`, () => {

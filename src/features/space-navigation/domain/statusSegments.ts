@@ -6,6 +6,17 @@ import type {
   NavigatorWarningKind,
 } from "../types";
 import { NAVIGATOR_STATUS_ORDER } from "../types";
+import {
+  isCarriedOverToBuy,
+  NO_CARRIED_OVER_ITEMS,
+  type CarriedOverItemIds,
+} from "../../../utils/carriedOverItems";
+
+/** What of an item tells its kind; the ID only matters for a carried-over item. */
+type StatusItem = Pick<
+  NavigatorItem,
+  "purchaseStatus" | "limitedPurchasedQuantity" | "quantity"
+> & { id?: string };
 
 export function hasMissingLimitedQuantity(
   item: Pick<
@@ -35,11 +46,14 @@ export function hasUndefinedRequiredPrice(
   return requiresPrice && (item.price === null || item.price === -1);
 }
 
+/**
+ * A carried-over item bought in part is still to buy: it is "unvisited", not
+ * "completed" (SHR-HAND-014). One whose number bought is missing stays
+ * "limited".
+ */
 export function getNavigatorStatusKind(
-  item: Pick<
-    NavigatorItem,
-    "purchaseStatus" | "limitedPurchasedQuantity" | "quantity"
-  >,
+  item: StatusItem,
+  carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
 ): NavigatorStatusKind {
   switch (item.purchaseStatus) {
     case "None":
@@ -49,7 +63,11 @@ export function getNavigatorStatusKind(
     case "Late":
       return "late";
     case "LimitedPurchase":
-      return hasMissingLimitedQuantity(item) ? "limited" : "completed";
+      return hasMissingLimitedQuantity(item)
+        ? "limited"
+        : isCarriedOverToBuy(item, carriedOver)
+          ? "unvisited"
+          : "completed";
     case "Purchased":
     case "SoldOut":
     case "Absent":
@@ -58,10 +76,8 @@ export function getNavigatorStatusKind(
 }
 
 export function countNavigatorStatuses(
-  items: readonly Pick<
-    NavigatorItem,
-    "purchaseStatus" | "limitedPurchasedQuantity" | "quantity"
-  >[],
+  items: readonly StatusItem[],
+  carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
 ): NavigatorStatusCounts {
   const counts: NavigatorStatusCounts = {
     unvisited: 0,
@@ -72,7 +88,7 @@ export function countNavigatorStatuses(
   };
 
   items.forEach((item) => {
-    counts[getNavigatorStatusKind(item)] += 1;
+    counts[getNavigatorStatusKind(item, carriedOver)] += 1;
   });
 
   return counts;
@@ -83,12 +99,10 @@ export function countNavigatorStatuses(
  * separately for the picker text and accessibility labels.
  */
 export function buildStatusSegments(
-  items: readonly Pick<
-    NavigatorItem,
-    "purchaseStatus" | "limitedPurchasedQuantity" | "quantity"
-  >[],
+  items: readonly StatusItem[],
+  carriedOver: CarriedOverItemIds = NO_CARRIED_OVER_ITEMS,
 ): NavigatorStatusSegment[] {
-  const counts = countNavigatorStatuses(items);
+  const counts = countNavigatorStatuses(items, carriedOver);
   const presentKinds = NAVIGATOR_STATUS_ORDER.filter(
     (kind) => counts[kind] > 0,
   );

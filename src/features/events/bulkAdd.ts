@@ -33,6 +33,11 @@ export type BulkAddMetadata = {
 
 export type BulkAddUiPlan = {
   alertMessage: string;
+  /**
+   * 既存のイベントへの追加は、操作を止めない通知で知らせる（2026-12-20、
+   * SHR-DEC-142）。新しいイベントへの取り込みは、従来どおり確認の箱で知らせる。
+   */
+  nonBlocking: boolean;
   nextActiveEventName: string | null;
   nextActiveTab: string | null;
 };
@@ -106,12 +111,12 @@ export function buildLayoutAppliedEventItems(
       : (itemsByKey.get(layout.itemKey) ?? []);
     if (candidates.length > 1)
       throw new Error(
-        "配置と品目を一意に対応できません。元のCSVを再取込みして配置を確認してください。",
+        "配置とアイテムを一意に対応できません。元のCSVを再取込みして配置を確認してください。",
       );
     const item = candidates[0];
     if (!item) return;
     if (used.has(item.id))
-      throw new Error("同じ品目に複数の配置が指定されています。");
+      throw new Error("同じアイテムに複数の配置が指定されています。");
     used.add(item.id);
     resolved.push({ item, layout, index });
   });
@@ -148,7 +153,7 @@ export function buildLayoutAppliedEventItems(
     sortedItems.length !== newItems.length ||
     new Set(sortedItems.map((item) => item.id)).size !== newItems.length
   )
-    throw new Error("取込品目のIDまたは配置が重複しています。");
+    throw new Error("取込アイテムのIDまたは配置が重複しています。");
   return {
     sortedItems,
     executeModeItems: Object.fromEntries(
@@ -209,7 +214,8 @@ export function buildBulkAddUiPlan(
   return {
     alertMessage: isNewEvent
       ? `${newItems.length} items imported into a new event.`
-      : `${newItems.length} items added.`,
+      : `アイテムを${newItems.length}件追加しました。`,
+    nonBlocking: !isNewEvent,
     nextActiveEventName: isNewEvent ? eventName : null,
     nextActiveTab,
   };

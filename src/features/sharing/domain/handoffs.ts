@@ -1,0 +1,942 @@
+/**
+ * The handoff of an item of an execute list between two members of a room
+ * (protocol 3.13, 4.5, 5.11; SHR-HAND-001 to 018): the document, who may take
+ * which step, and what a device works out from the documents it watches.
+ * Everything here is a pure function; the server and the sharing database
+ * are reached by `data/sharingHandoffSync.ts`.
+ *
+ * One document stands for one holder and one item (`{holderUid}_{itemId}`).
+ * An offer that has ended is opened again in the same document, so its
+ * `rowVersion` only ever grows, by exactly one with each write.
+ */
+import {
+  MEMBER_COLORS,
+  ROOM_SETTINGS,
+  type MemberColor,
+} from "./roomDocuments";
+import { SharingServerError } from "./serverErrors";
+import { SHARING_LIMITS } from "./shareability";
+import { MAP_LIMITS } from "./sharedMap";
+
+/** `give`: the holder offers the item. `take`: another member asks for it. */
+export type HandoffKind = "give" | "take";
+
+export type HandoffStatus =
+  /** Offered; nobody has answered. */
+  | "open"
+  /** Agreed; whoever received the item has not dealt with it yet. */
+  | "accepted"
+  | "declined"
+  | "cancelled"
+  /** Whoever received the item has dealt with it. */
+  | "done";
+
+const KINDS: readonly HandoffKind[] = ["give", "take"];
+const STATUSES: readonly HandoffStatus[] = [
+  "open",
+  "accepted",
+  "declined",
+  "cancelled",
+  "done",
+];
+/** The statuses of an offer that is over: such a document is opened again. */
+const ENDED: readonly HandoffStatus[] = ["declined", "cancelled", "done"];
+
+export interface HandoffDocument {
+  /** `{holderUid}_{itemId}`: the document's ID. */
+  handoffId: string;
+  itemId: string;
+  /** The day of the execute list, in the form the routes use (3.10, 3.11). */
+  dayKey: string;
+  /** Whose execute list the item leaves. */
+  holderUid: string;
+  /** Who is to receive it. Null: anyone (an offer to give only). */
+  takerUid: string | null;
+  kind: HandoffKind;
+  status: HandoffStatus;
+  /** Who made the offer: the holder of `give`, the taker of `take`. */
+  createdByUid: string;
+  /** Who accepted or declined. Null while open, and when cancelled. */
+  respondedByUid: string | null;
+  rowVersion: number;
+  /**
+   * When the offer was opened (again), and when it was last written, in
+   * milliseconds of the server's time. Null where the device does not know
+   * them yet: in what a write of this device returns.
+   */
+  createdAt: number | null;
+  updatedAt: number | null;
+}
+
+export const handoffIdOf = (holderUid: string, itemId: string): string =>
+  `${holderUid}_${itemId}`;
+
+type Raw = Readonly<Record<string, unknown>>;
+const isRaw = (value: unknown): value is Raw =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.length >= 1;
+const isTime = (value: unknown): value is number | null =>
+  value === null || (typeof value === "number" && Number.isFinite(value));
+const utf8Bytes = (text: string): number =>
+  new TextEncoder().encode(text).length;
+
+const DOCUMENT_KEYS: readonly string[] = [
+  "itemId",
+  "dayKey",
+  "holderUid",
+  "takerUid",
+  "kind",
+  "status",
+  "createdByUid",
+  "respondedByUid",
+  "rowVersion",
+  "createdAt",
+  "updatedAt",
+];
+
+/** Whether the parts of a document fit together as the rules ask (3.13). */
+function coherent(
+  value: Omit<HandoffDocument, "createdAt" | "updatedAt">,
+): boolean {
+  const { holderUid, takerUid, kind, status, respondedByUid } = value;
+  if (value.handoffId !== handoffIdOf(holderUid, value.itemId)) return false;
+  if (utf8Bytes(value.handoffId) > SHARING_LIMITS.itemIdMaxBytes) return false;
+  if (value.dayKey.length < 1 || value.dayKey.length > MAP_LIMITS.dayKeyMax)
+    return false;
+  // "Anyone" is for an offer to give only. Nobody hands over to oneself.
+  if (takerUid === null ? kind !== "give" : takerUid === holderUid)
+    return false;
+  if (value.createdByUid !== (kind === "give" ? holderUid : takerUid))
+    return false;
+  // Nobody has answered an open offer, and a cancelled one.
+  if (
+    respondedByUid === null
+      ? status !== "open" && status !== "cancelled"
+      : status === "open" || status === "cancelled"
+  )
+    return false;
+  return Number.isInteger(value.rowVersion) && value.rowVersion >= 1;
+}
+
+/**
+ * A handoff document as the server holds it, with its times in milliseconds
+ * (null where the server has not set them yet). Null: not in the known
+ * shape; such a document is not used.
+ */
+export function parseHandoffDocument(
+  handoffId: string,
+  value: unknown,
+): HandoffDocument | null {
+  if (!isRaw(value)) return null;
+  if (
+    Object.keys(value).length !== DOCUMENT_KEYS.length ||
+    !DOCUMENT_KEYS.every((key) =>
+      Object.prototype.hasOwnProperty.call(value, key),
+    )
+  )
+    return null;
+  const { itemId, dayKey, holderUid, takerUid, kind, status } = value;
+  const { createdByUid, respondedByUid, rowVersion, createdAt, updatedAt } =
+    value;
+  if (
+    !isText(itemId) ||
+    !isText(dayKey) ||
+    !isText(holderUid) ||
+    !(takerUid === null || isText(takerUid)) ||
+    !KINDS.includes(kind as HandoffKind) ||
+    !STATUSES.includes(status as HandoffStatus) ||
+    !isText(createdByUid) ||
+    !(respondedByUid === null || isText(respondedByUid)) ||
+    typeof rowVersion !== "number" ||
+    !isTime(createdAt) ||
+    !isTime(updatedAt)
+  )
+    return null;
+  const handoff: HandoffDocument = {
+    handoffId,
+    itemId,
+    dayKey,
+    holderUid,
+    takerUid,
+    kind: kind as HandoffKind,
+    status: status as HandoffStatus,
+    createdByUid,
+    respondedByUid,
+    rowVersion,
+    createdAt,
+    updatedAt,
+  };
+  return coherent(handoff) ? handoff : null;
+}
+
+/**
+ * Who received the item of an offer that was accepted: whoever accepted an
+ * offer to give (the taker field is not rewritten when "anyone" accepts,
+ * SHR-DEC-062), the taker of an offer to take. Null while nobody has.
+ */
+export const handoffReceiverUid = (handoff: HandoffDocument): string | null =>
+  handoff.status !== "accepted" && handoff.status !== "done"
+    ? null
+    : handoff.kind === "give"
+      ? handoff.respondedByUid
+      : handoff.takerUid;
+
+/** The accounts a handoff names: the holder, the taker, whoever answered. */
+export const handoffParties = (handoff: HandoffDocument): string[] => [
+  ...new Set(
+    [handoff.holderUid, handoff.takerUid, handoff.respondedByUid].filter(
+      (uid): uid is string => uid !== null,
+    ),
+  ),
+];
+
+/** Who may accept or decline an open offer (4.5). */
+const answers = (handoff: HandoffDocument, uid: string): boolean =>
+  handoff.kind === "give"
+    ? handoff.takerUid === uid ||
+      (handoff.takerUid === null && handoff.holderUid !== uid)
+    : handoff.holderUid === uid;
+
+// ── the steps ──────────────────────────────────────────────────────────
+
+/** A new offer, as the account that makes it describes it. */
+export type HandoffOffer =
+  /** "Hand over": the account's own item; `takerUid` null means anyone. */
+  | { kind: "give"; itemId: string; dayKey: string; takerUid: string | null }
+  /** "Take over": an item of `holderUid`'s execute list. */
+  | { kind: "take"; itemId: string; dayKey: string; holderUid: string };
+
+export const offerHolderUid = (uid: string, offer: HandoffOffer): string =>
+  offer.kind === "give" ? uid : offer.holderUid;
+
+/** The other side an offer names; null for an offer to anyone. */
+export const offerCounterpartUid = (offer: HandoffOffer): string | null =>
+  offer.kind === "give" ? offer.takerUid : offer.holderUid;
+
+export const offerHandoffId = (uid: string, offer: HandoffOffer): string =>
+  handoffIdOf(offerHolderUid(uid, offer), offer.itemId);
+
+/** What an account does with an offer that exists. */
+export type HandoffStep = "accept" | "decline" | "cancel" | "done";
+
+export type HandoffDecision =
+  /** `handoff` is what has to be written (its times are the server's to set). */
+  | { outcome: "write"; handoff: HandoffDocument; create: boolean }
+  /** The document already is what the step wants, by this account. */
+  | { outcome: "same-state"; handoff: HandoffDocument }
+  /** The offer is in a state the step cannot start from (SHR-DEC-060, 064). */
+  | { outcome: "settled"; handoff: HandoffDocument }
+  /** There is no such document. */
+  | { outcome: "gone" }
+  /** The state would allow the step, but not for this account. */
+  | { outcome: "forbidden"; handoff: HandoffDocument }
+  /** Not an offer anybody can make (to oneself, a day that is too long). */
+  | { outcome: "invalid" };
+
+/**
+ * What a new offer of `uid` does to the document of its holder and item
+ * (protocol 5.11): created, opened again when the last offer has ended, and
+ * not written while an offer is open or accepted (SHR-DEC-060).
+ */
+export function decideHandoffOffer(
+  current: HandoffDocument | null,
+  uid: string,
+  offer: HandoffOffer,
+): HandoffDecision {
+  const holderUid = offerHolderUid(uid, offer);
+  const takerUid = offer.kind === "give" ? offer.takerUid : uid;
+  const opened: HandoffDocument = {
+    handoffId: handoffIdOf(holderUid, offer.itemId),
+    itemId: offer.itemId,
+    dayKey: offer.dayKey,
+    holderUid,
+    takerUid,
+    kind: offer.kind,
+    status: "open",
+    createdByUid: uid,
+    respondedByUid: null,
+    rowVersion: current ? current.rowVersion + 1 : 1,
+    createdAt: null,
+    updatedAt: null,
+  };
+  if (
+    uid === "" ||
+    offer.itemId === "" ||
+    holderUid === "" ||
+    takerUid === "" ||
+    !coherent(opened)
+  )
+    return { outcome: "invalid" };
+  if (!current) return { outcome: "write", handoff: opened, create: true };
+  if (ENDED.includes(current.status))
+    return { outcome: "write", handoff: opened, create: false };
+  return current.status === "open" &&
+    current.createdByUid === uid &&
+    current.kind === opened.kind &&
+    current.takerUid === opened.takerUid &&
+    current.dayKey === opened.dayKey
+    ? { outcome: "same-state", handoff: current }
+    : { outcome: "settled", handoff: current };
+}
+
+/**
+ * What a step of `uid` does to an offer (protocol 4.5). Of two members who
+ * accept an offer to anyone, the second finds it settled.
+ */
+export function decideHandoffStep(
+  current: HandoffDocument | null,
+  uid: string,
+  step: HandoffStep,
+): HandoffDecision {
+  if (!current) return { outcome: "gone" };
+  const next = (
+    status: HandoffStatus,
+    respondedByUid: string | null,
+  ): HandoffDecision => ({
+    outcome: "write",
+    create: false,
+    handoff: {
+      ...current,
+      status,
+      respondedByUid,
+      rowVersion: current.rowVersion + 1,
+      updatedAt: null,
+    },
+  });
+  const settled: HandoffDecision = { outcome: "settled", handoff: current };
+  const same: HandoffDecision = { outcome: "same-state", handoff: current };
+  const forbidden: HandoffDecision = { outcome: "forbidden", handoff: current };
+  if (step === "done") {
+    if (current.status === "done")
+      return handoffReceiverUid(current) === uid ? same : settled;
+    if (current.status !== "accepted") return settled;
+    return handoffReceiverUid(current) === uid
+      ? next("done", current.respondedByUid)
+      : forbidden;
+  }
+  if (step === "cancel") {
+    if (current.status === "cancelled")
+      return current.createdByUid === uid ? same : settled;
+    if (current.status !== "open") return settled;
+    return current.createdByUid === uid ? next("cancelled", null) : forbidden;
+  }
+  const wanted: HandoffStatus = step === "accept" ? "accepted" : "declined";
+  if (current.status !== "open")
+    return current.respondedByUid === uid &&
+      (current.status === wanted ||
+        (step === "accept" && current.status === "done"))
+      ? same
+      : settled;
+  if (!answers(current, uid)) return forbidden;
+  // An offer to anyone cannot be declined: nobody in particular was asked.
+  if (step === "decline" && current.takerUid === null) return forbidden;
+  return next(wanted, uid);
+}
+
+/**
+ * Why no new offer can be made for a holder and an item now (SHR-DEC-060):
+ * an offer is open, or an accepted one has not been dealt with. Null when
+ * one can.
+ */
+export const handoffProposalBlock = (
+  current: HandoffDocument | null,
+): "open" | "accepted" | null =>
+  current?.status === "open" || current?.status === "accepted"
+    ? current.status
+    : null;
+
+/** Said when an offer names a day the room's per-day settings do not hold. */
+export const HANDOFF_DAY_NOT_SHARED_TEXT =
+  "この日は、共有している日ごとの設定に無いため、受け渡しできません。";
+/** Said when the item is not (known to be) in the holder's execute list. */
+export const HANDOFF_NOT_IN_LIST_TEXT =
+  "このアイテムが、渡す人の実行リストに入っていることを、確かめられませんでした。";
+
+/**
+ * A step that was not taken, with what the offer is now (null: it does not
+ * exist). The screens choose their sentence from `code` and `handoff`.
+ */
+export class HandoffRefusedError extends SharingServerError {
+  constructor(
+    code: HandoffRefusalCode,
+    readonly handoff: HandoffDocument | null,
+  ) {
+    super(code);
+    this.name = "HandoffRefusedError";
+  }
+}
+
+// ── what a device uses ─────────────────────────────────────────────────
+
+export interface HandoffUseContext {
+  /** The members of the room now. */
+  activeUids: ReadonlySet<string>;
+  /** Whether this device has the item. */
+  itemExists(itemId: string): boolean;
+  /**
+   * The days the room's per-day settings name (3.10). Without it the day is
+   * not looked at (a kept copy holds only what passed when it was made).
+   */
+  days?: ReadonlySet<string>;
+}
+
+/**
+ * The handoffs a device uses (protocol 5.11): those whose parties are all
+ * members of the room, whose item the device has, and whose day the room's
+ * settings name (the rules check none of the three; SHR-DEC-062).
+ */
+export const usableHandoffs = (
+  handoffs: readonly HandoffDocument[],
+  context: HandoffUseContext,
+): HandoffDocument[] =>
+  handoffs.filter(
+    (handoff) =>
+      handoffParties(handoff).every((uid) => context.activeUids.has(uid)) &&
+      context.itemExists(handoff.itemId) &&
+      (context.days === undefined || context.days.has(handoff.dayKey)),
+  );
+
+/**
+ * The handoffs this account is a party of whose item was deleted: a device
+ * of a party deletes such a document (protocol 5.11).
+ */
+export const orphanedHandoffIds = (
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+  itemDeleted: (itemId: string) => boolean,
+): string[] =>
+  handoffs
+    .filter(
+      (handoff) =>
+        handoffParties(handoff).includes(uid) && itemDeleted(handoff.itemId),
+    )
+    .map((handoff) => handoff.handoffId);
+
+/**
+ * The handoffs this account is a party of that stand in the way of a new
+ * offer (open, or accepted and not dealt with) and name someone who is not a
+ * member of the room any more. No device uses such a document, and the one
+ * who left cannot answer it: a device of the party who stayed deletes it, so
+ * that the item can be offered again (SHR-HAND-016, SHR-DEC-092). Nothing
+ * while this account is not among the members itself.
+ */
+export const departedHandoffIds = (
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+  activeUids: ReadonlySet<string>,
+): string[] =>
+  activeUids.has(uid)
+    ? handoffs
+        .filter((handoff) => {
+          const parties = handoffParties(handoff);
+          return (
+            handoffProposalBlock(handoff) !== null &&
+            parties.includes(uid) &&
+            parties.some((party) => !activeUids.has(party))
+          );
+        })
+        .map((handoff) => handoff.handoffId)
+    : [];
+
+/**
+ * The handoffs none of whose parties is a member of the room any more: they
+ * left before the write that takes a member out deleted its handoffs, or
+ * could not list them then. No party is there to delete such a document; the
+ * host's device does (the rules let the host delete any; SHR-HAND-016,
+ * SHR-DEC-092).
+ */
+export const abandonedHandoffIds = (
+  handoffs: readonly HandoffDocument[],
+  activeUids: ReadonlySet<string>,
+): string[] =>
+  handoffs
+    .filter((handoff) =>
+      handoffParties(handoff).every((party) => !activeUids.has(party)),
+    )
+    .map((handoff) => handoff.handoffId);
+
+/** A member as the lists of handoffs name it. */
+export interface HandoffPerson {
+  uid: string;
+  nickname: string;
+  color: MemberColor;
+}
+
+/** What the screens read about the handoffs of one room. */
+export interface RoomHandoffView {
+  /**
+   * `live`: worked out from what the server delivered in this connection.
+   * `kept`: from what the device last received (while the server is not
+   * reached, and after a restart before it is; SHR-DEC-063). Nothing is
+   * written and no execute list is changed from a kept list.
+   */
+  source: "live" | "kept";
+  /** When the list was received; null when not known. */
+  asOf: number | null;
+  /**
+   * The open offers this account can answer (SHR-HAND-011): to give it an
+   * item (it is named, or the offer is to anyone and another member's), and
+   * to take an item of its own execute list.
+   */
+  incoming: readonly HandoffDocument[];
+  /** The open offers this account made; it can cancel them. */
+  outgoing: readonly HandoffDocument[];
+  /**
+   * The accepted handoffs whose item this account received and has not
+   * dealt with (SHR-HAND-009): the "受託アイテム". Without the ones this
+   * device's user has dealt with while the server has not been told yet
+   * (SHR-DEC-108).
+   */
+  entrusted: readonly HandoffDocument[];
+  /**
+   * The items held in trust whose purchase state this device's user changed
+   * to one that deals with them, and whose trust is not ended yet: that is
+   * judged a moment after the last change, or, while the window of the items
+   * held in trust is open, when it is closed (SHR-DEC-118, SHR-DEC-119).
+   */
+  leaving: ReadonlySet<string>;
+  /** Every open offer of the room, by item: for the mark of a row. */
+  openByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
+  /** The members the lists name, by account. */
+  people: ReadonlyMap<string, HandoffPerson>;
+  /**
+   * How many steps of this account were refused in this session, by the code
+   * that tells why (SHR-DEC-064): for the diagnostics only.
+   */
+  refused: Readonly<Record<HandoffRefusalCode, number>>;
+}
+
+/** The two codes a refused step of a handoff is told apart by. */
+export type HandoffRefusalCode =
+  | "handoff_already_settled"
+  | "handoff_target_gone";
+
+export const NO_HANDOFF_REFUSALS: Readonly<Record<HandoffRefusalCode, number>> =
+  { handoff_already_settled: 0, handoff_target_gone: 0 };
+
+/** Whether `uid` may accept or decline an open offer (protocol 4.5). */
+export const handoffAnswerableBy = (
+  handoff: HandoffDocument,
+  uid: string,
+): boolean => answers(handoff, uid);
+
+const byOpening = (a: HandoffDocument, b: HandoffDocument): number =>
+  (a.createdAt ?? Number.MAX_SAFE_INTEGER) -
+    (b.createdAt ?? Number.MAX_SAFE_INTEGER) ||
+  (a.handoffId < b.handoffId ? -1 : a.handoffId > b.handoffId ? 1 : 0);
+
+/**
+ * The lists of one account, from the handoffs its device uses. They are
+ * worked out anew from the documents each time, so nothing of them is lost
+ * with a reload (SHR-HAND-009, SHR-HAND-011). `finishing`: what this device
+ * still owes the server a "done" for; those are held in trust no longer.
+ */
+export function describeHandoffs(
+  usable: readonly HandoffDocument[],
+  uid: string,
+  finishing: HandoffFinishing = {},
+): Pick<RoomHandoffView, "incoming" | "outgoing" | "entrusted" | "openByItem"> {
+  const ordered = [...usable].sort(byOpening);
+  const openByItem = new Map<string, HandoffDocument[]>();
+  for (const handoff of ordered) {
+    if (handoff.status !== "open") continue;
+    const list = openByItem.get(handoff.itemId) ?? [];
+    list.push(handoff);
+    openByItem.set(handoff.itemId, list);
+  }
+  return {
+    incoming: ordered.filter(
+      (handoff) => handoff.status === "open" && answers(handoff, uid),
+    ),
+    outgoing: ordered.filter(
+      (handoff) => handoff.status === "open" && handoff.createdByUid === uid,
+    ),
+    entrusted: ordered.filter(
+      (handoff) =>
+        handoff.status === "accepted" &&
+        handoffReceiverUid(handoff) === uid &&
+        finishing[handoff.handoffId] !== handoff.rowVersion,
+    ),
+    openByItem,
+  };
+}
+
+// ── the device's own execute list ──────────────────────────────────────
+
+/**
+ * By handoff: the `rowVersion` up to which this device has done its own
+ * side's change of the execute list (protocol 5.11). It is what keeps an
+ * item the holder put back into the list after handing it over from being
+ * taken out again.
+ */
+export type HandoffApplied = Readonly<Record<string, number>>;
+
+/** A change this device has to make to its own execute list. */
+export interface HandoffMove {
+  handoffId: string;
+  /** The version of the document the move was worked out from. */
+  rowVersion: number;
+  itemId: string;
+  dayKey: string;
+  /** `add`: at a temporary position. `remove`: without asking. */
+  move: "add" | "remove";
+}
+
+/**
+ * The version of the document with which this account's own change of the
+ * execute list fell due, and the change; null when the handoff asks nothing
+ * of this account's list (protocol 5.11, the table of the device's part).
+ *
+ * Every write advances the version by one and the steps of one offer follow
+ * each other (open, accepted, done), so the version of an earlier step is
+ * known from the present one.
+ */
+function ownMove(
+  handoff: HandoffDocument,
+  uid: string,
+): { move: "add" | "remove"; dueVersion: number } | null {
+  const { status, rowVersion } = handoff;
+  if (handoff.holderUid === uid)
+    // The item left this account's list when the offer was accepted, also
+    // when whoever received it has dealt with it since.
+    return status === "accepted"
+      ? { move: "remove", dueVersion: rowVersion }
+      : status === "done"
+        ? { move: "remove", dueVersion: rowVersion - 1 }
+        : null;
+  if (handoff.kind === "give")
+    return status === "accepted" && handoff.respondedByUid === uid
+      ? { move: "add", dueVersion: rowVersion }
+      : null;
+  // Whoever asks to take an item over holds it from the moment of asking
+  // (SHR-HAND-005); the holder's agreement changes nothing of this list.
+  if (handoff.takerUid !== uid) return null;
+  return status === "open"
+    ? { move: "add", dueVersion: rowVersion }
+    : status === "accepted"
+      ? { move: "add", dueVersion: rowVersion - 1 }
+      : null;
+}
+
+/**
+ * The changes this device still has to make to its own execute list: one
+ * for each handoff and version, never again once it is recorded as done.
+ */
+export function dueHandoffMoves(
+  usable: readonly HandoffDocument[],
+  uid: string,
+  applied: HandoffApplied,
+): HandoffMove[] {
+  const moves: HandoffMove[] = [];
+  for (const handoff of usable) {
+    const own = ownMove(handoff, uid);
+    if (!own || (applied[handoff.handoffId] ?? 0) >= own.dueVersion) continue;
+    moves.push({
+      handoffId: handoff.handoffId,
+      rowVersion: handoff.rowVersion,
+      itemId: handoff.itemId,
+      dayKey: handoff.dayKey,
+      move: own.move,
+    });
+  }
+  return moves;
+}
+
+/**
+ * The record without the handoffs the server no longer holds. A document
+ * that is deleted and made again starts at version 1; an entry of its
+ * earlier life would hide what the new one asks for.
+ */
+export function pruneHandoffApplied(
+  applied: HandoffApplied,
+  presentIds: ReadonlySet<string>,
+): HandoffApplied {
+  const kept = Object.entries(applied).filter(([id]) => presentIds.has(id));
+  return kept.length === Object.keys(applied).length
+    ? applied
+    : Object.fromEntries(kept);
+}
+
+/**
+ * The accepted handoffs this account received whose item it has handed on
+ * since (SHR-DEC-059): its device marks them as done. A handoff counts as
+ * handed on when a later offer of the same item with this account as the
+ * holder was accepted; one that was declined or cancelled leaves it as it is.
+ */
+export function handoffsToFinish(
+  usable: readonly HandoffDocument[],
+  uid: string,
+): HandoffDocument[] {
+  const passedOn = usable.filter(
+    (handoff) =>
+      handoff.holderUid === uid &&
+      (handoff.status === "accepted" || handoff.status === "done"),
+  );
+  return usable.filter(
+    (received) =>
+      received.status === "accepted" &&
+      handoffReceiverUid(received) === uid &&
+      passedOn.some(
+        (later) =>
+          later.itemId === received.itemId &&
+          // Opened after this account received the item. Times the server
+          // has not told yet decide nothing.
+          later.createdAt !== null &&
+          received.updatedAt !== null &&
+          later.createdAt > received.updatedAt,
+      ),
+  );
+}
+
+/**
+ * By handoff: the `rowVersion` of an accepted handoff whose item the account
+ * that received it has dealt with since: it changed the purchase record of
+ * the item (SHR-HAND-010). Its device marks such a handoff as done once the
+ * server can be reached; what is owed is kept across a reload.
+ */
+export type HandoffFinishing = Readonly<Record<string, number>>;
+
+/**
+ * The purchase states that deal with an item: nothing of it is left to buy
+ * (SHR-DEC-107, SHR-DEC-122). "限数" is not one of them: a part of the
+ * planned number is still to be bought, and the item stays in trust until
+ * the whole number is bought (then it is "購入済").
+ */
+const DEALT_PURCHASE_STATES: readonly string[] = [
+  "Purchased",
+  "SoldOut",
+  "Absent",
+];
+
+/**
+ * An item's purchase state with the number bought of it: what tells whether
+ * the user changed the purchase of the item (the price and the note do not).
+ */
+export interface PurchaseStanding {
+  purchaseStatus: string;
+  limitedPurchasedQuantity?: number | null;
+}
+
+/**
+ * Whether a change of the purchase record deals with an item held in trust
+ * (SHR-HAND-010, SHR-DEC-107, SHR-DEC-122): the item was put into a state
+ * that settles it (bought, sold out, absent). Buying a part of it ("限数"),
+ * putting it off ("後回し", "遅参") or back to "未購入" is not that, and
+ * neither is a price or a note.
+ */
+export function purchaseDealsWithItem(
+  before: PurchaseStanding,
+  after: PurchaseStanding,
+): boolean {
+  return (
+    DEALT_PURCHASE_STATES.includes(after.purchaseStatus) &&
+    before.purchaseStatus !== after.purchaseStatus
+  );
+}
+
+const entrustedTo = (handoff: HandoffDocument, uid: string): boolean =>
+  handoff.status === "accepted" && handoffReceiverUid(handoff) === uid;
+
+/**
+ * `finishing` with the handoffs of one item this account holds in trust
+ * added. The same object when there is nothing to add.
+ */
+export function noteHandoffsFinished(
+  finishing: HandoffFinishing,
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+  itemId: string,
+): HandoffFinishing {
+  const owed = handoffs.filter(
+    (handoff) =>
+      handoff.itemId === itemId &&
+      entrustedTo(handoff, uid) &&
+      finishing[handoff.handoffId] !== handoff.rowVersion,
+  );
+  return owed.length
+    ? {
+        ...finishing,
+        ...Object.fromEntries(
+          owed.map((handoff) => [handoff.handoffId, handoff.rowVersion]),
+        ),
+      }
+    : finishing;
+}
+
+/**
+ * What of `finishing` still holds for the handoffs the server delivered: the
+ * handoff is accepted, this account received it, and it has the version the
+ * note was made for. The same object when all of it holds.
+ */
+export function pruneHandoffFinishing(
+  finishing: HandoffFinishing,
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+): HandoffFinishing {
+  const byId = new Map(handoffs.map((handoff) => [handoff.handoffId, handoff]));
+  const kept = Object.entries(finishing).filter(([id, version]) => {
+    const handoff = byId.get(id);
+    return (
+      !!handoff && entrustedTo(handoff, uid) && handoff.rowVersion === version
+    );
+  });
+  return kept.length === Object.keys(finishing).length
+    ? finishing
+    : Object.fromEntries(kept);
+}
+
+/** The handoffs in use that `finishing` asks to be marked as done. */
+export const dueHandoffFinishes = (
+  finishing: HandoffFinishing,
+  usable: readonly HandoffDocument[],
+  uid: string,
+): HandoffDocument[] =>
+  usable.filter(
+    (handoff) =>
+      entrustedTo(handoff, uid) &&
+      finishing[handoff.handoffId] === handoff.rowVersion,
+  );
+
+// ── what the device keeps (design 5.2, SHR-DEC-063) ────────────────────
+
+/** The handoffs a device last received, as far as it used them. */
+export interface HandoffCopy {
+  receivedAt: number;
+  handoffs: HandoffDocument[];
+  /** The members of the room at that time. */
+  people: HandoffPerson[];
+}
+
+/**
+ * The one record a device keeps about the handoffs of a room (store
+ * `sharingRoomState`, key `handoffs/{roomId}`).
+ */
+export interface HandoffDeviceRecord {
+  /** The account it was made for; another account's record is not used. */
+  uid: string;
+  applied: Record<string, number>;
+  /** Null: nothing was received yet. */
+  copy: HandoffCopy | null;
+  /**
+   * The handoffs this device still has to mark as done (`HandoffFinishing`).
+   * Left out while there is none (and in records written before stage 7).
+   */
+  finishing?: Record<string, number>;
+}
+
+export const HANDOFF_RECORD_LIMITS = {
+  /** Five members and 600 items: no room has more handoffs in use. */
+  handoffs: ROOM_SETTINGS.maxMembers * SHARING_LIMITS.roomItemCount,
+  applied: 2 * ROOM_SETTINGS.maxMembers * SHARING_LIMITS.roomItemCount,
+  people: 20,
+} as const;
+
+/** The kept copy, cut to what the record holds: this account's own first. */
+export function buildHandoffCopy(
+  usable: readonly HandoffDocument[],
+  uid: string,
+  people: readonly HandoffPerson[],
+  receivedAt: number,
+): HandoffCopy {
+  const own = usable.filter((handoff) => handoffParties(handoff).includes(uid));
+  const others = usable.filter(
+    (handoff) => !handoffParties(handoff).includes(uid),
+  );
+  return {
+    receivedAt,
+    handoffs: [...own, ...others]
+      .slice(0, HANDOFF_RECORD_LIMITS.handoffs)
+      .map((handoff) => ({ ...handoff })),
+    people: people
+      .slice(0, HANDOFF_RECORD_LIMITS.people)
+      .map(({ uid: account, nickname, color }) => ({
+        uid: account,
+        nickname,
+        color,
+      })),
+  };
+}
+
+function parsePerson(value: unknown): HandoffPerson | null {
+  if (!isRaw(value)) return null;
+  const { uid, nickname, color } = value;
+  return isText(uid) &&
+    typeof nickname === "string" &&
+    MEMBER_COLORS.includes(color as MemberColor)
+    ? { uid, nickname, color: color as MemberColor }
+    : null;
+}
+
+function parseCopy(value: unknown): HandoffCopy | null {
+  if (!isRaw(value)) return null;
+  const { receivedAt, handoffs, people } = value;
+  if (
+    typeof receivedAt !== "number" ||
+    !Number.isFinite(receivedAt) ||
+    !Array.isArray(handoffs) ||
+    handoffs.length > HANDOFF_RECORD_LIMITS.handoffs ||
+    !Array.isArray(people) ||
+    people.length > HANDOFF_RECORD_LIMITS.people
+  )
+    return null;
+  const read: HandoffDocument[] = [];
+  for (const entry of handoffs) {
+    if (!isRaw(entry) || typeof entry.handoffId !== "string") return null;
+    const { handoffId, ...fields } = entry;
+    const handoff = parseHandoffDocument(handoffId, fields);
+    if (!handoff) return null;
+    read.push(handoff);
+  }
+  const persons: HandoffPerson[] = [];
+  for (const entry of people) {
+    const person = parsePerson(entry);
+    if (!person) return null;
+    persons.push(person);
+  }
+  return { receivedAt, handoffs: read, people: persons };
+}
+
+/**
+ * The record as stored. Null: not in the known shape; such a record counts
+ * as absent (the device then asks the server before it shows anything).
+ */
+export function parseHandoffDeviceRecord(
+  value: unknown,
+): HandoffDeviceRecord | null {
+  if (!isRaw(value)) return null;
+  const { uid, applied, copy, finishing } = value;
+  if (!isText(uid) || !isRaw(applied)) return null;
+  const versions = (
+    record: Record<string, unknown>,
+    limit: number,
+  ): Record<string, number> | null => {
+    const entries = Object.entries(record);
+    return entries.length <= limit &&
+      entries.every(
+        ([, version]) =>
+          typeof version === "number" &&
+          Number.isInteger(version) &&
+          version >= 1,
+      )
+      ? (Object.fromEntries(entries) as Record<string, number>)
+      : null;
+  };
+  const done = versions(applied, HANDOFF_RECORD_LIMITS.applied);
+  if (!done) return null;
+  const kept = copy === null || copy === undefined ? null : parseCopy(copy);
+  if (copy !== null && copy !== undefined && !kept) return null;
+  let owed: Record<string, number> | null = {};
+  if (finishing !== null && finishing !== undefined) {
+    owed = isRaw(finishing)
+      ? versions(finishing, HANDOFF_RECORD_LIMITS.handoffs)
+      : null;
+    if (!owed) return null;
+  }
+  return {
+    uid,
+    applied: done,
+    copy: kept,
+    ...(Object.keys(owed).length ? { finishing: owed } : {}),
+  };
+}

@@ -157,6 +157,7 @@ interface HarnessOptions extends Partial<
     secondItemId: string,
     eventDate: string,
   ) => boolean;
+  isItemAddRefused?: (eventName: string, itemId: string) => boolean;
 }
 
 const createHarness = (options: HarnessOptions = {}) => {
@@ -402,6 +403,7 @@ const createHarness = (options: HarnessOptions = {}) => {
       getMapTabForDate,
       getItemHallId,
       areItemsInSameHallGroup,
+      isItemAddRefused: options.isItemAddRefused,
     },
     effects: { notify, selectionEventTarget },
     persistence: {
@@ -638,6 +640,104 @@ describe("useMapEditorCommands", () => {
     expect(harness.stores.executeModeItems[EVENT][DAY]).toContain(added?.id);
     expect(harness.spies.setEventLists).toHaveBeenCalledTimes(1);
     expect(harness.spies.updateExecuteModeItems).toHaveBeenCalledTimes(1);
+  });
+
+  // 追加の入口が開いた後に受け付けられた変更を、描画の時点の一覧で書き戻さない。
+  it("adds a focus-created item after the items as they are, not after the list it was drawn with", () => {
+    const harness = createHarness();
+    const { result } = renderHarness(harness);
+    // The application took a change after the commands were made.
+    harness.stores.eventLists = {
+      [EVENT]: harness.stores.eventLists[EVENT].map((candidate) =>
+        candidate.id === "a1"
+          ? { ...candidate, purchaseStatus: "Purchased" as const }
+          : candidate,
+      ),
+    };
+
+    act(() => {
+      result.current.handleAddItemFromFocusMode({
+        circle: "後から追加",
+        eventDate: DAY,
+        block: "D",
+        number: "04",
+        title: "",
+        price: null,
+        quantity: 1,
+        purchaseStatus: "None",
+        remarks: "",
+      });
+    });
+    const saved = harness.stores.eventLists[EVENT];
+    expect(saved).toHaveLength(4);
+    expect(saved[3].circle).toBe("後から追加");
+    expect(saved.find(({ id }) => id === "a1")?.purchaseStatus).toBe(
+      "Purchased",
+    );
+  });
+
+  // 共有中のイベントで、保存の前の検査が追加を断った場合。
+  it("leaves the execute list alone and reports nothing when the add was refused", () => {
+    const harness = createHarness({ isItemAddRefused: () => true });
+    // The application refuses the add: its items stay as they were.
+    harness.spies.setEventLists.mockImplementation(() => {});
+    const { result } = renderHarness(harness);
+    let focusResult:
+      | ReturnType<typeof result.current.handleAddItemFromFocusMode>
+      | undefined;
+    act(() => {
+      focusResult = result.current.handleAddItemFromFocusMode({
+        circle: "断られる追加",
+        eventDate: DAY,
+        block: "D",
+        number: "04",
+        title: "",
+        price: null,
+        quantity: 1,
+        purchaseStatus: "Postpone",
+        remarks: "",
+      });
+    });
+    expect(focusResult).toBeUndefined();
+    expect(harness.spies.setEventLists).toHaveBeenCalledTimes(1);
+    expect(harness.spies.updateExecuteModeItems).not.toHaveBeenCalled();
+    expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual([]);
+    expect(harness.stores.eventLists[EVENT]).toHaveLength(3);
+  });
+
+  it("asks whether the add was refused with the event and the new item, after handing it over", () => {
+    const asked: Array<[string, string, number]> = [];
+    const harness = createHarness({
+      isItemAddRefused: (eventName, itemId) => {
+        asked.push([
+          eventName,
+          itemId,
+          harness.stores.eventLists[EVENT].length,
+        ]);
+        return false;
+      },
+    });
+    const { result } = renderHarness(harness);
+    let focusResult:
+      | ReturnType<typeof result.current.handleAddItemFromFocusMode>
+      | undefined;
+    act(() => {
+      focusResult = result.current.handleAddItemFromFocusMode({
+        circle: "通る追加",
+        eventDate: DAY,
+        block: "D",
+        number: "04",
+        title: "",
+        price: null,
+        quantity: 1,
+        purchaseStatus: "Late",
+        remarks: "",
+      });
+    });
+    const added = harness.stores.eventLists[EVENT][3];
+    expect(asked).toEqual([[EVENT, added.id, 4]]);
+    expect(focusResult).toMatchObject({ newItemId: added.id });
+    expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual([added.id]);
   });
 
   it("updates priority stores together and keeps changed execute groups adjacent", async () => {

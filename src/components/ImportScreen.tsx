@@ -155,28 +155,49 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
     return result;
   };
 
+  // 開いているイベントの入力の規則（共有中のイベントで、追加できる端末と値の上限を決める）。
+  const entryGate = useItemEntryGate();
+  // 新しい参加日を作れない端末（共有中のイベントの、共有を作成した人ではない参加者）が
+  // 品目を1件追加するときは、参加日を、そのイベントに既にある日から選ぶ。
+  const eventDateRestricted =
+    ITEM_ENTRY_RULES_BUILT_IN &&
+    activeEventName !== null &&
+    itemToEdit === null &&
+    entryGate.newDayBlockedReason !== null;
   // 参加日の選択肢：1日目～4日目に、そのイベントにある日付を加える。
   const eventDateSelectOptions = useMemo(
-    () => [
-      ...DEFAULT_EVENT_DATE_OPTIONS,
-      ...new Set(
-        (eventDateOptions ?? []).filter(
-          (date) => date && !DEFAULT_EVENT_DATE_OPTIONS.includes(date),
-        ),
-      ),
-    ],
-    [eventDateOptions],
+    () =>
+      eventDateRestricted
+        ? [...new Set((eventDateOptions ?? []).filter(Boolean))]
+        : [
+            ...DEFAULT_EVENT_DATE_OPTIONS,
+            ...new Set(
+              (eventDateOptions ?? []).filter(
+                (date) => date && !DEFAULT_EVENT_DATE_OPTIONS.includes(date),
+              ),
+            ),
+          ],
+    [eventDateOptions, eventDateRestricted],
   );
   // 表示していた日が渡されなければ（新規作成など）従来どおり1日目。
-  const initialEventDate = defaultEventDate || "1日目";
+  const initialEventDate = eventDateRestricted
+    ? defaultEventDate && eventDateSelectOptions.includes(defaultEventDate)
+      ? defaultEventDate
+      : (eventDateSelectOptions[0] ?? "")
+    : defaultEventDate || "1日目";
   const isInitialEventDateCustom =
-    !eventDateSelectOptions.includes(initialEventDate);
+    !eventDateRestricted && !eventDateSelectOptions.includes(initialEventDate);
 
   // State for single item add/edit
   const [singleCircle, setSingleCircle] = useState("");
   const [singleCircleError, setSingleCircleError] = useState(false);
   const singleCircleInputRef = useRef<HTMLInputElement>(null);
-  const [singleEventDate, setSingleEventDate] = useState(initialEventDate);
+  const [enteredEventDate, setSingleEventDate] = useState(initialEventDate);
+  // 選べる日が限られている間は、選択肢に無い値（地図から渡された日など）を使わない。
+  const singleEventDate =
+    eventDateRestricted && !eventDateSelectOptions.includes(enteredEventDate)
+      ? initialEventDate
+      : enteredEventDate;
   const [singleBlock, setSingleBlock] = useState("");
   const [singleNumber, setSingleNumber] = useState("");
   const [singleTitle, setSingleTitle] = useState("");
@@ -184,17 +205,16 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const [singleQuantity, setSingleQuantity] = useState("1");
   const [singleRemarks, setSingleRemarks] = useState("");
   const [singleUrl, setSingleUrl] = useState("");
-  const [isCustomEventDate, setIsCustomEventDate] = useState(
+  const [customEventDateChosen, setIsCustomEventDate] = useState(
     isInitialEventDateCustom,
   );
+  const isCustomEventDate = customEventDateChosen && !eventDateRestricted;
   const [singleEventDateError, setSingleEventDateError] = useState(false);
   const singleEventDateInputRef = useRef<HTMLInputElement>(null);
 
   const isEditing = itemToEdit !== null;
   const isCreatingNew = activeEventName === null;
   const isSingleItemAdd = !isCreatingNew && !isEditing;
-  // 開いているイベントの入力の規則（共有中のイベントで、追加できる端末と値の上限を決める）。
-  const entryGate = useItemEntryGate();
   const addBlockedReason = useItemEntryRules()?.rules.addBlockedReason ?? null;
 
   useEffect(() => {
@@ -313,7 +333,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
       const previous = placements.get(key);
       if (previous !== undefined && previous !== placement)
         parsed.warnings.push(
-          "完全重複の品目に異なる配置があります。重複行は除外し、先に現れた行の配置を使用します。",
+          "完全重複のアイテムに異なる配置があります。重複行は除外し、先に現れた行の配置を使用します。",
         );
       placements.set(key, previous ?? placement);
     });
@@ -359,7 +379,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         return false;
       if (!result.items.length) {
         alert(
-          "インポートできる品目がありません。" +
+          "インポートできるアイテムがありません。" +
             buildInvalidQuantityImportMessage(result.invalidQuantityRows),
         );
         return false;
@@ -449,7 +469,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         return false;
       if (!result.items.length) {
         alert(
-          "インポートできる品目がありません。" +
+          "インポートできるアイテムがありません。" +
             buildInvalidQuantityImportMessage(result.invalidQuantityRows),
         );
         return false;
@@ -1224,6 +1244,9 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                   <select
                     id="singleEventDate"
                     value={singleEventDate}
+                    aria-describedby={
+                      eventDateRestricted ? "singleEventDateNote" : undefined
+                    }
                     onChange={handleEventDateSelectChange}
                     className={formInputClass}
                   >
@@ -1232,8 +1255,19 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
                         {date}
                       </option>
                     ))}
-                    <option value="__custom__">任意の値を入力</option>
+                    {!eventDateRestricted && (
+                      <option value="__custom__">任意の値を入力</option>
+                    )}
                   </select>
+                )}
+                {eventDateRestricted && (
+                  <p
+                    id="singleEventDateNote"
+                    data-testid="item-event-date-note"
+                    className="mt-1 text-xs text-slate-600 dark:text-slate-300"
+                  >
+                    {entryGate.newDayBlockedReason}
+                  </p>
                 )}
                 {singleEventDateError && (
                   <p

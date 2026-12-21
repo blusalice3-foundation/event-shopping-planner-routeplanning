@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   expectedPerformanceCases,
   performanceConditionKey,
+  performanceItemCountByGroup,
   validateAcceptanceCriteriaMetadata,
   validatePerformanceSamplingMetadata,
   performanceSamplingProfile,
@@ -450,11 +451,11 @@ export function validateBaselineFrameObservations(
   const condition = artifact.condition;
   assert(
     object(condition) &&
-      condition.count === 500 &&
+      condition.count === performanceItemCountByGroup.transfer &&
       condition.grouped === true &&
       condition.scenario === "range" &&
       ["native", "touch"].includes(condition.input),
-    "only grouped 500-item native/touch range frames are supported",
+    "only grouped native/touch range frames of the measured item count are supported",
   );
   const key = `frame:${performanceConditionKey(condition, "transfer")}`;
   assert(
@@ -504,10 +505,11 @@ export function validateBaselineFrameObservations(
         fixture.index === offset + 1 &&
         fixture.measurementId === observation.measurementId &&
         fixture.fixtureHash === observation.fixtureHash &&
-        fixture.initialCount === 500 &&
+        fixture.initialCount === performanceItemCountByGroup.transfer &&
         fixture.isolation === "new-browser-context-per-sample" &&
         unique(fixture.baselineItemOrder) &&
-        fixture.baselineItemOrder.length === 500 &&
+        fixture.baselineItemOrder.length ===
+          performanceItemCountByGroup.transfer &&
         unique(fixture.baselineExecuteIds) &&
         fixture.baselineExecuteIds.every((id) =>
           fixture.baselineItemOrder.includes(id),

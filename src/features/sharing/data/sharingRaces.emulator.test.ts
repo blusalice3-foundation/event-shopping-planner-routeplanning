@@ -103,7 +103,7 @@ describe.skipIf(!emulatorHost)(
     const setGate = () =>
       admin((db) =>
         setDoc(doc(db, "sharingConfig/runtime"), {
-          protocolVersions: ["sharing-fs-v2"],
+          protocolVersions: ["sharing-fs-v3"],
           createEnabled: true,
           joinEnabled: true,
           writesEnabled: true,

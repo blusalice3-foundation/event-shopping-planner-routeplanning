@@ -4,6 +4,11 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { recordShoppingRender } from "../../../utils/shoppingPerformance";
 import type { ShoppingListGroupRow } from "../model/buildListRows";
 import {
+  findListScrollContainer,
+  resolveListViewportBounds,
+  scrollListContainerByScreenDistance,
+} from "../scroll/listScrollContainer";
+import {
   ViewportRowStateContext,
   type CardExpansion,
 } from "./ViewportRowState";
@@ -18,6 +23,11 @@ import {
   focusPendingViewportContent,
   findViewportRow,
 } from "./ViewportContent";
+
+// 表示倍率を変えた後、列の入れ物の中で、覚えた行の位置を合わせ直すフレーム数の上限と、
+// 「落ち着いた」と見なす連続フレーム数。
+const ZOOM_ANCHOR_SETTLE_FRAMES = 30;
+const ZOOM_ANCHOR_STABLE_FRAMES = 5;
 
 type Props = FullListRendererProps & {
   readonly layoutMode?: "pc" | "smartphone";
@@ -445,7 +455,12 @@ export const RetainedViewportListRenderer = (
   ]);
   const estimatedItemHeight = layoutMode === "pc" ? 220 : 136;
   const rowStates = useRef(new Map<string, CardExpansion>());
-  const anchorRef = useRef<{ key: string; top: number }>();
+  // containerOffset は、列の入れ物の上端から行の上端までの、画面の上での距離（入れ物があるときだけ）。
+  const anchorRef = useRef<{
+    key: string;
+    top: number;
+    containerOffset?: number;
+  }>();
   const listRoot = useRef<HTMLDivElement | null>(null);
   const previousZoom = useRef(props.zoomPercent);
   useEffect(() => {
@@ -453,19 +468,30 @@ export const RetainedViewportListRenderer = (
     const capture = () => {
       frame = null;
       const rows = anchors.candidates();
-      const viewportTop = Math.max(
-        0,
-        document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
-      );
+      // 編集モードでは、列の入れ物の見えている範囲の中で、先頭の行を覚える。
+      const viewport = resolveListViewportBounds(listRoot.current, {
+        top: Math.max(
+          0,
+          document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+        ),
+        bottom: window.innerHeight,
+      });
       let first: { key: string; top: number } | undefined;
       for (const row of rows) {
         const rect = row.getBoundingClientRect();
-        if (rect.bottom > viewportTop && rect.top < window.innerHeight) {
+        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
           if (!first || rect.top < first.top)
             first = { key: row.dataset.rowKey!, top: rect.top };
         }
       }
-      if (first) anchorRef.current = first;
+      if (!first) return;
+      const containerTop = findListScrollContainer(
+        listRoot.current,
+      )?.getBoundingClientRect().top;
+      anchorRef.current =
+        containerTop === undefined
+          ? first
+          : { ...first, containerOffset: first.top - containerTop };
     };
     const scroll = () => {
       frame ??= requestAnimationFrame(capture);
@@ -480,9 +506,13 @@ export const RetainedViewportListRenderer = (
     );
     capture();
     window.addEventListener("scroll", scroll, { passive: true });
+    // 列の入れ物の scroll は window へ届かないので、入れ物でも聞く。
+    const scrollContainer = findListScrollContainer(root);
+    scrollContainer?.addEventListener("scroll", scroll, { passive: true });
     return () => {
       anchors.dispose();
       window.removeEventListener("scroll", scroll);
+      scrollContainer?.removeEventListener("scroll", scroll);
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, []);
@@ -491,12 +521,38 @@ export const RetainedViewportListRenderer = (
     previousZoom.current = props.zoomPercent;
     const anchor = anchorRef.current;
     if (!anchor) return;
-    const row = findViewportRow(listRoot.current, anchor.key);
-    if (row)
-      window.scrollBy({
-        top: row.getBoundingClientRect().top - anchor.top,
-        behavior: "instant",
-      });
+    const scrollContainer = findListScrollContainer(listRoot.current);
+    if (!scrollContainer || anchor.containerOffset === undefined) {
+      const row = findViewportRow(listRoot.current, anchor.key);
+      if (!row) return;
+      const distance = row.getBoundingClientRect().top - anchor.top;
+      window.scrollBy({ top: distance, behavior: "instant" });
+      return;
+    }
+    // 編集モード（列の入れ物）：覚えた行を、入れ物の上端から同じ距離へ戻す。倍率を変えると、
+    // 見出しの高さが変わって入れ物の上端が動き、行は一度仮の高さへ戻ってから描き直される。
+    // 描き直しが落ち着くまでの数フレームのあいだ、位置を合わせ直す。
+    const containerOffset = anchor.containerOffset;
+    const restore = () => {
+      const row = findViewportRow(listRoot.current, anchor.key);
+      if (!row) return 0;
+      const distance =
+        row.getBoundingClientRect().top -
+        (scrollContainer.getBoundingClientRect().top + containerOffset);
+      if (Math.abs(distance) >= 1)
+        scrollListContainerByScreenDistance(scrollContainer, distance);
+      return distance;
+    };
+    restore();
+    let remaining = ZOOM_ANCHOR_SETTLE_FRAMES;
+    let stable = 0;
+    let frame = requestAnimationFrame(function settle() {
+      stable = Math.abs(restore()) < 1 ? stable + 1 : 0;
+      remaining--;
+      if (remaining > 0 && stable < ZOOM_ANCHOR_STABLE_FRAMES)
+        frame = requestAnimationFrame(settle);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [props.zoomPercent]);
   useEffect(() => {
     const ids = new Set(props.model.itemRows.map((row) => row.itemId));

@@ -233,7 +233,7 @@ export function planMapReimport(
       ? []
       : [
           [
-            `所属と巡回を判定し直す品目: ${affectedItems.length}件`,
+            `所属と巡回を判定し直すアイテム: ${affectedItems.length}件`,
             ...affectedItems
               .slice(0, listedItemLimit)
               .map(

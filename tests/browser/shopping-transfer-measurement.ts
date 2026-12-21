@@ -11,6 +11,7 @@ import {
 } from "@playwright/test";
 import { performanceMeasurementSampleCount } from "./shopping-performance-evidence";
 import { FrameObservationError } from "./shopping-transfer-frame-observation";
+import { transferPerformanceItemCount } from "./performance-item-counts";
 export {
   FrameObservationError,
   appendBaselineFrameObservation,
@@ -147,9 +148,11 @@ declare global {
 }
 export const transferEventName = "列間移動の描画性能";
 const day = "1日目";
+// The measured transfer list has 100 items (AGENTS.md, 2026-12-21).
+export { transferPerformanceItemCount };
 export const transferConditions: TransferCondition[] = [];
 for (const load of ["light", "practical"] as const)
-  for (const count of load === "light" ? [150, 500] : [500])
+  for (const count of [transferPerformanceItemCount])
     for (const input of ["native", "touch"] as const)
       for (const grouped of [false, true])
         for (const direction of [
@@ -163,6 +166,27 @@ export const transferRow = (page: Page, id: string) =>
   );
 const sha256 = (bytes: Buffer | string) =>
   createHash("sha256").update(bytes).digest("hex");
+const practicalMapSide = 200;
+const practicalMapItemCoords = (i: number) => ({
+  row: 2 + Math.floor(i / 99) * 2,
+  col: 2 + (i % 99) * 2,
+});
+// The practical fixture hands the app a 200 x 200 map (40,000 cells). The app
+// stores only the cells that hold a number or a colour: every third cell is
+// coloured (13,334), and the numbered cells that are not coloured come on top.
+// That makes 13,401 for 100 items and 13,668 for 500 items.
+const practicalStoredMapCellCount = (count: number) => {
+  const numbered = new Set(
+    Array.from({ length: count }, (_, i) => {
+      const { row, col } = practicalMapItemCoords(i);
+      return (row - 1) * practicalMapSide + (col - 1);
+    }),
+  );
+  let stored = 0;
+  for (let i = 0; i < practicalMapSide * practicalMapSide; i += 1)
+    if (numbered.has(i) || i % 3 === 0) stored += 1;
+  return stored;
+};
 export function createTransferFixture(condition: TransferCondition) {
   const half = Math.floor(condition.count / 2);
   const makeItem = (id: string, number: number) => ({
@@ -196,10 +220,7 @@ export function createTransferFixture(condition: TransferCondition) {
           ]),
         )
       : {};
-  const coords = (i: number) => ({
-    row: 2 + Math.floor(i / 99) * 2,
-    col: 2 + (i % 99) * 2,
-  });
+  const coords = practicalMapItemCoords;
   const numbered = new Map(
     items.map((item, i) => {
       const point = coords(i);
@@ -404,7 +425,10 @@ export async function restoreTransferFixture(
   expect(size).toEqual({
     count: condition.count,
     historicalItems: condition.load === "practical" ? 10000 : 0,
-    mapCells: condition.load === "practical" ? 13668 : 0,
+    mapCells:
+      condition.load === "practical"
+        ? practicalStoredMapCellCount(condition.count)
+        : 0,
   });
   return {
     fixtureHash,
@@ -1066,22 +1090,37 @@ export async function measureTransfer(
             );
             if (!element) return [];
             const r = element.getBoundingClientRect();
+            // Edit mode scrolls each column inside its own container
+            // (AGENTS.md, 2026-12-20): the visible area of a card is its
+            // column container's rect intersected with the window.
+            const container = element
+              .closest<HTMLElement>("[data-list-scroll-container]")
+              ?.getBoundingClientRect();
+            const visible = {
+              left: Math.max(0, container?.left ?? 0),
+              top: Math.max(0, container?.top ?? 0),
+              right: Math.min(innerWidth, container?.right ?? innerWidth),
+              bottom: Math.min(innerHeight, container?.bottom ?? innerHeight),
+            };
             if (
-              r.bottom <= 0 ||
-              r.top >= innerHeight ||
-              r.right <= 0 ||
-              r.left >= innerWidth
+              r.bottom <= visible.top ||
+              r.top >= visible.bottom ||
+              r.right <= visible.left ||
+              r.left >= visible.right
             )
               return [];
             return [
               {
                 itemId,
-                x: Math.max(0, r.x),
-                y: Math.max(0, r.y),
-                width: Math.min(innerWidth, r.right) - Math.max(0, r.x),
+                x: Math.max(visible.left, r.x),
+                y: Math.max(visible.top, r.y),
+                width:
+                  Math.min(visible.right, r.right) -
+                  Math.max(visible.left, r.x),
                 height: Math.min(
                   180,
-                  Math.min(innerHeight, r.bottom) - Math.max(0, r.y),
+                  Math.min(visible.bottom, r.bottom) -
+                    Math.max(visible.top, r.y),
                 ),
                 role: "source-gap" as const,
               },
@@ -1299,11 +1338,15 @@ export async function measureTransfer(
           );
           if (!element) return false;
           const r = element.getBoundingClientRect();
+          // Visible means inside the column container, within the window.
+          const container = element
+            .closest<HTMLElement>("[data-list-scroll-container]")
+            ?.getBoundingClientRect();
           return (
-            r.bottom > 0 &&
-            r.top < innerHeight &&
-            r.right > 0 &&
-            r.left < innerWidth
+            r.bottom > Math.max(0, container?.top ?? 0) &&
+            r.top < Math.min(innerHeight, container?.bottom ?? innerHeight) &&
+            r.right > Math.max(0, container?.left ?? 0) &&
+            r.left < Math.min(innerWidth, container?.right ?? innerWidth)
           );
         }),
       { ids: [...(options.expectedTransferredIds ?? [id])], destination },
@@ -1395,6 +1438,23 @@ export async function measureTransfer(
     // A final reference is auxiliary: it never substitutes for a captured compositor frame.
     const visibleTargets = await page.evaluate(
       async ({ ids, destination }) => {
+        // The destination column scrolls inside its own container in edit
+        // mode: its visible area is that container's rect within the window,
+        // and its scroll position is the container's scrollTop.
+        const scrollContainer = document
+          .querySelector<HTMLElement>(
+            `[data-shopping-drag-column="${destination}"]`,
+          )
+          ?.closest<HTMLElement>("[data-list-scroll-container]");
+        const visibleBounds = () => {
+          const container = scrollContainer?.getBoundingClientRect();
+          return {
+            left: Math.max(0, container?.left ?? 0),
+            top: Math.max(0, container?.top ?? 0),
+            right: Math.min(innerWidth, container?.right ?? innerWidth),
+            bottom: Math.min(innerHeight, container?.bottom ?? innerHeight),
+          };
+        };
         const rows = () =>
           ids.flatMap((itemId) => {
             const element = document.querySelector<HTMLElement>(
@@ -1402,14 +1462,15 @@ export async function measureTransfer(
             );
             if (!element) return [];
             const r = element.getBoundingClientRect();
+            const visible = visibleBounds();
             if (
-              r.bottom <= 0 ||
-              r.top >= innerHeight ||
-              r.right <= 0 ||
-              r.left >= innerWidth
+              r.bottom <= visible.top ||
+              r.top >= visible.bottom ||
+              r.right <= visible.left ||
+              r.left >= visible.right
             )
               return [];
-            return [{ itemId, element, r }];
+            return [{ itemId, element, r, visible }];
           });
         let previous = "",
           stable = 0;
@@ -1419,7 +1480,7 @@ export async function measureTransfer(
             const entries = rows();
             const ready =
               entries.length > 0 &&
-              entries.every(({ element, r }) => {
+              entries.every(({ element, r, visible }) => {
                 let opacity = 1;
                 for (
                   let node: HTMLElement | null = element;
@@ -1428,10 +1489,12 @@ export async function measureTransfer(
                 )
                   opacity *= Number(getComputedStyle(node).opacity);
                 const y =
-                  Math.max(0, r.top) +
+                  Math.max(visible.top, r.top) +
                   Math.min(
                     35,
-                    (Math.min(innerHeight, r.bottom) - Math.max(0, r.top)) / 2,
+                    (Math.min(visible.bottom, r.bottom) -
+                      Math.max(visible.top, r.top)) /
+                      2,
                   );
                 return (
                   opacity >= 0.999 &&
@@ -1440,7 +1503,7 @@ export async function measureTransfer(
                 );
               });
             const geometry = JSON.stringify([
-              scrollY,
+              scrollContainer ? scrollContainer.scrollTop : scrollY,
               ...entries.map(({ itemId, r }) => [
                 itemId,
                 r.x,
@@ -1464,14 +1527,15 @@ export async function measureTransfer(
         });
         return rows()
           .sort((a, b) => a.r.y - b.r.y || a.r.x - b.r.x)
-          .map(({ itemId, r }) => ({
+          .map(({ itemId, r, visible }) => ({
             itemId,
-            x: Math.max(0, r.x),
-            y: Math.max(0, r.y),
-            width: Math.min(innerWidth, r.right) - Math.max(0, r.x),
+            x: Math.max(visible.left, r.x),
+            y: Math.max(visible.top, r.y),
+            width:
+              Math.min(visible.right, r.right) - Math.max(visible.left, r.x),
             height: Math.min(
               180,
-              Math.min(innerHeight, r.bottom) - Math.max(0, r.y),
+              Math.min(visible.bottom, r.bottom) - Math.max(visible.top, r.y),
             ),
             role: "destination-card" as const,
           }));

@@ -708,7 +708,7 @@ describe("parseSharedRoute", () => {
     ["an empty day key", route({ dayKey: "" })],
     ["a day key over 40 characters", route({ dayKey: "d".repeat(41) })],
     ["a day key that is not text", route({ dayKey: 1 })],
-    ["more than 300 item ids", route({ itemIds: ids(301) })],
+    ["more than 600 item ids", route({ itemIds: ids(601) })],
     ["item ids that are not an array", route({ itemIds: { 0: "a" } })],
     ["no item ids", route({ itemIds: undefined })],
     ["an empty item id", route({ itemIds: ["a", ""] })],
@@ -776,8 +776,8 @@ describe("parseSharedRoute", () => {
       }),
     ],
     [
-      "a visit list with more than 300 item ids",
-      route({ hallVisitLists: [{ group, itemIds: ids(301) }] }),
+      "a visit list with more than 600 item ids",
+      route({ hallVisitLists: [{ group, itemIds: ids(601) }] }),
     ],
     [
       "a visit list with an item id listed twice",
@@ -819,7 +819,7 @@ describe("parseRouteDocument", () => {
 
   it("rejects a document whose route is not a route", () => {
     expect(
-      parseRouteDocument({ ...route({ itemIds: ids(301) }), rowVersion: 1 }, 1),
+      parseRouteDocument({ ...route({ itemIds: ids(601) }), rowVersion: 1 }, 1),
     ).toBeNull();
     expect(
       parseRouteDocument(
@@ -1191,7 +1191,7 @@ describe("buildSharedRoute", () => {
     });
   });
 
-  it("gives null for an execute list over 300 items", () => {
+  it("gives null for an execute list over 600 items", () => {
     const event = (count: number) =>
       source({
         items: ids(count).map((id) => shoppingItem(id)),

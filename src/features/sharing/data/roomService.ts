@@ -7,6 +7,7 @@
  * Nothing here writes to the device. The caller stores what must survive.
  */
 import type { ShoppingItem } from "../../../types/item";
+import { handoffParties } from "../domain/handoffs";
 import { createInviteSecret } from "../domain/inviteLink";
 import type { PackedMap } from "../domain/mapCodec";
 import { mapBodyWrite, mapHallsWrite, sameHalls } from "../domain/mapWrites";
@@ -47,7 +48,11 @@ import {
 } from "../domain/sharedItem";
 import { encodeBase64Url, type RandomBytes } from "../domain/signInHandoff";
 import type { SharingRole } from "../types";
-import type { NewServerItem, SharingServerApi } from "./sharingServerApi";
+import type {
+  HandoffEntry,
+  NewServerItem,
+  SharingServerApi,
+} from "./sharingServerApi";
 
 export interface RoomServiceContext {
   server: SharingServerApi;
@@ -172,12 +177,12 @@ function assertShareable(items: readonly ShoppingItem[]): void {
   if (result.itemCountExceeded)
     throw fail(
       "invalid_request",
-      `品目が${result.itemCount.toLocaleString("ja-JP")}件あるため共有できません（上限${result.itemCountLimit.toLocaleString("ja-JP")}件）。`,
+      `アイテムが${result.itemCount.toLocaleString("ja-JP")}件あるため共有できません（上限${result.itemCountLimit.toLocaleString("ja-JP")}件）。`,
     );
   if (!result.shareable)
     throw fail(
       "invalid_request",
-      "共有できない内容の品目があるため、共有を始められません。",
+      "共有できない内容のアイテムがあるため、共有を始められません。",
     );
 }
 
@@ -288,7 +293,7 @@ async function openAfterCount(
   if (count !== expected)
     throw fail(
       "invalid_request",
-      `サーバーに登録された品目の数（${count}件）が、このイベントの品目の数（${expected}件）と一致しません。共有ルームは公開していません。`,
+      `サーバーに登録されたアイテムの数（${count}件）が、このイベントのアイテムの数（${expected}件）と一致しません。共有ルームは公開していません。`,
     );
   await sendSharedContent(context, roomId, shared, hooks);
   await context.server.openRoom(roomId, expected);
@@ -399,7 +404,7 @@ export async function resumeRoomCreation(
     if (!item || !sharedItemFieldsEqual(entry.fields, toSharedItemFields(item)))
       throw fail(
         "invalid_request",
-        "サーバーに登録済みの品目が、この端末のイベントの内容と一致しないため、作成を再開できません。この共有ルームを終了してから、作り直してください。",
+        "サーバーに登録済みのアイテムが、この端末のイベントの内容と一致しないため、作成を再開できません。この共有ルームを終了してから、作り直してください。",
       );
   }
   const done = new Set(registered.map((entry) => entry.itemId));
@@ -724,6 +729,49 @@ export const listAccountRooms = (
 // ---- leaving and ending (the minimum of 5.7) -----------------------------------
 
 /**
+ * How many handoffs go in the write that takes a member out of the room.
+ * The rest is deleted in writes before it: a write holds a limited number of
+ * documents, and a member can be a party of one handoff for every item of
+ * its own execute lists and of the others'.
+ */
+export const MEMBER_HANDOFF_WRITE_SIZE = 100;
+
+/**
+ * The handoffs of the room that name `uid`: as the holder, as the taker, or
+ * as whoever answered (the one who accepted an offer to anyone is in no
+ * other field). They leave the server with the member (SHR-HAND-016). A
+ * document this version cannot read is left to the other side and the host.
+ */
+const partyHandoffIds = (
+  entries: readonly HandoffEntry[],
+  uid: string,
+): string[] =>
+  entries
+    .filter(
+      (entry) =>
+        entry.handoff !== null && handoffParties(entry.handoff).includes(uid),
+    )
+    .map((entry) => entry.handoffId);
+
+/**
+ * Deletes all but the last `MEMBER_HANDOFF_WRITE_SIZE` of the handoffs and
+ * returns those: they go in the write that takes the member out.
+ */
+async function deleteAheadOfMember(
+  context: RoomServiceContext,
+  roomId: string,
+  handoffIds: readonly string[],
+): Promise<string[]> {
+  const ahead = handoffIds.slice(
+    0,
+    Math.max(0, handoffIds.length - MEMBER_HANDOFF_WRITE_SIZE),
+  );
+  for (const batch of chunks(ahead, MEMBER_HANDOFF_WRITE_SIZE))
+    await context.server.deleteHandoffs(roomId, batch);
+  return handoffIds.slice(ahead.length);
+}
+
+/**
  * A member leaves the room, or drops a room it is no longer in from its
  * list. The host cannot leave; the host ends the room.
  */
@@ -754,13 +802,38 @@ export async function leaveRoom(
     } catch (error) {
       if (!isSharingServerError(error, "not_authorized")) throw error;
     }
-    await context.server.leaveRoom({
-      roomId,
-      uid: context.uid,
-      lists: next,
-      routeDayIds,
-    });
-    return;
+    // So do the handoffs the member is a party of (SHR-HAND-016). The server
+    // takes their delete only while each is there and names the member, and
+    // another party's device may delete one at the same moment: when the
+    // write is refused, they are listed and the write is tried once more.
+    for (let attempt = 0; ; attempt += 1) {
+      let handoffIds: string[] = [];
+      try {
+        handoffIds = partyHandoffIds(
+          await context.server.listHandoffs(roomId),
+          context.uid,
+        );
+      } catch (error) {
+        if (!isSharingServerError(error, "not_authorized")) throw error;
+      }
+      try {
+        await context.server.leaveRoom({
+          roomId,
+          uid: context.uid,
+          lists: next,
+          routeDayIds,
+          handoffIds: await deleteAheadOfMember(context, roomId, handoffIds),
+        });
+        return;
+      } catch (error) {
+        if (
+          attempt > 0 ||
+          !handoffIds.length ||
+          !isSharingServerError(error, "not_authorized")
+        )
+          throw error;
+      }
+    }
   }
   // Removed by the host, or the room is gone: only the list is corrected.
   if (lists.joinedRoomIds.includes(roomId))
@@ -769,9 +842,10 @@ export async function leaveRoom(
 
 /**
  * The host takes a member out of the room (protocol 5.7). The member's
- * document, join proof and routes leave the server in the same write, so the
- * member reads and writes nothing of the room from then on. A member that is
- * no longer in the room is not an error: the wanted state is reached.
+ * document, join proof, routes and the handoffs it is a party of leave the
+ * server in the same write, so the member reads and writes nothing of the
+ * room from then on. A member that is no longer in the room is not an error:
+ * the wanted state is reached.
  *
  * The invite is not touched. A member that still has the invite URL can join
  * again with it; the caller tells the host to make a new invite.
@@ -786,10 +860,15 @@ export async function removeMember(
   if (memberUid === context.uid) throw fail("host_must_close_room");
   if (!room.memberUids.includes(memberUid)) return;
   const routes = await context.server.listRoutes(roomId, memberUid);
+  const handoffIds = partyHandoffIds(
+    await context.server.listHandoffs(roomId),
+    memberUid,
+  );
   await context.server.removeMember(
     roomId,
     memberUid,
     routes.map((entry) => entry.dayId),
+    await deleteAheadOfMember(context, roomId, handoffIds),
   );
 }
 
@@ -833,6 +912,14 @@ export async function closeRoom(
         routes.map((entry) => entry.dayId),
       );
   }
+  // Every handoff of the room, whatever its state and whoever it names
+  // (SHR-HAND-016): before the members, as the protocol orders it.
+  const handoffs = await context.server.listHandoffs(roomId);
+  for (const batch of chunks(handoffs, ROOM_SETTINGS.itemBatchSize))
+    await context.server.deleteHandoffs(
+      roomId,
+      batch.map((entry) => entry.handoffId),
+    );
   await context.server.deleteMembers(roomId, room.memberUids);
   const lists = await context.server.getUserRoomLists(context.uid);
   if (

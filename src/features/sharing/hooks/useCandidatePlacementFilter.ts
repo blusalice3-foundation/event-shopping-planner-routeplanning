@@ -24,6 +24,13 @@ export interface CandidatePlacementFilter {
   readonly hiddenItemIds: ReadonlySet<string>;
   /** Tells that a drag of the lists has started or ended. */
   readonly reportDrag: (active: boolean) => void;
+  /**
+   * Whether the user drags, chooses the end of a range, or has a dialog or a
+   * menu open at this moment: the judgment that holds the filter back. Other
+   * changes the user did not ask for (an item handed over that leaves the
+   * execute list) wait on the same answer. Always the same function.
+   */
+  readonly userIsOperating: () => boolean;
   readonly setHidden: (hidden: boolean) => void;
 }
 
@@ -50,22 +57,24 @@ export function useCandidatePlacementFilter(
   const dragging = useRef(false);
   const selecting = useRef(selectingRange);
   selecting.current = selectingRange;
+  const userIsOperating = useCallback(
+    (): boolean =>
+      dragging.current ||
+      selecting.current ||
+      document.querySelector(OPEN_DIALOG) !== null,
+    [],
+  );
   useEffect(() => {
     if (held.key !== key || held.applied === target) return;
     const apply = (): boolean => {
-      if (
-        dragging.current ||
-        selecting.current ||
-        document.querySelector(OPEN_DIALOG) !== null
-      )
-        return false;
+      if (userIsOperating()) return false;
       setHeld({ key, applied: target });
       return true;
     };
     if (apply()) return;
     const timer = setInterval(apply, PLACEMENT_FILTER_HOLD_CHECK_MS);
     return () => clearInterval(timer);
-  }, [held, key, target]);
+  }, [held, key, target, userIsOperating]);
   const reportDrag = useCallback((active: boolean) => {
     dragging.current = active;
   }, []);
@@ -76,5 +85,11 @@ export function useCandidatePlacementFilter(
     },
     [bridge, roomId],
   );
-  return { state, hiddenItemIds: applied, reportDrag, setHidden };
+  return {
+    state,
+    hiddenItemIds: applied,
+    reportDrag,
+    userIsOperating,
+    setHidden,
+  };
 }

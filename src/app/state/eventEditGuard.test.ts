@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EventEditGuardPort } from "../ports/EventEditGuardPort";
+import type { ShoppingItem } from "../../types/item";
 import { semanticEqual } from "../../utils/semanticEquality";
-import { findBlockedEvent, findBlockedStoreChange } from "./eventEditGuard";
+import {
+  findBlockedEvent,
+  findBlockedItemChange,
+  findBlockedStoreChange,
+} from "./eventEditGuard";
 
 const guard = (...names: string[]): EventEditGuardPort => ({
   blockedEventNames: () => new Set(names),
@@ -126,5 +131,93 @@ describe("findBlockedStoreChange", () => {
     expect(
       change("eventLists", {}, { 別: [] }, ["constructor", "__proto__"]),
     ).toBeNull();
+  });
+});
+
+describe("findBlockedItemChange", () => {
+  const item = (id: string, title = id): ShoppingItem =>
+    ({ id, title }) as ShoppingItem;
+  const checking = (over: Partial<EventEditGuardPort> = {}) => {
+    const single = vi.fn<
+      NonNullable<EventEditGuardPort["itemChangeBlockedReason"]>
+    >(() => null);
+    const additions = vi.fn<
+      NonNullable<EventEditGuardPort["itemAdditionsBlockedReason"]>
+    >(() => null);
+    const port: EventEditGuardPort = {
+      ...guard(),
+      itemChangeBlockedReason: single,
+      itemAdditionsBlockedReason: additions,
+      ...over,
+    };
+    return { port, single, additions };
+  };
+  const a = item("a");
+  const b = item("b");
+
+  it("asks for every changed, added and removed item, and for the additions once", () => {
+    const { port, single, additions } = checking();
+    const x = item("x");
+    const y = item("y");
+    const changed = item("a", "改題");
+    expect(
+      findBlockedItemChange(port, "共有", [a, b], [changed, x, y]),
+    ).toBeNull();
+    expect(single.mock.calls).toEqual([
+      ["共有", a, changed],
+      ["共有", null, x],
+      ["共有", null, y],
+      ["共有", b, null],
+    ]);
+    expect(additions.mock.calls).toEqual([["共有", [x, y]]]);
+  });
+
+  it("does not ask about additions when the save adds nothing", () => {
+    const { port, additions } = checking();
+    expect(
+      findBlockedItemChange(port, "共有", [a, b], [item("a", "改題")]),
+    ).toBeNull();
+    expect(findBlockedItemChange(port, "共有", [a, b], [a, b])).toBeNull();
+    expect(additions).not.toHaveBeenCalled();
+  });
+
+  it("refuses the save with the reason given for its additions", () => {
+    const { port } = checking({
+      itemAdditionsBlockedReason: (_name, added) =>
+        added.length > 1 ? "1件ずつ追加してください" : null,
+    });
+    expect(findBlockedItemChange(port, "共有", [a], [a, item("x")])).toBeNull();
+    expect(
+      findBlockedItemChange(port, "共有", [a], [a, item("x"), item("y")]),
+    ).toEqual({ eventName: "共有", reason: "1件ずつ追加してください" });
+  });
+
+  // 1件ずつの検査で断られた保存では、追加の検査（通したら「追加した」と覚える）を呼ばない。
+  it("does not ask about the additions of a save that is refused for one item", () => {
+    const { port, additions } = checking({
+      itemChangeBlockedReason: (_name, previous, next) =>
+        previous && !next ? "削除できません" : null,
+    });
+    expect(findBlockedItemChange(port, "共有", [a, b], [a, item("x")])).toEqual(
+      { eventName: "共有", reason: "削除できません" },
+    );
+    expect(additions).not.toHaveBeenCalled();
+  });
+
+  it("works with a guard that does not look at additions", () => {
+    const { port, single } = checking({
+      itemAdditionsBlockedReason: undefined,
+    });
+    expect(findBlockedItemChange(port, "共有", [a], [a, item("x")])).toBeNull();
+    expect(single).toHaveBeenCalledOnce();
+  });
+
+  it("looks at nothing without a guard, or for an event that appears or goes as a whole", () => {
+    const { port, single, additions } = checking();
+    expect(findBlockedItemChange(undefined, "共有", [a], [b])).toBeNull();
+    expect(findBlockedItemChange(port, "共有", undefined, [a])).toBeNull();
+    expect(findBlockedItemChange(port, "共有", [a], undefined)).toBeNull();
+    expect(single).not.toHaveBeenCalled();
+    expect(additions).not.toHaveBeenCalled();
   });
 });

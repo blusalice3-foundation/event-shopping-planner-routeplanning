@@ -31,7 +31,12 @@ import {
 import { useModalDialogBehavior } from "../hooks/useModalDialogBehavior";
 import { useBackdropDismiss } from "../hooks/useBackdropDismiss";
 import { normalizeExecutionVisitDay } from "../utils/visitProjection";
-import { useItemEntryGate } from "../app/state/itemEntryRules";
+import {
+  ITEM_ENTRY_RULES_BUILT_IN,
+  useItemEntryGate,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
+import { extractEventDates } from "../utils/eventDates";
 import { ItemEntryNotice } from "./ItemEntryNotice";
 
 interface ItemEditDialogProps {
@@ -139,9 +144,21 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [eventDateError, setEventDateError] = useState(false);
   // 開いているイベントの入力の規則（共有中のイベントで、変更できる欄と値の上限を決める）。
-  const entryGate = useItemEntryGate();
+  // 内容を変えられない端末でも、この端末の利用者が追加した品目は変えられる。
+  const entryGate = useItemEntryGate(item.id);
   const contentLocked = entryGate.contentBlockedReason !== null;
   const hallLocked = entryGate.mapLayoutBlockedReason !== null;
+  // 共有中のイベントで、この品目を追加した人（分からなければ出さない）。
+  const addedBy = useItemEntryRules()?.itemAddedBy?.(item.id) ?? null;
+  // 新しい参加日を作れない端末では、参加日を、イベントに既にある日から選ぶ。
+  const dayRestricted = entryGate.newDayBlockedReason !== null;
+  const eventDayOptions = useMemo(() => {
+    if (!dayRestricted) return null;
+    const days = extractEventDates(allItems);
+    return days.includes(initialForm.eventDate)
+      ? days
+      : [initialForm.eventDate, ...days];
+  }, [allItems, dayRestricted, initialForm.eventDate]);
   const eventDateInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setEventDateError(false);
@@ -366,6 +383,14 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           <ItemEntryNotice gate={entryGate} showContentLock />
+          {ITEM_ENTRY_RULES_BUILT_IN && addedBy !== null && (
+            <p
+              data-testid="item-added-by"
+              className="text-sm text-slate-600 dark:text-slate-300"
+            >
+              {addedBy}
+            </p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor={fieldIds.circle} className={labelClass}>
@@ -419,24 +444,45 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <label htmlFor={fieldIds.eventDate} className={labelClass}>
                 参加日
               </label>
-              <input
-                id={fieldIds.eventDate}
-                ref={eventDateInputRef}
-                type="text"
-                disabled={contentLocked}
-                value={form.eventDate}
-                aria-invalid={eventDateError || undefined}
-                aria-describedby={
-                  eventDateError ? `${fieldIds.eventDate}-error` : undefined
-                }
-                onChange={(e) => {
-                  if (!entryGate.acceptText("eventDate", e.target.value))
-                    return;
-                  setEventDateError(false);
-                  setForm((prev) => ({ ...prev, eventDate: e.target.value }));
-                }}
-                className={formInputClass}
-              />
+              {eventDayOptions !== null && !contentLocked ? (
+                <select
+                  id={fieldIds.eventDate}
+                  value={form.eventDate}
+                  onChange={(e) => {
+                    setEventDateError(false);
+                    setForm((prev) => ({ ...prev, eventDate: e.target.value }));
+                  }}
+                  className={formInputClass}
+                >
+                  {eventDayOptions.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={fieldIds.eventDate}
+                  ref={eventDateInputRef}
+                  type="text"
+                  disabled={contentLocked}
+                  value={form.eventDate}
+                  aria-invalid={eventDateError || undefined}
+                  aria-describedby={
+                    eventDateError ? `${fieldIds.eventDate}-error` : undefined
+                  }
+                  onChange={(e) => {
+                    if (!entryGate.acceptText("eventDate", e.target.value))
+                      return;
+                    setEventDateError(false);
+                    setForm((prev) => ({
+                      ...prev,
+                      eventDate: e.target.value,
+                    }));
+                  }}
+                  className={formInputClass}
+                />
+              )}
               {eventDateError && (
                 <p
                   id={`${fieldIds.eventDate}-error`}
@@ -651,7 +697,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <label htmlFor={fieldIds.manualHall} className={labelClass}>
                 ホール設定
                 <span className="ml-2 text-xs font-normal text-amber-700 dark:text-amber-400">
-                  （同じセル・スペースの品目へ共有）
+                  （同じセル・スペースのアイテムへ共有）
                 </span>
               </label>
               <select

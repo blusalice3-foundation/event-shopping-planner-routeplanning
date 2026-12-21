@@ -49,4 +49,10 @@ export const idleSharingSyncBridge = {
   setHideOthers: () => {},
   restoreRoutes: () => Promise.resolve("unavailable" as const),
   answerRouteRestore: () => Promise.resolve(),
+  proposeHandoff: () => Promise.reject(new Error("not followed")),
+  answerHandoff: () => Promise.reject(new Error("not followed")),
+  handoffDayOf: () => null,
+  handoffItemLabel: () => "",
+  lastPurchaseChangedItem: () => null,
+  keepEntrusted: () => {},
 };

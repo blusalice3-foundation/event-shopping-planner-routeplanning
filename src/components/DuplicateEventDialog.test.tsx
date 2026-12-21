@@ -116,11 +116,13 @@ describe("DuplicateEventDialog", () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("固定品目として追加"));
+    fireEvent.click(screen.getByLabelText("固定アイテムとして追加"));
     expect(
       screen.getByText("完全一致の1件は追加対象から除かれます。"),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "固定品目として追加" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "固定アイテムとして追加" }),
+    );
 
     expect(onResolve).toHaveBeenCalledWith({
       action: "append-fixed-items",

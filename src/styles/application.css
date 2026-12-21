@@ -1,6 +1,8 @@
 @import "./tailwind.css";
 @import "./global.css";
 @import "./runtime-layout.css";
+@import "./edit-columns.css";
+@import "./app-zoom.css";
 @import "./dialog-layout.css";
 @import "./pwa-update-notice.css";
 @import "../utils/bodyScrollLock.css";

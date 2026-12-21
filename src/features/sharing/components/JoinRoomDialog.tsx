@@ -87,7 +87,7 @@ export const JoinRoomDialog: React.FC<{
               <dd>{state.value.invite.hostNickname}</dd>
             </div>
             <div className="flex gap-2">
-              <dt className="font-bold">品目</dt>
+              <dt className="font-bold">アイテム</dt>
               <dd>{state.value.invite.itemCount.toLocaleString("ja-JP")}件</dd>
             </div>
             <div className="flex gap-2">
@@ -273,7 +273,7 @@ export const AttachRoomView: React.FC<{
         「{snapshot.room.eventLabel}」をこの端末へ取り込む
       </h3>
       <p className={noteClass}>
-        共有の品目は{roomItems.length.toLocaleString("ja-JP")}件です。
+        共有のアイテムは{roomItems.length.toLocaleString("ja-JP")}件です。
       </p>
       {roomMapKeys.length > 0 && (
         <p className={noteClass} data-testid="sharing-attach-maps">
@@ -294,18 +294,18 @@ export const AttachRoomView: React.FC<{
       {candidates.length > 0 && (
         <>
           <p className={noteClass}>
-            同じ品目を持つイベントが、この端末にあります。結び付けるイベントを選ぶか、新しいイベントとして取り込んでください（自動では結び付けません）。
+            同じアイテムを持つイベントが、この端末にあります。結び付けるイベントを選ぶか、新しいイベントとして取り込んでください（自動では結び付けません）。
           </p>
           <p className={noteClass} data-testid="sharing-attach-replaced-values">
             {snapshot.role === "host"
               ? "結び付けると、そのイベントの表（スプレッドシート）の URL とシート名は、共有に保存されている内容に置き換わります。"
-              : "結び付けると、そのイベントの品目の URL と保護設定は、共有の内容に置き換わります。"}
+              : "結び付けると、そのイベントのアイテムの URL と保護設定は、共有の内容に置き換わります。"}
           </p>
           <ul>
             {candidates.map((candidate) => (
               <li key={candidate.eventName} className={cardClass}>
                 <p className="my-1">
-                  {candidate.eventName}（一致する品目{" "}
+                  {candidate.eventName}（一致するアイテム{" "}
                   {candidate.matchedItemCount}件）
                 </p>
                 <button
@@ -324,7 +324,7 @@ export const AttachRoomView: React.FC<{
       )}
       {candidates.length === 0 && names.includes(snapshot.room.eventLabel) && (
         <p className={noteClass}>
-          同じ名前のイベントがこの端末にありますが、共有の品目を1件も含んでいないため、別のイベントとして取り込みます。
+          同じ名前のイベントがこの端末にありますが、共有のアイテムを1件も含んでいないため、別のイベントとして取り込みます。
         </p>
       )}
       <ErrorNote message={action.error} />

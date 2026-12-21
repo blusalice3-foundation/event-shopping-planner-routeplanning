@@ -9,7 +9,9 @@ import { resolveMapCellItems } from "./mapCellItems";
 import type { ExternalMemberPlacements } from "../../app/ports/MemberPlacementPort";
 import {
   NO_CELL_MEMBER_PLACEMENTS,
+  buildCellHandoffMarks,
   buildCellMemberPlacements,
+  drawCellHandoffMark,
   drawCellMemberPlacement,
 } from "../../features/map/canvas/cellMemberPlacements";
 import React, {
@@ -89,6 +91,11 @@ interface MapCanvasProps {
     clickedCells: { row: number; col: number }[];
   } | null;
   highlightedCell?: { row: number; col: number } | null;
+  /**
+   * 共有: 位置を決める画面で、受け取ったアイテムのスペースを示す cell。紫の破線の枠で描く。
+   * 省略時は何も描かない（`highlightedCell` とは別の印）。
+   */
+  markedCell?: { row: number; col: number } | null;
   zoomPublication?: CanvasZoomPublication;
   onZoomChange?: (newZoom: number, camera?: CanvasCamera) => void;
   onRotationAngleChange?: (newAngle: number) => void;
@@ -282,6 +289,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
   vertexSelectionMode,
   cellSelectionMode,
   highlightedCell,
+  markedCell,
   onZoomChange,
   onRotationAngleChange,
   selectionGuideOptions,
@@ -743,6 +751,12 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
         : NO_CELL_MEMBER_PLACEMENTS,
     [memberPlacementOwnIds, memberPlacements, resolvedMapCellItems],
   );
+  // 共有: 受け渡しの申し出が開いている品目の印。申し出が無い間は、いつも同じ空の map。
+  const handoffByItem = memberPlacements?.handoffByItem;
+  const cellHandoffMarks = useMemo(
+    () => buildCellHandoffMarks(resolvedMapCellItems, handoffByItem),
+    [handoffByItem, resolvedMapCellItems],
+  );
 
   const routePoints = useMemo(() => {
     if (!effectiveRouteVisible) return [];
@@ -885,6 +899,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       mapData,
       cellStates,
       cellMemberPlacements,
+      cellHandoffMarks,
       routeSegments,
       isDetailedView,
       showNumbers,
@@ -899,6 +914,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       vertexSelectionMode,
       cellSelectionMode,
       highlightedCell,
+      markedCell,
       hoverGuide,
       tapAssist,
     ],
@@ -906,6 +922,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       mapData,
       cellStates,
       cellMemberPlacements,
+      cellHandoffMarks,
       routeSegments,
       isDetailedView,
       showNumbers,
@@ -920,6 +937,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       vertexSelectionMode,
       cellSelectionMode,
       highlightedCell,
+      markedCell,
       hoverGuide,
       tapAssist,
     ],
@@ -1987,6 +2005,28 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       );
     });
 
+    // 共有: 受け渡しの申し出が開いている品目の印（cell の右下の隅のひし形）。
+    cellHandoffMarks.forEach((mark, key) => {
+      const separator = key.indexOf("-");
+      const row = Number(key.slice(0, separator));
+      const col = Number(key.slice(separator + 1));
+      const merge = mergedCellsMap.get(key);
+      const spanCols = merge ? merge.endCol - merge.startCol + 1 : 1;
+      const spanRows = merge ? merge.endRow - merge.startRow + 1 : 1;
+      if (!isCellVisible(row, col, spanRows, spanCols)) return;
+      drawCellHandoffMark(
+        ctx,
+        mark,
+        {
+          x: (col - 1) * cellSize,
+          y: (row - 1) * cellSize,
+          width: spanCols * cellSize,
+          height: spanRows * cellSize,
+        },
+        { isDarkMode },
+      );
+    });
+
     if (
       !isRotationInteracting &&
       effectiveRouteVisible &&
@@ -2215,6 +2255,21 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       ctx.lineWidth = Math.max(2, cellSize * 0.08);
       ctx.strokeRect(x + 2, y + 2, cellSize - 4, cellSize - 4);
 
+      ctx.restore();
+    }
+
+    if (!isRotationInteracting && markedCell) {
+      const x = (markedCell.col - 1) * cellSize;
+      const y = (markedCell.row - 1) * cellSize;
+
+      ctx.save();
+      ctx.strokeStyle = "#7E22CE";
+      ctx.lineWidth = Math.max(4, cellSize * 0.15);
+      ctx.setLineDash([
+        Math.max(4, cellSize * 0.3),
+        Math.max(3, cellSize * 0.2),
+      ]);
+      ctx.strokeRect(x - 4, y - 4, cellSize + 8, cellSize + 8);
       ctx.restore();
     }
 
@@ -2597,6 +2652,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     cellSize,
     cellStates,
     cellMemberPlacements,
+    cellHandoffMarks,
     numberCellSet,
     mergedCellsMap,
     effectiveRouteVisible,
@@ -2611,6 +2667,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     vertexSelectionMode,
     cellSelectionMode,
     highlightedCell,
+    markedCell,
     hoverGuide,
     tapAssist,
     isDarkMode,

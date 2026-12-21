@@ -50,7 +50,7 @@ test("a host shares an event, and a member joins by the invite link in another b
   const preview = member.page.getByTestId("sharing-join-preview");
   await expect(preview).toContainText(`イベント${EVENT}`);
   await expect(preview).toContainText(`招待した人${HOST_NAME}`);
-  await expect(preview).toContainText("品目3件");
+  await expect(preview).toContainText("アイテム3件");
   await expect(preview).toContainText("人数の上限5人");
   expect(new URL(member.page.url()).hash).toBe("");
 
@@ -58,7 +58,7 @@ test("a host shares an event, and a member joins by the invite link in another b
   await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
   await join.getByRole("button", { name: "参加する" }).click();
   const attach = member.page.getByTestId("sharing-attach-room");
-  await expect(attach).toContainText("共有の品目は3件です。");
+  await expect(attach).toContainText("共有のアイテムは3件です。");
   await attach
     .getByRole("button", { name: `新しいイベント「${EVENT}」として取り込む` })
     .click();
@@ -222,7 +222,7 @@ test("the account finds its room from a second browser, and a replaced invite st
   );
   await unlinked.getByRole("button", { name: "この端末へ取り込む" }).click();
   const attach = second.page.getByTestId("sharing-attach-room");
-  await expect(attach).toContainText("共有の品目は3件です。");
+  await expect(attach).toContainText("共有のアイテムは3件です。");
   await attach
     .getByRole("button", { name: `新しいイベント「${EVENT}」として取り込む` })
     .click();
@@ -327,7 +327,7 @@ test("the join preview fits a narrow screen and is completed with the keyboard a
   await page.keyboard.press("Enter");
 
   const attach = page.getByTestId("sharing-attach-room");
-  await expect(attach).toContainText("共有の品目は3件です。");
+  await expect(attach).toContainText("共有のアイテムは3件です。");
   const takeIn = attach.getByRole("button", {
     name: `新しいイベント「${EVENT}」として取り込む`,
   });

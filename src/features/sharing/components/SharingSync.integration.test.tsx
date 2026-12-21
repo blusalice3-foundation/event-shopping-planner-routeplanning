@@ -566,7 +566,7 @@ describe("a change of the content the host made while the server could not be re
       "sharing-attention-item",
     );
     expect(entry).toHaveTextContent(
-      "サーバーとつながっていない間に行った、品目の内容の変更です",
+      "サーバーとつながっていない間に行った、アイテムの内容の変更です",
     );
     expect(entry).toHaveTextContent("自動では送りません。");
     fireEvent.click(
@@ -774,8 +774,14 @@ describe("notices of what the others did", () => {
     // A member may not change the content: this device is told so.
     act(() => b.edit("a", { title: "勝手な改題" }));
     await settle();
-    for (const status of ["Purchased", "SoldOut", "Absent"] as const) {
-      act(() => a.edit("a", { purchaseStatus: status }));
+    // Three changes that each keep their own notice (the statuses one member
+    // steps one item through would leave only the last: SHR-DEC-146).
+    for (const change of [
+      () => a.edit("a", { purchaseStatus: "Purchased" }),
+      () => a.edit("b", { purchaseStatus: "SoldOut" }),
+      () => a.edit("a", { price: 700 }),
+    ]) {
+      act(change);
       await settle();
     }
     expect(b.sync.getState().notices).toHaveLength(4);
@@ -794,7 +800,7 @@ describe("notices of what the others did", () => {
     );
     // All of them, with no older ones behind another press.
     expect(noticeTexts(news())).toEqual([
-      expect.stringContaining("「欠席」"),
+      expect.stringContaining("金額またはメモ"),
       expect.stringContaining("「売切」"),
       expect.stringContaining("「購入済」"),
     ]);
@@ -809,8 +815,11 @@ describe("notices of what the others did", () => {
     renderIndicator(b, "member");
     act(() => b.edit("a", { title: "勝手な改題" }));
     await settle();
-    for (const status of ["Purchased", "SoldOut"] as const) {
-      act(() => a.edit("a", { purchaseStatus: status }));
+    for (const [itemId, status] of [
+      ["a", "Purchased"],
+      ["b", "SoldOut"],
+    ] as const) {
+      act(() => a.edit(itemId, { purchaseStatus: status }));
       await settle();
     }
     openPanel();
@@ -855,8 +864,9 @@ describe("notices of what the others did", () => {
     expect(unreadMark()).toBeNull();
     expect(a.sync.getState().notices).toHaveLength(1);
 
-    // The next one is news again.
-    act(() => b.edit("a", { purchaseStatus: "SoldOut" }));
+    // The next one is news again (about another item: a second status of the
+    // same item would take the place of the first notice, SHR-DEC-146).
+    act(() => b.edit("b", { purchaseStatus: "SoldOut" }));
     await settle();
     expect(unreadMark()).not.toBeNull();
     openPanel();
@@ -864,7 +874,7 @@ describe("notices of what the others did", () => {
     expect(unreadMark()).toBeNull();
 
     // What arrives while the panel is open is shown at once: never unread.
-    act(() => b.edit("a", { purchaseStatus: "Absent" }));
+    act(() => b.edit("a", { price: 700 }));
     await settle();
     expect(noticeTexts(news())).toHaveLength(3);
     closePanel();
@@ -887,10 +897,10 @@ describe("notices of what the others did", () => {
     expect(noticeTexts(news())).toHaveLength(1);
     closePanel();
 
-    act(() => b.edit("b", { purchaseStatus: "None" }));
+    act(() => b.edit("a", { purchaseStatus: "Purchased" }));
     await settle();
     // The change itself still arrives, and is noted; it is only not marked.
-    expect(a.fields("b")?.purchaseStatus).toBe("None");
+    expect(a.fields("a")?.purchaseStatus).toBe("Purchased");
     expect(a.sync.getState().notices).toHaveLength(2);
     expect(unreadMark()).toBeNull();
     expect(icon()).toHaveAttribute("data-sync-unread", "false");
@@ -898,7 +908,7 @@ describe("notices of what the others did", () => {
 
     openPanel();
     expect(noticeTexts(news())).toEqual([
-      expect.stringContaining("「未購入」"),
+      expect.stringContaining("「購入済」"),
       expect.stringContaining("「売切」"),
     ]);
     expect(screen.getByTestId("sharing-notices-muted")).toBeChecked();
@@ -1527,8 +1537,11 @@ describe("the keyboard focus in the panel (SHR-UX-006)", () => {
 
   it("moves to the next notice, then to the button that checks again, when a notice is closed", async () => {
     renderIndicator(a, "host");
-    for (const status of ["Purchased", "SoldOut"] as const) {
-      act(() => b.edit("a", { purchaseStatus: status }));
+    for (const [itemId, status] of [
+      ["a", "Purchased"],
+      ["b", "SoldOut"],
+    ] as const) {
+      act(() => b.edit(itemId, { purchaseStatus: status }));
       await settle();
     }
     openPanel();
@@ -1574,8 +1587,11 @@ describe("the keyboard focus in the panel (SHR-UX-006)", () => {
 
   it("moves to the button that checks again when all the news is closed at once", async () => {
     renderIndicator(a, "host");
-    for (const status of ["Purchased", "SoldOut"] as const) {
-      act(() => b.edit("a", { purchaseStatus: status }));
+    for (const [itemId, status] of [
+      ["a", "Purchased"],
+      ["b", "SoldOut"],
+    ] as const) {
+      act(() => b.edit(itemId, { purchaseStatus: status }));
       await settle();
     }
     openPanel();

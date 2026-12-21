@@ -2,16 +2,22 @@ import React from "react";
 import type { ShoppingItem } from "../../../types/item";
 import { buildInviteUrl } from "../domain/inviteLink";
 import type { OutboxSummary } from "../domain/outbox";
-import type { RoomPhase } from "../domain/roomDocuments";
+import {
+  isRoomOfEarlierProtocol,
+  type RoomPhase,
+} from "../domain/roomDocuments";
 import {
   describeSharingFailure,
   isSharingServerError,
+  ROOM_OUTDATED_TEXT,
 } from "../domain/serverErrors";
+import { handoffLeaveNote, handoffsLeavingWith } from "../domain/handoffTexts";
 import type { SharedEventSource } from "../domain/sharedMap";
 import { waitForRoomSent, XLSX_EXPORT_GUIDE_TEXT } from "../domain/syncState";
 import {
   useRoomAttentionCount,
   useRoomCanSend,
+  useRoomHandoffs,
   useRoomMembers,
   useRoomUnsentFate,
   type RoomUnsentFate,
@@ -365,6 +371,14 @@ const RoomDetail: React.FC<{
   }, [confirm, outboxSummary, roomId]);
   const attentionCount = useRoomAttentionCount(roomId, session.syncSource);
   const unsentFate = useRoomUnsentFate(roomId, session.syncSource);
+  // What leaving ends of the handoffs, as far as this tab knows them: said
+  // with the question (SHR-DEC-132). Nothing where the tab does not follow
+  // the room.
+  const handoffs = useRoomHandoffs(roomId, session.syncSource);
+  const leaving = handoffsLeavingWith(
+    handoffs,
+    session.client.auth.status === "signed-in" ? session.client.auth.uid : null,
+  );
   /**
    * The way out that was asked for and could not send the unsent changes
    * first: the user may try again, or go on without sending.
@@ -421,6 +435,11 @@ const RoomDetail: React.FC<{
     signedIn &&
     state.status === "failed" &&
     isSharingServerError(state.error, "member_inactive");
+  // The button of a member reads "一覧から外す" for a room that is not open
+  // (ended, expired): there is nothing to leave any more, and the question
+  // asks about the list too (SHR-DEC-148).
+  const dropOnly =
+    notInRoom || (snapshot?.role === "member" && snapshot.phase !== "open");
   // The room is read once, when this screen opens. While this tab follows
   // the room, its sync session receives the member list as it changes; that
   // list is shown, so a member who joins or leaves appears without reading
@@ -512,7 +531,7 @@ const RoomDetail: React.FC<{
             setProgress(
               maps
                 ? `地図を送っています… ${maps.sent} / ${maps.total}枚`
-                : `品目を登録しています… ${registered} / ${total}件`,
+                : `アイテムを登録しています… ${registered} / ${total}件`,
             ),
           prepared?.content,
         );
@@ -577,8 +596,14 @@ const RoomDetail: React.FC<{
           <dl className={cardClass}>
             <div className="flex gap-2">
               <dt className="font-bold">状態</dt>
-              <dd data-testid="sharing-room-phase">
-                {PHASE_TEXT[snapshot.phase]}
+              {/* A room of an earlier version is open on the server, but this
+                  app does not follow it: "共有中です。" would be wrong
+                  (SHR-DEC-143). */}
+              <dd className="min-w-0" data-testid="sharing-room-phase">
+                {snapshot.phase === "open" &&
+                isRoomOfEarlierProtocol(snapshot.room.protocolVersion)
+                  ? ROOM_OUTDATED_TEXT
+                  : PHASE_TEXT[snapshot.phase]}
               </dd>
             </div>
             <div className="flex gap-2">
@@ -648,7 +673,7 @@ const RoomDetail: React.FC<{
           {snapshot.role === "host" && snapshot.phase === "initializing" && (
             <div className={cardClass}>
               <p className="my-1">
-                この共有ルームは、品目の登録が終わる前に止まっています。再開するか、終了してください。
+                この共有ルームは、アイテムの登録が終わる前に止まっています。再開するか、終了してください。
               </p>
               {eventItems ? (
                 <button
@@ -729,17 +754,25 @@ const RoomDetail: React.FC<{
               : unsentLeft === confirm
                 ? unsentLeftText(confirm)
                 : `${unconfirmedText(outbox, attentionCount, unsentFate, confirm)}${
-                    confirm === "leave" && notInRoom
+                    confirm === "leave" && dropOnly
                       ? DROP_FROM_LIST_TEXT
                       : CONFIRM_TEXT[confirm]
                   }`
+          }
+          note={
+            confirm === "leave" &&
+            !dropOnly &&
+            !attentionFirst &&
+            unsentLeft !== confirm
+              ? handoffLeaveNote(leaving.offers, leaving.entrusted)
+              : ""
           }
           confirmLabel={
             attentionFirst
               ? "確かめずに進む"
               : unsentLeft === confirm
                 ? `送らずに${ACTION_LABEL[confirm]}`
-                : confirm === "leave" && notInRoom
+                : confirm === "leave" && dropOnly
                   ? DROP_FROM_LIST_LABEL
                   : ACTION_LABEL[confirm]
           }

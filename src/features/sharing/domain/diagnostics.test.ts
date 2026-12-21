@@ -6,6 +6,7 @@ import {
   shortRoomId,
   type SharingDiagnosticsInput,
 } from "./diagnostics";
+import type { HandoffDocument } from "./handoffs";
 import type { MemberDocument } from "./roomDocuments";
 import type { SharedItemFields } from "./sharedItem";
 import type { RoomSyncView, SyncAttention } from "./syncState";
@@ -54,6 +55,22 @@ const member = {
   nickname: SECRETS.nickname,
 } as unknown as MemberDocument;
 
+const handoff = (handoffId: string): HandoffDocument =>
+  ({
+    handoffId,
+    itemId: SECRETS.itemId,
+    dayKey: "1日目",
+    holderUid: SECRETS.otherUid,
+    takerUid: SECRETS.uid,
+    kind: "give",
+    status: "open",
+    createdByUid: SECRETS.otherUid,
+    respondedByUid: null,
+    rowVersion: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  }) satisfies HandoffDocument;
+
 const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
   roomId: ROOM,
   eventName: SECRETS.eventName,
@@ -94,6 +111,26 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     watched: new Map(),
     restoreDays: [],
   },
+  handoffs: {
+    source: "live",
+    asOf: 5,
+    incoming: [handoff(`${SECRETS.otherUid}_${SECRETS.itemId}`)],
+    outgoing: [],
+    entrusted: [handoff("second"), handoff("third")],
+    leaving: new Set(),
+    openByItem: new Map([[SECRETS.itemId, [handoff("first")]]]),
+    people: new Map([
+      [
+        SECRETS.otherUid,
+        {
+          uid: SECRETS.otherUid,
+          nickname: SECRETS.nickname,
+          color: "blue" as MemberDocument["color"],
+        },
+      ],
+    ]),
+    refused: { handoff_already_settled: 2, handoff_target_gone: 1 },
+  },
   ...patch,
 });
 
@@ -127,7 +164,7 @@ const input = (
 ): SharingDiagnosticsInput => ({
   now: Date.UTC(2026, 11, 14, 3, 10, 0),
   appBuildId: "87ca1c4",
-  protocolVersion: "sharing-fs-v2",
+  protocolVersion: "sharing-fs-v3",
   bridgeStatus: "running",
   database: "ready",
   tabRole: "owner",
@@ -172,7 +209,7 @@ describe("buildSharingDiagnostics", () => {
     expect(diagnostics).toMatchObject({
       createdAt: Date.UTC(2026, 11, 14, 3, 10, 0),
       appBuildId: "87ca1c4",
-      protocolVersion: "sharing-fs-v2",
+      protocolVersion: "sharing-fs-v3",
       bridgeStatus: "running",
       database: "ready",
       tabRole: "owner",
@@ -202,6 +239,18 @@ describe("buildSharingDiagnostics", () => {
           quotaRetryAt: 9,
           mapProblems: 1,
           routeProblem: true,
+          // The two codes of a refused step are counted apart (SHR-DEC-064).
+          handoffs: {
+            source: "live",
+            incoming: 1,
+            outgoing: 0,
+            entrusted: 2,
+            refusedSettled: 2,
+            refusedGone: 1,
+          },
+          // The view of this fixture does not say whether an item can be
+          // added (as on the host's device).
+          memberAdd: null,
         },
         outbox: {
           byState: { queued: 1, sending: 0, outcome_unknown: 1, blocked: 1 },
@@ -228,6 +277,67 @@ describe("buildSharingDiagnostics", () => {
       mapProblems: null,
       routeProblem: null,
     });
+  });
+
+  it("tells a session without handoffs from one without refusals", () => {
+    const without = (handoffs: RoomSyncView["handoffs"]) =>
+      buildSharingDiagnostics(input({ rooms: [view({ handoffs })] })).rooms[0]
+        ?.sync?.handoffs;
+    expect(without(undefined)).toBeNull();
+    expect(without(null)).toBeNull();
+    const kept = view().handoffs;
+    expect(
+      kept &&
+        without({
+          ...kept,
+          source: "kept",
+          refused: { handoff_already_settled: 0, handoff_target_gone: 0 },
+        }),
+    ).toEqual({
+      source: "kept",
+      incoming: 1,
+      outgoing: 0,
+      entrusted: 2,
+      refusedSettled: 0,
+      refusedGone: 0,
+    });
+  });
+
+  // SHR-DEC-133：メンバーがアイテムを追加できる状態かどうかと、自分が追加した件数。
+  it("reports whether a member can add an item, and how many it added (deleted ones count)", () => {
+    const self = {
+      uid: SECRETS.uid,
+      nickname: SECRETS.nickname,
+      addedItemIds: [SECRETS.itemId, "item-2", "item-3"],
+    } as unknown as MemberDocument;
+    const other = {
+      ...member,
+      addedItemIds: ["item-9"],
+    } as unknown as MemberDocument;
+    const of = (patch: Partial<RoomSyncView>) =>
+      buildSharingDiagnostics(input({ rooms: [view(patch)] })).rooms[0]?.sync
+        ?.memberAdd;
+    expect(of({ memberAdd: "own-limit", members: [other, self] })).toEqual({
+      state: "own-limit",
+      own: 3,
+    });
+    // The account's own document has not arrived yet.
+    expect(of({ memberAdd: "unready", members: [other] })).toEqual({
+      state: "unready",
+      own: 0,
+    });
+    // The host's device: the limits do not concern it.
+    expect(of({ role: "host", members: [other, self] })).toBeNull();
+
+    const text = formatSharingDiagnostics(
+      buildSharingDiagnostics(
+        input({
+          rooms: [view({ memberAdd: "room-limit", members: [other, self] })],
+        }),
+      ),
+    );
+    expect(text).toContain("  アイテムの追加: room-limit / 自分が追加 3件");
+    expect(text).not.toContain(SECRETS.itemId);
   });
 
   it("lists a followed room that has no link", () => {
@@ -266,7 +376,7 @@ describe("formatSharingDiagnostics", () => {
       "共有の診断情報",
       "作成: 2026-12-14T03:10:00.000Z",
       "アプリの版: 87ca1c4",
-      "protocol: sharing-fs-v2",
+      "protocol: sharing-fs-v3",
       "共有の部品: running",
       "保存領域: ready",
       "タブの役割: owner",
@@ -279,6 +389,8 @@ describe("formatSharingDiagnostics", () => {
       "  要確認: conflict 2, held 1, unshareable 0, failed 0, offline 0",
       "  最後のサーバー確認: 2026-12-14T03:04:05.000Z / 上限の待ち: -",
       "  地図の問題: 1件 / 回る順番の問題: あり",
+      "  受け渡し: live / 自分宛て 1件 / 自分から 0件 / 受託 2件 / 断られた操作: handoff_already_settled 2, handoff_target_gone 1",
+      "  アイテムの追加: -",
       "  保存中の変更: queued 1, sending 0, outcome_unknown 1, blocked 1, unreadable 1 / 最も古いもの: 1970-01-01T00:00:01.000Z",
       "[Zz0Yy1…] 役割: host / 結び付け: event-deleted",
       "  同期: このタブでは送受信していません",
@@ -301,11 +413,13 @@ describe("formatSharingDiagnostics", () => {
               linkStop: "identity-mismatch",
               maps: undefined,
               routes: undefined,
+              handoffs: undefined,
             }),
           ],
         }),
       ),
     );
+    expect(text).toContain("受け渡し: -");
     expect(text).toContain("アプリの版: -");
     expect(text).toContain("保存領域: -");
     expect(text).toContain("タブの役割: -");

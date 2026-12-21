@@ -114,6 +114,10 @@ textarea {
   --attention-outline-color: #2563eb;
 }
 
+.attention-outline-purple {
+  --attention-outline-color: #7e22ce;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-attention-outline {
     animation: none;

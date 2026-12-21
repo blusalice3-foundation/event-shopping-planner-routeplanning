@@ -126,7 +126,7 @@ describe("sharingConfig/runtime: the server gate (SHR-FLG-003)", () => {
   it("stops rooms of a protocol version that is no longer accepted (SHR-NFR-004)", async () => {
     await seedRoom(env, { roomId: "room-a", members: ["alice"], items: 1 });
     await seedInvite(env, INVITE_A, "room-a", "host");
-    await setRuntime(env, { protocolVersions: ["sharing-fs-v3"] });
+    await setRuntime(env, { protocolVersions: ["sharing-fs-v4"] });
     await denied(
       updateDoc(
         itemRef(dbOf(env, "alice"), "room-a", "item-0"),
@@ -402,7 +402,7 @@ describe("room state (protocol 4.1, SHR-ROOM-003, SHR-LIFE-003)", () => {
     await denied(
       updateDoc(room, { expiresAt: hoursFromNow(8 * 24), ...stamp() }),
     );
-    await denied(updateDoc(room, { itemCount: 301, ...stamp() }));
+    await denied(updateDoc(room, { itemCount: 601, ...stamp() }));
     await denied(updateDoc(room, { extra: true, ...stamp() }));
     await denied(updateDoc(room, { eventLabel: "renamed" }));
   });
@@ -412,7 +412,7 @@ describe("room state (protocol 4.1, SHR-ROOM-003, SHR-LIFE-003)", () => {
     const room = roomRef(dbOf(env, "host"), "room-a");
     await allowed(updateDoc(room, { eventLabel: "renamed", ...stamp() }));
     await allowed(updateDoc(room, { acceptingMembers: false, ...stamp() }));
-    await allowed(updateDoc(room, { itemCount: 300, ...stamp() }));
+    await allowed(updateDoc(room, { itemCount: 600, ...stamp() }));
     await allowed(
       updateDoc(room, { expiresAt: hoursFromNow(6 * 24), ...stamp() }),
     );

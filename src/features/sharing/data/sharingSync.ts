@@ -26,6 +26,7 @@ import type {
   ExternalItemChanges,
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
+import type { PurchaseStanding } from "../domain/handoffs";
 import {
   isResumableBlock,
   isResumableStop,
@@ -46,6 +47,7 @@ import {
   type RoomPlacementView,
 } from "../domain/otherMemberPlacements";
 import {
+  isRoomOfEarlierProtocol,
   ROOM_SETTINGS,
   SHARING_PROTOCOL_VERSION,
   type MemberDocument,
@@ -58,10 +60,12 @@ import {
   type SharingServerErrorCode,
 } from "../domain/serverErrors";
 import { SHARING_LIMITS } from "../domain/shareability";
+import { buildSharedRoute } from "../domain/sharedMap";
 import {
   compareServerTime,
   isServerTime,
   parseSharedItemFields,
+  readItemCreator,
   sharedItemFieldsEqual,
   toLocalItem,
   toSharedItemFields,
@@ -85,6 +89,7 @@ import {
 import {
   PURCHASE_STATUS_LABELS,
   roomHasEnded,
+  type MemberAddState,
   type PurchaseMark,
   type RoomSyncPhase,
   type RoomSyncView,
@@ -103,6 +108,11 @@ import {
 } from "../types";
 import type { SharingClientSession } from "./sharingClient";
 import {
+  createHandoffSession,
+  type HandoffDependencies,
+  type HandoffSession,
+} from "./sharingHandoffSync";
+import {
   createHostStateSession,
   type HostStateDependencies,
   type HostStateSession,
@@ -115,11 +125,11 @@ import {
 import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 export const MEMBER_CONTENT_NOTICE =
-  "共有中のイベントでは、品目の内容の変更・追加・削除は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更・削除は、共有を作成した人と、そのアイテムを追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
 export const UNSHAREABLE_NOTICE =
   "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
 export const OFFLINE_CONTENT_NOTICE =
-  "サーバーとつながっていない間に行った、品目の内容の変更・追加・削除は、自動では送りません。つながってから、「要確認」で内容を確かめて送ってください。";
+  "サーバーとつながっていない間に行った、アイテムの内容の変更・追加・削除は、自動では送りません。つながってから、「要確認」で内容を確かめて送ってください。";
 
 const HEARTBEAT_MS = 2 * 60_000;
 const RETRY_FIRST_MS = 2_000;
@@ -192,6 +202,8 @@ export interface SharingSyncDependencies {
     | "storeOutbox"
     | "readDeviceSettings"
     | "storeDeviceSettings"
+    | "readMemberAdds"
+    | "storeMemberAdds"
   >;
   /** The signed-in account and the server; null while signed out. */
   session(): SharingClientSession | null;
@@ -220,6 +232,12 @@ export interface SharingSyncDependencies {
     | "readPlacementFilterRooms"
     | "storePlacementFilterRoom"
   >;
+  /**
+   * What the handoffs of items between the members need (protocol 5.11).
+   * With it (and `shared`) the handoff documents of a room are watched while
+   * the room is followed; without it there are no handoffs on this device.
+   */
+  handoffs?: HandoffDependencies;
   now?(): number;
   newId?(): string;
   /** Runs `work` after `ms`; returns the function that cancels it. */
@@ -253,6 +271,13 @@ interface ItemSync {
   /** What a request in progress is writing into the local event. */
   applying: { fields: ItemState; version: number } | null;
 }
+
+/**
+ * How long an item that was let through as a member's add is waited for in
+ * the saved items. A save lands within moments; one that never lands (it
+ * failed) must not count against the member's 50 items for the whole session.
+ */
+const ADMITTED_ADD_WAIT_MS = 60_000;
 
 interface Room {
   roomId: string;
@@ -288,6 +313,30 @@ interface Room {
   membersKnown: boolean;
   lastList: readonly ShoppingItem[] | null;
   lastSeen: Map<string, ShoppingItem>;
+  /**
+   * On a device that is not the host's: the items the check before saving
+   * let through as this account's adds, one item per save, and the server
+   * has not confirmed yet (SHR-ADD-001, SHR-DEC-066, SHR-DEC-067). It is what
+   * tells such an item from one the device may not send: several new items
+   * of one save, and the extra items of an event that was linked to the room
+   * (SHR-ADD-011). Kept in the sharing database, so it holds after a reload.
+   * `at`: when it was let through; `seen`: the saved items held it once.
+   */
+  admitted: Map<string, { at: number; seen: boolean }>;
+  /** The items the account added, as last published (`RoomSyncView`). */
+  ownItemIds: ReadonlySet<string>;
+  /**
+   * When this device's user last changed the purchase state of an item (or
+   * the number bought), by item, in this session: where the user last was
+   * (SHR-DEC-114). Not kept; after a reload the server's records tell.
+   */
+  purchaseChangedAt: Map<string, number>;
+  /**
+   * The purchase state (and the number bought) this device's user last put
+   * an item to in this session, by item: what the next change starts from,
+   * whatever the server holds by then.
+   */
+  purchaseSeen: Map<string, PurchaseStanding>;
   needsApply: Set<string>;
   reapply: Map<string, ItemState>;
   toStore: Map<string, ReplicaRecord>;
@@ -309,12 +358,16 @@ interface Room {
   storeScheduled: boolean;
   burst: { sent: number; synced: number; rejected: number };
   marks: ReadonlyMap<string, PurchaseMark>;
+  /** Who added each item the server holds, as last published. */
+  creators: ReadonlyMap<string, string>;
   marksDirty: boolean;
   lastConfirmedAt: number | null;
   /** The maps and routes of the room; null where they are not shared. */
   shared: MapRouteSession | null;
   /** The host's document of the event's sheet; null on a member's device. */
   hostState: HostStateSession | null;
+  /** The handoffs of the room; null where they are not followed. */
+  handoffs: HandoffSession | null;
   /** The outbox as the sharing database holds it, by operation ID. */
   outbox: Map<string, ReadOutboxRecord>;
   /** The writes of the outbox, one after the other. */
@@ -373,6 +426,8 @@ interface Room {
   placementRestored: PlacementSnapshot | null;
 }
 
+const NO_OWN_ITEMS: ReadonlySet<string> = new Set<string>();
+
 /** A request that got no answer in time. */
 const timedOut = (): SharingServerError => new SharingServerError("network");
 
@@ -386,7 +441,7 @@ const labelOf = (fields: ItemState): string =>
   fields
     ? [fields.circle, fields.title].filter((part) => part !== "").join(" / ") ||
       `${fields.block}-${fields.number}`
-    : "（品目）";
+    : "（アイテム）";
 /** The change an operation carries, without what belongs to one request. */
 const changeOf = (operation: ItemOperation): ItemOperationChange =>
   operation.kind === "delete"
@@ -408,7 +463,11 @@ export function roomStopCode(
   if (!room) return "room_not_found";
   if (!room.memberUids.includes(uid)) return "member_inactive";
   if (room.protocolVersion !== SHARING_PROTOCOL_VERSION)
-    return "protocol_mismatch";
+    // A room of a version before this app's is named as such: updating the
+    // app does not bring it back (SHR-DEC-143).
+    return isRoomOfEarlierProtocol(room.protocolVersion)
+      ? "room_outdated"
+      : "protocol_mismatch";
   if (room.status === "closed") return "room_closed";
   if (room.expiresAt <= now) return "room_expired";
   if (room.status === "initializing") return "room_initializing";
@@ -494,9 +553,51 @@ export function createSharingSync(
     }
     return marks;
   };
+  /**
+   * Who added each item the server holds (SHR-ADD-009). The same object
+   * until its content changes.
+   */
+  const buildCreators = (room: Room): ReadonlyMap<string, string> => {
+    const creators = new Map<string, string>();
+    for (const sync of room.items.values()) {
+      const record = sync.server;
+      if (record && !record.deleted && record.createdByUid)
+        creators.set(sync.itemId, record.createdByUid);
+    }
+    const before = room.creators;
+    if (creators.size !== before.size) return creators;
+    for (const [itemId, uid] of creators)
+      if (before.get(itemId) !== uid) return creators;
+    return before;
+  };
+  /**
+   * The items of the room this device's account added, for the screens and
+   * the check before saving. The same object until its content changes.
+   */
+  const ownItemIdsOf = (room: Room): ReadonlySet<string> => {
+    const ids: string[] = [];
+    for (const sync of room.items.values())
+      if (
+        sync.server
+          ? !sync.server.deleted && sync.server.createdByUid === room.uid
+          : // An add the server has not answered: while the device holds it.
+            room.admitted.has(sync.itemId) && room.lastSeen.has(sync.itemId)
+      )
+        ids.push(sync.itemId);
+    const before = room.ownItemIds;
+    if (ids.length !== before.size || ids.some((id) => !before.has(id)))
+      room.ownItemIds = ids.length ? new Set(ids) : NO_OWN_ITEMS;
+    return room.ownItemIds;
+  };
+  /** Whether a member who is not the host can add an item now (SHR-ADD-005). */
+  const memberAddOf = (room: Room): MemberAddState =>
+    !room.scanned || room.phase === "stopped" || room.linkStop !== null
+      ? "unready"
+      : (addLimit(room) ?? "open");
   const viewOf = (room: Room): RoomSyncView => {
     if (room.marksDirty) {
       room.marks = buildMarks(room);
+      room.creators = buildCreators(room);
       room.marksDirty = false;
     }
     let pendingCount = 0;
@@ -526,7 +627,11 @@ export function createSharingSync(
       attention: [...room.attention.values()],
       members: room.members,
       marks: room.marks,
+      creators: room.creators,
       lastConfirmedAt: room.lastConfirmedAt,
+      ...(room.role === "host"
+        ? {}
+        : { ownItemIds: ownItemIdsOf(room), memberAdd: memberAddOf(room) }),
       ...(room.shared
         ? { maps: room.shared.maps(), routes: room.shared.routes() }
         : {}),
@@ -536,6 +641,7 @@ export function createSharingSync(
             hideOthers: hiddenRooms.has(room.roomId),
           }
         : {}),
+      ...(room.handoffs ? { handoffs: room.handoffs.view() } : {}),
     };
   };
   const publish = (): void => {
@@ -557,11 +663,23 @@ export function createSharingSync(
   // Every notice is kept, muted or not: the screen shows them only when the
   // user opens the panel of the sync state. The setting decides whether the
   // icon marks the news of the other members as unread (2026-12-16).
-  const notify = (text: string, tone: SyncNotice["tone"]): void => {
-    if (notices.some((entry) => entry.text === text)) return;
+  const notify = (
+    text: string,
+    tone: SyncNotice["tone"],
+    about?: Pick<
+      SyncNotice,
+      "roomId" | "announce" | "addedItemId" | "replaceKey"
+    >,
+  ): void => {
+    // The notices this one takes the place of go first, so that the last
+    // state is the one that stays, at the end, even when it was said before.
+    const kept = about?.replaceKey
+      ? notices.filter((entry) => entry.replaceKey !== about.replaceKey)
+      : notices;
+    if (kept.some((entry) => entry.text === text)) return;
     notices = [
-      ...notices.slice(-(NOTICE_LIMIT - 1)),
-      { id: ++noticeSequence, text, tone },
+      ...kept.slice(-(NOTICE_LIMIT - 1)),
+      { id: ++noticeSequence, text, tone, ...about },
     ];
     publish();
   };
@@ -654,6 +772,18 @@ export function createSharingSync(
    * Shows the kept copy: the marks and states of the moment it was made,
    * without the items this device no longer has.
    */
+  /** How the lists and notices of the handoffs name an item of a room. */
+  const itemLabelIn = (room: Room, itemId: string): string =>
+    labelOf(
+      localState(
+        application
+          .readItems(room.eventName)
+          ?.find((item) => item.id === itemId),
+      ) ??
+        room.items.get(itemId)?.view.fields ??
+        null,
+    );
+
   const showRestoredPlacements = (room: Room): void => {
     const snapshot = room.placementRestored;
     if (!snapshot) return;
@@ -827,6 +957,8 @@ export function createSharingSync(
     publish();
     // The moment of the last contact is shown from now on, or no longer.
     schedulePlacements(room, 0);
+    // The handoffs are live, or shown as last received.
+    room.handoffs?.changed();
     // The maps and routes that waited for the server are handled now.
     if (phase === "live" && room.ready) {
       room.shared?.resume();
@@ -990,6 +1122,7 @@ export function createSharingSync(
       updatedAt: record.updatedAt,
       purchaseUpdatedByUid: record.purchaseUpdatedByUid,
       purchaseUpdatedAt: record.purchaseUpdatedAt,
+      createdByUid: record.createdByUid,
     });
     if (room.storeScheduled) return;
     room.storeScheduled = true;
@@ -1020,11 +1153,144 @@ export function createSharingSync(
     sync.queued = [];
     if (!sync.inflight) room.active.delete(sync.itemId);
   };
-  const liveItemCount = (room: Room): number => {
+  /** Whether the room holds the item or is about to: it counts as one. */
+  const countsInRoom = (sync: ItemSync | undefined): boolean =>
+    sync !== undefined &&
+    (serverState(sync) !== null || sync.inflight?.kind === "create");
+  /**
+   * How many items the room holds, with the adds on their way. `except`: an
+   * item that is not counted (the one the question is asked for).
+   */
+  const liveItemCount = (room: Room, except?: ItemSync): number => {
     let count = 0;
     for (const sync of room.items.values())
-      if (serverState(sync) || sync.inflight?.kind === "create") count += 1;
+      if (sync !== except && countsInRoom(sync)) count += 1;
+    // What the check before saving let through and is not counted above: an
+    // add that waits to be sent, or has not been found in the saved items.
+    for (const itemId of room.admitted.keys()) {
+      const sync = room.items.get(itemId);
+      if (!sync || (sync !== except && !sync.server && !countsInRoom(sync)))
+        count += 1;
+    }
     return count;
+  };
+  /** Keeps the list of the member's unconfirmed adds for the next start. */
+  const storeAdmitted = (room: Room): void => {
+    void runtime
+      .storeMemberAdds(room.roomId, room.uid, [...room.admitted.keys()])
+      .catch(() => {
+        // Without the record such an item cannot be sent after a reload; in
+        // this session nothing changes.
+      });
+  };
+  /** The item is no add on its way any more: confirmed, refused or gone. */
+  const forgetAdmitted = (room: Room, itemId: string): void => {
+    if (room.admitted.delete(itemId)) storeAdmitted(room);
+  };
+  /**
+   * Brings the list of unconfirmed adds in line after a look at the saved
+   * items: what the room knows by now, what left the device again, and what
+   * never arrived in the saved items is dropped.
+   */
+  const pruneAdmitted = (room: Room, startup: boolean): void => {
+    if (!room.admitted.size) return;
+    let changed = false;
+    for (const [itemId, entry] of room.admitted) {
+      const here = room.lastSeen.has(itemId);
+      if (here) entry.seen = true;
+      if (
+        room.items.get(itemId)?.server ||
+        (!here &&
+          (startup || entry.seen || now() - entry.at > ADMITTED_ADD_WAIT_MS))
+      ) {
+        room.admitted.delete(itemId);
+        changed = true;
+      }
+    }
+    if (changed) storeAdmitted(room);
+  };
+  /**
+   * Whether the item is one this device's account added to the room: the
+   * server says so, or, before the server has answered, the check before
+   * saving let it through as this account's add. A member who is not the
+   * host changes and deletes such an item as the host does (SHR-ADD-004);
+   * every other item's content is the host's.
+   */
+  const owns = (room: Room, sync: ItemSync): boolean =>
+    sync.server
+      ? sync.server.createdByUid === room.uid
+      : room.admitted.has(sync.itemId);
+  /**
+   * How many items the account has added to the room, deleted ones and
+   * those on their way included (SHR-ADD-005). The member document holds the
+   * list; an add of this session may not be in it yet.
+   */
+  const ownAddedCount = (room: Room, except?: ItemSync): number => {
+    const listed = new Set(
+      room.members.find((member) => member.uid === room.uid)?.addedItemIds,
+    );
+    const ids = new Set(listed);
+    for (const sync of room.items.values())
+      if (
+        sync.server
+          ? sync.server.createdByUid === room.uid
+          : sync.inflight?.kind === "create" ||
+            sync.queued.some((operation) => operation.kind === "create")
+      )
+        ids.add(sync.itemId);
+    for (const itemId of room.admitted.keys()) ids.add(itemId);
+    // Its own add, when it only waits to be sent, is not counted against it.
+    if (except && !except.server && !listed.has(except.itemId))
+      ids.delete(except.itemId);
+    return ids.size;
+  };
+  /**
+   * Whether the room can take one more item, and one more of this account.
+   * `adding`: the item the question is asked for; its own add, when it
+   * waits to be sent, is not counted against it.
+   */
+  const addLimit = (
+    room: Room,
+    adding?: ItemSync,
+  ): "room-limit" | "own-limit" | null =>
+    liveItemCount(room, adding) >= SHARING_LIMITS.roomItemCount
+      ? "room-limit"
+      : room.role !== "host" &&
+          ownAddedCount(room, adding) >= SHARING_LIMITS.memberAddedItemCount
+        ? "own-limit"
+        : null;
+  /**
+   * On a device that is not the host's: whether a change that is more than
+   * the purchase record may go to the room (SHR-ADD-001, SHR-ADD-004,
+   * SHR-ADD-011).
+   *
+   * - An add: an item the check before saving let through as this account's
+   *   add, one item per save, added in the app (`admitMemberAdd`). Several
+   *   such adds may be on their way at once; each is sent by itself. What
+   *   was not let through there (several new items of one save: an import,
+   *   a restored file; the extra items of an event that was linked to the
+   *   room) is not sent.
+   * - A change or a delete: of an item the account added itself. Where the
+   *   item came from stays as it is; the rules refuse a change of it.
+   */
+  const memberMayChange = (
+    room: Room,
+    sync: ItemSync,
+    base: ItemState,
+    local: ItemState,
+  ): boolean => {
+    if (base === null)
+      return (
+        local !== null &&
+        local.source === "app" &&
+        room.admitted.has(sync.itemId)
+      );
+    return (
+      owns(room, sync) &&
+      (local === null ||
+        (local.source === base.source &&
+          local.sheetIdentityFingerprint === base.sheetIdentityFingerprint))
+    );
   };
   const attend = (
     room: Room,
@@ -1033,8 +1299,10 @@ export function createSharingSync(
     device: ItemState,
     changes: readonly ItemFieldChange[],
   ): void => {
+    // What this device may send again: everything on the host's device and
+    // for an item the account added itself, the purchase record otherwise.
     const sendable =
-      room.role === "host"
+      room.role === "host" || owns(room, sync)
         ? changes
         : changes.filter((change) => change.kind === "purchase");
     room.attention.set(sync.itemId, {
@@ -1088,7 +1356,7 @@ export function createSharingSync(
    * this device has a say in it. A raise of the protection is not asked
    * about (SHR-DEV-003). Neither is, on a device that is not the host's, a
    * difference in the fields a device is restored from (SHR-DEV-002): there
-   * the room's values stand.
+   * the room's values stand, except for an item the account added itself.
    */
   const serverHolds = (
     room: Room,
@@ -1096,15 +1364,12 @@ export function createSharingSync(
     changes: readonly ItemFieldChange[],
   ): boolean => {
     const server = serverState(sync);
+    const all = room.role === "host" || owns(room, sync);
     return sameState(
       applyChanges(
         server,
         changes
-          .filter(
-            (change) =>
-              room.role === "host" ||
-              !changesRestoredFieldsOnly(change, server),
-          )
+          .filter((change) => all || !changesRestoredFieldsOnly(change, server))
           .map(withoutRaise),
       ),
       server,
@@ -1152,6 +1417,15 @@ export function createSharingSync(
     scheduleApply(room);
   };
 
+  const standingOf = (state: PurchaseStanding): PurchaseStanding => ({
+    purchaseStatus: state.purchaseStatus,
+    limitedPurchasedQuantity: state.limitedPurchasedQuantity ?? null,
+  });
+  const sameStanding = (a: PurchaseStanding, b: PurchaseStanding): boolean =>
+    a.purchaseStatus === b.purchaseStatus &&
+    (a.limitedPurchasedQuantity ?? null) ===
+      (b.limitedPurchasedQuantity ?? null);
+
   /** A change of this device, found in the saved items: what to send. */
   const generate = (
     room: Room,
@@ -1160,10 +1434,38 @@ export function createSharingSync(
     local: ItemState,
   ): void => {
     let changes = diffItemChanges(base, local);
-    if (room.role !== "host") {
+    if (base !== null && local !== null) {
+      // What the user changed now: from the state the item was last put to
+      // in this session (the server may hold an older one for a while, so a
+      // price alone is no change of the purchase state), or else from what
+      // the server holds.
+      const before = room.purchaseSeen.get(sync.itemId) ?? standingOf(base);
+      const after = standingOf(local);
+      if (!sameStanding(before, after)) {
+        room.purchaseSeen.set(sync.itemId, after);
+        // Where the user last was, as far as the purchase records tell.
+        room.purchaseChangedAt.set(sync.itemId, now());
+        // If the user has dealt with the item once the state rests (it was
+        // bought, sold out or absent), a handoff this account holds it in
+        // trust by is over (SHR-HAND-010), whatever becomes of the change
+        // itself. Putting it off or back to "未購入" is not that
+        // (SHR-DEC-107), neither is buying a part of it (SHR-DEC-122), and
+        // neither is a price or a note alone.
+        room.handoffs?.purchaseChanged(sync.itemId, before, after);
+      }
+    }
+    // A device that is not the host's sends the purchase record, its own add
+    // and the changes of what it added (`sharing-fs-v3`); those go the way
+    // of the host's changes below.
+    const whole =
+      room.role === "host" ||
+      (changes.some((change) => change.kind !== "purchase") &&
+        memberMayChange(room, sync, base, local));
+    if (!whole) {
       const purchases = changes.filter((change) => change.kind === "purchase");
       if (purchases.length !== changes.length) {
-        // Only the host changes the content: this part is undone here.
+        // The content of an item another account added is the host's, and
+        // so is adding several items at once: this part is undone here.
         const kept =
           base &&
           local &&
@@ -1181,13 +1483,21 @@ export function createSharingSync(
         room.needsApply.add(sync.itemId);
         scheduleApply(room);
         if (told) notify(MEMBER_CONTENT_NOTICE, "warning");
+      } else if (sync.revert) {
+        // The content was undone before the purchase record was sent: only
+        // the purchase record differs now, so nothing is left to undo. With
+        // the mark left standing the item would be held to `view` instead of
+        // the server from here on, and would not follow the room any more.
+        sync.revert = false;
       }
     } else if (
       (local !== null && !isValidSharedItem(local)) ||
+      // The room holds 600 items, or this member has added its 50
+      // (SHR-ADD-005): the add is not started.
       (base === null &&
         local !== null &&
         !sync.inflight &&
-        liveItemCount(room) >= SHARING_LIMITS.roomItemCount)
+        addLimit(room, sync) !== null)
     ) {
       hold(room, sync, "unshareable", local, []);
       notify(UNSHAREABLE_NOTICE, "warning");
@@ -1262,6 +1572,16 @@ export function createSharingSync(
       ? applyItemChange(sync.view.fields, sync.inflight)
       : sync.view.fields;
     if (sameState(local, base)) {
+      // The item is back at what the server holds: a change of its purchase
+      // state that is not judged yet ends there.
+      const seen = room.purchaseSeen.get(itemId);
+      if (seen && local) {
+        const after = standingOf(local);
+        if (!sameStanding(seen, after)) {
+          room.purchaseSeen.set(itemId, after);
+          room.handoffs?.purchaseChanged(itemId, null, after);
+        }
+      }
       dropQueued(room, sync);
       sync.revert = false;
       reconcile(room, sync, local);
@@ -1387,6 +1707,7 @@ export function createSharingSync(
       if (!seen.has(itemId)) evaluate(room, itemId, null, startup);
     room.lastSeen = seen;
     room.lastList = list;
+    pruneAdmitted(room, startup);
     publish();
     return true;
   };
@@ -1518,6 +1839,10 @@ export function createSharingSync(
       room.marksDirty = true;
     const local = localState(room.lastSeen.get(sync.itemId));
     room.burst.sent += 1;
+    // The server has answered for the add: taken, it says whose item it is;
+    // not taken, the item is none of this account. Either way only what the
+    // server says of the item counts from now on (`owns`).
+    if (operation.kind === "create") forgetAdmitted(room, sync.itemId);
     if (result.outcome === "conflict" || result.outcome === "invalid") {
       const changes = [operation, ...sync.queued].map(changeOf);
       dropQueued(room, sync);
@@ -1615,6 +1940,37 @@ export function createSharingSync(
   /** Whether the account of the room is still the one logged in. */
   const sameAccount = (room: Room): boolean =>
     dependencies.session()?.uid === room.uid;
+  /**
+   * Why the server refused a write of a handoff that the document itself
+   * allows (protocol 5.11, 8): the room or the membership, as for any other
+   * write; then the other side the offer names, who must be a member of the
+   * room at that moment (SHR-DEC-065).
+   */
+  const handoffRefusal = async (
+    room: Room,
+    error: unknown,
+    counterpartUid: string | null,
+  ): Promise<SharingServerError> => {
+    const cause = await findStopCause(room);
+    if (cause) return new SharingServerError(cause);
+    if (counterpartUid !== null)
+      try {
+        const document = await room.server.getRoom(room.roomId);
+        if (document && !document.memberUids.includes(counterpartUid))
+          return new SharingServerError("handoff_target_gone");
+      } catch {
+        // Not found out: the refusal stays without a reason.
+      }
+    return isSharingServerError(error)
+      ? error
+      : new SharingServerError("not_authorized");
+  };
+  /** No room of that ID is followed here, or it follows no handoffs. */
+  const handoffsUnavailable = (): SharingServerError => {
+    const error = new SharingServerError("network");
+    error.notApplied = true;
+    return error;
+  };
   const sendFailed = async (
     room: Room,
     error: unknown,
@@ -1701,7 +2057,20 @@ export function createSharingSync(
     if (room.quotaUntil !== null && room.quotaUntil > now()) return;
     const operations: ItemOperation[] = [];
     const limit = room.solo ? 1 : ROOM_SETTINGS.itemBatchSize;
-    for (const itemId of room.active) {
+    // A member who is not the host adds one item per request: the write
+    // also changes the account's own member document, which takes one ID at
+    // a time (protocol 5.5). Such an add goes first, by itself.
+    const alone =
+      room.role === "host"
+        ? undefined
+        : [...room.active].find(
+            (itemId) =>
+              (
+                room.items.get(itemId)?.inflight ??
+                room.items.get(itemId)?.queued[0]
+              )?.kind === "create",
+          );
+    for (const itemId of alone === undefined ? room.active : [alone]) {
       const sync = room.items.get(itemId);
       if (!sync) {
         room.active.delete(itemId);
@@ -1770,7 +2139,12 @@ export function createSharingSync(
     try {
       results = await withTimeout(
         room,
-        room.server.commitItemOperations(room.roomId, room.uid, operations),
+        room.server.commitItemOperations(
+          room.roomId,
+          room.uid,
+          operations,
+          room.role,
+        ),
         SEND_TIMEOUT_MS,
         (late) => {
           // The answer came after all: it settles what it names.
@@ -1840,7 +2214,7 @@ export function createSharingSync(
       const name = nameOf(room, uid);
       if (entries.length > 1) {
         notify(
-          `${name}さんが${entries.length}件の品目を変更しました。`,
+          `${name}さんが${entries.length}件のアイテムを変更しました。`,
           "info",
         );
         continue;
@@ -1849,16 +2223,36 @@ export function createSharingSync(
       const label = labelOf(record.fields);
       const kind = record.lastOperationKind;
       const status = record.fields.purchaseStatus;
+      if (kind !== "purchase") {
+        notify(
+          kind === "delete"
+            ? `${name}さんが「${label}」を削除しました。`
+            : kind === "create"
+              ? `${name}さんが「${label}」を追加しました。`
+              : `${name}さんが「${label}」の内容を変更しました。`,
+          "info",
+        );
+        continue;
+      }
+      if (!before || before.fields.purchaseStatus !== status) {
+        // Stepping an item through the statuses leaves one notice, the last
+        // (SHR-DEC-146).
+        notify(
+          `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+          "info",
+          {
+            replaceKey: `purchase-status:${room.roomId}:${record.itemId}:${uid}`,
+          },
+        );
+        continue;
+      }
+      // The status is the same: the count bought of a limited item is told as
+      // such, not as "the price or the memo" (SHR-DEC-145).
+      const bought = record.fields.limitedPurchasedQuantity;
       notify(
-        kind === "delete"
-          ? `${name}さんが「${label}」を削除しました。`
-          : kind === "create"
-            ? `${name}さんが「${label}」を追加しました。`
-            : kind === "content"
-              ? `${name}さんが「${label}」の内容を変更しました。`
-              : before && before.fields.purchaseStatus === status
-                ? `${name}さんが「${label}」の金額またはメモを変更しました。`
-                : `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+        bought !== null && bought !== before.fields.limitedPurchasedQuantity
+          ? `${name}さんが「${label}」の購入数を ${bought}/${record.fields.quantity} に変更しました。`
+          : `${name}さんが「${label}」の金額またはメモを変更しました。`,
         "info",
       );
     }
@@ -1878,6 +2272,8 @@ export function createSharingSync(
       const merged = mergeRecord(sync, record);
       if (merged === "older") continue;
       room.marksDirty = true;
+      // The room knows the item: whose it is, the server says from now on.
+      forgetAdmitted(room, record.itemId);
       if (merged === "newer" && !quiet && record.updatedByUid !== room.uid)
         changed.push({ record, before });
       if (!room.ready) continue;
@@ -1900,6 +2296,8 @@ export function createSharingSync(
     if (changed.length) announce(room, changed);
     // An item that arrived or was deleted gets or loses its mark.
     if (records.length) schedulePlacements(room);
+    // A handoff of an item that arrived is used, one of a deleted item not.
+    if (records.length) room.handoffs?.changed();
     publish();
   };
   const membersArrived = (
@@ -1930,6 +2328,8 @@ export function createSharingSync(
     )
       applyRouteWatch(room);
     schedulePlacements(room);
+    // A handoff whose parties are not all members is not used.
+    room.handoffs?.changed();
     publish();
   };
 
@@ -1965,6 +2365,8 @@ export function createSharingSync(
         .storePlacementSnapshot(room.roomId, null)
         .catch(() => {});
     }
+    // The handoffs stay as last received; they go once the room is over.
+    room.handoffs?.stopped(roomHasEnded(code));
     setPhase(room, "stopped");
     publish();
   }
@@ -2170,6 +2572,7 @@ export function createSharingSync(
       }),
     );
     if (room.shared) room.detach.push(room.shared.connect());
+    if (room.handoffs) room.detach.push(room.handoffs.connect());
   }
   /**
    * A request made anyway (the heartbeat) or for this purpose (one read of
@@ -2278,6 +2681,10 @@ export function createSharingSync(
       membersKnown: false,
       lastList: null,
       lastSeen: new Map(),
+      admitted: new Map(),
+      ownItemIds: NO_OWN_ITEMS,
+      purchaseChangedAt: new Map(),
+      purchaseSeen: new Map(),
       needsApply: new Set(),
       reapply: new Map(),
       toStore: new Map(),
@@ -2297,10 +2704,12 @@ export function createSharingSync(
       storeScheduled: false,
       burst: { sent: 0, synced: 0, rejected: 0 },
       marks: new Map(),
+      creators: new Map(),
       marksDirty: false,
       lastConfirmedAt: null,
       shared: null,
       hostState: null,
+      handoffs: null,
       outbox: new Map(),
       outboxWork: Promise.resolve(),
       outboxScheduled: false,
@@ -2352,7 +2761,10 @@ export function createSharingSync(
           routesWatched: (delivered) => {
             if (delivered) contacted(room);
             schedulePlacements(room);
+            // Whether a member holds an item is read from these routes.
+            room.handoffs?.changed();
           },
+          daysChanged: () => room.handoffs?.changed(),
         },
         { ...dependencies.shared, newId },
       );
@@ -2375,6 +2787,61 @@ export function createSharingSync(
           retryWait,
         },
         dependencies.hostState,
+      );
+    if (dependencies.handoffs && room.shared)
+      room.handoffs = createHandoffSession(
+        {
+          roomId: room.roomId,
+          eventName: room.eventName,
+          uid: room.uid,
+          server: room.server,
+          live: () => room.alive && room.ready && room.phase === "live",
+          notify: (text, announce, addedItemId) =>
+            notify(text, "info", {
+              roomId: room.roomId,
+              announce,
+              ...(addedItemId === undefined ? {} : { addedItemId }),
+            }),
+          itemLabel: (itemId) => itemLabelIn(room, itemId),
+          now,
+          later: (work, ms) => void later(room, work, ms),
+          publish,
+          listenerFailed: (error) => void connectionFailed(room, error),
+          members: () => (room.membersKnown ? room.members : null),
+          itemState: (itemId) => {
+            const sync = room.items.get(itemId);
+            if (sync?.server) return sync.server.deleted ? "deleted" : "here";
+            return sync?.view.fields ? "here" : "unknown";
+          },
+          hasItem: (itemId) =>
+            application
+              .readItems(room.eventName)
+              ?.some((item) => item.id === itemId) ?? false,
+          days: () => room.shared?.sharedDays() ?? null,
+          routeCompared: (dayKey) =>
+            room.shared?.routeCompared(dayKey) ?? false,
+          holds: (memberUid, dayKey, itemId) => {
+            if (memberUid === room.uid) {
+              const source = dependencies.shared?.application.readEventMaps(
+                room.eventName,
+              );
+              return source
+                ? (buildSharedRoute(source, dayKey)?.itemIds.includes(itemId) ??
+                    false)
+                : null;
+            }
+            const routes = room.shared?.routes().watched.get(memberUid);
+            return routes
+              ? routes.some(
+                  (route) =>
+                    route.dayKey === dayKey && route.itemIds.includes(itemId),
+                )
+              : null;
+          },
+          refusalCause: (error, counterpartUid) =>
+            handoffRefusal(room, error, counterpartUid),
+        },
+        dependencies.handoffs,
       );
     rooms.set(room.roomId, room);
     publish();
@@ -2412,6 +2879,8 @@ export function createSharingSync(
             purchaseUpdatedAt: record.purchaseUpdatedAt ?? null,
             lastOperationId: "",
             lastOperationKind: "create",
+            // Absent on a record from before `sharing-fs-v3`: not known.
+            createdByUid: readItemCreator(record.createdByUid) ?? null,
           };
         }
       } catch {
@@ -2470,6 +2939,22 @@ export function createSharingSync(
         // and shown to the user before anything is sent.
       }
       if (!room.alive) return;
+      if (room.role !== "host") {
+        try {
+          // The adds of this account the room had not confirmed when the
+          // tab ended (SHR-DEC-066): they stay this account's adds.
+          const at = now();
+          for (const itemId of await runtime.readMemberAdds(
+            room.roomId,
+            room.uid,
+          ))
+            room.admitted.set(itemId, { at, seen: false });
+        } catch {
+          // Without the record such an item is shown like the extra item of
+          // a linked event, and is not sent.
+        }
+        if (!room.alive) return;
+      }
       room.marksDirty = true;
       // The event is compared with the stored records and the outbox now
       // (design 10.2): what differs is shown, and what the user changes from
@@ -2605,6 +3090,8 @@ export function createSharingSync(
         // Looked at after the screen has been updated, not inside the save.
         if (placementStore && room.shared && !room.linkStop)
           later(room, () => noteOwnExecute(room, true), 0);
+        // The items and the execute lists of this device may have changed.
+        room.handoffs?.changed();
         if ((!room.scanned && !room.linkStop) || room.scanScheduled) continue;
         const list = Object.prototype.hasOwnProperty.call(
           eventLists,
@@ -2668,6 +3155,21 @@ export function createSharingSync(
         reconcile(room, sync, local);
       }
       publish();
+    },
+    admitMemberAdd(eventName, itemId) {
+      let room: Room | undefined;
+      for (const candidate of rooms.values())
+        if (candidate.eventName === eventName) room = candidate;
+      if (!room || room.role === "host") return "unready";
+      // Asked again for the same save: the answer stands.
+      if (room.admitted.has(itemId)) return "open";
+      // What was let through and never saved gives its place back.
+      pruneAdmitted(room, false);
+      const state = memberAddOf(room);
+      if (state !== "open") return state;
+      room.admitted.set(itemId, { at: now(), seen: false });
+      storeAdmitted(room);
+      return "open";
     },
     dismissNotice(id) {
       notices = notices.filter((notice) => notice.id !== id);
@@ -2745,6 +3247,60 @@ export function createSharingSync(
     answerRouteRestore: (roomId, choice) =>
       rooms.get(roomId)?.shared?.answerRouteRestore(choice) ??
       Promise.resolve(),
+    proposeHandoff: (roomId, offer) =>
+      rooms.get(roomId)?.handoffs?.propose(offer) ??
+      Promise.reject(handoffsUnavailable()),
+    answerHandoff: (roomId, handoffId, step) =>
+      rooms.get(roomId)?.handoffs?.answer(handoffId, step) ??
+      Promise.reject(handoffsUnavailable()),
+    handoffItemLabel(roomId, itemId) {
+      const room = rooms.get(roomId);
+      return room ? itemLabelIn(room, itemId) : labelOf(null);
+    },
+    keepEntrusted: (roomId, kept) =>
+      rooms.get(roomId)?.handoffs?.keepEntrusted(kept),
+    lastPurchaseChangedItem(roomId, itemIds) {
+      const room = rooms.get(roomId);
+      if (!room) return null;
+      const newestOf = (timeOf: (itemId: string) => number): string | null => {
+        let found: string | null = null;
+        let newest = 0;
+        for (const itemId of itemIds) {
+          const at = timeOf(itemId);
+          if (at > newest) {
+            newest = at;
+            found = itemId;
+          }
+        }
+        return found;
+      };
+      // What this device's user did in this session tells it exactly. Before
+      // the first such change (after a reload), the server's records: the
+      // account's last change of a purchase record, which a price or a note
+      // moves as well.
+      return (
+        newestOf((itemId) => room.purchaseChangedAt.get(itemId) ?? 0) ??
+        newestOf((itemId) => {
+          const record = room.items.get(itemId)?.server;
+          return record &&
+            !record.deleted &&
+            record.purchaseUpdatedByUid === room.uid
+            ? (record.purchaseUpdatedAt ?? 0)
+            : 0;
+        })
+      );
+    },
+    handoffDayOf(roomId, itemId) {
+      const room = rooms.get(roomId);
+      const source = room?.handoffs
+        ? dependencies.shared?.application.readEventMaps(room.eventName)
+        : null;
+      if (!room?.shared || !source) return null;
+      for (const dayKey of room.shared.sharedDays() ?? [])
+        if (buildSharedRoute(source, dayKey)?.itemIds.includes(itemId))
+          return dayKey;
+      return null;
+    },
     stop() {
       stopped = true;
       releaseRuntime();

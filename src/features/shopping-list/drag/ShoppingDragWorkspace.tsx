@@ -12,6 +12,10 @@ import ReactDOM from "react-dom";
 import { buildMovePlan } from "../../lists/domain/movePlan";
 import { retainActivatedViewportContent } from "../renderers/ViewportContent";
 import {
+  findListScrollContainer,
+  resolveListViewportBounds,
+} from "../scroll/listScrollContainer";
+import {
   buildExecutionPlacementVisitKey,
   projectExecutionPlacementVisits,
 } from "../../../utils/executionPlacement";
@@ -310,6 +314,28 @@ function createWorkspace(
     decorationKey = "";
     dragStatus = null;
   };
+  // 一覧の行が見える縦の範囲。画面全体ではヘッダーの下からフッターの上まで。
+  // 編集モードでは、さらに列の入れ物の見えている範囲に限る。
+  const listViewportBounds = (element: Element) => {
+    const { appHeaderHeight, footerHeight } = document.documentElement.dataset;
+    return resolveListViewportBounds(element, {
+      top: Math.max(0, Number.parseFloat(appHeaderHeight ?? "") || 0),
+      bottom:
+        window.innerHeight -
+        Math.max(0, Number.parseFloat(footerHeight ?? "") || 0),
+    });
+  };
+  // 行が、見える範囲の外にあるか（「画面外の…を含みます」の案内に使う）。
+  const isOutsideListViewport = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    const container = findListScrollContainer(element);
+    if (!container) return rect.bottom < 0 || rect.top > window.innerHeight;
+    const bounds = container.getBoundingClientRect();
+    return (
+      rect.bottom < Math.max(0, bounds.top) ||
+      rect.top > Math.min(window.innerHeight, bounds.bottom)
+    );
+  };
   const isGuidedTargetVisible = (target: string) => {
     if (
       suggestionGuide?.target !== target ||
@@ -317,11 +343,7 @@ function createWorkspace(
     )
       return false;
     const bounds = suggestionGuide.element.getBoundingClientRect();
-    const { appHeaderHeight, footerHeight } = document.documentElement.dataset;
-    const top = Math.max(0, Number.parseFloat(appHeaderHeight ?? "") || 0);
-    const bottom =
-      window.innerHeight -
-      Math.max(0, Number.parseFloat(footerHeight ?? "") || 0);
+    const { top, bottom } = listViewportBounds(suggestionGuide.element);
     return (
       bounds.bottom > top &&
       bounds.top < bottom &&
@@ -352,13 +374,10 @@ function createWorkspace(
     );
     element.dataset.layoutMaxWidth = `${width / scaleX}px`;
     element.dataset.layoutLeft = `${(left - bounds.left) / scaleX}px`;
-    const { appHeaderHeight, footerHeight } = document.documentElement.dataset;
-    const topLimit = (Number.parseFloat(appHeaderHeight ?? "") || 0) + margin;
+    const viewport = listViewportBounds(root);
+    const topLimit = viewport.top + margin;
     const bottomLimit =
-      window.innerHeight -
-      (Number.parseFloat(footerHeight ?? "") || 0) -
-      element.offsetHeight * scaleY -
-      margin;
+      viewport.bottom - element.offsetHeight * scaleY - margin;
     const top = Math.max(
       margin,
       Math.min(Math.max(bounds.top, topLimit), bottomLimit),
@@ -653,7 +672,7 @@ function createWorkspace(
       });
       if (unresolved) {
         reportRejection(
-          "所属の確認が必要です。品目の編集画面で所属を確認してから、もう一度ドラッグしてください。",
+          "所属の確認が必要です。アイテムの編集画面で所属を確認してから、もう一度ドラッグしてください。",
         );
         list.resolveMembership?.(unresolved.id);
         return null;
@@ -669,7 +688,7 @@ function createWorkspace(
       );
       rejectionReason = shoppingDragHasSingleGroup(requested, list.presentation)
         ? ""
-        : "異なるホール・優先度の品目をまとめてドラッグできません。同じ所属・優先度で選び直してください。";
+        : "異なるホール・優先度のアイテムをまとめてドラッグできません。同じ所属・優先度で選び直してください。";
       if (rejectionReason) reportRejection(rejectionReason);
       const token = Symbol("shopping-drag");
       const context: ShoppingDragMoveContext = {
@@ -995,7 +1014,7 @@ function createWorkspace(
           list,
           `guide:${target ?? "none"}`,
           suggestion
-            ? `${suggestion.mergeVisits.length ? `既存の${suggestion.mergeVisits.length}訪問の末尾へ合流します。${!destination || destination.last.getBoundingClientRect().top > window.innerHeight || destination.last.getBoundingClientRect().bottom < 0 ? "画面外の合流先を含みます。" : ""}` : ""}正しい所属・優先度の挿入先へ案内しています。表示された位置へドラッグしてから離してください。`
+            ? `${suggestion.mergeVisits.length ? `既存の${suggestion.mergeVisits.length}訪問の末尾へ合流します。${!destination || isOutsideListViewport(destination.last) ? "画面外の合流先を含みます。" : ""}` : ""}正しい所属・優先度の挿入先へ案内しています。表示された位置へドラッグしてから離してください。`
             : "この境界には移動できません。ホール・優先度のまとまりを維持できる位置を選んでください。",
           destination
             ? [
@@ -1053,11 +1072,8 @@ function createWorkspace(
               offscreen = true;
               return;
             }
-            if (destination) {
-              const rect = destination.last.getBoundingClientRect();
-              if (rect.bottom < 0 || rect.top > window.innerHeight)
-                offscreen = true;
-            }
+            if (destination && isOutsideListViewport(destination.last))
+              offscreen = true;
             lines.push({
               element: destination?.last ?? list.root()!,
               edge: "after",
@@ -1078,8 +1094,7 @@ function createWorkspace(
           offscreen = true;
           return;
         }
-        const rect = destination.last.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > window.innerHeight) offscreen = true;
+        if (isOutsideListViewport(destination.last)) offscreen = true;
         lines.push({ element: destination.last, edge: "after", kind: "merge" });
       });
       const text =
@@ -1156,7 +1171,7 @@ function createWorkspace(
       const point = hoverPoint;
       if (!point || point.column !== column) {
         reportRejection(
-          "配置先を確認できませんでした。品目は移動していません。有効な位置でもう一度ドラッグしてください。",
+          "配置先を確認できませんでした。アイテムは移動していません。有効な位置でもう一度ドラッグしてください。",
         );
         workspace.clear(active.context.token);
         return;
@@ -1166,7 +1181,7 @@ function createWorkspace(
       const source = active;
       if (!target)
         reportRejection(
-          "配置先を確認できませんでした。品目は移動していません。有効な位置でもう一度ドラッグしてください。",
+          "配置先を確認できませんでした。アイテムは移動していません。有効な位置でもう一度ドラッグしてください。",
         );
       if (target?.column === column && !target.noop)
         lists

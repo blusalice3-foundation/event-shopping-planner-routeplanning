@@ -9,6 +9,12 @@ export type SharingServerErrorCode =
   | "not_authenticated"
   | "sharing_disabled"
   | "protocol_mismatch"
+  /**
+   * The room was made by a version of the protocol before this app's own (the
+   * client's conclusion from the room document). Updating the app does not
+   * help: the host ends the room (SHR-DEC-143).
+   */
+  | "room_outdated"
   | "room_not_found"
   | "room_initializing"
   | "room_closed"
@@ -24,7 +30,20 @@ export type SharingServerErrorCode =
   | "invalid_request"
   | "quota_exceeded"
   | "network"
-  | "host_must_close_room";
+  | "host_must_close_room"
+  /**
+   * A step of a handoff found the offer in a state it cannot start from:
+   * someone else accepted first, it was cancelled or declined, or an offer
+   * for the same holder and item is still open or not dealt with
+   * (`sharing-fs-v3`, SHR-DEC-060, SHR-DEC-064).
+   */
+  | "handoff_already_settled"
+  /** The other member, the item or the offer itself is no longer there. */
+  | "handoff_target_gone";
+
+/** Also shown as the state of such a room on its own screen. */
+export const ROOM_OUTDATED_TEXT =
+  "この共有ルームは、前の版のアプリで作られたため、いまのアプリでは続けられません。作成した人が「共有を終了する」で終了してから、新しく共有を始めてください。この端末のイベントは、そのまま残ります。";
 
 const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
   not_authenticated: "ログインが必要です。",
@@ -32,6 +51,7 @@ const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
     "共有の受付を、運用側で止めています。時間をおいて、もう一度お試しください。",
   protocol_mismatch:
     "このアプリの版では、この共有を扱えません。アプリを更新してから、もう一度お試しください。",
+  room_outdated: ROOM_OUTDATED_TEXT,
   room_not_found: "共有ルームが見つかりません。",
   room_initializing:
     "この共有ルームは、まだ作成の途中です。作成した人の準備が終わるまでお待ちください。",
@@ -57,6 +77,10 @@ const DEFAULT_TEXT: Readonly<Record<SharingServerErrorCode, string>> = {
     "サーバーと通信できませんでした。通信の状態を確かめて、もう一度お試しください。",
   host_must_close_room:
     "作成した人は退出できません。共有ルームを終了してください。",
+  handoff_already_settled:
+    "この受け渡しは、すでに決まっています（ほかの人が先に受けた、取り消された、断られた、または、まだ終わっていない受け渡しがあります）。",
+  handoff_target_gone:
+    "受け渡しの相手、アイテム、または申し出が、見つかりません（退出した、削除された、などの場合です）。",
 };
 
 /** The sentence for a code alone (a room that stopped for that reason). */

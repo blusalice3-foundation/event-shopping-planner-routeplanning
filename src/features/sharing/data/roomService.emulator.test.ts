@@ -23,6 +23,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ShoppingItem } from "../../../types/item";
 import { ROOM_SETTINGS } from "../domain/roomDocuments";
+import { SHARING_LIMITS } from "../domain/shareability";
 import { createFirebaseSharingApi } from "./firebaseSharingApi";
 import {
   closeRoom,
@@ -82,7 +83,7 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
   const setGate = (over: Record<string, unknown> = {}) =>
     admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v2"],
+        protocolVersions: ["sharing-fs-v3"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,
@@ -183,6 +184,8 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
       [
         "block",
         "circle",
+        // sharing-fs-v3: who added the item (the host, for a room's first items).
+        "createdByUid",
         "deleted",
         "eventDate",
         "lastOperationId",
@@ -206,14 +209,55 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
         "url",
       ].sort(),
     );
+    expect(stored?.createdByUid).toBe("host");
     expect(
       await read(`sharingRooms/${created.roomId}/members/host`),
-    ).toMatchObject({ nickname: "ほすと", role: "host" });
+    ).toMatchObject({ nickname: "ほすと", role: "host", addedItemIds: [] });
     expect(await listAccountRooms(host)).toEqual({
       hostedRoomIds: [created.roomId],
       joinedRoomIds: [created.roomId],
     });
   });
+
+  // SHR-DEC-002: a room holds 600 items. The rules hold the same number.
+  it("opens a room with as many items as a room holds, and lets a member read them all", async () => {
+    const limit = SHARING_LIMITS.roomItemCount;
+    expect(limit).toBe(600);
+    const host = contextOf("host");
+    const progress: number[] = [];
+    const created = await createRoom(
+      host,
+      { eventLabel: "夏の即売会", items: items(limit), nickname: "ほすと" },
+      { onProgress: (registered) => progress.push(registered) },
+    );
+    expect(progress).toEqual([100, 200, 300, 400, 500, 600]);
+    expect(await read(`sharingRooms/${created.roomId}`)).toMatchObject({
+      status: "open",
+      itemCount: limit,
+    });
+    expect(await countOf(`sharingRooms/${created.roomId}/items`)).toBe(limit);
+
+    const invite = await issueInvite(host, created.roomId);
+    const member = contextOf("member");
+    expect((await previewInvite(member, invite.inviteId)).invite).toMatchObject(
+      { itemCount: limit },
+    );
+    await joinRoom(member, invite.inviteId, "めんばー");
+    const snapshot = await fetchRoom(member, created.roomId);
+    expect(snapshot.phase).toBe("open");
+    expect(snapshot.items).toHaveLength(limit);
+    expect(snapshot.records).toHaveLength(limit);
+
+    // One more than a room holds: refused on the device, nothing is written.
+    await expect(
+      createRoom(contextOf("other"), {
+        eventLabel: "多すぎる",
+        items: items(limit + 1),
+        nickname: "べつ",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(await read("sharingUsers/other")).toBeUndefined();
+  }, 120_000);
 
   it("shows the invite, joins once and reads the room from a second device", async () => {
     const host = contextOf("host");
@@ -514,6 +558,115 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
     expect(ended.items).toBeNull();
     await leaveRoom(stayer, roomId);
     expect((await listAccountRooms(stayer)).joinedRoomIds).toEqual([]);
+  });
+
+  // SHR-HAND-016：退出、remove、終了で、申し出の文書がサーバーから消える（実際のrules）。
+  it("takes the handoffs off the server with a member who leaves or is taken out, and all of them when the room ends", async () => {
+    const host = contextOf("host");
+    const { roomId, invite } = await openRoomOf(host, 3);
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((uid) => contextOf(uid));
+    for (const [index, member] of [a, b, c, d].entries())
+      await joinRoom(member, invite.inviteId, `め${index}`);
+    const handoffIds = async (): Promise<string[]> => {
+      let ids: string[] = [];
+      await admin(async (db) => {
+        ids = (
+          await getDocs(collection(db, `sharingRooms/${roomId}/handoffs`))
+        ).docs.map((entry) => entry.id);
+      });
+      return ids.sort();
+    };
+    const give = (itemId: string, takerUid: string | null) =>
+      ({ kind: "give", itemId, dayKey: "1日目", takerUid }) as const;
+
+    // "a" holds an offer of its own, is named by "b"'s offer, and accepted
+    // the host's offer to anyone (it is in `respondedByUid` only).
+    await a.server.proposeHandoff(roomId, "a", give("item-0", "host"));
+    await b.server.proposeHandoff(roomId, "b", give("item-1", "a"));
+    await host.server.proposeHandoff(roomId, "host", give("item-2", null));
+    await a.server.changeHandoff(roomId, "a", "host_item-2", "accept");
+    // Between the others.
+    await c.server.proposeHandoff(roomId, "c", {
+      kind: "take",
+      itemId: "item-0",
+      dayKey: "1日目",
+      holderUid: "host",
+    });
+    await b.server.proposeHandoff(roomId, "b", give("item-2", "c"));
+    await b.server.proposeHandoff(roomId, "b", give("item-0", "host"));
+    await d.server.proposeHandoff(roomId, "d", give("item-0", "host"));
+    expect(await handoffIds()).toEqual([
+      "a_item-0",
+      "b_item-0",
+      "b_item-1",
+      "b_item-2",
+      "d_item-0",
+      "host_item-0",
+      "host_item-2",
+    ]);
+
+    await leaveRoom(a, roomId);
+    expect(await handoffIds()).toEqual([
+      "b_item-0",
+      "b_item-2",
+      "d_item-0",
+      "host_item-0",
+    ]);
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual([
+      "host",
+      "b",
+      "c",
+      "d",
+    ]);
+
+    // A handoff that went between the list and the write: the rules refuse
+    // a member's delete of a document that is not there, and with it the
+    // whole write. The handoffs are listed again and the member leaves.
+    const real = serverOf("d");
+    let lists = 0;
+    const stale = contextOf("d", {
+      ...real,
+      listHandoffs: async (room) => {
+        const entries = await real.listHandoffs(room);
+        lists += 1;
+        const [first] = entries.filter((entry) => entry.handoff);
+        return lists === 1 && first?.handoff
+          ? [
+              ...entries,
+              {
+                handoffId: "d_item-9",
+                handoff: {
+                  ...first.handoff,
+                  handoffId: "d_item-9",
+                  itemId: "item-9",
+                  holderUid: "d",
+                  createdByUid: "d",
+                },
+              },
+            ]
+          : entries;
+      },
+    });
+    await leaveRoom(stale, roomId);
+    expect(lists).toBe(2);
+    expect(await handoffIds()).toEqual(["b_item-0", "b_item-2", "host_item-0"]);
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual([
+      "host",
+      "b",
+      "c",
+    ]);
+
+    // The host takes "c" out: the handoffs that name "c" go in that write.
+    await removeMember(host, roomId, "c");
+    expect(await handoffIds()).toEqual(["b_item-0"]);
+    // "b" can offer the item again that "c" was offered.
+    await b.server.proposeHandoff(roomId, "b", give("item-2", "host"));
+
+    await closeRoom(host, roomId);
+    expect(await handoffIds()).toEqual([]);
+    expect(await countOf(`sharingRooms/${roomId}/members`)).toBe(0);
+    // Ending again finds nothing left to do.
+    await closeRoom(host, roomId);
   });
 
   it("ends a room that never opened and replaces an invite", async () => {

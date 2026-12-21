@@ -277,7 +277,7 @@ export function confirmChangedFieldConflicts(
   if (!conflicts.length) return plan;
   const labels: Record<string, string> = {
     remarks: "メモ",
-    title: "品目名",
+    title: "アイテム名",
     circle: "サークル",
     price: "金額",
     quantity: "数量",
@@ -286,7 +286,7 @@ export function confirmChangedFieldConflicts(
     block: "ブロック",
     number: "番号",
     priorityLevel: "優先度",
-    eventLists: "品目",
+    eventLists: "アイテム",
     eventMetadata: "イベント情報",
     dayModes: "日付別モード",
     executeModeItems: "実行列",
@@ -1568,7 +1568,7 @@ function planProjectedMutationAfterMerge(
         ],
       ),
     );
-    const itemLabel = (id: string) => itemNames.get(id) ?? "削除済みの品目";
+    const itemLabel = (id: string) => itemNames.get(id) ?? "削除済みのアイテム";
     const scope = `${day} / ${mapKey ?? "マップなし"}`;
     const beforeHalls = getContextHalls(
       recordEntry(source.hallDefinitions, eventName) as Record<

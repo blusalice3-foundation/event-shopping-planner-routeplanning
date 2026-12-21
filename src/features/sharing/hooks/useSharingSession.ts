@@ -43,6 +43,7 @@ export type { SharingClientState } from "../data/sharingClient";
 export {
   useRoomAttentionCount,
   useRoomCanSend,
+  useRoomHandoffs,
   useRoomMembers,
   useRoomUnsentFate,
   type RoomUnsentFate,

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { dragPerformanceItemCount } from "./performance-item-counts";
 import { summarizePerformanceSamples } from "./performance-summary";
 import {
   shoppingEvidenceIdentity,
@@ -198,7 +199,7 @@ function performanceFixture(count: number) {
   return backup;
 }
 // Independent load guard for the narrowly authorized fixture revision.
-for (const count of [150, 500])
+for (const count of [dragPerformanceItemCount, 150, 500])
   test(`same-hall drag fixture preserves original load: ${count}`, () => {
     const original = fixture(count);
     const revised = performanceFixture(count);
@@ -437,6 +438,13 @@ async function hover(
         __dragTransfer: DataTransfer;
         __dragSource: string;
       };
+      // 2026-12-20（AGENTS.md）：編集モードは、列ごとの入れ物の中でスクロールする。
+      // window ではなく、対象の行がある列の入れ物のスクロールを見る・動かす。
+      // 入れ物が無い画面（変更前の build）では、従来どおり window を使う。
+      const columnScroller = (element: Element | null | undefined) =>
+        element?.closest<HTMLElement>("[data-list-scroll-container]") ?? null;
+      const scrollTopOf = (element: Element | null | undefined) =>
+        columnScroller(element)?.scrollTop ?? window.scrollY;
       const itemElement = (itemId: string): HTMLElement | null => {
         const card = document.querySelector<HTMLElement>(
           `[data-item-id=${JSON.stringify(itemId)}]:not([data-space-group-key])`,
@@ -468,7 +476,7 @@ async function hover(
             ? top.top + Math.max(4, (bottom.bottom - top.top) * 0.25)
             : top.top + Math.max(6, (bottom.bottom - top.top) * 0.75);
         const x = top.left + 20;
-        const viewportScroll = { x: window.scrollX, y: window.scrollY };
+        const viewportScroll = { x: window.scrollX, y: scrollTopOf(root) };
         return {
           target,
           root,
@@ -521,7 +529,11 @@ async function hover(
         after: { x: number; y: number; scrollY: number };
       } | null = null;
       if (!pointExposed(ready)) {
-        const before = { x: ready.x, y: ready.y, scrollY: window.scrollY };
+        const before = {
+          x: ready.x,
+          y: ready.y,
+          scrollY: scrollTopOf(ready.root),
+        };
         const rowKey = `item:${JSON.stringify(id)}`;
         const slot = document.querySelector<HTMLElement>(
           `[data-row-key=${JSON.stringify(rowKey)}], [data-viewport-row-key=${JSON.stringify(rowKey)}]`,
@@ -569,12 +581,16 @@ async function hover(
             visibilityPreparation = {
               frames: frame,
               before,
-              after: { x: current.x, y: current.y, scrollY: window.scrollY },
+              after: {
+                x: current.x,
+                y: current.y,
+                scrollY: scrollTopOf(current.root),
+              },
             };
             stable = true;
             break;
           }
-          // Window auto-scroll moves viewport coordinates without moving the target.
+          // Auto-scroll moves viewport coordinates without moving the target.
           previousDocumentPoint = current.documentPoint;
         }
         if (!stable) {
@@ -620,7 +636,9 @@ async function hover(
             lastRead && typeof document.elementFromPoint === "function"
               ? document.elementFromPoint(lastRead.x, lastRead.y)
               : null;
-          const scrolling = document.scrollingElement;
+          const scrolling =
+            columnScroller(lastRead?.root ?? ready.root) ??
+            document.scrollingElement;
           const readinessFailure = {
             requested: { id, edge, grouped, input, scroll },
             limits: { maximumReadinessFrames: 60, requiredStableFrames: 2 },
@@ -642,7 +660,7 @@ async function hover(
               width: window.innerWidth,
               height: window.innerHeight,
               scrollX: window.scrollX,
-              scrollY: window.scrollY,
+              scrollY: scrollTopOf(lastRead?.root ?? ready.root),
               scrollHeight: scrolling?.scrollHeight ?? null,
               clientHeight: scrolling?.clientHeight ?? null,
               maxScrollY: scrolling
@@ -659,9 +677,13 @@ async function hover(
         }
       }
       const { target, root, header, owner, top, next, bottom, x, y } = ready;
-      const scrollBefore = window.scrollY;
+      const scroller = columnScroller(root);
+      const scrollBefore = scrollTopOf(root);
       const began = performance.now();
-      if (scroll) window.scrollBy(0, scroll);
+      if (scroll) {
+        if (scroller) scroller.scrollTop += scroll;
+        else window.scrollBy(0, scroll);
+      }
       if (input === "native")
         target.dispatchEvent(
           new DragEvent("dragover", {
@@ -699,7 +721,7 @@ async function hover(
         ms,
         // Reuse the dispatched coordinates; no additional geometry reads.
         inputPoint: { x, y },
-        viewportScroll: { before: scrollBefore, after: window.scrollY },
+        viewportScroll: { before: scrollBefore, after: scrollTopOf(root) },
         visibilityPreparation,
         status: root.querySelector<HTMLElement>("[data-shopping-drag-status]")
           ?.dataset.shoppingDragStatus,
@@ -803,10 +825,10 @@ async function hover(
           header: describe(document.querySelector("header")),
           viewport: {
             scrollX: window.scrollX,
-            scrollY: window.scrollY,
+            scrollY: scrollTopOf(root),
             width: window.innerWidth,
             height: window.innerHeight,
-            scrollHeight: document.documentElement.scrollHeight,
+            scrollHeight: (scroller ?? document.documentElement).scrollHeight,
             devicePixelRatio: window.devicePixelRatio,
             visual: window.visualViewport
               ? {
@@ -860,6 +882,17 @@ async function autoScroll(page: Page, input: Input) {
     const root = document.querySelector<HTMLElement>(
       '[data-shopping-drag-column="execute"]',
     )!;
+    // 2026-12-20（AGENTS.md）：編集モードは、列ごとの入れ物の中でスクロールする。
+    // 自動スクロールは、実行列の入れ物の下の端で起き、その入れ物が動く。
+    // 入れ物が無い画面（変更前の build）では、従来どおり window を見る。
+    const scroller = root.closest<HTMLElement>("[data-list-scroll-container]");
+    const scrollerRect = scroller?.getBoundingClientRect() ?? null;
+    const visibleTop = scrollerRect ? Math.max(0, scrollerRect.top) : 0;
+    const visibleBottom = scrollerRect
+      ? Math.min(window.innerHeight, scrollerRect.bottom)
+      : window.innerHeight;
+    const readScroll = () => scroller?.scrollTop ?? window.scrollY;
+    const scrollEventTarget: HTMLElement | Window = scroller ?? window;
     let x = 0;
     let y = 0;
     let target: HTMLElement | null = null;
@@ -867,8 +900,8 @@ async function autoScroll(page: Page, input: Input) {
       "[data-item-id]:not([data-space-group-key])",
     )) {
       const rect = card.getBoundingClientRect();
-      const top = Math.max(rect.top + 4, window.innerHeight - 95);
-      const bottom = Math.min(rect.bottom - 4, window.innerHeight - 5);
+      const top = Math.max(rect.top + 4, visibleBottom - 95);
+      const bottom = Math.min(rect.bottom - 4, visibleBottom - 5);
       if (bottom < top || rect.width <= 0) continue;
       const cardX = rect.left + Math.min(20, rect.width / 2);
       const cardY = (top + bottom) / 2;
@@ -890,7 +923,7 @@ async function autoScroll(page: Page, input: Input) {
     )!;
     if (!source && input === "touch")
       throw new Error("Touch source must remain mounted while dragging");
-    const before = window.scrollY;
+    const before = readScroll();
     let removeListener: () => void = () => {};
     const scrolled = new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -898,13 +931,14 @@ async function autoScroll(page: Page, input: Input) {
         reject(new Error("The product drag auto-scroll did not scroll"));
       }, 2000);
       const listener = () => {
-        if (window.scrollY <= before) return;
+        if (readScroll() <= before) return;
         clearTimeout(timeout);
         removeListener();
         resolve();
       };
-      removeListener = () => window.removeEventListener("scroll", listener);
-      window.addEventListener("scroll", listener);
+      removeListener = () =>
+        scrollEventTarget.removeEventListener("scroll", listener);
+      scrollEventTarget.addEventListener("scroll", listener);
     });
     const sendTouch = (clientY: number) => {
       const touch = new Touch({
@@ -936,7 +970,7 @@ async function autoScroll(page: Page, input: Input) {
     else sendTouch(y);
     await scrolled;
     // Leave the trigger region through the real touch handler so its interval stops before the next sample.
-    if (input === "touch") sendTouch(window.innerHeight / 2);
+    if (input === "touch") sendTouch((visibleTop + visibleBottom) / 2);
     await new Promise(requestAnimationFrame);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const guides = Array.from(
@@ -966,7 +1000,7 @@ async function autoScroll(page: Page, input: Input) {
     return {
       ms: performance.now() - began,
       scrollBefore: before,
-      scrollAfter: window.scrollY,
+      scrollAfter: readScroll(),
       trigger: { targetId: target.dataset.itemId, x, y },
       status: root.querySelector<HTMLElement>("[data-shopping-drag-status]")
         ?.dataset.shoppingDragStatus,
@@ -1765,17 +1799,27 @@ for (const input of ["native", "touch"] as const)
           beforeOrder,
         );
       }
+      // 2026-12-20（AGENTS.md）：編集モードは、列ごとの入れ物の中でスクロールする。
+      // 実行列の入れ物のスクロールを見る・動かす（入れ物が無い build では window）。
+      const executeScrollTop = () =>
+        page.evaluate(
+          () =>
+            document.querySelector<HTMLElement>(
+              '[data-list-scroll-container="execute"]',
+            )?.scrollTop ?? window.scrollY,
+        );
       if (currentRules)
-        await expect
-          .poll(() => page.evaluate(() => scrollY))
-          .toBeGreaterThan(500);
-      else
-        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
-      const beforeScroll = await page.evaluate(() => window.scrollY);
-      await page.evaluate(() => window.scrollBy(0, -120));
-      await expect
-        .poll(() => page.evaluate(() => window.scrollY))
-        .toBeLessThan(beforeScroll);
+        await expect.poll(executeScrollTop).toBeGreaterThan(500);
+      else expect(await executeScrollTop()).toBeGreaterThan(500);
+      const beforeScroll = await executeScrollTop();
+      await page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>(
+          '[data-list-scroll-container="execute"]',
+        );
+        if (scroller) scroller.scrollTop -= 120;
+        else window.scrollBy(0, -120);
+      });
+      await expect.poll(executeScrollTop).toBeLessThan(beforeScroll);
       await expectVisibleNotice();
       await testInfo.attach("scrolled-merge-notice", {
         body: await page.screenshot(),
@@ -2745,8 +2789,15 @@ async function revealFunctionalTarget(page: Page, id: string) {
             const actual = document.querySelector<HTMLElement>(cardSelector);
             if (!actual) return false;
             const bounds = actual.getBoundingClientRect();
+            // 2026-12-20：列の入れ物があるときは、その見える範囲の中にあること。
+            const scroller = actual
+              .closest<HTMLElement>("[data-list-scroll-container]")
+              ?.getBoundingClientRect();
             return (
-              bounds.height > 0 && bounds.bottom > 0 && bounds.top < innerHeight
+              bounds.height > 0 &&
+              bounds.bottom > Math.max(0, scroller?.top ?? 0) &&
+              bounds.top <
+                Math.min(innerHeight, scroller?.bottom ?? innerHeight)
             );
           },
           { id, key: `item:${JSON.stringify(id)}` },
@@ -2948,7 +2999,12 @@ async function select(page: Page, requested: string[]) {
       });
   }
   await page.evaluate(async () => {
-    window.scrollTo(0, 0);
+    // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+    const scrollers = document.querySelectorAll<HTMLElement>(
+      "[data-list-scroll-container]",
+    );
+    if (scrollers.length === 0) window.scrollTo(0, 0);
+    for (const scroller of scrollers) scroller.scrollTop = 0;
     await new Promise(requestAnimationFrame);
   });
 }
@@ -3010,7 +3066,12 @@ async function fixturePresentationControl(page: Page) {
   await expect(offscreen).toBeAttached();
   observations.push(await observe());
   await page.evaluate(async () => {
-    window.scrollTo(0, 0);
+    // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+    const scrollers = document.querySelectorAll<HTMLElement>(
+      "[data-list-scroll-container]",
+    );
+    if (scrollers.length === 0) window.scrollTo(0, 0);
+    for (const scroller of scrollers) scroller.scrollTop = 0;
     await new Promise(requestAnimationFrame);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -3092,6 +3153,17 @@ async function observeLocalityRows(page: Page, probeKeys: string[]) {
         scrollX: window.scrollX,
         scrollY: window.scrollY,
         scrollHeight: document.scrollingElement?.scrollHeight ?? null,
+        // 2026-12-20：編集モードは、列ごとの入れ物の中でスクロールする。
+        columnScroll: Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "[data-list-scroll-container]",
+          ),
+        ).map((scroller) => ({
+          column: scroller.dataset.listScrollContainer ?? null,
+          scrollTop: scroller.scrollTop,
+          scrollHeight: scroller.scrollHeight,
+          clientHeight: scroller.clientHeight,
+        })),
       },
       renderers: Array.from(
         document.querySelectorAll<HTMLElement>("[data-list-renderer]"),
@@ -3156,6 +3228,15 @@ async function observeRejectedGuideVisibility(page: Page) {
       const root = document.querySelector(
         '[data-shopping-drag-column="execute"]',
       );
+      // 2026-12-20（AGENTS.md）：編集モードは、列ごとの入れ物の中でスクロールする。
+      // 見える範囲とスクロールの量は、実行列の入れ物で見る（無い build では window）。
+      const scroller =
+        root?.closest<HTMLElement>("[data-list-scroll-container]") ?? null;
+      const scrollerRect = scroller?.getBoundingClientRect() ?? null;
+      const viewportTop = scrollerRect ? Math.max(0, scrollerRect.top) : 0;
+      const viewportBottom = scrollerRect
+        ? Math.min(window.innerHeight, scrollerRect.bottom)
+        : window.innerHeight;
       const guides = Array.from(
         root?.querySelectorAll<HTMLElement>("[data-shopping-drag-guide]") ?? [],
       ).map((line) => {
@@ -3181,8 +3262,10 @@ async function observeRejectedGuideVisibility(page: Page) {
       )?.dataset.shoppingDragStatus;
       return {
         frame,
-        scrollY: window.scrollY,
+        scrollY: scroller?.scrollTop ?? window.scrollY,
         viewportHeight: window.innerHeight,
+        viewportTop,
+        viewportBottom,
         status,
         guides,
         visible:
@@ -3193,8 +3276,8 @@ async function observeRejectedGuideVisibility(page: Page) {
           guides[0].owner === "priority" &&
           Number.isFinite(guides[0].offsetPx) &&
           guides[0].offsetPx <= 1 &&
-          guides[0].guideRect.bottom > 0 &&
-          guides[0].guideRect.top < window.innerHeight,
+          guides[0].guideRect.bottom > viewportTop &&
+          guides[0].guideRect.top < viewportBottom,
       };
     };
     const snapshots = [snapshot(0)];
@@ -3219,19 +3302,26 @@ async function observeRejectedGuideVisibility(page: Page) {
 async function settleRejectedSetupScroll(page: Page) {
   const visibility = await observeRejectedGuideVisibility(page);
   const stability = await page.evaluate(async () => {
-    let previous = window.scrollY;
+    // 2026-12-20（AGENTS.md）：補正スクロールは、実行列の入れ物を動かす。見る値を、
+    // window.scrollY から、その入れ物の scrollTop へ変える（フレーム数の条件は変えない）。
+    // 入れ物が無い画面（変更前の build）では、従来どおり window を見る。
+    const scroller = document.querySelector<HTMLElement>(
+      '[data-list-scroll-container="execute"]',
+    );
+    const readScroll = () => scroller?.scrollTop ?? window.scrollY;
+    let previous = readScroll();
     let stableFrames = 0;
     let frames = 0;
     while (stableFrames < 3 && frames < 60) {
       await new Promise(requestAnimationFrame);
       frames++;
-      stableFrames = window.scrollY === previous ? stableFrames + 1 : 0;
-      previous = window.scrollY;
+      stableFrames = readScroll() === previous ? stableFrames + 1 : 0;
+      previous = readScroll();
     }
     // 表示範囲に入った行の IntersectionObserver の通知を反映させる。
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
-    return { frames, stableFrames, scrollY: window.scrollY };
+    return { frames, stableFrames, scrollY: readScroll() };
   });
   return {
     phase: "rejected-setup-before-baseline",
@@ -3290,6 +3380,8 @@ async function observeRejectedFailure(page: Page) {
           scrollY: window.scrollY,
           scrollHeight: document.scrollingElement?.scrollHeight ?? null,
         },
+        // 2026-12-20：編集モードは、列ごとの入れ物の中でスクロールする。
+        columnScroller: describe(root?.closest("[data-list-scroll-container]")),
         status: root?.querySelector<HTMLElement>("[data-shopping-drag-status]")
           ?.dataset.shoppingDragStatus,
         priorityCard: describe(priorityCard),
@@ -3532,7 +3624,8 @@ test.describe("held touch drag cleanup", () => {
       }
     });
 });
-for (const count of [150, 500])
+// The measured list has 50 items (AGENTS.md, 2026-12-21).
+for (const count of [dragPerformanceItemCount])
   for (const input of ["native", "touch"] as const)
     for (const grouped of [true, false])
       test(`@shopping-performance @shopping-drag-performance ${count} ${input} grouping ${grouped ? "on" : "off"}`, async ({
@@ -3691,7 +3784,12 @@ for (const count of [150, 500])
           sample++
         ) {
           await page.evaluate(async () => {
-            window.scrollTo(0, 0);
+            // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+            const scrollers = document.querySelectorAll<HTMLElement>(
+              "[data-list-scroll-container]",
+            );
+            if (scrollers.length === 0) window.scrollTo(0, 0);
+            for (const scroller of scrollers) scroller.scrollTop = 0;
             await new Promise(requestAnimationFrame);
             await new Promise((resolve) => setTimeout(resolve, 0));
           });
@@ -3707,7 +3805,12 @@ for (const count of [150, 500])
         );
         for (const scenario of cases) {
           await page.evaluate(async () => {
-            window.scrollTo(0, 0);
+            // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+            const scrollers = document.querySelectorAll<HTMLElement>(
+              "[data-list-scroll-container]",
+            );
+            if (scrollers.length === 0) window.scrollTo(0, 0);
+            for (const scroller of scrollers) scroller.scrollTop = 0;
             await new Promise(requestAnimationFrame);
             await new Promise((resolve) => setTimeout(resolve, 0));
           });
@@ -3717,7 +3820,12 @@ for (const count of [150, 500])
             response: await start(page, input, scenario.source),
           });
           await page.evaluate(async () => {
-            window.scrollTo(0, 200);
+            // 2026-12-20（AGENTS.md）：列の入れ物を 200 送る（無い build では window）。
+            const scrollers = document.querySelectorAll<HTMLElement>(
+              "[data-list-scroll-container]",
+            );
+            if (scrollers.length === 0) window.scrollTo(0, 200);
+            for (const scroller of scrollers) scroller.scrollTop = 200;
             await new Promise(requestAnimationFrame);
             await new Promise((resolve) => setTimeout(resolve, 0));
           });
@@ -3941,9 +4049,9 @@ for (const count of [150, 500])
                 const final = correctiveVisibility.snapshots.at(-1)!;
                 const originalGuide = response.guides[0].guideRect;
                 const directionCorrect =
-                  originalGuide.bottom <= 0
+                  originalGuide.bottom <= final.viewportTop
                     ? final.scrollY < response.viewportScroll.after
-                    : originalGuide.top >= final.viewportHeight
+                    : originalGuide.top >= final.viewportBottom
                       ? final.scrollY > response.viewportScroll.after
                       : true;
                 if (!final.visible || !directionCorrect)
@@ -4202,14 +4310,24 @@ for (const count of [150, 500])
           i++
         ) {
           await page.evaluate(async () => {
-            window.scrollTo(0, 0);
+            // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+            const scrollers = document.querySelectorAll<HTMLElement>(
+              "[data-list-scroll-container]",
+            );
+            if (scrollers.length === 0) window.scrollTo(0, 0);
+            for (const scroller of scrollers) scroller.scrollTop = 0;
             await new Promise(requestAnimationFrame);
             await new Promise((resolve) => setTimeout(resolve, 0));
           });
           const id = `new-${i}`;
           await start(page, input, id);
           await page.evaluate(async () => {
-            window.scrollTo(0, 0);
+            // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+            const scrollers = document.querySelectorAll<HTMLElement>(
+              "[data-list-scroll-container]",
+            );
+            if (scrollers.length === 0) window.scrollTo(0, 0);
+            for (const scroller of scrollers) scroller.scrollTop = 0;
             await new Promise(requestAnimationFrame);
             await new Promise((resolve) => setTimeout(resolve, 0));
           });
@@ -4452,7 +4570,12 @@ for (const count of [150, 500])
         await finish(page, input, false);
         for (let i = 0; i < performanceMeasurementSampleCount; i++) {
           await page.evaluate(async () => {
-            window.scrollTo(0, 0);
+            // 2026-12-20（AGENTS.md）：編集モードは列の入れ物がスクロールする（無い build では window）。
+            const scrollers = document.querySelectorAll<HTMLElement>(
+              "[data-list-scroll-container]",
+            );
+            if (scrollers.length === 0) window.scrollTo(0, 0);
+            for (const scroller of scrollers) scroller.scrollTop = 0;
             await new Promise(requestAnimationFrame);
             await new Promise((resolve) => setTimeout(resolve, 0));
           });

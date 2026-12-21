@@ -41,6 +41,7 @@ const memberOf = (
   role: index === 0 ? "host" : "member",
   joinedAt: 1,
   lastSeenAt: Date.now(),
+  addedItemIds: [],
 });
 
 const mapsOf = (over: Partial<RoomMapShareView> = {}): RoomMapShareView => ({
@@ -173,6 +174,32 @@ const statusLine = (): HTMLElement => {
   return line;
 };
 const queryStatusLine = () => mapStatus().querySelector(":scope > p");
+
+// SHR-DEC-147：アプリは、画面が前面にある間だけ自分を知らせる。「開いていない」
+// とは言わず、「画面を見ていない」と言う。
+describe("the members of the panel", () => {
+  it("says whether each member looked at the app's screen recently", () => {
+    renderStrip("host", {
+      members: [
+        memberOf("host", "ほすと", 0),
+        memberOf("member", "めんばー", 1),
+        { ...memberOf("third", "さーど", 2), lastSeenAt: 1 },
+      ],
+    });
+    const members = within(panel()).getByTestId("sharing-sync-members");
+    const titles = Array.from(members.querySelectorAll("li")).map((entry) =>
+      entry.getAttribute("title"),
+    );
+    expect(titles).toEqual([
+      "自分（最近アプリの画面を見ています）",
+      "めんばーさん（最近アプリの画面を見ています）",
+      "さーどさん（しばらくアプリの画面を見ていません）",
+    ]);
+    expect(members).toHaveTextContent(
+      "さーどさん（しばらくアプリの画面を見ていません）",
+    );
+  });
+});
 
 describe("maps being sent or received", () => {
   it("tells the host how many maps have been sent, of how many", () => {

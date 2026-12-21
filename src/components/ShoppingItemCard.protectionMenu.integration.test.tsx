@@ -42,6 +42,14 @@ const longPress = () => {
   });
 };
 
+/** PCレイアウト：カードの枠そのものを長押しする（題名などは、長押しの対象から外してある）。 */
+const longPressCard = (container: HTMLElement) => {
+  fireEvent.pointerDown(container.querySelector("div.rounded-lg")!);
+  act(() => {
+    vi.advanceTimersByTime(500);
+  });
+};
+
 const protectionItem = () =>
   screen.queryByRole("button", { name: /^保護設定：/ });
 
@@ -152,6 +160,73 @@ describe("スマートフォンレイアウトの長押しメニューの保護�
     expect(protectionItem()).toBeInTheDocument();
     fireEvent.mouseDown(document.body);
     expect(protectionItem()).not.toBeInTheDocument();
+  });
+
+  // 共有の決定 SHR-DEC-088（2026-12-18）：PCレイアウトの長押しメニューも、カードの外の
+  // 画面中央に出す（以前はカードの中に縦に並べていた）。保護設定は、行の切替で変える。
+  it.each(["edit", "execute"] as const)(
+    "PCレイアウトでも、メニューはカードの外（document.body）に描画し、編集と削除を出す（%s）",
+    (viewMode) => {
+      vi.useFakeTimers();
+      const current = props({ layoutMode: "pc", viewMode });
+      const { container } = render(<ShoppingItemCard {...current} />);
+      expect(
+        screen.queryByRole("button", { name: "編集" }),
+      ).not.toBeInTheDocument();
+      longPressCard(container);
+      const menu = document.querySelector<HTMLElement>(
+        '[data-shopping-item-context-menu="protection-menu"]',
+      );
+      expect(menu).not.toBeNull();
+      expect(container.contains(menu)).toBe(false);
+      expect(menu!.parentElement?.parentElement).toBe(document.body);
+      const header = menu!.querySelector<HTMLElement>(
+        "[data-shopping-item-context-menu-header]",
+      );
+      expect(header).toHaveTextContent("A-01 サークル");
+      expect(header).toHaveTextContent("保護の確認");
+      // メニューの中は「編集」「削除」だけ（共有していないときは「メンバーへ渡す」は出ない）。
+      expect(
+        [...menu!.querySelectorAll("button")].map(
+          (button) => button.textContent,
+        ),
+      ).toEqual(["編集", "削除"]);
+
+      // 中を押しても閉じず、押した項目が働く。外を押すと閉じる。
+      fireEvent.mouseDown(screen.getByRole("button", { name: "削除" }));
+      fireEvent.click(screen.getByRole("button", { name: "削除" }));
+      expect(current.onDeleteRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ id: item.id }),
+      );
+      expect(
+        screen.queryByRole("button", { name: "削除" }),
+      ).not.toBeInTheDocument();
+
+      longPressCard(container);
+      fireEvent.mouseDown(screen.getByRole("button", { name: "編集" }));
+      fireEvent.click(screen.getByRole("button", { name: "編集" }));
+      expect(current.onEditRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ id: item.id }),
+      );
+
+      longPressCard(container);
+      expect(screen.getByRole("button", { name: "編集" })).toBeVisible();
+      fireEvent.mouseDown(document.body);
+      expect(
+        screen.queryByRole("button", { name: "編集" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("PCレイアウトでは、内容確認中（読み取り専用）はメニューを出さない", () => {
+    vi.useFakeTimers();
+    const { container } = render(
+      <ShoppingItemCard {...props({ layoutMode: "pc", readOnly: true })} />,
+    );
+    longPressCard(container);
+    expect(
+      document.querySelector("[data-shopping-item-context-menu]"),
+    ).toBeNull();
   });
 
   it("カードの上には保護設定の印を出さない（D4）", () => {

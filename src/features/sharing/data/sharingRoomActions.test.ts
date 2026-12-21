@@ -260,6 +260,8 @@ describe("joining and taking a room in", () => {
       updatedAt: roomItems.get("item-0")!.updatedAt,
       purchaseUpdatedByUid: null,
       purchaseUpdatedAt: null,
+      // SHR-ADD-004：追加した人を、端末の記録にも持つ（自分のitemを見分けるため）。
+      createdByUid: "host",
     });
     expect(stored[1]).toMatchObject({
       rowVersion: 2,

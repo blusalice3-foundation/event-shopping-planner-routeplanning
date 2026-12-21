@@ -7,6 +7,11 @@
  * arrives as `not_authorized`: the server does not say why, so the caller
  * reads the related documents to find the cause (protocol chapter 8).
  */
+import type {
+  HandoffDocument,
+  HandoffOffer,
+  HandoffStep,
+} from "../domain/handoffs";
 import type { HostStateDocument, HostStateFields } from "../domain/hostState";
 import type {
   InviteDocument,
@@ -31,6 +36,7 @@ import type {
   SharedRoute,
 } from "../domain/sharedMap";
 import type { ItemOperation } from "../domain/syncOperations";
+import type { SharingRole } from "../types";
 
 /** The signed-in account. The app holds no name or address of it. */
 export interface SharingUser {
@@ -91,6 +97,12 @@ export interface LeaveRoomInput {
   lists: UserRoomLists;
   /** The member's route documents; they go in the same write (protocol 5.7). */
   routeDayIds?: readonly string[];
+  /**
+   * The handoffs the member is a party of; they go in the same write
+   * (SHR-HAND-016). The server takes the delete of a handoff from a member
+   * only while the document is there and names the member.
+   */
+  handoffIds?: readonly string[];
 }
 
 /** A catalog document; `catalog` null when it is not in the known shape. */
@@ -110,6 +122,30 @@ export interface RouteEntry {
   dayId: string;
   route: RouteDocument | null;
 }
+
+/** A handoff document; `handoff` null when it is not in the known shape. */
+export interface HandoffEntry {
+  handoffId: string;
+  handoff: HandoffDocument | null;
+}
+
+/**
+ * What a write of a handoff came to. Finding the offer settled or gone is an
+ * answer, not a failure: nothing was written then.
+ */
+export type HandoffWriteResult =
+  /** Written by this request (`handoff` without the server's times). */
+  | { outcome: "written"; handoff: HandoffDocument }
+  /** The document already was what the request wants, by this account. */
+  | { outcome: "same-state"; handoff: HandoffDocument }
+  /** The offer is in a state the request cannot start from. */
+  | { outcome: "settled"; handoff: HandoffDocument }
+  /** There is no such document. */
+  | { outcome: "gone" }
+  /** The state would allow it, but not for this account. */
+  | { outcome: "forbidden"; handoff: HandoffDocument }
+  /** Not an offer anybody can make; nothing was sent. */
+  | { outcome: "invalid" };
 
 /** Where a listener hands over what the server confirmed, and its end. */
 export interface WatchHandlers<T> {
@@ -195,11 +231,19 @@ export interface SharingServerApi {
    * Up to 100 changes of different items as one transaction (protocol 5.4):
    * every item is read first, and either all the changes that are still
    * needed are written or none is. A conflict is an answer, not a failure.
+   *
+   * `author` (default: the host) is what the device is in the room. A member
+   * who is not the host adds at most one item per request (protocol 5.5,
+   * `sharing-fs-v3`): the same write puts the item's ID into the account's
+   * own member document (`addedItemIds`). An add the account's limit of 50
+   * no longer takes is answered as `invalid`, and nothing is written
+   * (SHR-ADD-005). A request with more than one such add is rejected.
    */
   commitItemOperations(
     roomId: string,
     uid: string,
     operations: readonly ItemOperation[],
+    author?: SharingRole,
   ): Promise<ItemOperationResult[]>;
 
   /** Null: the room document does not exist. */
@@ -233,14 +277,15 @@ export interface SharingServerApi {
   leaveRoom(input: LeaveRoomInput): Promise<void>;
   /**
    * By the host: takes `memberUid` out of the member list and deletes that
-   * member's document, join proof and the named routes, in one write
-   * (protocol 5.7). The member can read and write nothing of the room after
-   * it.
+   * member's document, join proof, the named routes and the named handoffs
+   * (those the member is a party of; SHR-HAND-016), in one write (protocol
+   * 5.7). The member can read and write nothing of the room after it.
    */
   removeMember(
     roomId: string,
     memberUid: string,
     routeDayIds: readonly string[],
+    handoffIds?: readonly string[],
   ): Promise<void>;
 
   // ---- maps, per-day settings and routes (protocol 3.8 to 3.11) ----------
@@ -309,4 +354,39 @@ export interface SharingServerApi {
     memberUid: string,
     dayIds: readonly string[],
   ): Promise<void>;
+
+  // ---- handoffs of items of the execute lists (protocol 3.13, 4.5, 5.11) --
+  /** Every handoff of the room, again after each change of one of them. */
+  watchHandoffs(
+    roomId: string,
+    handlers: WatchHandlers<HandoffEntry[]>,
+  ): () => void;
+  listHandoffs(roomId: string): Promise<HandoffEntry[]>;
+  /** One handoff; `handoff` null when it is not there or not readable. */
+  getHandoff(roomId: string, handoffId: string): Promise<HandoffEntry>;
+  /**
+   * A new offer of `uid`, as one transaction: the document of the holder
+   * and the item is read first, then created, or opened again when its last
+   * offer has ended. While an offer is open or accepted nothing is written
+   * (SHR-DEC-060).
+   */
+  proposeHandoff(
+    roomId: string,
+    uid: string,
+    offer: HandoffOffer,
+  ): Promise<HandoffWriteResult>;
+  /**
+   * A step of `uid` on an offer, as one transaction that reads the document
+   * first and writes it with the next `rowVersion`. A write that loses
+   * against another one may be rejected instead (as `not_authorized`, or as
+   * a conflict): the caller then reads the document and decides.
+   */
+  changeHandoff(
+    roomId: string,
+    uid: string,
+    handoffId: string,
+    step: HandoffStep,
+  ): Promise<HandoffWriteResult>;
+  /** By a party of each handoff, or by the host. */
+  deleteHandoffs(roomId: string, handoffIds: readonly string[]): Promise<void>;
 }

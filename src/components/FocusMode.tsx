@@ -1,3 +1,4 @@
+import { useCarriedOverItemIds } from "../app/state/carriedOverItems";
 import { flattenExecutionPlacementItems } from "../utils/executionPlacement";
 import { recordEntry } from "../utils/ownRecord";
 import { ItemGuardContext } from "../features/shopping-list/renderers/ViewportRowState";
@@ -138,6 +139,7 @@ import {
 import PostEventDistributionCheckDialog, {
   type PostEventDistributionCheckMode,
 } from "./PostEventDistributionCheckDialog";
+import { postEventHandOverFor } from "./postEventHandOver";
 import {
   type PostEventDistributionAnswer,
   upsertPostEventDistributionRemark,
@@ -611,7 +613,10 @@ const FocusMode: React.FC<FocusModeProps> = ({
   }, [routePositionSignature, executeItems]);
   // 全訪問先リストを実行列順序で生成
   const projectVisitIndex = useMemo(createExecutionVisitIndex, []);
-  const visitIndex = projectVisitIndex(executeItems);
+  // 引継ぎ中の限数のアイテムは、購入済みに数えず、残りの分を「残りの合計」に足す
+  // （共有していないイベントでは、空の集合）。
+  const carriedOver = useCarriedOverItemIds();
+  const visitIndex = projectVisitIndex(executeItems, carriedOver);
   const allVisits = visitIndex.visits;
   const currentPostponedItemIds = visitIndex.postponedItemIds;
   const currentLateItemIds = visitIndex.lateItemIds;
@@ -2970,6 +2975,9 @@ const FocusMode: React.FC<FocusModeProps> = ({
       purchaseStatus?: PurchaseStatus;
     };
     const addResult = onAddItem(newItem);
+    // 入力の規則があるイベント（共有中）では、追加が断られると結果が返らない。断った理由は
+    // 別に表示されるので、「追加しました」は出さず、入力した内容を残す。
+    if (entryScope && addResult === undefined) return;
     const newItemId =
       typeof addResult === "string" ? addResult : addResult?.newItemId;
     if (newItemId && newItemForm.purchaseStatus === "Postpone") {
@@ -2999,6 +3007,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     addItemDialog,
     newItemForm,
     closeAddItemDialog,
+    entryScope,
     isInspecting,
     setLatePhaseItemIds,
     setNotification,
@@ -3251,6 +3260,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
       targets={postEventDistributionCheckContext?.targets ?? []}
       onCancel={handlePostEventDistributionCheckCancel}
       onApply={handlePostEventDistributionCheckApply}
+      extraAction={postEventHandOverFor(getLatestItemById)}
     />
   );
   if (allVisits.length === 0) {

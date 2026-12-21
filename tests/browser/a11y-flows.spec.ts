@@ -647,6 +647,21 @@ test("@a11y representative list, focus, map, and dialog flows have no moderate-o
 
   violations.push(...(await auditCurrentState(page, "canonical-edit-list")));
 
+  // 編集モードの列の見出しを畳んだ状態（docs/edit-mode-column-scroll-plan-20261220.md）。
+  const editHeaderToggles = page.locator("[data-edit-column-header-toggle]");
+  await expect(editHeaderToggles).toHaveCount(2);
+  for (const toggle of await editHeaderToggles.all()) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  }
+  violations.push(
+    ...(await auditCurrentState(page, "edit-list-headers-collapsed")),
+  );
+  for (const toggle of await editHeaderToggles.all()) {
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
+
   await openItemLongPressMenu(page, "item-highest");
   await page.getByRole("button", { name: "編集", exact: true }).click();
   await expect(

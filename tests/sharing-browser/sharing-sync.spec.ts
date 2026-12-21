@@ -30,13 +30,15 @@ import {
 // Each browser context is one device with its own storage. Both hold the
 // event before the room exists, as two people who imported the same sheet.
 
+// The items of these tests are the host's: to a member they are items that
+// another person added (a member's own items are in
+// `sharing-member-add.spec.ts`).
 const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、品目の内容（サークル名、参加日、ブロック、ナンバー、タイトル、数量、優先度、URL、保護設定）の変更は、共有を作成した人だけができます。";
-
-const MEMBER_ADD_REASON =
-  "共有中のイベントでは、品目の追加は、共有を作成した人だけができます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。";
 const MEMBER_DELETE_REASON =
-  "共有中のイベントでは、品目の削除は、共有を作成した人だけができます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。";
+const MEMBER_SHEET_UPDATE_REASON =
+  "共有中のイベントでは、表からの「アイテム更新」は、共有を作成した人だけができます。";
 
 const card = (page: Page, itemId: string): Locator =>
   page.locator(`[data-item-id="${itemId}"]`).first();
@@ -519,7 +521,7 @@ test("a host who restores other items over the shared event stops sharing it unt
     "共有：共有停止中",
   );
   await expect(stopped.getByTestId("sharing-sync-detail")).toContainText(
-    "共有していた品目が1件も含まれていないため、送受信を止めています",
+    "共有していたアイテムが1件も含まれていないため、送受信を止めています",
   );
 
   // Nothing of it reaches the room: the member keeps the room's items, and
@@ -591,7 +593,7 @@ test("a member who starts an update of the shared event from a sheet is told why
   };
 
   await startUpdate(member.page);
-  await refusalShown(member.page, MEMBER_CONTENT_REASON);
+  await refusalShown(member.page, MEMBER_SHEET_UPDATE_REASON);
   await expect(sourceUrl(member.page)).toHaveCount(0);
   await expect(member.page.getByRole("dialog")).toHaveCount(0);
 
@@ -679,10 +681,22 @@ test("purchases recorded in focus mode and from the map reach the other device, 
   await expect(editor).toBeHidden();
   await expect(statusButton(host.page, "item-1", "後回し")).toBeVisible();
 
-  // Adding and deleting are stopped where they start, with the reason.
+  // A member adds one item at a time: the entry of the popup opens for it
+  // (since sharing-fs-v3), for the space of the popup. Nothing is refused.
   await popup.getByRole("button", { name: "新規アイテム追加" }).click();
-  await refusalShown(member.page, MEMBER_ADD_REASON);
-  await expect(member.page.getByRole("dialog")).toHaveCount(1);
+  const memberAdd = member.page.getByRole("dialog", {
+    name: "新規アイテム追加",
+  });
+  await expect(memberAdd).toBeVisible();
+  await expect(memberAdd).toContainText("東A-1");
+  await expect(
+    member.page.getByTestId("item-entry-refusal-announcer"),
+  ).toBeEmpty();
+  await memberAdd
+    .getByRole("button", { name: "キャンセル", exact: true })
+    .click();
+  await expect(memberAdd).toBeHidden();
+  // Deleting the host's item is stopped where it starts, with the reason.
   await longPress();
   await member.page
     .getByRole("button", { name: "🗑️ 削除", exact: true })

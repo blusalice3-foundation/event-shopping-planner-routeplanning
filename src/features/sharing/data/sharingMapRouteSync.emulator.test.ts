@@ -266,7 +266,7 @@ describe.skipIf(!emulatorHost)("maps and routes under the real rules", () => {
     await environment.clearFirestore();
     await admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v2"],
+        protocolVersions: ["sharing-fs-v3"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,

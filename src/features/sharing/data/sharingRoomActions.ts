@@ -243,6 +243,10 @@ const toReplicas = (
           purchaseUpdatedAt: item.purchaseUpdatedAt,
         }
       : {}),
+    // Who added the item: a member's device tells its own items by it.
+    ...("createdByUid" in item && item.createdByUid
+      ? { createdByUid: item.createdByUid }
+      : {}),
   }));
 
 export function createSharingRoomActions(

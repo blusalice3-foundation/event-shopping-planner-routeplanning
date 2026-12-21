@@ -4,6 +4,13 @@
 > 足した試験と、gateの状態は、2026-12-14に書いた。2026-12-17に、別の端末での復旧（`sharing-fs-v2`）の
 > 試験を6.2dに書いた）
 >
+> 2026-12-17に、memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。**未実装**）の試験の
+> 計画を、6.2eと6.2fに書いた。同じ日に、rulesとrulesの試験を作り（実行計画11章の段1）、追加の
+> clientの土台と、そのunit、integration、emulatorの試験を作った（段2と、その続き。6.2e）。同じ日に、
+> 追加の画面と、その試験（integration、2つのbrowser）を作った（段3。6.2e）。受け渡しは、同期の
+> 土台の試験（段4）と、端末の実行列を変える口の試験（段5）を作った（6.2f）。受け渡しの画面の試験
+> （段6から後）は、まだ無い。要件ごとの状態は、trace matrixの17章と18章にある
+>
 > 旧版向け文書にあった試験件数、PASS、端末実績、migration数、commit、remote反映は継承しない。
 > 本書の初期状態はすべて`NOT RUN`または`NOT AVAILABLE`である。
 >
@@ -559,6 +566,8 @@ devtoolsでの確認（2026-12-16 09:11〜09:21。記録は`artifacts/sharing-m6
 | route             | `SHR-ROUTE-*`              | unit、rules、multi-client               | 他のmemberのrouteの表示            |
 | 実行列の印        | `SHR-MARK-*`               | unit、integration、rules、E2E           | 実際の地図での印の見え方           |
 | 別の端末での復旧  | `SHR-DEV-*`                | unit、integration、rules、emulator、E2E | 実際のaccountの2つの端末、実際の表 |
+| memberによる追加  | `SHR-ADD-*`                | unit、integration、rules、emulator、E2E | 実際のaccountの2つの端末           |
+| 実行列の受け渡し  | `SHR-HAND-*`               | unit、integration、rules、emulator、E2E | 実際の地図、狭い画面、2つの端末    |
 | 同期／競合        | `SHR-SYNC-*`               | rules、multi-client、race               | conflict dialog                    |
 | offline           | `SHR-OFF-*`                | IDB、reload、timeout、multi-tab         | sleep／PWA復帰                     |
 | lifecycle         | `SHR-LIFE-*`               | rules、state、expiry                    | leave／close／fallback             |
@@ -845,6 +854,956 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
   routeと表の場所について、unitだけで行った）。
 - 狭い画面での、質問とbuttonの収まり方（browser試験は、desktopの幅で行った）。
 
+### 6.2e memberによるitemの追加
+
+2026-12-17に追加した（`SHR-ADD-001`〜`SHR-ADD-012`。server契約は`sharing-fs-v3`。
+[protocol](./sharing-feature-protocol.md) 3.3、3.5、5.5。設計19.2）。rulesとrulesの試験は、2026-12-17に
+作った（段1。下の「rules」の箇条は、作った試験の内容である）。clientの土台と、「unit（段2）」
+「clientとemulator（段2）」の試験は、同じ日に作った（段2。それぞれの末尾の「段2で作った試験」に、
+fileと内容を書いた）。画面（integration）と2つのbrowserの試験も、同じ日に作った（段3。「段3で作った
+試験」に、fileと内容を書いた）。段は、実行計画11.3の段である。
+
+rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-items.test.mjs`、
+`rules-members.test.mjs`）:
+
+- 通るもの: active memberによる、条件を満たすitemの作成（roomが`open`、`source`が`app`、
+  `sheetIdentityFingerprint`がnull、`createdByUid`が本人、同じ書込で、そのIDを自分の`addedItemIds`へ
+  1件足す）。50件目の作成。作成者による、自分のitemの`content`の更新と`delete`。hostによる、memberが
+  追加したitemの`content`の更新と`delete`。ほかのmemberによる、そのitemの購入の記録の更新。hostの、
+  今までの経路での作成（`initializing`と`open`。`addedItemIds`を使わない）。
+- 拒否されるもの（protocol 6.2）: memberでない人・退出した人による作成、`createdByUid`の詐称、
+  `addedItemIds`に載せない作成、51件目、1回の書込での複数の作成、`source`が`app`でない作成、
+  `sheetIdentityFingerprint`を持つ作成、`initializing`のroomでのmemberの作成、他人のitemの内容の
+  変更と削除、`createdByUid`の書き換え（hostによるものを含む）、作成者による`source`と
+  `sheetIdentityFingerprint`の変更、`addedItemIds`を減らす更新、他人の`addedItemIds`の書き換え、
+  `createdByUid`または`addedItemIds`の欠けた文書、終了・期限切れのroomとserver gateがOFFのときの作成。
+- 今までの試験のうち、「memberによる商品内容、追加、削除」の拒否は、「memberによる、他人のitemの
+  商品内容の変更と削除」「条件を満たさない追加」へ改める。member文書の更新（最終確認時刻、nickname、
+  色）が、`addedItemIds`を変えずに通ること。
+- 2026-12-17に決まった点（`SHR-DEC-057`、`SHR-DEC-058`）: 作成者による、自分のitemの`url`と
+  `protectionLevel`の変更が通ること。ほかのmemberによる、そのitemの`url`と`protectionLevel`の変更は、
+  今までどおり拒否されること（購入の記録に伴う1段の引き上げを除く）。退出して参加し直した人が、
+  前に追加したitemを更新・削除できること。参加していない間は、できないこと。
+- 段1で、上のほかに足した試験: 追加に購入の記録を付けられること。追加を、protocol 5.5のtransaction
+  （itemとmember文書を読み、両方を書く）で行えること。2人のmemberが同時に追加して、両方が通ること。
+  `addedItemIds`の細部（末尾への1件だけが通る。入れ替え、並べ替え、2件、重複、文字列でないID、
+  1,501文字のIDは拒否。`lastSeenAt`の無い更新は拒否。参加のとき、空でない一覧は拒否。参加し直すと、
+  空から始まる）。removeされた人による作成と更新の拒否。roomのprotocol versionが受け付けられて
+  いないときの拒否。`sharing-fs-v2`以前の文書（`createdByUid`の無いitem、`addedItemIds`の無いmember
+  文書）は、どの更新も通らないこと。hostによる100件のbatchの作成が通ること。
+
+unit（段2）:
+
+- 保存の時点の検査（`domain/itemChangeGuard.test.ts`）: 役割（host、member、未確認）×自分が追加した
+  itemかどうか、のそれぞれで、追加、内容の変更、削除、購入の記録の変更が、通る／断られること。
+  memberの追加が、1回の保存で1件までであること。1件でも断ると、保存の全部を捨てること（今までと
+  同じ）。
+- 入力の規則（`domain/itemEntryRules.test.ts`）: 追加の理由（まとめての追加はhostだけ、50件に
+  達した、roomが300件に達した、役割を確認できていない）。itemごとの、内容の変更と削除の判定。規則の
+  objectが、追加のたびに作り直されないこと。共有していないeventでは、今までと同じ参照の値を返す
+  こと。
+- 共有projection（`domain/sharedItem.ts`の試験）: `createdByUid`の送受信。`sharing-fs-v2`のときに
+  保存したreplica（`createdByUid`が無い）の読み方。端末のitemに、fieldを足さないこと。
+- 同期（`data/sharingSync.test.ts`。作り物のserver）: memberの端末が、`create`と、自分のitemの
+  `content`、`delete`を送ること。他人のitemの内容の変更と、2件以上の追加は、送らずに戻すこと。
+  roomの合計が300件のとき、送らないこと。つながっていない間の追加と、自分のitemの変更・削除が、
+  「要確認」（種類`offline`）へ入り、outboxへ入らないこと。serverが拒否したとき、端末のitemを消し、
+  「要確認」（送れなかった変更）として示すこと。追加した人が退出・removeされた後、itemが残ること。
+  hostの端末の、追加・変更・削除・「アイテム更新」の動きが変わらないこと。
+
+段2で作った試験（unitとintegration。2026-12-17）:
+
+- `domain/itemChangeGuard.test.ts`: 役割×自分のitemかどうか、での、追加・内容の変更・削除・購入の
+  記録。memberの追加は`source`が`app`のものだけ。自分のitemでも`source`と
+  `sheetIdentityFingerprint`は変えられない。`sharedItemAdditionsBlockedReason`（2件以上、50件、300件、
+  確認できていない）。
+- `app/state/eventEditGuard.test.ts`: 保存の全体の追加を、`itemAdditionsBlockedReason`へ渡すこと。
+  口が無い場合（共有を無効にしたbuild）は、今までどおりであること。
+- `domain/itemEntryRules.test.ts`: `memberAdd`の値ごとの追加の理由、まとめての追加の理由、itemごとの
+  内容の変更と削除、objectが同じ参照であること。
+- `domain/sharedItem.test.ts`、`domain/roomDocuments.test.ts`、`data/sharingRoomActions.test.ts`:
+  `createdByUid`の読み方（無い、null、文字列、それ以外）、`addedItemIds`の読み方（無い、50件、
+  51件、文字列でない要素）、版の定数、控えへ`createdByUid`を保存すること。
+- `bridge/sharingBridge.test.ts`: 保存の検査が、同期の状態の`ownItemIds`と`memberAdd`を使うこと。
+- `data/sharingSync.memberAdd.test.ts`（新規。作り物のserver。計画の`sharingSync.test.ts`へ足す
+  代わりに、fileを分けた）: memberの追加が1件だけの要求で送られ、全員へ届くこと。購入済の追加。
+  同じ保存の購入の記録の変更が、次の要求になること。続けて2回の追加。同時の2件以上と、`app`で
+  ない追加を、送らずに戻すこと。自分のitemの変更・削除と、serverの答えの前の変更。他人のitemの
+  変更の拒否。hostによる、memberのitemの変更。開き直した後も、自分のitemであること。追加した人が
+  抜けた後も、itemが残ること。50件（端末が始めない、serverが拒否したときは消して`failed`）と300件。
+  止まっている間は`unready`。つながっていない間の追加・変更・削除（`offline`、outboxは空）。答えを
+  失った追加の再送。結び付けた端末の余分なitemを送らないこと（`SHR-ADD-011`）。hostのまとめての
+  追加が、今までどおりであること。
+- `hooks/memberAddEntry.integration.test.tsx`（新規）: 自分のitemの集合の購読（値の変わった行だけが
+  描き直される）、itemごとの入口の判定、`useMemberAddState`。画面そのものの試験ではない。
+- 版の変更に合わせて直した既存の試験: `domain/diagnostics.test.ts`、`data/roomService.test.ts`、
+  `data/sharingSync.offline.test.ts`（前の版として、`sharing-fs-v1`と`sharing-fs-v2`の両方を確かめる
+  形にした）、`components/`の5つのintegrationの試験（member文書の形と、版の文字列だけ）。検査の
+  内容は、弱めていない。
+
+clientとemulator（`npm run test:sharing-client`。段2）:
+
+- memberの作成が、itemと、自分のmember文書の`addedItemIds`を、1つの書込で置くこと。50件を超える
+  作成が拒否されること。作成者の更新と削除が通り、ほかのmemberのものは拒否されること。focus modeで
+  「購入済」として追加したitemが、購入の記録を持って作られること。
+
+段2で作った試験（emulator。2026-12-17。`data/sharingMemberAdd.emulator.test.ts`を新しく作り、
+`package.json`の`test:sharing-client`へ足した）:
+
+- clientが作るroomが`sharing-fs-v3`で、member文書に空の一覧、itemに`createdByUid`があること
+  （`data/roomService.emulator.test.ts`にも、fieldの検査を足した）。
+- memberの作成（itemと一覧が1つの書込。`lastSeenAt`が進む）。購入済の追加の印。同じIDの再送が
+  `confirmed`になること。memberの要求に2件の作成があると`invalid_request`になること。追加と購入の
+  記録を、同じ要求で送れること。`app`でない`source`と、一覧へ足さない作成が、rulesで拒否される
+  こと。hostの追加が今までどおりであること。
+- 50件目が通り、51件目が`invalid`になること。削除しても枠が戻らないこと。別のmemberの枠は別で
+  あること。
+- 作成者の変更と削除。ほかのmemberの変更の拒否と、購入の記録の更新。作成者が、hostのitemを
+  変えられないこと。`source`を変えられないこと。hostによる、memberのitemの変更。
+- 追加した人が退出した後も、itemが残り、hostが変えられ、抜けた人は変えられないこと。
+- 3台の同期（host、追加するmember、別のmember）が、追加、変更、購入の記録、削除で揃うこと。
+  50件に達したaccountの端末が、追加を始めないこと。
+- 段2の後の修正（実行計画11.8の「見つけた既存の問題」）で足した試験: memberの端末で、他人のitemの
+  内容の変更と購入の記録の変更が1つの保存に入り、内容を戻す書込が、購入の記録の送信より先に
+  終わった後も、そのitemが、hostによる内容の変更と削除に従い、同じ端末の次の購入の記録の変更も
+  送られること（`data/sharingSync.test.ts`の3件。作り物のserver。端末がつながり直している間の
+  保存で再現する）。上の3台の同期の試験も、別のmemberの変更を、1つの保存に入れる形にした。
+
+段2の続きで作った試験（2026-12-17。`SHR-DEC-066`、`067`、`069`。実行計画11.9）:
+
+- 試験の土台（`src/test/sharingSyncHarness.ts`）: 端末の`add`を、appの1件追加と同じ形にした
+  （memberの端末では、保存の前に、同期の`admitMemberAdd`へ渡し、答えが`open`のときだけ保存する。
+  答えを返す）。検査を通らない保存は、`replace`で表す。端末の控え（`memberAdds`）を持ち、次の端末へ
+  渡すと、開き直した後の同じdatabaseになる。
+- `data/sharingSync.memberAdd.test.ts`（45件。段2の29件のうち3件を改め、16件を足した）:
+  - 続けての追加（`SHR-DEC-067`）: 1回で見つかった2件を、1件ずつ、2回の要求で送ること。3件の
+    追加と購入の記録の変更が1回で見つかったとき、追加を先に、1件ずつ送ること。自分の追加が
+    あっても、検査を通していない複数のitemは戻すこと。検査を通していない1件も送らないこと。
+    通した追加を、その場で数えること（51件目を、保存の前に断る。roomの300件も同じ）。同じitemを
+    2回聞かれても、2件と数えないこと。ほかのeventとhostの端末には、答えないこと。通したのに保存
+    されなかった追加の枠が、60秒の後に戻ること。同期が始まる前と、roomが止まった後は、通さない
+    こと。
+  - 開き直した後（`SHR-DEC-066`）: つながっていない間の追加が、開き直した後に、「要確認」（`held`、
+    送り直せる）に出て、自分のitemとして直せ、「送り直す」で、memberの追加として送られること。
+    捨てたときに、端末から消え、控えからも外れること。serverが受け取っていた追加は、何も出さずに
+    一致すること。送る前の2件が、どちらも送れ、50件に数えられること。itemが無くなっていた控えを
+    捨てること。別のaccountの控えを使わないこと。
+  - 改めた3件: 追加と購入の記録の変更が1回で見つかる場合（`replace`ではなく、続けた2つの保存に
+    した）。50件と300件に達しているとき、保存の前に断り、何も保存しないこと（前は、保存の後に、
+    同期が「要確認」へ入れる形だった）。検査を通った後で、端末が上限に先に気付いたときは、itemを
+    消さず、「要確認」（`unshareable`）に示すこと（`SHR-DEC-069`。1件を足した）。
+- `bridge/sharingBridge.test.ts`: 1件の追加を、同期の`admitMemberAdd`へ渡し、答えで断るかどうかを
+  決めること。2件以上の追加は、渡さないこと。
+- `data/sharingRepository.integration.test.ts`（6件を足した）: 控えの記録の保存、置き換え、空に
+  したときの削除、別のaccountの記録を使わないこと、50件までであること、読めない記録を使わない
+  こと、roomを端末から外すと消えること。databaseのversionは、変えていない。
+- emulator（`data/sharingMemberAdd.emulator.test.ts`。20件。2件を足し、1件を改めた）: 続けて入った
+  2件の追加が、実際のrulesで、1件ずつ書かれ、一覧に2件が並ぶこと。端末の控えにある、送る前の
+  追加が、開き直した後に、「送り直す」で、memberの追加として書かれること。50件に達したaccountの
+  端末は、保存の前に断ること（改めた1件）。
+
+画面（integration。段3）:
+
+- memberの端末で、4つの入口（listの「＋」、focus mode、地図のpopup、追加の画面の1件追加）が開く
+  こと。追加の画面が、memberの端末では、1件追加だけを出すこと（貼り付け、CSV、表のURLを出さない）。
+  参加日に、そのeventにある日だけが出ること。
+- 断る文（理由ごと）。自分が追加したitemでは、編集と削除の入口が開き、他人のitemでは、今までどおり
+  止まること。品目の編集dialogの「追加した人」の1行。listの行と地図に、追加した人の印が増えない
+  こと。
+- 作成のdialogとroomの画面に、設定が増えていないこと。room作成前と参加前の文面（設計16.1）。
+- hostの端末と、共有していないeventの画面が、変わらないこと。
+
+2つのbrowser（`npm run test:sharing-browser`。段3。新しいspec）: 設計19.2の「場合ごとの扱い」の表の
+各行。
+
+- memberが追加したitemが、hostとほかのmemberの端末へ届き、お知らせに出る。追加した人が内容を変え、
+  削除できる。ほかのmemberは、購入の記録だけを変えられる。
+- 50件の枠を超えた追加が、断られる。hostの「アイテム更新」で、memberが追加したitemが消えない。
+- 追加した人が退出した後、itemが残り、hostが削除できる。
+
+段3で作った試験（2026-12-17。実行計画11.10。上の「画面」と「2つのbrowser」の計画のうち、作ったものと、
+作っていないもの）:
+
+- `components/SharingMemberItemEntry.integration.test.tsx`（新規。36件。jsdom。規則は、`App.tsx`が
+  memberの端末へ渡すものと同じ`sharedItemEntryRules("member", …)`を、contextで渡す）:
+  - 行: 自分のitemの数量が開き、他人のitemは閉じたままで、押すと理由を出すこと。購入の記録は、
+    どちらも開いていること。roomが追加を受け付けない間も、自分のitemは開いていること。行に、追加
+    した人の印が無いこと（自分のitem、他人のitem、hostの端末）。
+  - 編集のdialog: 自分のitemの内容が開き、「追加した人: 自分」が出ること。参加日が、eventにある
+    日（と、そのitemの今の日）だけの選択になること。他人のitemは閉じたままで、理由と「追加した人:
+    （ニックネーム）さん」が出ること。hostのdialogは、今までどおりで、「追加した人」が出ること。
+    誰が追加したか分からない間と、規則が無いときは、行が出ないこと。
+  - 予定数量: 限数のdialogと、限数未入力の一覧で、自分のitemだけが開くこと（行ごと）。
+  - 追加の画面: memberには、1件のformだけが出ること。参加日が、eventにある日だけで、理由の文が、
+    欄の説明として付くこと。開いた場所の日がeventに無いときは、最初の日になること。1件を
+    `source: "app"`で渡すこと。eventに日が無いときは、「参加日を入力してください。」で止まること。
+    50件、300件、`unready`のときは、formの代わりに、理由を出すこと。hostと、規則が無いときは、
+    今までどおりであること。
+  - listの「＋」: memberの端末で、dialogが開き、1件を渡すこと。追加を受け付けなくなったら、同じ
+    一覧のまま、開かずに理由を出し、受け付けるようになったら、また開くこと（jsdomでは、行を
+    使い回す形の一覧にならないので、その形は、下の2つのbrowserの2で確かめる）。
+  - focus modeの追加: 通ったときだけ「追加しました」を出すこと。保存の検査が断ったときは、出さず、
+    入力を残すこと。50件のときは、入口で止まること。規則が無いときは、今までどおりであること。
+  - `useItemEntryGate`、`entryItemContentLocked`、`sharedItemAddedBy`。
+- `components/privacyTexts.test.ts`（新規。3件）: 作成の前と参加の前の文面に、追加できること、50件、
+  追加した人が残り表示されることがあり、「共有を始めたあなただけ」の古い文が無いこと。
+- `src/app/commands/useMapEditorCommands.test.tsx`（3件を足した）: focus modeからの追加が、保存の
+  時点の一覧へ1件を足すこと。断られた追加が、実行列を変えず、結果を返さないこと。断られたかを
+  聞くときに、eventの名前と新しいitemを渡すこと。
+- `domain/syncState.test.ts`（5件を足した。「追加した人」の文）、`domain/itemEntryRules.test.ts`
+  （3件を足した。新しい参加日と「アイテム更新」の理由、改めた文）、
+  `data/sharingSync.memberAdd.test.ts`（45件から47件。itemごとの追加した人が、どの端末にも分かる
+  こと。roomが開いている間に上限に達したとき、serverの答えの前から、画面へ伝わること）。
+- 2つのbrowser（`tests/sharing-browser/sharing-member-add.spec.ts`。新規。4件。emulatorと、共有を
+  有効にしたbuild）:
+  1. memberが、listの「＋」から1件を追加する。serverのitemに`createdByUid`、member文書の一覧に
+     IDが入る。hostの端末に届き、お知らせと、「追加した人: （ニックネーム）さん」が出る。memberは、
+     自分のitemの題名を変えられ（参加日の選択は、eventの日だけ）、hostへ届く。memberは、hostの
+     itemの内容を変えられず、削除を断られる。3台目（別のmember）は、追加されたitemの内容を
+     変えられず、削除を断られる。memberが、自分のitemを削除する（一覧のIDは残る）。
+  2. member文書の一覧を49件にしておき、追加の画面から、50件目を追加する（参加日は、eventの日
+     だけ）。直後に、listの「＋」が、開かずに50件の理由を出し、追加の画面が、formの代わりに理由を
+     出す。hostの「＋」は、今までどおり開く。
+  3. 追加したmemberが退出した後も、itemがserverとhostの端末に残り、hostのdialogに「追加した人:
+     いまは参加していない人」が出て、hostが削除できる。
+  4. 幅375pxで、追加の画面（参加日、理由の文）、編集のdialog（「追加した人」、参加日、閉じている
+     理由）、断る文が、幅に収まり、横のscrollが出ないこと。keyboardで、入力、参加日への移動、
+     「リストに追加」と「確認して保存」の実行（Enter）、dialogを閉じる（Escape）ができること。
+- `tests/sharing-browser/sharing-sync.spec.ts`（既にある試験の期待を、段3の動きへ改めた）: memberの
+  端末で、他人のitemの内容の変更と削除が断られるときの文（改めた文）。表からの「アイテム更新」の
+  文（専用の文）。地図のpopupの「新規アイテム追加」は、memberの端末で、断られずに、dialogが開く。
+- 計画にあって、作っていない試験:
+  - 2つのbrowserで、hostの「アイテム更新」の後も、memberが追加したitemが消えないこと（表を読む
+    口が要る）。確かめてあるのは、別々の2つである: memberの追加が、`source`が`app`、保護設定が
+    `full`で作られること（emulatorの`sharingMemberAdd.emulator.test.ts`）と、「アイテム更新」が、
+    `full`のitemを消さないこと（共有より前からある`src/features/events/`の`updateDiff.test.ts`、
+    `updateApply.test.ts`）。2つを通して確かめた試験は、無い。
+  - 地図のpopupからの追加を、最後まで行う試験（2つのbrowserでは、dialogが開くところまで。追加の
+    処理は、listの「＋」、focus modeと同じ`handleAddItemFromFocusMode`を通る）。focus modeからの
+    追加は、integrationだけで、2つのbrowserの試験は無い。
+  - 作成のdialogとroomの画面に、設定が増えていないことの試験（その2つのcomponentは、変えて
+    いない。文面だけが変わる）。地図に、追加した人の印が増えないことの試験（地図のcodeは、編集の
+    入口の判定だけを変えた）。
+  - 300件の拒否を、画面で確かめる試験（unitにある。画面は、50件と同じ場所で、理由の文だけが
+    違う）。
+
+確かめないもの、未確認のまま残るもの:
+
+- 性能4群は、測らない（`SHR-DEC-056`。15章）。行の描画と、入力の規則の購読に触れるので、性能は
+  未確認のままである。
+- 読み書き回数は、段10で、`npm run measure:sharing-emulator`の想定へ足して測った（2026-12-19。
+  emulatorの値。運用計画8.6）。
+- 2人が同時に追加して、roomの合計が300件を超える場合（rulesでは守れない。要件4.14）。
+- 段2の時点で、試験が無かったもの: memberの端末の画面からの追加（段3で、入口を開け、上の
+  「段3で作った試験」を足した）。いまも、試験が無いもの: removeされた
+  人のitem（退出だけを試した。rulesの試験には、removeがある）。つながっていない間に追加し、tabを
+  開き直した場合は、段2の続きで直し、試験を足した（上の「段2の続きで作った試験」）。実際の
+  browserのIndexedDBで、tabを開き直す形の試験は、無い（控えの保存は、作り物のIndexedDBで試した）。
+- 実際のaccount、test用project、Androidの実機での確認は、段11で行う。
+- screen readerと、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、確認の対象に
+  しない）。
+
+### 6.2f 実行列のitemの受け渡し
+
+2026-12-17に追加した（`SHR-HAND-001`〜`SHR-HAND-018`。server契約は`sharing-fs-v3`。
+[protocol](./sharing-feature-protocol.md) 3.13、4.5、5.7、5.11。設計19.3〜19.8）。rulesとrulesの試験は、
+2026-12-17に作った（段1。下の「rules」の箇条は、作った試験の内容である）。clientは、同じ日の段4で、
+申し出の読み書き、状態の計算、監視、端末の記録まで作り、その試験を作った（下の「段4で作った
+試験」）。段5で、端末の実行列を変える口と、その試験を作った（下の「段5で作った試験」）。段6
+（2026-12-18）で、申し出る・応じる画面と、その試験を作った（下の「段6で作った試験」）。段7（同じ日）で、
+受託アイテムの表示、位置を決める画面と、その試験を作った（下の「段7で作った試験」）。それ以外の、
+unitから後の箇条（限数、「残り」、後始末）は、作る試験の計画で、試験は、まだ無い（`NOT AVAILABLE`）。
+
+rules（emulator。`npm run test:sharing-rules`。段1。`firebase/tests/rules-handoffs.test.mjs`。
+`package.json`の`test:sharing-rules`へ、pathを書き足した）:
+
+- 通るもの: active memberによる`give`と`take`の作成。「誰でも」（`takerUid`がnull）の`give`。
+  protocol 4.5の表の各遷移（取り消す、受ける、断る、`done`、終わった申し出の開き直し）。active memberの
+  read。渡す側、受け取る側、hostによる削除（hostは、roomの状態によらない）。
+- 拒否されるもの（protocol 6.2）: memberでない人・退出した人・別のroomの人のread／write、IDと中身の
+  不一致、他人を名乗る申し出、相手でない人による受諾、2回目の受諾（2人が同時に受けたときの、後の
+  1人）、「誰でも」の申し出を断ること、終わった申し出への応答、`rowVersion`を進めない更新、未知fieldと
+  未知の`status`、`take`で`takerUid`がnullのもの、`holderUid`と`takerUid`が同じもの、`closed`／
+  期限切れのroomでのwrite、server gateがOFFのときのwrite、当事者でもhostでもない人による削除。
+- 退出とremoveの書込に、申し出の削除を足した後も、今までの退出とremoveの試験が通ること。
+- 2026-12-17に決まった点（`SHR-DEC-060`、`SHR-DEC-062`）: `accepted`の申し出の開き直しが拒否される
+  こと。受諾で`takerUid`を書き換える更新が拒否されること（「誰でも」の申し出を受けた後も、`takerUid`は
+  nullのままである）。開き直しで、`createdAt`がserver時刻になること。開き直し以外で`createdAt`を
+  変える更新が拒否されること。`dayKey`が日ごとの設定に無い申し出が、rulesでは通ること（端末が
+  使わないことは、unitで確かめる）。
+- rulesが、参照する文書の数の制約に収まること（routeが10件と、申し出が30件を、退出の1つの書込で
+  削除する）、`handoffId`の長さと文字（128文字のuidと、合わせて1,500 byteになるitem ID。`-`、`_`、
+  空白、日本語を含むitem ID）も、ここで確かめた（protocol 6.3）。式の数は、数える手段が無いので、
+  emulatorで、どの書込も上限のerrorにならないことだけを見ている。
+- 段1で、上のほかに足した試験: hostも、memberの1人として、申し出て、受けられること。渡す側が、
+  自分の「誰でも」の申し出を受けられないこと。受けた人、断った人を、他人の名前にする更新の拒否。
+  取り消すと`done`で、`status`、`rowVersion`、`updatedAt`以外を変える更新の拒否。`open`の申し出へ、
+  新しい申し出を上書きする更新の拒否。「誰でも」の申し出を受けた人（`respondedByUid`）が、`done`に
+  でき、削除できること。当事者でない申し出を、退出の書込で削除する更新の拒否。退出した人が
+  残した申し出を、hostと相手が削除できること。期限切れのroomからの退出で、自分の申し出を削除できる
+  こと。作成の途中（`initializing`）のroomでの申し出の拒否。itemの文書が無い申し出と、実行列に無い
+  itemの申し出が、rulesでは通ること（端末が使わないことは、unitで確かめる）。
+- 2026-12-17に決まった点（`SHR-DEC-065`）: 相手（`give`の`takerUid`、`take`の`holderUid`）が、roomに
+  いない人、別のroomの人、退出した人、removeされた人である申し出の作成が、拒否されること。hostを
+  相手にした申し出と、参加し直した人を相手にした申し出が、通ること。開き直しでも、相手を確かめる
+  こと（相手がいない「誰でも」への開き直しは、通る）。相手が退出した後の、取り消しと受諾は、
+  rulesでは通ること。
+
+unit（段4、5、7、8、9）:
+
+- 申し出の状態の計算（新しい`domain/handoffs.ts`の試験。段4）: 立場（渡す側、受け取る側、当事者で
+  ない人）と、`kind`と、`status`の組み合わせから、「自分宛ての申し出」「自分が出した申し出」
+  「受託アイテム」「申し出中の印を出すitem」「自分の端末がこれから行う出し入れ」が求まること。
+  開き直し。反映済みの記録（同じ版では1回だけ。渡した後にもう一度入れたitemを、外さないこと）。
+  active memberでない人の申し出と、削除されたitemの申し出を、無視すること。受託アイテムの数。
+  2026-12-17に決まった点（`SHR-DEC-059`、`SHR-DEC-060`、`SHR-DEC-062`、`SHR-DEC-063`）: 対象の日が
+  日ごとの設定に無い申し出を、無視すること。「誰でも」の申し出の受け取った側を、`respondedByUid`から
+  求めること。`open`または`accepted`の申し出があるitemでは、新しい申し出を出せないと判定すること。
+  受託アイテムを続けて渡して成立したとき、元の申し出を`done`にする、と求まること（断られた、
+  取り消した場合は、求まらないこと）。端末の控えから、同じ表示が求まること。
+- 同期（`data/sharingSync.test.ts`。作り物のserver。段4）: 申し出る、受ける、断る、取り消す、`done`の
+  書込。「誰でも」を2人が受けたとき、通るのは1人で、もう1人の実行列が変わらないこと。つながって
+  いない間は、理由を示して断り、outboxへ入れないこと。届いていた申し出が、最後に受け取った内容で
+  残ること。再読み込みの後も、反映済みの記録が残ること。その日のrouteを比べ終わっていない端末では、
+  出し入れを待つこと。itemが削除されたとき、当事者の端末が申し出を消すこと。つながっていない
+  まま開き直した端末が、控えから、自分宛ての申し出、受託アイテム、限数の残りを示し、書込と、
+  実行列の出し入れを行わないこと（`SHR-DEC-063`。`sharingRepository.integration.test.ts`でも、
+  控えの保存と、roomを外すときの削除を確かめる）。拒否の原因が、`handoff_already_settled`と
+  `handoff_target_gone`に分かれること（`SHR-DEC-064`）。
+- 実行列への出し入れ（`features/consistency/domain/externalRoutes.ts`の試験。段5）: IDを指定して、
+  足す（仮の位置。hallの順に合う位置）、外す、入れ直す。その日のmodeを変えないこと。eventに無いitem、
+  その日のものでないitemを、足さないこと。変わらないときは、保存しないこと。drag、範囲選択、
+  dialogの操作中は、待つこと。
+- 位置を決める計算（段7。作った。下の「段7で作った試験」）: 地図で選んだ位置への入れ直し
+  （`utils/mapSmartInsert.ts`。hallまたは優先度が違う位置を断ること）。2列の画面での入れ直し。最初の
+  表示位置（focus modeの記録。無ければ、実行列の最初の「残り」のスペース）。
+- 限数（段8、9）: 残りの数。これまでの数と今回の購入数からの合計（`utils/purchaseQuantity.ts`）。
+  合計が予定の数量になったときの扱い。引継ぎ中でないitemの入力が、変わらないこと。引継ぎ中の限数の
+  itemが、受け取った側で「残り」になること（`utils/executionVisitIndex.ts`、
+  `features/space-navigation/domain/statusSegments.ts`）。引継ぎ中でない限数のitemと、共有していない
+  eventでは、今までどおり、済みとして数えること。
+
+clientとemulator（`npm run test:sharing-client`。段4）:
+
+- 申し出の作成、受諾、`done`、削除が、実際のrulesで通ること。2つのclientが同時に受けたとき、通るのは
+  1つであること。退出、remove、終了で、申し出が消えること。
+
+段4で作った試験（2026-12-17。実行計画11.11。上の「unit」の1つ目と2つ目、「clientとemulator」に
+当たる）:
+
+- `domain/handoffs.test.ts`（unit。43件）: 文書の読み取り（rulesが通す形を読み、rulesが断る形を
+  読まない。`-`、`_`、空白、日本語を含むitem ID）。申し出の判定（作成、`take`のID、終わった申し出の
+  開き直し、`open`／`accepted`の間は書かない、同じ申し出の2回目、できない申し出）。遷移の判定（立場と
+  `kind`ごとの、受ける、断る、取り消す、`done`。「誰でも」は断れず、受けても`takerUid`はnullのまま。
+  先に決着していたとき。済んだ遷移の2回目。文書が無いとき）。使う申し出（memberでない当事者、端末に
+  無いitem、日ごとの設定に無い日を除く）。削除する申し出。表示の元（自分宛て、自分が出した、
+  受託アイテム、申し出中の印）。出し入れ（立場と状態ごとの版。同じ版では1回。渡した後に入れ直した
+  itemを外さない。渡す側が`done`まで見ていなかったとき。開き直しの後）。反映済みの記録の掃除。
+  続けて渡したとき（成立で元を`done`。`open`、断られた、取り消した、では、しない。受け取る前の
+  申し出に惑わされない。時刻が分からない間は待つ）。端末の記録（控えから同じ表示が求まる。自分の
+  ものを先に残す。読めない形は、無いものとする）。
+- `data/sharingSync.handoffs.test.ts`（unit。作り物のserver。30件。計画では`sharingSync.test.ts`へ
+  足すとしていたが、fileを分けた）: 申し出が、出した人と、応じられる人に出ること。受けると、受けた
+  端末の実行列へ入り、渡した端末の実行列から外れること。`done`。断る、取り消す、開き直しで、実行列が
+  変わらないこと。`take`（申し出た側は、すぐ入る。応じると、渡す側から外れる。断ると、渡す側は
+  変わらない）。「誰でも」を2人が受けたとき、通るのは1人で、もう1人は`handoff_already_settled`になり、
+  実行列が変わらないこと。rulesの拒否の後に文書を読み直して、決着（`handoff_already_settled`）と、
+  文書が無い（`handoff_target_gone`）を分けること。文書では説明できない拒否は、そのcodeのままで
+  あること。`open`／`accepted`の間の2つ目の申し出を断ること。itemが渡す側の実行列に無い、日が設定に
+  無い、相手がmemberでない、itemが無い、の申し出を、送らずに断ること。相手が退出していたことを、
+  拒否の後に見つけること。つながっていない間は、`network`で断り、送らず、outboxへ入れず、表示は
+  最後に受け取った内容で残ること。追っていないroomへの操作。反映済みの記録が、開き直しの後も残り、
+  入れ直したitemを外さないこと。つながっていないまま開き直した端末が、控えから示し、書込も、
+  出し入れも行わず、つながると、serverの内容に置き換えて、出し入れを行うこと。別のaccountの控えを
+  使わないこと。roomが終わると、記録を消すこと。中身が変わったときだけ、記録を書き直すこと。
+  memberでない当事者、知らないitem、設定に無い日の申し出を使わないこと。当事者が退出した申し出を
+  使わないこと。itemが削除された申し出を、当事者の端末が消し、当事者でない端末は消さないこと。
+  「後で」と答えた出し入れを、後で行うこと。routeを比べ終わっていない日は、比べ終わるまで待つこと
+  （`SHR-DEV-005`）。出し入れの口が無い端末（段4のapp）では、実行列が変わらず、反映済みの記録が
+  増えないこと。続けて渡して成立すると、元の申し出が`done`になり、断られた／取り消した場合は、
+  変わらないこと。
+- `data/sharingRepository.integration.test.ts`（足した4件。43件になった）: 端末の記録の保存、置き換え、
+  削除、読めない形、roomを端末から外すときの削除。
+- `data/sharingHandoff.emulator.test.ts`（emulator。実際のrules。9件。`package.json`の
+  `test:sharing-client`へ、pathを書き足した）: 作成、受諾、`done`（保存された文書のfieldと時刻）。
+  当事者でない人の受諾を、送らないこと。断る、別の人の`take`としての開き直し、取り消す、`take`の
+  成立と`done`。memberでない人を相手にした申し出を、rulesが断ること。当事者とhostは削除でき、
+  当事者でないmemberは削除できないこと。「誰でも」を2つのaccountが同時に受けたとき、通るのは1つで
+  あること。listenerへ届くこと。同期のsessionどうしで、受け渡しが成立し、それぞれが自分のrouteを
+  送ること。2つの端末が同時に受けたとき、負けた端末の実行列が変わらないこと。itemが削除された
+  申し出が消えること。
+- 計画にあって、段4では作っていない試験: 退出、remove、終了で、申し出が消えること（後始末のcodeが
+  段10のため。rulesの側は、段1の試験にある。段10で作った。下の「段10で作った試験」）。限数の残りを
+  控えから示すこと（段8）。受託アイテムの数
+  （表示の元の一覧の件数として求まる。数そのものの表示は、段7で作った）。
+
+段5で作った試験（2026-12-17。実行計画11.14。上の「unit」の3つ目に当たる。画面は、まだ無い）:
+
+- `features/consistency/domain/externalRoutes.test.ts`（unit。足した23件。33件になった）: 足す
+  （同じhallと優先度のitemの最後の次。実行列にそのhallのitemが無いときは、hallの順に合う位置。同じ
+  スペースのitemがあれば、その並びへ入る。同じスペースのほかのitemを、連れて入らない。hallごとの
+  訪問先の一覧にも入る。既に入っていれば、保存しない。eventに無いitemと、その日のものでないitemは、
+  できない。実行列がまだ無い日、地図の無い日、地図を選ぶ必要がある日）。外す（1件だけ。残りの順は、
+  変わらない。スペースの先頭を外すと、残ったitemが位置を引き継ぐ。hallごとの訪問先の一覧からも
+  外れる。無ければ、保存しない）。入れ直す（同じhallと優先度のitemの前と後。別のhallの位置は、
+  断る。2つとも実行列に無ければ、断る。既にその位置なら、保存しない）。いくつかの変更を、順に、
+  1つの保存にすること。元へ戻る変更の並びは、保存しないこと。その日のmode、ほかの日、item、ほかの
+  eventを変えないこと。日の書き方の違い。同じ日が2つの書き方で保存されているときは、「後で」と
+  答えて、何も変えないこと。端末に無いevent。
+- `app/state/externalRouteAdapter.test.ts`（unit。8件）: 保存の列へ、eventを指定して頼むこと。変更
+  ごとの答え。変わらないときは、保存しないこと。列が持つ、その時点の状態から計算すること。列が
+  計算をやり直したときは、最後の計算の答えを返すこと。保存できなかったときは、失敗として返ること。
+  操作中の判定を、そのまま伝えること。
+- `app/state/externalRouteAdapter.integration.test.tsx`（integration。appの保存の列を通す。6件）:
+  保存中の数、確認、失敗のお知らせが起きず、画面の状態が、保存した内容になること。その日のmode
+  （「実行」）、itemの保護設定、ほかのeventを変えないこと。利用者の編集の制限（guard）が、
+  問い合わせを受けないこと。変わらないときは、保存しないこと。利用者の変更の保存の後に、その結果
+  から計算すること。保存に失敗したときは、お知らせを出さずに、失敗として返ること。
+- `components/SharingPlacementFilter.integration.test.tsx`（integration。足した7件。24件になった）:
+  操作中の判定の関数が、何もしていないときは「いいえ」、dragの間、範囲選択の終点を選んでいる間、
+  dialog／alertdialog／menuが開いている間は「はい」と答えること。関数が、描き直しの後も同じもので
+  あること（appが、1回だけ渡せる）。filterの今ある試験（dragの間、範囲選択の間、dialogの間は
+  待つ）は、そのまま通る。
+- `data/sharingSync.handoffs.test.ts`（unit。作り物のserver。足した3件。33件になった。端末の
+  実行列は、appと同じ計算で変える）: 渡す側の「外す」が、利用者の操作中は行われず、反映済みの記録も
+  増えず、操作が終わると、0.25秒以内に行われること。受け取る側の「入れる」が、操作中でも、すぐ
+  行われること。外すのを待っている申し出があっても、入れるほうは行われること。今ある試験（「後で」と
+  答えた出し入れを、後で行う。routeを比べ終わるまで待つ。口が無ければ、変えない）は、そのまま通る。
+- `data/sharingSyncStart.test.ts`（unit。4件）: appが、地図を共有しないときは、受け渡しを追わない
+  こと。appが、出し入れの口と、操作中の判定を、2つとも持っているときだけ、sessionへ渡すこと。
+- `tests/sharing-browser/sharing-handoff-lists.spec.ts`（2つのbrowser。emulatorと、実際のrules。
+  2件。申し出る画面が無いので、成立した後の申し出の文書は、試験が、rulesを通さずに書く）:
+  受け取った端末の実行列へ入り（同じhallのitemの後ろ）、渡した端末の実行列から外れること。確認の
+  dialogが出ないこと。それぞれが、自分のrouteを送ること。itemの文書の版が、変わらないこと。渡した
+  端末で、dialog（同期のpanel）が開いている間は外れず、閉じると外れること。その間も、受け取った
+  端末へは、入ること。その日のmodeが、変わらないこと。再読み込みの後も、実行列が同じであること。
+  focus modeで、表示している訪問先のitemが外れると、errorにならず、次の訪問先の表示に切り替わる
+  こと。focus modeで歩いている実行列へitemが入ると、表示している訪問先はそのままで、「次」に出る
+  こと。
+- 計画にあって、段5では作っていない試験: 画面からの一連の動き（段6）。位置を決める画面からの
+  入れ直し（段7で作った）。dragの途中と、範囲選択の途中に待つことを、実際のappで見ること（判定の
+  関数は、integrationで確かめた）。
+
+段6で作った試験（2026-12-18。実行計画11.16。下の「画面」と「2つ以上のbrowser」の計画のうち、
+申し出る・応じる画面の分。受託アイテム、位置を決める画面、限数の分は、まだ無い）:
+
+- `domain/handoffTexts.test.ts`（unit。15件）: memberの名前の出し方（nicknameと「さん」。一覧に
+  いない人は「ほかのメンバー」）。一覧の行の文（「渡す」、「誰でも」、「引き受ける」）。行の印の種類
+  （自分宛て、自分が出した、ほかのmemberどうし。申し出が無い間は、同じ空の値）。失敗の文（つながって
+  いない、先に受けた人がいる、取り消されている、既に断られている、返事のない申し出がある、受け渡し
+  済み。codeと、申し出の状態から選ぶ。2つのcodeの既定の文と、申し出る前に断る2つの文が、「アイテム」と
+  書くこと。初めは「品目」で、`SHR-DEC-096`で改めた）。お知らせの計算（最初の一覧では何も出さない。届いた申し出は1回だけで、画面にも出す。
+  受けられた、断られた、取り消された。同じitemで開き直された申し出）。
+- `data/sharingSync.handoffNotices.test.ts`（unit。作り物のserverと、実際の同期のsession。9件）:
+  応じられる人だけに「届いた」が出ること（出した人と、当事者でない人には出ない）。受けられたとき、
+  出した人に「受けました」と「実行リストから外しました」が出て、受けた人に「実行リストへ入れました」が
+  出ること。「引き受ける」を申し出た人に、相手が応じる前に、「入れました」が出ること。断られた、
+  取り消された。端末を開いたときに既にあった申し出では、出ないこと。itemが自分の実行列にある日の
+  求め方と、itemの呼び方（サークル名とタイトル）。相手が退出した申し出が、表示から消え、新しい
+  申し出が、残った申し出のために断られ、その理由の文になること。断られた操作の回数を、2つのcodeに
+  分けて数えること（`SHR-DEC-064`）。
+- `features/map/canvas/cellHandoffMarks.test.ts`（unit。8件）: 申し出が無い間は、同じ空の値。印を
+  出すcell。1つのcellに複数あるときの優先（自分宛て、自分が出した、ほか）。右下の隅（左下の四角と
+  対称）。ひし形で、自分宛てだけを塗り、ほかのmemberどうしだけを破線にすること。表示（明暗）に合う
+  色。
+- `components/privacyTexts.test.ts`（unit。足した1件）: 受け渡しの1文が、共有を始める前と、参加する
+  前の両方にあること（`SHR-DEC-061`）。
+- `domain/diagnostics.test.ts`（unit。足した1件と、直した1件）: 受け渡しの行（出どころ、件数、2つの
+  codeの回数）。受け渡しを扱っていないroomは「-」。
+- `bridge/sharingBridge.test.ts`（unit。足した1件）: 申し出る、応じるを、sessionへ渡すこと。roomを
+  追っていない間は、通信の失敗として断ること。
+- `components/SharingHandoffs.integration.test.tsx`（integration。実際の同期のsessionと、作り物の
+  server。36件）:
+  - panelの節: 申し出が無いときの文。「受ける」「断る」と、iconの印。iconの印が、未読の印を止める
+    設定に従わないこと。読み上げ用の領域が無いこと。受けると実行列が動き、断ると動かないこと。
+    「誰でも」に「断る」が無いこと。取り消し。「誰でも」を2人が受けたとき、後の人に「先に受けた人が
+    います。」が出ること。つながっていない間は、理由を示して断り、一覧が残ること。
+  - appの通知: eventを開いている間に届いた申し出を、1回だけ渡すこと。開く前からあった申し出では、
+    渡さないこと。渡したitemが外れたときは「外しました」を渡し、「受けました」は渡さないこと。
+  - 行の印: 文字と名前。3種類が、色に頼らずに見分けられること（「!」、実線の枠、破線の枠）。
+    申し出が終わると消えること。
+  - 「メンバーへ渡す」: このtabが追っていないeventでは、入口が出ないこと。dialog（itemの一覧、相手の
+    選択、「申し出る」が、相手を選ぶまで押せないこと、結果の文、focusが入口へ戻ること）。「誰でも」。
+    「未確認」の印と、選べること。送れなかったitemと、その理由。つながっていない間の拒否。選んだ
+    itemが自分の実行列に無いときの文。行のmenuの入口が、自分の実行列のitemにだけ出て、閉じた後の
+    focusが、同期のiconへ行くこと。
+  - 「このアイテムを引き受ける」: 押すと、申し出が作られ、すぐ自分の実行列へ入り、相手の実行列は
+    変わらないこと。結果の文へfocusが移ること。行が別の列へ移ったとき、「入れました」が通知され、
+    移った先の印がfocusを引き継ぐこと。ほかの要素がfocusを持っている間は、引き継がないこと。相手が
+    panelで「任せる」を押すと、相手の実行列から外れること。申し出が開いている間は、buttonの代わりに文が
+    出ること。つながっていない間の拒否。
+  - 候補列のfilter: 自分宛ての申し出のitemを隠さず、ほかのmemberどうしの申し出のitemは隠すこと。
+  - 地図へ渡す値: 申し出のあるitemと、その種類。
+  - 名前・役割・構造のaxeの検査（panelと行の印、相手を選ぶdialog、印を押して開く表示。中程度以上の
+    違反が0件）。
+- `components/map/MapCanvas.handoffMarks.integration.test.tsx`（integration。4件）: 申し出が無い
+  eventでは描かないこと。申し出のあるitemのcellに、cellの四角を渡して描くこと。同じcellでは、
+  自分宛てを優先すること。申し出が変わると描き直し、無くなると描かないこと。
+- `tests/sharing-browser/sharing-handoff-screens.spec.ts`（実際のappの2つと3つのbrowser。emulatorと、
+  実際のrules。3件）:
+  - 2つのbrowser（hostとmember）: 共有を始める前と、参加する前の文面に、受け渡しの1文があること。
+    hostが、複数選択のbarから渡す（dialog、相手の選択、結果、focusが入口へ戻る）。memberに、通知、
+    iconの印、行の印（「受渡!」）が出ること。申し出が開いている間は、どちらの実行列も変わらない
+    こと。断ると、どちらも変わらず、hostに「断りました」が出ること。受けると、memberの実行列へ
+    入り、hostの実行列から外れ、hostに「受けました」と「外しました」が出ること。「誰でも」の
+    申し出に「断る」が無く、hostが取り消すと、memberの一覧から消え、「取り消しました」が出ること。
+    memberが「引き受ける」を押すと、すぐmemberの実行列へ入り、通知が出て、行が移った先の印へ
+    focusが移り、hostの実行列は変わらないこと。hostがpanelで「任せる」を押すと、panelを閉じた後に、
+    hostの実行列から外れること。
+  - 2つのbrowser: 画面を幅375pxで読み込み直して、スマートフォン表示で確かめる（幅を途中で
+    縮めただけでは、PC表示のままになる。2026-12-18に直した。実行計画11.17）。複数選択のbarの
+    「メンバーへ渡す」が、幅の中にあること。「実行」modeのfooterで、スペース一覧のbuttonが
+    「ナビ」で、同期のiconが、その右に同じ行で並ぶこと。
+    相手を選ぶdialogが、幅375pxで収まり、Escapeで閉じて、何も申し出ないこと。
+    つながっているmemberに「未確認」が出なくなること。再読み込みの後も、自分宛ての申し出が残る
+    こと。つながっていない間（browserの接続を切る）は、節が端末の控えを示し、「受ける」が理由を
+    示して断られ、serverが変わらず、つながった後にも送られないこと。panelが、幅375pxで収まり、
+    横にはみ出さないこと。つながり直すと、受けられること。相手（member）が退出すると、hostの
+    行の印と、「あなたが出した申し出」が消え、hostの実行列が変わらないこと。
+  - 3つのbrowser: 「誰でも」の申し出を、2人が同時に受けると、serverでは1人だけが受けた人になり、
+    その人の実行列へだけ入り、もう1人には「先に受けた人がいます。」が出て、実行列が変わらず、
+    hostの実行列からは、1回だけ外れること。
+- 計画にあって、段6では作っていない試験: 「Aがつながっていない間にBが受けたとき、Aがつながった
+  時に外れる」を、実際のappで見ること（同期のsessionのunitは、段4にある）。remove、終了で、表示が
+  消えることを、実際のappで見ること（退出は、上にある。serverの文書を消すのは、段10）。送受信を
+  担当していないtabを、2つのtabで見ること（入口が、追っているeventでだけ出ることは、integrationで
+  確かめた）。スマートフォン表示の長押しのmenuを、実際のappで開くこと（PC表示のmenuは、下の
+  「2026-12-18の決定で足した試験」で開く）。`test:a11y`に、受け渡しの画面の場面は足して
+  いない（`test:a11y`は、共有を無効にしたbuildの検査で、受け渡しの画面は出ない。axeの検査は、
+  上のintegrationで行う）。
+
+2026-12-18の決定（`SHR-DEC-087`〜`097`。実行計画11.18）で足した試験と、直した試験:
+
+- `domain/handoffTexts.test.ts`（unit。17件。2件を足した）: 受け渡しの画面の12の文が、「アイテム」と
+  書き、「品目」と書かないこと（`SHR-DEC-096`）。引き受ける申し出に応じるbuttonが「任せる」で、
+  申し出た人への文が「…が任せると、」であること（`SHR-DEC-093`）。断られたことのお知らせが、画面にも
+  出る（`announce`）こと（`SHR-DEC-091`。今ある試験の期待を改めた）。応じられたことのお知らせの文。
+- `domain/handoffs.test.ts`（unit。3件を足した）: `departedHandoffIds`が、相手がmemberでない`open`と
+  `accepted`の申し出のうち、自分が当事者のものだけを挙げること。終わった申し出、memberどうしの申し出、
+  「誰でも」の申し出、自分が当事者でない申し出は、挙げないこと。自分がmemberの一覧に無い間は、何も
+  挙げないこと（`SHR-DEC-092`）。
+- `data/sharingSync.handoffs.test.ts`（unit。作り物のserverと、実際の同期のsession。3件を足した）:
+  相手が退出した`open`の申し出を、残った側の端末が、10秒たつ前には消さず、たった後に、1回だけ
+  消すこと。当事者でないmemberの端末は、消さないこと。消えた後は、同じitemを、別のmemberへ
+  申し出られること。引き受けると申し出た人が退出したときは、渡す側（holder）の端末が消し、渡す側の
+  実行列は変わらないこと。memberの一覧に無い人の申し出が、10秒たつ前に無くなったときは、何も
+  消さないこと。
+- `app/state/useAppOverlayController.test.tsx`（unit。jsdom。1件を足した）: `notice`の通知が、成功と
+  失敗の通知の時間（2秒）を過ぎても残り、5秒で消えること（`SHR-DEC-089`）。
+- `features/app-shell/components/AppOverlayLayer.movePlan.integration.test.tsx`（integration。1件を
+  足した）: `notice`の通知が、紫（`bg-purple-700`）で、緑でも赤でもないこと。
+- `components/ShoppingItemCard.protectionMenu.integration.test.tsx`（integration。3件を足した）:
+  PC表示の長押しmenuが、行の外（`document.body`）に描かれ、どのitemのmenuかを示す見出しがあり、
+  buttonが「編集」「削除」だけであること（共有していないとき。「保護設定」は出ない）。中を押しても
+  閉じず、「編集」「削除」が働き、外を押すと閉じること。内容確認中（読み取り専用）は、出ないこと
+  （`SHR-DEC-088`）。
+- `components/SharingHandoffs.integration.test.tsx`と`components/privacyTexts.test.ts`: 文の期待を、
+  「アイテム」と「任せる」に改めた（件数は同じ）。
+- `tests/sharing-browser/sharing-handoff-screens.spec.ts`（実際のappの2つのbrowser。件数は同じ3件）:
+  - 申し出が届いたときの通知が、`notice`の通知（紫）で、成功の通知（緑）ではないこと。
+  - memberが断ると、hostの画面に、「…の受け渡しを断りました。」の通知が出ること。
+  - PC表示で、hostが、行の長押しmenuを開く。menuが、行の外にあり、どのitemのmenuかを示し、「編集」
+    「削除」が画面の中にあって、ほかの要素に隠されず、「保護設定」が無いこと。menuの「メンバーへ渡す」
+    から、dialogが開き、そのitemが入っていて、申し出を送れること。閉じた後のfocusが、同期のiconへ
+    行くこと。候補列の行（自分の実行列に無いitem）のmenuには、「メンバーへ渡す」が無いこと。
+  - 引き受ける申し出の行の文に「任せると、」があり、buttonが「任せる」であること。
+  - memberが退出した後、hostの端末が、serverの申し出の文書を消すこと（退出の書込そのものは、まだ
+    消さない）。
+- 作っていない試験: 残った側の端末が消した後に、もう一度申し出ることを、実際のappで見ること
+  （2つのbrowserの試験では、退出の後、ほかのmemberがいないので、申し出る相手がいない。作り物の
+  serverの試験にある）。`accepted`の申し出の相手が退出したときに消すことを、同期のsessionで見ること
+  （`departedHandoffIds`のunitにある）。参加したばかりの人の申し出を、誤って消さないことを、実際の
+  rulesとemulatorで見ること（待つ時間の考え方は、作り物のserverの試験にある）。
+
+共有の画面の文の「品目」を「アイテム」にそろえたとき（`SHR-DEC-098`。2026-12-18。実行計画11.19）の試験:
+
+- 足した試験（unit。2件）: `components/privacyTexts.test.ts`（共有を始める前、参加する前、loginの前の
+  文面と、印、受け渡し、追加した人の文が、「品目」と書かず、「アイテム」と書くこと）。
+  `domain/itemEntryRules.test.ts`（変更を断る13の理由の文が、「品目」と書かないこと）。
+- 文の期待を改めた試験（件数は同じ。試験の中の、画面の文を写した行だけを改めた。40行）:
+  unit（`privacyTexts.test.ts`、`itemEntryRules.test.ts`、`shareability.test.ts`、
+  `data/sharingSync.test.ts`）、integration（`SharingFlows`、`SharingMapDistribution`、`SharingPanel`、
+  `SharingRouteViewButton`、`SharingSync`の各`.integration.test.tsx`）、E2E（`sharing-rooms.spec.ts`、
+  `sharing-sync.spec.ts`、`sharing-member-add.spec.ts`、`sharing-device-recovery.spec.ts`）。
+- 改めていないもの: 試験の中の、作り物のdata（itemのIDの「品目 1」「品目-1」、表の名前の「品目表」）と、
+  説明のcomment。受け渡しの文が「品目」と書かないことを見る試験（`handoffTexts.test.ts`）。
+- この文書と、設計、契約、対応表の本文は、説明の言葉として「品目」を使い続ける（画面の文を写した箇所
+  だけを、「アイテム」に改めた）。
+
+段7で作った試験（2026-12-18。実行計画11.22。下の「画面」と「2つ以上のbrowser」の計画のうち、
+受託アイテムと、位置を決める画面の分。限数の分は、まだ無い。2026-12-19に、利用者の決定
+`SHR-DEC-103`〜`119`で、期待を改めた所と、足した試験がある。この一覧の後の「段7の決定で改めた試験」に
+書いた。この一覧の文は、決める前の試験の内容である）:
+
+- `domain/handoffs.test.ts`（unit。5件を足した）: 「片付ける予定」の記録。受け取った`accepted`の
+  申し出だけを、そのときの版で覚えること。渡した側の申し出、`open`の申し出は、覚えないこと。
+  `accepted`でなくなった申し出の予定を捨てること。書くべき申し出の求め方。端末の記録の検査が、
+  この項目を受け付け、形が違うものを断ること。
+- `data/sharingSync.handoffs.test.ts`（unit。作り物のserverと、実際の同期のsession。8件を足した）:
+  受け取った人が購入状態を変えると、その端末が`done`を書き、itemは実行列に残ること。「後回し」でも
+  同じであること。限数で買った数だけを変えても、`done`になること。金額とメモだけの変更では、ならない
+  こと（記録そのものは、serverへ届く）。内容の変更、渡した人の変更、別のitemの変更では、ならないこと。
+  つながっていない間の変更では、書かず、一覧が控えのまま残り、端末の記録に予定が残り、つながった後に
+  `done`を書いて、予定を消すこと。appを閉じてから、つながったときも、書くこと。ほかの理由で
+  `accepted`でなくなった申し出の予定を、捨てること。
+- `features/consistency/domain/externalRoutes.test.ts`（unit。5件を足した）: 訪問先の並びを読む関数
+  （`readExternalRoutePlaces`）が、listの画面と同じ並びを、訪問先ごとに返すこと（スペース、hallと
+  優先度の組、itemのID）。その日の地図とhallを返すこと。入れられる場所の計算が出した場所を、
+  どれも、入れ直しの計算（`planExternalRouteItems`）が受け付けること。同じスペースにほかのitemが
+  あるitemには、場所を出さないこと。eventに無いitem、その日のものでないitemは、待ちの状態になること。
+  eventが無いとき、同じ日が2つの書き方で保存されているときは、何も返さないこと。
+- `domain/placeSlots.test.ts`（unit。7件。新しいfile）: 入れられる間が、itemと同じhall・優先度の
+  訪問先の前後だけであること（`SHR-DEC-101`）。今ある位置の印。同じ組の訪問先がほかに無いとき、
+  同じスペースにほかのitemがあるとき、実行列にまだ無いときの状態。最初の表示位置（最後に購入状態を
+  変えた訪問先。無ければ、最初の「残り」。それも無ければ、先頭）。
+- `components/SharingEntrusted.integration.test.tsx`（integration。実際の同期のsessionと、作り物の
+  server。appの計算`readExternalRoutePlaces`と`planExternalRouteItems`を、そのまま使う。21件。
+  新しいfile）:
+  - 受託アイテム: 無い間は、iconの印もpanelの入口も出ないこと。iconの「託1」と名前、panelの入口、
+    window（dialogの名前、panelが閉じること、focusが中へ移ること、読み上げ用の領域が無いこと、行の
+    3つのbuttonの名前）。windowで購入状態を変えると、`done`になり、行が消え、itemは実行列に残ること。
+    「受託を終える」。つながっていない間は、理由の文と、控えの注記が出ること。windowから、別のmemberへ
+    渡せること。Escapeで閉じ、focusがiconへ戻ること。
+  - 位置を決める画面: panelで受けた直後に開くこと（地図がある日は、地図から）。断ったときは開かない
+    こと。訪問先の行と、入れられる間、入れられない行（優先度が違う）、今の位置。「上へ」「下へ」
+    「この位置に決める」で入れ直せること（端より先へは行かない。同じ位置では、押せない）。間を押して
+    選べること。地図で選んだ訪問先の後へ入ること。「現在地の目安」（focus modeの記録。無ければ、
+    最初の「残り」）。同じスペースにほかのitemがあるとき、同じ組の訪問先がほかに無いときの文。
+    実行列に入るのを待つ表示と、開いている間に足されたitemが、一覧へ加わること。Escapeで閉じると、
+    windowの「位置を決める」へfocusが戻り、itemは仮の位置のまま残ること。
+  - 名前・役割・構造のaxeの検査（windowと、2列の画面。中程度以上の違反が0件）。
+- `components/SharingPlaceMap.integration.test.tsx`（integration。地図の部品と、routeの計算は、
+  作り物。9件。新しいfile）: 地図の部品へ渡す値（受け取ったitemを除いたrouteの点、itemのスペースの
+  枠、「現在地の目安」の枠、スマート挿入と同じ計算の指定）。線と番号を押すと、その訪問先の後を
+  答えること。同じ番号に訪問先が重なるときに、選ぶbuttonが出ること。優先度が違う位置を、スマート
+  挿入と同じ文で断ること。保存している間は、押しても何もしないこと。itemの場所が地図に無いとき、
+  routeの点が足りないとき、計算を待つ間、計算が失敗したときの文。拡大と縮小のbutton（上下の限り）。
+- `src/components/map/MapCanvas.markedCell.integration.test.tsx`（integration。3件。新しいfile）:
+  `markedCell`を渡さない地図では、破線の枠を描かないこと（appの地図の画面は、渡さない）。渡すと、
+  そのcellに、強調の枠（実線）とは別に、紫の破線の枠を描くこと。値が変わると描き直し、無くなると
+  描かないこと。
+- `components/SharingHandoffs.integration.test.tsx`（integration。2件を足し、1件に期待を足した。
+  38件）: 「引き受ける」を申し出た直後に、位置を決める画面を頼むこと。申し出が失敗したとき
+  （つながっていない）と、画面を置く場所が無いときは、頼まないこと。
+- `tests/sharing-browser/sharing-entrusted-place.spec.ts`（実際のappの2つと3つのbrowser。emulatorと、
+  実際のrules。2件。新しいfile）:
+  - 2つのbrowser（地図がある日。PC表示）: 受けると、位置を決める画面が、地図で開くこと。地図の番号を
+    押すと、その訪問先の後へ入り、自分のrouteがserverへ届くこと。2列の画面へ切り替え、dragして
+    離すと、その位置へ入ること。keyboardで「下へ」と「この位置に決める」を押して、入れ直せること
+    （決めるまでは、実行列が変わらないこと）。Escapeで閉じると、focusが同期のiconへ行くこと。iconの
+    「託1」と名前、panelの入口「受託アイテム（1件）」、window。windowのcardに、複数選択のcheckboxが
+    無いこと。「位置を決める」で同じ画面が開き、Escapeで、そのbuttonへfocusが戻ること。windowで
+    購入状態を変えると、serverの申し出が`done`になり、windowが空になり、iconの印が消え、itemは
+    実行列に「購入済」で残ること。
+  - 3つのbrowser（地図が無い日。受け取る側は、幅375pxのスマートフォン表示）: 受けると、2列の画面が
+    開き、地図への切り替えが無いこと。画面と、2つの列、buttonが、幅の中に収まり、横にはみ出さない
+    こと。「上へ」と「この位置に決める」で入れ直し、routeがserverへ届くこと。2件目を受けると、iconが
+    「託2」になること。windowが、幅の中に収まること。「受託を終える」で`done`になり、「託1」になる
+    こと。「別のメンバーへ渡す」から、3人目へ申し出て、3人目が受けると、3人目の実行列へ入り、渡した
+    人の実行列から外れ、3人目のiconに「託1」が出ること。
+- `tests/sharing-browser/sharing-handoff-screens.spec.ts`（段6の3件。試験を直した）: 受けた後と、
+  「引き受ける」を申し出た後に、位置を決める画面が開くようになったので、決めずに閉じてから、今までの
+  確認を続ける。今までの期待は、外していない。足した期待: 「引き受ける」の後、画面が開いている間は、
+  focusがその画面の中にあり、閉じると、引き受けた行の印へfocusが行くこと。2人が同時に受けたとき、
+  受け取れた人にだけ、画面が開くこと。
+- 計画にあって、段7では作っていない試験: 再読み込みの後の、受託アイテムの数とwindow（控えからの
+  一覧は、段4のunitにある）。itemの場所が地図に無いときに、2列の画面へ案内することを、実際のappで
+  見ること（integrationにある）。地図の線を押すこと、同じ番号に重なった訪問先を選ぶことを、実際の
+  appで見ること（番号を押すことは、上にある）。つながっていない間に購入状態を変え、つながった後に
+  外れることを、実際のappで見ること（同期のsessionのunitにある）。`test:a11y`に、これらの画面の
+  場面は足していない（共有を無効にしたbuildの検査のため。axeの検査は、上のintegrationで行う）。
+
+段7の決定で改めた試験（2026-12-19。実行計画11.23。利用者の決定で動きが変わった所は、期待を改め、
+決めた動きの試験を足した。今ある試験は、弱めていない）:
+
+- `domain/handoffs.test.ts`（unit）: 「用が済んだ」の判断（`purchaseDealsWithItem`。`SHR-DEC-107`）。
+  「購入済」「売切」「欠席」「限数」へ変えたとき、限数の買った数を変えたときは、当たること（「限数」と
+  買った数の部分は、段8で、当たらない、に改めた。下の「段8で作った試験」）。「後回し」
+  「遅参」「未購入」へ変えたとき、何も変わっていないときは、当たらないこと。「片付ける予定」に入った
+  申し出が、そのitemの分だけ、受託アイテムから外れ、版が違う申し出は外れないこと（`SHR-DEC-108`）。
+- `domain/placeSlots.test.ts`（unit）: 最初の表示位置が、最後に購入状態を変えたitemの訪問先、focus
+  modeの記録の訪問先、最初の「残り」、先頭の順であること（`SHR-DEC-114`）。
+- `data/sharingSync.handoffs.test.ts`（unit。作り物のserverと、実際の同期のsession）:
+  - `SHR-DEC-107`: 「後回し」「遅参」「未購入」へ変えても、受託が続き、「片付ける予定」も立たない
+    こと。その後で「購入済」にすると、終わること。「売切」「欠席」でも終わること。予定が3つのitemを、
+    買った数1の「限数」にすると、終わること（段8で、終わらない、に改めた。`SHR-DEC-122`）。
+  - `SHR-DEC-119`: 変えた後、約3秒までは受託が続き、一覧の`leaving`にそのitemが入り、約3秒で`done`に
+    なること。循環クリックの順に「購入済」「売切」「欠席」「後回し」と進めたとき、途中では終わらず、
+    「後回し」で落ち着いた後も終わらないこと。1周して「未購入」へ戻ったとき（つながっていない間。
+    serverの持つ状態へ戻る）も、終わらないこと。「購入済」から「売切」へ進めたとき、最初の変更の
+    時刻では判断されず、最後の変更から約3秒で終わること。「後回し」の間の金額の変更が、購入状態の
+    変更に数えられず、その後の「購入済」で終わること。serverが断って端末が戻した変更（予定が1つの
+    itemの「限数」）では、終わらないこと。
+  - `SHR-DEC-118`: windowを開いている間（`keepEntrusted`）は、どれだけ待っても終わらず、`leaving`に
+    入り、閉じると終わること。閉じた時の状態が「遅参」なら、終わらないこと。windowを開く直前に
+    変えた分も、閉じるまで待つこと。つながっていない間に閉じると、一覧からすぐ外れ、端末の記録に
+    予定が残ること。
+  - `SHR-DEC-108`: つながっていない間に判断されたitemが、一覧からすぐ外れ、つながった後に`done`に
+    なること。再読み込みの後、serverへ届く前でも、一覧に戻らないこと。
+  - `SHR-DEC-114`: 最後に購入状態を変えたitemを答えること（尋ねたitemの中から。金額だけの変更、
+    ほかのmemberの変更は数えない。別のroomは無い）。再読み込みの後は、serverの記録から答えること。
+- `data/sharingSync.handoffNotices.test.ts`（unit）: 「実行リストへ入れました」のお知らせにだけ、
+  入ったitemのIDが付くこと（`SHR-DEC-116`）。
+- `components/SharingEntrusted.integration.test.tsx`（integration）:
+  - windowで購入状態を「購入済」にしても、開いている間は行が残り、「閉じると、この一覧から
+    外れます」と出て、閉じると`done`になり、iconの印とpanelの入口が消えること（`SHR-DEC-118`）。
+    循環クリックで「後回し」まで進めると、途中は文が出て、「後回し」で消え、閉じても受託が続くこと。
+  - windowを開かずに変えたときは、約3秒後にiconの印が消えること（`SHR-DEC-119`）。
+  - 「後回し」「遅参」「未購入」では、行が残ること（`SHR-DEC-107`）。
+  - つながっていない間に、「購入済」にして閉じると、serverへ届く前に、iconの印と入口が消え、
+    つながった後に`done`になること（`SHR-DEC-108`）。
+  - windowを閉じると、panelが開き、入口へfocusが行くこと。受託アイテムが無くなっていれば、panelへ
+    行くこと。位置を決める画面からwindowへ戻るときは、panelが開かないこと（`SHR-DEC-105`）。
+  - 地図で、訪問先の前へ入れられること（先頭も。`SHR-DEC-109`）。
+  - 「現在地の目安」が、何も変えていないときは最初の「残り」、focus modeの記録、listでの購入状態の
+    変更（「後回し」も）の順に強くなり、金額だけの変更と、ほかのmemberの変更では動かないこと
+    （`SHR-DEC-114`）。
+  - 受けて画面が開くとき、「実行リストへ入れました」が、appの通知へ出ず、お知らせには残ること。
+    画面が開かないとき（別の端末で受けた）は、出ること（`SHR-DEC-116`）。
+  - スマートフォン表示の2列の画面（`SHR-DEC-113`）: PC表示では、名前も説明も全文で、印のbuttonが
+    無いこと。スマートフォン表示では、スペースは全部出て、サークル名は「ⓘ」を押した行にだけ開く
+    こと（`aria-expanded`、focusが動かないこと）。「📍」と「✕」に、目に見えない文があること。
+    受け取ったitemの名前が、押すと開き、選ぶbuttonの名前には残ること。「？ 使い方」で、説明が開閉
+    すること。buttonで入れ直せること。地図の画面では、畳まないこと。畳んだものを開いた状態の、axeの
+    検査（中程度以上の違反が0件）。
+- `components/SharingPlaceMap.integration.test.tsx`（integration）: 線を押すと、その訪問先の後を
+  答えること。番号を押すと、前か後かを尋ね、選んだ側を答えること。「やめる」で、何も答えずに問いが
+  消えること。同じ番号に重なった訪問先を選ぶと、問いへ進むこと。優先度が違う番号は、押した時に
+  断ること。保存している間は、押しても何もしないこと（`SHR-DEC-109`）。
+- `tests/sharing-browser/sharing-entrusted-place.spec.ts`（実際のapp。emulatorと、実際のrules）:
+  - 2つのbrowser: 受けて画面が開いている間、「実行リストへ入れました」の通知が出ないこと。地図の
+    番号を押すと、「1番（東A-02a）の前と後の、どちらへ入れますか？」と出て、押しただけでは何も
+    変わらないこと。「やめる」「前へ」（先頭へ入る）「後へ」。windowで「購入済」にすると、行が残り、
+    文が出て、4秒待ってもserverの申し出が`accepted`のままで、閉じると`done`になること。閉じると、
+    panelが開き、入口が無く、focusがpanelにあること。
+  - 3つのbrowser（幅375px）: 2列の画面で、スペースは出て、サークル名は出ず、「ⓘ」で開くこと。
+    受け取ったitemの名前が、押すと開き、幅の中に収まること。「？ 使い方」を、keyboardで開閉できる
+    こと。開いた説明と、3つのbuttonが、幅の中に収まること。windowで、循環クリックを4回押して
+    「後回し」にすると、途中は文が出て、「後回し」で消え、行が2件のまま、serverの申し出が`accepted`の
+    ままであること。windowを閉じると、panelの入口へfocusが行き、入口が幅の中に収まること。
+- `tests/sharing-browser/sharing-handoff-screens.spec.ts`: 「引き受ける」の直後、位置を決める画面が
+  開いている間は、「実行リストへ入れました」の通知が出ず、画面を閉じた後、panelのお知らせにあること
+  （`SHR-DEC-116`。今までは、通知が見えることを確かめていた）。
+- 作っていない試験: windowを開いたままappを終えたときに、受託が残ること（決めた動きではなく、
+  残る限りである。実行計画11.23）。listとfocus modeの、実際の画面での循環クリック（同期のsessionの
+  unitと、integrationで確かめた。どの画面も、同じ経路を通る）。
+  スマートフォン表示での、指でのdrag（pointerの出来事は、mouseと同じ経路である）。
+
+画面（integration。段6、7、8）:
+
+- 自分の実行列の行の「メンバーへ渡す」（相手の一覧、「誰でも」、「未確認」の表示。複数の行をまとめて
+  渡す）。印を押して開く表示の「このアイテムを引き受ける」。
+- 同期のpanelの「受け渡し」の節（受ける、断る、取り消す）。同期のiconの、自分宛ての申し出の印と、
+  受託アイテムの数（今の数字と色が、変わらないこと）。appの通知が、届いたときに1回だけ出ること。
+- listの行と地図のcellの、申し出中の印。候補列のfilterが、自分宛ての申し出のitemを隠さないこと。
+- 受託アイテムのwindow（一覧、購入状態の変更、「位置を決める」「受託を終える」「別のメンバーへ渡す」）。
+  購入状態か購入数を変えると、一覧から外れること。
+- 位置を決める画面（地図と、スペース一覧を元にした2列。buttonでの切り替え。keyboardとbuttonでの操作。
+  閉じても、itemが仮の位置に残ること。画面を開いている間に受けたitemが、足されること。listの画面が
+  「編集」modeでなくても開けること）。
+- 限数の入力の、引継ぎ中の形（これまでの数、今回の購入数）。「事後通販･頒布可否確認」の画面の「渡す」
+  （共有中で、対象に、限数で自分の実行列にあるitemが含まれるときだけ出ること。売切だけのときと、
+  共有していないeventでは、出ないこと）。
+- 送受信を担当していないtabでは、受け渡しの操作が出ないこと。
+- 新しい表示に、読み上げ用の領域（`role="status"`、`aria-live`）が無いこと。buttonとdialogの名前、
+  focusの位置。`npm run test:a11y`と、画面の試験の中のaxeの検査が通ること（段6、7）。
+
+2つ以上のbrowser（`npm run test:sharing-browser`。段6、7。新しいspec）: 設計19.8の表の各行。
+
+- 「渡す」: Aが渡し、Bが受けると、Bの実行列へ入り、Aの実行列から外れる。Bが断ると、どちらも
+  変わらない。Aが取り消せる。
+- 「引き受ける」: Bが申し出ると、すぐBの実行列へ入る。Aが応じると、Aの実行列から外れる。応じ
+  なければ、2人とも持ったままになり、今の印が出る。
+- 「誰でも」: 2人が受けたとき、通るのは1人である（3つのbrowser）。
+- Aがつながっていない間にBが受けたとき、Aがつながった時に外れる。それまで、Bの行に印が出る。
+- 再読み込みの後も、自分宛ての申し出と、受託アイテムが残る。
+- 退出、remove、終了で、申し出と受託アイテムの表示が消える。
+- 限数のitemを渡し、受け取った側が買い足すと、合計が全員へ届き、受託アイテムから外れる（段8で作った。
+  外れるのは、予定の数を買い終えたときである。`SHR-DEC-122`。下の「段8で作った試験」）。
+
+段8で作った試験（2026-12-19。実行計画11.25。利用者の決定で動きが変わった所は、期待を改めた。今ある
+試験は、弱めていない）:
+
+- `domain/handoffMarks.test.ts`（unit。新規）: 残りの数（予定の数量から買った数を引く。買った数が
+  未入力、0、予定の数量以上、整数でない、予定が1のとき、限数でない状態では、求めない）。印の文
+  （「託 残り3」「受託アイテムです。予定5のうち、残りは3です」）。buttonの名前（「記録後誰かに渡す」）。
+  受託アイテムかどうかの判定。
+- `domain/handoffs.test.ts`（unit。期待を改めた）: 「用が済んだ」の判断（`SHR-DEC-122`）。「限数」へ
+  変えたとき、限数の買った数を変えたときは、当たらないこと。限数から「購入済」になったときは、
+  当たること。
+- `data/sharingSync.handoffs.test.ts`（unit。期待を改めた）: 予定が3つのitemを、買った数1の「限数」に
+  しても、受託が続くこと（`leaving`にも入らない）。限数の買った数を1から2へ変えても、受託が続き、
+  合計はserverへ届くこと。その後で「購入済」にすると、`done`になること。
+- `components/SharingLimitedCarry.integration.test.tsx`（integration。新規。作り物のserverと、実際の
+  同期のsession）:
+  - 残りの印: 受け取る前は無く、受けると「託 残り3」と、`title`と目に見えない文が出ること。button、
+    読み上げ用の領域ではないこと。限数でない受託アイテム、買った数が未入力の限数（`SHR-DEC-126`）、
+    渡す側の自分のitem、追っているroomの外では、出ないこと。買った数を変えると「託 残り2」になり、
+    受託が続くこと（iconの「託1」も残る）。「購入済」にすると、印とiconの数が消え、`done`になること。
+  - 限数の入力: 受託アイテムでは、「これまでの購入数 2」、「今回の購入数」（空で、focusがある）、
+    「合計 - ／ 予定 5」で開き、1を入れると「合計 3 ／ 予定 5（残り 2）」になり、合計3で保存される
+    こと。合計が予定と同じになると、「購入済にする」の確認へ進むこと。空、0、整数でない数の文。
+    「合計で入力する」で今までの形（値は今の合計）になり、入力欄へfocusが行き、戻せること。受託
+    アイテムでない自分のitem、買った数の無い受託アイテム、追っているroomの外では、今までの形で、
+    切り替えのbuttonが無いこと。読み上げ用の領域が無いこと。axeの検査。
+  - 「記録後誰かに渡す」: 1件の画面で出て、押すと、回答が記録され、画面が閉じ、そのitemで、相手を
+    選ぶdialogが開くこと（そこから、申し出がserverへ書かれること）。複数の画面では、選んでいる
+    itemのうち、限数で、この端末の実行列にあるものだけが、dialogへ渡ること。当たるitemの選択を
+    外すと、消えること。売切のitem、どの実行列にも無いitem、追っているroomの外では、出ず、画面の
+    buttonが「キャンセル」「記録」だけであること。axeの検査（1件の画面。複数の画面のcheckboxに名前が
+    無いのは、今回より前からで、今回は直していない）。
+- `tests/sharing-browser/sharing-limited-carry.spec.ts`（2つのbrowser。新規）: hostが、予定5のitemを
+  限数（2）にし、「事後通販･頒布可否確認」の画面で「記録後誰かに渡す」をkeyboardで押し、memberへ
+  申し出る。member（幅375px）が受けると、行に「託 残り3」が出る。行の「2/5」を押すと、「これまでの
+  購入数 2」の形で開き、今回1を入れると、serverの買った数が3になり、印が「託 残り2」になる。6秒
+  待っても、受託が続く（`accepted`のまま。iconは「託1」）。「合計で入力する」と戻すbuttonを、
+  keyboardで使える。残り2を入れて「購入済にする」と、`done`になり、印とiconの数が消える。印、入力欄、
+  buttonが、幅375pxに収まる。
+- 同じspecの2つ目の試験（2026-12-19に足した。計画書11.26）: hostが、設定で、「実行」modeとfocus modeの
+  headerとtabの行を隠す。「実行」modeのlist（headerが画面に無い）で、予定5のitemを限数（2）にすると、
+  「事後通販･頒布可否確認」の画面に「記録後誰かに渡す」が出て、押すと、相手を選ぶdialogが開き、
+  申し出がserverへ書かれる（`open`）。続けて、focus mode（headerが画面に無い）で、訪問先のitemを
+  限数（2）にし、同じ画面の「記録後誰かに渡す」を押すと、相手を選ぶdialogがfocus modeの上に開き、
+  申し出が書かれ、閉じた後もfocus modeが残る。
+- 同じspecの3つ目と4つ目の試験（2026-12-19に足した。計画書11.27）: 同じスペースに、hostの実行列の
+  itemが2つある。listの「実行」modeと、focus modeのそれぞれで、スペースの「全限数」を押し、2つの
+  itemの買った数を順に入れると、「事後通販･頒布可否確認」の、複数のitemの画面が開き、「記録後誰かに
+  渡す」が出る。itemを1つも選んでいない間は、出ない。押すと、相手を選ぶdialogに2つのitemが並び、
+  相手を1回選ぶと、「2件の申し出を送りました。」と出て、2つの申し出がserverへ書かれる（`open`）。
+  2つのitemは、serverでも、買った数2の限数である。focus modeは、閉じた後も残る。
+- 同じspecの5つ目から8つ目の試験（2026-12-19に足した。計画書11.28）:
+  - 複数のitemの画面で、2つ目のitemの選択を外し、1つ目だけ回答を選んで「記録後誰かに渡す」を押すと、
+    相手を選ぶdialogに1つ目だけが並び、「1件の申し出を送りました。」と出て、serverの申し出が1つで
+    あること（listの「実行」mode）。
+  - 限数（2/5）のitemと、未購入のitemがあるスペースで「全売切」を押すと、画面には未購入だったitem
+    だけが出て、「記録後誰かに渡す」が出ないこと。「記録」の後、serverで、限数のitemは限数のまま、
+    もう1つは売切で、申し出が無いこと（listの「実行」modeと、focus modeの訪問先）。
+  - focus modeの地図のマスから、訪問先でないスペースを一時的に開き（「一時表示・全フェーズ」）、
+    「全売切」を押すと、画面に2つのitemが出て、「記録後誰かに渡す」が出ないこと。「記録」の後、
+    serverで、2つとも売切で、申し出が無いこと。この試験は、直す前のcodeでは、buttonが出て、落ちる
+    （修正を外して流し、確かめた）。
+- `components/FocusMode.postEventHandOver.integration.test.tsx`（integration。新規。2件）: focus modeが、
+  画面へ足す操作へ、itemを読み直す関数を渡すこと。地図のマスから開いたスペースの「全売切」では、
+  画面が持つitemは限数のままで、読み直すと売切であること。訪問先の「全売切」では、限数のitemが
+  画面に入らないこと。
+- `components/SharingLimitedCarry.integration.test.tsx`へ足した2件: listとfocus modeが足す形
+  （`postEventHandOverFor`）で、画面を開いたときに限数で、今は売切のitemには、buttonが出ないこと。
+  開いたときの状態に関わらず、今、限数のitemには、出ること。
+- 作っていない試験: listの画面そのものへ、「記録後誰かに渡す」を置いたintegration（listとfocus modeは、
+  同じ1行で、同じ部品を渡している。どちらの画面も、上のbrowserの試験で通る）。
+  機能フラグがOFFのbuildで、新しい部品が入らないことは、今ある`test:a11y`・`test:browser:functional`
+  （共有を無効にしたbuild）が通ることで見る。
+
+段9で作った試験（2026-12-19。`SHR-HAND-014`、`SHR-DEC-127`〜`130`。実行計画11.29）:
+
+- `utils/carriedOverItems.test.ts`（unit。新規。7件）: 残りの数（集合にあって、限数で、買った数が
+  入っているときだけ。ほかは0）。訪問先の索引（`executionVisitIndex`）の2つの数: 集合が無いときは
+  今までと同じ、集合にある限数のitemは「購入済み」に数えず、単価 × 残りの数が「残りの合計」に入る、
+  買い足し・買い終えで差分が合う、集合が変わったときは2つの数だけを求め直して訪問先は同じobjectの
+  まま、itemと集合が同時に変わっても合う。
+- `features/space-navigation/domain/statusSegments.carriedOver.test.ts`（unit。新規。7件）: 区分
+  （集合にある限数は「unvisited」。買った数が未入力なら「limited」のまま。ほかの状態は今までどおり）、
+  件数と帯、スペース一覧のentry。entryの差分の計算は、集合が同じなら何も作り直さず、変われば全部を
+  作り直し、買い足しでは、そのentryだけを作り直す。focus modeの3つのphaseへ集合が渡る。focus modeの
+  地図のマス（`summarizeFocusCell`と、差分の計算）が、「済」にせず、集合が変わると求め直す。
+- `components/SharingLimitedCarry.integration.test.tsx`へ足した7件（integration。fake serverと、
+  実際のsync session）: 受け取った側で、footer（`SummaryBar`）が「0 / 2 件購入済み」「残りの合計
+  ¥2,000」になり、区分が「unvisited」になること。買い足しても、受託している間は変わらないこと
+  （`SHR-DEC-127`）。買い終える、または「受託を終える」で、今までの数え方に戻ること。渡した側の画面、
+  限数でない受託アイテム、追っているroomの外では、変わらないこと。集合は、中身が変わるまで同じobjectで、
+  何も無くなると、いつもの空の集合に戻り、下の画面を作り直さないこと。
+- `tests/sharing-browser/sharing-limited-carry.spec.ts`へ足した1件（2つのbrowser。specは9件）:
+  hostが限数（2/5）にして渡したitemを、memberが受けた後、memberの実行列のfooterが「1 / 2 件購入済み」
+  「残りの合計 ¥1,500」、スペース一覧の、そのスペースが「未1」になること。hostの画面のfooterは、
+  今までどおりであること。focus modeで、cardに「託 残り3」の印が出て、footerとスペース一覧が同じ数に
+  なること（`SHR-DEC-130`）。1冊買い足しても「購入済み」に数えず、「残りの合計」が¥1,000になること。
+  「受託を終える」と、「2 / 2 件購入済み」「¥0」に戻り、印が消えること。
+- 今ある試験（`executionVisitIndex.test.ts`、`statusSegments.test.ts`、
+  `navigatorEntriesProjector.test.ts`、`focusCellState.test.ts`、`SummaryBar.integration.test.tsx`、
+  focus modeとスペース一覧のintegration）は、変えていない。集合を渡さないときに、結果が今までと同じで
+  あることは、これらが通ることで見る。
+- 作っていない試験: focus modeの終わりの画面（`FocusModeStateViews`）と、訪問先の見出しの色
+  （`FocusModePanels`）を、引継ぎ中のitemで見るintegration（同じ関数`isCarriedOverToBuy`を使っている。
+  見出しの色は、上のbrowserの試験の画像で見た）。focus modeの地図のマスを、実際のappで見ること
+  （unitでは、見ている）。
+
+段10で作った試験（2026-12-19。`SHR-HAND-016`、`SHR-DEC-131`〜`133`。実行計画11.30）:
+
+- `data/roomService.test.ts`へ足した9件（unit。fake server。fake serverは、rulesと同じく、memberに
+  よる、無い申し出・当事者でない申し出の削除を断る）: 退出が、自分が当事者の申し出（自分が出したもの、
+  自分宛てのもの、「誰でも」を自分が受けたもの）だけを、退出と同じ書込で消し、ほかの人どうしの申し出を
+  残すこと。書込が断られたとき、一覧を読み直して、2回目で退出すること。ほかの失敗、2回目の断り、
+  申し出を入れていない書込の断りでは、やり直さないこと。申し出の一覧を読めないerrorを返し、退出しない
+  こと。100件を超える申し出を、退出の前に消すこと。終了が、memberの削除の前に、全部の申し出を消し、
+  もう一度行えること。終了が、申し出の一覧と削除で止まった後に、やり直せること。removeが、対象の
+  memberの申し出だけを、同じ書込で消すこと（もう無い申し出の名前が入っていても、hostの書込は通る）。
+  removeが、申し出の一覧を読めないとき、対象を外さないこと。
+  - 期待を改めた試験（仕様の変更に合わせたもの。1件）: removeの、serverへの呼び出しの並びに、
+    `listHandoffs`が入った。
+- `domain/handoffs.test.ts`へ足した1件（unit）: 当事者が1人も残っていない申し出を、状態を問わず
+  挙げること（`abandonedHandoffIds`）。
+- `domain/handoffTexts.test.ts`へ足した10件（unit）: いなくなった人のお知らせの文と、通知を出すか
+  どうか（4つの場合）。渡したitemを受け取った人がいなくなったお知らせが、ほかのお知らせの後に並ぶ
+  こと（画面の通知に残すため）。当事者でない人、終わっていた申し出、自分がいなくなった場合に、出さないこと。
+  当事者が全員roomにいる申し出を、説明済みにしないこと。名前を知らない人の呼び方。退出の確認に足す
+  文（3つの形と、無いとき）と、数え方（自分だけに宛てたものは数え、「誰でも」宛ては数えない）。
+- `data/sharingSync.handoffs.test.ts`へ足した1件（unit。実際のsync session）: 当事者が1人も残って
+  いない申し出を、hostの端末だけが、10秒待ってから消すこと。
+- `data/sharingSync.handoffNotices.test.ts`へ足した6件（unit。実際のsync session）: 相手が退出した
+  ときのお知らせが、出した人には通知つきで、答えられた人にはpanelだけに出ること。退出が申し出を
+  消さなかった場合（消し残り）でも、同じお知らせが1回だけ出ること。渡したitemを受け取った人が
+  いなくなったとき、実行列が自動では戻らないこと。受託アイテムを渡した人がいなくなったとき、実行列に
+  残ること。全員がroomにいるまま申し出が消えたときは、出さないこと。
+- `domain/diagnostics.test.ts`へ足した1件（unit）: itemの追加の状態と、自分が追加した件数
+  （消したitemも数える）。hostの端末では、出さないこと。itemのIDを含まないこと。今ある1件の、文の
+  期待に、足した行（「アイテムの追加: -」）を加えた。
+- `components/SharingFlows.integration.test.tsx`へ足した1件（integration。実際のroomの画面）: 退出の
+  確認に、件数と結果の文が出ること（両方、申し出だけ、受託アイテムだけ）。「誰でも」宛ての、ほかの人の
+  申し出を数えないこと。文が、確認のgroupと「やめる」のbuttonの説明に入り、focusが「やめる」に
+  あること。読み上げ用の領域でないこと。何も無いとき、roomを追っていないとき、「この端末の結び付けを
+  外す」の確認では、出ないこと。
+- `data/roomService.emulator.test.ts`へ足した1件（emulator。実際のrules。`test:sharing-client`）:
+  5人のroomで、退出が、「誰でも」の申し出を受けた人の分も含めて、その人の申し出だけを消すこと。
+  もう無い申し出を入れた退出の書込が断られ、読み直して、2回目で退出すること。removeが、対象の申し出を
+  消し、そのitemをもう一度申し出られること。終了が、残りを全部消すこと。
+- `tests/sharing-browser/sharing-handoff-screens.spec.ts`の、退出の場面を改めた（2つのbrowser。件数は、
+  3件のまま）: 受託アイテム1件と、自分宛ての申し出1件を持つmemberが「退出する」を押すと、確認に
+  「受け渡しの申し出が1件、受託アイテムが1件あります。…」と出て、幅375pxでも収まること。退出すると、
+  serverの申し出が、memberの文書と同時に2件とも消えること（今までは、hostの端末が、10秒待ってから
+  消していた）。hostの画面に、紫の通知（2つのうち、渡したitemを受け取った人がいなくなった、の文が
+  残る）と、panelの2つのお知らせが出ること。memberの印が消え、hostの実行列が変わらないこと。
+- 作っていない試験: removeされたときのお知らせを、実際のappで見ること（syncのunitでは、退出と同じ
+  道筋である）。終了で、申し出の文書が消えることを、実際のappで見ること（emulatorの試験では、見て
+  いる）。appを閉じていた間に相手がいなくなった場合（お知らせを出さないと決めた）。100件を超える
+  申し出を、実際のrulesで消すこと（unitだけ）。
+
+回帰（段ごとと、段10）:
+
+- `test:unit`、`test:integration`、`test:worker`、`test:sharing-rules`、`test:sharing-client`、
+  `test:sharing-browser`、`test:a11y`、`test:browser:functional`（手元は4並列）。
+- 共有していないeventでの、地図のスマート挿入、スペース一覧、限数の入力、「事後通販･頒布可否確認」の
+  画面、実行列の「残り」の計算、listの列の移動と並べ替えの条件（`SHR-HAND-018`）。
+- 別の端末での復旧（6.2d）と、他のmemberの実行列の印とfilter（6.2c）の試験が、通ること。
+
+確かめないもの、未確認のまま残るもの:
+
+- 性能4群は、測らない（`SHR-DEC-056`。15章）。段9は、買い物の操作の中心の計算（実行列の「残り」）に
+  触れる。測らないことで残るriskを、実装の記録（実行計画11章）に書く。新しい画面のdragは、性能
+  試験群（`range`／`drag`／`transfer`）の測定の対象ではない。
+- 読み書き回数は、段10で、emulatorで測った（2026-12-19。運用計画8.6）。実際のFirestoreでは、測って
+  いない（段11）。
+- 狭い画面（スマートフォンの幅）での、2列の画面、受託アイテムのwindow、同期のiconの印の収まり方は、
+  段7で、幅375pxの実際のappで確かめた（上の「段7で作った試験」の、3つのbrowserの試験）。実際の
+  大きさの地図と、実際の端末での見え方は、利用者が確かめる（`M-HAND-008`、`M-HAND-009`）。
+- focus modeで、表示している場所のitemが、外からの変更で実行列を出入りしたときの動きは、段5で、
+  実物で確かめた（上の「段5で作った試験」の、2つのbrowserの試験。外れると、次の訪問先の表示に
+  切り替わる。入ると、「次」に出る）。外れたことのお知らせは、段6で作り、同期のsessionのunitと、
+  2つのbrowserの試験（listの画面）で確かめた。focus modeの画面の上で、お知らせを見る試験は、無い。
+- 同じaccountを2台で使っているときの、受け渡しの動き（設計19.8）。
+- 実際のaccount、test用project、Androidの実機での確認は、段11で行う。
+- screen readerと、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、確認の対象に
+  しない）。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。
@@ -860,7 +1819,8 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
 - 受信した変更の反映で、`protectionLevel`の自動変更、確認dialog、価格の必須検査が起きない。
 - 受信した変更の反映で、outbox entryが作られない（送り返さない）。
 - 未確定の端末変更があるitemは、受信で上書きされない。
-- hostではないmemberの、商品内容の編集、追加、削除の入口が止まる。
+- hostではないmemberの、商品内容の編集、追加、削除の入口が止まる（`sharing-fs-v3`では、1件ずつの
+  追加と、自分が追加したitemの編集と削除は、開く。6.2e。2026-12-17に作った）。
 
 ## 7. local永続化
 
@@ -884,14 +1844,15 @@ test用projectでの確認（2026-12-17。記録は`artifacts/sharing-v2-switch-
 
 rulesだけで確かめられる項目は、M2で`firebase/tests/`へ実装した（`npm run test:sharing-rules`）。
 
-| file                         | 内容                                                                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定                                                           |
-| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers`                                               |
-| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末                                                              |
-| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込。`sharing-fs-v2`の4 fieldと、保護設定の引き上げ |
-| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write                                                  |
-| `rules-host-state.test.mjs`  | hostだけの文書（eventの表の場所）のread／write（`sharing-fs-v2`。2026-12-17）                                                 |
+| file                         | 内容                                                                                                                                                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.test.mjs`            | `sharingConfig/runtime`の初期値（全gate OFF）、index定義、CLIの設定                                                                                                                                            |
+| `rules-rooms.test.mjs`       | server gate、protocol versionの停止、roomの作成・read・状態遷移、`sharingUsers`                                                                                                                                |
+| `rules-members.test.mjs`     | 招待、参加、join proof、member文書、退出とremove、終了後の後始末。`sharing-fs-v3`の、追加したitemの一覧（`addedItemIds`）                                                                                      |
+| `rules-items.test.mjs`       | itemの作成・read、購入の記録、商品内容とtombstone、先着とやり直し、一括の書込。`sharing-fs-v2`の4 fieldと、保護設定の引き上げ。`sharing-fs-v3`の、memberによる作成と、作成者による変更・削除（`createdByUid`） |
+| `rules-maps-routes.test.mjs` | 地図の目録とpart、日ごとの設定、route、別room・退出済み・終了後のread／write                                                                                                                                   |
+| `rules-host-state.test.mjs`  | hostだけの文書（eventの表の場所）のread／write（`sharing-fs-v2`。2026-12-17）                                                                                                                                  |
+| `rules-handoffs.test.mjs`    | 実行列のitemの受け渡しの申し出の作成・read・遷移・削除、先着、退出とremoveでの削除（`sharing-fs-v3`。2026-12-17）                                                                                              |
 
 次の項目は、clientの処理が要るため、rulesの試験には含めていない。clientを作るmilestoneで試験する。
 
@@ -1812,10 +2773,18 @@ accountごとのroom数は作成2・参加を含めて5、1回の書込の件数
 共有中（roomに入った状態）の買い物操作と`range`、`drag`、`transfer`（性能未確認）。地図の圧縮、送信、
 受信、展開の、端末での時間と画面の反応（開発機での圧縮と展開の時間だけ、記録した）。
 
+2026-12-20の追記（商品上限を600件へ変えた。利用者の決定。`SHR-DEC-158`。実行計画11.37）: 上の「商品上限は
+300件」は、その時点の値である。今の値は、600件。確かめたのは、unit（600件は通り、601件は断る）、rulesの
+試験（600は通り、601は拒否）、emulatorへつなぐclientの試験（600件のroomを作り、memberが全件を読む。
+601件は、何も書かずに断る）、emulatorでの5人・600商品・1日の想定の読み書き回数（運用計画8.6）である。
+確かめていないのは、実際のFirestoreでの600件のroom（作成、最初の取得、終了）、実際の回線と端末での
+600件の初期登録と初期取得の時間、memory、IDB書込時間、600件のeventを共有している間の画面の反応である
+（性能未確認）。
+
 共有中の買い物操作の反応と、共有中の`range`、`drag`、`transfer`について（M6。2026-12-15）: 上の
 2つの項目は、`AGENTS.md`の手順（150件と500件のevent、全144ケース）のままでは、測れない。
 
-- 共有できるeventは300件までなので、500件の条件は、共有中にはできない。
+- 共有できるeventは300件までなので、500件の条件は、共有中にはできない（2026-12-20の追記: 上限は600件に変わったので、この理由は無くなった。下の、計測器の理由は残る）。
 - 既存の計測器（`tests/browser/`の性能のspecと、`scripts/run-shopping-browser-evidence.mjs`）は、共有して
   いないbuildとeventを前提にしており、roomを作る手順と、emulatorへつなぐ手順を持たない。
 
@@ -1827,6 +2796,12 @@ buildでの測定の結果は、実行計画5.7にある（commit `ec50cd5`で�
 release候補`19abf29`での測定（2026-12-16。4章の「性能の測定の1回目」と「2回目」）: 共有OFFのbuildで、
 各5回の測定が、2回目に合格した（1回目は、一般機能の部分の失敗で止まり、性能4群は実行されなかった）。
 共有を有効にしたbuildは、`19abf29`では、測っていない（性能未確認）。
+
+memberによるitemの追加と、実行列のitemの受け渡し（`sharing-fs-v3`。未実装）について（2026-12-17、
+利用者の決定。`SHR-DEC-056`）: 性能の手動測定は、行わない。実装の記録には「性能未確認」と書き、通常の
+検査の通過を、性能の合格に読み替えない。既存の経路に触れる見込みの箇所は、設計17章と19章にある
+（行の印、入力の規則の購読、限数の入力、実行列の「残り」の計算）。読み書き回数は、実装のときに、
+`npm run measure:sharing-emulator`の想定へ足して測る（運用計画8.6に、見積もりだけがある）。
 
 emulatorを使って次を測った（`npm run measure:sharing-emulator`。M2で測り、itemの受信の方式をM4までの
 実装へ合わせて、2026-12-14に測り直した。同じ日に、読取を減らす変更の後で、もう一度測り直した。
