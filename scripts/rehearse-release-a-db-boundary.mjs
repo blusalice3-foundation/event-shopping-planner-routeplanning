@@ -464,15 +464,31 @@ async function main() {
       )?.value[EVENT_NAME]?.[0];
       assert.deepEqual(item, restored.data.eventLists[EVENT_NAME][0]);
     } else {
+      // The gate shows the heading「保存データの更新」while it inspects the
+      // database, too, on every start. Wait until that inspection has ended
+      // (the app is open, or the gate asks for the upgrade) before requiring
+      // that no upgrade was asked for. Counting the heading right after the
+      // load failed whenever the inspection was still running.
+      const backupButton = page.getByRole("button", {
+        name: "JSONバックアップ保存",
+        exact: true,
+      });
+      await backupButton
+        .or(
+          page.getByRole("button", {
+            name: "保存形式を更新して開く",
+            exact: true,
+          }),
+        )
+        .first()
+        .waitFor();
       assert.equal(
         await page
           .getByRole("heading", { name: "保存データの更新", exact: true })
           .count(),
         0,
       );
-      await page
-        .getByRole("button", { name: "JSONバックアップ保存", exact: true })
-        .waitFor();
+      await backupButton.waitFor();
       assertDatabaseUnchanged(
         JSON.parse(await readFile(snapshotPath, "utf8")),
         await snapshotDatabase(page),
