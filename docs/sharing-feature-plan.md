@@ -6823,4 +6823,25 @@ productionには、つないでいない。pushしていない。
 - 実際の端末（touch）、Chromium以外のbrowser、GitHubのCI、`completion`（各10回）での測定、`test:coverage`。
 - 共有中の操作の時間（測る試験が無い）。
 
-次の決定の番号は、`SHR-DEC-160`のままである。
+#### push、PR、CIの失敗の直し（2026-12-21。同じ日）
+
+- 利用者の承認（「push して PR を開く」）で、作業branch（`0f7f29f`）をpushし、mainへのPR `#51`を開いた。
+  `#50`は、閉じたままである。mergeは、まだ承認されていない。利用者の指示（「オンにする」）で、このPRの
+  Auto-fix（CIの失敗などで、appがsessionを呼ぶ設定）を入れた。
+- CIの最初の結果（`0f7f29f`）: `rules`は通過。`release-a-rollback`が失敗した（8分）。`quality`は、その時点で
+  進行中だった。
+- 失敗の中身: 戻しの予行（`npm run test:release-a-rollback`）の最後の段（`forward`）で、
+  `scripts/rehearse-release-a-db-boundary.mjs`の「見出し『保存データの更新』が無いこと」の確認が、1件あった、
+  として止まった。
+- 原因（codeを読んで確かめた）: この見出しは、保存形式の更新の案内だけでなく、appが起動のたびに保存dataを
+  確かめている間にも出る（`ConsistencyUpgradeGate.tsx`の`loading`の状態）。scriptは、その確かめが終わるのを
+  待たずに、見出しを数えていた。確かめがまだ終わっていないときに当たると、失敗する。scriptも、この画面の
+  codeも、`#50`（`c7669d1`。この検査は通過）から変わっていない。productの不具合ではない、と見ている。
+- 直し（`ab1ecfd`。scriptだけ。productのcodeは変えていない）: appが開く（「JSONバックアップ保存」のbuttonが
+  出る）か、更新の案内が出る（「保存形式を更新して開く」のbuttonが出る）のを待ってから、同じ確認をする。
+  更新の案内が出たとき、確かめが失敗したときは、今までどおり失敗する。
+- 確認: `node --test scripts/rehearse-release-a-db-boundary.test.mjs`は7件通過。prettier、eslint、
+  `verify:foundation`、`verify:baseline`、`verify:release-state`は通過。手元で
+  `npm run test:release-a-rollback`を1回流し、5つの段とも通った（`ab1ecfd`。6.4分）。timingの問題なので、
+  1回の通過は、直ったことの証明にはならない（CIの結果を見る）。
+  次の決定の番号は、`SHR-DEC-160`のままである。
