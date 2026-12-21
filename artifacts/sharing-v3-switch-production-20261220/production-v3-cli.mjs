@@ -43,8 +43,10 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const ENVIRONMENT = "production";
-// The last commit that changed the rules of `sharing-fs-v3`.
-const V3_RULES_COMMIT = "470de62";
+// The last commit that changed the rules of `sharing-fs-v3`: the one that
+// raised the items of one room from 300 to 600 (2026-12-20). It was `470de62`
+// until 2026-12-21; with that value `check` stopped on the 600-item rules.
+const V3_RULES_COMMIT = "2478fdd";
 // The commit whose rules are in production before the switch (placed on
 // 2026-12-17; operations document 14.6), and the start of their SHA-256 as
 // recorded then.
