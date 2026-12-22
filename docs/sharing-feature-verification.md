@@ -1807,8 +1807,10 @@ clientとemulator（`npm run test:sharing-client`。段4）:
 ### 6.2g 中断したmemberのrouteの引き継ぎ
 
 2026-12-23に追加した（`SHR-TAKE-001`〜`SHR-TAKE-027`。server契約は`sharing-fs-v4`。
-[protocol](./sharing-feature-protocol.md) 3.13、3.14、4.6、5.12。設計20章）。下の箇条は、作る試験の計画で、
-試験は、まだ無い（`NOT AVAILABLE`）。作ったら、段ごとに、「段Nで作った試験」として、書き足す。
+[protocol](./sharing-feature-protocol.md) 3.13、3.14、4.6、5.12。設計20章）。rulesとrulesの試験は、
+2026-12-23に作った（段1。下の「rules」の箇条は、作った試験の内容である。`npm run test:sharing-rules`は、
+403件が通った）。unitから後の箇条は、作る試験の計画で、試験は、まだ無い（`NOT AVAILABLE`）。作ったら、
+段ごとに、「段Nで作った試験」として、書き足す。
 
 rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/tests/rules-pauses.test.mjs`と
 `rules-takeovers.test.mjs`。`package.json`の`test:sharing-rules`へ、pathを書き足す）:

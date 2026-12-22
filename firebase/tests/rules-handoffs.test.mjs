@@ -1,4 +1,4 @@
-// Rules tests: handoffs of items in the execution column (`sharing-fs-v3`) —
+// Rules tests: handoffs of items in the execution column (`sharing-fs-v3`, kept in `sharing-fs-v4`) —
 // offers to give and to take, the answers, first come, opening a settled offer
 // again, tidying up, and access after a room ended.
 // Protocol 3.13, 4.5, 5.7, 5.11 and the negative tests of 6.2.

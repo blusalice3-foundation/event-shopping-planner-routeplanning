@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Server contract of the sharing feature, protocol `sharing-fs-v3`.
+// Server contract of the sharing feature, protocol `sharing-fs-v4`.
 // The normative text is docs/sharing-feature-protocol.md (chapters 2 to 6).
 // Whatever is not allowed below is denied.
 service cloud.firestore {
@@ -518,22 +518,28 @@ service cloud.firestore {
         allow delete: if signedIn() && stateId == 'current' && hostCleanup(room(roomId));
       }
 
-      // ---- handoffs of items in the execution column (3.13, 4.5) ------
+      // ---- handoffs of items in the execution column (3.13, 4.5, 4.6) --
       // One document per holder and item: `{holderUid}_{itemId}`. A settled one is
       // opened again in place. Every update advances `rowVersion` by exactly 1, so
       // of two members who accept at the same time, one is rejected.
+      // A `takeover` is the record of an item taken over from a member who is
+      // marked as paused (3.14): it is made accepted, without the holder's answer.
       match /handoffs/{handoffId} {
         function validHandoff(d) {
           return d.keys().hasOnly(['itemId', 'dayKey', 'holderUid', 'takerUid', 'kind', 'status',
-                   'createdByUid', 'respondedByUid', 'rowVersion', 'createdAt', 'updatedAt'])
+                   'createdByUid', 'respondedByUid', 'holderKept', 'rowVersion', 'createdAt',
+                   'updatedAt'])
             && d.keys().hasAll(['itemId', 'dayKey', 'holderUid', 'takerUid', 'kind', 'status',
-                   'createdByUid', 'respondedByUid', 'rowVersion', 'createdAt', 'updatedAt'])
+                   'createdByUid', 'respondedByUid', 'holderKept', 'rowVersion', 'createdAt',
+                   'updatedAt'])
             && d.itemId is string && d.itemId.size() >= 1
             && d.holderUid is string && d.holderUid.size() >= 1
             && handoffId == d.holderUid + '_' + d.itemId
             // Whether the day is one of the layout's is the app's check (SHR-DEC-062).
             && textBetween(d.dayKey, 1, 40)
-            && d.kind in ['give', 'take']
+            && d.kind in ['give', 'take', 'takeover']
+            // The holder's answer "I keep them all" to a takeover, and to nothing else.
+            && d.holderKept is bool && (d.holderKept == false || d.kind == 'takeover')
             // "Anyone" (no taker) is for an offer to give only. Nobody hands over to oneself.
             && ((d.takerUid == null && d.kind == 'give')
                 || (d.takerUid is string && d.takerUid.size() >= 1 && d.takerUid != d.holderUid))
@@ -551,11 +557,32 @@ service cloud.firestore {
         // the holder of an offer to take. (The writer is one: see the allow lines.)
         function opens(d) {
           return d.status == 'open'
+            && d.kind in ['give', 'take']
             && d.createdByUid == uid()
             && d.createdAt == request.time
             && (d.kind == 'give'
                 ? (d.takerUid == null || d.takerUid in room(roomId).memberUids)
                 : d.holderUid in room(roomId).memberUids);
+        }
+        // Whether the holder is marked as paused for the day of the handoff (3.14).
+        function holderPaused(d) {
+          return exists(/databases/$(database)/documents/sharingRooms/$(roomId)/pauses/$(d.holderUid + '_' + hashing.sha256(d.dayKey).toHexString().lower()));
+        }
+        // A takeover record by the writer, in a new document or in a settled one. It
+        // stands at once; the holder is a member of the room and is marked as paused.
+        function takesOver(d) {
+          return d.kind == 'takeover' && d.status == 'accepted'
+            && d.createdByUid == uid() && d.respondedByUid == uid()
+            && d.createdAt == request.time
+            && d.holderKept == false
+            && d.holderUid in room(roomId).memberUids
+            && holderPaused(d);
+        }
+        // Whether the writer took the same item over from `fromUid`, and still has it.
+        function tookOverFrom(fromUid, itemId) {
+          let record = get(/databases/$(database)/documents/sharingRooms/$(roomId)/handoffs/$(fromUid + '_' + itemId)).data;
+          return record.kind == 'takeover' && record.status == 'accepted'
+            && record.takerUid == uid();
         }
         // Who answers an open offer: the taker of an offer to give (anyone but the
         // holder when no taker is named), the holder of an offer to take.
@@ -573,7 +600,9 @@ service cloud.firestore {
           let before = resource.data;
           let after = request.resource.data;
           // Opened again. An accepted one is not: it has to be done first (SHR-DEC-060).
-          return (before.status in ['declined', 'cancelled', 'done'] && opens(after))
+          // The same for a takeover record: it is made in a settled document too.
+          return (before.status in ['declined', 'cancelled', 'done']
+                  && (opens(after) || takesOver(after)))
             // Cancelled by whoever made the offer.
             || (before.status == 'open' && after.status == 'cancelled'
                 && before.createdByUid == uid()
@@ -584,10 +613,32 @@ service cloud.firestore {
                 && (after.status == 'accepted' || before.takerUid != null)
                 && after.respondedByUid == uid()
                 && changedOnly(['status', 'respondedByUid', 'rowVersion', 'updatedAt']))
-            // Done, by whoever received the item.
+            // Done, by whoever received the item, or by whoever took that item over
+            // from the one who received it (SHR-DEC-189).
             || (before.status == 'accepted' && after.status == 'done'
-                && received(before)
-                && changedOnly(['status', 'rowVersion', 'updatedAt']));
+                && changedOnly(['status', 'rowVersion', 'updatedAt'])
+                && (received(before)
+                    || tookOverFrom(before.kind == 'give' ? before.respondedByUid : before.takerUid,
+                                    before.itemId)))
+            // An open offer to take becomes a takeover, by whoever made the offer,
+            // once the holder is marked as paused (SHR-DEC-198).
+            || (before.status == 'open' && before.kind == 'take'
+                && before.createdByUid == uid()
+                && after.status == 'accepted' && after.kind == 'takeover'
+                && after.respondedByUid == uid()
+                && changedOnly(['kind', 'status', 'respondedByUid', 'rowVersion', 'updatedAt'])
+                && holderPaused(before))
+            // A takeover is given back by whoever took the item over, with or
+            // without the mark (SHR-DEC-212). The document is settled again.
+            || (before.status == 'accepted' && before.kind == 'takeover'
+                && after.status == 'cancelled'
+                && before.takerUid == uid()
+                && changedOnly(['status', 'respondedByUid', 'rowVersion', 'updatedAt']))
+            // The holder of a takeover tells that they keep the item in their own list.
+            || (before.status == 'accepted' && before.kind == 'takeover'
+                && before.holderUid == uid()
+                && before.holderKept == false && after.holderKept == true
+                && changedOnly(['holderKept', 'rowVersion', 'updatedAt']));
         }
         // The holder, the taker, or whoever accepted or declined.
         function party(d) {
@@ -598,7 +649,7 @@ service cloud.firestore {
         allow create: if signedIn()
           && activeOpen(room(roomId)) && writesOpen(room(roomId))
           && validHandoff(request.resource.data)
-          && opens(request.resource.data)
+          && (opens(request.resource.data) || takesOver(request.resource.data))
           && request.resource.data.rowVersion == 1;
         allow update: if signedIn()
           && activeOpen(room(roomId)) && writesOpen(room(roomId))
@@ -611,6 +662,36 @@ service cloud.firestore {
         allow delete: if signedIn()
           && (isHost(room(roomId))
               || (uid() in room(roomId).memberUids && party(resource.data)));
+      }
+
+      // ---- pause marks (3.14) ----------------------------------------
+      // One document per member and day: `{memberUid}_{dayId}`, the day ID being
+      // that of the member's route. Any member sets the mark, on anyone in the
+      // room, and any member takes it off. A mark is never rewritten.
+      match /pauses/{pauseId} {
+        function layoutDays() {
+          return get(/databases/$(database)/documents/sharingRooms/$(roomId)/layout/current).data.days;
+        }
+        function validPause(d) {
+          return d.keys().hasOnly(['memberUid', 'dayKey', 'setByUid', 'createdAt'])
+            && d.keys().hasAll(['memberUid', 'dayKey', 'setByUid', 'createdAt'])
+            && d.memberUid is string && d.memberUid.size() >= 1
+            && textBetween(d.dayKey, 1, 40)
+            && pauseId == d.memberUid + '_' + hashing.sha256(d.dayKey).toHexString().lower()
+            && d.setByUid == uid()
+            && d.createdAt == request.time;
+        }
+        allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
+        allow create: if signedIn()
+          && activeOpen(room(roomId)) && writesOpen(room(roomId))
+          && validPause(request.resource.data)
+          && request.resource.data.memberUid in room(roomId).memberUids
+          && request.resource.data.dayKey in layoutDays();
+        allow update: if false;
+        // Taking the mark off, and tidying up when the member leaves or is removed
+        // and after the room ended: in any state of the room.
+        allow delete: if signedIn()
+          && (isHost(room(roomId)) || uid() in room(roomId).memberUids);
       }
     }
 

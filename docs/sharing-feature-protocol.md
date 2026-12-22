@@ -37,8 +37,9 @@
 > 動かない（memberとitemの文書に、新しいfieldが無いため）。前の版のroomは移行しない。productionは、
 > `sharing-fs-v1`から`sharing-fs-v3`へ、1回で切り替える（`sharing-fs-v2`だけの切り替えは、行わない）。
 >
-> 次の版: `sharing-fs-v4`（2026-12-23決定。未実装。この日は、本書へ契約を書いただけで、rulesもclientも
-> 変えていない。productionは、`sharing-fs-v3`で動いている）。変える点（`SHR-DEC-165`）: 中断の印の文書を
+> 次の版: `sharing-fs-v4`（2026-12-23決定。rules（`firebase/firestore.rules`）とrulesの試験は、同じ日に
+> `sharing-fs-v4`にした（実行計画11.40の段1）。clientは、まだ変えていない。deployは、していない。
+> productionは、`sharing-fs-v3`で動いている）。変える点（`SHR-DEC-165`）: 中断の印の文書を
 > 加える（3.14）。申し出の文書（3.13）へ、`kind`の値`takeover`（引き継ぎの記録）と、field
 > `holderKept`を加え、引き継ぎの記録の作成、返すこと、持ち主の答えの記録を通す（4.6、5.12）。退出、
 > remove、終了で、中断の印を消す（5.7、5.12）。`sharing-fs-v3`以前のroomとclientは、`sharing-fs-v4`の
@@ -729,7 +730,8 @@ operation IDと履歴は持たない。同じ操作のやり直しは、文書�
   `SHR-DEC-188`）。
 - 通る遷移と、できる人は、4.6のとおりである。
 - 参照する文書: 引き継ぎの記録を作る書込は、room文書、`sharingConfig/runtime`、中断の印の文書の3つ。
-  同じ持ち主と日の記録をまとめて作る書込では、数によらず3つである（6.3で、段1に確かめる）。
+  同じ持ち主と日の記録をまとめて作る書込では、数によらず3つである（段1で、100件のbatchが通ることを、
+  emulatorで確かめた）。
 
 ### 3.14 `sharingRooms/{roomId}/pauses/{pauseId}`
 
@@ -1772,7 +1774,7 @@ emulator上で、少なくとも次が拒否されることを試験する。
 - 追加で、2026-12-17に決まった点（`SHR-DEC-057`、`SHR-DEC-058`）から、通ることを確かめるもの:
   作成者による`url`と`protectionLevel`の変更、参加し直した人による、前に追加したitemの更新と削除。
 
-`sharing-fs-v4`で足すnegative test（2026-12-23決定。未実装。段1で、rulesと一緒に作る。
+`sharing-fs-v4`で足すnegative test（2026-12-23決定。rulesと試験は、段1で作った。
 `firebase/tests/`の`rules-pauses.test.mjs`、`rules-takeovers.test.mjs`）:
 
 - 中断の印（3.14）: memberでない人・退出した人・別のroomの人のread／write、IDと中身の不一致、他人を

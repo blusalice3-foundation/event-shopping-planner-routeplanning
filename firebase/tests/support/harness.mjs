@@ -28,7 +28,7 @@ import {
 // A denied request is the expected result of most tests; the SDK would log each one.
 setLogLevel("silent");
 
-export const PROTOCOL = "sharing-fs-v3";
+export const PROTOCOL = "sharing-fs-v4";
 export const PART_MAX_BYTES = 900_000;
 
 const rulesUrl = new URL("../../firestore.rules", import.meta.url);
@@ -250,6 +250,7 @@ export const giveData = (holderUid, itemId, takerUid, over = {}) => ({
   status: "open",
   createdByUid: holderUid,
   respondedByUid: null,
+  holderKept: false,
   rowVersion: 1,
   createdAt: serverTimestamp(),
   updatedAt: serverTimestamp(),
@@ -266,9 +267,44 @@ export const takeData = (takerUid, holderUid, itemId, over = {}) => ({
   status: "open",
   createdByUid: takerUid,
   respondedByUid: null,
+  holderKept: false,
   rowVersion: 1,
   createdAt: serverTimestamp(),
   updatedAt: serverTimestamp(),
+  ...over,
+});
+
+/**
+ * A takeover record: `takerUid` takes the item over from a holder who is marked
+ * as paused. It stands at once, without the holder's answer (protocol 4.6).
+ */
+export const takeoverData = (takerUid, holderUid, itemId, over = {}) => ({
+  itemId,
+  dayKey: "1日目",
+  holderUid,
+  takerUid,
+  kind: "takeover",
+  status: "accepted",
+  createdByUid: takerUid,
+  respondedByUid: takerUid,
+  holderKept: false,
+  rowVersion: 1,
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...over,
+});
+
+/** A pause mark: `setByUid` marks `memberUid` as paused for the day (protocol 3.14). */
+export const pauseData = (
+  setByUid,
+  memberUid,
+  dayKey = "1日目",
+  over = {},
+) => ({
+  memberUid,
+  dayKey,
+  setByUid,
+  createdAt: serverTimestamp(),
   ...over,
 });
 
@@ -312,6 +348,10 @@ export const routeRef = (db, roomId, uid, dayKey) =>
 export const handoffId = (holderUid, itemId) => `${holderUid}_${itemId}`;
 export const handoffRef = (db, roomId, holderUid, itemId) =>
   doc(db, "sharingRooms", roomId, "handoffs", handoffId(holderUid, itemId));
+export const pauseId = (memberUid, dayKey) =>
+  `${memberUid}_${sha256Hex(dayKey)}`;
+export const pauseRef = (db, roomId, memberUid, dayKey = "1日目") =>
+  doc(db, "sharingRooms", roomId, "pauses", pauseId(memberUid, dayKey));
 export const inviteRef = (db, inviteId) => doc(db, "sharingInvites", inviteId);
 export const userRef = (db, uid) => doc(db, "sharingUsers", uid);
 
@@ -379,8 +419,11 @@ export const leaveRoom = (db, uid, roomId, options = {}) => {
     keepProof = false,
     routeDayKeys = [],
     handoffs = [],
+    pauses = [],
   } = options;
   const batch = writeBatch(db);
+  for (const [memberUid, dayKey] of pauses)
+    batch.delete(pauseRef(db, roomId, memberUid, dayKey));
   batch.update(roomRef(db, roomId), {
     memberUids: arrayRemove(uid),
     updatedAt: serverTimestamp(),
@@ -402,8 +445,11 @@ export const removeMember = (db, roomId, targetUid, options = {}) => {
     keepProof = false,
     routeDayKeys = [],
     handoffs = [],
+    pauses = [],
   } = options;
   const batch = writeBatch(db);
+  for (const [memberUid, dayKey] of pauses)
+    batch.delete(pauseRef(db, roomId, memberUid, dayKey));
   batch.update(roomRef(db, roomId), {
     memberUids: arrayRemove(targetUid),
     updatedAt: serverTimestamp(),
@@ -625,6 +671,22 @@ export const seedAddedItemIds = (env, roomId, uid, addedItemIds) =>
 export const seedHandoff = (env, roomId, data) =>
   asAdmin(env, (db) =>
     setDoc(handoffRef(db, roomId, data.holderUid, data.itemId), stored(data)),
+  );
+
+/** A pause mark as stored: `setByUid` marked `memberUid` for the day. */
+export const seedPause = (
+  env,
+  roomId,
+  setByUid,
+  memberUid,
+  dayKey = "1日目",
+  over = {},
+) =>
+  asAdmin(env, (db) =>
+    setDoc(
+      pauseRef(db, roomId, memberUid, dayKey),
+      stored(pauseData(setByUid, memberUid, dayKey, over)),
+    ),
   );
 
 export const seedRoute = (env, roomId, uid, dayKey, over = {}) =>

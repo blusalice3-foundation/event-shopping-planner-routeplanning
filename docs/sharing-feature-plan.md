@@ -6937,12 +6937,29 @@ productionには、つないでいない。pushしていない。
   6.2、9章）、設計（16.1、20章）、本書（この節）、検証計画（6.2g）、運用計画（16章）、対応表（19章）。
 - rules、client、試験は、変えていない。productionは、`sharing-fs-v3`のままである。
 
+#### 段1（2026-12-23。rules）
+
+- `firebase/firestore.rules`を、`sharing-fs-v4`にした。足したのは、中断の印の文書（`pauses`）のmatchと、
+  申し出の文書の`kind`の値`takeover`、field `holderKept`、protocol 4.6の遷移である。今の`give`と`take`の
+  遷移は、変えていない（`open`で作れる`kind`を、`give`と`take`に限る1行だけを足した）。
+- rulesの試験を足した: `firebase/tests/rules-pauses.test.mjs`（18件）と`rules-takeovers.test.mjs`（28件）。
+  `package.json`の`test:sharing-rules`へ、pathを書き足した。試験の土台（`support/harness.mjs`）の版を
+  `sharing-fs-v4`にし、申し出の文書へ`holderKept`を足した。版の名前を固定していた既存の試験2件
+  （`rules-host-state.test.mjs`、`rules-rooms.test.mjs`）と、`firebase/sharing-runtime.initial.json`の
+  `protocolVersions`を、新しい版に合わせた。
+- 結果: `npm run test:sharing-rules`は、403件が全部通った（emulator。JDKは21.0.8）。確かめた点: 同じ持ち主と
+  日の引き継ぎの記録100件を、1つのbatchで作れる。中断した人が受け取っていた申し出10件を、引き継いだ人が、
+  1つのbatchで`done`にできる。退出とremoveの書込に、中断の印の削除を足せる。
+- clientは、まだ`sharing-fs-v3`の形の文書を書く。このrulesでは、申し出の作成が通らないので、
+  `npm run test:sharing-client`は、段2でclientを直すまで、通らない見込みである（実行していない）。
+- 確かめていないこと: 実際のFirestoreでの動き（deployしていない）。index定義は、変えていない。
+
 #### 段取り
 
 | 段  | 内容                                                                                                 | 状態   |
 | --- | ---------------------------------------------------------------------------------------------------- | ------ |
 | 0   | 決定を、既存の文書へ反映する。番号を振る                                                             | 済み   |
-| 1   | rulesを`sharing-fs-v4`にする（中断の印の文書、引き継ぎの記録、広げる遷移）。rulesの試験              | 未着手 |
+| 1   | rulesを`sharing-fs-v4`にする（中断の印の文書、引き継ぎの記録、広げる遷移）。rulesの試験              | 済み   |
 | 2   | clientを`sharing-fs-v4`にする。中断の印の読み書き、監視、表示、通知（付ける、外すまで）              | 未着手 |
 | 3   | 引き継ぎの記録の読み書きと、端末の出し入れ。受託アイテムへの接続。開いている申し出の扱い。通知       | 未着手 |
 | 4   | 引き継ぐ画面（一覧と地図、範囲、同時の扱い、「元に戻す」）。入れる位置は、まず、hallの最後へ足す形   | 未着手 |
