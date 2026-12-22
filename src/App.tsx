@@ -951,6 +951,14 @@ const App: React.FC = () => {
     () => (activeEventName && eventDates.includes(activeTab) ? activeTab : ""),
     [activeEventName, activeTab, eventDates],
   );
+  // 共有の画面へ渡す、表示中のイベントと日（退出の確認の「中断する」が、印を付ける日）。
+  const sharingShownDay = useMemo(
+    () =>
+      activeEventName !== null && activeEventDate !== ""
+        ? { eventName: activeEventName, dayKey: activeEventDate }
+        : null,
+    [activeEventName, activeEventDate],
+  );
   // 自分に付いている、表示中の日の中断の印（共有ルームを追っているときだけ）。
   const ownSharingPause = useOwnPause(
     followedRoomLink === null ? null : followedRoomLink.roomId,
@@ -2904,6 +2912,7 @@ const App: React.FC = () => {
             intent={sharingIntent}
             onCreateLocalEvent={handleCreateEventFromSharing}
             readEventMaps={readSharingEventMaps}
+            shownDay={sharingShownDay}
             onClose={() => setSharingPanelOpen(false)}
           />
         </Suspense>

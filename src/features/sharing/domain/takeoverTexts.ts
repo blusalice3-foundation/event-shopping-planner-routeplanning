@@ -450,3 +450,60 @@ export const takeoverFinishConfirmText = (holder: string): string =>
 export const TAKEOVER_FINISH_CONFIRM_LABEL = "返す";
 export const takeoverFromText = (holder: string): string =>
   `${holder}から引き継いだアイテム`;
+
+// ---- leaving the room, and being taken out of it (SHR-TAKE-024) -----------
+
+/** What is left of a member's list of one day that nobody has taken over. */
+export interface UntakenOfDay {
+  dayKey: string;
+  count: number;
+}
+
+const untakenTotal = (days: readonly UntakenOfDay[]): number =>
+  days.reduce((sum, day) => sum + day.count, 0);
+
+/** "1日目" for one day; "1日目：5件、2日目：3件" for more. */
+const untakenDaysText = (days: readonly UntakenOfDay[]): string =>
+  days.length === 1
+    ? (days[0]?.dayKey ?? "")
+    : days.map((day) => `${day.dayKey}：${day.count}件`).join("、");
+
+/**
+ * What the question before leaving a room adds for a member with items left
+ * that nobody has taken over (SHR-DEC-172, SHR-DEC-190). `pauseDay`: the day
+ * the button "中断する" beside the question marks; null when there is no
+ * such button. Empty when nothing is left.
+ */
+export const takeoverLeaveNote = (
+  days: readonly UntakenOfDay[],
+  pauseDay: UntakenOfDay | null,
+): string => {
+  const total = untakenTotal(days);
+  if (total < 1) return "";
+  return `引き継がれていない残りが${total}件あります（${untakenDaysText(days)}）。退出すると、あなたの回る順番と中断の印はサーバーから消え、ほかのメンバーは、この残りを引き継げなくなります。${
+    pauseDay
+      ? `${pauseDay.dayKey}の残り${pauseDay.count}件を引き継いでもらうには、退出せずに「中断する」を選んでください。`
+      : ""
+  }`;
+};
+
+/** The button beside the question before leaving. */
+export const TAKEOVER_LEAVE_PAUSE_LABEL = "中断する";
+
+/** Said after the button: the mark is set, and the member is still in the room. */
+export const takeoverLeavePausedText = (dayKey: string): string =>
+  `${dayKey}を、中断にしました。退出は、していません。ほかのメンバーが、あなたの残りを引き継げます。戻ったら、「中断を外す」を押してください。`;
+
+/**
+ * What the question before the host takes a member out adds while items of
+ * that member are left that nobody has taken over. Empty when nothing is.
+ */
+export const takeoverRemoveNote = (
+  nickname: string,
+  days: readonly UntakenOfDay[],
+): string => {
+  const total = untakenTotal(days);
+  return total < 1
+    ? ""
+    : `「${nickname}」さんの残りのうち、引き継がれていないものが${total}件あります（${untakenDaysText(days)}）。外すと、ほかのメンバーは、この残りを引き継げなくなります。`;
+};

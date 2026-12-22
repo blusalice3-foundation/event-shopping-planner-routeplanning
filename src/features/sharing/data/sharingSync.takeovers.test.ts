@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  countingRandom,
   createFakeSharingWorld,
   type FakeSharingWorld,
 } from "../../../test/sharingFakeServer";
@@ -34,6 +35,12 @@ import {
 } from "../domain/handoffs";
 import { SharingServerError } from "../domain/serverErrors";
 import { takeableItems } from "../domain/takeovers";
+import {
+  closeRoom,
+  leaveRoom,
+  removeMember,
+  type RoomServiceContext,
+} from "./roomService";
 import { HANDOFF_PURCHASE_SETTLE_MS } from "./sharingHandoffSync";
 import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "./sharingSync";
@@ -912,5 +919,117 @@ describe("what the member who is marked as paused does on their own device", () 
     await third.sync.setPause(ROOM_ID, "host", DAY);
     await settle();
     expect(activity(host)).toBe(0);
+  });
+});
+
+// SHR-TAKE-024：中断した人、引き継いだ人が、roomからいなくなったとき（退出、remove）と、roomの終了。
+describe("a room that loses a member, or ends (SHR-TAKE-024)", () => {
+  const contextOf = (uid: string): RoomServiceContext => ({
+    server: world.serverFor(uid),
+    uid,
+    now: clock.now,
+    random: countingRandom(),
+  });
+  const pauseIds = (): string[] =>
+    [...(world.pauses.get(ROOM_ID)?.keys() ?? [])].sort();
+  const handoffIds = (): string[] =>
+    [...(world.handoffs.get(ROOM_ID)?.keys() ?? [])].sort();
+  /** The member holds `c` and `d` and is marked as paused; the third member took both over. */
+  const memberTakenOver = async (): Promise<
+    [SyncDevice, SyncDevice, SyncDevice]
+  > => {
+    const devices: [SyncDevice, SyncDevice, SyncDevice] = [
+      device("host", ["a"]),
+      device("member", ["c", "d"]),
+      device("third", ["b"]),
+    ];
+    await settle();
+    await devices[2].sync.setPause(ROOM_ID, "member", DAY);
+    await settle();
+    await devices[2].sync.takeOver(ROOM_ID, "member", DAY, ["c", "d"]);
+    await settle();
+    return devices;
+  };
+
+  it.each(["leaves", "is taken out"] as const)(
+    "keeps what was taken over in the taker's list when the paused member %s; the mark and the records go",
+    async (way) => {
+      const [host, , third] = await memberTakenOver();
+      expect([...listOf(third)].sort()).toEqual(["b", "c", "d"]);
+      expect(pauseIds()).toHaveLength(1);
+      expect(handoffIds()).toEqual(["member_c", "member_d"]);
+
+      if (way === "leaves") await leaveRoom(contextOf("member"), ROOM_ID);
+      else await removeMember(contextOf("host"), ROOM_ID, "member");
+      await settle();
+
+      expect(pauseIds()).toEqual([]);
+      expect(handoffIds()).toEqual([]);
+      for (const target of [host, third]) {
+        expect(target.room().pauses?.byMember.has("member")).toBe(false);
+        expect(viewOf(target).paused).toEqual([]);
+      }
+      // The items stay where they are, as the device's own from now on.
+      expect([...listOf(third)].sort()).toEqual(["b", "c", "d"]);
+      expect(viewOf(third).entrusted).toEqual([]);
+      // Nothing was taken out by hand: there is nothing to ask about.
+      expect(viewOf(third).dropped).toEqual([]);
+    },
+  );
+
+  it("lets the rest be taken over again when whoever took it over leaves", async () => {
+    const [host, member, third] = await paused();
+    await member.sync.takeOver(ROOM_ID, "host", DAY, ["a", "b"]);
+    await settle();
+    expect(third.sync.remainingOf(ROOM_ID, "host", DAY)?.untaken).toEqual([]);
+
+    await leaveRoom(contextOf("member"), ROOM_ID);
+    await settle();
+
+    expect(handoffIds()).toEqual([]);
+    // The mark of the host stands, and the list is the host's again.
+    expect(pauseIds()).toHaveLength(1);
+    const left = third.sync.remainingOf(ROOM_ID, "host", DAY);
+    expect(left?.untaken).toEqual(["a", "b"]);
+    expect(takeableItems(left!, "third")).toEqual(["a", "b"]);
+    // The host's device has nothing to ask about any more.
+    expect(viewOf(host).unanswered).toEqual([]);
+    await third.sync.takeOver(ROOM_ID, "host", DAY, ["a", "b"]);
+    await settle();
+    expect([...listOf(third)].sort()).toEqual(["a", "b"]);
+  });
+
+  it("keeps the mark that a member who left had set (SHR-DEC-203)", async () => {
+    const [host, member] = await paused();
+    // `paused` has the third member set the mark on the host.
+    await leaveRoom(contextOf("third"), ROOM_ID);
+    await settle();
+    expect(pauseIds()).toHaveLength(1);
+    for (const target of [host, member]) {
+      const [mark] = target.room().pauses?.byMember.get("host") ?? [];
+      expect(mark).toMatchObject({ dayKey: DAY, setByUid: "third" });
+      // Who set it is no longer among the names.
+      expect(target.room().pauses?.people.has("third")).toBe(false);
+    }
+    // It still works: the rest can be taken over, and the mark taken off.
+    await member.sync.takeOver(ROOM_ID, "host", DAY, ["a"]);
+    await member.sync.clearPause(ROOM_ID, "host", DAY);
+    await settle();
+    expect(host.room().pauses?.byMember.has("host")).toBe(false);
+  });
+
+  it("takes every mark and every record off the server when the room ends; the lists stay", async () => {
+    const [, member, third] = await paused();
+    await member.sync.takeOver(ROOM_ID, "host", DAY, ["a", "b"]);
+    await third.sync.setPause(ROOM_ID, "member", DAY);
+    await settle();
+    expect(pauseIds()).toHaveLength(2);
+
+    await closeRoom(contextOf("host"), ROOM_ID);
+    await settle();
+
+    expect(pauseIds()).toEqual([]);
+    expect(handoffIds()).toEqual([]);
+    expect([...listOf(member)].sort()).toEqual(["a", "b", "c"]);
   });
 });

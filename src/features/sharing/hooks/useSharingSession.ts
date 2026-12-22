@@ -84,6 +84,11 @@ export interface SharingSession {
   syncSource: SharingSyncSource;
   /** Brings this account's own routes back from a room (SHR-DEV-005). */
   routeRestore: Pick<SharingBridge, "restoreRoutes" | "answerRouteRestore">;
+  /**
+   * What is left of a member's execute list, and the mark of a pause
+   * (SHR-TAKE-024): for the questions before a member leaves or is taken out.
+   */
+  takeover: Pick<SharingBridge, "remainingOf" | "setPause">;
 }
 
 export interface SharingSessionDependencies {
@@ -167,5 +172,6 @@ export function useSharingSession(
     outboxRecords: bridge.listOutbox,
     syncSource: bridge,
     routeRestore: bridge,
+    takeover: bridge,
   };
 }

@@ -12,8 +12,17 @@ import {
   ROOM_OUTDATED_TEXT,
 } from "../domain/serverErrors";
 import { handoffLeaveNote, handoffsLeavingWith } from "../domain/handoffTexts";
+import { pauseOfDay } from "../domain/pauses";
 import type { SharedEventSource } from "../domain/sharedMap";
 import { waitForRoomSent, XLSX_EXPORT_GUIDE_TEXT } from "../domain/syncState";
+import {
+  TAKEOVER_LEAVE_PAUSE_LABEL,
+  takeoverLeaveNote,
+  takeoverLeavePausedText,
+  takeoverRemoveNote,
+  type UntakenOfDay,
+} from "../domain/takeoverTexts";
+import { useRoomPauses } from "../hooks/useSharingBridgeState";
 import {
   useRoomAttentionCount,
   useRoomCanSend,
@@ -325,6 +334,11 @@ const RoomDetail: React.FC<{
   eventItems: readonly ShoppingItem[] | null;
   /** Reads the maps of a local event, for a creation that is resumed. */
   readEventMaps?: (eventName: string) => SharedEventSource | null;
+  /**
+   * The day on the screen behind this one, while it shows the linked event;
+   * null otherwise. The day a pause mark is set for (SHR-DEC-173).
+   */
+  shownDay?: string | null;
   session: SharingSession;
   onBack(): void;
   /** Starts taking the room in on this device. */
@@ -334,6 +348,7 @@ const RoomDetail: React.FC<{
   link,
   eventItems,
   readEventMaps,
+  shownDay = null,
   session,
   onBack,
   onAttach,
@@ -375,10 +390,40 @@ const RoomDetail: React.FC<{
   // with the question (SHR-DEC-132). Nothing where the tab does not follow
   // the room.
   const handoffs = useRoomHandoffs(roomId, session.syncSource);
-  const leaving = handoffsLeavingWith(
-    handoffs,
-    session.client.auth.status === "signed-in" ? session.client.auth.uid : null,
+  const ownUid =
+    session.client.auth.status === "signed-in" ? session.client.auth.uid : null;
+  const leaving = handoffsLeavingWith(handoffs, ownUid);
+  // What is left of a member's execute lists that nobody has taken over
+  // (SHR-TAKE-024): said with the question before the member leaves or is
+  // taken out, since the lists go with the member and cannot be taken over
+  // afterwards. Known only where this tab follows the room and is connected;
+  // nothing is said otherwise. The days are those the event's items name: a
+  // day without an item has nothing left.
+  const dayKeys = React.useMemo(
+    () => [...new Set((eventItems ?? []).map((item) => item.eventDate))].sort(),
+    [eventItems],
   );
+  const untakenOf = (memberUid: string): UntakenOfDay[] =>
+    dayKeys.flatMap((dayKey) => {
+      const count =
+        session.takeover.remainingOf(roomId, memberUid, dayKey)?.untaken
+          .length ?? 0;
+      return count > 0 ? [{ dayKey, count }] : [];
+    });
+  const pauses = useRoomPauses(roomId, session.syncSource);
+  const ownUntaken =
+    confirm === "leave" && ownUid !== null ? untakenOf(ownUid) : [];
+  // Instead of leaving, the member can be marked as paused for the day on
+  // the screen (SHR-DEC-172): offered while that day has something left, the
+  // mark does not stand yet, and it can be set now.
+  const pauseDay =
+    (pauses?.live === true &&
+    ownUid !== null &&
+    !pauseOfDay(pauses, ownUid, shownDay)
+      ? ownUntaken.find((day) => day.dayKey === shownDay)
+      : undefined) ?? null;
+  /** Said after the member chose the mark instead of leaving. */
+  const [pausedNote, setPausedNote] = React.useState<string | null>(null);
   /**
    * The way out that was asked for and could not send the unsent changes
    * first: the user may try again, or go on without sending.
@@ -494,7 +539,16 @@ const RoomDetail: React.FC<{
     });
   const ask = (kind: Exclude<Confirm, null>) => {
     setRemoving(null);
+    setPausedNote(null);
     setConfirm(kind);
+  };
+  const pauseInstead = (dayKey: string) => {
+    if (ownUid === null) return;
+    action.run(async () => {
+      await session.takeover.setPause(roomId, ownUid, dayKey);
+      setConfirm(null);
+      setPausedNote(takeoverLeavePausedText(dayKey));
+    });
   };
   const remove = (memberUid: string) =>
     action.run(async () => {
@@ -644,6 +698,10 @@ const RoomDetail: React.FC<{
                         <ConfirmGroup
                           label="参加者を外す確認"
                           text={`「${member.nickname}」さんを、この共有から外します。外した人には、共有の内容が届かなくなり、その人の端末のイベントはそのまま残ります。その人が共有していた回る順番は、サーバーから削除されます。よろしいですか？`}
+                          note={takeoverRemoveNote(
+                            member.nickname,
+                            untakenOf(member.uid),
+                          )}
                           confirmLabel="外す"
                           confirmClassName={dangerButtonClass}
                           busy={action.busy}
@@ -745,6 +803,11 @@ const RoomDetail: React.FC<{
           {offlineFallbackText(fallback)}
         </p>
       )}
+      {pausedNote && (
+        <p className={noteClass} data-testid="sharing-leave-paused">
+          {pausedNote}
+        </p>
+      )}
       {confirm && !otherTabInCharge ? (
         <ConfirmGroup
           label="確認"
@@ -764,8 +827,21 @@ const RoomDetail: React.FC<{
             !dropOnly &&
             !attentionFirst &&
             unsentLeft !== confirm
-              ? handoffLeaveNote(leaving.offers, leaving.entrusted)
+              ? `${handoffLeaveNote(leaving.offers, leaving.entrusted)}${takeoverLeaveNote(ownUntaken, pauseDay)}`
               : ""
+          }
+          other={
+            confirm === "leave" &&
+            !dropOnly &&
+            !attentionFirst &&
+            unsentLeft !== confirm &&
+            pauseDay
+              ? {
+                  label: TAKEOVER_LEAVE_PAUSE_LABEL,
+                  testId: "sharing-leave-pause",
+                  onClick: () => pauseInstead(pauseDay.dayKey),
+                }
+              : undefined
           }
           confirmLabel={
             attentionFirst

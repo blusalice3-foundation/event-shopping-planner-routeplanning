@@ -22,8 +22,10 @@ import {
 } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ShoppingItem } from "../../../types/item";
+import { pauseIdOf } from "../domain/pauses";
 import { ROOM_SETTINGS } from "../domain/roomDocuments";
 import { SHARING_LIMITS } from "../domain/shareability";
+import { routeDayId } from "../domain/sharedMap";
 import { createFirebaseSharingApi } from "./firebaseSharingApi";
 import {
   closeRoom,
@@ -664,6 +666,96 @@ describe.skipIf(!emulatorHost)("room operations under the real rules", () => {
 
     await closeRoom(host, roomId);
     expect(await handoffIds()).toEqual([]);
+    expect(await countOf(`sharingRooms/${roomId}/members`)).toBe(0);
+    // Ending again finds nothing left to do.
+    await closeRoom(host, roomId);
+  });
+
+  // SHR-TAKE-024：退出、remove、終了で、中断の印の文書がサーバーから消える（実際のrules）。
+  // 印を付けた人がいなくなっても、その印は残る（SHR-DEC-203）。
+  it("takes the pause marks off the server with the member they are of, keeps the marks that member set, and takes all of them when the room ends", async () => {
+    const host = contextOf("host");
+    const { roomId, invite } = await openRoomOf(host, 3);
+    const [a, b, c] = ["a", "b", "c"].map((uid) => contextOf(uid));
+    for (const [index, member] of [a, b, c].entries())
+      await joinRoom(member, invite.inviteId, `め${index}`);
+    const day1 = await routeDayId("1日目");
+    const day2 = await routeDayId("2日目");
+    // Written without the rules: what is tried here is how the marks go.
+    const mark = (
+      memberUid: string,
+      dayKey: string,
+      dayId: string,
+      by: string,
+    ) =>
+      admin((db) =>
+        setDoc(
+          doc(
+            db,
+            `sharingRooms/${roomId}/pauses/${pauseIdOf(memberUid, dayId)}`,
+          ),
+          {
+            memberUid,
+            dayKey,
+            setByUid: by,
+            createdAt: Timestamp.now(),
+            clearedByUid: null,
+            clearedAt: null,
+          },
+        ),
+      );
+    const pauseIds = async (): Promise<string[]> => {
+      let ids: string[] = [];
+      await admin(async (db) => {
+        ids = (
+          await getDocs(collection(db, `sharingRooms/${roomId}/pauses`))
+        ).docs.map((entry) => entry.id);
+      });
+      return ids.sort();
+    };
+    // "a" is marked for two days (by itself, and by "b") and marked "b";
+    // "c" is marked by the host, and the host by "c".
+    await mark("a", "1日目", day1, "a");
+    await mark("a", "2日目", day2, "b");
+    await mark("b", "1日目", day1, "a");
+    await mark("c", "1日目", day1, "host");
+    await mark("host", "1日目", day1, "c");
+    expect(await a.server.listPauses(roomId)).toHaveLength(5);
+
+    await leaveRoom(a, roomId);
+    expect(await pauseIds()).toEqual(
+      [
+        pauseIdOf("b", day1),
+        pauseIdOf("c", day1),
+        pauseIdOf("host", day1),
+      ].sort(),
+    );
+    expect((await fetchRoom(host, roomId)).room.memberUids).toEqual([
+      "host",
+      "b",
+      "c",
+    ]);
+
+    // A member cannot take another member's mark with it.
+    await expect(
+      b.server.leaveRoom({
+        roomId,
+        uid: "b",
+        lists: { hostedRoomIds: [], joinedRoomIds: [] },
+        pauseIds: [pauseIdOf("c", day1)],
+      }),
+    ).rejects.toMatchObject({ code: "not_authorized" });
+    expect((await fetchRoom(host, roomId)).room.memberUids).toContain("b");
+
+    // The host takes "c" out: the mark of "c" goes in that write, and the
+    // mark "c" set on the host stays.
+    await removeMember(host, roomId, "c");
+    expect(await pauseIds()).toEqual(
+      [pauseIdOf("b", day1), pauseIdOf("host", day1)].sort(),
+    );
+
+    await closeRoom(host, roomId);
+    expect(await pauseIds()).toEqual([]);
     expect(await countOf(`sharingRooms/${roomId}/members`)).toBe(0);
     // Ending again finds nothing left to do.
     await closeRoom(host, roomId);

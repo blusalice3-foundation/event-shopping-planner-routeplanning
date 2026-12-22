@@ -1624,6 +1624,7 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
       "getRoom",
       "listRoutes",
       "listHandoffs",
+      "listPauses",
       "leaveRoom",
     ]);
   });
@@ -1692,6 +1693,142 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
       calls.indexOf("leaveRoom"),
     );
   });
+
+  /**
+   * Marks of every kind: the guest is marked for two days (one by itself,
+   * and taken off again; one by the host), the guest marked the other
+   * member, and the host is marked by the other member.
+   */
+  const withPauses = async () => {
+    const env = await withRoutes();
+    const { roomId, guest, other, host, day1, day2 } = env;
+    await guest.server.setPause(
+      roomId,
+      "guest",
+      `guest_${day1}`,
+      "guest",
+      "1日目",
+    );
+    await guest.server.clearPause(roomId, "guest", `guest_${day1}`);
+    await host.server.setPause(
+      roomId,
+      "host",
+      `guest_${day2}`,
+      "guest",
+      "2日目",
+    );
+    await guest.server.setPause(
+      roomId,
+      "guest",
+      `other_${day1}`,
+      "other",
+      "1日目",
+    );
+    await other.server.setPause(
+      roomId,
+      "other",
+      `host_${day1}`,
+      "host",
+      "1日目",
+    );
+    env.world.calls.length = 0;
+    return env;
+  };
+  const pauseIds = (world: FakeSharingWorld, roomId: string) =>
+    [...(world.pauses.get(roomId)?.keys() ?? [])].sort();
+
+  // 退出する人の中断の印は、退出と同じ書込で消す。その人が付けた印は、残す（SHR-TAKE-024、SHR-DEC-203）。
+  it("takes the leaving member's own marks off the server in the write that leaves, and keeps the marks it set", async () => {
+    const { world, guest, roomId, day1, day2 } = await withPauses();
+    expect(pauseIds(world, roomId)).toEqual(
+      [
+        `guest_${day1}`,
+        `guest_${day2}`,
+        `host_${day1}`,
+        `other_${day1}`,
+      ].sort(),
+    );
+
+    await leaveRoom(guest, roomId);
+
+    expect(pauseIds(world, roomId)).toEqual(
+      [`host_${day1}`, `other_${day1}`].sort(),
+    );
+    // The mark the guest set on the other member stands, and still names it.
+    expect(world.pauses.get(roomId)?.get(`other_${day1}`)).toMatchObject({
+      setByUid: "guest",
+      clearedByUid: null,
+    });
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    expect(callsOf(world, "leaveRoom")).toBe(1);
+    expect(callsOf(world, "deletePauses")).toBe(0);
+  });
+
+  it("lists the marks again and leaves at the second try when the write that names them is refused", async () => {
+    const { world, guest, roomId, day1 } = await withPauses();
+    world.failNext("leaveRoom", new SharingServerError("not_authorized"));
+    await leaveRoom(guest, roomId);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    expect(pauseIds(world, roomId)).toEqual(
+      [`host_${day1}`, `other_${day1}`].sort(),
+    );
+    expect(callsOf(world, "listPauses")).toBe(2);
+    expect(callsOf(world, "leaveRoom")).toBe(2);
+  });
+
+  it("passes a failure of reading the marks on, and does not leave", async () => {
+    const { world, guest, roomId } = await withPauses();
+    world.failNext("listPauses", new SharingServerError("network"));
+    await expect(leaveRoom(guest, roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+    expect(pauseIds(world, roomId)).toHaveLength(4);
+  });
+
+  // removeされた人の印は、removeと同じ書込で消す。その人が付けた印は、残す（SHR-TAKE-024）。
+  it("takes the marks of a member the host removes off the server in the same write, and keeps the marks that member set", async () => {
+    const { world, host, roomId, day1 } = await withPauses();
+    await removeMember(host, roomId, "guest");
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "other"]);
+    expect(pauseIds(world, roomId)).toEqual(
+      [`host_${day1}`, `other_${day1}`].sort(),
+    );
+    expect(callsOf(world, "removeMember")).toBe(1);
+    expect(callsOf(world, "deletePauses")).toBe(0);
+  });
+
+  // 終了は、印を全部消してから、メンバーを消す（protocol 5.12、SHR-TAKE-024）。
+  it("ends a room: every mark goes before the members, standing or taken off", async () => {
+    const { world, host, roomId } = await withPauses();
+    await closeRoom(host, roomId);
+    expect(pauseIds(world, roomId)).toEqual([]);
+    expect(world.members.get(roomId)?.size).toBe(0);
+    const calls = methodsOf(world);
+    expect(calls.indexOf("deletePauses")).toBeLessThan(
+      calls.indexOf("deleteMembers"),
+    );
+    // Asked once more, it finds nothing left to delete.
+    world.calls.length = 0;
+    await closeRoom(host, roomId);
+    expect(callsOf(world, "deletePauses")).toBe(0);
+  });
+
+  it.each(["listPauses", "deletePauses"] as const)(
+    "finishes an ending that stopped at %s when it is asked again",
+    async (method) => {
+      const { world, host, roomId } = await withPauses();
+      world.failNext(method, new SharingServerError("network"));
+      await expect(closeRoom(host, roomId)).rejects.toMatchObject({
+        code: "network",
+      });
+      expect(world.members.get(roomId)?.size).toBe(3);
+
+      await closeRoom(host, roomId);
+      expect(pauseIds(world, roomId)).toEqual([]);
+      expect(world.members.get(roomId)?.size).toBe(0);
+    },
+  );
 
   // 終了は、申し出を全部消してから、メンバーを消す（protocol 5.7、SHR-HAND-016）。
   it("ends a room: every handoff goes before the members, whoever it names", async () => {
@@ -1872,12 +2009,13 @@ describe("leaveRoom, closeRoom and what a room holds besides the items", () => {
       expect(world.routes.get(roomId)?.get("host")?.get(day1)).toMatchObject({
         itemIds: ["item-2", "item-0"],
       });
-      // The routes and the handoffs are read first and go in the write that
-      // removes the member.
+      // The routes, the handoffs and the pause marks are read first and go
+      // in the write that removes the member.
       expect(methodsOf(world)).toEqual([
         "getRoom",
         "listRoutes",
         "listHandoffs",
+        "listPauses",
         "removeMember",
       ]);
       // The invite is left as it is: the host decides about it.

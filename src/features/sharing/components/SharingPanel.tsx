@@ -55,6 +55,11 @@ export type SharingPanelProps = {
    * maps, and joining does not ask about maps of the same name.
    */
   readonly readEventMaps?: (eventName: string) => SharedEventSource | null;
+  /**
+   * The event and the day on the screen behind the panel; null while no day
+   * is shown. The day a pause mark is set for (SHR-DEC-173).
+   */
+  readonly shownDay?: { eventName: string; dayKey: string } | null;
   readonly dependencies?: SharingSessionDependencies;
 };
 
@@ -367,6 +372,7 @@ function SharingPanelBody({
   intent,
   onCreateLocalEvent,
   readEventMaps,
+  shownDay,
 }: {
   session: SharingSession;
   eventLists: SharingPanelProps["eventLists"];
@@ -374,6 +380,7 @@ function SharingPanelBody({
   intent: SharingPanelIntent;
   onCreateLocalEvent: SharingPanelProps["onCreateLocalEvent"];
   readEventMaps: SharingPanelProps["readEventMaps"];
+  shownDay: SharingPanelProps["shownDay"];
 }) {
   const { bridge, client, connection } = session;
   const [view, setView] = React.useState<View>({ kind: "home" });
@@ -474,6 +481,13 @@ function SharingPanelBody({
         link={link}
         eventItems={items}
         readEventMaps={readEventMaps}
+        shownDay={
+          link?.state === "linked" &&
+          shownDay &&
+          link.eventName === shownDay.eventName
+            ? shownDay.dayKey
+            : null
+        }
         session={session}
         onBack={home}
         onAttach={() => setView({ kind: "attach", roomId: view.roomId })}
@@ -654,6 +668,7 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
   intent = null,
   onCreateLocalEvent,
   readEventMaps,
+  shownDay = null,
   dependencies,
 }) => {
   const events = React.useMemo<LocalEventItemIds>(
@@ -739,6 +754,7 @@ const SharingPanel: React.FC<SharingPanelProps> = ({
             intent={intent}
             onCreateLocalEvent={onCreateLocalEvent}
             readEventMaps={readEventMaps}
+            shownDay={shownDay}
           />
         </div>
         <div className="mt-4 flex shrink-0 justify-end border-t border-slate-200 pt-4 dark:border-slate-700">
