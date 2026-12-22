@@ -33,6 +33,11 @@ import {
   type HandoffMarkKind,
 } from "../domain/handoffMarks";
 import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
+import {
+  pauseOfDay,
+  type PauseDocument,
+  type RoomPauseView,
+} from "../domain/pauses";
 import type {
   MemberPlacementMark,
   RoomPlacementView,
@@ -445,6 +450,48 @@ export function useRoomHandoffs(
 }
 
 /**
+ * The pause marks of a followed room (SHR-TAKE-001 to 006). Null while the
+ * tab does not follow the room, the room stopped, or the server has not told
+ * yet. The same object until a mark, a name or the connection changes.
+ */
+export function useRoomPauses(
+  roomId: string | null,
+  source: SharingSyncSource = sharingBridge,
+): RoomPauseView | null {
+  const read = (): RoomPauseView | null => {
+    if (roomId === null) return null;
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId);
+    return view && view.phase !== "stopped" ? (view.pauses ?? null) : null;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
+ * This account's own pause mark for a day, while it stands (SHR-TAKE-005);
+ * null otherwise, and while no day is given. The same object until the mark
+ * changes.
+ */
+export function useOwnPause(
+  roomId: string | null,
+  uid: string | null,
+  dayKey: string | null,
+  source: SharingSyncSource = sharingBridge,
+): PauseDocument | null {
+  const read = (): PauseDocument | null => {
+    if (roomId === null || uid === null || !dayKey) return null;
+    const view = source
+      .getSyncState()
+      .rooms.find((room) => room.roomId === roomId);
+    return view && view.phase !== "stopped"
+      ? pauseOfDay(view.pauses, uid, dayKey)
+      : null;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
  * What an open offer on one item is to this account; null without one. A
  * row that reads it is drawn again only when that changes.
  */
@@ -749,6 +796,7 @@ export function useMapMemberPlacements(
           initial: memberInitial(mark.nickname),
           color: MEMBER_COLOR_HEX[mark.color],
           unconfirmed: mark.unconfirmed,
+          ...(mark.paused ? { paused: true as const } : {}),
         }));
       if (members.length > 0) shown.set(itemId, members);
     }

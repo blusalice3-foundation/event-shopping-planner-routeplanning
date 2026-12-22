@@ -98,6 +98,7 @@ import {
   sharedOwnItems,
   useMapMemberPlacements,
   useMemberAddState,
+  useOwnPause,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -214,6 +215,9 @@ const SharingPlacementFilterRow = SHARING_UI_ENABLED
 // 受託アイテムの一覧と、受け取ったアイテムの位置を決める画面は、共有中のイベントを開いたときに読み込む。
 const SharingEntrustedHost = SHARING_UI_ENABLED
   ? lazy(() => import("./features/sharing/components/SharingEntrustedHost"))
+  : null;
+const SharingPauseLine = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingPauseLine"))
   : null;
 const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
   Object.freeze({});
@@ -943,6 +947,12 @@ const App: React.FC = () => {
   const activeEventDate = useMemo(
     () => (activeEventName && eventDates.includes(activeTab) ? activeTab : ""),
     [activeEventName, activeTab, eventDates],
+  );
+  // 自分に付いている、表示中の日の中断の印（共有ルームを追っているときだけ）。
+  const ownSharingPause = useOwnPause(
+    followedRoomLink === null ? null : followedRoomLink.roomId,
+    followedRoomLink === null ? null : followedRoomLink.uid,
+    activeEventDate,
   );
   const executeColumnItems = useMemo(
     () =>
@@ -3083,6 +3093,7 @@ const App: React.FC = () => {
               link={followedRoomLink}
               client={sharingClientState}
               mode={currentMode}
+              dayKey={activeEventDate}
               onOpenSharing={() => openSharingPanel(followedRoomLink.eventName)}
               onStopped={(message) =>
                 overlayCommands.status.showSmartInsertToast(message, "error")
@@ -3142,10 +3153,28 @@ const App: React.FC = () => {
         sharingEntry={sharingEntry}
         notice={
           sharedEventReadOnly ||
+          (ownSharingPause !== null && followedRoomLink !== null) ||
           unsavedRecoveryRecords.length > 0 ||
           application.unsavedJournalFailed ||
           autosaveJournalFailed ? (
             <>
+              {/* 自分が中断中のときの1行。押すと、その場で印を外せる。 */}
+              {ownSharingPause !== null &&
+                followedRoomLink !== null &&
+                SharingPauseLine && (
+                  <Suspense fallback={null}>
+                    <SharingPauseLine
+                      roomId={followedRoomLink.roomId}
+                      pause={ownSharingPause}
+                      onSaid={(message) =>
+                        overlayCommands.status.showSmartInsertToast(
+                          message,
+                          "notice",
+                        )
+                      }
+                    />
+                  </Suspense>
+                )}
               {sharedEventReadOnly && activeEventName !== null && (
                 <SharingStatus
                   eventName={activeEventName}

@@ -3,11 +3,6 @@ import { createPortal } from "react-dom";
 import { useStatusSlots } from "../../app-shell/statusSlots";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
 import {
-  MEMBER_COLOR_CLASSES,
-  memberInitial,
-  memberSeenRecently,
-} from "../domain/memberDisplay";
-import {
   ENTRUSTED_ICON_MARK,
   entrustedIconNote,
   HANDOFF_ICON_NOTE,
@@ -38,6 +33,8 @@ import {
 import RouteRestore from "./RouteRestore";
 import SharingHandoffGiveDialog from "./SharingHandoffGiveDialog";
 import SharingHandoffSection from "./SharingHandoffSection";
+import SharingMembersSection from "./SharingMembersSection";
+import SharingPauseDialog, { type PauseRequest } from "./SharingPauseDialog";
 import SharingSyncAttention from "./SharingSyncAttention";
 
 /** Where the icon is drawn: in the header, in the footer, or by itself. */
@@ -136,48 +133,6 @@ function SyncGlyph({ tone }: { tone: SyncStatusTone }) {
   );
 }
 
-function Members({ view }: { view: RoomSyncView }) {
-  const now = Date.now();
-  return (
-    <ul
-      className="m-0 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0"
-      aria-label="メンバー"
-      data-testid="sharing-sync-members"
-    >
-      {view.members.map((member) => {
-        const self = member.uid === view.uid;
-        const seen = self || memberSeenRecently(member, now);
-        const name = self ? "自分" : `${member.nickname}さん`;
-        // The app reports itself only while its screen is in front: a tab left
-        // open behind another one reads as not seen (SHR-DEC-147).
-        const presence = seen
-          ? "最近アプリの画面を見ています"
-          : "しばらくアプリの画面を見ていません";
-        return (
-          <li
-            key={member.uid}
-            title={`${name}（${presence}）`}
-            className="inline-flex items-center gap-1"
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[11px] font-bold leading-none ${
-                MEMBER_COLOR_CLASSES[member.color]
-              } ${seen ? "" : "opacity-60 outline-dashed outline-1 outline-offset-1 outline-slate-500"}`}
-            >
-              {self ? "自" : memberInitial(member.nickname)}
-            </span>
-            <span>
-              {name}
-              <span className="sr-only">（{presence}）</span>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 /**
  * The maps, halls, per-day settings and routes of the room: what is being
  * sent or received, what waits, and what could not be handled. Nothing is
@@ -261,6 +216,11 @@ export type SharingSyncIndicatorProps = {
   readonly client: SharingClientState;
   /** The mode of the screen: the header first in edit mode, else the footer. */
   readonly mode: SharingSyncScreenMode;
+  /**
+   * The day on the screen; "" (or absent) while no day is shown. A pause
+   * mark is set for this day (SHR-DEC-173).
+   */
+  readonly dayKey?: string;
   readonly onOpenSharing: () => void;
   /**
    * Called once at the moment the room stops while this screen is open, so
@@ -307,6 +267,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   link,
   client,
   mode,
+  dayKey = "",
   onOpenSharing,
   onStopped,
   onAnnounce,
@@ -381,6 +342,24 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     readHandoffGiveRequest,
     readHandoffGiveRequest,
   );
+  // The question before a member is marked as paused is drawn here, over
+  // the panel: the list of the members only asks for it.
+  const [pauseRequest, setPauseRequest] = React.useState<PauseRequest | null>(
+    null,
+  );
+  const closePause = React.useCallback((): void => {
+    setPauseRequest((request) => {
+      const target = request?.returnFocus;
+      // After the state is set: the dialog's own focus handling is over.
+      queueMicrotask(() =>
+        (target?.isConnected
+          ? target
+          : (panelRef.current ?? buttonRef.current)
+        )?.focus({ preventScroll: true }),
+      );
+      return null;
+    });
+  }, []);
   const closeGive = React.useCallback((): void => {
     const target = readHandoffGiveRequest()?.returnFocus;
     clearHandoffGiveRequest();
@@ -744,7 +723,14 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               )}
             </div>
             <div className={sectionClass}>
-              <Members view={view} />
+              <SharingMembersSection
+                view={view}
+                dayKey={dayKey}
+                actions={bridge}
+                buttonClassName={smallButton}
+                onAskPause={setPauseRequest}
+                onSaid={(text) => onAnnounceRef.current?.(text)}
+              />
             </div>
             {view.isolatedCount > 0 && (
               <p
@@ -854,6 +840,15 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           </div>,
           document.body,
         )}
+      {pauseRequest && view && (
+        <SharingPauseDialog
+          key={`${pauseRequest.memberUid}\n${pauseRequest.dayKey}`}
+          request={pauseRequest}
+          view={view}
+          actions={bridge}
+          onClose={closePause}
+        />
+      )}
       {giveRequest && giveRequest.roomId === link.roomId && (
         <SharingHandoffGiveDialog
           key={giveRequest.itemIds.join("\n")}

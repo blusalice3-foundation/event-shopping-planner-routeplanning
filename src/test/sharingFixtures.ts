@@ -53,6 +53,8 @@ export const idleSharingSyncBridge = {
   answerHandoff: () => Promise.reject(new Error("not followed")),
   handoffDayOf: () => null,
   handoffItemLabel: () => "",
+  setPause: () => Promise.reject(new Error("not followed")),
+  clearPause: () => Promise.reject(new Error("not followed")),
   lastPurchaseChangedItem: () => null,
   keepEntrusted: () => {},
 };

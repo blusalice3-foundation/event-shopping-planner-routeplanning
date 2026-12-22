@@ -167,7 +167,7 @@ describe("createRoom", () => {
       code: "sharing_disabled",
     });
     world.gate = {
-      protocolVersions: ["sharing-fs-v3"],
+      protocolVersions: ["sharing-fs-v4"],
       createEnabled: false,
       joinEnabled: true,
       writesEnabled: true,
@@ -187,6 +187,7 @@ describe("createRoom", () => {
     for (const protocolVersions of [
       ["sharing-fs-v1"],
       ["sharing-fs-v1", "sharing-fs-v2"],
+      ["sharing-fs-v1", "sharing-fs-v2", "sharing-fs-v3"],
     ]) {
       world.gate = { ...world.gate, protocolVersions };
       await expect(createRoom(host, request)).rejects.toMatchObject({
@@ -194,7 +195,7 @@ describe("createRoom", () => {
       });
     }
     expect(world.calls).not.toContain("host createRoom");
-    world.gate = { ...world.gate, protocolVersions: ["sharing-fs-v3"] };
+    world.gate = { ...world.gate, protocolVersions: ["sharing-fs-v4"] };
     world.users.set("host", {
       hostedRoomIds: ["a", "b"],
       joinedRoomIds: ["a", "b"],

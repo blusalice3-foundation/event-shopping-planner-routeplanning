@@ -23,6 +23,8 @@ const member = (
 const A = member("alice");
 const B = member("bob");
 const GONE = member("carol", { unconfirmed: true });
+/** A member who is marked as paused for the day. */
+const PAUSED = member("dave", { paused: true });
 
 const cells = (entries: Record<string, string[]>) =>
   Object.entries(entries).flatMap(([key, ids]) =>
@@ -116,6 +118,30 @@ describe("the marks of the map cells", () => {
     });
   });
 
+  // A paused member's item waits for someone to take it over: it does not
+  // count as taken, and a cell held by such members only is drawn dashed.
+  it("does not count an item as taken when only a paused member holds it", () => {
+    const result = buildCellMemberPlacements(
+      cells({ "1-1": ["a"], "1-2": ["b"], "1-3": ["c"] }),
+      marks({ a: [PAUSED], b: [PAUSED, A], c: [PAUSED, GONE] }),
+      new Set(),
+    );
+    expect(result.get("1-1")).toMatchObject({
+      otherPlacedCount: 1,
+      otherPlacedAllOpen: false,
+      otherPlacedMembers: [PAUSED],
+      allUnconfirmed: true,
+    });
+    expect(result.get("1-2")).toMatchObject({
+      otherPlacedAllOpen: true,
+      allUnconfirmed: false,
+    });
+    expect(result.get("1-3")).toMatchObject({
+      otherPlacedAllOpen: false,
+      allUnconfirmed: true,
+    });
+  });
+
   it("names each member once, four at most", () => {
     const many = ["m1", "m2", "m3", "m4", "m5"].map((uid) => member(uid));
     const result = buildCellMemberPlacements(
@@ -132,6 +158,12 @@ describe("the marks of the map cells", () => {
     expect(cellMemberPlacementLabel([A])).toBe("A");
     expect(cellMemberPlacementLabel([A, B])).toBe("AB");
     expect(cellMemberPlacementLabel([A, B, GONE])).toBe("3人");
+  });
+
+  it("adds the letter of a pause to the label", () => {
+    expect(cellMemberPlacementLabel([PAUSED])).toBe("D止");
+    expect(cellMemberPlacementLabel([A, PAUSED])).toBe("AD止");
+    expect(cellMemberPlacementLabel([A, B, PAUSED])).toBe("3人止");
   });
 
   it("puts the square into the lower left corner, sized like the priority dots", () => {

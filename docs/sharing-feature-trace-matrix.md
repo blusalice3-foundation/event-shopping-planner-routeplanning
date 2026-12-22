@@ -533,12 +533,31 @@ unit（`sharingMapRouteSync.test.ts`）とE2E（`sharing-device-recovery.spec.ts
 [実行計画](./sharing-feature-plan.md) 11.3の段である。性能は、測らないと決めた（`SHR-DEC-056`）ので、
 この章の試験が揃っても、性能は未確認のままである。
 
-この変更は、上の章の次の行の試験も変える見込みである。それらの行の`PASS`と`NOT RUN`は、
-`sharing-fs-v1`または`sharing-fs-v2`での状態であり、`sharing-fs-v3`のrelease候補では、判定し直す:
-`SHR-DATA-002`、`SHR-DATA-008`（memberの追加と、自分のitemの変更・削除を通す）、`SHR-DATA-004`、
-`SHR-DATA-005`（itemの`createdByUid`）、`SHR-SYNC-007`、`SHR-UX-008`（お知らせ）、`SHR-LIFE-002`、
-`SHR-LIFE-009`（member文書の`addedItemIds`）、`SHR-SEC-005`、`SHR-SEC-006`（文面）、`SHR-NFR-004`
-（protocol version）。
+段1、段2で作った試験（2026-12-23。内容は、検証計画6.2gの「rules」と「段2で作った試験」）:
+
+- `SHR-TAKE-001`: rules `firebase/tests/rules-pauses.test.mjs`、emulator
+  `src/features/sharing/data/sharingPause.emulator.test.ts`、unit `domain/pauses.test.ts`と
+  `data/sharingSync.pauses.test.ts`。
+- `SHR-TAKE-002`: integration `components/SharingPauses.integration.test.tsx`（member欄、確認、自分の
+  中断）、E2E `tests/sharing-browser/sharing-pause.spec.ts`。「退出する」の確認の「中断する」と、残りの
+  件数は、まだ無い（段3、7）。
+- `SHR-TAKE-003`: unit `domain/pauseTexts.test.ts`（一覧の差からの通知）、integrationとE2E（通知、
+  お知らせ）。「残りを引き継ぐ」は、まだ無い（段4）。
+- `SHR-TAKE-004`: integration（札、行の印、読み上げ用の領域が無いこと、axe）、unit
+  `otherMemberPlacements.test.ts`と`cellMemberPlacements.test.ts`（行と地図の印）、E2E（行の印、
+  スマートフォンの幅）。同期のiconの印は、まだ無い（段3、4）。
+- `SHR-TAKE-005`: integrationとE2E（1行の表示、「中断を外す」）。操作の後の確認は、まだ無い（段6）。
+- `SHR-TAKE-006`: unit `otherMemberPlacements.test.ts`と`data/sharingSync.pauses.test.ts`、emulator。
+- `SHR-TAKE-007`、`008`、`011`、`012`、`020`、`021`、`023`、`025`のrulesの部分: rules
+  `firebase/tests/rules-takeovers.test.mjs`、`rules-pauses.test.mjs`。
+- `SHR-TAKE-026`のうち、印の操作: unit `data/sharingSync.pauses.test.ts`（つながっていないときに断る）、
+  integration（押せない形と理由）。
+  この変更は、上の章の次の行の試験も変える見込みである。それらの行の`PASS`と`NOT RUN`は、
+  `sharing-fs-v1`または`sharing-fs-v2`での状態であり、`sharing-fs-v3`のrelease候補では、判定し直す:
+  `SHR-DATA-002`、`SHR-DATA-008`（memberの追加と、自分のitemの変更・削除を通す）、`SHR-DATA-004`、
+  `SHR-DATA-005`（itemの`createdByUid`）、`SHR-SYNC-007`、`SHR-UX-008`（お知らせ）、`SHR-LIFE-002`、
+  `SHR-LIFE-009`（member文書の`addedItemIds`）、`SHR-SEC-005`、`SHR-SEC-006`（文面）、`SHR-NFR-004`
+  （protocol version）。
 
 | 要件ID        | 期待結果       | 自動                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 手動                                                                | 段階                    | 状態      |
 | ------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------- | --------- |
@@ -834,20 +853,21 @@ rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、�
 
 ## 19. 中断したmemberのrouteの引き継ぎ
 
-2026-12-23に、作ると決めた（要件4.16。server契約は`sharing-fs-v4`）。rules、client、試験は、まだ無い
-（実行計画11.40の段1から後）。下の表は、作る試験の計画である。状態は、どの行も、`NOT AVAILABLE`（試験が
-無い）とする。試験を作った段で、`NOT RUN`へ改め、作った試験の名前を、この章へ書き足す。列の読み方は、
-17章と同じである（期待結果は、検証計画6.2g）。性能は、距離の計算の時間だけを、診断として測る
-（`SHR-DEC-206`。合格の判定には使わない）。
+2026-12-23に、作ると決めた（要件4.16。server契約は`sharing-fs-v4`）。rulesは段1で、中断の印を付ける、
+外すまでのclientと試験は段2で作った（実行計画11.40）。段3から後は、まだ無い。下の表は、作る試験の計画で
+ある。状態は、行の試験が全部そろうまで、`NOT AVAILABLE`とする。そろった行は、`NOT RUN`（release候補では、
+まだ判定していない）へ改める。段ごとに作った試験の名前は、表の下に書き足す。列の読み方は、17章と同じで
+ある（期待結果は、検証計画6.2g）。性能は、距離の計算の時間だけを、診断として測る（`SHR-DEC-206`。合格の
+判定には使わない）。
 
 | 要件ID         | 期待結果 | 自動                                                                                                                                                                              | 手動                                                         | 段階                       | 状態            |
 | -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------- | --------------- |
-| `SHR-TAKE-001` | 6.2g     | `A-TAKE-001`: rules（新規の`rules-pauses.test.mjs`。作成、削除、read）、emulator（2つのclient）、unit（新規の`pauses.test.ts`）                                                   | `M-TAKE-001`: 実際の2つの端末で、印を付ける、外す（利用者）  | sharing-fs-v4（段1、2）    | `NOT AVAILABLE` |
+| `SHR-TAKE-001` | 6.2g     | `A-TAKE-001`: rules（新規の`rules-pauses.test.mjs`。作成、削除、read）、emulator（2つのclient）、unit（新規の`pauses.test.ts`）                                                   | `M-TAKE-001`: 実際の2つの端末で、印を付ける、外す（利用者）  | sharing-fs-v4（段1、2）    | `NOT RUN`       |
 | `SHR-TAKE-002` | 6.2g     | `A-TAKE-002`: integration（member欄のmenu、確認、「退出する」の確認の「中断する」）                                                                                               | ―                                                            | sharing-fs-v4（段2）       | `NOT AVAILABLE` |
 | `SHR-TAKE-003` | 6.2g     | `A-TAKE-003`: unit（印の一覧の差からの通知）、integration（通知、お知らせ、「残りを引き継ぐ」）、E2E（新規のspec）                                                                | ―                                                            | sharing-fs-v4（段2）       | `NOT AVAILABLE` |
 | `SHR-TAKE-004` | 6.2g     | `A-TAKE-004`: unit（`pauses.test.ts`。icon の印を出す条件）、integration（札、行と地図の印、読み上げ用の領域が無いこと）、axe                                                     | `M-TAKE-004`: 狭い画面で、印の見え方を確かめる（利用者）     | sharing-fs-v4（段2）       | `NOT AVAILABLE` |
 | `SHR-TAKE-005` | 6.2g     | `A-TAKE-005`: integration（1行の表示、「中断を外す」、操作の後の確認が1回、ほかの日では出ない）                                                                                   | ―                                                            | sharing-fs-v4（段2、6）    | `NOT AVAILABLE` |
-| `SHR-TAKE-006` | 6.2g     | `A-TAKE-006`: unit（`otherMemberPlacements.test.ts`。印がある人の分を隠さない）                                                                                                   | ―                                                            | sharing-fs-v4（段2）       | `NOT AVAILABLE` |
+| `SHR-TAKE-006` | 6.2g     | `A-TAKE-006`: unit（`otherMemberPlacements.test.ts`。印がある人の分を隠さない）                                                                                                   | ―                                                            | sharing-fs-v4（段2）       | `NOT RUN`       |
 | `SHR-TAKE-007` | 6.2g     | `A-TAKE-007`: rules（新規の`rules-takeovers.test.mjs`。印が無いと作れない、1人だけ）、unit（`handoffs.test.ts`）、E2E（新規のspec）                                               | `M-TAKE-007`: 実際の2つの端末で、引き継ぐ（利用者）          | sharing-fs-v4（段1、3）    | `NOT AVAILABLE` |
 | `SHR-TAKE-008` | 6.2g     | `A-TAKE-008`: rules（`rules-takeovers.test.mjs`。書けるのは本人、read）、rules（`rules-maps-routes.test.mjs`。他人のrouteを書けないことの回帰）、unit（`externalRoutes.test.ts`） | ―                                                            | sharing-fs-v4（段1、3）    | `NOT AVAILABLE` |
 | `SHR-TAKE-009` | 6.2g     | `A-TAKE-009`: integration（一覧と地図、全部・hall・item・マスの選択、取得済み、注意書き）、E2E（新規のspec。スマートフォンの幅）                                                  | `M-TAKE-009`: 実際の地図で、範囲を選ぶ（利用者）             | sharing-fs-v4（段4）       | `NOT AVAILABLE` |

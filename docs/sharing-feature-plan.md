@@ -6953,6 +6953,37 @@ productionには、つないでいない。pushしていない。
 - clientは、まだ`sharing-fs-v3`の形の文書を書く。このrulesでは、申し出の作成が通らないので、
   `npm run test:sharing-client`は、段2でclientを直すまで、通らない見込みである（実行していない）。
 - 確かめていないこと: 実際のFirestoreでの動き（deployしていない）。index定義は、変えていない。
+- 訂正（同じ日。commit `c340115`）: 印を外すことを、文書の削除から、更新（`clearedByUid`、`clearedAt`を
+  書く）へ改めた。削除では、誰が外したかが残らず、`SHR-TAKE-003`を満たせないためである（設計20.2）。
+  rulesの試験は、409件になった（中断の印23件、引き継ぎ28件）。上の「403件」「18件」「27件」は、改める前の
+  数である。
+
+#### 段2（2026-12-23。clientを`sharing-fs-v4`にし、中断の印を付ける、外す）
+
+- clientの版を、`sharing-fs-v4`にした（`domain/roomDocuments.ts`）。申し出の文書へ`holderKept`を足した
+  （いつも`false`で書く。`true`を使うのは、段6）。前の版のroom（`sharing-fs-v1`〜`v3`）は、今までの
+  「前の版のroom」の扱いになる。
+- 中断の印: 文書の読み書き（`domain/pauses.ts`、`data/sharingPauseSync.ts`、`data/firebaseSharingApi.ts`）、
+  同期のpanelのmember欄の入口と確認（`components/SharingMembersSection.tsx`、`SharingPauseDialog.tsx`）、
+  本人の画面の1行（`SharingPauseLine.tsx`。`App.tsx`のheaderの上）、行と地図の印（破線の枠と「止」）、
+  候補列のfilterの例外、通知とお知らせ。作りと、実装者が決めた点は、設計20.2、20.3にある。
+- 段2に入れなかったもの（後の段）: 残りの件数と同期のiconの印（段3、4）、「残りを引き継ぐ」（段4）、
+  本人が操作したときの確認（段6）、「退出する」の確認の「中断する」と、退出、remove、終了での印の片付け
+  （段7）。
+- 作った試験: unit（`domain/pauses.test.ts`、`domain/pauseTexts.test.ts`、
+  `data/sharingSync.pauses.test.ts`。3つで66件。`otherMemberPlacements.test.ts`と
+  `cellMemberPlacements.test.ts`へ、中断の場合を足した）、integration
+  （`components/SharingPauses.integration.test.tsx`。17件。axeの検査を含む）、emulator
+  （`data/sharingPause.emulator.test.ts`。7件。`package.json`の`test:sharing-client`へ、pathを書き足した）、
+  画面（`tests/sharing-browser/sharing-pause.spec.ts`。3台。スマートフォンの幅を含む）。
+- 結果（commitの前の作業ツリーで）: `npx tsc --noEmit`と`npx eslint src tests`は、誤りなし。
+  `npm run test:unit`は4,802件、`npm run test:integration`は2,013件、`npm run test:sharing-rules`は409件、
+  `npm run test:sharing-client`は79件、`npm run test:sharing-browser`は46件（既存の45件と、新しい1件）が通った。
+  `npm run test:encoding`と`prettier --check`は通った。
+- 画面写真（共有を有効にしたbuild、emulator）: `artifacts/sharing-route-takeover-stage2-screens/`
+  （追跡していない）。画面の文は、案のままである（`SHR-DEC-204`。利用者の確認は、まだ）。
+- 確かめていないこと: 一般機能の画面の試験（`npm run test:browser:functional`）。実際の端末、実際の
+  Firestore。性能は、未確認である。
 
 #### 段取り
 
@@ -6960,7 +6991,7 @@ productionには、つないでいない。pushしていない。
 | --- | ---------------------------------------------------------------------------------------------------- | ------ |
 | 0   | 決定を、既存の文書へ反映する。番号を振る                                                             | 済み   |
 | 1   | rulesを`sharing-fs-v4`にする（中断の印の文書、引き継ぎの記録、広げる遷移）。rulesの試験              | 済み   |
-| 2   | clientを`sharing-fs-v4`にする。中断の印の読み書き、監視、表示、通知（付ける、外すまで）              | 未着手 |
+| 2   | clientを`sharing-fs-v4`にする。中断の印の読み書き、監視、表示、通知（付ける、外すまで）              | 済み   |
 | 3   | 引き継ぎの記録の読み書きと、端末の出し入れ。受託アイテムへの接続。開いている申し出の扱い。通知       | 未着手 |
 | 4   | 引き継ぐ画面（一覧と地図、範囲、同時の扱い、「元に戻す」）。入れる位置は、まず、hallの最後へ足す形   | 未着手 |
 | 5   | 距離の計算（方式A、B）、方式を選ぶ画面、「優先」「委託無」のずれ、hallの順、始点の変更、地図での確認 | 未着手 |
@@ -6975,8 +7006,10 @@ productionには、つないでいない。pushしていない。
 
 #### 確かめていないこと
 
-- この節の内容は、sourceと文書を読んで決めたもので、appを動かして確かめたものは無い。
-- rulesの式が、Firestoreの制約に収まること。距離の計算の時間。スマートフォンの幅での、新しい画面の表示。
+- 段3から後の内容は、sourceと文書を読んで決めたもので、appを動かして確かめたものは無い（段1、段2は、
+  上の各段の「結果」のとおり、emulatorと試験で確かめた）。
+- 実際のFirestoreで、rulesの式が制約に収まること。距離の計算の時間。段3から後の新しい画面の、
+  スマートフォンの幅での表示。
 - 性能は、未確認である（距離の計算の時間だけを、診断として測る。既存の性能4群は、流さない。
   `SHR-DEC-206`）。
 

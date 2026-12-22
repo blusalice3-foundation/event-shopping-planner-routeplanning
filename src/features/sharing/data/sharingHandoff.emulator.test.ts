@@ -213,12 +213,14 @@ describe.skipIf(!emulatorHost)("handoffs under the real rules", () => {
         status: "open",
         createdByUid: "host",
         respondedByUid: null,
+        holderKept: false,
         rowVersion: 1,
       });
       expect(Object.keys(first ?? {}).sort()).toEqual([
         "createdAt",
         "createdByUid",
         "dayKey",
+        "holderKept",
         "holderUid",
         "itemId",
         "kind",

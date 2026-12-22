@@ -989,6 +989,7 @@ describe("leaving a room on this device", () => {
         status: "open",
         createdByUid: "guest",
         respondedByUid: null,
+        holderKept: false,
         rowVersion: 1,
         createdAt: 1,
         updatedAt: 1,

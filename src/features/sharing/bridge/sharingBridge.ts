@@ -14,6 +14,7 @@ import type {
   HandoffOffer,
   HandoffStep,
 } from "../domain/handoffs";
+import type { PauseDocument } from "../domain/pauses";
 import {
   sharedItemAdditionsBlockedReason,
   sharedItemChangeBlockedReason,
@@ -202,6 +203,21 @@ export interface SharingBridge {
   handoffDayOf(roomId: string, itemId: string): string | null;
   /** How the lists of the handoffs name an item (its circle and title). */
   handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * Sets and takes off the pause mark of a member for a day (SHR-TAKE-001 to
+   * 004). Like the steps of a handoff: only by the tab in charge while its
+   * room is connected, otherwise they reject with the code `network`.
+   */
+  setPause(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseDocument>;
+  clearPause(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseDocument | null>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last;
    * null when it changed none of them (SHR-DEC-114).
@@ -516,6 +532,10 @@ export function createSharingBridge(
       sync?.handoffDayOf(roomId, itemId) ?? null,
     handoffItemLabel: (roomId, itemId) =>
       sync?.handoffItemLabel(roomId, itemId) ?? "",
+    setPause: (roomId, memberUid, dayKey) =>
+      sync?.setPause(roomId, memberUid, dayKey) ?? noSession(),
+    clearPause: (roomId, memberUid, dayKey) =>
+      sync?.clearPause(roomId, memberUid, dayKey) ?? noSession(),
     lastPurchaseChangedItem: (roomId, itemIds) =>
       sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
     keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),

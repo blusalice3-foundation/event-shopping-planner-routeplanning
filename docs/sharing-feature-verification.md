@@ -1809,8 +1809,9 @@ clientとemulator（`npm run test:sharing-client`。段4）:
 2026-12-23に追加した（`SHR-TAKE-001`〜`SHR-TAKE-027`。server契約は`sharing-fs-v4`。
 [protocol](./sharing-feature-protocol.md) 3.13、3.14、4.6、5.12。設計20章）。rulesとrulesの試験は、
 2026-12-23に作った（段1。下の「rules」の箇条は、作った試験の内容である。`npm run test:sharing-rules`は、
-403件が通った）。unitから後の箇条は、作る試験の計画で、試験は、まだ無い（`NOT AVAILABLE`）。作ったら、
-段ごとに、「段Nで作った試験」として、書き足す。
+409件が通った。印を外すことを更新へ改めた後の数である）。unitから後の箇条は、作る試験の計画である。
+段2で作った試験は、この節の末尾の「段2で作った試験」に書いた。それより後の段の試験は、まだ無い
+（`NOT AVAILABLE`）。作ったら、段ごとに、書き足す。
 
 rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/tests/rules-pauses.test.mjs`と
 `rules-takeovers.test.mjs`。`package.json`の`test:sharing-rules`へ、pathを書き足す）:
@@ -1881,6 +1882,34 @@ E2E（`npm run test:sharing-browser`。新しい`tests/sharing-browser/sharing-r
 
 確かめないもの: screen reader、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`）。実際の
 account、test用project、Androidの実機での確認は、段8で、別の承認を得て行う。
+
+段2で作った試験（2026-12-23。中断の印を付ける、外すまで）:
+
+- unit `src/features/sharing/domain/pauses.test.ts`: 文書を読む（形が違う文書、IDが合わない文書を
+  使わない）。使う印を選ぶ（roomにいない人、roomに無い日、IDが日と合わない印を除く。付けた人がroomに
+  いない印は使う）。memberごとの一覧。付ける、外す、付け直すの書込の判断。
+- unit `src/features/sharing/domain/pauseTexts.test.ts`: member欄の文（付けた人、自分、退出した人）。
+  確認の文。一覧の差からの通知（付けた、自分で中断した、外した、付け直した。自分の操作と、最初の一覧
+  からは言わない）。
+- unit `src/features/sharing/data/sharingSync.pauses.test.ts`（偽のserver）: 付けた印が全員に出る。
+  印がある間は書き直さない。誰でも外せて、誰が外したかが残る。付け直せる。通知。つながっていないとき、
+  roomに無い日、roomにいない人は断る。退出した人の印が消える。候補列のfilterが、中断した人の分を
+  隠さない。roomが終わると、印を出さない。
+- unit `otherMemberPlacements.test.ts`、`cellMemberPlacements.test.ts`へ足した場合: 行の印の名前
+  （「（中断中）」）、filterの例外、地図のマスの印（「止」、中断した人だけの分は「持たれている」に
+  数えない）。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`: member欄のbuttonと
+  開閉、確認のdialog（focus、Escape、「やめる」、結果、focusが戻る）、自分の中断、「中断を外す」と通知、
+  表示中の日が無いとき、つながっていないとき（押せない形と理由）、本人の画面の1行（詳細、外す）、
+  行の印、読み上げ用の領域が無いこと、axeの検査3件。
+- emulator `src/features/sharing/data/sharingPause.emulator.test.ts`（本物のrules）: clientの書込で、
+  付ける、外す、付け直す。roomにいない人、roomに無い日は、rulesが断る。削除は、本人とhostだけ。
+  listener。3つの端末の同期（表示、通知、filter）。2つの端末が同時に付けても、印は1つ。
+- E2E `tests/sharing-browser/sharing-pause.spec.ts`（3つのbrowser）: member欄から付ける → 本人への
+  通知と1行の表示 → ほかの人への通知と行の印 → スマートフォンの幅 → 本人が外す → 自分で中断する →
+  ほかの人が外す。serverの文書も見る。
+- まだ無いもの（後の段）: 残りの件数、同期のiconの印、「残りを引き継ぐ」、操作の後の確認、「退出する」の
+  確認の「中断する」、退出、remove、終了での印の片付け。
 
 ### 6.3 feature gate
 

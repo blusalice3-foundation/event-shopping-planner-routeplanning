@@ -7,7 +7,7 @@
  */
 import { SHARING_LIMITS } from "./shareability";
 
-export const SHARING_PROTOCOL_VERSION = "sharing-fs-v3";
+export const SHARING_PROTOCOL_VERSION = "sharing-fs-v4";
 
 const protocolNumber = (version: string): number | null => {
   const match = /^sharing-fs-v(\d+)$/.exec(version);

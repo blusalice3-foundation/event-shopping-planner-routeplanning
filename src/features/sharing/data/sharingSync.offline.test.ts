@@ -835,8 +835,8 @@ describe("the server's switch (plan 9.3 No. 2)", () => {
     });
   });
 
-  // SHR-NFR-004：前の版（sharing-fs-v1、sharing-fs-v2）のルームは、新しいアプリでは追わない。送りも受け取りもしない。
-  it.each(["sharing-fs-v1", "sharing-fs-v2"])(
+  // SHR-NFR-004：前の版（sharing-fs-v1〜v3）のルームは、新しいアプリでは追わない。送りも受け取りもしない。
+  it.each(["sharing-fs-v1", "sharing-fs-v2", "sharing-fs-v3"])(
     "does not follow a room of the version before (%s)",
     async (protocolVersion) => {
       const room = world.rooms.get(ROOM_ID);
@@ -845,7 +845,12 @@ describe("the server's switch (plan 9.3 No. 2)", () => {
       // The server takes every version: only the room's own one stops it.
       world.gate = {
         ...world.gate!,
-        protocolVersions: ["sharing-fs-v1", "sharing-fs-v2", "sharing-fs-v3"],
+        protocolVersions: [
+          "sharing-fs-v1",
+          "sharing-fs-v2",
+          "sharing-fs-v3",
+          "sharing-fs-v4",
+        ],
       };
       const b = device("member");
       await clock.settle();
@@ -864,7 +869,11 @@ describe("the server's switch (plan 9.3 No. 2)", () => {
   );
 
   // SHR-NFR-004：サーバーが前の版だけを受け付ける間は、新しい版のルームへも書き込まない。
-  it.each([[["sharing-fs-v1"]], [["sharing-fs-v1", "sharing-fs-v2"]]])(
+  it.each([
+    [["sharing-fs-v1"]],
+    [["sharing-fs-v1", "sharing-fs-v2"]],
+    [["sharing-fs-v1", "sharing-fs-v2", "sharing-fs-v3"]],
+  ])(
     "stops while the server accepts only the versions before (%j)",
     async (protocolVersions) => {
       world.gate = { ...world.gate!, protocolVersions };

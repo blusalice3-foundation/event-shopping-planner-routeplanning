@@ -11,6 +11,7 @@ import type {
   HandoffStep,
   RoomHandoffView,
 } from "./handoffs";
+import type { PauseDocument, RoomPauseView } from "./pauses";
 import type { RoomPlacementView } from "./otherMemberPlacements";
 import type { MemberDocument } from "./roomDocuments";
 import type { RoomLinkStopCause } from "./roomLink";
@@ -230,6 +231,12 @@ export interface RoomSyncView {
    * over. Absent where the session does not follow them.
    */
   handoffs?: RoomHandoffView | null;
+  /**
+   * The pause marks of the members (SHR-TAKE-001 to 006). Null until the
+   * server has told in this session, and once the room is over. Absent where
+   * the session does not follow them.
+   */
+  pauses?: RoomPauseView | null;
 }
 
 /** SHR-ADD-009: the line of the edit dialog for an item the user added. */
@@ -363,6 +370,26 @@ export interface SharingSync {
   handoffDayOf(roomId: string, itemId: string): string | null;
   /** How the lists of the handoffs name an item (its circle and title). */
   handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * This account marks a member of the room, or itself, as paused for a day
+   * (protocol 5.12). Made only while the room is connected; never kept for
+   * later (SHR-DEC-217). Resolves with the mark as it stands. Rejects with a
+   * `SharingServerError`: `network` while the room is not connected.
+   */
+  setPause(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseDocument>;
+  /**
+   * This account takes the mark off; anyone in the room may. Resolves with
+   * the document, or null when there was no mark. Rejects like `setPause`.
+   */
+  clearPause(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseDocument | null>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last:
    * this device's user in this session (the purchase state or the number

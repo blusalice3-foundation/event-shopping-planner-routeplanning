@@ -228,10 +228,10 @@ describe.skipIf(!emulatorHost)("a member's adds under the real rules", () => {
 
   describe("the room the client makes", () => {
     // 完了の形：clientが、v3のrulesでroomを作れる。
-    it("is of sharing-fs-v3, with the list of every member and the creator of every item", async () => {
+    it("is of sharing-fs-v4, with the list of every member and the creator of every item", async () => {
       const roomId = await openRoom(items(2));
       expect((await read(`sharingRooms/${roomId}`))?.protocolVersion).toBe(
-        "sharing-fs-v3",
+        "sharing-fs-v4",
       );
       for (const uid of ["host", "member", "third"])
         expect((await memberOf(roomId, uid))?.addedItemIds).toEqual([]);

@@ -64,6 +64,7 @@ const handoff = (patch: Partial<HandoffDocument> = {}): HandoffDocument => ({
   status: "open",
   createdByUid: "a",
   respondedByUid: null,
+  holderKept: false,
   rowVersion: 1,
   createdAt: 1,
   updatedAt: 1,

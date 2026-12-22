@@ -21,6 +21,12 @@ export interface ExternalPlacementMember {
    * the candidate list does not hide what only such members hold.
    */
   readonly unconfirmed: boolean;
+  /**
+   * The member is marked as paused for the day of the item: the mark is
+   * drawn dashed with "止", and the item counts as not taken by this member.
+   * Absent unless true.
+   */
+  readonly paused?: true;
 }
 
 /** The marks of the event that is shared, for the map. */

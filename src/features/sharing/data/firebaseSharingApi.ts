@@ -39,6 +39,12 @@ import {
 } from "../domain/handoffs";
 import { parseHostStateDocument } from "../domain/hostState";
 import {
+  decidePauseClear,
+  decidePauseSet,
+  parsePauseDocument,
+  type PauseDecision,
+} from "../domain/pauses";
+import {
   parseInviteDocument,
   parseMemberDocument,
   parseRoomDocument,
@@ -75,6 +81,8 @@ import type {
   ItemOperationResult,
   LayoutRead,
   MapCatalogEntry,
+  PauseEntry,
+  PauseWriteResult,
   RouteEntry,
   SharingServerApi,
 } from "./sharingServerApi";
@@ -203,6 +211,14 @@ const handoffResult = (decision: HandoffDecision): HandoffWriteResult =>
     ? { outcome: "written", handoff: decision.handoff }
     : decision;
 
+/** A pause mark; one this version cannot read is handed over as such. */
+const readPause = (entry: DocumentSnapshot): PauseEntry => ({
+  pauseId: entry.id,
+  pause: entry.exists()
+    ? parsePauseDocument(entry.id, plain(entry.data()))
+    : null,
+});
+
 const run = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
     return await work();
@@ -266,6 +282,7 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
               status: handoff.status,
               createdByUid: handoff.createdByUid,
               respondedByUid: handoff.respondedByUid,
+              holderKept: handoff.holderKept,
               rowVersion: handoff.rowVersion,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -279,6 +296,7 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
               status: handoff.status,
               createdByUid: handoff.createdByUid,
               respondedByUid: null,
+              holderKept: false,
               rowVersion: handoff.rowVersion,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -291,6 +309,50 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
               updatedAt: serverTimestamp(),
             });
           return handoffResult(decision);
+        },
+        { maxAttempts: 1 },
+      ),
+    );
+  const pausesOf = (roomId: string) =>
+    collection(db, "sharingRooms", roomId, "pauses");
+  const pauseRef = (roomId: string, pauseId: string) =>
+    doc(pausesOf(roomId), pauseId);
+  /**
+   * Reads a pause mark inside a transaction, decides, and writes what the
+   * decision asks for. A document this version cannot read is not touched.
+   */
+  const writePause = (
+    roomId: string,
+    pauseId: string,
+    decide: (current: PauseEntry) => PauseDecision,
+  ): Promise<PauseWriteResult> =>
+    run(() =>
+      runTransaction(
+        db,
+        async (transaction) => {
+          const reference = pauseRef(roomId, pauseId);
+          const snapshot = await transaction.get(reference);
+          const current = readPause(snapshot);
+          if (snapshot.exists() && !current.pause) throw unreadable();
+          const decision = decide(current);
+          if (decision.outcome !== "write") return decision;
+          const { pause } = decision;
+          if (pause.clearedByUid === null)
+            // Set, in a new document or in one whose mark was taken off.
+            transaction.set(reference, {
+              memberUid: pause.memberUid,
+              dayKey: pause.dayKey,
+              setByUid: pause.setByUid,
+              createdAt: serverTimestamp(),
+              clearedByUid: null,
+              clearedAt: null,
+            });
+          else
+            transaction.update(reference, {
+              clearedByUid: pause.clearedByUid,
+              clearedAt: serverTimestamp(),
+            });
+          return { outcome: "written" as const, pause };
         },
         { maxAttempts: 1 },
       ),
@@ -784,12 +846,20 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
           transaction.delete(routeRef(input.roomId, input.uid, dayId));
         for (const handoffId of input.handoffIds ?? [])
           transaction.delete(handoffRef(input.roomId, handoffId));
+        for (const pauseId of input.pauseIds ?? [])
+          transaction.delete(pauseRef(input.roomId, pauseId));
         transaction.delete(memberRef(input.roomId, input.uid));
         transaction.delete(proofRef(input.roomId, input.uid));
         transaction.set(userRef(input.uid), listsData(input.lists));
       }),
 
-    removeMember: (roomId, memberUid, routeDayIds, handoffIds = []) =>
+    removeMember: (
+      roomId,
+      memberUid,
+      routeDayIds,
+      handoffIds = [],
+      pauseIds = [],
+    ) =>
       write((transaction) => {
         transaction.update(roomRef(roomId), {
           memberUids: arrayRemove(memberUid),
@@ -799,6 +869,8 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
           transaction.delete(routeRef(roomId, memberUid, dayId));
         for (const handoffId of handoffIds)
           transaction.delete(handoffRef(roomId, handoffId));
+        for (const pauseId of pauseIds)
+          transaction.delete(pauseRef(roomId, pauseId));
         transaction.delete(memberRef(roomId, memberUid));
         transaction.delete(proofRef(roomId, memberUid));
       }),
@@ -1005,6 +1077,38 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
       write((transaction) => {
         for (const handoffId of handoffIds)
           transaction.delete(handoffRef(roomId, handoffId));
+      }),
+
+    watchPauses: (roomId, handlers) =>
+      onSnapshot(
+        pausesOf(roomId),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (snapshot.metadata.fromCache) return;
+          handlers.next(snapshot.docs.map(readPause));
+        },
+        (error) => handlers.error(toSharingServerError(error)),
+      ),
+
+    listPauses: (roomId) =>
+      run(async () =>
+        (await getDocsFromServer(pausesOf(roomId))).docs.map(readPause),
+      ),
+
+    setPause: (roomId, uid, pauseId, memberUid, dayKey) =>
+      writePause(roomId, pauseId, (current) =>
+        decidePauseSet(current.pause, uid, pauseId, memberUid, dayKey),
+      ),
+
+    clearPause: (roomId, uid, pauseId) =>
+      writePause(roomId, pauseId, (current) =>
+        decidePauseClear(current.pause, uid),
+      ),
+
+    deletePauses: (roomId, pauseIds) =>
+      write((transaction) => {
+        for (const pauseId of pauseIds)
+          transaction.delete(pauseRef(roomId, pauseId));
       }),
   };
 }

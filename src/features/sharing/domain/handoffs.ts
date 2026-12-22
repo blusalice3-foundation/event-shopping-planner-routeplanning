@@ -58,6 +58,12 @@ export interface HandoffDocument {
   createdByUid: string;
   /** Who accepted or declined. Null while open, and when cancelled. */
   respondedByUid: string | null;
+  /**
+   * The holder told that the item stays in their own execute list as well
+   * (`sharing-fs-v4`, protocol 3.13). Only the record of a takeover carries
+   * it; in every other handoff it is false.
+   */
+  holderKept: boolean;
   rowVersion: number;
   /**
    * When the offer was opened (again), and when it was last written, in
@@ -90,6 +96,7 @@ const DOCUMENT_KEYS: readonly string[] = [
   "status",
   "createdByUid",
   "respondedByUid",
+  "holderKept",
   "rowVersion",
   "createdAt",
   "updatedAt",
@@ -116,6 +123,8 @@ function coherent(
       : status === "open" || status === "cancelled"
   )
     return false;
+  // Only the record of a takeover tells that the holder keeps the item.
+  if (value.holderKept) return false;
   return Number.isInteger(value.rowVersion) && value.rowVersion >= 1;
 }
 
@@ -137,8 +146,8 @@ export function parseHandoffDocument(
   )
     return null;
   const { itemId, dayKey, holderUid, takerUid, kind, status } = value;
-  const { createdByUid, respondedByUid, rowVersion, createdAt, updatedAt } =
-    value;
+  const { createdByUid, respondedByUid, holderKept, rowVersion } = value;
+  const { createdAt, updatedAt } = value;
   if (
     !isText(itemId) ||
     !isText(dayKey) ||
@@ -148,6 +157,7 @@ export function parseHandoffDocument(
     !STATUSES.includes(status as HandoffStatus) ||
     !isText(createdByUid) ||
     !(respondedByUid === null || isText(respondedByUid)) ||
+    typeof holderKept !== "boolean" ||
     typeof rowVersion !== "number" ||
     !isTime(createdAt) ||
     !isTime(updatedAt)
@@ -163,6 +173,7 @@ export function parseHandoffDocument(
     status: status as HandoffStatus,
     createdByUid,
     respondedByUid,
+    holderKept,
     rowVersion,
     createdAt,
     updatedAt,
@@ -256,6 +267,7 @@ export function decideHandoffOffer(
     status: "open",
     createdByUid: uid,
     respondedByUid: null,
+    holderKept: false,
     rowVersion: current ? current.rowVersion + 1 : 1,
     createdAt: null,
     updatedAt: null,
