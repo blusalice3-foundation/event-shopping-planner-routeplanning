@@ -67,6 +67,11 @@ import { useListInteractionState } from "./features/lists/hooks/useListInteracti
 import AppHeaderShell from "./features/app-shell/components/AppHeaderShell";
 import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
+import {
+  FloatingUiVisibilityToggle,
+  UiVisibilityToggleProvider,
+  type UiVisibilityToggleState,
+} from "./features/app-shell/uiVisibilityToggle";
 import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
 import { createExternalEventSheetSourcePort } from "./app/state/externalEventSheetSourceAdapter";
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
@@ -1204,6 +1209,30 @@ const App: React.FC = () => {
       uiSettingsPanelOpen,
       uiVisibilityOverride,
       uiVisibilitySettings,
+    ],
+  );
+  // ヘッダーやタブを隠す設定のモードでだけ、「画面要素をすべて表示」の切り替えを出す。
+  // ボタンそのものは、フッター（無ければ画面の左上）が描く。
+  const uiVisibilityToggleAvailable =
+    rawHideSomething &&
+    activeEventName !== null &&
+    (currentMode === "focus" || currentMode === "execute");
+  const uiVisibilityToggle = useMemo<UiVisibilityToggleState | null>(
+    () =>
+      uiVisibilityToggleAvailable
+        ? {
+            overridden: uiVisibilityOverride,
+            onToggle: () => {
+              closeUiSettingsPanel({ resetVisibilityOverride: false });
+              setUiVisibilityOverride((prev) => !prev);
+            },
+          }
+        : null,
+    [
+      closeUiSettingsPanel,
+      setUiVisibilityOverride,
+      uiVisibilityOverride,
+      uiVisibilityToggleAvailable,
     ],
   );
 
@@ -3296,70 +3325,9 @@ const App: React.FC = () => {
         }}
       />
 
-      {rawHideSomething &&
-        activeEventName &&
-        (currentMode === "focus" || currentMode === "execute") && (
-          <button
-            onClick={() => {
-              closeUiSettingsPanel({ resetVisibilityOverride: false });
-              setUiVisibilityOverride((prev) => !prev);
-            }}
-            className={`fixed z-[110] flex h-10 w-10 touch-manipulation select-none items-center justify-center rounded-full shadow-lg transition-all [-webkit-tap-highlight-color:transparent] ${
-              layoutMode === "smartphone" &&
-              currentMode === "focus" &&
-              focusModeMapVisible
-                ? "left-3 top-[4.25rem]"
-                : "left-3 top-3"
-            } ${
-              uiVisibilityOverride
-                ? "bg-blue-600 text-white hover:bg-blue-700"
-                : "bg-white/80 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-600 backdrop-blur-sm border border-slate-200 dark:border-slate-600"
-            }`}
-            title={
-              uiVisibilityOverride ? "自動表示に戻す" : "画面要素をすべて表示"
-            }
-            aria-label={
-              uiVisibilityOverride ? "自動表示に戻す" : "画面要素をすべて表示"
-            }
-            type="button"
-          >
-            {uiVisibilityOverride ? (
-              <svg
-                className="w-5 h-5 pointer-events-none"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21"
-                />
-              </svg>
-            ) : (
-              <svg
-                className="w-5 h-5 pointer-events-none"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                />
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                />
-              </svg>
-            )}
-          </button>
-        )}
+      {/* 「画面要素をすべて表示」の切り替え。ふだんはフッターの左端に入る。
+          フッターが無い画面と、フッターが覆われている間だけ、ここで左上に浮かせる。 */}
+      <FloatingUiVisibilityToggle />
 
       <AcceptedItemCommandsProvider
         captureGuard={captureItemGuard}
@@ -3837,15 +3805,22 @@ const App: React.FC = () => {
       />
     </div>
   );
+  const framedScreen = (
+    <UiVisibilityToggleProvider value={uiVisibilityToggle}>
+      {screen}
+    </UiVisibilityToggleProvider>
+  );
   // 共有中のイベントでは、品目の行が「購入記録を最後に変えた人」を読めるようにする。
   // 機能フラグがOFFの版には入らない。
   return SHARING_UI_ENABLED ? (
     <ItemEntryRulesContext.Provider value={itemEntryScope}>
-      <SharingMarkScope eventName={activeEventName}>{screen}</SharingMarkScope>
+      <SharingMarkScope eventName={activeEventName}>
+        {framedScreen}
+      </SharingMarkScope>
       <ItemEntryRefusalAnnouncer />
     </ItemEntryRulesContext.Provider>
   ) : (
-    screen
+    framedScreen
   );
 };
 

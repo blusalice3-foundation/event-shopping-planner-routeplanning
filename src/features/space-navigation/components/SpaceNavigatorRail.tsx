@@ -52,6 +52,8 @@ export function SpaceNavigatorRail({
         side === "left" ? "left-0 justify-start" : "right-0 justify-end"
       }`}
       aria-label="スペースナビゲーション"
+      // 画面の端に浮かせる部品が、バーの幅を避けるための目印。
+      data-space-navigator-rail={side}
     >
       <div
         ref={railRef}
