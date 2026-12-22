@@ -58,6 +58,34 @@ export function arrangeTakeoverGroups(
   return result;
 }
 
+/**
+ * A new group goes one turn earlier (`by` -1) or later (+1) in `arranged`;
+ * the answer is what `arrangeTakeoverGroups` is told to make that order. The
+ * list's own groups keep their order among themselves: only a new group is
+ * moved.
+ */
+export function moveTakeoverGroup(
+  groups: { own: readonly string[]; fresh: readonly string[] },
+  arranged: readonly string[],
+  group: string,
+  by: -1 | 1,
+): Map<string, number> {
+  const next = [...arranged];
+  const from = next.indexOf(group);
+  const to = from + by;
+  if (groups.fresh.includes(group) && from >= 0 && to >= 0 && to < next.length)
+    [next[from], next[to]] = [next[to]!, next[from]!];
+  const turns = new Map<string, number>();
+  groups.fresh.forEach((entry, index) => {
+    const at = next.indexOf(entry);
+    if (at < 0) return;
+    // What stands in the order by the time `entry` is put in.
+    const there = new Set([...groups.own, ...groups.fresh.slice(0, index)]);
+    turns.set(entry, next.slice(0, at).filter((one) => there.has(one)).length);
+  });
+  return turns;
+}
+
 /** The visits of the list and of the takeover, for the calculation. */
 export function buildTakeoverOrderInput(input: {
   places: Places;

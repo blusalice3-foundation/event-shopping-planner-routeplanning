@@ -21,9 +21,11 @@ import {
 } from "./sharingRoomOfThree";
 
 // Taking over what is left of a paused member's execute list, on three
-// devices of the real app (SHR-TAKE-007 to 012, 017; design 20.5): the two
-// ways into the screen, the list of the halls and the map, taking a part,
-// "元に戻す", taking the rest, and what the others are told and shown.
+// devices of the real app (SHR-TAKE-007 to 014, 017; design 20.5, 20.6): the
+// two ways into the screen, the list of the halls and the map, the choice of
+// the order the items come into the list in (the two methods, the place the
+// way starts at, the order on the map), taking a part, "元に戻す", taking
+// the rest, and what the others are told and shown.
 // Against the Authentication and Firestore emulators with the real rules.
 // Run with `npm run test:sharing-browser`.
 //
@@ -83,6 +85,17 @@ const drawnOnMap = (map: Locator): Promise<{ drawn: number; marks: number }> =>
     });
 const untakenMark = (page: Page): Locator =>
   page.getByTestId("sharing-sync-untaken-mark");
+/** The items of the device's lists behind the screen, in the order shown. */
+const listedOrder = (page: Page): Promise<string[]> =>
+  page
+    .locator('[data-item-id]:not([data-testid^="sharing-takeover"])')
+    .evaluateAll((rows) => [
+      ...new Set(rows.map((row) => row.getAttribute("data-item-id") ?? "")),
+    ]);
+const methodBlock = (dialog: Locator, value: "keep" | "reorder"): Locator =>
+  dialog.locator(
+    `[data-testid="sharing-takeover-method"][data-method="${value}"]`,
+  );
 /** In the execute list of the device (the list where purchases are recorded). */
 const listedRow = (page: Page, index: number): Locator =>
   page.locator(
@@ -144,8 +157,11 @@ test("a member takes over what is left of a paused member's list", async ({
   await expect(dialog.getByTestId("sharing-takeover-count")).toHaveText(
     "選択中 2件",
   );
+  // The day has a map: the button leads on to the choice of the order.
+  const next = dialog.getByTestId("sharing-takeover-next");
   const confirm = dialog.getByTestId("sharing-takeover-confirm");
-  await expect(confirm).toHaveText("2件を引き継ぐ");
+  await expect(next).toHaveText("次へ（2件の入れ方を選ぶ）");
+  await expect(confirm).toHaveCount(0);
   const hall = dialog.getByTestId("sharing-takeover-hall");
   await expect(hall).toHaveCount(1);
   await expect(hall).toContainText("2件");
@@ -161,7 +177,7 @@ test("a member takes over what is left of a paused member's list", async ({
   await itemRow(member.page, 3).getByRole("checkbox").focus();
   await member.page.keyboard.press("Space");
   await expect(itemRow(member.page, 3).getByRole("checkbox")).not.toBeChecked();
-  await expect(confirm).toHaveText("1件を引き継ぐ");
+  await expect(next).toHaveText("次へ（1件の入れ方を選ぶ）");
   await expect(dialog.getByTestId("sharing-takeover-all")).toHaveAttribute(
     "data-check-state",
     "some",
@@ -192,7 +208,7 @@ test("a member takes over what is left of a paused member's list", async ({
     "「東A-03a」の1件を、選びました。",
   );
   await expect(map).toHaveAttribute("data-chosen-spaces", "2");
-  await expect(confirm).toHaveText("2件を引き継ぐ");
+  await expect(next).toHaveText("次へ（2件の入れ方を選ぶ）");
   // Two spaces are numbered now.
   await expect
     .poll(async () => (await drawnOnMap(map)).marks, { timeout: 15_000 })
@@ -203,15 +219,101 @@ test("a member takes over what is left of a paused member's list", async ({
   await expect(map.getByTestId("sharing-takeover-map-said")).toHaveText(
     "「東A-03a」の1件を、外しました。",
   );
-  await expect(confirm).toHaveText("1件を引き継ぐ");
+  await expect(next).toHaveText("次へ（1件の入れ方を選ぶ）");
   await dialog.locator('[data-takeover-switch="list"]').click();
   await expect(dialog).toHaveAttribute("data-takeover-mode", "list");
 
+  // ── 入れ方を選ぶ：2つの方式と、歩く距離の目安 ───────────────────────
+  await next.click();
+  await expect(dialog).toHaveAttribute("data-takeover-phase", "method");
+  await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(dialog.locator('[role="status"], [aria-live]')).toHaveCount(0);
+  const keep = methodBlock(dialog, "keep");
+  const reorder = methodBlock(dialog, "reorder");
+  // Method A the first time.
+  await expect(keep.getByRole("radio")).toBeChecked();
+  await expect(keep).toContainText("自分の順を保つ");
+  await expect(reorder).toContainText("距離が短くなる順に並べ直す");
+  // The member's own visit (東A-02a) is where the way starts; 東A-01a is
+  // next to it.
+  for (const block of [keep, reorder])
+    await expect(block.getByTestId("sharing-takeover-steps")).toHaveText(
+      "歩く距離の目安：約1マス",
+      { timeout: 15_000 },
+    );
+  const start = dialog.getByTestId("sharing-takeover-start");
+  await expect(start).toHaveAttribute("data-start-source", "first");
+  await expect(start).toContainText(
+    "歩き始める場所：東A-02a（まだ回っていない最初の訪問先）",
+  );
+  await expect(confirm).toHaveText("この順で1件を引き継ぐ");
+  await expect(confirm).toHaveAttribute("aria-disabled", "false");
+  // The keyboard changes the method, and back.
+  await keep.getByRole("radio").focus();
+  await member.page.keyboard.press("ArrowDown");
+  await expect(reorder.getByRole("radio")).toBeChecked();
+  await member.page.keyboard.press("ArrowUp");
+  await expect(keep.getByRole("radio")).toBeChecked();
+  await shot(member.page, "04c-method");
+
+  // ── 地図で確かめる：回る順の番号と、歩く道の線 ───────────────────────
+  await dialog.locator('[data-takeover-view="route"]').click();
+  const routeMap = dialog.getByTestId("sharing-takeover-route-map");
+  await expect(routeMap).toBeVisible();
+  // The member's own visit, then the one that is taken.
+  await expect(routeMap).toHaveAttribute("data-route-visits", "2");
+  await expect(routeMap).toHaveAttribute("data-route-start", "3-2");
+  await expect(routeMap).toHaveAttribute("data-route-segments", "1", {
+    timeout: 15_000,
+  });
+  await expect
+    .poll(async () => (await drawnOnMap(routeMap)).marks, { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  await shot(member.page, "04d-method-route");
+  // A press on the map chooses nothing here.
+  await routeMap
+    .locator("canvas")
+    .first()
+    .click({ position: { x: 42, y: 42 } });
+  await expect(routeMap).toHaveAttribute("data-route-start", "3-2");
+
+  // ── 歩き始める場所を、地図で変える ───────────────────────────────────
+  await dialog.locator('[data-takeover-view="method"]').click();
+  await dialog.getByTestId("sharing-takeover-start-pick").click();
+  await expect(routeMap).toHaveAttribute("data-route-picking", "true");
+  await expect(routeMap).toContainText(
+    "歩き始める場所にするマスを、押してください。",
+  );
+  await shot(member.page, "04e-method-pick-start");
+  // The space of 東A-01a (row 2, column 2 of the map).
+  await routeMap
+    .locator("canvas")
+    .first()
+    .click({ position: { x: 42, y: 42 } });
+  await expect(routeMap).toHaveAttribute("data-route-picking", "false");
+  await expect(routeMap).toHaveAttribute("data-route-start", "2-2");
+  await dialog.locator('[data-takeover-view="method"]').click();
+  await expect(start).toHaveAttribute("data-start-source", "picked");
+  await expect(start).toContainText(
+    "歩き始める場所：東A-01a（地図で選びました）",
+  );
+  // From there the taken visit comes first: no step to it, one to the next.
+  await expect(keep.getByTestId("sharing-takeover-steps")).toHaveText(
+    "歩く距離の目安：約1マス",
+    { timeout: 15_000 },
+  );
+  await expect(
+    dialog.getByTestId("sharing-takeover-start-reset"),
+  ).toBeVisible();
+  await shot(member.page, "04f-method-start-picked");
+
   // ── 1件を引き継ぐ ───────────────────────────────────────────────────
+  await expect(confirm).toHaveAttribute("aria-disabled", "false");
   await confirm.click();
   await expect(dialog).toHaveAttribute("data-takeover-phase", "done", {
     timeout: 30_000,
   });
+  await expect(dialog.getByTestId("sharing-takeover-unordered")).toHaveCount(0);
   await expect(dialog.getByTestId("sharing-takeover-result")).toHaveText(
     `${HOLDER}の残り1件を引き継ぎ、あなたの実行リストへ入れました。`,
   );
@@ -220,6 +322,10 @@ test("a member takes over what is left of a paused member's list", async ({
     .poll(() => serverTakeovers(roomId, hostUid), { timeout: 30_000 })
     .toEqual({ "item-1": `accepted:${memberUid}` });
   await expect(listedRow(member.page, 1).first()).toBeAttached();
+  // In the order that was shown: the taken item before the member's own.
+  await expect
+    .poll(() => listedOrder(member.page), { timeout: 15_000 })
+    .toEqual(["item-1", "item-2"]);
   await expect(noticeToast(third.page)).toContainText(
     new RegExp(
       `${MEMBER_NAME}さんが、${HOLDER}の.*残り1件を引き継ぎました。まだ1件あります。`,
@@ -242,6 +348,9 @@ test("a member takes over what is left of a paused member's list", async ({
     .poll(() => serverTakeovers(roomId, hostUid), { timeout: 30_000 })
     .toEqual({ "item-1": `cancelled:${memberUid}` });
   await expect(listedRow(member.page, 1)).toHaveCount(0);
+  await expect
+    .poll(() => listedOrder(member.page), { timeout: 15_000 })
+    .toEqual(["item-2"]);
   await expect(dialog.getByTestId("sharing-takeover-count")).toHaveText(
     "選択中 2件",
     { timeout: 30_000 },
@@ -267,19 +376,19 @@ test("a member takes over what is left of a paused member's list", async ({
   await expect(phone).toBeVisible();
   await insidePhone(phone.getByTestId("sharing-takeover-close"));
   await insidePhone(phone.getByTestId("sharing-takeover-all"));
-  await insidePhone(phone.getByTestId("sharing-takeover-confirm"));
+  await insidePhone(phone.getByTestId("sharing-takeover-next"));
   await insidePhone(phone.getByTestId("sharing-takeover-count"));
   await phone.getByTestId("sharing-takeover-hall-toggle").click();
   await insidePhone(itemRow(third.page, 1));
-  // The button that takes over stays on the screen below the list.
-  const confirmBox = (await phone
-    .getByTestId("sharing-takeover-confirm")
+  // The button that goes on stays on the screen below the list.
+  const nextBox = (await phone
+    .getByTestId("sharing-takeover-next")
     .boundingBox())!;
-  expect(confirmBox.y + confirmBox.height).toBeLessThanOrEqual(PHONE.height);
+  expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(PHONE.height);
   await shot(third.page, "08-phone-screen-list");
   await phone.locator('[data-takeover-switch="map"]').click();
   await expect(phone.getByTestId("sharing-takeover-map")).toBeVisible();
-  await insidePhone(phone.getByTestId("sharing-takeover-confirm"));
+  await insidePhone(phone.getByTestId("sharing-takeover-next"));
   await expect
     .poll(
       async () =>
@@ -289,8 +398,48 @@ test("a member takes over what is left of a paused member's list", async ({
     .toBeGreaterThan(0);
   await shot(third.page, "09-phone-screen-map");
 
+  // ── スマートフォンの幅：入れ方を選ぶ ─────────────────────────────────
+  await phone.getByTestId("sharing-takeover-next").click();
+  await expect(phone).toHaveAttribute("data-takeover-phase", "method");
+  // The third member's list is empty: there is no place to start from.
+  // From 東A-01a to 東A-03a the way goes round 東A-02a: four steps.
+  await expect(phone.getByTestId("sharing-takeover-start")).toContainText(
+    "歩き始める場所：分かりません（最初の訪問先から数えます）",
+  );
+  for (const value of ["keep", "reorder"] as const) {
+    await insidePhone(methodBlock(phone, value));
+    await expect(
+      methodBlock(phone, value).getByTestId("sharing-takeover-steps"),
+    ).toHaveText("歩く距離の目安：約4マス", { timeout: 15_000 });
+  }
+  await insidePhone(phone.getByTestId("sharing-takeover-start-pick"));
+  // One hall only: there is no order of the halls to choose.
+  await expect(phone.getByTestId("sharing-takeover-groups")).toHaveCount(0);
+  await insidePhone(phone.getByTestId("sharing-takeover-back"));
+  const phoneConfirm = phone.getByTestId("sharing-takeover-confirm");
+  await insidePhone(phoneConfirm);
+  await expect(phoneConfirm).toHaveText("この順で2件を引き継ぐ");
+  const phoneConfirmBox = (await phoneConfirm.boundingBox())!;
+  expect(phoneConfirmBox.y + phoneConfirmBox.height).toBeLessThanOrEqual(
+    PHONE.height,
+  );
+  await shot(third.page, "09b-phone-method");
+  await phone.locator('[data-takeover-view="route"]').click();
+  const phoneRoute = phone.getByTestId("sharing-takeover-route-map");
+  await expect(phoneRoute).toHaveAttribute("data-route-visits", "2");
+  await expect(phoneRoute).toHaveAttribute("data-route-segments", "1", {
+    timeout: 15_000,
+  });
+  await insidePhone(phoneConfirm);
+  await expect
+    .poll(async () => (await drawnOnMap(phoneRoute)).marks, {
+      timeout: 15_000,
+    })
+    .toBeGreaterThan(0);
+  await shot(third.page, "09c-phone-method-route");
+
   // ── 全部を引き継ぐ（3台目）──────────────────────────────────────────
-  await phone.getByTestId("sharing-takeover-confirm").click();
+  await phoneConfirm.click();
   await expect(phone.getByTestId("sharing-takeover-result")).toHaveText(
     `${HOLDER}の残り2件を引き継ぎ、あなたの実行リストへ入れました。`,
     { timeout: 30_000 },

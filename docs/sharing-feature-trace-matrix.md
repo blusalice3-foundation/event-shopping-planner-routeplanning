@@ -855,7 +855,7 @@ rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、�
 
 2026-12-23に、作ると決めた（要件4.16。server契約は`sharing-fs-v4`）。rulesは段1で、中断の印を付ける、
 外すまでのclientと試験は段2で、引き継ぎの記録の読み書きと端末の出し入れは段3で、引き継ぐ画面（範囲を
-選ぶ、確定、同時の扱い、「元に戻す」）は段4で作った（実行計画11.40）。段5から後は、まだ無い。下の表は、作る試験の計画である。状態は、行の試験が全部そろうまで、`NOT AVAILABLE`とする。そろった行は、`NOT RUN`（release候補では、
+選ぶ、確定、同時の扱い、「元に戻す」）は段4で、実行列へ入れる順の計算と、方式を選ぶ段は段5で作った（実行計画11.40）。段6から後は、まだ無い。下の表は、作る試験の計画である。状態は、行の試験が全部そろうまで、`NOT AVAILABLE`とする。そろった行は、`NOT RUN`（release候補では、
 まだ判定していない）へ改める。段ごとに作った試験の名前は、表の下に書き足す。列の読み方は、17章と同じで
 ある（期待結果は、検証計画6.2g）。性能は、距離の計算の時間だけを、診断として測る（`SHR-DEC-206`。合格の
 判定には使わない）。
@@ -874,11 +874,11 @@ rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、�
 | `SHR-TAKE-010` | 6.2g     | `A-TAKE-010`: emulator（同時の引き継ぎ）、integration（取れる分の確認、0件、印が外れたとき）                                                                                      | ―                                                            | sharing-fs-v4（段3、4）    | `NOT RUN`       |
 | `SHR-TAKE-011` | 6.2g     | `A-TAKE-011`: rules（`take`から`takeover`へ）、unit（`handoffs.test.ts`。飛ばす申し出、引き継ぎの中で受ける申し出）、integration（件数と理由）                                    | ―                                                            | sharing-fs-v4（段1、3、4） | `NOT RUN`       |
 | `SHR-TAKE-012` | 6.2g     | `A-TAKE-012`: rules（引き継いだ人による`done`）、emulator、unit（`takeovers.test.ts`）                                                                                            | ―                                                            | sharing-fs-v4（段1、3）    | `NOT RUN`       |
-| `SHR-TAKE-013` | 6.2g     | `A-TAKE-013`: unit（新規の`takeoverOrder.test.ts`。方式A、B、まとまり、時間の上限）、integration（計算の間も操作できる）                                                          | `M-TAKE-013`: 実際の地図で、入れた順を確かめる（利用者）     | sharing-fs-v4（段5）       | `NOT AVAILABLE` |
-| `SHR-TAKE-014` | 6.2g     | `A-TAKE-014`: unit（`takeoverOrder.test.ts`。始点、場所が無いitem、地図が無い日、新しいhall）、integration（始点を選ぶbutton、hallの順）                                          | ―                                                            | sharing-fs-v4（段5）       | `NOT AVAILABLE` |
-| `SHR-TAKE-015` | 6.2g     | `A-TAKE-015`: unit（`takeoverOrder.test.ts`。ずれ）、integration（要約と一覧、地図での確認）                                                                                      | ―                                                            | sharing-fs-v4（段5）       | `NOT AVAILABLE` |
+| `SHR-TAKE-013` | 6.2g     | `A-TAKE-013`: unit（新規の`takeoverOrder.test.ts`。方式A、B、まとまり、時間の上限）、integration（計算の間も操作できる）                                                          | `M-TAKE-013`: 実際の地図で、入れた順を確かめる（利用者）     | sharing-fs-v4（段5）       | `NOT RUN`       |
+| `SHR-TAKE-014` | 6.2g     | `A-TAKE-014`: unit（`takeoverOrder.test.ts`。始点、場所が無いitem、地図が無い日、新しいhall）、integration（始点を選ぶbutton、hallの順）                                          | ―                                                            | sharing-fs-v4（段5）       | `NOT RUN`       |
+| `SHR-TAKE-015` | 6.2g     | `A-TAKE-015`: unit（`takeoverOrder.test.ts`。ずれ）、integration（要約と一覧、地図での確認）                                                                                      | ―                                                            | sharing-fs-v4（段5）       | `NOT RUN`       |
 | `SHR-TAKE-016` | 6.2g     | `A-TAKE-016`: unit（`handoffs.test.ts`。受託アイテム、誰の操作で済んでも外れる）、integration（「託 残りN」）                                                                     | ―                                                            | sharing-fs-v4（段3）       | `NOT AVAILABLE` |
-| `SHR-TAKE-017` | 6.2g     | `A-TAKE-017`: integration（「元に戻す」。次の変更で消える）、unit（前の並びへ戻す）                                                                                               | ―                                                            | sharing-fs-v4（段4）       | `NOT AVAILABLE` |
+| `SHR-TAKE-017` | 6.2g     | `A-TAKE-017`: integration（「元に戻す」。次の変更で消える）、unit（前の並びへ戻す）                                                                                               | ―                                                            | sharing-fs-v4（段4、5）    | `NOT RUN`       |
 | `SHR-TAKE-018` | 6.2g     | `A-TAKE-018`: integration（外す・「受託を終える」の確認、断ると外さない、つながっていないとき）                                                                                   | ―                                                            | sharing-fs-v4（段6）       | `NOT AVAILABLE` |
 | `SHR-TAKE-019` | 6.2g     | `A-TAKE-019`: unit（`routeView.test.ts`。引き継がれた分を除く）、integration（回る順番の表示）                                                                                    | ―                                                            | sharing-fs-v4（段3）       | `NOT RUN`       |
 | `SHR-TAKE-020` | 6.2g     | `A-TAKE-020`: unit（`handoffs.test.ts`。尋ねる対象、控え）、rules（`holderKept`）、integration（一覧、2つのbutton、印を外す、増えた分）、E2E（新規のspec）                        | `M-TAKE-020`: 実際の端末で、戻ったときの確認を見る（利用者） | sharing-fs-v4（段1、6）    | `NOT AVAILABLE` |
@@ -912,5 +912,20 @@ emulator `data/sharingTakeover.emulator.test.ts`、E2E `tests/sharing-browser/sh
 （「元に戻す」）は、段4の分の試験はできたが、前の並びへ戻すunitが、方式A・Bを入れる段5になるので、
 `NOT AVAILABLE`のままとする。`SHR-TAKE-016`（「託 残りN」のintegration）、`022`（通知のintegration。
 通知は、E2Eで見ている）、`026`（送受信を担当していないtab）も、行の残りの試験が無いので、そのままとする。
+
+段5で作った試験（2026-12-23。内容は、検証計画6.2gの「段5で作った試験」）: unit
+`domain/takeoverDistances.test.ts`、`domain/takeoverOrder.test.ts`、`domain/takeoverPlan.test.ts`、
+`data/takeoverOrderClient.test.ts`、`features/consistency/domain/externalRoutes.test.ts`（並べ直す口）、
+`data/sharingSync.takeovers.test.ts`（渡した順で入る、前の順へ戻る）、worker
+`worker/takeoverOrderProtocol.worker.test.ts`、integration
+`components/SharingTakeoverMethod.integration.test.tsx`、
+`components/SharingTakeoverRouteMap.integration.test.tsx`、
+`components/SharingTakeover.integration.test.tsx`（方式を選ぶ段を通る流れ）、E2E
+`tests/sharing-browser/sharing-takeover.spec.ts`。表の`SHR-TAKE-014`の「地図が無い日」は、
+結合試験（`SharingTakeover.integration.test.tsx`。地図が無い日と、地図に場所の無いitemだけのときは、
+方式を尋ねない）に置いた。これで、行の
+試験がそろった`SHR-TAKE-013`、`014`、`015`、`017`を、`NOT RUN`へ改めた。`M-TAKE-013`（実際の地図で、
+入れた順を確かめる）は、まだ行っていない。距離の計算の時間の診断
+（`domain/takeoverOrder.diagnostic.test.ts`。`SHR-DEC-206`）は、合格の判定に使わない。
 
 決定（`SHR-DEC-164`〜`225`）と、要件の行の対応は、要件4.16の各行の末尾にある。

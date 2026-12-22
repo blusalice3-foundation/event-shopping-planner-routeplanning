@@ -5,6 +5,7 @@ import {
   buildTakeoverOrderInput,
   describeTakeoverGroups,
   estimateTakeoverStart,
+  moveTakeoverGroup,
   readTakeoverMethod,
   TAKEOVER_METHOD_STORAGE_KEY,
   writeTakeoverMethod,
@@ -91,6 +92,55 @@ describe("the groups of a takeover", () => {
       "north",
       "west",
     ]);
+  });
+});
+
+describe("moveTakeoverGroup", () => {
+  const groups = { own: ["east", "south"], fresh: ["north", "west"] };
+  const after = (arranged: string[], group: string, by: -1 | 1): string[] =>
+    arrangeTakeoverGroups(
+      groups,
+      moveTakeoverGroup(groups, arranged, group, by),
+    );
+  const start = ["east", "south", "north", "west"];
+
+  it("moves a new group by one turn, past a group of the list or another new one", () => {
+    expect(after(start, "north", -1)).toEqual([
+      "east",
+      "north",
+      "south",
+      "west",
+    ]);
+    expect(after(start, "west", -1)).toEqual([
+      "east",
+      "south",
+      "west",
+      "north",
+    ]);
+    expect(after(["east", "north", "south", "west"], "north", -1)).toEqual([
+      "north",
+      "east",
+      "south",
+      "west",
+    ]);
+    expect(after(["north", "east", "west", "south"], "north", 1)).toEqual([
+      "east",
+      "north",
+      "west",
+      "south",
+    ]);
+  });
+
+  it("leaves the order at its ends, and never moves a group of the list", () => {
+    expect(after(start, "west", 1)).toEqual(start);
+    expect(after(["north", "east", "south", "west"], "north", -1)).toEqual([
+      "north",
+      "east",
+      "south",
+      "west",
+    ]);
+    expect(after(start, "east", 1)).toEqual(start);
+    expect(after(start, "gone", -1)).toEqual(start);
   });
 });
 

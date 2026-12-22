@@ -1,0 +1,357 @@
+/**
+ * The second step of a takeover on its own (design 20.6; SHR-TAKE-011 to
+ * 014): what it shows while the order is worked out and when it cannot be,
+ * the halls that are new to the list and the turn they are given, and the
+ * method that is offered first. The list is written out by hand; the
+ * calculation is the real one, answered when the test says so.
+ */
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { shoppingItem } from "../../../test/sharingFakes";
+import {
+  SHARED_DAY,
+  sharedDayMap,
+} from "../../../test/sharingSharedDayFixtures";
+import type { ShoppingItem } from "../../../types/item";
+import type { ExternalRoutePlaces } from "../../consistency/domain/externalRoutes";
+import type { TakeoverOrderCalculator } from "../data/takeoverOrderClient";
+import {
+  planTakeoverOrders,
+  type TakeoverOrderInput,
+  type TakeoverOrderPlans,
+} from "../domain/takeoverOrder";
+import { TAKEOVER_METHOD_STORAGE_KEY } from "../domain/takeoverPlan";
+import type { TakeoverPlacement } from "../domain/takeovers";
+import {
+  TAKEOVER_CALCULATING_TEXT,
+  TAKEOVER_ORDER_FAILED_TEXT,
+  TAKEOVER_UNSETTLED_TEXT,
+} from "../domain/takeoverTexts";
+import SharingTakeoverMethod from "./SharingTakeoverMethod";
+
+vi.mock("./SharingTakeoverRouteMap", () => ({
+  default: () => <div data-testid="fake-route-map" />,
+}));
+
+// The list holds `e1` (east, space 1). The paused member's list brings `w1`
+// (west, space 2) and `n1` (north, highest priority; no place on the map).
+const ITEMS: ShoppingItem[] = [
+  shoppingItem("e1", { number: "01a" }),
+  shoppingItem("w1", { number: "02a" }),
+  shoppingItem("n1", { number: "09a", priorityLevel: "highest" }),
+];
+const HALLS: Record<string, string> = {
+  e1: "東ホール",
+  w1: "西ホール",
+  n1: "北ホール",
+};
+const GROUPS: Record<string, string> = { e1: "east", w1: "west", n1: "north" };
+const places: ExternalRoutePlaces = {
+  dayKey: SHARED_DAY,
+  items: ITEMS,
+  itemIds: ["e1"],
+  visits: [
+    {
+      key: "E1",
+      group: "east",
+      focusKey: "focus:E1",
+      space: "あ-01a",
+      itemIds: ["e1"],
+    },
+  ],
+  keys: new Map(
+    ITEMS.map((item) => [
+      item.id,
+      { visit: item.id.toUpperCase(), group: GROUPS[item.id]! },
+    ]),
+  ),
+  mapData: sharedDayMap(),
+  mapName: "map",
+  halls: [],
+  hallOrder: [],
+};
+const byId = new Map(ITEMS.map((item) => [item.id, item]));
+
+/** The calculations that were asked for, each answered by the test. */
+let asked: Array<{
+  input: TakeoverOrderInput;
+  answer: (change?: (plans: TakeoverOrderPlans) => TakeoverOrderPlans) => void;
+  fail: () => void;
+}> = [];
+const calculator = (): TakeoverOrderCalculator => ({
+  calculate: (input, grid) =>
+    new Promise<TakeoverOrderPlans>((resolve, reject) => {
+      asked.push({
+        input,
+        answer: (change = (plans) => plans) =>
+          resolve(change(planTakeoverOrders(input, grid))),
+        fail: () => reject(new Error("no order")),
+      });
+    }),
+  stop: () => {},
+});
+let confirmed: Array<TakeoverPlacement | undefined> = [];
+let back = 0;
+
+beforeEach(() => {
+  asked = [];
+  confirmed = [];
+  back = 0;
+  window.localStorage.removeItem(TAKEOVER_METHOD_STORAGE_KEY);
+});
+afterEach(() => {
+  window.localStorage.removeItem(TAKEOVER_METHOD_STORAGE_KEY);
+});
+
+const show = (
+  ready = true,
+  chosen: string[] = ["w1", "n1"],
+  list: ExternalRoutePlaces = places,
+) =>
+  render(
+    <SharingTakeoverMethod
+      places={list}
+      items={byId}
+      chosen={chosen}
+      rowText={(itemId) => `row ${itemId}`}
+      hallOf={(itemId) => ({ key: itemId, name: HALLS[itemId] ?? "" })}
+      lastChangedItemId={null}
+      lastChangedFocusKey={null}
+      compact={false}
+      busy={false}
+      ready={ready}
+      onBack={() => back++}
+      onConfirm={(placement) => confirmed.push(placement)}
+      startCalculator={calculator}
+    />,
+  );
+const settle = (work: () => void = () => {}) =>
+  act(async () => {
+    work();
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  });
+const confirmButton = () => screen.getByTestId("sharing-takeover-confirm");
+const steps = () =>
+  screen
+    .getAllByTestId("sharing-takeover-steps")
+    .map((element) => element.textContent);
+const groupRows = () =>
+  screen.getAllByTestId("sharing-takeover-group").map((row) => ({
+    text: row.textContent,
+    fresh: row.getAttribute("data-group-fresh"),
+  }));
+
+describe("while the order is worked out", () => {
+  it("says so, and takes nothing over until it is there", async () => {
+    show();
+    await settle();
+
+    expect(asked).toHaveLength(1);
+    expect(steps()).toEqual([
+      TAKEOVER_CALCULATING_TEXT,
+      TAKEOVER_CALCULATING_TEXT,
+    ]);
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(confirmButton());
+    expect(confirmed).toEqual([]);
+
+    await settle(() => asked[0]!.answer());
+
+    // From space 1 (the list's own visit) to space 2: one step.
+    expect(steps()).toEqual([
+      "歩く距離の目安：約1マス",
+      "歩く距離の目安：約1マス",
+    ]);
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(confirmButton());
+    expect(confirmed).toEqual([
+      { order: ["e1", "w1", "n1"], groups: ["e1", "w1", "n1"] },
+    ]);
+  });
+
+  it("takes nothing over while the takeover cannot be made", async () => {
+    show(false);
+    await settle();
+    await settle(() => asked[0]!.answer());
+
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(confirmButton());
+    expect(confirmed).toEqual([]);
+
+    fireEvent.click(screen.getByTestId("sharing-takeover-back"));
+    expect(back).toBe(1);
+  });
+
+  it("says when the order cannot be worked out, and takes over without one", async () => {
+    show();
+    await settle();
+    await settle(() => asked[0]!.fail());
+
+    expect(
+      screen.getByTestId("sharing-takeover-order-failed"),
+    ).toHaveTextContent(TAKEOVER_ORDER_FAILED_TEXT);
+    expect(steps()).toEqual(["", ""]);
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "false");
+    expect(confirmButton()).toHaveAttribute("data-takeover-ordered", "false");
+    fireEvent.click(confirmButton());
+    // The items go to the end of their halls.
+    expect(confirmed).toEqual([undefined]);
+  });
+
+  it("says what the distance leaves out, and when the time ran out", async () => {
+    show();
+    await settle();
+    await settle(() =>
+      asked[0]!.answer((plans) => ({
+        keep: { ...plans.keep, unreached: 2 },
+        reorder: { ...plans.reorder, settled: false },
+      })),
+    );
+
+    const [keep, reorder] = screen.getAllByTestId("sharing-takeover-method");
+    expect(keep).toHaveAttribute("data-method", "keep");
+    expect(keep).toHaveTextContent(
+      "道が見つからない区間が2か所あります（距離の目安には、含めていません）。",
+    );
+    expect(keep).not.toHaveTextContent(TAKEOVER_UNSETTLED_TEXT);
+    expect(reorder).toHaveTextContent(TAKEOVER_UNSETTLED_TEXT);
+    expect(reorder).not.toHaveTextContent("道が見つからない区間");
+    // An order that is not the shortest can be taken all the same.
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "false");
+  });
+});
+
+describe("the halls that are new to the list", () => {
+  it("are gone through last, and say so", async () => {
+    show();
+    await settle();
+    await settle(() => asked[0]!.answer());
+
+    const panel = screen.getByTestId("sharing-takeover-groups");
+    expect(panel).toHaveTextContent("西ホールは、2番目に回ります。");
+    expect(panel).toHaveTextContent(
+      "北ホール（最優先）は、最後（3番目）に回ります。",
+    );
+    expect(groupRows()).toEqual([
+      { text: "東ホール", fresh: "false" },
+      { text: expect.stringContaining("西ホール") as string, fresh: "true" },
+      {
+        text: expect.stringContaining("北ホール（最優先）") as string,
+        fresh: "true",
+      },
+    ]);
+    // Only a new hall can be moved.
+    expect(
+      within(screen.getAllByTestId("sharing-takeover-group")[0]!).queryByRole(
+        "button",
+      ),
+    ).toBeNull();
+    expect(asked[0]!.input.groups).toEqual(["east", "west", "north"]);
+  });
+
+  it("are not offered an order when there is one hall only", async () => {
+    // An empty list: the hall that comes in is the only one.
+    const { unmount } = show(true, ["w1"], {
+      ...places,
+      itemIds: [],
+      visits: [],
+    });
+    await settle();
+    expect(asked[0]!.input.groups).toEqual(["west"]);
+    expect(screen.queryByTestId("sharing-takeover-groups")).toBeNull();
+    unmount();
+
+    // A list of one hall and a takeover of another: two to put in order.
+    show(true, ["w1"]);
+    await settle();
+    expect(asked[1]!.input.groups).toEqual(["east", "west"]);
+    expect(screen.getByTestId("sharing-takeover-groups")).toBeInTheDocument();
+  });
+
+  it("are given another turn, and the order is worked out again", async () => {
+    show();
+    await settle();
+    await settle(() => asked[0]!.answer());
+
+    const earlier = screen.getByRole("button", { name: "西ホールを、前へ" });
+    expect(earlier).toHaveAttribute("aria-disabled", "false");
+    earlier.focus();
+    await settle(() => fireEvent.click(earlier));
+
+    expect(groupRows().map((row) => row.fresh)).toEqual([
+      "true",
+      "false",
+      "true",
+    ]);
+    expect(screen.getByTestId("sharing-takeover-groups")).toHaveTextContent(
+      "西ホールは、1番目に回ります。",
+    );
+    // The button that moved the hall keeps the focus, and has no further
+    // turn to give.
+    const moved = screen.getByRole("button", { name: "西ホールを、前へ" });
+    expect(document.activeElement).toBe(moved);
+    expect(moved).toHaveAttribute("aria-disabled", "true");
+    // The answer for the order before is shown no longer.
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.input.groups).toEqual(["west", "east", "north"]);
+    expect(steps()).toEqual([
+      TAKEOVER_CALCULATING_TEXT,
+      TAKEOVER_CALCULATING_TEXT,
+    ]);
+    expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
+
+    await settle(() => asked[1]!.answer());
+    fireEvent.click(confirmButton());
+    expect(confirmed).toEqual([
+      { order: ["w1", "e1", "n1"], groups: ["w1", "e1", "n1"] },
+    ]);
+
+    // Pressed at the end of the order, a button does nothing.
+    fireEvent.click(moved);
+    expect(asked).toHaveLength(2);
+    await settle(() =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "北ホール（最優先）を、後ろへ" }),
+      ),
+    );
+    expect(asked).toHaveLength(2);
+  });
+});
+
+describe("the method that is offered first", () => {
+  const radioOf = (value: string) =>
+    within(
+      document.querySelector<HTMLElement>(
+        `[data-testid="sharing-takeover-method"][data-method="${value}"]`,
+      )!,
+    ).getByRole("radio");
+
+  it("is the one chosen last on this device", async () => {
+    window.localStorage.setItem(
+      TAKEOVER_METHOD_STORAGE_KEY,
+      JSON.stringify({ version: 1, value: "reorder" }),
+    );
+    show();
+    await settle();
+
+    expect(radioOf("reorder")).toBeChecked();
+    expect(radioOf("keep")).not.toBeChecked();
+  });
+
+  it("is kept when another one is chosen", async () => {
+    show();
+    await settle();
+    expect(radioOf("keep")).toBeChecked();
+
+    fireEvent.click(radioOf("reorder"));
+
+    expect(radioOf("reorder")).toBeChecked();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(TAKEOVER_METHOD_STORAGE_KEY) ?? "null",
+      ),
+    ).toEqual({ version: 1, value: "reorder" });
+    // The same answer serves both methods: nothing is worked out again.
+    expect(asked).toHaveLength(1);
+  });
+});

@@ -418,6 +418,7 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
             items={byId}
             readPlaces={readDayPlaces}
             revision={revision}
+            lastChangedVisit={lastChangedVisit}
             compact={layoutMode === "smartphone"}
             fallbackFocusRef={fallbackFocus}
             onClose={closeTakeover}

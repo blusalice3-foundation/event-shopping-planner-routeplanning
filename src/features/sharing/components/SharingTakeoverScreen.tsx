@@ -4,6 +4,7 @@ import { useModalDialogBehavior } from "../../../hooks/useModalDialogBehavior";
 import type { ShoppingItem } from "../../../types/item";
 import { getHallIdForItem } from "../../../utils/hallGrouping";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
+import type { TakeoverOrderCalculator } from "../data/takeoverOrderClient";
 import type { HandoffDocument } from "../domain/handoffs";
 import { handoffMemberName } from "../domain/handoffTexts";
 import { memberTimeText } from "../domain/memberDisplay";
@@ -17,6 +18,7 @@ import {
   type TakeoverChoice,
   type TakeoverHall,
 } from "../domain/takeoverChoice";
+import type { TakeoverPlacement } from "../domain/takeovers";
 import {
   describeTakeoverFailure,
   TAKEOVER_BY_LIST_LABEL,
@@ -30,6 +32,7 @@ import {
   TAKEOVER_NOTHING_TEXT,
   TAKEOVER_OFFERED_TEXT,
   TAKEOVER_OFFLINE_TEXT,
+  TAKEOVER_ORDER_LATER_TEXT,
   TAKEOVER_OWN_TEXT,
   TAKEOVER_PART_TEXT,
   TAKEOVER_UNDO_LABEL,
@@ -41,6 +44,7 @@ import {
   takeoverDoneText,
   takeoverHallLabel,
   takeoverHallToggleLabel,
+  takeoverNextLabel,
   takeoverReturnFailedText,
   takeoverSelectedText,
   takeoverTakenText,
@@ -53,6 +57,9 @@ import { buttonClass, primaryButtonClass } from "./sharingUi";
 import { takeoverMapCells } from "./takeoverMapCells";
 
 const SharingTakeoverMap = React.lazy(() => import("./SharingTakeoverMap"));
+const SharingTakeoverMethod = React.lazy(
+  () => import("./SharingTakeoverMethod"),
+);
 
 export interface SharingTakeoverScreenProps {
   roomId: string;
@@ -64,11 +71,15 @@ export interface SharingTakeoverScreenProps {
   readPlaces: (day: string) => ExternalRoutePlaces | null;
   /** Changes with whatever `readPlaces` and `items` read. */
   revision: unknown;
+  /** The visit focus mode last recorded for a day (SHR-DEC-114). */
+  lastChangedVisit?: (day: string) => string | null;
   /** The width of a phone. */
   compact: boolean;
   fallbackFocusRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   bridge?: SharingBridge;
+  /** What works the order out; the tests hand in their own. */
+  startCalculator?: () => TakeoverOrderCalculator;
 }
 
 const offClass = "cursor-not-allowed opacity-50";
@@ -110,8 +121,11 @@ function GroupBox({
  * The screen that takes over what is left of a paused member's execute list
  * of a day (SHR-TAKE-009, 010, 017; design 20.5): the user chooses all of it,
  * the items of a hall, or single items, in a list or on the map of the day,
- * and takes them. The taken items come into this device's execute list at the
- * end of their halls. Right after, "元に戻す" gives them back (SHR-DEC-222).
+ * and takes them. Where the day has a map, a second step asks where they go
+ * in this device's execute list (`SharingTakeoverMethod`; design 20.6);
+ * otherwise they come in at the end of their halls. Right after, "元に戻す"
+ * gives them back, and puts the list into its order from before
+ * (SHR-DEC-222).
  *
  * Nothing is taken while the room is not connected, or once the mark is off.
  * Where somebody was first, nothing is written: the screen shows what can
@@ -124,10 +138,12 @@ export default function SharingTakeoverScreen({
   items,
   readPlaces,
   revision,
+  lastChangedVisit,
   compact,
   fallbackFocusRef,
   onClose,
   bridge = sharingBridge,
+  startCalculator,
 }: SharingTakeoverScreenProps) {
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
@@ -212,6 +228,8 @@ export default function SharingTakeoverScreen({
     () => new Set(),
   );
   const [wanted, setWanted] = React.useState<"list" | "map">("list");
+  /** The step the user is at: the choice of the items, or of their order. */
+  const [step, setStep] = React.useState<"choose" | "method">("choose");
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState<string | null>(null);
   /** Not null: the items were taken, and the screen says so. */
@@ -219,9 +237,21 @@ export default function SharingTakeoverScreen({
     taken: readonly HandoffDocument[];
     placed: boolean;
     part: boolean;
+    /** An order was asked for, and the list is not in it. */
+    unordered: boolean;
+    /** The list before the takeover, where the takeover changed its order. */
+    before: readonly string[] | null;
   } | null>(null);
-  /** What "元に戻す" depends on; null once it is offered no longer. */
-  const [undoKey, setUndoKey] = React.useState<string | null>(null);
+  /**
+   * What "元に戻す" depends on; null once it is offered no longer. `key`:
+   * the list without the taken items, and the purchase states, as they are
+   * after the takeover. `earlier`: the same from before the list was put
+   * into its new order, until the screen has drawn the new order once.
+   */
+  const [undoKey, setUndoKey] = React.useState<{
+    key: string;
+    earlier: string | null;
+  } | null>(null);
 
   const left = React.useMemo(
     () =>
@@ -230,14 +260,28 @@ export default function SharingTakeoverScreen({
         .filter((item): item is ShoppingItem => item !== undefined),
     [remaining, items],
   );
-  const hasMap = React.useMemo(
+  const leftCells = React.useMemo(
     () =>
-      !!places?.mapData &&
-      left.length > 0 &&
-      takeoverMapCells(places.mapData, left).cells.size > 0,
+      places?.mapData ? takeoverMapCells(places.mapData, left).cells : null,
     [places, left],
   );
+  const hasMap = !!leftCells && leftCells.size > 0;
   const mode = hasMap ? wanted : "list";
+  // The order is asked for where the map can tell how far the chosen items
+  // are; without a map they go to the end of their halls (SHR-DEC-208).
+  const ordering =
+    !!leftCells && chosen.some((itemId) => leftCells.has(itemId));
+  const lastChangedItemId = React.useMemo(() => {
+    void sync;
+    void revision;
+    return places
+      ? bridge.lastPurchaseChangedItem(roomId, places.itemIds)
+      : null;
+  }, [bridge, roomId, places, sync, revision]);
+  const lastChangedFocusKey = React.useMemo(() => {
+    void revision;
+    return lastChangedVisit?.(dayKey) ?? null;
+  }, [lastChangedVisit, dayKey, revision]);
 
   const statusOf = React.useCallback(
     (itemId: string): string | null =>
@@ -259,14 +303,28 @@ export default function SharingTakeoverScreen({
   // The list or a purchase state changed after the takeover: "元に戻す" is
   // offered no longer (SHR-DEC-222).
   React.useEffect(() => {
-    if (undoKey !== null && currentUndoKey !== undoKey) setUndoKey(null);
+    if (undoKey === null) return;
+    if (currentUndoKey === undoKey.key) {
+      if (undoKey.earlier !== null)
+        setUndoKey({ key: undoKey.key, earlier: null });
+    } else if (undoKey.earlier === null || currentUndoKey !== undoKey.earlier)
+      setUndoKey(null);
   }, [undoKey, currentUndoKey]);
   // What the answer of the server is compared with: as of the last drawing.
   const latest = React.useRef({ routeItemIds, statusOf });
   latest.current = { routeItemIds, statusOf };
 
   // What was on the screen is replaced: the focus goes to the heading.
-  const shownDone = done !== null;
+  const phase: "choose" | "method" | "done" = done
+    ? "done"
+    : step === "method" && ordering && places
+      ? "method"
+      : "choose";
+  // Nothing is left to ask the order of (somebody was first with all of
+  // it, or the choice is empty): the next choice starts at its first step.
+  React.useEffect(() => {
+    if (step === "method" && !ordering) setStep("choose");
+  }, [step, ordering]);
   const first = React.useRef(true);
   React.useEffect(() => {
     if (first.current) {
@@ -274,7 +332,7 @@ export default function SharingTakeoverScreen({
       return;
     }
     headingRef.current?.focus({ preventScroll: true });
-  }, [shownDone]);
+  }, [phase]);
 
   const own = uid !== null && uid === holderUid;
   const blocked = own
@@ -295,27 +353,45 @@ export default function SharingTakeoverScreen({
     setSelected(toggleTakeoverItems(choice, selected, itemIds));
   };
 
-  const confirm = (): void => {
+  const confirm = (placement?: TakeoverPlacement): void => {
     if (busy || !ready) return;
+    const before = [...(latest.current.routeItemIds ?? [])];
     setBusy(true);
     setSaid(null);
-    void bridge.takeOver(roomId, holderUid, dayKey, chosen).then(
+    void bridge.takeOver(roomId, holderUid, dayKey, chosen, placement).then(
       (outcome) => {
         if (!alive.current) return;
         setBusy(false);
         if (outcome.taken.length > 0) {
+          const takenIds = outcome.taken.map((handoff) => handoff.itemId);
+          const ordered = placement !== undefined && outcome.ordered;
           setDone({
             taken: outcome.taken,
             placed: outcome.placed,
             part: outcome.changed !== null,
+            unordered: placement !== undefined && !outcome.ordered,
+            before: ordered ? before : null,
           });
-          setUndoKey(
-            takeoverUndoKey(
-              latest.current.routeItemIds ?? [],
-              outcome.taken.map((handoff) => handoff.itemId),
-              latest.current.statusOf,
-            ),
+          // As the screen has it now: the list from before the takeover, or
+          // already the list after it.
+          const now = takeoverUndoKey(
+            latest.current.routeItemIds ?? [],
+            takenIds,
+            latest.current.statusOf,
           );
+          if (ordered) {
+            // The list after the takeover: what it held, and what was taken,
+            // in the order that was asked for.
+            const there = new Set([...before, ...takenIds]);
+            setUndoKey({
+              key: takeoverUndoKey(
+                placement.order.filter((itemId) => there.has(itemId)),
+                takenIds,
+                latest.current.statusOf,
+              ),
+              earlier: now,
+            });
+          } else setUndoKey({ key: now, earlier: null });
           return;
         }
         // Nothing was written: the list above shows what can be taken now.
@@ -341,6 +417,7 @@ export default function SharingTakeoverScreen({
       .giveBackTakeovers(
         roomId,
         done.taken.map((handoff) => handoff.handoffId),
+        done.before ? { dayKey, order: done.before } : undefined,
       )
       .then(
         (outcome) => {
@@ -360,6 +437,7 @@ export default function SharingTakeoverScreen({
           setDone(null);
           setUndoKey(null);
           setSelected(null);
+          setStep("choose");
           setSaid(takeoverUndoneText(outcome.returned.length));
         },
         (error: unknown) => {
@@ -471,7 +549,7 @@ export default function SharingTakeoverScreen({
       aria-label={title}
       data-testid="sharing-takeover-screen"
       data-takeover-mode={mode}
-      data-takeover-phase={done ? "done" : "choose"}
+      data-takeover-phase={phase}
       data-holder-uid={holderUid}
     >
       <div className="mb-1 flex shrink-0 items-start justify-between gap-2">
@@ -502,6 +580,11 @@ export default function SharingTakeoverScreen({
           {done.part && (
             <p className="m-0" data-testid="sharing-takeover-part">
               {TAKEOVER_PART_TEXT}
+            </p>
+          )}
+          {done.unordered && (
+            <p className="m-0" data-testid="sharing-takeover-unordered">
+              {TAKEOVER_ORDER_LATER_TEXT}
             </p>
           )}
           {said !== null && (
@@ -540,6 +623,45 @@ export default function SharingTakeoverScreen({
             </p>
           )}
         </div>
+      ) : phase === "method" && places ? (
+        <>
+          {blocked !== null && (
+            <p
+              className="m-0 mb-1 shrink-0 font-bold"
+              data-testid="sharing-takeover-blocked"
+            >
+              {blocked}
+            </p>
+          )}
+          {said !== null && (
+            <p
+              className="m-0 mb-1 shrink-0 font-bold"
+              data-testid="sharing-takeover-said"
+            >
+              {said}
+            </p>
+          )}
+          <React.Suspense fallback={null}>
+            <SharingTakeoverMethod
+              places={places}
+              items={items}
+              chosen={chosen}
+              rowText={rowText}
+              hallOf={hallOf}
+              lastChangedItemId={lastChangedItemId}
+              lastChangedFocusKey={lastChangedFocusKey}
+              compact={compact}
+              busy={busy}
+              ready={ready}
+              onBack={() => {
+                setStep("choose");
+                setSaid(null);
+              }}
+              onConfirm={confirm}
+              startCalculator={startCalculator}
+            />
+          </React.Suspense>
+        </>
       ) : (
         <>
           <p className="m-0 shrink-0 text-xs">{TAKEOVER_LEAD_TEXT}</p>
@@ -640,10 +762,20 @@ export default function SharingTakeoverScreen({
               type="button"
               className={`${primaryButtonClass} ${ready && !busy ? "" : offClass}`}
               aria-disabled={!ready || busy}
-              onClick={confirm}
-              data-testid="sharing-takeover-confirm"
+              onClick={() => {
+                if (!ordering) confirm();
+                else if (ready && !busy) {
+                  setStep("method");
+                  setSaid(null);
+                }
+              }}
+              data-testid={
+                ordering ? "sharing-takeover-next" : "sharing-takeover-confirm"
+              }
             >
-              {takeoverConfirmLabel(chosen.length)}
+              {(ordering ? takeoverNextLabel : takeoverConfirmLabel)(
+                chosen.length,
+              )}
             </button>
           </div>
         </>

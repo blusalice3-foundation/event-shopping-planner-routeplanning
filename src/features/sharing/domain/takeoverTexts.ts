@@ -264,3 +264,122 @@ export function describeTakeoverFailure(error: unknown): string {
 }
 export const TAKEOVER_MAP_ZOOM_IN_LABEL = "地図を拡大";
 export const TAKEOVER_MAP_ZOOM_OUT_LABEL = "地図を縮小";
+
+// ---- The order the taken items come into the list in (design 20.6) ----
+
+/** On the button that goes on to the choice of the order. */
+export const takeoverNextLabel = (count: number): string =>
+  `次へ（${count}件の入れ方を選ぶ）`;
+export const TAKEOVER_METHOD_LEAD_TEXT =
+  "引き継ぐアイテムを、自分の実行リストのどこへ入れるかを選びます。";
+export const TAKEOVER_METHOD_LEGEND = "入れ方";
+export const TAKEOVER_METHOD_LABELS = {
+  keep: "自分の順を保つ",
+  reorder: "距離が短くなる順に並べ直す",
+} as const;
+export const TAKEOVER_METHOD_NOTES = {
+  keep: "自分の訪問先の順は、変えません。引き継ぐ訪問先を、歩く距離が増えにくい所へ入れます。",
+  reorder:
+    "まだ回っていない訪問先を、引き継ぐ分と合わせて並べ直します。全部のアイテムが済んだ訪問先は、動かしません。",
+} as const;
+export const TAKEOVER_CALCULATING_TEXT = "計算中…";
+export const TAKEOVER_ORDER_FAILED_TEXT =
+  "入れる順を、計算できませんでした。引き継ぐアイテムは、それぞれのホールの最後へ入れます。";
+export const takeoverStepsText = (steps: number): string =>
+  `歩く距離の目安：約${steps}マス`;
+export const takeoverUnreachedText = (count: number): string =>
+  `道が見つからない区間が${count}か所あります（距離の目安には、含めていません）。`;
+export const TAKEOVER_UNSETTLED_TEXT =
+  "時間内に、並べ直しが終わりませんでした。そこまでの順です。";
+/** The places of the items marked 優先 or 委託無 (SHR-DEC-183, 195, 211). */
+export const takeoverShiftText = (summary: {
+  tag: string;
+  count: number;
+  later: number;
+  most: number;
+  entering: number;
+}): string => {
+  const own =
+    summary.count === 0
+      ? null
+      : summary.later === 0
+        ? `${summary.count}件：遅くなりません`
+        : `${summary.count}件：遅くなる${summary.later}件、最大+${summary.most}`;
+  const entering =
+    summary.entering === 0 ? null : `引き継いで入る${summary.entering}件`;
+  return `「${summary.tag}」${[own, entering].filter((part) => part !== null).join("／")}`;
+};
+export const TAKEOVER_NO_SHIFT_TEXT =
+  "備考に「優先」「委託無」のあるアイテムは、ありません。";
+export const TAKEOVER_SHIFTS_TOGGLE_LABEL =
+  "「優先」「委託無」のアイテムの順を見る";
+export const TAKEOVER_SHIFTS_NOTE_TEXT =
+  "順番は、これから回る訪問先を、1番目から数えたものです。";
+export const takeoverShiftEntryText = (
+  row: string,
+  tag: string,
+  before: number | null,
+  after: number,
+): string =>
+  before === null
+    ? `${row}（${tag}）：${after}番目に入ります`
+    : before === after
+      ? `${row}（${tag}）：${after}番目のまま`
+      : `${row}（${tag}）：${before}番目→${after}番目`;
+
+/** Where the way starts (SHR-DEC-209). */
+export const takeoverStartText = (
+  space: string | null,
+  source: "last" | "first" | "picked",
+): string =>
+  source === "picked"
+    ? `歩き始める場所：${space ?? "地図で選んだ場所"}（地図で選びました）`
+    : source === "last"
+      ? `歩き始める場所：${space ?? ""}（最後に購入状態を変えた場所）`
+      : `歩き始める場所：${space ?? ""}（まだ回っていない最初の訪問先）`;
+export const TAKEOVER_START_UNKNOWN_TEXT =
+  "歩き始める場所：分かりません（最初の訪問先から数えます）";
+export const TAKEOVER_START_PICK_LABEL = "地図で変える";
+export const TAKEOVER_START_RESET_LABEL = "目安へ戻す";
+export const TAKEOVER_START_PICKING_TEXT =
+  "歩き始める場所にするマスを、押してください。";
+export const TAKEOVER_START_CANCEL_LABEL = "変えない";
+
+/** The halls in the order they are gone through (SHR-DEC-218). */
+export const TAKEOVER_GROUPS_HEADING = "ホールを回る順";
+export const takeoverGroupLabel = (hall: string, priority: string): string =>
+  priority === "highest"
+    ? `${hall}（最優先）`
+    : priority === "priority"
+      ? `${hall}（優先）`
+      : hall;
+export const takeoverFreshGroupText = (
+  name: string,
+  turn: number,
+  total: number,
+): string =>
+  turn === total
+    ? `${name}は、最後（${turn}番目）に回ります。`
+    : `${name}は、${turn}番目に回ります。`;
+export const TAKEOVER_GROUP_FRESH_TAG = "引き継ぎで加わる";
+export const TAKEOVER_GROUP_EARLIER_TEXT = "前へ";
+export const TAKEOVER_GROUP_LATER_TEXT = "後ろへ";
+export const takeoverGroupEarlierLabel = (name: string): string =>
+  `${name}を、前へ`;
+export const takeoverGroupLaterLabel = (name: string): string =>
+  `${name}を、後ろへ`;
+
+export const takeoverLooseText = (count: number): string =>
+  `地図に場所が無い${count}件は、それぞれのホールの最後へ入れます。`;
+export const TAKEOVER_BACK_LABEL = "選び直す";
+export const takeoverOrderedConfirmLabel = (count: number): string =>
+  `この順で${count}件を引き継ぐ`;
+export const TAKEOVER_BY_METHOD_LABEL = "入れ方を選ぶ";
+export const TAKEOVER_BY_ROUTE_LABEL = "地図で確かめる";
+export const TAKEOVER_ROUTE_HINT_TEXT =
+  "番号は、これから回る順です。線は、歩く道の目安です。";
+export const TAKEOVER_ROUTE_START_NOTE_TEXT =
+  "枠で囲んだマスが、歩き始める場所です。";
+/** Right after a takeover whose order could not be applied at once. */
+export const TAKEOVER_ORDER_LATER_TEXT =
+  "入れる順は、反映できませんでした。引き継いだアイテムは、それぞれのホールの最後に入ります。";
