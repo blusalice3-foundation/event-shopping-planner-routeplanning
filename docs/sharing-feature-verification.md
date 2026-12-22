@@ -2133,9 +2133,34 @@ account、test用project、Androidの実機での確認は、段8で、別の承
   印と引き継ぎの記録が、serverから消え、引き継いだitemは、引き継いだ人の実行列に残る。
 - 既存の試験の期待の変更（1件）: E2E `tests/sharing-browser/sharing-handoff-screens.spec.ts`の、退出の
   確認の文。受け渡しの文の後ろに、引き継がれていない残りの文が続く（そのmemberに、残りが2件あるため）。
-- 計画にあって、段7では作っていない試験: 日が2つ以上あるeventでの、実際の画面（日ごとの件数は、
+- 計画にあって、段7では作っていない試験（段8でも、作っていない）: 日が2つ以上あるeventでの、実際の画面（日ごとの件数は、
   integrationで見た）。removeの確認の、スマートフォンの幅での表示。roomの終了の、実際の画面での確認
   （終了での削除は、unitとemulatorで見た）。
+
+段8で作った試験（2026-12-23。対応表19章で、試験がそろっていなかった行の残り。製品のcodeは、変えて
+いない）:
+
+- integration `src/features/sharing/components/SharingLimitedCarry.integration.test.tsx`（1件を足した。
+  `SHR-TAKE-016`）: 中断した人から引き継いだ、一部だけ買ってあるitemに、「託 残り3」が出る。同期の
+  iconの受託の数に入る。持ち主が買い終えると、印が消え、記録は`done`になる。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`（25件。3件を足した）:
+  - `SHR-TAKE-022`: 2件を引き継ぐと、ほかの人の画面に、件数を入れた通知が1回出て、panelに残る。1件を
+    返したときも、同じ。
+  - `SHR-TAKE-026`: 別のtabが送受信を担当しているtab（roomを追っていない）では、行の印、iconの印、
+    member欄の「中断する」「中断を外す」「残りを引き継ぐ」、残りの件数が出ず、印と申し出のhookはnullを
+    返す。
+  - `SHR-TAKE-027`: roomを追っている端末でも、共有していないevent（roomが無い）では、印と申し出の
+    hookはnullを返し、行に印が出ない。
+- integration `src/features/sharing/components/SharingFlows.integration.test.tsx`（55件。1件を足した。
+  `SHR-TAKE-025`）: hostが中断していて、その残りを引き継いだmemberの共有の画面に、参加者を外す、
+  終了する、招待が出ない（「退出する」は出る）。
+- 回帰として流したもの: 一般機能の画面の試験（`npm run test:browser:functional`。共有を無効にした
+  build。axeの検査を含む）、`npm run test:sharing-rules`、`npm run test:sharing-client`、
+  `npm run test:sharing-browser`の全体。結果は、実行計画11.40の「段8」にある。
+- 段8でも作っていない試験（自動では確かめていないこと）: 同じaccountの2台。2日以上あるeventでの、実際の
+  画面。地図のpopupから、引き継いだitemを外したとき。送受信を担当していないtabを、実際の2つのtabで
+  開いたとき（結合試験は、roomを追っていない状態を作って見ている）。実際の地図（数万マス）での、
+  引き継ぐ画面。手動の確認（`M-TAKE-001`、`004`、`007`、`009`、`013`、`020`）は、利用者が行う。
 
 ### 6.3 feature gate
 
