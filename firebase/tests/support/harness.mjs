@@ -305,6 +305,15 @@ export const pauseData = (
   dayKey,
   setByUid,
   createdAt: serverTimestamp(),
+  clearedByUid: null,
+  clearedAt: null,
+  ...over,
+});
+
+/** Taking a pause mark off: who did, and when (protocol 3.14). */
+export const pauseClearPatch = (uid, over = {}) => ({
+  clearedByUid: uid,
+  clearedAt: serverTimestamp(),
   ...over,
 });
 

@@ -564,9 +564,11 @@ service cloud.firestore {
                 ? (d.takerUid == null || d.takerUid in room(roomId).memberUids)
                 : d.holderUid in room(roomId).memberUids);
         }
-        // Whether the holder is marked as paused for the day of the handoff (3.14).
+        // Whether the holder is marked as paused for the day of the handoff (3.14):
+        // the mark is there and was not taken off.
         function holderPaused(d) {
-          return exists(/databases/$(database)/documents/sharingRooms/$(roomId)/pauses/$(d.holderUid + '_' + hashing.sha256(d.dayKey).toHexString().lower()));
+          return exists(/databases/$(database)/documents/sharingRooms/$(roomId)/pauses/$(d.holderUid + '_' + hashing.sha256(d.dayKey).toHexString().lower()))
+            && get(/databases/$(database)/documents/sharingRooms/$(roomId)/pauses/$(d.holderUid + '_' + hashing.sha256(d.dayKey).toHexString().lower())).data.clearedByUid == null;
         }
         // A takeover record by the writer, in a new document or in a settled one. It
         // stands at once; the holder is a member of the room and is marked as paused.
@@ -667,31 +669,54 @@ service cloud.firestore {
       // ---- pause marks (3.14) ----------------------------------------
       // One document per member and day: `{memberUid}_{dayId}`, the day ID being
       // that of the member's route. Any member sets the mark, on anyone in the
-      // room, and any member takes it off. A mark is never rewritten.
+      // room, and any member takes it off: the document then tells who did, and
+      // when, and the mark is set again in the same document.
       match /pauses/{pauseId} {
         function layoutDays() {
           return get(/databases/$(database)/documents/sharingRooms/$(roomId)/layout/current).data.days;
         }
         function validPause(d) {
-          return d.keys().hasOnly(['memberUid', 'dayKey', 'setByUid', 'createdAt'])
-            && d.keys().hasAll(['memberUid', 'dayKey', 'setByUid', 'createdAt'])
+          return d.keys().hasOnly(['memberUid', 'dayKey', 'setByUid', 'createdAt',
+                   'clearedByUid', 'clearedAt'])
+            && d.keys().hasAll(['memberUid', 'dayKey', 'setByUid', 'createdAt',
+                   'clearedByUid', 'clearedAt'])
             && d.memberUid is string && d.memberUid.size() >= 1
             && textBetween(d.dayKey, 1, 40)
             && pauseId == d.memberUid + '_' + hashing.sha256(d.dayKey).toHexString().lower()
-            && d.setByUid == uid()
-            && d.createdAt == request.time;
+            && d.setByUid is string && d.setByUid.size() >= 1
+            && d.createdAt is timestamp
+            && ((d.clearedByUid == null && d.clearedAt == null)
+                || (d.clearedByUid is string && d.clearedByUid.size() >= 1
+                    && d.clearedAt is timestamp));
+        }
+        // The writer sets the mark now, on someone in the room, for a day of the layout.
+        function sets(d) {
+          return d.setByUid == uid() && d.createdAt == request.time
+            && d.clearedByUid == null && d.clearedAt == null
+            && d.memberUid in room(roomId).memberUids
+            && d.dayKey in layoutDays();
         }
         allow read: if signedIn() && (activeOpen(room(roomId)) || isHost(room(roomId)));
         allow create: if signedIn()
           && activeOpen(room(roomId)) && writesOpen(room(roomId))
           && validPause(request.resource.data)
-          && request.resource.data.memberUid in room(roomId).memberUids
-          && request.resource.data.dayKey in layoutDays();
-        allow update: if false;
-        // Taking the mark off, and tidying up when the member leaves or is removed
-        // and after the room ended: in any state of the room.
+          && sets(request.resource.data);
+        allow update: if signedIn()
+          && activeOpen(room(roomId)) && writesOpen(room(roomId))
+          && validPause(request.resource.data)
+          && unchanged(['memberUid', 'dayKey'])
+          // Set again, after it was taken off.
+          && ((resource.data.clearedByUid != null && sets(request.resource.data))
+              // Taken off, by the writer, now.
+              || (resource.data.clearedByUid == null
+                  && request.resource.data.clearedByUid == uid()
+                  && request.resource.data.clearedAt == request.time
+                  && changedOnly(['clearedByUid', 'clearedAt'])));
+        // Tidying up: the marks of a member who leaves, by that member; any mark by
+        // the host (a member who is removed, and after the room ended).
         allow delete: if signedIn()
-          && (isHost(room(roomId)) || uid() in room(roomId).memberUids);
+          && (isHost(room(roomId))
+              || (uid() in room(roomId).memberUids && resource.data.memberUid == uid()));
       }
     }
 

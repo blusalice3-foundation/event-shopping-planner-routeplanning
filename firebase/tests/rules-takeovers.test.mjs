@@ -25,6 +25,8 @@ import {
   giveData,
   handoffPatch,
   handoffRef,
+  pauseClearPatch,
+  pauseData,
   pauseRef,
   readAsAdmin,
   seedHandoff,
@@ -66,7 +68,12 @@ const ref = (uid, holderUid, itemId = ITEM, roomId = R) =>
 const storedHandoff = (holderUid, itemId = ITEM, roomId = R) =>
   readAsAdmin(env, (db) => handoffRef(db, roomId, holderUid, itemId));
 const unmark = (memberUid = "alice", dayKey = "1日目") =>
-  allowed(deleteDoc(pauseRef(dbOf(env, "host"), R, memberUid, dayKey)));
+  allowed(
+    updateDoc(
+      pauseRef(dbOf(env, "host"), R, memberUid, dayKey),
+      pauseClearPatch("host"),
+    ),
+  );
 
 /** Bob's takeover of Alice's item, as stored. */
 const seedTakeover = (over = {}, itemId = ITEM) =>
@@ -119,6 +126,22 @@ describe("taking over (protocol 4.6, SHR-TAKE-007/008)", () => {
     );
     await unmark();
     await denied(
+      setDoc(ref("bob", "alice"), takeoverData("bob", "alice", ITEM)),
+    );
+  });
+
+  it("takes over again once the mark is set again", async () => {
+    await unmark();
+    await denied(
+      setDoc(ref("bob", "alice"), takeoverData("bob", "alice", ITEM)),
+    );
+    await allowed(
+      setDoc(
+        pauseRef(dbOf(env, "carol"), R, "alice"),
+        pauseData("carol", "alice"),
+      ),
+    );
+    await allowed(
       setDoc(ref("bob", "alice"), takeoverData("bob", "alice", ITEM)),
     );
   });
