@@ -6942,7 +6942,7 @@ productionには、つないでいない。pushしていない。
 - `firebase/firestore.rules`を、`sharing-fs-v4`にした。足したのは、中断の印の文書（`pauses`）のmatchと、
   申し出の文書の`kind`の値`takeover`、field `holderKept`、protocol 4.6の遷移である。今の`give`と`take`の
   遷移は、変えていない（`open`で作れる`kind`を、`give`と`take`に限る1行だけを足した）。
-- rulesの試験を足した: `firebase/tests/rules-pauses.test.mjs`（18件）と`rules-takeovers.test.mjs`（28件）。
+- rulesの試験を足した: `firebase/tests/rules-pauses.test.mjs`（18件）と`rules-takeovers.test.mjs`（27件。commit `7c07d9b`の文の「28」は、数え間違いである）。
   `package.json`の`test:sharing-rules`へ、pathを書き足した。試験の土台（`support/harness.mjs`）の版を
   `sharing-fs-v4`にし、申し出の文書へ`holderKept`を足した。版の名前を固定していた既存の試験2件
   （`rules-host-state.test.mjs`、`rules-rooms.test.mjs`）と、`firebase/sharing-runtime.initial.json`の
