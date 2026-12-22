@@ -641,6 +641,7 @@ describe.skipIf(!emulatorHost)("takeovers under the real rules", () => {
         taken: [],
         changed: { paused: true },
         placed: false,
+        ordered: false,
       });
       await wait(() => expect(listOf(winner)).toEqual(["item-0"]));
       expect(listOf(loser)).toEqual([]);

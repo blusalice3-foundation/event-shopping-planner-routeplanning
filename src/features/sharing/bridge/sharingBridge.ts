@@ -19,6 +19,8 @@ import type {
   GiveBackOutcome,
   MemberRemaining,
   TakeoverOutcome,
+  TakeoverPlacement,
+  TakeoverRestore,
 } from "../domain/takeovers";
 import {
   sharedItemAdditionsBlockedReason,
@@ -239,10 +241,12 @@ export interface SharingBridge {
     holderUid: string,
     dayKey: string,
     itemIds: readonly string[],
+    placement?: TakeoverPlacement,
   ): Promise<TakeoverOutcome>;
   giveBackTakeovers(
     roomId: string,
     handoffIds: readonly string[],
+    restore?: TakeoverRestore,
   ): Promise<GiveBackOutcome>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last;
@@ -564,10 +568,11 @@ export function createSharingBridge(
       sync?.clearPause(roomId, memberUid, dayKey) ?? noSession(),
     remainingOf: (roomId, memberUid, dayKey) =>
       sync?.remainingOf(roomId, memberUid, dayKey) ?? null,
-    takeOver: (roomId, holderUid, dayKey, itemIds) =>
-      sync?.takeOver(roomId, holderUid, dayKey, itemIds) ?? noSession(),
-    giveBackTakeovers: (roomId, handoffIds) =>
-      sync?.giveBackTakeovers(roomId, handoffIds) ?? noSession(),
+    takeOver: (roomId, holderUid, dayKey, itemIds, placement) =>
+      sync?.takeOver(roomId, holderUid, dayKey, itemIds, placement) ??
+      noSession(),
+    giveBackTakeovers: (roomId, handoffIds, restore) =>
+      sync?.giveBackTakeovers(roomId, handoffIds, restore) ?? noSession(),
     lastPurchaseChangedItem: (roomId, itemIds) =>
       sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
     keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),

@@ -209,6 +209,42 @@ describe("taking a paused member's items over", () => {
       ]);
   });
 
+  it("puts the items into the order that was asked for (design 20.6)", async () => {
+    const devices: [SyncDevice, SyncDevice, SyncDevice] = [
+      device("host", ["a", "b"]),
+      device("member", ["c", "d"]),
+      device("third", []),
+    ];
+    const [, member, third] = devices;
+    await settle();
+    await third.sync.setPause(ROOM_ID, "host", DAY);
+    await settle();
+
+    const outcome = await member.sync.takeOver(
+      ROOM_ID,
+      "host",
+      DAY,
+      ["a", "b"],
+      { order: ["d", "a", "c", "b"], groups: ["d"] },
+    );
+    await settle();
+
+    expect(outcome).toMatchObject({ placed: true, ordered: true });
+    expect(listOf(member)).toEqual(["d", "a", "c", "b"]);
+
+    // Without an order: after the last item of the hall, as before.
+    await member.sync.giveBackTakeovers(ROOM_ID, [
+      handoffIdOf("host", "a"),
+      handoffIdOf("host", "b"),
+    ]);
+    await settle();
+    expect(listOf(member)).toEqual(["d", "c"]);
+    const plain = await member.sync.takeOver(ROOM_ID, "host", DAY, ["a"]);
+    await settle();
+    expect(plain).toMatchObject({ placed: true, ordered: false });
+    expect(listOf(member)).toEqual(["d", "c", "a"]);
+  });
+
   it("tells the others once, with what is still left", async () => {
     const [host, member, third] = await paused();
 
@@ -241,6 +277,7 @@ describe("taking a paused member's items over", () => {
       taken: [],
       changed: { paused: true },
       placed: false,
+      ordered: false,
     });
     expect(serverHandoff("host", "a")).toMatchObject({ takerUid: "third" });
     expect(serverHandoff("host", "b")).toBeUndefined();
@@ -259,6 +296,7 @@ describe("taking a paused member's items over", () => {
       taken: [],
       changed: { paused: false },
       placed: false,
+      ordered: false,
     });
     expect(serverHandoff("host", "a")).toBeUndefined();
   });
@@ -455,6 +493,34 @@ describe("what was taken over", () => {
       rowVersion: 3,
     });
     expect(listOf(third)).toEqual(["a"]);
+  });
+
+  it("is given back with the list in the order it had before (SHR-DEC-222)", async () => {
+    const devices: [SyncDevice, SyncDevice, SyncDevice] = [
+      device("host", ["a", "b"]),
+      device("member", ["c", "d"]),
+      device("third", []),
+    ];
+    const [, member, third] = devices;
+    await settle();
+    await third.sync.setPause(ROOM_ID, "host", DAY);
+    await settle();
+    await member.sync.takeOver(ROOM_ID, "host", DAY, ["a", "b"], {
+      order: ["d", "a", "c", "b"],
+      groups: ["d"],
+    });
+    await settle();
+    expect(listOf(member)).toEqual(["d", "a", "c", "b"]);
+
+    const outcome = await member.sync.giveBackTakeovers(
+      ROOM_ID,
+      [handoffIdOf("host", "a"), handoffIdOf("host", "b")],
+      { dayKey: DAY, order: ["c", "d"] },
+    );
+    await settle();
+
+    expect(outcome.failed).toEqual([]);
+    expect(listOf(member)).toEqual(["c", "d"]);
   });
 
   it("stays in the list when it is given back, if the list held it before", async () => {

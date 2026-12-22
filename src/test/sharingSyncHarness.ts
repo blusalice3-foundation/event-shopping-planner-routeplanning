@@ -841,7 +841,10 @@ export function createSyncDevice(
                         changes,
                       );
                       changes.forEach((change, index) => {
-                        if (planned.outcomes[index] === "moved")
+                        if (
+                          change.kind !== "order" &&
+                          planned.outcomes[index] === "moved"
+                        )
                           device.handoffMoves.push({
                             dayKey,
                             itemId: change.itemId,

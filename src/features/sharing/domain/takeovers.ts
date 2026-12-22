@@ -36,6 +36,35 @@ export interface TakeoverOutcome {
    * they come in a moment later (the day is not compared yet).
    */
   placed: boolean;
+  /**
+   * Whether the list is in the order that was asked for (`TakeoverPlacement`)
+   * by now. False without one, and when the items come in later: they go to
+   * the end of their halls then.
+   */
+  ordered: boolean;
+}
+
+/**
+ * The order the taken items come into this device's execute list in (design
+ * 20.6): worked out on the screen, before the takeover is written.
+ */
+export interface TakeoverPlacement {
+  /** The items of the day's list after the takeover, in their order. */
+  order: readonly string[];
+  /**
+   * One item for each hall and priority, in the order the groups are gone
+   * through (SHR-DEC-218).
+   */
+  groups: readonly string[];
+}
+
+/**
+ * The day's list as it was before a takeover: giving the taken items back
+ * right after puts it into this order again (SHR-DEC-222).
+ */
+export interface TakeoverRestore {
+  dayKey: string;
+  order: readonly string[];
 }
 
 /** What giving takeovers back came to. */

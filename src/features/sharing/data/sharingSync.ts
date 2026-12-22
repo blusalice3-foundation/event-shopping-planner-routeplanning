@@ -3341,11 +3341,13 @@ export function createSharingSync(
       Promise.reject(handoffsUnavailable()),
     remainingOf: (roomId, memberUid, dayKey) =>
       rooms.get(roomId)?.handoffs?.remainingOf(memberUid, dayKey) ?? null,
-    takeOver: (roomId, holderUid, dayKey, itemIds) =>
-      rooms.get(roomId)?.handoffs?.takeOver(holderUid, dayKey, itemIds) ??
+    takeOver: (roomId, holderUid, dayKey, itemIds, placement) =>
+      rooms
+        .get(roomId)
+        ?.handoffs?.takeOver(holderUid, dayKey, itemIds, placement) ??
       Promise.reject(handoffsUnavailable()),
-    giveBackTakeovers: (roomId, handoffIds) =>
-      rooms.get(roomId)?.handoffs?.giveBack(handoffIds) ??
+    giveBackTakeovers: (roomId, handoffIds, restore) =>
+      rooms.get(roomId)?.handoffs?.giveBack(handoffIds, restore) ??
       Promise.reject(handoffsUnavailable()),
     keepEntrusted: (roomId, kept) =>
       rooms.get(roomId)?.handoffs?.keepEntrusted(kept),

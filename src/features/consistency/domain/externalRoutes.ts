@@ -23,6 +23,7 @@ import {
 } from "../../../types/map";
 import {
   buildExecutionPlacementGroupKey,
+  buildExecutionPlacementHallOrderId,
   buildExecutionPlacementVisitKey,
   findExecutionPlacementGroupTailAnchor,
   isSameExecutionPlacementGroup,
@@ -300,6 +301,7 @@ function routeItemContext(
     dayKey,
     placement,
     hallOrder,
+    contextKey,
     mapKey: active.status === "resolved" ? active.key : null,
   };
 }
@@ -418,8 +420,16 @@ export function planExternalRouteItems(
 
   const context = routeItemContext(snapshot, eventName, day);
   if (!context) return all("later");
-  const { projection, items, byId, days, dayKey, placement, hallOrder } =
-    context;
+  const {
+    projection,
+    items,
+    byId,
+    days,
+    dayKey,
+    placement,
+    hallOrder,
+    contextKey,
+  } = context;
   const visitKey = (item: ShoppingItem): string =>
     buildExecutionPlacementVisitKey(item, placement);
   const ofDay = (itemId: string): ShoppingItem | null => {
@@ -436,7 +446,46 @@ export function planExternalRouteItems(
       items,
       visitKey,
     );
+  /** Not null: the order of the halls a change of kind `order` asks for. */
+  let nextHallOrder: string[] | null = null;
   const outcomes = changes.map((change): ExternalRouteItemOutcome => {
+    if (change.kind === "order") {
+      const inList = new Set(list);
+      const named = [...new Set(change.itemIds)].filter((id) => inList.has(id));
+      const moving = new Set(named);
+      let at = 0;
+      const ordered = list.map((id) => (moving.has(id) ? named[at++]! : id));
+      const listChanged = JSON.stringify(ordered) !== JSON.stringify(list);
+      list = ordered;
+      let hallsChanged = false;
+      if (change.groupItemIds && contextKey !== null) {
+        const groups: string[] = [];
+        for (const itemId of change.groupItemIds) {
+          const item = ofDay(itemId);
+          const group = item
+            ? buildExecutionPlacementHallOrderId(item, placement)
+            : null;
+          if (group !== null && !groups.includes(group)) groups.push(group);
+        }
+        const current = nextHallOrder ?? hallOrder;
+        // A group the order does not hold yet comes at its end, as when an
+        // item of a new hall is added.
+        const full = [
+          ...current,
+          ...groups.filter((group) => !current.includes(group)),
+        ];
+        const placing = new Set(groups);
+        let next = 0;
+        const wanted = full.map((group) =>
+          placing.has(group) ? groups[next++]! : group,
+        );
+        if (JSON.stringify(wanted) !== JSON.stringify(current)) {
+          nextHallOrder = wanted;
+          hallsChanged = true;
+        }
+      }
+      return listChanged || hallsChanged ? "moved" : "unchanged";
+    }
     const held = list.includes(change.itemId);
     if (change.kind === "remove") {
       if (!held) return "unchanged";
@@ -502,18 +551,41 @@ export function planExternalRouteItems(
     list = [...next];
     return "moved";
   });
-  if (JSON.stringify(list) === JSON.stringify(before))
+  const listChanged = JSON.stringify(list) !== JSON.stringify(before);
+  if (!listChanged && nextHallOrder === null)
     return { plan: { snapshot, skipCommit: true }, outcomes };
 
   try {
+    const settings = (recordEntry(projection.hallRouteSettings, eventName) ??
+      {}) as Record<string, HallRouteSettings>;
     const plan = planProjectedMutation(
       snapshot,
       {
-        executeModeItems: withEntry(
-          projection.executeModeItems,
-          eventName,
-          withEntry(days, dayKey, list),
-        ),
+        ...(listChanged
+          ? {
+              executeModeItems: withEntry(
+                projection.executeModeItems,
+                eventName,
+                withEntry(days, dayKey, list),
+              ),
+            }
+          : {}),
+        ...(nextHallOrder !== null && contextKey !== null
+          ? {
+              hallRouteSettings: withEntry(
+                projection.hallRouteSettings as Record<
+                  string,
+                  Record<string, HallRouteSettings>
+                >,
+                eventName,
+                withEntry(settings, contextKey, {
+                  hallOrder: nextHallOrder,
+                  hallVisitLists:
+                    recordEntry(settings, contextKey)?.hallVisitLists ?? [],
+                }),
+              ),
+            }
+          : {}),
       },
       { eventName, day, confirm: false, mergeDuplicateDays: false },
       {},
@@ -522,7 +594,8 @@ export function planExternalRouteItems(
     );
     return { plan: { snapshot: plan.snapshot }, outcomes };
   } catch {
-    // As in `planExternalRoutes`: the list is written as it is.
+    // As in `planExternalRoutes`: the list is written as it is. The order of
+    // the halls is left: it is only written through the rules of an edit.
     const stored: ExecuteModeItems =
       recordEntry(snapshot.executeModeItems, eventName) ?? {};
     setOwnValue(

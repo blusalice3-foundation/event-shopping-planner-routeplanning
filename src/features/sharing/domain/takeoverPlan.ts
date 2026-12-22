@@ -1,0 +1,231 @@
+/**
+ * What the screen that takes a list over hands to the calculation of the
+ * order (design 20.6), from this device's execute list of the day and the
+ * items that were chosen: the visits, the groups (hall and priority) in the
+ * order they are gone through, and the place the way starts at.
+ */
+import type { ExternalRoutePlaces } from "../../consistency/domain/externalRoutes";
+import type { WalkCell } from "./takeoverDistances";
+import type {
+  TakeoverMethod,
+  TakeoverOrderInput,
+  TakeoverOrderVisit,
+} from "./takeoverOrder";
+
+type Places = Pick<ExternalRoutePlaces, "visits" | "keys">;
+
+/**
+ * The groups of the list in the order the list goes through them, and the
+ * groups the chosen items bring in (in the order of the paused member's
+ * list): those come last until the user says otherwise (SHR-DEC-218).
+ */
+export function describeTakeoverGroups(
+  places: Places,
+  chosen: readonly string[],
+): { own: string[]; fresh: string[] } {
+  const own: string[] = [];
+  for (const visit of places.visits)
+    if (!own.includes(visit.group)) own.push(visit.group);
+  const fresh: string[] = [];
+  for (const itemId of chosen) {
+    const group = places.keys.get(itemId)?.group;
+    if (group !== undefined && !own.includes(group) && !fresh.includes(group))
+      fresh.push(group);
+  }
+  return { own, fresh };
+}
+
+/**
+ * The order of the groups after the takeover: the list's own in their order,
+ * each new one at the place the user gave it (`turns`: by group, the number
+ * of groups that are gone through before it), otherwise last.
+ */
+export function arrangeTakeoverGroups(
+  groups: { own: readonly string[]; fresh: readonly string[] },
+  turns: ReadonlyMap<string, number>,
+): string[] {
+  const result = [...groups.own];
+  for (const group of groups.fresh) {
+    const turn = turns.get(group);
+    result.splice(
+      turn === undefined
+        ? result.length
+        : Math.max(0, Math.min(result.length, turn)),
+      0,
+      group,
+    );
+  }
+  return result;
+}
+
+/** The visits of the list and of the takeover, for the calculation. */
+export function buildTakeoverOrderInput(input: {
+  places: Places;
+  /** The chosen items, in the order of the paused member's list. */
+  chosen: readonly string[];
+  groups: readonly string[];
+  cellOf(itemId: string): WalkCell | null;
+  /** Whether nothing of the item is left to buy. */
+  settled(itemId: string): boolean;
+  start: WalkCell | null;
+}): TakeoverOrderInput {
+  const { places, chosen, cellOf, settled } = input;
+  const cellOfVisit = (itemIds: readonly string[]): WalkCell | null => {
+    for (const itemId of itemIds) {
+      const cell = cellOf(itemId);
+      if (cell) return cell;
+    }
+    return null;
+  };
+  const joining = new Map<string, string[]>();
+  const brought = new Map<string, { group: string; itemIds: string[] }>();
+  const ownKeys = new Set(places.visits.map((visit) => visit.key));
+  const held = new Set(places.visits.flatMap((visit) => visit.itemIds));
+  for (const itemId of chosen) {
+    // The list holds it already (the user was going for it as well).
+    if (held.has(itemId)) continue;
+    const keys = places.keys.get(itemId);
+    if (!keys) continue;
+    if (ownKeys.has(keys.visit)) {
+      joining.set(keys.visit, [...(joining.get(keys.visit) ?? []), itemId]);
+      continue;
+    }
+    const visit = brought.get(keys.visit) ?? { group: keys.group, itemIds: [] };
+    visit.itemIds.push(itemId);
+    brought.set(keys.visit, visit);
+  }
+  const own = places.visits.map((visit): TakeoverOrderVisit => {
+    const itemIds = [...visit.itemIds, ...(joining.get(visit.key) ?? [])];
+    return {
+      key: visit.key,
+      group: visit.group,
+      cell: cellOfVisit(itemIds),
+      done: itemIds.every(settled),
+      taken: false,
+      itemIds,
+    };
+  });
+  const taken = [...brought].map(
+    ([key, visit]): TakeoverOrderVisit => ({
+      key,
+      group: visit.group,
+      cell: cellOfVisit(visit.itemIds),
+      done: visit.itemIds.every(settled),
+      taken: true,
+      itemIds: visit.itemIds,
+    }),
+  );
+  return { groups: input.groups, own, taken, start: input.start };
+}
+
+/** Where the way starts, and how the screen came to it. */
+export interface TakeoverStart {
+  cell: WalkCell;
+  /** The item whose space it is; null for a cell chosen on the map. */
+  itemId: string | null;
+  /**
+   * `last`: where the user last changed a purchase (SHR-DEC-114); `first`:
+   * the first visit that is still to be gone to; `picked`: chosen on the map.
+   */
+  source: "last" | "first" | "picked";
+}
+
+/**
+ * The place the user is at, as far as the device can tell (SHR-DEC-209):
+ * the space of the item whose purchase the user changed last, otherwise the
+ * visit focus mode last recorded, otherwise the first visit of the list that
+ * is still to be gone to. Null: none of them is on the map.
+ */
+export function estimateTakeoverStart(input: {
+  places: Pick<ExternalRoutePlaces, "visits">;
+  lastChangedItemId: string | null;
+  lastChangedFocusKey: string | null;
+  cellOf(itemId: string): WalkCell | null;
+  settled(itemId: string): boolean;
+}): TakeoverStart | null {
+  const { places, cellOf } = input;
+  const at = (
+    itemIds: readonly string[],
+    source: TakeoverStart["source"],
+  ): TakeoverStart | null => {
+    for (const itemId of itemIds) {
+      const cell = cellOf(itemId);
+      if (cell) return { cell, itemId, source };
+    }
+    return null;
+  };
+  if (input.lastChangedItemId !== null) {
+    const found = at([input.lastChangedItemId], "last");
+    if (found) return found;
+  }
+  if (input.lastChangedFocusKey !== null) {
+    const visit = places.visits.find(
+      (entry) => entry.focusKey === input.lastChangedFocusKey,
+    );
+    const found = visit ? at(visit.itemIds, "last") : null;
+    if (found) return found;
+  }
+  for (const visit of places.visits) {
+    if (visit.itemIds.every(input.settled)) continue;
+    const found = at(visit.itemIds, "first");
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The method the user chose last on this device (RTO-ASM-13). */
+export const TAKEOVER_METHOD_STORAGE_KEY =
+  "__esp_internal__:sharing-takeover-method:v1";
+export const DEFAULT_TAKEOVER_METHOD: TakeoverMethod = "keep";
+
+interface MethodStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+const browserStorage = (): MethodStorage | null => {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** Method A where nothing readable is kept. */
+export function readTakeoverMethod(
+  supplied?: MethodStorage | null,
+): TakeoverMethod {
+  const storage = supplied === undefined ? browserStorage() : supplied;
+  try {
+    const raw = storage?.getItem(TAKEOVER_METHOD_STORAGE_KEY) ?? null;
+    const parsed: unknown = raw === null ? null : JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { version?: unknown }).version === 1
+    ) {
+      const { value } = parsed as { value?: unknown };
+      if (value === "keep" || value === "reorder") return value;
+    }
+  } catch {
+    // Unreadable: as if nothing was kept.
+  }
+  return DEFAULT_TAKEOVER_METHOD;
+}
+
+/** False when it could not be kept; the screen goes on all the same. */
+export function writeTakeoverMethod(
+  value: TakeoverMethod,
+  supplied?: MethodStorage | null,
+): boolean {
+  const storage = supplied === undefined ? browserStorage() : supplied;
+  if (!storage) return false;
+  try {
+    storage.setItem(
+      TAKEOVER_METHOD_STORAGE_KEY,
+      JSON.stringify({ version: 1, value }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}

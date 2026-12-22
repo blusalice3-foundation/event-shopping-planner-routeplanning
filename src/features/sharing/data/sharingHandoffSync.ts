@@ -74,6 +74,8 @@ import {
   type GiveBackOutcome,
   type MemberRemaining,
   type TakeoverOutcome,
+  type TakeoverPlacement,
+  type TakeoverRestore,
 } from "../domain/takeovers";
 import {
   takeoverAddedText,
@@ -224,21 +226,27 @@ export interface HandoffSession {
    * This account takes items of the execute list of a member who is marked
    * as paused for the day over (SHR-TAKE-007 to 012): the records are
    * written, all of one part (100 items) or none of it, and the items are
-   * put into this device's execute list, after the last item of their hall.
-   * Rejects with a `SharingServerError` while the room is not connected.
+   * put into this device's execute list: in the order of `placement`, or,
+   * without one, after the last item of their hall. Rejects with a
+   * `SharingServerError` while the room is not connected.
    */
   takeOver(
     holderUid: string,
     dayKey: string,
     itemIds: readonly string[],
+    placement?: TakeoverPlacement,
   ): Promise<TakeoverOutcome>;
   /**
    * This account gives items it took over back (SHR-DEC-212): each record is
    * written, and then the item leaves this device's execute list, unless the
-   * list held it before the takeover. Rejects while the room is not
-   * connected.
+   * list held it before the takeover. With `restore`, the list of that day
+   * is put into the order it names afterwards (SHR-DEC-222). Rejects while
+   * the room is not connected.
    */
-  giveBack(handoffIds: readonly string[]): Promise<GiveBackOutcome>;
+  giveBack(
+    handoffIds: readonly string[],
+    restore?: TakeoverRestore,
+  ): Promise<GiveBackOutcome>;
   /**
    * This device's user changed the purchase state of an item (or the number
    * bought), from `before` to `after`; `before` null: the item is back at
@@ -1228,7 +1236,7 @@ export function createHandoffSession(
         }),
       );
     },
-    async takeOver(holderUid, dayKey, itemIds) {
+    async takeOver(holderUid, dayKey, itemIds, placement) {
       const members = room.members();
       const days = room.days();
       if (!writable() || !members || !days) throw offline();
@@ -1255,7 +1263,12 @@ export function createHandoffSession(
         );
       // The mark was taken off since the screen was opened.
       if (!mark)
-        return { taken: [], changed: { paused: false }, placed: false };
+        return {
+          taken: [],
+          changed: { paused: false },
+          placed: false,
+          ordered: false,
+        };
       const target = (itemId: string) => ({ itemId, dayKey, holderUid });
       const taken: HandoffDocument[] = [];
       /** Offers to take of this account: their items are in the list. */
@@ -1334,15 +1347,29 @@ export function createHandoffSession(
         }
       }
       // What is taken comes into this device's list, also when a later part
-      // was not: after the last item of its hall (as an item received).
+      // was not: after the last item of its hall (as an item received), and
+      // then into the order that was asked for, as one saved change.
       let placed = false;
+      let ordered = false;
       if (taken.length && routes && room.routeCompared(dayKey)) {
         try {
-          const outcomes = await routes.changeRouteItems(
-            eventName,
-            dayKey,
-            taken.map((handoff) => ({ kind: "add", itemId: handoff.itemId })),
-          );
+          const outcomes = await routes.changeRouteItems(eventName, dayKey, [
+            ...taken.map((handoff) => ({
+              kind: "add" as const,
+              itemId: handoff.itemId,
+            })),
+            ...(placement
+              ? [
+                  {
+                    kind: "order" as const,
+                    itemIds: placement.order,
+                    groupItemIds: placement.groups,
+                  },
+                ]
+              : []),
+          ]);
+          const arranged = placement ? outcomes[taken.length] : undefined;
+          ordered = arranged === "moved" || arranged === "unchanged";
           const applied = { ...record.applied };
           const held = { ...record.heldBefore };
           placed = true;
@@ -1363,6 +1390,7 @@ export function createHandoffSession(
         } catch {
           // The moves worked out from the list put them in later.
           placed = false;
+          ordered = false;
         }
       }
       for (const handoff of taken) placing.delete(handoff.handoffId);
@@ -1373,9 +1401,10 @@ export function createHandoffSession(
         // A later part failed otherwise: the screen reads what stands now.
         changed: changed ?? (failure !== null ? { paused: true } : null),
         placed,
+        ordered,
       };
     },
-    async giveBack(handoffIds) {
+    async giveBack(handoffIds, restore) {
       if (!writable()) throw offline();
       const ids = [...new Set(handoffIds)];
       // As it stands now: the record forgets it once the takeover is over.
@@ -1418,13 +1447,21 @@ export function createHandoffSession(
         ]);
       }
       if (routes)
-        for (const [dayKey, itemIds] of byDay)
+        for (const dayKey of new Set([
+          ...byDay.keys(),
+          ...(restore ? [restore.dayKey] : []),
+        ]))
           await routes
-            .changeRouteItems(
-              eventName,
-              dayKey,
-              itemIds.map((itemId) => ({ kind: "remove", itemId })),
-            )
+            .changeRouteItems(eventName, dayKey, [
+              ...(byDay.get(dayKey) ?? []).map((itemId) => ({
+                kind: "remove" as const,
+                itemId,
+              })),
+              // The list as it was before the takeover.
+              ...(restore?.dayKey === dayKey
+                ? [{ kind: "order" as const, itemIds: restore.order }]
+                : []),
+            ])
             .catch(() => {
               // The user takes them out by hand; the record stands.
             });

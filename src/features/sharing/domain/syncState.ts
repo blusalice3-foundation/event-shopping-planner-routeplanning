@@ -16,6 +16,8 @@ import type {
   GiveBackOutcome,
   MemberRemaining,
   TakeoverOutcome,
+  TakeoverPlacement,
+  TakeoverRestore,
 } from "./takeovers";
 import type { RoomPlacementView } from "./otherMemberPlacements";
 import type { MemberDocument } from "./roomDocuments";
@@ -415,11 +417,13 @@ export interface SharingSync {
     holderUid: string,
     dayKey: string,
     itemIds: readonly string[],
+    placement?: TakeoverPlacement,
   ): Promise<TakeoverOutcome>;
   /** This account gives items it took over back (SHR-DEC-212). */
   giveBackTakeovers(
     roomId: string,
     handoffIds: readonly string[],
+    restore?: TakeoverRestore,
   ): Promise<GiveBackOutcome>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last:

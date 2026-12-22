@@ -644,6 +644,96 @@ describe("planExternalRouteItems", () => {
     });
   });
 
+  describe("an order that is asked for", () => {
+    const order = (
+      itemIds: string[],
+      groupItemIds?: string[],
+    ): ExternalRouteItemChange => ({
+      kind: "order",
+      itemIds,
+      ...(groupItemIds ? { groupItemIds } : {}),
+    });
+    const shown = (result: ReturnType<typeof run>): string[][] =>
+      readExternalRoutePlaces(result.plan.snapshot, "event", DAY1)!.visits.map(
+        (visit) => visit.itemIds,
+      );
+
+    it("puts the named items into the order given, at the places they hold", () => {
+      const result = run([order(["3", "1"])], wide(["1", "2", "3"]));
+      expect(result.outcomes).toEqual(["moved"]);
+      expect(list(result)).toEqual(["3", "2", "1"]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("passes over what the list does not hold, and leaves what is not named", () => {
+      const result = run(
+        [order(["8", "3", "gone", "3", "1"])],
+        wide(["1", "2", "3"]),
+      );
+      expect(result.outcomes).toEqual(["moved"]);
+      expect(list(result)).toEqual(["3", "2", "1"]);
+    });
+
+    it("commits nothing when the list is in that order already", () => {
+      const result = run([order(["1", "2", "3"])], wide(["1", "2", "3"]));
+      expect(result.outcomes).toEqual(["unchanged"]);
+      expect(result.plan.skipCommit).toBe(true);
+    });
+
+    it("orders the items that came in with the same plan", () => {
+      const result = run(
+        [add("3"), add("8"), order(["8", "2", "3", "1"])],
+        hallOrder(wide(["1", "2"]), "east", "west"),
+      );
+      expect(result.outcomes).toEqual(["moved", "moved", "moved"]);
+      expect(list(result)).toEqual(["8", "2", "3", "1"]);
+      expect(shown(result)).toEqual([["3"], ["1"], ["8"], ["2"]]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("does not touch the order of the halls when no group is named", () => {
+      const result = run(
+        [add("2"), order(["2", "1", "3"])],
+        hallOrder(wide(["1", "3"]), "east"),
+      );
+      expect(hallIds(day1Context(result.plan.snapshot))).toEqual([
+        "east",
+        "west",
+      ]);
+      expect(shown(result)).toEqual([["1"], ["3"], ["2"]]);
+    });
+
+    it("puts the named groups into the order given, a new one too", () => {
+      const result = run(
+        [add("2"), order(["2", "3", "1"], ["2", "1"])],
+        hallOrder(wide(["1", "3"]), "east"),
+      );
+      expect(result.outcomes).toEqual(["moved", "moved"]);
+      expect(hallIds(day1Context(result.plan.snapshot))).toEqual([
+        "west",
+        "east",
+      ]);
+      expect(shown(result)).toEqual([["2"], ["3"], ["1"]]);
+      noErrors(result.plan.snapshot);
+    });
+
+    it("changes the order of the halls alone", () => {
+      const result = run(
+        [order(["1", "2"], ["2", "1"])],
+        hallOrder(wide(["1", "2"]), "east", "west"),
+      );
+      expect(result.outcomes).toEqual(["moved"]);
+      expect(result.plan.skipCommit).toBeFalsy();
+      expect(shown(result)).toEqual([["2"], ["1"]]);
+      const same = run(
+        [order(["1", "2"], ["1", "2"])],
+        hallOrder(wide(["1", "2"]), "east", "west"),
+      );
+      expect(same.outcomes).toEqual(["unchanged"]);
+      expect(same.plan.skipCommit).toBe(true);
+    });
+  });
+
   it("makes several changes one after the other, as one plan", () => {
     const result = run(
       [add("3"), place("3", "before", "1"), remove("2"), add("gone"), add("8")],

@@ -19,7 +19,7 @@ const BUFFER_PENALTY = 3;
 const TURN_PENALTY = 0.5;
 
 // セルが通過可能かどうかを判定（元のセル単位）
-function isPassableCellData(cell: CellData): boolean {
+export function isPassableCellData(cell: CellData): boolean {
   // 数値セルは通過不可
   if (cell.value !== null && typeof cell.value === "number") return false;
   if (cell.value !== null && /^\d+$/.test(String(cell.value))) return false;
