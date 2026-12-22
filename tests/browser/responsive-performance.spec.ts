@@ -1575,8 +1575,14 @@ for (const decorated of [false, true])
       await page.getByText("ユーザー登録5", { exact: true }).click();
       const notice = page
         .getByRole("status")
-        .filter({ hasText: "ルート線または番号をクリックしてください" });
+        .filter({ hasText: "ルート線を押すとその間へ" });
       await expect(notice).toBeVisible();
+      // 追加する品目と同じホール・優先度の先頭の番号は、前か後かを聞く。
+      const sideAnchorMarker = Number(
+        /(\d+)番は、前か後かを選べます/.exec(
+          (await notice.textContent()) ?? "",
+        )?.[1] ?? 0,
+      );
       const noticeBounds = await notice.boundingBox(),
         canvasBounds = await canvas.boundingBox();
       expect(noticeBounds!.y + noticeBounds!.height).toBeLessThanOrEqual(
@@ -1593,6 +1599,22 @@ for (const decorated of [false, true])
         ),
       );
       await clickCell(marker * 2);
+      if (marker === sideAnchorMarker) {
+        // 「後へ」は、ほかの番号を押したときと同じ位置へ入る。時間は、この押下から測る。
+        const after = page.locator('[data-route-insert-side="after"]');
+        await expect(after).toBeVisible();
+        await after.evaluate((element) =>
+          element.addEventListener(
+            "click",
+            (event) => {
+              (window as unknown as { visitStarted: number }).visitStarted =
+                event.timeStamp;
+            },
+            { once: true },
+          ),
+        );
+        await after.click();
+      }
       const screen = (async () => {
         await expect(notice).toBeHidden();
         await expect(map).toHaveAttribute("data-route-item-count", "6");

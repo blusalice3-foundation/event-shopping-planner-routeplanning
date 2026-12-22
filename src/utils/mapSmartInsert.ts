@@ -61,6 +61,45 @@ export function validateMapSmartInsert(
   return { ok: true };
 }
 
+// マップ方式の選択モードの案内と、番号の前か後かを聞くときの文言。
+export const MAP_ROUTE_INSERT_HINT_TEXT =
+  "ルート線を押すとその間へ、番号を押すとその後へ入ります。";
+export const mapRouteInsertSideHintText = (order: number): string =>
+  `${order}番は、前か後かを選べます。`;
+export const mapRouteInsertVisitLabel = (
+  order: number,
+  space: string,
+): string => (space === "" ? `${order}番` : `${order}番（${space}）`);
+export const mapRouteInsertSideText = (visit: string): string =>
+  `${visit}の前と後の、どちらへ入れますか？`;
+export const MAP_ROUTE_INSERT_BEFORE_LABEL = "前へ";
+export const MAP_ROUTE_INSERT_AFTER_LABEL = "後へ";
+export const MAP_ROUTE_INSERT_SIDE_CANCEL_LABEL = "やめる";
+/** 重なった訪問先の一覧で、前か後かを聞く訪問先の名前（「〜 の後」の代わり）。 */
+export const mapRouteInsertSideCandidateLabel = (anchorLabel: string): string =>
+  `${anchorLabel.replace(/ の後$/, "")} の前か後`;
+
+/**
+ * 番号を押したときに、前か後かを聞く訪問先。追加対象と同じホール・優先度の
+ * 訪問先のうち、順路でいちばん先のもの。その前へは、線を押しても入れない
+ * （線の手前の訪問先が、順路に無いか、別のホール・優先度になる）ので、番号で聞く。
+ * 同じホール・優先度の訪問先が順路に無いときは null。
+ */
+export function findMapSmartInsertSideAnchor(params: {
+  routePoints: MapRoutePoint[];
+  pendingPoints: MapRoutePoint[];
+}): MapRoutePoint | null {
+  if (params.pendingPoints.length === 0) return null;
+  const pendingGroupKeys = params.pendingPoints.map((point) => point.groupKey);
+  let first: MapRoutePoint | null = null;
+  for (const point of params.routePoints) {
+    if (!areMapRouteGroupKeysCompatible(point.groupKey, pendingGroupKeys))
+      continue;
+    if (first === null || point.order < first.order) first = point;
+  }
+  return first;
+}
+
 /** Use the same map and location resolution for every insertion entry point. */
 export function createNearbyVisitSelector(map: DayMapData) {
   const resolve = createLocationResolver(map);
