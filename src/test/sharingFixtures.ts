@@ -58,6 +58,8 @@ export const idleSharingSyncBridge = {
   remainingOf: () => null,
   takeOver: () => Promise.reject(new Error("not followed")),
   giveBackTakeovers: () => Promise.reject(new Error("not followed")),
+  answerTakenOver: () => Promise.reject(new Error("not followed")),
+  putBackTakeovers: () => Promise.reject(new Error("not followed")),
   lastPurchaseChangedItem: () => null,
   keepEntrusted: () => {},
 };

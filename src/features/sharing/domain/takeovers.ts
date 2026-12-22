@@ -74,6 +74,25 @@ export interface GiveBackOutcome {
   /** The handoffs that could not be given back. */
   failed: readonly string[];
 }
+
+/**
+ * What the holder answers about the items somebody took over from their own
+ * list (SHR-TAKE-020): `release` takes them out of the holder's list, `keep`
+ * leaves them in it and tells whoever took them over.
+ */
+export type TakenOverAnswer = "release" | "keep";
+
+/** What the holder's answer came to. */
+export interface TakenOverAnswerOutcome {
+  /** The records the answer is recorded for: they are not asked about again. */
+  answered: readonly string[];
+  /**
+   * The records the list could not be changed for now (a day the user has
+   * to settle first): they are asked about again.
+   */
+  later: readonly string[];
+}
+
 /** What a device knows of one member's execute list of one day. */
 export interface RemainingInput {
   memberUid: string;

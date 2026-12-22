@@ -474,6 +474,8 @@ describe("the sync session", () => {
       remainingOf: vi.fn(() => null),
       takeOver: vi.fn(() => Promise.reject(new Error("unused"))),
       giveBackTakeovers: vi.fn(() => Promise.reject(new Error("unused"))),
+      answerTakenOver: vi.fn(() => Promise.reject(new Error("unused"))),
+      putBackTakeovers: vi.fn(() => Promise.reject(new Error("unused"))),
       lastPurchaseChangedItem: vi.fn(() => null),
       keepEntrusted: vi.fn(),
       stop: vi.fn(),

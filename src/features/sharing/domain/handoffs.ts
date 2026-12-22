@@ -653,6 +653,25 @@ export interface RoomHandoffView {
    * left out of the holder's line on the map (SHR-TAKE-019).
    */
   takenOver: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * The items of this account's own execute lists somebody took over, which
+   * its user has not been asked about on this device yet (SHR-TAKE-020): the
+   * question is put once for the day that is shown. Empty from a kept list.
+   */
+  unanswered: readonly HandoffDocument[];
+  /**
+   * The items this account took over that this device's execute list holds
+   * no longer, while nothing of them is dealt with (SHR-TAKE-018): the user
+   * took them out, and is asked whether they go back to their holder. Also
+   * from the server's list while it is not reached; empty before it was.
+   */
+  dropped: readonly HandoffDocument[];
+  /**
+   * By day this account is marked as paused for: how often its user changed
+   * a purchase state or the execute list of that day, or made a step of a
+   * handoff, since the mark was seen (SHR-TAKE-005). Only days with a count.
+   */
+  activity: Readonly<Record<string, number>>;
   /** The members the lists name, by account. */
   people: ReadonlyMap<string, HandoffPerson>;
   /**
@@ -679,6 +698,11 @@ export interface PausedRemaining {
 }
 
 export const NO_PAUSED_REMAINING: readonly PausedRemaining[] = [];
+
+/** Nothing to ask about: the same list every time. */
+export const NO_UNANSWERED: readonly HandoffDocument[] = [];
+export const NO_DROPPED: readonly HandoffDocument[] = [];
+export const NO_ACTIVITY: Readonly<Record<string, number>> = {};
 
 /** The two codes a refused step of a handoff is told apart by. */
 export type HandoffRefusalCode =
@@ -786,9 +810,17 @@ function ownMove(
 ): { move: "add" | "remove"; dueVersion: number } | null {
   const { status, rowVersion } = handoff;
   if (handoff.kind === "takeover") {
-    // The holder's list is not touched: the holder is asked once they are
-    // back (protocol 5.12). Whoever took the item over holds it from the
-    // write on; the holder's answer ("I keep it") is one more write.
+    // The holder's list is not touched while the takeover stands: the holder
+    // is asked once they are back (protocol 5.12). An item that is given
+    // back comes into the holder's list again, should it have left it
+    // (SHR-TAKE-021); the device waits with that while the holder is marked
+    // as paused (`holderTakesBack`).
+    if (handoff.holderUid === uid)
+      return status === "cancelled"
+        ? { move: "add", dueVersion: rowVersion }
+        : null;
+    // Whoever took the item over holds it from the write on; the holder's
+    // answer ("I keep it") is one more write.
     if (handoff.takerUid !== uid || status !== "accepted") return null;
     return {
       move: "add",
@@ -840,6 +872,44 @@ export function dueHandoffMoves(
   }
   return moves;
 }
+
+/**
+ * Whether the move is the holder's own list taking in an item that was taken
+ * over from it and given back (protocol 5.12).
+ */
+export const holderTakesBack = (
+  handoff: HandoffDocument,
+  uid: string,
+): boolean =>
+  handoff.kind === "takeover" &&
+  handoff.status === "cancelled" &&
+  handoff.holderUid === uid;
+
+/**
+ * By takeover record: the `rowVersion` at which the holder's device asked
+ * its user what becomes of the item in their own list (protocol 5.12).
+ */
+export type HandoffAsked = Readonly<Record<string, number>>;
+
+/**
+ * The takeovers of `uid`'s own items the device has not asked about yet
+ * (SHR-TAKE-020): standing, not kept by the holder, and not asked about at
+ * this version. One that is given back and taken over again has a new
+ * version, and is asked about again.
+ */
+export const takeoversToAnswer = (
+  usable: readonly HandoffDocument[],
+  uid: string,
+  asked: HandoffAsked,
+): HandoffDocument[] =>
+  usable.filter(
+    (handoff) =>
+      handoff.kind === "takeover" &&
+      handoff.status === "accepted" &&
+      handoff.holderUid === uid &&
+      !handoff.holderKept &&
+      (asked[handoff.handoffId] ?? 0) < handoff.rowVersion,
+  );
 
 /**
  * The record without the handoffs the server no longer holds. A document
@@ -1065,6 +1135,12 @@ export interface HandoffDeviceRecord {
    * list when the takeover is given back. Left out while there is none.
    */
   heldBefore?: Record<string, number>;
+  /**
+   * By takeover record of this account's own items: the `rowVersion` at
+   * which the user was asked what becomes of the item in their own list
+   * (`HandoffAsked`). Left out while there is none.
+   */
+  asked?: Record<string, number>;
 }
 
 export const HANDOFF_RECORD_LIMITS = {
@@ -1147,7 +1223,7 @@ export function parseHandoffDeviceRecord(
   value: unknown,
 ): HandoffDeviceRecord | null {
   if (!isRaw(value)) return null;
-  const { uid, applied, copy, finishing, heldBefore } = value;
+  const { uid, applied, copy, finishing, heldBefore, asked } = value;
   if (!isText(uid) || !isRaw(applied)) return null;
   const versions = (
     record: Record<string, unknown>,
@@ -1182,11 +1258,19 @@ export function parseHandoffDeviceRecord(
       : null;
     if (!held) return null;
   }
+  let answered: Record<string, number> | null = {};
+  if (asked !== null && asked !== undefined) {
+    answered = isRaw(asked)
+      ? versions(asked, HANDOFF_RECORD_LIMITS.handoffs)
+      : null;
+    if (!answered) return null;
+  }
   return {
     uid,
     applied: done,
     copy: kept,
     ...(Object.keys(owed).length ? { finishing: owed } : {}),
     ...(Object.keys(held).length ? { heldBefore: held } : {}),
+    ...(Object.keys(answered).length ? { asked: answered } : {}),
   };
 }

@@ -17,6 +17,8 @@ import type {
   MemberRemaining,
   TakeoverOutcome,
   TakeoverPlacement,
+  TakenOverAnswer,
+  TakenOverAnswerOutcome,
   TakeoverRestore,
 } from "./takeovers";
 import type { RoomPlacementView } from "./otherMemberPlacements";
@@ -425,6 +427,24 @@ export interface SharingSync {
     handoffIds: readonly string[],
     restore?: TakeoverRestore,
   ): Promise<GiveBackOutcome>;
+  /**
+   * This account's answer about items of its own execute list somebody took
+   * over (SHR-TAKE-020): out of this device's list, or kept in it.
+   */
+  answerTakenOver(
+    roomId: string,
+    handoffIds: readonly string[],
+    answer: TakenOverAnswer,
+  ): Promise<TakenOverAnswerOutcome>;
+  /**
+   * The items this account took over, which its user took out of the execute
+   * list, come into it again (SHR-TAKE-018). Resolves with whether the list
+   * holds them all.
+   */
+  putBackTakeovers(
+    roomId: string,
+    handoffIds: readonly string[],
+  ): Promise<boolean>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last:
    * this device's user in this session (the purchase state or the number

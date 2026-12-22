@@ -216,6 +216,9 @@ const SharingPlacementFilterRow = SHARING_UI_ENABLED
 const SharingEntrustedHost = SHARING_UI_ENABLED
   ? lazy(() => import("./features/sharing/components/SharingEntrustedHost"))
   : null;
+const SharingReturnHost = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingReturnHost"))
+  : null;
 const SharingPauseLine = SHARING_UI_ENABLED
   ? lazy(() => import("./features/sharing/components/SharingPauseLine"))
   : null;
@@ -3125,6 +3128,24 @@ const App: React.FC = () => {
               revision={sharingRoutePlacesRevision}
               changeRouteItems={sharingPlaceRouteItems}
               lastChangedVisit={readSharingLastChangedVisit}
+            />
+          </Suspense>
+        )}
+      {/* 引き継ぎの確認（引き継がれた分をどうするか、中断を外すか、外した引き継ぎを返すか）。
+          操作の途中では出さない。 */}
+      {followedRoomLink !== null &&
+        !sharedEventReadOnly &&
+        activeEventName !== null &&
+        SharingReturnHost && (
+          <Suspense fallback={null}>
+            <SharingReturnHost
+              roomId={followedRoomLink.roomId}
+              dayKey={activeEventDate}
+              pause={ownSharingPause}
+              userIsOperating={userIsOperatingOnLists}
+              onSaid={(message) =>
+                overlayCommands.status.showSmartInsertToast(message, "notice")
+              }
             />
           </Suspense>
         )}

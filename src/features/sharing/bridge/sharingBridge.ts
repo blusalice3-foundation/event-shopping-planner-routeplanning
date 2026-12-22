@@ -17,6 +17,8 @@ import type {
 import type { PauseDocument } from "../domain/pauses";
 import type {
   GiveBackOutcome,
+  TakenOverAnswer,
+  TakenOverAnswerOutcome,
   MemberRemaining,
   TakeoverOutcome,
   TakeoverPlacement,
@@ -248,6 +250,15 @@ export interface SharingBridge {
     handoffIds: readonly string[],
     restore?: TakeoverRestore,
   ): Promise<GiveBackOutcome>;
+  answerTakenOver(
+    roomId: string,
+    handoffIds: readonly string[],
+    answer: TakenOverAnswer,
+  ): Promise<TakenOverAnswerOutcome>;
+  putBackTakeovers(
+    roomId: string,
+    handoffIds: readonly string[],
+  ): Promise<boolean>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last;
    * null when it changed none of them (SHR-DEC-114).
@@ -573,6 +584,10 @@ export function createSharingBridge(
       noSession(),
     giveBackTakeovers: (roomId, handoffIds, restore) =>
       sync?.giveBackTakeovers(roomId, handoffIds, restore) ?? noSession(),
+    answerTakenOver: (roomId, handoffIds, answer) =>
+      sync?.answerTakenOver(roomId, handoffIds, answer) ?? noSession(),
+    putBackTakeovers: (roomId, handoffIds) =>
+      sync?.putBackTakeovers(roomId, handoffIds) ?? noSession(),
     lastPurchaseChangedItem: (roomId, itemIds) =>
       sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
     keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),

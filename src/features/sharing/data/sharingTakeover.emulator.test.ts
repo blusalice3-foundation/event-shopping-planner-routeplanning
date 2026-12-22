@@ -48,6 +48,10 @@ import { pauseIdOf } from "../domain/pauses";
 import { SHARING_PROTOCOL_VERSION } from "../domain/roomDocuments";
 import { routeDayId } from "../domain/sharedMap";
 import { TAKEOVER_BATCH_LIMIT } from "../domain/takeovers";
+import {
+  takeoverKeptText,
+  takeoverTakenBackText,
+} from "../domain/takeoverTexts";
 import { createFirebaseSharingApi } from "./firebaseSharingApi";
 import {
   createRoom,
@@ -617,6 +621,74 @@ describe.skipIf(!emulatorHost)("takeovers under the real rules", () => {
         expect(textsOf(c, roomId)).toContain(
           `めんばーさんが、ほすとさんの${DAY}の分を1件返しました。ほすとさんの、引き継がれていない残りは、1件です。`,
         );
+      });
+    }, 90_000);
+
+    // SHR-TAKE-020、021：持ち主の端末は、引き継がれた分を尋ねる対象として示す。「残す」は記録に残り、
+    // 引き継いだ人へ通知される。「外す」は、serverの記録を変えない。印が外れた後に返された分は、
+    // 持ち主の実行列へ入り直す。
+    it("ask the holder about what was taken over, keep or release it, and take back what is given back", async () => {
+      const { roomId, a, b, c } = await three(items(3));
+      const idOf = (itemId: string) => handoffIdOf("host", itemId);
+      const asked = (device: SyncDevice) =>
+        device.room().handoffs?.unanswered.map((handoff) => handoff.itemId);
+
+      await c.sync.setPause(roomId, "host", DAY);
+      await wait(() => {
+        expect(b.room().handoffs?.paused).toHaveLength(1);
+      });
+      await b.sync.takeOver(roomId, "host", DAY, ["item-0", "item-1"]);
+      await wait(() => {
+        expect(asked(a)).toEqual(["item-0", "item-1"]);
+      });
+      // Only the holder is asked.
+      expect(asked(b)).toEqual([]);
+      expect(asked(c)).toEqual([]);
+
+      // "全部残す" for the one: the record says so, and the taker is told.
+      expect(
+        await a.sync.answerTakenOver(roomId, [idOf("item-0")], "keep"),
+      ).toEqual({ answered: [idOf("item-0")], later: [] });
+      await wait(async () => {
+        expect(await stored(roomId, "host", "item-0")).toMatchObject({
+          status: "accepted",
+          holderKept: true,
+        });
+        expect(asked(a)).toEqual(["item-1"]);
+        expect(textsOf(b, roomId)).toContain(takeoverKeptText("ほすとさん", 1));
+      });
+      expect(listOf(a)).toEqual(["item-0", "item-1"]);
+
+      // "全部外す" for the other: it leaves the holder's list and route; the
+      // record on the server stays as it is.
+      expect(
+        await a.sync.answerTakenOver(roomId, [idOf("item-1")], "release"),
+      ).toEqual({ answered: [idOf("item-1")], later: [] });
+      await wait(async () => {
+        expect(listOf(a)).toEqual(["item-0"]);
+        expect(await routeOf(roomId, "host")).toEqual(["item-0"]);
+        expect(asked(a)).toEqual([]);
+      });
+      expect(await stored(roomId, "host", "item-1")).toMatchObject({
+        status: "accepted",
+        holderKept: false,
+        rowVersion: 1,
+      });
+
+      // The holder is back; what the taker gives back then comes into the
+      // holder's list again, and the holder is told.
+      await a.sync.clearPause(roomId, "host", DAY);
+      await wait(() => {
+        expect(b.room().handoffs?.paused).toEqual([]);
+      });
+      const back = await b.sync.giveBackTakeovers(roomId, [idOf("item-1")]);
+      expect(back.failed).toEqual([]);
+      await wait(async () => {
+        expect(listOf(a)).toEqual(["item-0", "item-1"]);
+        expect(await routeOf(roomId, "host")).toEqual(["item-0", "item-1"]);
+        expect(textsOf(a, roomId)).toContain(takeoverTakenBackText(1));
+        // The one that was not given back stays with the taker.
+        expect(listOf(b)).toEqual(["item-0"]);
       });
     }, 90_000);
 

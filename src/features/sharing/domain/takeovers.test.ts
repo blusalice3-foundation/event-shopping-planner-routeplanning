@@ -13,10 +13,12 @@ import {
   handoffIdOf,
   handoffReceiverUid,
   handoffsToFinish,
+  holderTakesBack,
   inheritedHandoffsToFinish,
   parseHandoffDeviceRecord,
   parseHandoffDocument,
   purchaseStateSettlesItem,
+  takeoversToAnswer,
   type HandoffDecision,
   type HandoffDocument,
 } from "./handoffs";
@@ -333,14 +335,84 @@ describe("the device's own list", () => {
     expect(dueHandoffMoves([kept], B, {})).toHaveLength(1);
   });
 
-  it("asks nothing once the takeover is given back or done", () => {
-    for (const record of [
-      takeover({ status: "cancelled", respondedByUid: null, rowVersion: 2 }),
-      takeover({ status: "done", rowVersion: 2 }),
-    ]) {
-      expect(dueHandoffMoves([record], A, {})).toEqual([]);
-      expect(dueHandoffMoves([record], B, {})).toEqual([]);
-    }
+  it("asks nothing once the takeover is done", () => {
+    const record = takeover({ status: "done", rowVersion: 2 });
+    expect(dueHandoffMoves([record], A, {})).toEqual([]);
+    expect(dueHandoffMoves([record], B, {})).toEqual([]);
+  });
+
+  // SHR-TAKE-021: what is given back comes into the holder's list again.
+  it("takes an item that is given back into the holder's list again, once", () => {
+    const back = takeover({
+      status: "cancelled",
+      respondedByUid: null,
+      rowVersion: 2,
+    });
+    expect(dueHandoffMoves([back], A, {})).toEqual([
+      {
+        handoffId: back.handoffId,
+        rowVersion: 2,
+        itemId: "item-1",
+        dayKey: DAY,
+        move: "add",
+      },
+    ]);
+    expect(dueHandoffMoves([back], A, { [back.handoffId]: 2 })).toEqual([]);
+    // Whoever gave it back takes it out with the step itself.
+    expect(dueHandoffMoves([back], B, {})).toEqual([]);
+    expect(dueHandoffMoves([back], C, {})).toEqual([]);
+    expect(holderTakesBack(back, A)).toBe(true);
+    expect(holderTakesBack(back, B)).toBe(false);
+    expect(holderTakesBack(takeover(), A)).toBe(false);
+    // An offer that was cancelled is no takeover that was given back.
+    expect(holderTakesBack(give({ status: "cancelled" }), A)).toBe(false);
+    expect(dueHandoffMoves([give({ status: "cancelled" })], A, {})).toEqual([]);
+  });
+
+  // SHR-TAKE-020: what the holder's device asks its user about.
+  it("names the takeovers of the holder's own items that are not asked about yet", () => {
+    const first = takeover({ itemId: "item-1" });
+    const second = takeover({ itemId: "item-2", takerUid: C });
+    const kept = takeover({
+      itemId: "item-3",
+      holderKept: true,
+      rowVersion: 2,
+    });
+    const back = takeover({
+      itemId: "item-4",
+      status: "cancelled",
+      respondedByUid: null,
+      rowVersion: 2,
+    });
+    const others = takeover({ itemId: "item-5", holderUid: C });
+    const all = [first, second, kept, back, others, give({ itemId: "item-6" })];
+    expect(takeoversToAnswer(all, A, {})).toEqual([first, second]);
+    expect(takeoversToAnswer(all, B, {})).toEqual([]);
+    expect(takeoversToAnswer(all, A, { [first.handoffId]: 1 })).toEqual([
+      second,
+    ]);
+    // Given back and taken over again: a later version, asked about again.
+    const again = takeover({ itemId: "item-1", rowVersion: 3 });
+    expect(takeoversToAnswer([again], A, { [first.handoffId]: 1 })).toEqual([
+      again,
+    ]);
+  });
+
+  it("keeps what was asked about in the device's record", () => {
+    const stored = {
+      uid: A,
+      applied: {},
+      copy: null,
+      asked: { [handoffIdOf(A, "item-1")]: 2 },
+    };
+    expect(parseHandoffDeviceRecord(stored)).toEqual(stored);
+    expect(parseHandoffDeviceRecord({ ...stored, asked: {} })).toEqual({
+      uid: A,
+      applied: {},
+      copy: null,
+    });
+    expect(parseHandoffDeviceRecord({ ...stored, asked: { x: 0 } })).toBeNull();
+    expect(parseHandoffDeviceRecord({ ...stored, asked: "no" })).toBeNull();
   });
 
   it("lists what was taken over among the items held in trust", () => {

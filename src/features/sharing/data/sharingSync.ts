@@ -3349,6 +3349,12 @@ export function createSharingSync(
     giveBackTakeovers: (roomId, handoffIds, restore) =>
       rooms.get(roomId)?.handoffs?.giveBack(handoffIds, restore) ??
       Promise.reject(handoffsUnavailable()),
+    answerTakenOver: (roomId, handoffIds, answer) =>
+      rooms.get(roomId)?.handoffs?.answerTakenOver(handoffIds, answer) ??
+      Promise.reject(handoffsUnavailable()),
+    putBackTakeovers: (roomId, handoffIds) =>
+      rooms.get(roomId)?.handoffs?.putBack(handoffIds) ??
+      Promise.reject(handoffsUnavailable()),
     keepEntrusted: (roomId, kept) =>
       rooms.get(roomId)?.handoffs?.keepEntrusted(kept),
     lastPurchaseChangedItem(roomId, itemIds) {

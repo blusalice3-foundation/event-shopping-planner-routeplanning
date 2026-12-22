@@ -72,6 +72,10 @@ export const takeoverConvertedText = (holder: string, label: string): string =>
 export const takeoverKeptText = (holder: string, count: number): string =>
   `${holder}が戻り、あなたが引き継いだ${count}件を、自分の実行リストにも残しました。二重に買わないよう、${holder}と連絡を取ってください。`;
 
+/** The holder's list took items in again that were given back (SHR-TAKE-021). */
+export const takeoverTakenBackText = (count: number): string =>
+  `返された${count}件を、あなたの実行リストへ入れ直しました。`;
+
 /** The takeover the document is the standing record of, or null. */
 const standing = (handoff: HandoffDocument | undefined): boolean =>
   handoff?.kind === "takeover" && handoff.status === "accepted";
@@ -383,3 +387,66 @@ export const TAKEOVER_ROUTE_START_NOTE_TEXT =
 /** Right after a takeover whose order could not be applied at once. */
 export const TAKEOVER_ORDER_LATER_TEXT =
   "入れる順は、反映できませんでした。引き継いだアイテムは、それぞれのホールの最後に入ります。";
+
+// ---- The member whose items were taken over is back (SHR-TAKE-020) ----
+
+export const TAKEN_OVER_TITLE = "引き継がれたアイテム";
+export const takenOverLeadText = (dayKey: string, count: number): string =>
+  `あなたの${dayKey}の実行リストのうち、${count}件が引き継がれました。あなたの実行リストから、外しますか？`;
+export const takenOverByText = (taker: string, count: number): string =>
+  `${taker}が引き継いだもの（${count}件）`;
+export const TAKEN_OVER_RELEASE_LABEL = "全部外す";
+export const TAKEN_OVER_KEEP_LABEL = "全部残す";
+export const TAKEN_OVER_RELEASE_NOTE =
+  "「全部外す」：引き継いだ人に任せます。あなたの実行リストから外れます。";
+export const TAKEN_OVER_KEEP_NOTE =
+  "「全部残す」：あなたの実行リストに残します。引き継いだ人の実行リストにも残るので、二重に買わないよう、連絡を取ってください。";
+export const takenOverClearPauseLabel = (dayKey: string): string =>
+  `${dayKey}の中断も外す`;
+export const TAKEN_OVER_LATER_LABEL = "後で決める";
+export const takenOverReleasedText = (count: number): string =>
+  `引き継がれた${count}件を、あなたの実行リストから外しました。`;
+export const takenOverKeptText = (count: number): string =>
+  `引き継がれた${count}件を、あなたの実行リストに残しました。`;
+export const takenOverLaterText = (count: number): string =>
+  `${count}件は、いま外せませんでした。少し待って、もう一度押すか、「後で決める」を押してください。`;
+export const TAKEN_OVER_PAUSE_KEPT_TEXT =
+  "中断は、外せませんでした。同期のパネルのメンバー欄から、外せます。";
+
+// ---- The member who is marked as paused does something (SHR-TAKE-005) ----
+
+export const PAUSE_BACK_TITLE = "戻りましたか？";
+export const pauseBackText = (dayKey: string): string =>
+  `あなたは、${dayKey}の中断中になっています。中断を外しますか？ 外すと、ほかのメンバーは、あなたの残りを新しく引き継げなくなります。`;
+export const PAUSE_BACK_STAY_LABEL = "中断のままにする";
+
+// ---- An item that was taken over leaves the list by hand (SHR-TAKE-018) ----
+
+export const TAKEOVER_DROPPED_TITLE = "引き継いだアイテムを返します";
+export const takeoverDroppedText = (holder: string, count: number): string =>
+  `${holder}から引き継いだ${count}件を、実行リストから外しました。${holder}へ返します。ほかのメンバーが引き継げるようになります。`;
+export const TAKEOVER_DROPPED_RETURN_LABEL = "返す";
+export const TAKEOVER_DROPPED_PUT_BACK_LABEL = "返さずに、実行リストへ戻す";
+export const TAKEOVER_DROPPED_OFFLINE_TEXT =
+  "通信できないため、いまは返せません。実行リストへ戻してください。";
+export const takeoverPutBackText = (count: number): string =>
+  `${count}件を、実行リストへ戻しました。`;
+export const TAKEOVER_PUT_BACK_PARTLY_TEXT =
+  "実行リストへ戻せなかったアイテムがあります。もう一度、試してください。";
+
+// ---- Giving back from the items held in trust (SHR-TAKE-021) ----
+
+export const takeoverGiveBackLabel = (holder: string, count: number): string =>
+  `${holder}から引き継いだ残りを、まとめて返す（${count}件）`;
+export const takeoverGiveBackTitle = (holder: string): string =>
+  `${holder}へ返すアイテムを選ぶ`;
+export const takeoverGiveBackLeadText = (holder: string): string =>
+  `返したアイテムは、あなたの実行リストから外れ、${holder}の分へ戻ります。${holder}の「受ける」は要りません。${holder}が中断中の間は、ほかのメンバーが引き継げます。`;
+export const takeoverGiveBackConfirmLabel = (count: number): string =>
+  `選んだ${count}件を返す`;
+export const TAKEOVER_GIVE_BACK_CANCEL_LABEL = "返さない";
+export const takeoverFinishConfirmText = (holder: string): string =>
+  `${holder}へ返します。ほかのメンバーが引き継げるようになります。あなたの実行リストからも外れます。`;
+export const TAKEOVER_FINISH_CONFIRM_LABEL = "返す";
+export const takeoverFromText = (holder: string): string =>
+  `${holder}から引き継いだアイテム`;
