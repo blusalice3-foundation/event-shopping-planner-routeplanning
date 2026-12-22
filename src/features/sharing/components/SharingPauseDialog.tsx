@@ -16,7 +16,12 @@ import {
   pauseSetTitleText,
 } from "../domain/pauseTexts";
 import type { RoomSyncView } from "../domain/syncState";
-import { pauseRemainingCountText } from "../domain/takeoverTexts";
+import { takeableItems } from "../domain/takeovers";
+import {
+  pauseRemainingCountText,
+  TAKEOVER_OPEN_LABEL,
+} from "../domain/takeoverTexts";
+import { entrustedHosted, requestTakeover } from "../hooks/entrustedRequest";
 
 /** Whom the user wants to mark as paused, and for which day. */
 export interface PauseRequest {
@@ -36,6 +41,9 @@ const dialogButton =
  * day on the screen (SHR-TAKE-001, 002), sets the mark, and says what came
  * of it. The mark is set at once: the marked member is told, and can take it
  * off on the spot.
+ *
+ * After another member is marked, the answer tells how much of the member's
+ * list is left, and leads on to the screen that takes it over (SHR-DEC-175).
  */
 export default function SharingPauseDialog({
   request,
@@ -51,6 +59,14 @@ export default function SharingPauseDialog({
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
+  /**
+   * Once the mark is set: what is left of the member's list, and how much of
+   * it this account can take over. Null: not known.
+   */
+  const [after, setAfter] = React.useState<{
+    left: number;
+    takeable: number;
+  } | null>(null);
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const alive = React.useRef(true);
@@ -107,6 +123,19 @@ export default function SharingPauseDialog({
     void actions.setPause(view.roomId, request.memberUid, request.dayKey).then(
       () => {
         if (!alive.current) return;
+        const remaining = actions.remainingOf(
+          view.roomId,
+          request.memberUid,
+          request.dayKey,
+        );
+        setAfter(
+          remaining
+            ? {
+                left: remaining.left.length,
+                takeable: takeableItems(remaining, view.uid).length,
+              }
+            : null,
+        );
         setBusy(false);
         setDone(true);
       },
@@ -142,9 +171,16 @@ export default function SharingPauseDialog({
           {pauseSetTitleText(self)}
         </h2>
         {done ? (
-          <p className="m-0" data-testid="sharing-pause-result">
-            {pauseSetDoneText(name, request.dayKey, self)}
-          </p>
+          <>
+            <p className="m-0" data-testid="sharing-pause-result">
+              {pauseSetDoneText(name, request.dayKey, self)}
+            </p>
+            {!self && after !== null && (
+              <p className="m-0" data-testid="sharing-pause-result-remaining">
+                {pauseRemainingCountText(name, after.left)}
+              </p>
+            )}
+          </>
         ) : (
           <>
             <p className="m-0" data-testid="sharing-pause-question">
@@ -180,6 +216,28 @@ export default function SharingPauseDialog({
           </>
         )}
         <div className="flex flex-wrap justify-end gap-2">
+          {done &&
+            !self &&
+            after !== null &&
+            after.takeable > 0 &&
+            entrustedHosted() && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onClose();
+                  requestTakeover({
+                    roomId: view.roomId,
+                    holderUid: request.memberUid,
+                    dayKey: request.dayKey,
+                  });
+                }}
+                data-testid="sharing-pause-takeover"
+                className={`${dialogButton} bg-blue-600 text-white hover:bg-blue-700`}
+              >
+                {TAKEOVER_OPEN_LABEL}
+              </button>
+            )}
           {!done && (
             <button
               type="button"

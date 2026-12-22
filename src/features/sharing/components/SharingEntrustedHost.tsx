@@ -26,6 +26,7 @@ import {
 import {
   closeEntrustedWindow,
   closePlace,
+  closeTakeover,
   hostEntrusted,
   readEntrustedRequests,
   requestPlace,
@@ -36,6 +37,9 @@ import { useRoomHandoffs } from "../hooks/useSharingBridgeState";
 import { buttonClass } from "./sharingUi";
 
 const SharingPlaceScreen = React.lazy(() => import("./SharingPlaceScreen"));
+const SharingTakeoverScreen = React.lazy(
+  () => import("./SharingTakeoverScreen"),
+);
 
 export interface SharingEntrustedHostProps {
   roomId: string;
@@ -312,10 +316,11 @@ function EntrustedWindow({
 }
 
 /**
- * Draws the window of the items held in trust and the screen that decides
- * the place of received items, when they are asked for (`entrustedRequest`).
- * Mounted by the application while a shared event is open: both need the
- * items and the execute lists of the event.
+ * Draws the window of the items held in trust, the screen that decides the
+ * place of received items, and the screen that takes a paused member's list
+ * over, when they are asked for (`entrustedRequest`). Mounted by the
+ * application while a shared event is open: they need the items and the
+ * execute lists of the event.
  */
 const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
   roomId,
@@ -348,7 +353,9 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
   );
   const windowOpen = requests.window?.roomId === roomId;
   const place = requests.place?.roomId === roomId ? requests.place : null;
-  if (!windowOpen && !place) return null;
+  const takeover =
+    requests.takeover?.roomId === roomId ? requests.takeover : null;
+  if (!windowOpen && !place && !takeover) return null;
   return createPortal(
     <div>
       {windowOpen && (
@@ -397,6 +404,24 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
             compact={layoutMode === "smartphone"}
             fallbackFocusRef={fallbackFocus}
             onClose={closePlace}
+          />
+        </React.Suspense>
+      )}
+      {takeover && (
+        <React.Suspense fallback={null}>
+          <SharingTakeoverScreen
+            // Another member or day: a screen of its own, with its own choice.
+            key={`${takeover.holderUid}\n${takeover.dayKey}`}
+            roomId={roomId}
+            holderUid={takeover.holderUid}
+            dayKey={takeover.dayKey}
+            items={byId}
+            readPlaces={readDayPlaces}
+            revision={revision}
+            compact={layoutMode === "smartphone"}
+            fallbackFocusRef={fallbackFocus}
+            onClose={closeTakeover}
+            bridge={bridge}
           />
         </React.Suspense>
       )}

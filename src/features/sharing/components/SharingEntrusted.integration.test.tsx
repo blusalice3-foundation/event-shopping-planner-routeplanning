@@ -604,7 +604,11 @@ describe("the items held in trust", () => {
     await settle();
 
     expect(screen.queryByTestId("sharing-entrusted-window")).toBeNull();
-    expect(readEntrustedRequests()).toEqual({ window: null, place: null });
+    expect(readEntrustedRequests()).toEqual({
+      window: null,
+      place: null,
+      takeover: null,
+    });
     const panel = screen.getByTestId("sharing-sync-panel");
     expect(icon()).toHaveAttribute("aria-expanded", "true");
     expect(document.activeElement).toBe(

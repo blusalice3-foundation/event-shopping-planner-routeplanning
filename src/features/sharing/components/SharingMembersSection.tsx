@@ -20,7 +20,11 @@ import {
   pauseMemberButtonText,
 } from "../domain/pauseTexts";
 import type { RoomSyncView } from "../domain/syncState";
-import { pausedRemainingText } from "../domain/takeoverTexts";
+import {
+  pausedRemainingText,
+  TAKEOVER_ROUTE_LABEL,
+} from "../domain/takeoverTexts";
+import { entrustedHosted, requestTakeover } from "../hooks/entrustedRequest";
 import type { PauseRequest } from "./SharingPauseDialog";
 
 type MemberActions = Pick<SharingBridge, "clearPause">;
@@ -32,7 +36,9 @@ type MemberActions = Pick<SharingBridge, "clearPause">;
  * Where the room follows the pause marks, a member is a button: it opens the
  * member's marks, and from there a mark is set for the day on the screen or
  * taken off (SHR-TAKE-001, 002). This account's own entry works the same
- * way.
+ * way. Beside the mark of another member for the day on the screen, while
+ * something of the member's list is taken by nobody, a button opens the
+ * screen that takes the list over (SHR-TAKE-009).
  */
 export default function SharingMembersSection({
   view,
@@ -207,6 +213,28 @@ export default function SharingMembersSection({
                     </span>
                   )}
                 </span>
+                {opened.uid !== view.uid &&
+                  pause.dayKey === dayKey &&
+                  remaining !== undefined &&
+                  remaining.untaken > 0 &&
+                  entrustedHosted() && (
+                    <button
+                      type="button"
+                      className={buttonClassName}
+                      aria-disabled={!live}
+                      onClick={() => {
+                        if (!live) return;
+                        requestTakeover({
+                          roomId: view.roomId,
+                          holderUid: opened.uid,
+                          dayKey: pause.dayKey,
+                        });
+                      }}
+                      data-testid="sharing-takeover-open"
+                    >
+                      {TAKEOVER_ROUTE_LABEL}
+                    </button>
+                  )}
                 <button
                   type="button"
                   className={buttonClassName}

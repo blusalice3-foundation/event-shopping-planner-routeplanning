@@ -53,8 +53,25 @@ const hall = {
   ],
 };
 
+// The same map with its three spaces as cells of the sheet (a value and a
+// background), as a map read from a file has them: the map of the app draws
+// the cells of the sheet, and colours and numbers them.
+const noBorders = { top: null, right: null, bottom: null, left: null };
+const mapWithCells = {
+  ...map,
+  cells: [1, 2, 3].map((value) => ({
+    row: value + 1,
+    col: 2,
+    value,
+    backgroundColor: "#FFFFFF",
+    borders: noBorders,
+  })),
+};
+
 /** What a test adds to the event it restores. */
 export interface RestoredEventExtras {
+  /** The map has its spaces as cells of the sheet, which the map draws. */
+  mapCells?: boolean;
   /** More fields of each item (its number is 1 to 3), over the usual ones. */
   item?: (index: number) => Record<string, unknown>;
   /** Where the sheet of the event is, as the app saves it for an event. */
@@ -100,7 +117,9 @@ const backup = (
         }
       : {},
     dayModes: executeMode ? { [eventName]: { "1日目": "execute" } } : {},
-    mapData: withMap ? { [eventName]: forEachMapName(map) } : {},
+    mapData: withMap
+      ? { [eventName]: forEachMapName(extras.mapCells ? mapWithCells : map) }
+      : {},
     mapRotationSettings: {},
     routeSettings: {},
     hallDefinitions: withMap ? { [eventName]: forEachMapName([hall]) } : {},

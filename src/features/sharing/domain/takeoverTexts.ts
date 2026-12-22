@@ -12,6 +12,7 @@ import {
   type HandoffNames,
   type HandoffNotice,
 } from "./handoffTexts";
+import { describeSharingFailure, isSharingServerError } from "./serverErrors";
 
 /** In the name of the icon of the sync state (SHR-TAKE-004). */
 export const TAKEOVER_ICON_NOTE =
@@ -191,3 +192,75 @@ export const takeoverReturnedText = (count: number): string =>
   `${count}件を返し、あなたの実行リストから外しました。`;
 export const takeoverReturnFailedText = (count: number): string =>
   `${count}件は、返せませんでした。`;
+
+// ── the screen that takes a list over (SHR-TAKE-009, 010, 017) ────────────
+
+export const TAKEOVER_OPEN_LABEL = "残りを引き継ぐ";
+export const TAKEOVER_ROUTE_LABEL = "このルートを引き継ぐ";
+export const takeoverTitleText = (holder: string, dayKey: string): string =>
+  `${holder}の${dayKey}の残りを引き継ぐ`;
+export const TAKEOVER_LEAD_TEXT =
+  "引き継ぐアイテムを選んでください。引き継いだアイテムは、あなたの実行リストへ入り、ほかのメンバーには「取得済み」と表示されます。";
+/** `updated`, `seen`: the times as the screens write them ("10:42", "不明"). */
+export const takeoverTimesText = (
+  holder: string,
+  updated: string,
+  seen: string,
+): string => `${holder}のルートの最終更新 ${updated}／最終確認 ${seen}`;
+export const TAKEOVER_CAUTION_TEXT =
+  "送られていない購入の記録があると、二重に買うことがあります。";
+export const TAKEOVER_BY_LIST_LABEL = "一覧で選ぶ";
+export const TAKEOVER_BY_MAP_LABEL = "地図で選ぶ";
+export const takeoverAllLabel = (count: number): string => `全部（${count}件）`;
+/** The heading of a hall: its items that can be taken, and the taken ones. */
+export const takeoverHallLabel = (
+  name: string,
+  free: number,
+  taken: number,
+): string =>
+  `${name} ${free}件${taken > 0 ? `（ほかに、取得済み${taken}件）` : ""}`;
+export const takeoverHallToggleLabel = (name: string): string =>
+  `${name}のアイテムを表示`;
+export const takeoverTakenText = (taker: string): string =>
+  `取得済み（${taker}）`;
+export const TAKEOVER_OFFERED_TEXT =
+  "受け渡しの申し出があるので、引き継ぎでは飛ばします";
+export const takeoverSelectedText = (count: number): string =>
+  `選択中 ${count}件`;
+export const takeoverConfirmLabel = (count: number): string =>
+  `${count}件を引き継ぐ`;
+export const TAKEOVER_NOTHING_TEXT = "引き継げる残りは、ありません。";
+export const TAKEOVER_UNKNOWN_TEXT =
+  "残りを、まだ確かめられません。通信できる状態で、少し待ってください。";
+export const TAKEOVER_OFFLINE_TEXT = "通信できるときに行えます。";
+export const TAKEOVER_UNDO_LABEL = "元に戻す";
+export const takeoverUndoneText = (count: number): string =>
+  `引き継いだ${count}件を返し、元に戻しました。`;
+export const TAKEOVER_UNDO_NOTE_TEXT =
+  "実行リストか購入状態を変えるまで、元に戻せます。";
+export const TAKEOVER_MAP_HINT_TEXT =
+  "マスを押すと、そのスペースのアイテムを選ぶ・外すができます。番号のあるマスが、選択中です。";
+export const takeoverMapMissingText = (count: number): string =>
+  `地図に場所が無いアイテムが${count}件あります（一覧で選べます）。`;
+/** What a press on a space of the map did. */
+export const takeoverMapPressText = (
+  space: string,
+  count: number,
+  chosen: boolean,
+): string =>
+  `「${space}」の${count}件を、${chosen ? "選びました" : "外しました"}。`;
+export const takeoverMapNoneText = (space: string): string =>
+  `「${space}」に、引き継げるアイテムはありません（取得済み、または、受け渡しの申し出があります）。`;
+export const TAKEOVER_NO_HALL_TEXT = "ホール未定義";
+export const TAKEOVER_PART_TEXT =
+  "ほかのメンバーが先に引き継いだアイテムがあったため、一部だけを引き継ぎました。";
+export const TAKEOVER_CLOSE_LABEL = "閉じる";
+
+/** The sentence for a takeover, or a giving back, that was not done. */
+export function describeTakeoverFailure(error: unknown): string {
+  return isSharingServerError(error, "network")
+    ? TAKEOVER_OFFLINE_TEXT
+    : describeSharingFailure(error);
+}
+export const TAKEOVER_MAP_ZOOM_IN_LABEL = "地図を拡大";
+export const TAKEOVER_MAP_ZOOM_OUT_LABEL = "地図を縮小";

@@ -1810,8 +1810,8 @@ clientとemulator（`npm run test:sharing-client`。段4）:
 [protocol](./sharing-feature-protocol.md) 3.13、3.14、4.6、5.12。設計20章）。rulesとrulesの試験は、
 2026-12-23に作った（段1。下の「rules」の箇条は、作った試験の内容である。`npm run test:sharing-rules`は、
 409件が通った。印を外すことを更新へ改めた後の数である）。unitから後の箇条は、作る試験の計画である。
-段2で作った試験は、この節の末尾の「段2で作った試験」に書いた。それより後の段の試験は、まだ無い
-（`NOT AVAILABLE`）。作ったら、段ごとに、書き足す。
+段2から段4で作った試験は、この節の末尾の「段2で作った試験」「段3で作った試験」「段4で作った試験」に
+書いた。それより後の段の試験は、まだ無い（`NOT AVAILABLE`）。作ったら、段ごとに、書き足す。
 
 rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/tests/rules-pauses.test.mjs`と
 `rules-takeovers.test.mjs`。`package.json`の`test:sharing-rules`へ、pathを書き足す）:
@@ -1942,8 +1942,52 @@ account、test用project、Androidの実機での確認は、段8で、別の承
   2つの端末が同時に引き継いでも、1人だけ。`take`が`takeover`になる。元の申し出が終わる）。
 - E2E `tests/sharing-browser/sharing-pause.spec.ts`へ足した確認: 確認のdialogの残りの件数、member欄の
   件数、3つの画面の同期のiconの印（スマートフォンの幅で、切れずに見える）、印を外すと消える。
-- まだ無いもの（後の段）: 引き継ぐ画面のE2E、同時に引き継いだときの画面、方式A・B、本人が戻ったときの
-  確認、「まとめて返す」の画面、退出、remove、終了での片付け。
+- まだ無いもの（後の段）: 引き継ぐ画面のE2E、同時に引き継いだときの画面（どちらも、段4で作った。下）、
+  方式A・B、本人が戻ったときの確認、「まとめて返す」の画面、退出、remove、終了での片付け。
+
+段4で作った試験（2026-12-23。引き継ぐ画面。範囲を選ぶ、確定、同時の扱い、「元に戻す」）:
+
+- unit `src/features/sharing/domain/takeoverChoice.test.ts`（12件）: 残りを、hallごとに分ける（中断した
+  人の順、hallの無いitem、取得済みと申し出のある行の区別と件数）。選ばれているitem（初めは全部。取れなく
+  なった分は、選択から落ちる）。checkの3つの状態。まとめて選ぶ、外す。「元に戻す」の判定に使う値
+  （引き継いだitemを除いた並びと、購入状態で変わる。引き継いだitemの位置では変わらない）。
+- integration `src/features/sharing/components/SharingTakeover.integration.test.tsx`（偽のserverと、
+  同期のicon、受託アイテムのhostを、実際の組み合わせで描く。19件）:
+  - 入口: member欄の「このルートを引き継ぐ」（残りがある間だけ。自分の印と、全部が引き継がれた後には
+    出ない）。中断にした直後の「残りを引き継ぐ」（自分を中断にしたとき、残りが無いときは出ない）。開くと、
+    同期のpanelが閉じる。
+  - 選ぶ: 初めは全部が選ばれ、時刻と注意書きが出て、見出しへfocusが移る。hallを開く、1件を外す、hallの
+    check、「全部」のcheck、0件では確定できない。取得済みの行（名前、checkなし）。申し出のある行（理由、
+    checkなし。全部を引き継いでも、その申し出は、当事者のまま）。地図への切り替えと、マスでの選択。
+  - 引き継ぐ: 選んだitemが、自分の実行列へ入り、結果の文が出る。確定を押した後に、先に取られていたと
+    分かったときは、何も引き継がず、取れる分を示す。もう一度押すと、その分を引き継ぐ。印が外れた、
+    つながっていない、残りが無いときは、理由を出し、確定のbuttonが、押せない形になる。
+  - 「元に戻す」: 引き継いだ分が返り、実行列が前のとおりになり、範囲を選ぶ画面へ戻る。購入状態が
+    変わった後、実行列の並びが変わった後は、buttonが出ない。
+  - 名前と役割: dialogの名前、読み上げ用の領域が無いこと、axeの検査（選ぶ画面、hallを開いた状態、確定の
+    後）。Escapeと「閉じる」で閉じること。
+- integration `src/features/sharing/components/SharingTakeoverMap.integration.test.tsx`（地図の部品。
+  appの地図（`MapCanvas`）は、渡された値を取っておく作り物に置き換える。11件）: 地図へ渡すitem（残り
+  だけ）と、選んだitem。選んだマスごとに1つの番号（中断した人の順。同じマスは、1つ）。番号を描かせる
+  ための、1マスだけの区間（線は出ない）。場所が地図に無いitemの件数。拡大と縮小。マスを押すと、引き継げる
+  itemだけを、まとめて選ぶ・外す。取得済みのitemを含むマス、引き継げるitemが無いマス（理由の文）、
+  itemの無いマス、処理中。
+- E2E `tests/sharing-browser/sharing-takeover.spec.ts`（新しいspec。3つのbrowser、emulator、本物のrules。
+  1件）: 中断にした直後の表示から開く。dialogの名前、focus、時刻と注意書き。hallを開き、keyboardで
+  1件を外す。地図へ切り替えると、地図が描かれ、選んだマスに番号が出る（canvasの色を数えて確かめる）。
+  地図のマスを押して、選ぶ、外す。1件を引き継ぐ（serverの記録、自分の実行列、ほかの人への通知）。「元に
+  戻す」（記録が`cancelled`になり、実行列から外れる）。Escapeで閉じる。スマートフォンの幅（375×700）で、
+  member欄の入口から開き、一覧と地図と確定のbuttonが、幅と高さに収まる。全部を引き継ぐと、同期のiconの
+  印が消え、member欄に「全部、引き継がれています」と出て、入口が消える。
+- 試験の作りの変更: 3つのbrowserのroomを作る手順を、`tests/sharing-browser/sharingRoomOfThree.ts`へ
+  取り出した（`sharing-pause.spec.ts`と共用。試験の内容は、変えていない）。試験用の地図は、マスの中身が
+  空で、appの地図が何も描かないので、マスのある地図を選べるようにした（`sharingDevices.ts`の
+  `mapCells`。指定しない既存のspecの地図は、変わらない）。
+- 既存の試験の期待の変更（1件）: `SharingEntrusted.integration.test.tsx`の「何も開いていない」の値に、
+  引き継ぐ画面の求め（`takeover: null`）が増えた。動きは、同じである。
+- まだ無いもの（後の段）: 方式A・Bと、方式を選ぶ画面。「元に戻す」で、並びを前へ戻すこと（段5。段4は、
+  hallの最後へ入れるので、返すだけで戻る）。本人が戻ったときの確認、「まとめて返す」の画面、退出、
+  remove、終了での片付け。送受信を担当していないtabでの、引き継ぐ画面。
 
 ### 6.3 feature gate
 

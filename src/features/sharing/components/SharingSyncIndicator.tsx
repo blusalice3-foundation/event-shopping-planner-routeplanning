@@ -414,7 +414,9 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     subscribeEntrusted,
     () => {
       const asked = readEntrustedRequests();
-      return asked.window !== null || asked.place !== null;
+      return (
+        asked.window !== null || asked.place !== null || asked.takeover !== null
+      );
     },
     () => false,
   );
