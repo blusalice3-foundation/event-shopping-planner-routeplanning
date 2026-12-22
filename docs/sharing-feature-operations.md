@@ -1856,3 +1856,60 @@ host（PC）のニックネームは「ほすと」、member（Android）は「�
     rehearsalは、room 3つで、読取746、書込289、削除182だった）。画面の集計が遅れているか、表示の期間が
     違う見込みである。確認の分を含む値は、時間をおいて（翌日など）、利用者が読み直す。
   - 無料枠（1日に、読取50,000、書込20,000、削除20,000）に対しては、どちらの値でも、小さい。
+
+## 16. `sharing-fs-v4`への切り替え（案。2026-12-23）
+
+中断したmemberのrouteの引き継ぎ（要件4.16）は、server契約を`sharing-fs-v4`にする
+（[protocol](./sharing-feature-protocol.md)の冒頭）。この章は、案であり、ここに書いた手順は、どれも
+実行していない。rulesもclientも、まだ`sharing-fs-v3`のままである（2026-12-23）。
+
+### 16.1 前提と、決まっていること
+
+- productionは、`sharing-fs-v3`で動いている（15.8）。
+- 切り替えの手順は、15章（`sharing-fs-v2`から`sharing-fs-v3`へ）の手順を元にする。時期は、実装と確認が
+  終わった後に、共有を使っていない時を、利用者が決める（`SHR-DEC-205`）。
+- 公開は、引き継ぎの全部（距離の計算まで）がそろってから、1回で行う（`SHR-DEC-224`）。
+- 15章の、その回だけの決定（test用projectで先に通さない`SHR-DEC-161`、残ったroomを切り替えの後に終了する
+  `SHR-DEC-163`）を、今回も同じにするかは、切り替えの時に、利用者が決める。
+
+### 16.2 何が変わるか（`sharing-fs-v3`から）
+
+- rules: 中断の印の文書（`pauses`）のmatchを足す。申し出の文書（`handoffs`）に、`kind`の値`takeover`と、
+  field `holderKept`を足し、遷移を広げる（protocol 3.13、3.14、4.6）。index定義は、変えない見込みである
+  （段1で確かめる）。
+- 古いclient（`sharing-fs-v3`）: `protocolVersions`から外れるので、共有が止まり、appの更新を求められる。
+- 開いている`sharing-fs-v3`のroom: 切り替えの後、新しいclientからは、続けられない（読めるが、書けない。
+  申し出の文書に`holderKept`が無いので、申し出の更新も通らない）。roomは、移行しない。
+- 端末: 共有専用のdatabaseに、尋ねた記録の控えを足す（設計20.7）。databaseのversionを上げるかどうかは、
+  段3で決める。
+
+### 16.3 手順（案）
+
+15.3の表と同じ順で行う。違う所だけを書く。
+
+- 0-3: production用のscript（15.3の追記）を、`sharing-fs-v4`のrulesを置く形へ改める（比べるcommit、3行目の
+  版、あるべきmatchの名前に、`pauses`を足す）。戻し用に、`sharing-fs-v3`のrules（15.8で置いたもの。688行、
+  SHA-256が`a621be98`で始まる）を置くcommandを足す。
+- 4: `sharing-fs-v4`のrulesを置く。5: `protocolVersions`を、`["sharing-fs-v4"]`にする。
+- 8の確認に、足すもの: 中断の印を付ける・外す、引き継ぐ（方式AとB）、もう1台の通知と「取得済み」、
+  本人が戻ったときの確認、「まとめて返す」。
+- 9の注意: `sharing-fs-v4`のroomには、中断の印の文書（`pauses`）がある。終了の途中で止まったroomには、
+  残ることがある（11章の「consoleでの削除の手順」に、`pauses`を足す）。
+
+### 16.4 戻し方
+
+15.4と同じ考え方である。
+
+- rulesを置く前: 何も変わっていない。
+- rulesを置いてから、gateを開くまで: `sharing-fs-v3`のrulesを置き直し、`protocolVersions`を
+  `["sharing-fs-v3"]`へ戻し、直前のclientを配信し直してから、gateを開く。
+- gateを開いた後（v4のroomが作られた後）: v3のrulesは、`holderKept`を持つ申し出の文書の更新を拒否し、
+  中断の印の文書は、読み書きとも通さない。戻す前に、gateを閉じ、v4のroomを終了してもらう。
+- どの場合も、outboxと端末のeventは消さない（7.2）。
+
+### 16.5 決まっていない点と、確かめていないこと
+
+- 切り替えの日時（利用者が決める）。test用projectで、先に通すかどうか（利用者が決める）。
+- `sharing-fs-v4`のrulesは、まだ書いていない。emulatorでも、実際のFirestoreでも、確かめていない。
+- 読み書きの回数（中断の印の監視、引き継ぎの記録のbatch）は、測っていない。段8で、emulatorで測り、
+  8.6へ足す。
