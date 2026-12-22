@@ -854,8 +854,8 @@ rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、�
 ## 19. 中断したmemberのrouteの引き継ぎ
 
 2026-12-23に、作ると決めた（要件4.16。server契約は`sharing-fs-v4`）。rulesは段1で、中断の印を付ける、
-外すまでのclientと試験は段2で作った（実行計画11.40）。段3から後は、まだ無い。下の表は、作る試験の計画で
-ある。状態は、行の試験が全部そろうまで、`NOT AVAILABLE`とする。そろった行は、`NOT RUN`（release候補では、
+外すまでのclientと試験は段2で、引き継ぎの記録の読み書きと端末の出し入れは段3で作った（実行計画11.40）。
+段4から後は、まだ無い。下の表は、作る試験の計画である。状態は、行の試験が全部そろうまで、`NOT AVAILABLE`とする。そろった行は、`NOT RUN`（release候補では、
 まだ判定していない）へ改める。段ごとに作った試験の名前は、表の下に書き足す。列の読み方は、17章と同じで
 ある（期待結果は、検証計画6.2g）。性能は、距離の計算の時間だけを、診断として測る（`SHR-DEC-206`。合格の
 判定には使わない）。
@@ -873,18 +873,18 @@ rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、�
 | `SHR-TAKE-009` | 6.2g     | `A-TAKE-009`: integration（一覧と地図、全部・hall・item・マスの選択、取得済み、注意書き）、E2E（新規のspec。スマートフォンの幅）                                                  | `M-TAKE-009`: 実際の地図で、範囲を選ぶ（利用者）             | sharing-fs-v4（段4）       | `NOT AVAILABLE` |
 | `SHR-TAKE-010` | 6.2g     | `A-TAKE-010`: emulator（同時の引き継ぎ）、integration（取れる分の確認、0件、印が外れたとき）                                                                                      | ―                                                            | sharing-fs-v4（段3、4）    | `NOT AVAILABLE` |
 | `SHR-TAKE-011` | 6.2g     | `A-TAKE-011`: rules（`take`から`takeover`へ）、unit（`handoffs.test.ts`。飛ばす申し出、引き継ぎの中で受ける申し出）、integration（件数と理由）                                    | ―                                                            | sharing-fs-v4（段1、3、4） | `NOT AVAILABLE` |
-| `SHR-TAKE-012` | 6.2g     | `A-TAKE-012`: rules（引き継いだ人による`done`）、emulator、unit（`handoffs.test.ts`）                                                                                             | ―                                                            | sharing-fs-v4（段1、3）    | `NOT AVAILABLE` |
+| `SHR-TAKE-012` | 6.2g     | `A-TAKE-012`: rules（引き継いだ人による`done`）、emulator、unit（`takeovers.test.ts`）                                                                                            | ―                                                            | sharing-fs-v4（段1、3）    | `NOT RUN`       |
 | `SHR-TAKE-013` | 6.2g     | `A-TAKE-013`: unit（新規の`takeoverOrder.test.ts`。方式A、B、まとまり、時間の上限）、integration（計算の間も操作できる）                                                          | `M-TAKE-013`: 実際の地図で、入れた順を確かめる（利用者）     | sharing-fs-v4（段5）       | `NOT AVAILABLE` |
 | `SHR-TAKE-014` | 6.2g     | `A-TAKE-014`: unit（`takeoverOrder.test.ts`。始点、場所が無いitem、地図が無い日、新しいhall）、integration（始点を選ぶbutton、hallの順）                                          | ―                                                            | sharing-fs-v4（段5）       | `NOT AVAILABLE` |
 | `SHR-TAKE-015` | 6.2g     | `A-TAKE-015`: unit（`takeoverOrder.test.ts`。ずれ）、integration（要約と一覧、地図での確認）                                                                                      | ―                                                            | sharing-fs-v4（段5）       | `NOT AVAILABLE` |
 | `SHR-TAKE-016` | 6.2g     | `A-TAKE-016`: unit（`handoffs.test.ts`。受託アイテム、誰の操作で済んでも外れる）、integration（「託 残りN」）                                                                     | ―                                                            | sharing-fs-v4（段3）       | `NOT AVAILABLE` |
 | `SHR-TAKE-017` | 6.2g     | `A-TAKE-017`: integration（「元に戻す」。次の変更で消える）、unit（前の並びへ戻す）                                                                                               | ―                                                            | sharing-fs-v4（段4）       | `NOT AVAILABLE` |
 | `SHR-TAKE-018` | 6.2g     | `A-TAKE-018`: integration（外す・「受託を終える」の確認、断ると外さない、つながっていないとき）                                                                                   | ―                                                            | sharing-fs-v4（段6）       | `NOT AVAILABLE` |
-| `SHR-TAKE-019` | 6.2g     | `A-TAKE-019`: unit（`routeView.test.ts`。引き継がれた分を除く）                                                                                                                   | ―                                                            | sharing-fs-v4（段3）       | `NOT AVAILABLE` |
+| `SHR-TAKE-019` | 6.2g     | `A-TAKE-019`: unit（`routeView.test.ts`。引き継がれた分を除く）、integration（回る順番の表示）                                                                                    | ―                                                            | sharing-fs-v4（段3）       | `NOT RUN`       |
 | `SHR-TAKE-020` | 6.2g     | `A-TAKE-020`: unit（`handoffs.test.ts`。尋ねる対象、控え）、rules（`holderKept`）、integration（一覧、2つのbutton、印を外す、増えた分）、E2E（新規のspec）                        | `M-TAKE-020`: 実際の端末で、戻ったときの確認を見る（利用者） | sharing-fs-v4（段1、6）    | `NOT AVAILABLE` |
 | `SHR-TAKE-021` | 6.2g     | `A-TAKE-021`: rules（返す。印の有無によらない）、emulator（返した分を別の人が引き継ぐ）、unit（入れ直しの判断）、integration（一部だけ返す）                                      | ―                                                            | sharing-fs-v4（段1、6）    | `NOT AVAILABLE` |
 | `SHR-TAKE-022` | 6.2g     | `A-TAKE-022`: unit（申し出の一覧の差からの通知。まとめ方、件数）、integration                                                                                                     | ―                                                            | sharing-fs-v4（段3）       | `NOT AVAILABLE` |
-| `SHR-TAKE-023` | 6.2g     | `A-TAKE-023`: rules（印が無いと作れない。済んだ記録は残る）、unit                                                                                                                 | ―                                                            | sharing-fs-v4（段1、3）    | `NOT AVAILABLE` |
+| `SHR-TAKE-023` | 6.2g     | `A-TAKE-023`: rules（印が無いと作れない。済んだ記録は残る）、unit、emulator（印が外れた後の、返す、`done`）                                                                       | ―                                                            | sharing-fs-v4（段1、3）    | `NOT RUN`       |
 | `SHR-TAKE-024` | 6.2g     | `A-TAKE-024`: emulator（退出、remove、終了での削除。付けた人の退出では残る）、integration（確認の文の件数）                                                                       | ―                                                            | sharing-fs-v4（段7）       | `NOT AVAILABLE` |
 | `SHR-TAKE-025` | 6.2g     | `A-TAKE-025`: rules（hostへの印）、integration（hostだけの操作は、引き継いだ人に出ない）                                                                                          | ―                                                            | sharing-fs-v4（段1、2）    | `NOT AVAILABLE` |
 | `SHR-TAKE-026` | 6.2g     | `A-TAKE-026`: unit（つながっていないときに断る）、integration（押せない形と理由、送受信を担当していないtab）                                                                      | ―                                                            | sharing-fs-v4（段2、3）    | `NOT AVAILABLE` |
@@ -896,5 +896,13 @@ rehearsalで見つけた点の決定（`SHR-DEC-142`〜`149`。2026-12-20に、�
 `SHR-ROUTE-008`、`SHR-LIFE-002`、`SHR-LIFE-009`、`SHR-LIFE-010`（退出、remove、終了での削除）、
 `SHR-UX-004`、`SHR-UX-008`（同期のiconとpanel）、`SHR-SEC-005`、`SHR-SEC-006`（文面とread）、
 `SHR-NFR-004`（protocol version）、`SHR-NFR-010`、`SHR-NFR-011`（性能未確認）。
+
+段3で作った試験（2026-12-23。内容は、検証計画6.2gの「段3で作った試験」）: unit `domain/takeovers.test.ts`、
+`data/sharingSync.takeovers.test.ts`、`domain/routeView.test.ts`、integration
+`components/SharingPauses.integration.test.tsx`、`components/SharingRouteViewButton.integration.test.tsx`、
+emulator `data/sharingTakeover.emulator.test.ts`、E2E `tests/sharing-browser/sharing-pause.spec.ts`。
+表の「unit（`handoffs.test.ts`）」のうち、引き継ぎの分は、`takeovers.test.ts`に置いた。`SHR-TAKE-004`
+（同期のiconの印）、`007`、`008`、`010`、`011`、`016`、`022`、`026`は、段3の分の試験はできたが、行の
+残りの試験（引き継ぐ画面のintegrationとE2E）が、まだ無いので、`NOT AVAILABLE`のままとする。
 
 決定（`SHR-DEC-164`〜`225`）と、要件の行の対応は、要件4.16の各行の末尾にある。

@@ -13,6 +13,7 @@ import {
 } from "../domain/memberDisplay";
 import { routeOfDay, toViewedRoute } from "../domain/routeView";
 import {
+  useRoomHandoffs,
   useRoomMembers,
   useRoomWatchedRoutes,
   useWatchedRoutes,
@@ -160,6 +161,9 @@ const SharingRouteViewButton: React.FC<SharingRouteViewButtonProps> = ({
   // Everyone: what is known about the route of each other member, in the
   // order of the room. That order is also the kind of the member's line.
   const watched = useRoomWatchedRoutes(roomId, all, bridge);
+  // What somebody took over from a member is left out of that member's
+  // line and list (SHR-TAKE-019).
+  const takenOver = useRoomHandoffs(roomId, bridge)?.takenOver;
   const layers = React.useMemo(
     () =>
       all
@@ -171,12 +175,18 @@ const SharingRouteViewButton: React.FC<SharingRouteViewButtonProps> = ({
               pattern,
               waiting: received === undefined || received === null,
               viewed: route
-                ? toViewedRoute(route, { day, items, mapData, hallDefinitions })
+                ? toViewedRoute(route, {
+                    day,
+                    items,
+                    mapData,
+                    hallDefinitions,
+                    takenOver: takenOver?.get(entry.uid),
+                  })
                 : null,
             };
           })
         : [],
-    [all, day, hallDefinitions, items, mapData, others, watched],
+    [all, day, hallDefinitions, items, mapData, others, takenOver, watched],
   );
   const shownCount = layers.filter((layer) => layer.viewed).length;
   const waitingCount = layers.filter((layer) => layer.waiting).length;
@@ -187,9 +197,15 @@ const SharingRouteViewButton: React.FC<SharingRouteViewButtonProps> = ({
   const viewed = React.useMemo(
     () =>
       memberUid !== null && route
-        ? toViewedRoute(route, { day, items, mapData, hallDefinitions })
+        ? toViewedRoute(route, {
+            day,
+            items,
+            mapData,
+            hallDefinitions,
+            takenOver: takenOver?.get(memberUid),
+          })
         : null,
-    [day, hallDefinitions, items, mapData, memberUid, route],
+    [day, hallDefinitions, items, mapData, memberUid, route, takenOver],
   );
 
   // What is known about the route on the screen: in short on the button,
@@ -208,6 +224,10 @@ const SharingRouteViewButton: React.FC<SharingRouteViewButtonProps> = ({
       }（その後の変更が、まだ届いていないことがあります）。${
         viewed.missingItemCount > 0
           ? `この端末で場所を決められないアイテムが${viewed.missingItemCount}件あり、地図と一覧には出ていません。`
+          : ""
+      }${
+        viewed.takenOverCount > 0
+          ? `ほかのメンバーが引き継いだ${viewed.takenOverCount}件は、出していません。`
           : ""
       }`;
     }

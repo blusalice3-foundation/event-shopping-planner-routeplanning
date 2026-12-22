@@ -154,6 +154,29 @@ export type HandoffWriteResult =
   /** Not an offer anybody can make; nothing was sent. */
   | { outcome: "invalid" };
 
+/** The items of one paused member's execute list of one day to take over. */
+export interface TakeoverRequest {
+  holderUid: string;
+  dayKey: string;
+  /** The holder's pause mark of that day (`pauseIdOf`). */
+  pauseId: string;
+  /** At most `TAKEOVER_BATCH_LIMIT`. */
+  itemIds: readonly string[];
+}
+
+/** What taking items over came to. All of them are taken, or none. */
+export type TakeoverWriteResult =
+  /**
+   * Every item is taken by this request, or was this account's already:
+   * the documents, those written without the server's times.
+   */
+  | { outcome: "written"; handoffs: HandoffDocument[] }
+  /**
+   * Nothing was written: the mark does not stand (`paused` false), or an
+   * item cannot be taken any more. `entries`: the documents as read.
+   */
+  | { outcome: "changed"; paused: boolean; entries: HandoffEntry[] };
+
 /** A pause mark; `pause` null when it is not in the known shape. */
 export interface PauseEntry {
   pauseId: string;
@@ -409,6 +432,18 @@ export interface SharingServerApi {
     handoffId: string,
     step: HandoffStep,
   ): Promise<HandoffWriteResult>;
+  /**
+   * `uid` takes items of a paused member's execute list over, as one
+   * transaction (protocol 5.12): the mark and the document of each item are
+   * read first; then every record is written, or nothing is. A write that
+   * loses against another one may be rejected instead, as with
+   * `changeHandoff`.
+   */
+  takeOverItems(
+    roomId: string,
+    uid: string,
+    request: TakeoverRequest,
+  ): Promise<TakeoverWriteResult>;
   /** By a party of each handoff, or by the host. */
   deleteHandoffs(roomId: string, handoffIds: readonly string[]): Promise<void>;
 

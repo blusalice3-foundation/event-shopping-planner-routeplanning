@@ -1715,16 +1715,21 @@ export function createSharingSync(
       return true;
     }
     const seen = new Map<string, ShoppingItem>();
+    // What is left of a paused member's list is counted from the purchase
+    // states this device holds (protocol 5.12).
+    let purchaseMoved = false;
     for (const item of list) {
       seen.set(item.id, item);
-      if (startup || room.lastSeen.get(item.id) !== item)
-        evaluate(room, item.id, item, startup);
+      const last = room.lastSeen.get(item.id);
+      if (last?.purchaseStatus !== item.purchaseStatus) purchaseMoved = true;
+      if (startup || last !== item) evaluate(room, item.id, item, startup);
     }
     for (const itemId of startup ? room.items.keys() : room.lastSeen.keys())
       if (!seen.has(itemId)) evaluate(room, itemId, null, startup);
     room.lastSeen = seen;
     room.lastList = list;
     pruneAdmitted(room, startup);
+    if (purchaseMoved) room.handoffs?.changed();
     publish();
     return true;
   };
@@ -2862,6 +2867,26 @@ export function createSharingSync(
                 )
               : null;
           },
+          routeItems: (memberUid, dayKey) => {
+            if (memberUid === room.uid) {
+              const source = dependencies.shared?.application.readEventMaps(
+                room.eventName,
+              );
+              return source
+                ? (buildSharedRoute(source, dayKey)?.itemIds ?? [])
+                : null;
+            }
+            const routes = room.shared?.routes().watched.get(memberUid);
+            return routes
+              ? (routes.find((route) => route.dayKey === dayKey)?.itemIds ?? [])
+              : null;
+          },
+          // What this device holds of the item, with its own changes that
+          // are not sent yet (the saved items, as last looked at).
+          purchaseStatus: (itemId) =>
+            room.lastSeen.get(itemId)?.purchaseStatus ?? null,
+          pauses: () =>
+            [...(room.pauses?.view()?.byMember.values() ?? [])].flat(),
           refusalCause: (error, counterpartUid) =>
             handoffRefusal(room, error, counterpartUid),
         },
@@ -2881,8 +2906,12 @@ export function createSharingSync(
         listenerFailed: (error) => void connectionFailed(room, error),
         members: () => (room.membersKnown ? room.members : null),
         days: () => room.shared?.sharedDays() ?? null,
-        // What a paused member holds is not hidden by the filter.
-        marksChanged: () => schedulePlacements(room, 0),
+        // What a paused member holds is not hidden by the filter, and what
+        // is left of that member's list is counted (protocol 5.12).
+        marksChanged: () => {
+          schedulePlacements(room, 0);
+          room.handoffs?.changed();
+        },
         refusalCause: async (error, memberUid) => {
           const cause = await handoffRefusal(room, error, memberUid);
           return cause.code === "handoff_target_gone"
@@ -3309,6 +3338,14 @@ export function createSharingSync(
       Promise.reject(handoffsUnavailable()),
     clearPause: (roomId, memberUid, dayKey) =>
       rooms.get(roomId)?.pauses?.clear(memberUid, dayKey) ??
+      Promise.reject(handoffsUnavailable()),
+    remainingOf: (roomId, memberUid, dayKey) =>
+      rooms.get(roomId)?.handoffs?.remainingOf(memberUid, dayKey) ?? null,
+    takeOver: (roomId, holderUid, dayKey, itemIds) =>
+      rooms.get(roomId)?.handoffs?.takeOver(holderUid, dayKey, itemIds) ??
+      Promise.reject(handoffsUnavailable()),
+    giveBackTakeovers: (roomId, handoffIds) =>
+      rooms.get(roomId)?.handoffs?.giveBack(handoffIds) ??
       Promise.reject(handoffsUnavailable()),
     keepEntrusted: (roomId, kept) =>
       rooms.get(roomId)?.handoffs?.keepEntrusted(kept),

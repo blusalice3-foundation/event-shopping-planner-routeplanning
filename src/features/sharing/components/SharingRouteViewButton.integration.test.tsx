@@ -727,6 +727,60 @@ describe("a received route", () => {
     );
   });
 
+  // SHR-TAKE-019: 引き継がれた分は、中断した人の線と一覧から除く。
+  it("leaves out what another member took over from the member, and says how many", () => {
+    const watched = new Map([
+      [
+        BEE.uid,
+        [
+          routeOf(DAY1, ["c", "a", "b"], {
+            hallVisitLists: [{ group: east, itemIds: ["b", "a"] }],
+          }),
+        ],
+      ],
+    ]);
+    const taken = (
+      takenOver: ReadonlyMap<string, ReadonlySet<string>>,
+    ): RoomSyncView => ({
+      ...roomOf([ME, BEE, CEE], watched),
+      handoffs: {
+        source: "live",
+        asOf: null,
+        incoming: [],
+        outgoing: [],
+        entrusted: [],
+        leaving: new Set(),
+        openByItem: new Map(),
+        paused: [],
+        takenOver,
+        people: new Map(),
+        refused: { handoff_already_settled: 0, handoff_target_gone: 0 },
+      },
+    });
+    const { publish, shown } = renderButton();
+    press();
+    // What was taken over from someone else does not touch this line.
+    publish(taken(new Map([[CEE.uid, new Set(["a"])]])));
+    expect(shown()?.executeItemIds).toEqual(["c", "a", "b"]);
+    expect(shown()?.list?.note).not.toContain("引き継いだ");
+
+    publish(taken(new Map([[BEE.uid, new Set(["a"])]])));
+    expect(shown()?.executeItemIds).toEqual(["c", "b"]);
+    expect(shown()?.hallRouteSettings.hallVisitLists).toEqual([
+      { hallId: encodeHallGroup(east), itemIds: ["b"] },
+    ]);
+    expect(stateText()).toBe("2件");
+    expect(shown()?.list?.note).toMatch(/^2件。/);
+    expect(shown()?.list?.note).toContain(
+      "ほかのメンバーが引き継いだ1件は、出していません。",
+    );
+    expect(shown()?.list?.note).not.toContain("場所を決められない");
+
+    // Given back (or dealt with): the item is on the line again.
+    publish(taken(new Map()));
+    expect(shown()?.executeItemIds).toEqual(["c", "a", "b"]);
+  });
+
   it("says nothing of missing items while every item of the route is held", () => {
     const { publish, shown } = renderButton();
     press();

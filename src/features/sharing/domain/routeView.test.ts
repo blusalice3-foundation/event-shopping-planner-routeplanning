@@ -124,8 +124,44 @@ describe("toViewedRoute", () => {
       executeItemIds: ["a", "b"],
       hallRouteSettings: { hallOrder: [], hallVisitLists: [] },
       missingItemCount: 0,
+      takenOverCount: 0,
       updatedAt: null,
     });
+  });
+
+  // SHR-TAKE-019: what somebody took over is not on this member's line.
+  it("leaves out the items somebody took over, without counting them as missing", () => {
+    const group: SharedHallGroup = {
+      hall: { kind: "map", mapKey: MAP_1, hallId: "h1" },
+      priority: "none",
+    };
+    const received = route({
+      itemIds: ["a", "gone", "b", "c"],
+      hallVisitLists: [{ group, itemIds: ["b", "a", "c"] }],
+    });
+    const viewed = toViewedRoute(
+      received,
+      // `gone` is not on this device, `other` is not in the route.
+      context({ takenOver: new Set(["b", "gone", "other"]) }),
+    );
+    expect(viewed.executeItemIds).toEqual(["a", "c"]);
+    expect(viewed.hallRouteSettings.hallVisitLists).toEqual([
+      { hallId: '@hall:["map","1日目マップ","h1"]', itemIds: ["a", "c"] },
+    ]);
+    expect(viewed.takenOverCount).toBe(1);
+    // gone, and c (its block is not on the map).
+    expect(viewed.missingItemCount).toBe(2);
+    // The route itself is not changed.
+    expect(received.itemIds).toEqual(["a", "gone", "b", "c"]);
+  });
+
+  it("draws the whole route when nothing of it is taken over", () => {
+    const viewed = toViewedRoute(
+      route({ itemIds: ["a", "b"] }),
+      context({ takenOver: new Set(["x"]) }),
+    );
+    expect(viewed.executeItemIds).toEqual(["a", "b"]);
+    expect(viewed.takenOverCount).toBe(0);
   });
 
   it("names the hall groups as this device names its own", () => {

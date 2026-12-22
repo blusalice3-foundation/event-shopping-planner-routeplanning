@@ -1911,6 +1911,40 @@ account、test用project、Androidの実機での確認は、段8で、別の承
 - まだ無いもの（後の段）: 残りの件数、同期のiconの印、「残りを引き継ぐ」、操作の後の確認、「退出する」の
   確認の「中断する」、退出、remove、終了での印の片付け。
 
+段3で作った試験（2026-12-23。引き継ぎの記録の読み書きと、端末の出し入れ。引き継ぐ画面は、まだ無い）:
+
+- unit `src/features/sharing/domain/takeovers.test.ts`（43件）: 記録を読む（`holderKept`は`takeover`
+  だけ）。引き継ぐ書込の判断（新しい文書、終わった申し出の開き直し、自分の`take`を変える、答えられる
+  `give`を受ける、ほかの`open`の申し出は当事者に任せる、自分の分は引き継げない）。返す、「全部残す」、
+  `done`、`finish`の判断。端末の出し入れ（引き継いだ人は入れる、持ち主は外さない）。受託アイテムの一覧。
+  持ち主ごとの、引き継がれているitem。中断した人が受託中だった申し出を終える対象。残りの計算（済んだ
+  itemを除く、取得済み、返された分を足す、飛ばす申し出）。100件ずつに分ける。通知（最初の一覧からは
+  言わない、人と持ち主と日ごとに1つ、返した、「全部残す」、`take`が変わった）。件数の文。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`（偽のserver。16件）: 残りの件数が、全部の
+  端末に出る（持ち主が買うと減る、印が外れると出ない、つながっていないと分からない）。引き継ぐと、記録が
+  でき、自分の実行列へ入る。ほかの人へ、1回、残りと一緒に通知する。先に取られた、印が外れたときは、
+  何も取らない。つながっていないときは断り、貯めない。自分の分は断る。`open`の申し出の扱い。印が
+  付いたら、自分の`take`が`takeover`になる。誰が済ませても`done`になる。中断した人が受託中だった
+  申し出を終える。返す（記録が終わり、実行列から外れ、もう一度引き継げる。前からあったitemは残る。
+  印が外れた後も返せる。ほかの人は返せない）。
+- unit `src/features/sharing/domain/routeView.test.ts`へ足した場合（2件）: 引き継がれたitemを、線と
+  訪問先から除き、「場所を決められない」には数えない。routeは変えない。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`へ足した場合（5件）:
+  確認のdialogの残りの件数（ほかの人、自分、0件）、member欄の印の行の件数、同期のiconの印（表示中の
+  日だけ。日のtabでないときは、どの日でも）。
+- integration `src/features/sharing/components/SharingRouteViewButton.integration.test.tsx`へ足した場合
+  （1件）: ほかの人が引き継いだ分を、その人の回る順番から除き、件数を説明に出す。返されたら、戻る。
+- emulator `src/features/sharing/data/sharingTakeover.emulator.test.ts`（本物のrules。11件。
+  `package.json`の`test:sharing-client`へ、pathを書き足した）: clientの書込で、まとめて引き継ぐ。印が
+  無い、1件でも取られているときは、何も書かない。終わった文書、自分の`take`、答えられる`give`。
+  「全部残す」、返す、引き継ぎ直す。印が外れた後の、返す、`done`。中断した人が受託中だった申し出を
+  終えられるのは、引き継いだ後だけ。100件は通り、101件は断る。同期（実行列へ入る、通知、`done`、返す。
+  2つの端末が同時に引き継いでも、1人だけ。`take`が`takeover`になる。元の申し出が終わる）。
+- E2E `tests/sharing-browser/sharing-pause.spec.ts`へ足した確認: 確認のdialogの残りの件数、member欄の
+  件数、3つの画面の同期のiconの印（スマートフォンの幅で、切れずに見える）、印を外すと消える。
+- まだ無いもの（後の段）: 引き継ぐ画面のE2E、同時に引き継いだときの画面、方式A・B、本人が戻ったときの
+  確認、「まとめて返す」の画面、退出、remove、終了での片付け。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。

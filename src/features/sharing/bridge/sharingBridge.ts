@@ -15,6 +15,11 @@ import type {
   HandoffStep,
 } from "../domain/handoffs";
 import type { PauseDocument } from "../domain/pauses";
+import type {
+  GiveBackOutcome,
+  MemberRemaining,
+  TakeoverOutcome,
+} from "../domain/takeovers";
 import {
   sharedItemAdditionsBlockedReason,
   sharedItemChangeBlockedReason,
@@ -218,6 +223,27 @@ export interface SharingBridge {
     memberUid: string,
     dayKey: string,
   ): Promise<PauseDocument | null>;
+  /**
+   * What is left of a member's execute list of a day (SHR-DEC-179); null
+   * while it is not known. Taking items of a paused member over, and giving
+   * them back (SHR-TAKE-007 to 012, 021): like the steps of a handoff, only
+   * by the tab in charge while its room is connected.
+   */
+  remainingOf(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): MemberRemaining | null;
+  takeOver(
+    roomId: string,
+    holderUid: string,
+    dayKey: string,
+    itemIds: readonly string[],
+  ): Promise<TakeoverOutcome>;
+  giveBackTakeovers(
+    roomId: string,
+    handoffIds: readonly string[],
+  ): Promise<GiveBackOutcome>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last;
    * null when it changed none of them (SHR-DEC-114).
@@ -536,6 +562,12 @@ export function createSharingBridge(
       sync?.setPause(roomId, memberUid, dayKey) ?? noSession(),
     clearPause: (roomId, memberUid, dayKey) =>
       sync?.clearPause(roomId, memberUid, dayKey) ?? noSession(),
+    remainingOf: (roomId, memberUid, dayKey) =>
+      sync?.remainingOf(roomId, memberUid, dayKey) ?? null,
+    takeOver: (roomId, holderUid, dayKey, itemIds) =>
+      sync?.takeOver(roomId, holderUid, dayKey, itemIds) ?? noSession(),
+    giveBackTakeovers: (roomId, handoffIds) =>
+      sync?.giveBackTakeovers(roomId, handoffIds) ?? noSession(),
     lastPurchaseChangedItem: (roomId, itemIds) =>
       sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
     keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),

@@ -12,6 +12,11 @@ import type {
   RoomHandoffView,
 } from "./handoffs";
 import type { PauseDocument, RoomPauseView } from "./pauses";
+import type {
+  GiveBackOutcome,
+  MemberRemaining,
+  TakeoverOutcome,
+} from "./takeovers";
 import type { RoomPlacementView } from "./otherMemberPlacements";
 import type { MemberDocument } from "./roomDocuments";
 import type { RoomLinkStopCause } from "./roomLink";
@@ -390,6 +395,32 @@ export interface SharingSync {
     memberUid: string,
     dayKey: string,
   ): Promise<PauseDocument | null>;
+  /**
+   * What is left of a member's execute list of a day, and who has taken
+   * which of it (protocol 5.12). Null while the room is not connected, or
+   * the member's list is not known.
+   */
+  remainingOf(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): MemberRemaining | null;
+  /**
+   * This account takes items of the execute list of a member who is marked
+   * as paused for the day over (SHR-TAKE-007 to 012). Made only while the
+   * room is connected. Rejects with a `SharingServerError`.
+   */
+  takeOver(
+    roomId: string,
+    holderUid: string,
+    dayKey: string,
+    itemIds: readonly string[],
+  ): Promise<TakeoverOutcome>;
+  /** This account gives items it took over back (SHR-DEC-212). */
+  giveBackTakeovers(
+    roomId: string,
+    handoffIds: readonly string[],
+  ): Promise<GiveBackOutcome>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last:
    * this device's user in this session (the purchase state or the number

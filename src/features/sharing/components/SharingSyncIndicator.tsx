@@ -8,6 +8,10 @@ import {
   HANDOFF_ICON_NOTE,
 } from "../domain/handoffTexts";
 import {
+  TAKEOVER_ICON_MARK,
+  TAKEOVER_ICON_NOTE,
+} from "../domain/takeoverTexts";
+import {
   describeRoomSync,
   type RoomSyncView,
   type SyncNotice,
@@ -508,11 +512,16 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   const offered = view?.handoffs?.incoming.length ?? 0;
   // What this account received and has not dealt with yet (SHR-HAND-009).
   const entrusted = view?.handoffs?.entrusted.length ?? 0;
+  // A paused member has items left that nobody has taken over (SHR-DEC-214):
+  // of the day on the screen, or of any day while no day is shown.
+  const untaken = (view?.handoffs?.paused ?? []).some(
+    (entry) => entry.untaken > 0 && (dayKey === "" || entry.dayKey === dayKey),
+  );
   const buttonName = `共有の状態：${label}${warned ? "。注意があります" : ""}${
     unread ? "。未読のお知らせがあります" : ""
   }${offered > 0 ? `。${HANDOFF_ICON_NOTE}` : ""}${
     entrusted > 0 ? `。${entrustedIconNote(entrusted)}` : ""
-  }`;
+  }${untaken ? `。${TAKEOVER_ICON_NOTE}` : ""}`;
 
   const refresh = (): void => {
     if (refreshing || !view) return;
@@ -546,6 +555,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
       data-sync-warning={warned}
       data-sync-handoffs={offered}
       data-sync-entrusted={entrusted}
+      data-sync-untaken={untaken}
       className={`relative flex h-full w-full touch-manipulation select-none items-center justify-center rounded-full border bg-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${
         TONE_ICON_CLASS[tone]
       } ${open ? "ring-2 ring-blue-500" : ""}`}
@@ -588,6 +598,16 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           className="pointer-events-none absolute -bottom-1.5 -left-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-sm border border-amber-800 bg-amber-400 px-px text-[10px] font-bold leading-none text-amber-950"
         >
           渡
+        </span>
+      )}
+      {/* Bottom, in the middle: a paused member's items nobody took over. */}
+      {untaken && (
+        <span
+          aria-hidden="true"
+          data-testid="sharing-sync-untaken-mark"
+          className="pointer-events-none absolute -bottom-2 left-1/2 flex h-3.5 min-w-3.5 -translate-x-1/2 items-center justify-center rounded-sm border border-dashed border-slate-900 bg-white px-px text-[10px] font-bold leading-none text-slate-900"
+        >
+          {TAKEOVER_ICON_MARK}
         </span>
       )}
       {/* Bottom right: changes to decide, or else changes not confirmed yet. */}

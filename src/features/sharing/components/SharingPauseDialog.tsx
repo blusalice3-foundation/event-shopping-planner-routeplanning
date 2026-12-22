@@ -16,6 +16,7 @@ import {
   pauseSetTitleText,
 } from "../domain/pauseTexts";
 import type { RoomSyncView } from "../domain/syncState";
+import { pauseRemainingCountText } from "../domain/takeoverTexts";
 
 /** Whom the user wants to mark as paused, and for which day. */
 export interface PauseRequest {
@@ -25,7 +26,7 @@ export interface PauseRequest {
   returnFocus: HTMLElement | null;
 }
 
-type PauseActions = Pick<SharingBridge, "setPause">;
+type PauseActions = Pick<SharingBridge, "setPause" | "remainingOf">;
 
 const dialogButton =
   "min-h-9 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors disabled:opacity-50";
@@ -91,6 +92,13 @@ export default function SharingPauseDialog({
       !self && member !== undefined && memberSeenRecently(member, Date.now()),
   );
   const live = view.pauses?.live === true;
+  // How much is left of the member's list of the day, as this device knows
+  // it when the question opens; null: not known (the count is left out).
+  const [left] = React.useState(
+    () =>
+      actions.remainingOf(view.roomId, request.memberUid, request.dayKey)?.left
+        .length ?? null,
+  );
 
   const submit = (): void => {
     if (busy || done || !live || !present) return;
@@ -142,6 +150,11 @@ export default function SharingPauseDialog({
             <p className="m-0" data-testid="sharing-pause-question">
               {pauseSetQuestionText(name, request.dayKey, self)}
             </p>
+            {left !== null && (
+              <p className="m-0" data-testid="sharing-pause-remaining">
+                {pauseRemainingCountText(name, left)}
+              </p>
+            )}
             {seen && (
               <p className="m-0 text-xs" data-testid="sharing-pause-seen">
                 <strong className="font-bold">確認：</strong>

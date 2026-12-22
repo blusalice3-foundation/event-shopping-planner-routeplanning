@@ -48,6 +48,7 @@ import {
 } from "../domain/pauseTexts";
 import { SharingServerError } from "../domain/serverErrors";
 import { routeDayId } from "../domain/sharedMap";
+import { TAKEOVER_ICON_NOTE } from "../domain/takeoverTexts";
 import type { SharingClientState } from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord, SharingRuntimeState } from "../types";
 import SharingPauseLine from "./SharingPauseLine";
@@ -144,6 +145,7 @@ const bridgeOf = (target: SyncDevice, uid: string): SharingBridge =>
     refreshRoom: (roomId: string) => target.sync.refresh(roomId),
     setPause: target.sync.setPause,
     clearPause: target.sync.clearPause,
+    remainingOf: target.sync.remainingOf,
   }) as unknown as SharingBridge;
 
 interface ScreenOptions {
@@ -567,6 +569,98 @@ describe("the mark of a row", () => {
 });
 
 // 名前・役割・構造を、axeの規則で検査する（中程度以上の違反が0件）。
+describe("what is left of a paused member's list (SHR-DEC-179, SHR-DEC-214)", () => {
+  const takeOver = async (by: SyncDevice, itemIds: string[]): Promise<void> => {
+    await act(async () => {
+      await by.sync.takeOver(ROOM_ID, "host", DAY, itemIds);
+    });
+    await settleAll();
+  };
+  const icon = (): HTMLElement => screen.getByTestId("sharing-sync-icon");
+
+  it("is counted in the question, beside the mark, and on the icon while nobody took it over", async () => {
+    renderScreen(third, "third");
+    expect(icon()).toHaveAttribute("data-sync-untaken", "false");
+    expect(screen.queryByTestId("sharing-sync-untaken-mark")).toBeNull();
+
+    fireEvent.click(
+      within(openMember("host")).getByTestId("sharing-pause-set"),
+    );
+    const dialog = screen.getByTestId("sharing-pause-dialog");
+    expect(
+      within(dialog).getByTestId("sharing-pause-remaining"),
+    ).toHaveTextContent("ホストさんの、この日の残りは、2件です。");
+    fireEvent.click(within(dialog).getByTestId("sharing-pause-submit"));
+    await settleAll();
+    fireEvent.click(within(dialog).getByTestId("sharing-pause-close"));
+    await settle();
+
+    const remaining = (): HTMLElement =>
+      within(openMember("host")).getByTestId("sharing-sync-pause-remaining");
+    expect(remaining()).toHaveTextContent(
+      "残り2件（まだ、誰も引き継いでいません）",
+    );
+    expect(icon()).toHaveAttribute("data-sync-untaken", "true");
+    expect(icon().getAttribute("aria-label")).toContain(TAKEOVER_ICON_NOTE);
+    const mark = screen.getByTestId("sharing-sync-untaken-mark");
+    expect(mark).toHaveTextContent("止");
+    // A shape, not only a colour; and nothing that is read aloud by itself.
+    expect(mark.className).toContain("border-dashed");
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+
+    await takeOver(member, ["a"]);
+    expect(remaining()).toHaveTextContent(
+      "残り2件（うち1件は、まだ引き継がれていません）",
+    );
+    expect(icon()).toHaveAttribute("data-sync-untaken", "true");
+
+    await takeOver(member, ["b"]);
+    expect(remaining()).toHaveTextContent(
+      "残り2件（全部、引き継がれています）",
+    );
+    expect(icon()).toHaveAttribute("data-sync-untaken", "false");
+    expect(screen.queryByTestId("sharing-sync-untaken-mark")).toBeNull();
+    expect(icon().getAttribute("aria-label")).not.toContain(TAKEOVER_ICON_NOTE);
+    // The mark of the member stays until it is taken off.
+    expect(
+      within(memberButton("host")).getByTestId("sharing-sync-member-paused"),
+    ).toBeInTheDocument();
+  });
+
+  it("says in the question to oneself how much is left", () => {
+    renderScreen(member, "member");
+    fireEvent.click(
+      within(openMember("member")).getByTestId("sharing-pause-set"),
+    );
+    expect(screen.getByTestId("sharing-pause-remaining")).toHaveTextContent(
+      "あなたの、この日の残りは、1件です。",
+    );
+  });
+
+  it("says that nothing is left when the list is empty (RTO-ASM-14)", () => {
+    renderScreen(member, "member");
+    fireEvent.click(
+      within(openMember("third")).getByTestId("sharing-pause-set"),
+    );
+    expect(screen.getByTestId("sharing-pause-remaining")).toHaveTextContent(
+      "メンバー2さんの、この日の残りは、ありません。",
+    );
+    expect(screen.getByTestId("sharing-pause-submit")).toBeEnabled();
+  });
+
+  it("does not mark the icon for another day than the one on the screen", async () => {
+    await pause(third, "host");
+    renderScreen(member, "member", { dayKey: "2日目" });
+    expect(icon()).toHaveAttribute("data-sync-untaken", "false");
+  });
+
+  it("marks the icon for any day while no day is on the screen", async () => {
+    await pause(third, "host");
+    renderScreen(member, "member", { dayKey: "" });
+    expect(icon()).toHaveAttribute("data-sync-untaken", "true");
+  });
+});
+
 describe("the names, roles and structure of the screens", () => {
   const violations = async () => {
     const result = await axe.run(document.body, {

@@ -17,12 +17,17 @@ import {
   buildHandoffCopy,
   decideHandoffOffer,
   decideHandoffStep,
+  decideTakeover,
   describeHandoffs,
   dueHandoffMoves,
   dueHandoffFinishes,
+  handoffIdOf,
   handoffsToFinish,
+  inheritedHandoffsToFinish,
   noteHandoffsFinished,
+  NO_PAUSED_REMAINING,
   purchaseDealsWithItem,
+  purchaseStateSettlesItem,
   HANDOFF_DAY_NOT_SHARED_TEXT,
   HANDOFF_NOT_IN_LIST_TEXT,
   HandoffRefusedError,
@@ -46,6 +51,7 @@ import {
   type HandoffPerson,
   type HandoffRefusalCode,
   type HandoffStep,
+  type PausedRemaining,
   type RoomHandoffView,
 } from "../domain/handoffs";
 import {
@@ -54,16 +60,31 @@ import {
   handoffNoticesBetween,
   handoffRemovedText,
 } from "../domain/handoffTexts";
+import type { PauseDocument } from "../domain/pauses";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
   isSharingServerError,
   SharingServerError,
 } from "../domain/serverErrors";
+import {
+  describeRemaining,
+  takeoverBatches,
+  takeoversHeldBy,
+  takesToConvert,
+  type GiveBackOutcome,
+  type MemberRemaining,
+  type TakeoverOutcome,
+} from "../domain/takeovers";
+import {
+  takeoverAddedText,
+  takeoverNoticesBetween,
+} from "../domain/takeoverTexts";
 import type { SharingRuntime } from "../types";
 import type {
   HandoffEntry,
   HandoffWriteResult,
   SharingServerApi,
+  TakeoverWriteResult,
 } from "./sharingServerApi";
 
 /** What could not be done now (a move, a cleanup) is tried again after this. */
@@ -89,6 +110,8 @@ export const HANDOFF_GONE_WAIT_MS = 10_000;
 export const HANDOFF_PURCHASE_SETTLE_MS = 3_000;
 /** The kept copy is written again at least this often while lists arrive. */
 export const HANDOFF_COPY_GAP_MS = 2 * 60_000;
+/** How many takeovers are given back at the same time. */
+const GIVE_BACK_AT_ONCE = 8;
 
 /**
  * What a change of this device's execute list came to. `later`: not now (a
@@ -155,6 +178,18 @@ export interface HandoffRoom {
    */
   holds: (uid: string, dayKey: string, itemId: string) => boolean | null;
   /**
+   * A member's execute list of a day, in order: this device's own list, or
+   * the route the server delivered. Null: not known.
+   */
+  routeItems: (uid: string, dayKey: string) => readonly string[] | null;
+  /**
+   * The purchase state of an item on this device; null when the device has
+   * not got the item.
+   */
+  purchaseStatus: (itemId: string) => string | null;
+  /** The pause marks that stand, as far as the device uses them. */
+  pauses: () => readonly PauseDocument[];
+  /**
    * Why the server refused a write that the document itself allows: the
    * room, the membership, or the other side an offer names.
    */
@@ -179,6 +214,31 @@ export interface HandoffSession {
   propose(offer: HandoffOffer): Promise<HandoffDocument>;
   /** A step of this account on an offer. Rejects likewise. */
   answer(handoffId: string, step: HandoffStep): Promise<HandoffDocument>;
+  /**
+   * What is left of a member's execute list of a day, and who has taken
+   * which of it (protocol 5.12), from the server's list of this connection.
+   * Null while that, or the member's list, is not known.
+   */
+  remainingOf(memberUid: string, dayKey: string): MemberRemaining | null;
+  /**
+   * This account takes items of the execute list of a member who is marked
+   * as paused for the day over (SHR-TAKE-007 to 012): the records are
+   * written, all of one part (100 items) or none of it, and the items are
+   * put into this device's execute list, after the last item of their hall.
+   * Rejects with a `SharingServerError` while the room is not connected.
+   */
+  takeOver(
+    holderUid: string,
+    dayKey: string,
+    itemIds: readonly string[],
+  ): Promise<TakeoverOutcome>;
+  /**
+   * This account gives items it took over back (SHR-DEC-212): each record is
+   * written, and then the item leaves this device's execute list, unless the
+   * list held it before the takeover. Rejects while the room is not
+   * connected.
+   */
+  giveBack(handoffIds: readonly string[]): Promise<GiveBackOutcome>;
   /**
    * This device's user changed the purchase state of an item (or the number
    * bought), from `before` to `after`; `before` null: the item is back at
@@ -230,15 +290,23 @@ const signatureOf = (
   refused: Readonly<Record<HandoffRefusalCode, number>> = NO_HANDOFF_REFUSALS,
   finishing: HandoffFinishing = {},
   leaving: ReadonlySet<string> = new Set(),
+  paused: readonly PausedRemaining[] = NO_PAUSED_REMAINING,
 ): string =>
   JSON.stringify([
     source,
+    paused.map((entry) => [
+      entry.memberUid,
+      entry.dayKey,
+      entry.left,
+      entry.untaken,
+    ]),
     [refused.handoff_already_settled, refused.handoff_target_gone],
     Object.entries(finishing).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     [...leaving].sort(),
     handoffs.map((handoff) => [
       handoff.handoffId,
       handoff.rowVersion,
+      handoff.kind,
       handoff.status,
       handoff.createdAt,
       handoff.updatedAt,
@@ -313,6 +381,17 @@ export function createHandoffSession(
   >();
   /** The window of the items held in trust is open: nothing is judged. */
   let keeping = false;
+  /**
+   * The takeovers whose items a request of this session is putting into the
+   * execute list itself: the moves worked out from the list wait for it.
+   */
+  const placing = new Set<string>();
+  /**
+   * The takeovers this account holds whose item somebody has dealt with, by
+   * record and version: `due` once that has held for
+   * `HANDOFF_PURCHASE_SETTLE_MS` (SHR-DEC-197).
+   */
+  const dealt = new Map<string, { due: boolean }>();
   /** The steps of this account that were refused, for the diagnostics. */
   let refused: Readonly<Record<HandoffRefusalCode, number>> =
     NO_HANDOFF_REFUSALS;
@@ -356,12 +435,14 @@ export function createHandoffSession(
           keptAt = stored.copy.receivedAt;
         }
         const finishing = { ...stored.finishing, ...record.finishing };
+        const heldBefore = { ...stored.heldBefore, ...record.heldBefore };
         record = {
           uid,
           // What this session has done meanwhile stands.
           applied: { ...stored.applied, ...record.applied },
           copy: record.copy ?? stored.copy,
           ...(Object.keys(finishing).length ? { finishing } : {}),
+          ...(Object.keys(heldBefore).length ? { heldBefore } : {}),
         };
       }
       recordRead = true;
@@ -373,6 +454,67 @@ export function createHandoffSession(
   const readable = (): HandoffDocument[] =>
     (entries ?? []).flatMap((entry) => (entry.handoff ? [entry.handoff] : []));
 
+  /** Nothing of the item is left to buy, as far as this device knows. */
+  const settled = (itemId: string): boolean => {
+    const status = room.purchaseStatus(itemId);
+    return status !== null && purchaseStateSettlesItem(status);
+  };
+
+  /** What is left of a member's execute list of a day; null: not known. */
+  const remaining = (
+    memberUid: string,
+    dayKey: string,
+    usable: readonly HandoffDocument[],
+  ): MemberRemaining | null => {
+    const routeItemIds = room.routeItems(memberUid, dayKey);
+    return routeItemIds
+      ? describeRemaining({
+          memberUid,
+          dayKey,
+          routeItemIds,
+          handoffs: usable,
+          purchaseStatus: room.purchaseStatus,
+        })
+      : null;
+  };
+
+  /** The counts of what is left, for each mark that stands. */
+  const pausedOf = (usable: readonly HandoffDocument[]): PausedRemaining[] =>
+    room
+      .pauses()
+      .flatMap((mark) => {
+        const left = remaining(mark.memberUid, mark.dayKey, usable);
+        return left
+          ? [
+              {
+                memberUid: mark.memberUid,
+                dayKey: mark.dayKey,
+                left: left.left.length,
+                untaken: left.untaken.length,
+              },
+            ]
+          : [];
+      })
+      .sort((a, b) =>
+        a.memberUid !== b.memberUid
+          ? a.memberUid < b.memberUid
+            ? -1
+            : 1
+          : a.dayKey < b.dayKey
+            ? -1
+            : a.dayKey > b.dayKey
+              ? 1
+              : 0,
+      );
+
+  /** The record with what the list held before; without the field when nothing. */
+  const setHeldBefore = (held: Readonly<Record<string, number>>): void => {
+    const { heldBefore: _before, ...rest } = record;
+    record = Object.keys(held).length
+      ? { ...rest, heldBefore: { ...held } }
+      : rest;
+  };
+
   /**
    * Of the items held in trust: those a change that is not judged yet deals
    * with, as it stands.
@@ -382,11 +524,13 @@ export function createHandoffSession(
   ): ReadonlySet<string> =>
     new Set(
       entrusted
-        .map((handoff) => handoff.itemId)
-        .filter((itemId) => {
-          const change = unsettled.get(itemId);
-          return change && purchaseDealsWithItem(change.from, change.to);
-        }),
+        .filter((handoff) => {
+          const change = unsettled.get(handoff.itemId);
+          if (change) return purchaseDealsWithItem(change.from, change.to);
+          // What was taken over leaves whoever dealt with it (SHR-DEC-197).
+          return handoff.kind === "takeover" && settled(handoff.itemId);
+        })
+        .map((handoff) => handoff.itemId),
     );
 
   /** The record with what is still owed; without the field when nothing is. */
@@ -404,7 +548,8 @@ export function createHandoffSession(
       (move) =>
         // A day this device has not compared with the server waits.
         room.routeCompared(move.dayKey) &&
-        !waiting.has(`${move.handoffId}:${move.rowVersion}`),
+        !waiting.has(`${move.handoffId}:${move.rowVersion}`) &&
+        !placing.has(move.handoffId),
     );
     // The item this account gave away leaves its list without a question,
     // but not under the hand: not during a drag, the choice of a range, or
@@ -421,43 +566,82 @@ export function createHandoffSession(
     }
     const due = ready.find((move) => !operating || move.move !== "remove");
     if (!due) return;
-    const key = `${due.handoffId}:${due.rowVersion}`;
-    const retry = (): void => {
-      waiting.add(key);
+    // What was taken over comes in together, with one notice: the takeovers
+    // of one day this device has not put into its list itself (after a
+    // restart, or on another device of the account).
+    const takeovers = new Set(
+      takeoversHeldBy(usable, uid).map((handoff) => handoff.handoffId),
+    );
+    const together =
+      due.move === "add" && takeovers.has(due.handoffId)
+        ? ready.filter(
+            (move) =>
+              move.move === "add" &&
+              move.dayKey === due.dayKey &&
+              takeovers.has(move.handoffId),
+          )
+        : [due];
+    const keyOf = (move: (typeof together)[number]): string =>
+      `${move.handoffId}:${move.rowVersion}`;
+    const retry = (keys: readonly string[]): void => {
+      for (const key of keys) waiting.add(key);
       room.later(() => {
-        waiting.delete(key);
+        for (const key of keys) waiting.delete(key);
         recompute();
       }, HANDOFF_RETRY_MS);
     };
     moving = true;
     void routes
-      .changeRouteItems(eventName, due.dayKey, [
-        { kind: due.move, itemId: due.itemId },
-      ])
-      .then(([outcome]) => {
-        if (outcome === undefined || outcome === "later") {
-          retry();
-          return;
-        }
-        // The item left the list without a question: said afterwards
-        // (SHR-HAND-006; in focus mode the place on the screen changes).
-        if (outcome === "moved" && due.move === "remove")
-          room.notify(handoffRemovedText(room.itemLabel(due.itemId)), true);
-        // The item came in: its row appears, or moves from the candidates
-        // (and takes the pressed mark with it, after "引き受ける").
-        if (outcome === "moved" && due.move === "add")
-          room.notify(
-            handoffAddedText(room.itemLabel(due.itemId)),
-            true,
-            due.itemId,
-          );
-        // Done once for this version, whatever became of the list since.
-        record = {
-          ...record,
-          applied: { ...record.applied, [due.handoffId]: due.rowVersion },
-        };
-        persist();
-      }, retry)
+      .changeRouteItems(
+        eventName,
+        due.dayKey,
+        together.map((move) => ({ kind: move.move, itemId: move.itemId })),
+      )
+      .then(
+        (outcomes) => {
+          const applied = { ...record.applied };
+          const held = { ...record.heldBefore };
+          const later: string[] = [];
+          let added = 0;
+          together.forEach((move, at) => {
+            const outcome = outcomes[at];
+            if (outcome === undefined || outcome === "later") {
+              later.push(keyOf(move));
+              return;
+            }
+            if (takeovers.has(move.handoffId)) {
+              if (outcome === "moved") added += 1;
+              // The list held the item already, and not by the offer to
+              // take that became this takeover (one write before).
+              else if (
+                outcome === "unchanged" &&
+                applied[move.handoffId] !== move.rowVersion - 1
+              )
+                held[move.handoffId] = move.rowVersion;
+            } else if (outcome === "moved")
+              // The item left the list without a question: said afterwards
+              // (SHR-HAND-006; in focus mode the place on the screen
+              // changes). Or it came in: its row appears, or moves from the
+              // candidates (and takes the pressed mark with it, after
+              // "引き受ける").
+              room.notify(
+                move.move === "remove"
+                  ? handoffRemovedText(room.itemLabel(move.itemId))
+                  : handoffAddedText(room.itemLabel(move.itemId)),
+                true,
+                move.move === "add" ? move.itemId : undefined,
+              );
+            // Done once for this version, whatever became of the list since.
+            applied[move.handoffId] = move.rowVersion;
+          });
+          if (added > 0) room.notify(takeoverAddedText(added), true);
+          record = { ...record, applied };
+          setHeldBefore(held);
+          persist();
+          if (later.length) retry(later);
+        },
+        () => retry(together.map(keyOf)),
+      )
       .then(() => {
         moving = false;
         // The next move, worked out from what holds by now.
@@ -574,6 +758,94 @@ export function createHandoffSession(
       tidy(`done:${handoff.handoffId}:${handoff.rowVersion}`, () =>
         server.changeHandoff(roomId, uid, handoff.handoffId, "done"),
       );
+    // An item this account took over from the member who had received it:
+    // the handoff that member held it by is over (SHR-DEC-189).
+    for (const handoff of inheritedHandoffsToFinish(usable, uid))
+      tidy(`finish:${handoff.handoffId}:${handoff.rowVersion}`, () =>
+        server.changeHandoff(roomId, uid, handoff.handoffId, "finish"),
+      );
+    // An offer to take this account made, whose holder is marked as paused
+    // since: it becomes a takeover without the holder's answer
+    // (SHR-DEC-198). The item is in this device's list from the offer on.
+    const marks = room.pauses();
+    const markOf = (memberUid: string, dayKey: string) =>
+      marks.find(
+        (mark) => mark.memberUid === memberUid && mark.dayKey === dayKey,
+      );
+    for (const handoff of takesToConvert(
+      usable,
+      uid,
+      (memberUid, dayKey) => markOf(memberUid, dayKey) !== undefined,
+    )) {
+      const mark = markOf(handoff.holderUid, handoff.dayKey);
+      if (!mark) continue;
+      tidy(`convert:${handoff.handoffId}:${handoff.rowVersion}`, async () => {
+        const result = await server.takeOverItems(roomId, uid, {
+          holderUid: handoff.holderUid,
+          dayKey: handoff.dayKey,
+          pauseId: mark.pauseId,
+          itemIds: [handoff.itemId],
+        });
+        if (result.outcome !== "written") return;
+        // Nothing of this device's list changes with it.
+        const applied = { ...record.applied };
+        for (const written of result.handoffs)
+          applied[written.handoffId] = written.rowVersion;
+        record = { ...record, applied };
+        persist();
+        for (const written of result.handoffs)
+          takeIn(written.handoffId, written);
+      });
+    }
+    // What this account took over is dealt with whoever changed the item's
+    // purchase state (SHR-DEC-197), judged a moment after it was first seen
+    // so, and not while the window of the items held in trust is open.
+    const held = takeoversHeldBy(usable, uid);
+    const seen = new Set<string>();
+    let owedMore = false;
+    for (const handoff of held) {
+      if (
+        !settled(handoff.itemId) ||
+        unsettled.has(handoff.itemId) ||
+        record.finishing?.[handoff.handoffId] === handoff.rowVersion
+      )
+        continue;
+      const key = `${handoff.handoffId}:${handoff.rowVersion}`;
+      seen.add(key);
+      const mark = dealt.get(key);
+      if (!mark) {
+        const fresh = { due: false };
+        dealt.set(key, fresh);
+        room.later(() => {
+          if (dealt.get(key) !== fresh) return;
+          fresh.due = true;
+          recompute();
+        }, HANDOFF_PURCHASE_SETTLE_MS);
+      } else if (mark.due && !keeping) {
+        setFinishing({
+          ...record.finishing,
+          [handoff.handoffId]: handoff.rowVersion,
+        });
+        owedMore = true;
+      }
+    }
+    for (const key of [...dealt.keys()]) if (!seen.has(key)) dealt.delete(key);
+    if (owedMore) {
+      persist();
+      // The lists are worked out again without what is owed a "done" now.
+      recomputeSoon();
+    }
+    // What the list held before a takeover matters only while that stands.
+    if (record.heldBefore) {
+      const standing = new Set(held.map((handoff) => handoff.handoffId));
+      const kept = Object.entries(record.heldBefore).filter(([id]) =>
+        standing.has(id),
+      );
+      if (kept.length !== Object.keys(record.heldBefore).length) {
+        setHeldBefore(Object.fromEntries(kept));
+        persist();
+      }
+    }
     // An item this account received and has dealt with since: it changed
     // the purchase record, maybe while the server could not be reached
     // (SHR-HAND-010). What no longer holds is forgotten.
@@ -618,6 +890,7 @@ export function createHandoffSession(
       for (const person of people) seenNames.set(person.uid, person);
       const lists = describeHandoffs(usable, uid, record.finishing);
       const leaving = leavingOf(lists.entrusted);
+      const paused = live ? pausedOf(usable) : NO_PAUSED_REMAINING;
       text = signatureOf(
         source,
         usable,
@@ -625,24 +898,31 @@ export function createHandoffSession(
         refused,
         record.finishing,
         leaving,
+        paused,
       );
       if (text !== currentText)
         next = {
           source,
           asOf: receivedAt,
           ...lists,
+          paused,
           leaving,
           people: names,
           refused,
         };
       if (live) {
-        for (const notice of handoffNoticesBetween(
-          told,
-          usable,
-          uid,
-          names,
-          room.itemLabel,
-        ))
+        for (const notice of [
+          ...handoffNoticesBetween(told, usable, uid, names, room.itemLabel),
+          ...takeoverNoticesBetween(
+            told,
+            usable,
+            uid,
+            names,
+            room.itemLabel,
+            (memberUid, dayKey) =>
+              remaining(memberUid, dayKey, usable)?.untaken.length ?? null,
+          ),
+        ])
           room.notify(notice.text, notice.announce);
         tellDepartures(usable, activeUids);
         told = usable;
@@ -694,6 +974,7 @@ export function createHandoffSession(
           source: "kept",
           asOf: record.copy.receivedAt,
           ...lists,
+          paused: NO_PAUSED_REMAINING,
           leaving,
           people: new Map(
             record.copy.people.map((person) => [person.uid, person]),
@@ -841,6 +1122,8 @@ export function createHandoffSession(
       // The room is over: nothing of its handoffs is shown or kept.
       over = true;
       unsettled.clear();
+      dealt.clear();
+      placing.clear();
       entries = null;
       told = null;
       vanished.clear();
@@ -922,6 +1205,230 @@ export function createHandoffSession(
         (existing) => decideHandoffStep(existing, uid, step),
         null,
       );
+    },
+    remainingOf(memberUid, dayKey) {
+      const members = room.members();
+      const days = room.days();
+      if (
+        !entries ||
+        !fresh ||
+        !room.live() ||
+        !members ||
+        !days ||
+        !days.has(dayKey)
+      )
+        return null;
+      return remaining(
+        memberUid,
+        dayKey,
+        usableHandoffs(readable(), {
+          activeUids: new Set(members.map((member) => member.uid)),
+          itemExists: (itemId) => room.itemState(itemId) === "here",
+          days,
+        }),
+      );
+    },
+    async takeOver(holderUid, dayKey, itemIds) {
+      const members = room.members();
+      const days = room.days();
+      if (!writable() || !members || !days) throw offline();
+      if (
+        holderUid === uid ||
+        itemIds.length < 1 ||
+        new Set(itemIds).size !== itemIds.length
+      )
+        throw new SharingServerError("invalid_request");
+      if (
+        !members.some((member) => member.uid === holderUid) ||
+        itemIds.some((itemId) => room.itemState(itemId) !== "here")
+      )
+        throw refuse("handoff_target_gone", null);
+      if (!days.has(dayKey))
+        throw new SharingServerError(
+          "invalid_request",
+          HANDOFF_DAY_NOT_SHARED_TEXT,
+        );
+      const mark = room
+        .pauses()
+        .find(
+          (entry) => entry.memberUid === holderUid && entry.dayKey === dayKey,
+        );
+      // The mark was taken off since the screen was opened.
+      if (!mark)
+        return { taken: [], changed: { paused: false }, placed: false };
+      const target = (itemId: string) => ({ itemId, dayKey, holderUid });
+      const taken: HandoffDocument[] = [];
+      /** Offers to take of this account: their items are in the list. */
+      const converted = new Set<string>();
+      let changed: TakeoverOutcome["changed"] = null;
+      let failure: unknown = null;
+      for (const part of takeoverBatches(itemIds)) {
+        const ids = part.map((itemId) => handoffIdOf(holderUid, itemId));
+        const before = new Map(
+          readable().map((handoff) => [handoff.handoffId, handoff]),
+        );
+        for (const id of ids) {
+          placing.add(id);
+          const last = before.get(id);
+          if (last?.status === "open" && last.kind === "take")
+            converted.add(id);
+        }
+        let result: TakeoverWriteResult;
+        try {
+          result = await server.takeOverItems(roomId, uid, {
+            holderUid,
+            dayKey,
+            pauseId: mark.pauseId,
+            itemIds: part,
+          });
+        } catch (error) {
+          for (const id of ids) placing.delete(id);
+          if (!isSharingServerError(error) || !REFUSALS.includes(error.code)) {
+            failure = error;
+            break;
+          }
+          // The rules' answer to a write that lost against another one:
+          // the documents are read, and decide.
+          let read: readonly HandoffEntry[];
+          try {
+            read = await Promise.all(
+              ids.map((id) => server.getHandoff(roomId, id)),
+            );
+          } catch (unread) {
+            failure = isSharingServerError(unread, "not_authorized")
+              ? await room.refusalCause(unread, holderUid)
+              : unread;
+            break;
+          }
+          for (const entry of read) takeIn(entry.handoffId, entry.handoff);
+          const open = read.every((entry, at) => {
+            const { outcome } = decideTakeover(
+              entry.handoff,
+              uid,
+              target(part[at]),
+            );
+            return outcome === "write" || outcome === "same-state";
+          });
+          const paused = room
+            .pauses()
+            .some(
+              (entry) =>
+                entry.memberUid === holderUid && entry.dayKey === dayKey,
+            );
+          // The documents allow the write: something else refused it.
+          if (open && paused)
+            failure = await room.refusalCause(error, holderUid);
+          else changed = { paused };
+          break;
+        }
+        if (result.outcome === "changed") {
+          for (const id of ids) placing.delete(id);
+          for (const entry of result.entries)
+            takeIn(entry.handoffId, entry.handoff);
+          changed = { paused: result.paused };
+          break;
+        }
+        for (const handoff of result.handoffs) {
+          taken.push(handoff);
+          takeIn(handoff.handoffId, handoff);
+        }
+      }
+      // What is taken comes into this device's list, also when a later part
+      // was not: after the last item of its hall (as an item received).
+      let placed = false;
+      if (taken.length && routes && room.routeCompared(dayKey)) {
+        try {
+          const outcomes = await routes.changeRouteItems(
+            eventName,
+            dayKey,
+            taken.map((handoff) => ({ kind: "add", itemId: handoff.itemId })),
+          );
+          const applied = { ...record.applied };
+          const held = { ...record.heldBefore };
+          placed = true;
+          taken.forEach((handoff, at) => {
+            const outcome = outcomes[at];
+            if (outcome === undefined || outcome === "later") {
+              placed = false;
+              return;
+            }
+            if (outcome === "refused") placed = false;
+            if (outcome === "unchanged" && !converted.has(handoff.handoffId))
+              held[handoff.handoffId] = handoff.rowVersion;
+            applied[handoff.handoffId] = handoff.rowVersion;
+          });
+          record = { ...record, applied };
+          setHeldBefore(held);
+          persist();
+        } catch {
+          // The moves worked out from the list put them in later.
+          placed = false;
+        }
+      }
+      for (const handoff of taken) placing.delete(handoff.handoffId);
+      recompute();
+      if (failure !== null && !taken.length) throw failure;
+      return {
+        taken,
+        // A later part failed otherwise: the screen reads what stands now.
+        changed: changed ?? (failure !== null ? { paused: true } : null),
+        placed,
+      };
+    },
+    async giveBack(handoffIds) {
+      if (!writable()) throw offline();
+      const ids = [...new Set(handoffIds)];
+      // As it stands now: the record forgets it once the takeover is over.
+      const kept = new Set(Object.keys(record.heldBefore ?? {}));
+      const returned: HandoffDocument[] = [];
+      const failed: string[] = [];
+      let failure: unknown = null;
+      for (let start = 0; start < ids.length; start += GIVE_BACK_AT_ONCE) {
+        const results = await Promise.allSettled(
+          ids.slice(start, start + GIVE_BACK_AT_ONCE).map((handoffId) =>
+            write(
+              handoffId,
+              () => server.changeHandoff(roomId, uid, handoffId, "return"),
+              (existing) => decideHandoffStep(existing, uid, "return"),
+              null,
+            ),
+          ),
+        );
+        results.forEach((result, at) => {
+          if (result.status === "fulfilled") returned.push(result.value);
+          else {
+            failed.push(ids[start + at]);
+            failure ??= result.reason;
+          }
+        });
+        // Not reached any more: the rest is not tried.
+        if (!writable()) {
+          failed.push(...ids.slice(start + GIVE_BACK_AT_ONCE));
+          break;
+        }
+      }
+      if (!returned.length && failure !== null) throw failure;
+      // Out of this device's list, once the record is written.
+      const byDay = new Map<string, string[]>();
+      for (const handoff of returned) {
+        if (kept.has(handoff.handoffId)) continue;
+        byDay.set(handoff.dayKey, [
+          ...(byDay.get(handoff.dayKey) ?? []),
+          handoff.itemId,
+        ]);
+      }
+      if (routes)
+        for (const [dayKey, itemIds] of byDay)
+          await routes
+            .changeRouteItems(
+              eventName,
+              dayKey,
+              itemIds.map((itemId) => ({ kind: "remove", itemId })),
+            )
+            .catch(() => {
+              // The user takes them out by hand; the record stands.
+            });
+      return { returned, failed };
     },
   };
 }

@@ -1,7 +1,10 @@
 import {
   decideHandoffOffer,
   decideHandoffStep,
+  decideTakeover,
+  handoffIdOf,
   handoffParties,
+  handoffReceiverUid,
   offerCounterpartUid,
   offerHandoffId,
   type HandoffDecision,
@@ -14,6 +17,7 @@ import {
 import {
   decidePauseClear,
   decidePauseSet,
+  pauseStands,
   type PauseDecision,
   type PauseDocument,
 } from "../features/sharing/domain/pauses";
@@ -38,6 +42,7 @@ import {
   type RouteDocument,
 } from "../features/sharing/domain/sharedMap";
 import { SHARING_LIMITS } from "../features/sharing/domain/shareability";
+import { TAKEOVER_BATCH_LIMIT } from "../features/sharing/domain/takeovers";
 import {
   decideItemOperation,
   type OperationDecision,
@@ -431,18 +436,32 @@ export function createFakeSharingWorld(
         const map = handoffsOf(roomId);
         const before = map.get(decision.handoff.handoffId);
         const { millis } = stamp();
-        map.set(decision.handoff.handoffId, {
-          ...decision.handoff,
-          // Opened, or opened again: the offer's own time starts anew.
-          createdAt:
-            decision.handoff.status === "open"
-              ? millis
-              : (before?.createdAt ?? millis),
-          updatedAt: millis,
-        });
+        storeHandoff(map, decision.handoff, before, millis);
         emitShared("handoffs", roomId);
         // The request itself does not learn the server's times.
         return { outcome: "written", handoff: { ...decision.handoff } };
+      };
+      const storeHandoff = (
+        map: Map<string, HandoffDocument>,
+        handoff: HandoffDocument,
+        before: HandoffDocument | undefined,
+        millis: number,
+      ): void => {
+        map.set(handoff.handoffId, {
+          ...handoff,
+          // Opened, opened again, or a takeover made in a document that held
+          // nothing or an offer that has ended: the time starts anew.
+          createdAt:
+            handoff.status === "open" ||
+            !before ||
+            (handoff.kind === "takeover" &&
+              handoff.status === "accepted" &&
+              before.status !== "open" &&
+              before.status !== "accepted")
+              ? millis
+              : before.createdAt,
+          updatedAt: millis,
+        });
       };
       const watch = (
         kind: Watcher["kind"],
@@ -1189,14 +1208,78 @@ export function createFakeSharingWorld(
         },
         changeHandoff: async (roomId, author, handoffId, step) => {
           handoffWritable(roomId, author);
-          return writeHandoff(
-            roomId,
-            decideHandoffStep(
-              handoffsOf(roomId).get(handoffId) ?? null,
-              author,
-              step,
-            ),
+          const current = handoffsOf(roomId).get(handoffId) ?? null;
+          const decision = decideHandoffStep(current, author, step);
+          if (step === "finish" && current && decision.outcome === "write") {
+            // By whoever took the same item over from the one who received
+            // it, and still has it (protocol 4.6).
+            const receiver = handoffReceiverUid(current);
+            const record =
+              receiver === null
+                ? undefined
+                : handoffsOf(roomId).get(handoffIdOf(receiver, current.itemId));
+            if (
+              record?.kind !== "takeover" ||
+              record.status !== "accepted" ||
+              record.takerUid !== author
+            )
+              throw denied();
+          }
+          return writeHandoff(roomId, decision);
+        },
+        takeOverItems: async (roomId, author, request) => {
+          if (
+            request.itemIds.length < 1 ||
+            request.itemIds.length > TAKEOVER_BATCH_LIMIT ||
+            new Set(request.itemIds).size !== request.itemIds.length
+          )
+            throw new SharingServerError("invalid_request");
+          const room = handoffWritable(roomId, author);
+          const mark = pausesOf(roomId).get(request.pauseId);
+          const paused =
+            !!mark &&
+            pauseStands(mark) &&
+            mark.memberUid === request.holderUid &&
+            mark.dayKey === request.dayKey;
+          const map = handoffsOf(roomId);
+          const before = request.itemIds.map((itemId) =>
+            map.get(handoffIdOf(request.holderUid, itemId)),
           );
+          const decisions = before.map((current, at) =>
+            decideTakeover(current ?? null, author, {
+              itemId: request.itemIds[at],
+              dayKey: request.dayKey,
+              holderUid: request.holderUid,
+            }),
+          );
+          const taken: HandoffDocument[] = [];
+          for (const decision of decisions) {
+            if (decision.outcome === "invalid")
+              throw new SharingServerError("invalid_request");
+            if (
+              decision.outcome === "write" ||
+              decision.outcome === "same-state"
+            )
+              taken.push({ ...decision.handoff });
+          }
+          if (!paused || taken.length !== decisions.length)
+            return {
+              outcome: "changed",
+              paused,
+              entries: request.itemIds.map((itemId, at) => ({
+                handoffId: handoffIdOf(request.holderUid, itemId),
+                handoff: before[at] ? { ...before[at] } : null,
+              })),
+            };
+          // The holder is a member of the room at that time.
+          if (!room.memberUids.includes(request.holderUid)) throw denied();
+          const { millis } = stamp();
+          decisions.forEach((decision, at) => {
+            if (decision.outcome === "write")
+              storeHandoff(map, decision.handoff, before[at], millis);
+          });
+          emitShared("handoffs", roomId);
+          return { outcome: "written", handoffs: taken };
         },
         deleteHandoffs: async (roomId, handoffIds) => {
           const room = world.rooms.get(roomId);

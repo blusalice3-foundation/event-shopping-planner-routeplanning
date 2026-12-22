@@ -20,6 +20,7 @@ import {
   pauseMemberButtonText,
 } from "../domain/pauseTexts";
 import type { RoomSyncView } from "../domain/syncState";
+import { pausedRemainingText } from "../domain/takeoverTexts";
 import type { PauseRequest } from "./SharingPauseDialog";
 
 type MemberActions = Pick<SharingBridge, "clearPause">;
@@ -68,6 +69,12 @@ export default function SharingMembersSection({
   const opened = view.members.find((member) => member.uid === openUid);
   const names = pauses?.people ?? new Map();
   const live = pauses?.live === true;
+  // What is left of a paused member's list, where this device knows it
+  // (SHR-DEC-179): shown beside the mark.
+  const remainingOf = (memberUid: string, day: string) =>
+    view.handoffs?.paused.find(
+      (entry) => entry.memberUid === memberUid && entry.dayKey === day,
+    );
 
   const nameOf = (uid: string, nickname: string): string =>
     uid === view.uid ? "自分" : `${nickname}さん`;
@@ -178,34 +185,47 @@ export default function SharingMembersSection({
           data-member-uid={opened.uid}
           className="mt-1 flex flex-col gap-1 rounded border border-slate-200 p-2 dark:border-slate-600"
         >
-          {pausesOfMember(pauses, opened.uid).map((pause) => (
-            <div
-              key={pause.pauseId}
-              className="flex flex-wrap items-center gap-2"
-              data-testid="sharing-sync-pause-line"
-              data-day-key={pause.dayKey}
-            >
-              <span className="min-w-0 flex-1">
-                {pauseMemberLineText(pause, names, view.uid)}
-              </span>
-              <button
-                type="button"
-                className={buttonClassName}
-                aria-disabled={busy || !live}
-                onClick={() =>
-                  clear(
-                    opened.uid,
-                    nameOf(opened.uid, opened.nickname),
-                    pause.dayKey,
-                  )
-                }
-                data-testid="sharing-pause-clear"
+          {pausesOfMember(pauses, opened.uid).map((pause) => {
+            const remaining = remainingOf(opened.uid, pause.dayKey);
+            return (
+              <div
+                key={pause.pauseId}
+                className="flex flex-wrap items-center gap-2"
+                data-testid="sharing-sync-pause-line"
+                data-day-key={pause.dayKey}
               >
-                {PAUSE_CLEAR_LABEL}
-                <span className="sr-only">（{pause.dayKey}）</span>
-              </button>
-            </div>
-          ))}
+                <span className="min-w-0 flex-1">
+                  {pauseMemberLineText(pause, names, view.uid)}
+                  {remaining && (
+                    <span
+                      className="block"
+                      data-testid="sharing-sync-pause-remaining"
+                      data-left={remaining.left}
+                      data-untaken={remaining.untaken}
+                    >
+                      {pausedRemainingText(remaining.left, remaining.untaken)}
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className={buttonClassName}
+                  aria-disabled={busy || !live}
+                  onClick={() =>
+                    clear(
+                      opened.uid,
+                      nameOf(opened.uid, opened.nickname),
+                      pause.dayKey,
+                    )
+                  }
+                  data-testid="sharing-pause-clear"
+                >
+                  {PAUSE_CLEAR_LABEL}
+                  <span className="sr-only">（{pause.dayKey}）</span>
+                </button>
+              </div>
+            );
+          })}
           {dayKey !== "" && pauseOfDay(pauses, opened.uid, dayKey) === null && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1">表示中の日：{dayKey}</span>

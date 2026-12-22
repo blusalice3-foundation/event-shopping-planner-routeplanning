@@ -33,15 +33,19 @@ import {
 import {
   decideHandoffOffer,
   decideHandoffStep,
+  decideTakeover,
+  handoffIdOf,
   offerHandoffId,
   parseHandoffDocument,
   type HandoffDecision,
+  type HandoffDocument,
 } from "../domain/handoffs";
 import { parseHostStateDocument } from "../domain/hostState";
 import {
   decidePauseClear,
   decidePauseSet,
   parsePauseDocument,
+  pauseStands,
   type PauseDecision,
 } from "../domain/pauses";
 import {
@@ -74,6 +78,7 @@ import {
   decideItemOperation,
   type OperationDecision,
 } from "../domain/syncOperations";
+import { TAKEOVER_BATCH_LIMIT } from "../domain/takeovers";
 import { toSharingServerError } from "./firebaseErrors";
 import type {
   HandoffEntry,
@@ -85,6 +90,8 @@ import type {
   PauseWriteResult,
   RouteEntry,
   SharingServerApi,
+  TakeoverRequest,
+  TakeoverWriteResult,
 } from "./sharingServerApi";
 
 /** Timestamps become milliseconds; everything else is passed through. */
@@ -302,13 +309,119 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
               updatedAt: serverTimestamp(),
             });
           else
+            // A step: only what it changes differs from what is there.
             transaction.update(reference, {
               status: handoff.status,
               respondedByUid: handoff.respondedByUid,
+              holderKept: handoff.holderKept,
               rowVersion: handoff.rowVersion,
               updatedAt: serverTimestamp(),
             });
           return handoffResult(decision);
+        },
+        { maxAttempts: 1 },
+      ),
+    );
+  /**
+   * Reads the holder's pause mark and the document of each item inside a
+   * transaction, and writes every takeover, or none (protocol 5.12).
+   */
+  const takeOver = (
+    roomId: string,
+    uid: string,
+    request: TakeoverRequest,
+  ): Promise<TakeoverWriteResult> =>
+    run(() =>
+      runTransaction(
+        db,
+        async (transaction) => {
+          const mark = readPause(
+            await transaction.get(
+              doc(db, "sharingRooms", roomId, "pauses", request.pauseId),
+            ),
+          ).pause;
+          const paused =
+            !!mark &&
+            pauseStands(mark) &&
+            mark.memberUid === request.holderUid &&
+            mark.dayKey === request.dayKey;
+          const references = request.itemIds.map((itemId) =>
+            handoffRef(roomId, handoffIdOf(request.holderUid, itemId)),
+          );
+          const snapshots = await Promise.all(
+            references.map((reference) => transaction.get(reference)),
+          );
+          const entries = snapshots.map(readHandoff);
+          if (
+            snapshots.some(
+              (entry, at) => entry.exists() && !entries[at].handoff,
+            )
+          )
+            throw unreadable();
+          const decisions = entries.map((entry, at) =>
+            decideTakeover(entry.handoff, uid, {
+              itemId: request.itemIds[at],
+              dayKey: request.dayKey,
+              holderUid: request.holderUid,
+            }),
+          );
+          const taken: HandoffDocument[] = [];
+          for (const decision of decisions) {
+            if (decision.outcome === "invalid")
+              throw new SharingServerError("invalid_request");
+            if (
+              decision.outcome === "write" ||
+              decision.outcome === "same-state"
+            )
+              taken.push(decision.handoff);
+          }
+          if (!paused || taken.length !== decisions.length)
+            return { outcome: "changed" as const, paused, entries };
+          decisions.forEach((decision, at) => {
+            if (decision.outcome !== "write") return;
+            const { handoff } = decision;
+            const before = entries[at].handoff;
+            if (decision.create)
+              transaction.set(references[at], {
+                itemId: handoff.itemId,
+                dayKey: handoff.dayKey,
+                holderUid: handoff.holderUid,
+                takerUid: handoff.takerUid,
+                kind: handoff.kind,
+                status: handoff.status,
+                createdByUid: handoff.createdByUid,
+                respondedByUid: handoff.respondedByUid,
+                holderKept: false,
+                rowVersion: handoff.rowVersion,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            else if (before?.status === "open")
+              // An open offer: to take, by this account (it becomes the
+              // record), or to give, which this account accepts.
+              transaction.update(references[at], {
+                kind: handoff.kind,
+                status: handoff.status,
+                respondedByUid: handoff.respondedByUid,
+                rowVersion: handoff.rowVersion,
+                updatedAt: serverTimestamp(),
+              });
+            else
+              // The record, in the document of an offer that has ended.
+              transaction.update(references[at], {
+                dayKey: handoff.dayKey,
+                takerUid: handoff.takerUid,
+                kind: handoff.kind,
+                status: handoff.status,
+                createdByUid: handoff.createdByUid,
+                respondedByUid: handoff.respondedByUid,
+                holderKept: false,
+                rowVersion: handoff.rowVersion,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+          });
+          return { outcome: "written" as const, handoffs: taken };
         },
         { maxAttempts: 1 },
       ),
@@ -1073,6 +1186,12 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
         decideHandoffStep(current.handoff, uid, step),
       ),
 
+    takeOverItems: (roomId, uid, request) =>
+      request.itemIds.length < 1 ||
+      request.itemIds.length > TAKEOVER_BATCH_LIMIT ||
+      new Set(request.itemIds).size !== request.itemIds.length
+        ? Promise.reject(new SharingServerError("invalid_request"))
+        : takeOver(roomId, uid, request),
     deleteHandoffs: (roomId, handoffIds) =>
       write((transaction) => {
         for (const handoffId of handoffIds)
