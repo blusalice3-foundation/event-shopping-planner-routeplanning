@@ -3255,9 +3255,12 @@ const App: React.FC = () => {
             onImportMap: handleImportMapData,
             openVisitListPanel: (mapTab) => {
               // 他の参加者の回る順番を表示している間は、その順番の一覧（表示のみ）を開く。
-              // 自分の訪問先リスト（並べ替えができる）は開かない。
+              // 自分の訪問先リスト（並べ替えができる）は開かない。全員の回る順番を表示している間は、
+              // 1人の一覧が無いので、開けない理由を伝える。
               if (externalRouteView) {
-                externalRouteView.list.onOpenChange(true);
+                if (externalRouteView.list)
+                  externalRouteView.list.onOpenChange(true);
+                else showSharingRefusal(externalRouteView.refusal);
                 return;
               }
               openVisitListPanel(mapTab);

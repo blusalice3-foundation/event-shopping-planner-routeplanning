@@ -18,6 +18,9 @@ import {
 } from "../../types/map";
 import { ShoppingItem } from "../../types/item";
 import MapCanvas from "./MapCanvas";
+import MapRouteLayerCalculation, {
+  type MapRouteLayerResult,
+} from "./MapRouteLayerCalculation";
 import CellItemsPopup from "./CellItemsPopup";
 import { selectMapCellItems } from "./mapCellItems";
 import { createLocationResolver } from "../../features/consistency/domain/membership";
@@ -207,7 +210,26 @@ interface MapViewProps {
   /** その一覧の見出しの下に出す説明（件数、最後に更新された時刻など）。 */
   visitListNote?: string;
   onVisitListClose?: () => void;
+  /**
+   * 共有: 全員の回る順番を一度に描く（SHR-ROUTE-010）。この地図の経路（`executeModeItemIds`。
+   * 自分のもの）を `self` の描き方で、`others` の経路を一緒に描く。`others` には、経路がまだ
+   * 無い人も、空の実行リストで入れる（線をずらす位置を、人ごとに固定するため）。
+   */
+  routeLayers?: {
+    readonly self: { readonly color: string; readonly mark: string };
+    readonly others: readonly {
+      readonly ownerId: string;
+      readonly color: string;
+      readonly mark: string;
+      readonly pattern: number;
+      readonly executeItemIds: readonly string[];
+      readonly hallOrder: readonly string[];
+    }[];
+  } | null;
 }
+
+const NO_ROUTE_LAYER_RESULTS: ReadonlyMap<string, MapRouteLayerResult> =
+  new Map();
 
 const MapView: React.FC<MapViewProps> = ({
   mapData,
@@ -259,6 +281,7 @@ const MapView: React.FC<MapViewProps> = ({
   visitListHeading = null,
   visitListNote,
   onVisitListClose,
+  routeLayers = null,
 }) => {
   const { begin, isCurrent, isVisible, transfer, invalidate } =
     useMapPopupSession(operationScope);
@@ -2082,6 +2105,50 @@ const MapView: React.FC<MapViewProps> = ({
   const routeSegmentsForCanvas =
     activeMapRouteInsertPending?.existingRouteSegmentsAtStart ??
     displayRouteSegments;
+  // 共有: 一緒に描く、他の人の経路。経路ごとの計算（`MapRouteLayerCalculation`）の結果を集める。
+  const [routeLayerResults, setRouteLayerResults] = useState(
+    NO_ROUTE_LAYER_RESULTS,
+  );
+  const handleRouteLayerResult = useCallback(
+    (ownerId: string, result: MapRouteLayerResult | null) => {
+      setRouteLayerResults((previous) => {
+        const current = previous.get(ownerId);
+        if (
+          result === null
+            ? !current
+            : current?.points === result.points &&
+              current.segments === result.segments
+        )
+          return previous;
+        const next = new Map(previous);
+        if (result) next.set(ownerId, result);
+        else next.delete(ownerId);
+        return next;
+      });
+    },
+    [],
+  );
+  const routeLayersForCanvas = useMemo(
+    () =>
+      routeLayers
+        ? {
+            self: routeLayers.self,
+            slotCount: routeLayers.others.length + 1,
+            others: routeLayers.others.map((layer) => {
+              const result = routeLayerResults.get(layer.ownerId);
+              return {
+                key: layer.ownerId,
+                color: layer.color,
+                mark: layer.mark,
+                pattern: layer.pattern,
+                points: result?.points ?? [],
+                segments: result?.segments ?? [],
+              };
+            }),
+          }
+        : null,
+    [routeLayerResults, routeLayers],
+  );
   const mapDataForCanvas =
     activeMapRouteInsertPending?.canvasMapDataAtStart ?? filteredMapData;
   const routeInsertMissMapDataForCanvas =
@@ -2287,7 +2354,22 @@ const MapView: React.FC<MapViewProps> = ({
           numberCellOutlineStyle={numberCellOutlineStyle}
           memberPlacements={memberPlacements}
           memberPlacementOwnItemIds={memberPlacementOwnItemIds}
+          routeLayers={routeLayersForCanvas}
         />
+        {routeLayers?.others.map((layer) => (
+          <MapRouteLayerCalculation
+            key={layer.ownerId}
+            layer={layer}
+            items={filteredItems}
+            mapData={filteredMapData}
+            pathfindingMapData={displayRoutePathfindingMapData}
+            hallDefinitions={halls}
+            dayName={mapDayName || normalizeDisplayText(mapName)}
+            selectedHallId={selectedHallId}
+            enabled={includeDisplayRoute}
+            onResult={handleRouteLayerResult}
+          />
+        ))}
       </div>
       {/* Cell detail popup */}
       {popupState.isOpen &&

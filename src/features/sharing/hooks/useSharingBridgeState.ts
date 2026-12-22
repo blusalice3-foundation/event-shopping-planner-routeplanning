@@ -299,6 +299,27 @@ export function useWatchedRoutes(
 }
 
 /**
+ * The routes of every followed member of a room, by member, as the sync
+ * session receives them; undefined while `enabled` is false or the room is
+ * not followed. A member's entry is null until the server has answered. The
+ * value is the same map until a route changes.
+ */
+export function useRoomWatchedRoutes(
+  roomId: string,
+  enabled: boolean,
+  source: SharingSyncSource = sharingBridge,
+): ReadonlyMap<string, readonly ReceivedRoute[] | null> | undefined {
+  const read = ():
+    | ReadonlyMap<string, readonly ReceivedRoute[] | null>
+    | undefined =>
+    enabled
+      ? source.getSyncState().rooms.find((room) => room.roomId === roomId)
+          ?.routes?.watched
+      : undefined;
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+/**
  * Who last changed the purchase record of one item of a followed room. The
  * value is the same object until that changes, so a row that reads it is
  * drawn again only then.

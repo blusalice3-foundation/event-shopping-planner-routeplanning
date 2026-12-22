@@ -677,7 +677,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   const refuseRouteChange = React.useCallback(() => {
     if (shownRoute) shownRoute.onRefused(shownRoute.view.refusal);
   }, [shownRoute]);
-  const shownRouteListChange = shownRoute?.view.list.onOpenChange;
+  const shownRouteListChange = shownRoute?.view.list?.onOpenChange;
   const closeShownRouteList = React.useCallback(() => {
     shownRouteListChange?.(false);
   }, [shownRouteListChange]);
@@ -702,9 +702,19 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
     | "onReorderExecuteList"
   > = shownRoute
     ? {
-        executeModeItemIds: shownRoute.view.executeItemIds,
-        routeHallOrder: shownRoute.view.hallRouteSettings.hallOrder,
-        hallRouteSettings: shownRoute.view.hallRouteSettings,
+        // 全員の回る順番（`together`）では、地図の経路は自分のもののままにし、他の人の経路を
+        // 重ねて描く。変更は、1人を表示しているときと同じく止める。
+        ...(shownRoute.view.together
+          ? {
+              executeModeItemIds: currentMapExecuteItemIds,
+              routeHallOrder: currentMapRouteHallOrder,
+              hallRouteSettings: currentHallRouteSettings,
+            }
+          : {
+              executeModeItemIds: shownRoute.view.executeItemIds,
+              routeHallOrder: shownRoute.view.hallRouteSettings.hallOrder,
+              hallRouteSettings: shownRoute.view.hallRouteSettings,
+            }),
         onAddToExecuteList: refuseRouteChange,
         onAddToExecuteListAtPosition: refuseRouteChangeAtPosition,
         onRemoveFromExecuteList: refuseRouteChange,
@@ -888,12 +898,13 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onViewportChange={handleMapViewportChange}
           numberCellOutlineStyle={numberCellOutlineStyle}
           visitListHeading={
-            shownRoute?.view.list.open ? shownRoute.view.list.heading : null
+            shownRoute?.view.list?.open ? shownRoute.view.list.heading : null
           }
-          visitListNote={shownRoute?.view.list.note}
+          visitListNote={shownRoute?.view.list?.note}
           onVisitListClose={closeShownRouteList}
           memberPlacements={memberPlacements}
           memberPlacementOwnItemIds={currentMapExecuteItemIds}
+          routeLayers={shownRoute?.view.together ?? null}
         />
       )}
       {activeEventName && mainContentVisible && !isMapTab && (
