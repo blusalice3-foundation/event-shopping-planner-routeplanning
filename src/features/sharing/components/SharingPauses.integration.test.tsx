@@ -5,7 +5,14 @@
  * sync session is the real one, on the fake server and a clock the test
  * moves.
  */
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from "@testing-library/react";
 import axe from "axe-core";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,8 +43,10 @@ import type {
   SharingBridge,
   SharingBridgeState,
 } from "../bridge/sharingBridge";
+import { TAKEOVER_NOTICE_WAIT_MS } from "../data/sharingHandoffSync";
 import { SHARED_SEND_DELAY_MS } from "../data/sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "../data/sharingSync";
+import { handoffIdOf } from "../domain/handoffs";
 import { memberTimeText } from "../domain/memberDisplay";
 import { pauseIdOf, pauseOfDay, type PauseDocument } from "../domain/pauses";
 import {
@@ -49,7 +58,12 @@ import {
 import { SharingServerError } from "../domain/serverErrors";
 import { routeDayId } from "../domain/sharedMap";
 import { TAKEOVER_ICON_NOTE } from "../domain/takeoverTexts";
-import type { SharingClientState } from "../hooks/useSharingBridgeState";
+import {
+  useOwnPause,
+  useRoomHandoffs,
+  useRoomPauses,
+  type SharingClientState,
+} from "../hooks/useSharingBridgeState";
 import type { RoomLinkRecord, SharingRuntimeState } from "../types";
 import SharingPauseLine from "./SharingPauseLine";
 import SharingPlacementMark from "./SharingPlacementMark";
@@ -711,5 +725,144 @@ describe("the names, roles and structure of the screens", () => {
     fireEvent.click(screen.getByTestId("sharing-pause-line-toggle"));
 
     expect(await violations()).toEqual([]);
+  });
+});
+
+// SHR-TAKE-022：引き継いだこと、返したことは、画面に1回出て、panelのお知らせに残る。
+describe("the notices of a takeover (SHR-TAKE-022)", () => {
+  const said = (onAnnounce: ReturnType<typeof vi.fn>, about: RegExp) =>
+    onAnnounce.mock.calls
+      .map(([text]) => String(text))
+      .filter((text) => about.test(text));
+
+  it("says once on the screen what was taken over and given back, and keeps it in the panel", async () => {
+    const onAnnounce = vi.fn();
+    renderScreen(third, "third", { onAnnounce });
+    await pause(third, "host");
+
+    await act(async () => {
+      await member.sync.takeOver(ROOM_ID, "host", DAY, ["a", "b"]);
+    });
+    await settle(TAKEOVER_NOTICE_WAIT_MS);
+    await settleAll();
+    const taken = said(onAnnounce, /引き継ぎました/);
+    // Two records, one notice with the number.
+    expect(taken).toHaveLength(1);
+    expect(taken[0]).toBe(
+      `メンバー1さんが、ホストさんの${DAY}の残り2件を引き継ぎました。残りは、ありません。`,
+    );
+    expect(openPanel()).toHaveTextContent(taken[0]!);
+
+    await act(async () => {
+      await member.sync.giveBackTakeovers(ROOM_ID, [handoffIdOf("host", "a")]);
+    });
+    await settle(TAKEOVER_NOTICE_WAIT_MS);
+    await settleAll();
+    const back = said(onAnnounce, /返しました/);
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatch(/1件/);
+    expect(openPanel()).toHaveTextContent(back[0]!);
+  });
+});
+
+// SHR-TAKE-026、SHR-TAKE-027：roomを追っていないtab（別のtabが送受信を担当している）と、
+// 共有していないeventでは、印も引き継ぎも、何も出さない。
+describe("a tab that does not follow the room, and an event that is not shared", () => {
+  /** As in a tab another tab keeps the room for: nothing of the room is known here. */
+  const followerBridge = (uid: string): SharingBridge =>
+    ({
+      ...idleSharingSyncBridge,
+      getState: (): SharingBridgeState => ({
+        ...bridgeState(uid),
+        runtime: {
+          ...runtimeState(uid),
+          lock: { role: "follower", takenOver: false },
+        },
+      }),
+      subscribe: () => () => {},
+    }) as unknown as SharingBridge;
+
+  it("offers no mark and no takeover in a tab that is not in charge of the room", async () => {
+    // The host is paused, with two items left: a tab in charge would say so.
+    await pause(third, "host");
+    const bridge = followerBridge("member");
+    render(
+      <SharingMarkScope eventName={EVENT_NAME} bridge={bridge}>
+        <ul>
+          <li>
+            <SharingPlacementMark itemId="a" max={2} />
+          </li>
+        </ul>
+        <SharingSyncIndicator
+          link={link("member")}
+          client={clientState("member")}
+          mode="edit"
+          dayKey={DAY}
+          onOpenSharing={() => {}}
+          bridge={bridge}
+        />
+      </SharingMarkScope>,
+    );
+
+    expect(screen.queryByTestId("sharing-placement-mark")).toBeNull();
+    expect(screen.queryByTestId("sharing-sync-untaken-mark")).toBeNull();
+    const icon = screen.getByTestId("sharing-sync-icon");
+    expect(icon).toHaveAttribute("data-sync-untaken", "false");
+    fireEvent.click(icon);
+    for (const testId of [
+      "sharing-pause-set",
+      "sharing-pause-clear",
+      "sharing-takeover-open",
+      "sharing-sync-pause-remaining",
+    ])
+      expect(screen.queryByTestId(testId)).toBeNull();
+
+    expect(
+      renderHook(() => useRoomPauses(ROOM_ID, bridge)).result.current,
+    ).toBeNull();
+    expect(
+      renderHook(() => useOwnPause(ROOM_ID, "host", DAY, bridge)).result
+        .current,
+    ).toBeNull();
+    expect(
+      renderHook(() => useRoomHandoffs(ROOM_ID, bridge)).result.current,
+    ).toBeNull();
+  });
+
+  it("knows no mark and no takeover for an event that is not shared", async () => {
+    await pause(member, "host");
+    await act(async () => {
+      await member.sync.takeOver(ROOM_ID, "host", DAY, ["a"]);
+    });
+    await settleAll();
+    // The device follows a room in which the host is paused and an item is
+    // taken over; the event on the screen is another one, without a room.
+    const bridge = bridgeOf(host, "host");
+    expect(
+      renderHook(() => useRoomPauses(ROOM_ID, bridge)).result.current?.byMember
+        .size,
+    ).toBe(1);
+    expect(
+      renderHook(() => useRoomPauses(null, bridge)).result.current,
+    ).toBeNull();
+    expect(
+      renderHook(() => useOwnPause(null, "host", DAY, bridge)).result.current,
+    ).toBeNull();
+    expect(
+      renderHook(() => useRoomHandoffs(null, bridge)).result.current,
+    ).toBeNull();
+
+    render(
+      <SharingMarkScope eventName="別のイベント" bridge={bridge}>
+        <ul>
+          <li>
+            <SharingPlacementMark itemId="a" max={2} />
+          </li>
+        </ul>
+      </SharingMarkScope>,
+    );
+    // The rows of that event carry no mark of the paused member. (The icon
+    // of the sync state is not placed for an event without a room.)
+    expect(screen.queryByTestId("sharing-placement-mark")).toBeNull();
   });
 });

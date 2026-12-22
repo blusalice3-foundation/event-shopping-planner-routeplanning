@@ -287,6 +287,44 @@ describe("the mark of what is left of an item held in trust (SHR-HAND-012, SHR-D
     expect(markOf("c")).toBeNull();
   });
 
+  // SHR-TAKE-016：引き継いだitemも、受託アイテムとして、同じ印が出る。持ち主が買い終えても、外れる。
+  it("is drawn for an item that was taken over from a paused member, until anyone finishes it", async () => {
+    renderScreen(member, "member", <Marks target={member} ids={["a", "b"]} />);
+    await act(async () => {
+      await member.sync.setPause(ROOM_ID, "host", SHARED_DAY);
+    });
+    await settleAll();
+    await act(async () => {
+      await member.sync.takeOver(ROOM_ID, "host", SHARED_DAY, ["a", "b"]);
+    });
+    await settleAll();
+
+    expect(serverHandoff("host", "a")).toMatchObject({
+      kind: "takeover",
+      status: "accepted",
+    });
+    expect(markOf("a")).toHaveTextContent("託 残り3");
+    expect(markOf("a")).toHaveAttribute("title", entrustedRemainingLabel(5, 3));
+    expect(markOf("b")).toBeNull();
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託2",
+    );
+
+    // The paused member buys the rest after all: it is no longer held in trust.
+    await act(async () => {
+      host.edit("a", {
+        purchaseStatus: "Purchased",
+        limitedPurchasedQuantity: undefined,
+      });
+    });
+    await settleAll();
+    expect(markOf("a")).toBeNull();
+    expect(serverHandoff("host", "a")?.status).toBe("done");
+    expect(screen.getByTestId("sharing-sync-entrusted-mark")).toHaveTextContent(
+      "託1",
+    );
+  });
+
   it("is not drawn for an item held in trust that is not bought in part", async () => {
     renderScreen(member, "member", <Marks target={member} ids={["b"]} />);
     await receive("b");

@@ -1153,6 +1153,64 @@ describe("leaving a room on this device", () => {
       expect(note()).toBeNull();
     });
 
+    // SHR-TAKE-025：hostが中断していて、その残りを引き継いだ人にも、hostだけの操作は出ない。
+    it("offers nothing that is the host's to a member who took the paused host's list over", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.bridge.remainingOf = (_room, memberUid, dayKey) =>
+        memberUid === "host"
+          ? {
+              ...untaken("host", dayKey, 2),
+              untaken: [],
+              takenBy: new Map([
+                ["left-0", "guest"],
+                ["left-1", "guest"],
+              ]),
+            }
+          : null;
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            pauses: {
+              live: true,
+              asOf: 1,
+              byMember: new Map([
+                [
+                  "host",
+                  [
+                    {
+                      pauseId: "host_1日目",
+                      memberUid: "host",
+                      dayKey: "1日目",
+                      setByUid: "guest",
+                      createdAt: 1,
+                      clearedByUid: null,
+                      clearedAt: null,
+                    },
+                  ],
+                ],
+              ]),
+              people: new Map(),
+            } satisfies RoomPauseView,
+          }),
+        ),
+      );
+
+      const detail = screen.getByTestId("sharing-room-detail");
+      // What a member has is there.
+      expect(
+        within(detail).getByRole("button", { name: "退出する" }),
+      ).toBeInTheDocument();
+      // What only the host has is not: taking a member out, ending the room,
+      // the invite.
+      for (const entry of within(detail).getAllByTestId("sharing-room-member"))
+        expect(within(entry).queryByRole("button")).toBeNull();
+      expect(
+        within(detail).queryByRole("button", { name: /さんを外す$/ }),
+      ).toBeNull();
+      expect(within(detail).queryByRole("button", { name: /終了/ })).toBeNull();
+      expect(within(detail).queryByTestId("sharing-invite")).toBeNull();
+    });
     // SHR-TAKE-024、SHR-DEC-172：引き継がれていない残りがある人には、件数を確認に足し、
     // 表示中の日の残りがあれば、「中断する」を出す。押すと、印が付き、退出はしない。
     it("says before leaving what is left that nobody took over, and offers the pause mark instead", async () => {
