@@ -2088,7 +2088,8 @@ project ID、account、接続設定の値、配信先のaddress、roomのID、�
   - 手元で試したこと: `check`は、rulesが794行でSHA-256が`aa7ece51…`、戻し先が688行で`a621be98…`、index定義が
     `3819673e…`、CLIが固定の版と同じ、と表示した。妨げは、1つだけ出た（追跡しているfileに、未commitの
     変更がある。この記録を書いている途中の、文書の変更である）。commitの後の`check`は、この記録の時点では、
-    流していない（16.7の4で、置く前に、もう一度流れる）。`--confirm`の無い`deploy-rules`と`deploy-deny-all`、
+    流していない（16.7の4で、置く前に、もう一度流れる）。**追記（同じ日）**: commit（`338b166`）の後に`check`を
+    流し、妨げは無かった（表示した値は、上と同じ）。`--confirm`の無い`deploy-rules`と`deploy-deny-all`、
     `--confirm`の値が違う`deploy-v3-rules`は、CLIを呼ぶ前に止まった。productionへは、つないでいない
     （`whoami`と、3つのdeployは、実行していない）。
 
@@ -2119,3 +2120,38 @@ test用projectで、100件の引き継ぎを見る手順（案。1つも実行�
   用意する。project ID、account、接続設定の値、配信先のaddressは、本書とrepositoryへ書かない。
 - 承認が要る操作: T-2、T-4、T-7の文書の削除と、全拒否のrulesのdeploy。受付設定の書き換え（T-3）と、使用量の
   読み取り（T-8）は、利用者が、consoleで行う。
+
+### 16.11 100件の引き継ぎを見る準備の記録（2026-12-24。手元だけ）
+
+16.10のT-0と、T-2・T-4に使う道具を、用意した。**test用projectとproductionには、つないでいない**（T-1から
+T-8は、1つも実行していない）。計画と、記録の用紙は、
+`artifacts/sharing-v4-takeover-100-check-20261224/README.md`にある。手順は、そこで、T-5をT-5aからT-5dへ、
+T-6をT-6aからT-6cへ、T-7をT-7aからT-7cへ分けた。
+
+- T-0（確認用のevent）: `make-event.mjs`（上のfolder）が、作り物のevent「引き継ぎ100件確認用」のbackupを
+  作る。1日目だけで、120件（6つのblockに20件ずつ。館は1つ。全部、未購入）。復元した端末の、1日目の実行
+  リストに、はじめの100件が入る。出力のJSONは、commitしない（作り直せる）。
+- T-2の道具: `rules-cli.mjs`（上のfolder）。15.6のものを元にした、新しいfileである（元のfileは、書き換えて
+  いない）。`check`と`deploy-v4`だけを持つ。置く前に、production用のscript（16.10の0-3）と同じ条件を調べる。
+  接続設定のproject IDが、production用のfileのものと同じなら、止まる。`check`は、妨げ無しで終わった（794行、
+  SHA-256の先頭は`aa7ece51e102`）。`deploy-v4`は、実行していない。
+- T-4のbuild: `D:\esp-v4-t100`（`bc22e98`の一時作業ツリー）で、test用projectの接続設定と
+  `VITE_SHARING_ENABLED=true`を使って、`npm run build:release-a`で作った（終了codeは0）。`dist`の中には、
+  test用のproject IDを含むfileが1つあり、production用のproject IDを含むfileは無い。protocolの名前は、
+  `sharing-fs-v4`だけである。emulatorへつなぐchunkは無い。置く道具は、前からある`hosting-cli.mjs`
+  （`artifacts/sharing-m3-https-check-20261212/`）を、そのまま使う。buildは、まだ、どこにも置いていない。
+- T-7の道具: 前からある`project-cli.mjs`（`artifacts/sharing-m2-real-check-20261211/`）の`deploy-deny-all`と
+  `delete`を、そのまま使う。
+- 手元の通し（emulator。headlessのbrowser2つ。作り物のaccount）: 確認用のeventを復元して共有し、もう1人が
+  参加して取り込み、hostを1日目の中断にして、100件を1回で引き継いだ。中断の確認は「…この日の残りは、
+  100件です。」、引き継ぐ画面は「選択中 100件」、回る順は0.3秒で出て、確定から0.9秒で「ほすとさんの残り
+  100件を引き継ぎ、あなたの実行リストへ入れました。」と出た。emulatorの中の`handoffs`は、`takeover`で
+  `accepted`のものが100だった。**これは、emulatorでの結果で、実際のFirestoreで通ることの証拠には、ならない**
+  （それを見るのが、T-6である）。
+- 手元の通しで気づいた点（直していない）: 中断にされた人の端末が、そのままつながっていると、確認
+  「引き継がれたアイテム」の上に、中断のカードと通知が重なる（1280×900と、390×844の、2つの幅で見た）。
+  通知が出ている数秒の間は、確認の見出しが隠れる。通知が消えた後も、カードが、閉じるまで残り、説明の文の
+  2行目と、「…が引き継いだもの（100件）」の行と、一覧のはじめの2件ほどを隠す（見出しと、下の3つのボタンは、
+  見える）。カードの「閉じる」を押すと、全部が見える。直すかどうかは、決めていない。
+- 次に要るもの: T-1（利用者が、consoleで、test用projectの今の状態と使用量を見る）。その後、T-2（rulesの
+  deploy）の承認。
