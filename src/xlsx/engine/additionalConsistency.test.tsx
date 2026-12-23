@@ -176,6 +176,7 @@ const makeHeaderProps = (): MutableAppHeaderShellProps => ({
       DEFAULT_PURCHASE_STATUS_CONTROL_MODE: "cycle",
       DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: true,
       DEFAULT_UI_VISIBILITY,
+      deferredPhaseWalkOrder: true,
       disableLimitedPurchaseQuantityCheck: false,
       disablePriceUndefinedCheck: false,
       numberCellOutlineStyle: "rounded",
@@ -239,6 +240,7 @@ const makeHeaderProps = (): MutableAppHeaderShellProps => ({
     },
     preferences: {
       handleZoomChange: vi.fn(),
+      setDeferredPhaseWalkOrder: vi.fn(),
       setDisableLimitedPurchaseQuantityCheck: vi.fn(),
       setDisablePriceUndefinedCheck: vi.fn(),
       setNumberCellOutlineStyle: vi.fn(),

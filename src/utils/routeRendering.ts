@@ -22,13 +22,24 @@ interface StyleGroup {
 export class BatchedPathRenderer {
   private groups = new Map<
     string,
-    StyleGroup & { strokeStyle: string; lineWidth: number }
+    StyleGroup & { strokeStyle: string; lineWidth: number; lineDash: number[] }
   >();
 
-  beginGroup(strokeStyle: string, lineWidth: number): PathCollector {
-    const key = `${strokeStyle}|${lineWidth}`;
+  /** `lineDash` を渡すと破線で描く（省略時は実線）。 */
+  beginGroup(
+    strokeStyle: string,
+    lineWidth: number,
+    lineDash: number[] = [],
+  ): PathCollector {
+    const key = `${strokeStyle}|${lineWidth}|${lineDash.join(",")}`;
     if (!this.groups.has(key)) {
-      this.groups.set(key, { lines: [], quads: [], strokeStyle, lineWidth });
+      this.groups.set(key, {
+        lines: [],
+        quads: [],
+        strokeStyle,
+        lineWidth,
+        lineDash,
+      });
     }
     const group = this.groups.get(key)!;
     return {
@@ -71,6 +82,7 @@ export class BatchedPathRenderer {
     for (const group of this.groups.values()) {
       ctx.strokeStyle = group.strokeStyle;
       ctx.lineWidth = group.lineWidth;
+      ctx.setLineDash(group.lineDash);
 
       // 直線パス
       if (group.lines.length > 0) {
@@ -99,6 +111,8 @@ export class BatchedPathRenderer {
         ctx.stroke();
       }
     }
+
+    ctx.setLineDash([]);
 
     // 三角形（矢印）の描画
     for (const [fillStyle, tris] of this.triangles) {

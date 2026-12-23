@@ -13,6 +13,7 @@ import type {
   HandoffStep,
 } from "../domain/handoffs";
 import type { HostStateDocument, HostStateFields } from "../domain/hostState";
+import type { PauseDocument } from "../domain/pauses";
 import type {
   InviteDocument,
   MemberColor,
@@ -103,6 +104,12 @@ export interface LeaveRoomInput {
    * only while the document is there and names the member.
    */
   handoffIds?: readonly string[];
+  /**
+   * The member's own pause marks; they go in the same write (protocol 5.12).
+   * The server takes the delete of a mark from a member only for the
+   * member's own.
+   */
+  pauseIds?: readonly string[];
 }
 
 /** A catalog document; `catalog` null when it is not in the known shape. */
@@ -146,6 +153,42 @@ export type HandoffWriteResult =
   | { outcome: "forbidden"; handoff: HandoffDocument }
   /** Not an offer anybody can make; nothing was sent. */
   | { outcome: "invalid" };
+
+/** The items of one paused member's execute list of one day to take over. */
+export interface TakeoverRequest {
+  holderUid: string;
+  dayKey: string;
+  /** The holder's pause mark of that day (`pauseIdOf`). */
+  pauseId: string;
+  /** At most `TAKEOVER_BATCH_LIMIT`. */
+  itemIds: readonly string[];
+}
+
+/** What taking items over came to. All of them are taken, or none. */
+export type TakeoverWriteResult =
+  /**
+   * Every item is taken by this request, or was this account's already:
+   * the documents, those written without the server's times.
+   */
+  | { outcome: "written"; handoffs: HandoffDocument[] }
+  /**
+   * Nothing was written: the mark does not stand (`paused` false), or an
+   * item cannot be taken any more. `entries`: the documents as read.
+   */
+  | { outcome: "changed"; paused: boolean; entries: HandoffEntry[] };
+
+/** A pause mark; `pause` null when it is not in the known shape. */
+export interface PauseEntry {
+  pauseId: string;
+  pause: PauseDocument | null;
+}
+
+/** What a write of a pause mark came to. */
+export type PauseWriteResult =
+  /** Written by this request (`pause` without the server's times). */
+  | { outcome: "written"; pause: PauseDocument }
+  /** The mark already was as the request wants it; nothing was written. */
+  | { outcome: "same-state"; pause: PauseDocument | null };
 
 /** Where a listener hands over what the server confirmed, and its end. */
 export interface WatchHandlers<T> {
@@ -286,6 +329,8 @@ export interface SharingServerApi {
     memberUid: string,
     routeDayIds: readonly string[],
     handoffIds?: readonly string[],
+    /** The pause marks of that member (protocol 5.12). */
+    pauseIds?: readonly string[],
   ): Promise<void>;
 
   // ---- maps, per-day settings and routes (protocol 3.8 to 3.11) ----------
@@ -387,6 +432,50 @@ export interface SharingServerApi {
     handoffId: string,
     step: HandoffStep,
   ): Promise<HandoffWriteResult>;
+  /**
+   * `uid` takes items of a paused member's execute list over, as one
+   * transaction (protocol 5.12): the mark and the document of each item are
+   * read first; then every record is written, or nothing is. A write that
+   * loses against another one may be rejected instead, as with
+   * `changeHandoff`.
+   */
+  takeOverItems(
+    roomId: string,
+    uid: string,
+    request: TakeoverRequest,
+  ): Promise<TakeoverWriteResult>;
   /** By a party of each handoff, or by the host. */
   deleteHandoffs(roomId: string, handoffIds: readonly string[]): Promise<void>;
+
+  // ---- pause marks (protocol 3.14, 5.12; `sharing-fs-v4`) -----------------
+  /** Every pause mark of the room, again after each change of one of them. */
+  watchPauses(
+    roomId: string,
+    handlers: WatchHandlers<PauseEntry[]>,
+  ): () => void;
+  listPauses(roomId: string): Promise<PauseEntry[]>;
+  /**
+   * `uid` marks `memberUid` as paused for the day, as one transaction: the
+   * document is read first, then made, or set again when the mark was taken
+   * off. While the mark stands nothing is written. `pauseId` is
+   * `{memberUid}_{dayId}`, the day ID being `routeDayId(dayKey)`.
+   */
+  setPause(
+    roomId: string,
+    uid: string,
+    pauseId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseWriteResult>;
+  /**
+   * `uid` takes the mark off, as one transaction: the document then names
+   * `uid` and the time. Nothing is written when the mark does not stand.
+   */
+  clearPause(
+    roomId: string,
+    uid: string,
+    pauseId: string,
+  ): Promise<PauseWriteResult>;
+  /** Tidying up: by the marked member, or by the host. */
+  deletePauses(roomId: string, pauseIds: readonly string[]): Promise<void>;
 }

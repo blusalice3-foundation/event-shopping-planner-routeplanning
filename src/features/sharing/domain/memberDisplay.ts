@@ -37,6 +37,9 @@ export const MEMBER_COLOR_HEX: Readonly<Record<MemberColor, string>> = {
   c5: "#475569",
 };
 
+/** The letter the marks of a paused member's items carry (SHR-DEC-215). */
+export const PAUSED_MARK_LETTER = "止";
+
 /** A time of the same day as the screens show it; "不明" when not known. */
 export const memberTimeText = (time: number | null | undefined): string =>
   typeof time === "number"

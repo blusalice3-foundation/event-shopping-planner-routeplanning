@@ -136,12 +136,15 @@ interface Placement {
 
 // 見える範囲は、画面に実際に出ているものから測る（アプリ上部のヘッダーの下から、
 // 画面の下端に固定された帯の上端まで）。
-const placement = (page: Page, key: string): Promise<Placement> =>
+// スペースの枠が DOM に無いときは、null を返す。一覧は、画面から遠いスペースを仮の枠に
+// 置き換える。150% で、入りきらないスペースを閉じて画面が大きく戻った直後は、次のスペースが
+// 1〜2フレームだけ仮の枠になる（負荷が高いと、もっと長い）。
+const readPlacement = (page: Page, key: string): Promise<Placement | null> =>
   page.evaluate((groupKey) => {
     const element = [
       ...document.querySelectorAll<HTMLElement>("[data-space-group-frame]"),
     ].find((candidate) => candidate.dataset.spaceGroupFrame === groupKey);
-    if (!element) throw new Error(`space not found: ${groupKey}`);
+    if (!element) return null;
     const rect = element.getBoundingClientRect();
     // ヘッダーは画面の上端に留まる前提で、その高さを見える範囲の上端にする。100% を超える
     // 倍率では、リストの終わりのほうでヘッダーが上へ流れる（この変更より前からある動き）
@@ -172,6 +175,13 @@ const placement = (page: Page, key: string): Promise<Placement> =>
     };
   }, key);
 
+/** 落ち着いた後の位置を読む。スペースの枠が無ければ、失敗にする。 */
+const placement = async (page: Page, key: string): Promise<Placement> => {
+  const at = await readPlacement(page, key);
+  if (!at) throw new Error(`space not found: ${key}`);
+  return at;
+};
+
 type Kind = "middle" | "top-edge" | "tall";
 
 /** 開いたスペースが、決めた位置にあるか。位置の種類を返す。 */
@@ -180,8 +190,9 @@ const settledKind = async (page: Page, key: string): Promise<Kind> => {
   await expect
     .poll(
       async () => {
-        const at = await placement(page, key);
-        if (at.closed) return (kind = "moving");
+        const at = await readPlacement(page, key);
+        // 枠がまだ描き直されていない間は、待つ（その場で失敗にしない）。
+        if (!at || at.closed) return (kind = "moving");
         if (at.bottom - at.top > at.bandBottom - at.bandTop - 16)
           // 入りきらないスペースは、見出しをヘッダーのすぐ下（すき間 8）へ置く。
           return (kind =

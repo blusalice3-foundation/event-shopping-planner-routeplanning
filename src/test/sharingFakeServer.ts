@@ -1,7 +1,10 @@
 import {
   decideHandoffOffer,
   decideHandoffStep,
+  decideTakeover,
+  handoffIdOf,
   handoffParties,
+  handoffReceiverUid,
   offerCounterpartUid,
   offerHandoffId,
   type HandoffDecision,
@@ -11,6 +14,13 @@ import {
   isHostStateSendable,
   type HostStateDocument,
 } from "../features/sharing/domain/hostState";
+import {
+  decidePauseClear,
+  decidePauseSet,
+  pauseStands,
+  type PauseDecision,
+  type PauseDocument,
+} from "../features/sharing/domain/pauses";
 import type {
   InviteDocument,
   MemberDocument,
@@ -32,6 +42,7 @@ import {
   type RouteDocument,
 } from "../features/sharing/domain/sharedMap";
 import { SHARING_LIMITS } from "../features/sharing/domain/shareability";
+import { TAKEOVER_BATCH_LIMIT } from "../features/sharing/domain/takeovers";
 import {
   decideItemOperation,
   type OperationDecision,
@@ -41,16 +52,19 @@ import type {
   HandoffWriteResult,
   ItemOperationResult,
   MapCatalogEntry,
+  PauseEntry,
+  PauseWriteResult,
   RouteEntry,
   SharingServerApi,
   WatchHandlers,
 } from "../features/sharing/data/sharingServerApi";
 
 /**
- * The server side of sharing, in memory, for tests (`sharing-fs-v3`). It
+ * The server side of sharing, in memory, for tests (`sharing-fs-v4`). It
  * refuses what the rules refuse in the cases the client depends on (who may
  * create an item, the 50 items of one member, who may change or delete an
- * item, who may open, answer and delete a handoff); the rules themselves are
+ * item, who may open, answer and delete a handoff, who may set, take off and
+ * delete a pause mark); the rules themselves are
  * tested in the emulator (`npm run test:sharing-rules`,
  * `npm run test:sharing-client`). A refusal carries no reason, as on the
  * real server.
@@ -71,6 +85,8 @@ export interface FakeSharingWorld {
   routes: Map<string, Map<string, Map<string, RouteDocument>>>;
   /** Room ID to handoff ID to the handoff (protocol 3.13). */
   handoffs: Map<string, Map<string, HandoffDocument>>;
+  /** Room ID to pause ID to the pause mark (protocol 3.14). */
+  pauses: Map<string, Map<string, PauseDocument>>;
   /** Every call, in order: `uid method`. */
   calls: string[];
   serverFor(uid: string): SharingServerApi;
@@ -133,7 +149,8 @@ interface Watcher {
     | "maps"
     | "layout"
     | "routes"
-    | "handoffs";
+    | "handoffs"
+    | "pauses";
   roomId: string;
   uid: string;
   after: ServerTime | null;
@@ -207,9 +224,14 @@ export function createFakeSharingWorld(
       handoffId: handoff.handoffId,
       handoff: { ...handoff },
     }));
-  /** After a change of maps, the layout, routes or handoffs: tell who watches. */
+  const pauseEntries = (roomId: string): PauseEntry[] =>
+    [...(world.pauses.get(roomId)?.values() ?? [])].map((pause) => ({
+      pauseId: pause.pauseId,
+      pause: { ...pause },
+    }));
+  /** After a change of maps, the layout, routes, handoffs or pause marks: tell who watches. */
   const emitShared = (
-    kind: "maps" | "layout" | "routes" | "handoffs",
+    kind: "maps" | "layout" | "routes" | "handoffs" | "pauses",
     roomId: string,
     memberUid?: string,
   ): void => {
@@ -217,6 +239,7 @@ export function createFakeSharingWorld(
       if (watcher.kind !== kind || watcher.roomId !== roomId) continue;
       if (kind === "maps") send(watcher, catalogsOf(roomId));
       else if (kind === "handoffs") send(watcher, handoffEntries(roomId));
+      else if (kind === "pauses") send(watcher, pauseEntries(roomId));
       else if (kind === "layout")
         send(watcher, copy(world.layouts.get(roomId) ?? null));
       else if (watcher.memberUid === memberUid)
@@ -240,7 +263,7 @@ export function createFakeSharingWorld(
 
   const world: FakeSharingWorld = {
     gate: {
-      protocolVersions: ["sharing-fs-v3"],
+      protocolVersions: ["sharing-fs-v4"],
       createEnabled: true,
       joinEnabled: true,
       writesEnabled: true,
@@ -255,6 +278,7 @@ export function createFakeSharingWorld(
     hostStates: new Map(),
     routes: new Map(),
     handoffs: new Map(),
+    pauses: new Map(),
     calls: [],
     down: null,
     failNext(method, error, options = {}) {
@@ -300,6 +324,7 @@ export function createFakeSharingWorld(
       emitShared("maps", roomId);
       emitShared("layout", roomId);
       emitShared("handoffs", roomId);
+      emitShared("pauses", roomId);
       for (const memberUid of new Set(
         [...watchers].flatMap((watcher) =>
           watcher.kind === "routes" && watcher.memberUid !== undefined
@@ -363,6 +388,30 @@ export function createFakeSharingWorld(
         world.handoffs.set(roomId, map);
         return map;
       };
+      const pausesOf = (roomId: string) => {
+        const map =
+          world.pauses.get(roomId) ?? new Map<string, PauseDocument>();
+        world.pauses.set(roomId, map);
+        return map;
+      };
+      /** Writes what a decision asks for, with the server's times. */
+      const writePause = (
+        roomId: string,
+        decision: PauseDecision,
+      ): PauseWriteResult => {
+        if (decision.outcome !== "write") return decision;
+        const { pause } = decision;
+        const { millis } = stamp();
+        pausesOf(roomId).set(
+          pause.pauseId,
+          pause.clearedByUid === null
+            ? { ...pause, createdAt: millis }
+            : { ...pause, clearedAt: millis },
+        );
+        emitShared("pauses", roomId);
+        // The request itself does not learn the server's times.
+        return { outcome: "written", pause: { ...pause } };
+      };
       /** A handoff is written by a member of an open room, in its own name. */
       const handoffWritable = (
         roomId: string,
@@ -387,18 +436,32 @@ export function createFakeSharingWorld(
         const map = handoffsOf(roomId);
         const before = map.get(decision.handoff.handoffId);
         const { millis } = stamp();
-        map.set(decision.handoff.handoffId, {
-          ...decision.handoff,
-          // Opened, or opened again: the offer's own time starts anew.
-          createdAt:
-            decision.handoff.status === "open"
-              ? millis
-              : (before?.createdAt ?? millis),
-          updatedAt: millis,
-        });
+        storeHandoff(map, decision.handoff, before, millis);
         emitShared("handoffs", roomId);
         // The request itself does not learn the server's times.
         return { outcome: "written", handoff: { ...decision.handoff } };
+      };
+      const storeHandoff = (
+        map: Map<string, HandoffDocument>,
+        handoff: HandoffDocument,
+        before: HandoffDocument | undefined,
+        millis: number,
+      ): void => {
+        map.set(handoff.handoffId, {
+          ...handoff,
+          // Opened, opened again, or a takeover made in a document that held
+          // nothing or an offer that has ended: the time starts anew.
+          createdAt:
+            handoff.status === "open" ||
+            !before ||
+            (handoff.kind === "takeover" &&
+              handoff.status === "accepted" &&
+              before.status !== "open" &&
+              before.status !== "accepted")
+              ? millis
+              : before.createdAt,
+          updatedAt: millis,
+        });
       };
       const watch = (
         kind: Watcher["kind"],
@@ -459,7 +522,7 @@ export function createFakeSharingWorld(
             throw new SharingServerError("revision_conflict");
           world.rooms.set(input.roomId, {
             roomId: input.roomId,
-            protocolVersion: "sharing-fs-v3",
+            protocolVersion: "sharing-fs-v4",
             eventLabel: input.eventLabel,
             hostUid: uid,
             status: "initializing",
@@ -826,6 +889,13 @@ export function createFakeSharingWorld(
           }
           for (const handoffId of input.handoffIds ?? [])
             handoffs.delete(handoffId);
+          // A member takes away only its own pause marks.
+          const pauses = pausesOf(input.roomId);
+          for (const pauseId of input.pauseIds ?? []) {
+            const pause = pauses.get(pauseId);
+            if (pause && pause.memberUid !== uid) throw denied();
+          }
+          for (const pauseId of input.pauseIds ?? []) pauses.delete(pauseId);
           world.rooms.set(input.roomId, {
             ...room,
             memberUids: room.memberUids.filter((member) => member !== uid),
@@ -836,9 +906,16 @@ export function createFakeSharingWorld(
           world.users.set(uid, input.lists);
           emitShared("routes", input.roomId, uid);
           if (input.handoffIds?.length) emitShared("handoffs", input.roomId);
+          if (input.pauseIds?.length) emitShared("pauses", input.roomId);
           emitRoom(input.roomId);
         },
-        removeMember: async (roomId, memberUid, routeDayIds, handoffIds) => {
+        removeMember: async (
+          roomId,
+          memberUid,
+          routeDayIds,
+          handoffIds,
+          pauseIds,
+        ) => {
           const room = hostOf(roomId);
           // The host takes out another member, never itself. Taking out a
           // member that has left already changes nothing and is not refused.
@@ -855,8 +932,11 @@ export function createFakeSharingWorld(
           // The host deletes any handoff, also one that is gone already.
           for (const handoffId of handoffIds ?? [])
             handoffsOf(roomId).delete(handoffId);
+          for (const pauseId of pauseIds ?? [])
+            pausesOf(roomId).delete(pauseId);
           emitShared("routes", roomId, memberUid);
           if (handoffIds?.length) emitShared("handoffs", roomId);
+          if (pauseIds?.length) emitShared("pauses", roomId);
           emitRoom(roomId);
         },
 
@@ -1128,14 +1208,78 @@ export function createFakeSharingWorld(
         },
         changeHandoff: async (roomId, author, handoffId, step) => {
           handoffWritable(roomId, author);
-          return writeHandoff(
-            roomId,
-            decideHandoffStep(
-              handoffsOf(roomId).get(handoffId) ?? null,
-              author,
-              step,
-            ),
+          const current = handoffsOf(roomId).get(handoffId) ?? null;
+          const decision = decideHandoffStep(current, author, step);
+          if (step === "finish" && current && decision.outcome === "write") {
+            // By whoever took the same item over from the one who received
+            // it, and still has it (protocol 4.6).
+            const receiver = handoffReceiverUid(current);
+            const record =
+              receiver === null
+                ? undefined
+                : handoffsOf(roomId).get(handoffIdOf(receiver, current.itemId));
+            if (
+              record?.kind !== "takeover" ||
+              record.status !== "accepted" ||
+              record.takerUid !== author
+            )
+              throw denied();
+          }
+          return writeHandoff(roomId, decision);
+        },
+        takeOverItems: async (roomId, author, request) => {
+          if (
+            request.itemIds.length < 1 ||
+            request.itemIds.length > TAKEOVER_BATCH_LIMIT ||
+            new Set(request.itemIds).size !== request.itemIds.length
+          )
+            throw new SharingServerError("invalid_request");
+          const room = handoffWritable(roomId, author);
+          const mark = pausesOf(roomId).get(request.pauseId);
+          const paused =
+            !!mark &&
+            pauseStands(mark) &&
+            mark.memberUid === request.holderUid &&
+            mark.dayKey === request.dayKey;
+          const map = handoffsOf(roomId);
+          const before = request.itemIds.map((itemId) =>
+            map.get(handoffIdOf(request.holderUid, itemId)),
           );
+          const decisions = before.map((current, at) =>
+            decideTakeover(current ?? null, author, {
+              itemId: request.itemIds[at],
+              dayKey: request.dayKey,
+              holderUid: request.holderUid,
+            }),
+          );
+          const taken: HandoffDocument[] = [];
+          for (const decision of decisions) {
+            if (decision.outcome === "invalid")
+              throw new SharingServerError("invalid_request");
+            if (
+              decision.outcome === "write" ||
+              decision.outcome === "same-state"
+            )
+              taken.push({ ...decision.handoff });
+          }
+          if (!paused || taken.length !== decisions.length)
+            return {
+              outcome: "changed",
+              paused,
+              entries: request.itemIds.map((itemId, at) => ({
+                handoffId: handoffIdOf(request.holderUid, itemId),
+                handoff: before[at] ? { ...before[at] } : null,
+              })),
+            };
+          // The holder is a member of the room at that time.
+          if (!room.memberUids.includes(request.holderUid)) throw denied();
+          const { millis } = stamp();
+          decisions.forEach((decision, at) => {
+            if (decision.outcome === "write")
+              storeHandoff(map, decision.handoff, before[at], millis);
+          });
+          emitShared("handoffs", roomId);
+          return { outcome: "written", handoffs: taken };
         },
         deleteHandoffs: async (roomId, handoffIds) => {
           const room = world.rooms.get(roomId);
@@ -1156,6 +1300,71 @@ export function createFakeSharingWorld(
             }
           for (const handoffId of handoffIds) map.delete(handoffId);
           emitShared("handoffs", roomId);
+        },
+
+        watchPauses: (roomId, handlers) =>
+          watch(
+            "pauses",
+            roomId,
+            null,
+            handlers as unknown as WatchHandlers<never>,
+            () => {
+              readable(roomId);
+              return pauseEntries(roomId);
+            },
+          ),
+        listPauses: async (roomId) => {
+          readable(roomId);
+          return pauseEntries(roomId);
+        },
+        setPause: async (roomId, author, pauseId, memberUid, dayKey) => {
+          const room = handoffWritable(roomId, author);
+          // The mark names a member of the room and a day of its settings.
+          if (
+            !room.memberUids.includes(memberUid) ||
+            !pauseId.startsWith(`${memberUid}_`) ||
+            !Object.prototype.hasOwnProperty.call(
+              world.layouts.get(roomId)?.days ?? {},
+              dayKey,
+            )
+          )
+            throw denied();
+          return writePause(
+            roomId,
+            decidePauseSet(
+              pausesOf(roomId).get(pauseId) ?? null,
+              author,
+              pauseId,
+              memberUid,
+              dayKey,
+            ),
+          );
+        },
+        clearPause: async (roomId, author, pauseId) => {
+          handoffWritable(roomId, author);
+          return writePause(
+            roomId,
+            decidePauseClear(pausesOf(roomId).get(pauseId) ?? null, author),
+          );
+        },
+        deletePauses: async (roomId, pauseIds) => {
+          const room = world.rooms.get(roomId);
+          if (!room) throw denied();
+          const map = pausesOf(roomId);
+          // By the host in any state of the room; by a member of the room
+          // for its own mark.
+          if (room.hostUid !== uid)
+            for (const pauseId of pauseIds) {
+              const pause = map.get(pauseId);
+              if (
+                !room.memberUids.includes(uid) ||
+                !pause ||
+                pause.memberUid !== uid
+              )
+                throw denied();
+            }
+          for (const pauseId of pauseIds) map.delete(pauseId);
+          emitShared("pauses", roomId);
         },
       };
 

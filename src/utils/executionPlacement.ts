@@ -181,6 +181,25 @@ export function buildExecutionPlacementVisitKey(
 ): string {
   return keysForItem(item, context).visit;
 }
+/**
+ * The item's group (hall and priority) as the order of the halls names it
+ * (`hallOrder`). Null: the hall of the item is not settled, and the order of
+ * the halls cannot name its group.
+ */
+export function buildExecutionPlacementHallOrderId(
+  item: ShoppingItem,
+  context: ExecutionPlacementContext = {},
+): string | null {
+  const identity = membershipIdentity(item, {
+    ...context,
+    allItems: context.allItems ?? [item],
+  });
+  if (identity[0] !== "confirmed") return null;
+  return (
+    buildGroupId(identity[1] as string | null, item.priorityLevel || "none") ??
+    "undefined"
+  );
+}
 /** Candidate headings retain mixed priorities while separating confirmed memberships. */
 export function buildCandidatePlacementVisitKey(
   item: ShoppingItem,

@@ -294,7 +294,7 @@ for (const roundTrip of [false, true])
         });
         const position = page
           .getByRole("status")
-          .filter({ hasText: "ルート線または番号をクリックしてください" });
+          .filter({ hasText: "ルート線を押すとその間へ" });
         const preview = page.getByRole("dialog", {
           name: "追加位置を選択",
           exact: true,

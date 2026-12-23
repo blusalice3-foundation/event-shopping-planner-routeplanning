@@ -3,15 +3,20 @@ import { createPortal } from "react-dom";
 import { useStatusSlots } from "../../app-shell/statusSlots";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
 import {
-  MEMBER_COLOR_CLASSES,
-  memberInitial,
-  memberSeenRecently,
-} from "../domain/memberDisplay";
-import {
   ENTRUSTED_ICON_MARK,
   entrustedIconNote,
   HANDOFF_ICON_NOTE,
 } from "../domain/handoffTexts";
+import {
+  describePauseFailure,
+  PAUSE_CLEAR_LABEL,
+  PAUSE_OFFLINE_NOTE,
+  pauseClearDoneText,
+} from "../domain/pauseTexts";
+import {
+  TAKEOVER_ICON_MARK,
+  TAKEOVER_ICON_NOTE,
+} from "../domain/takeoverTexts";
 import {
   describeRoomSync,
   type RoomSyncView,
@@ -38,6 +43,8 @@ import {
 import RouteRestore from "./RouteRestore";
 import SharingHandoffGiveDialog from "./SharingHandoffGiveDialog";
 import SharingHandoffSection from "./SharingHandoffSection";
+import SharingMembersSection from "./SharingMembersSection";
+import SharingPauseDialog, { type PauseRequest } from "./SharingPauseDialog";
 import SharingSyncAttention from "./SharingSyncAttention";
 
 /** Where the icon is drawn: in the header, in the footer, or by itself. */
@@ -76,6 +83,9 @@ const smallButton =
   "min-h-8 rounded border border-slate-400 bg-white px-2 py-1 text-xs font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-50 aria-disabled:opacity-50 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600";
 const sectionClass =
   "mt-2 border-t border-slate-200 pt-2 dark:border-slate-600";
+/** On the card that is said on the screen (a dark ground). */
+const cardButton =
+  "min-h-8 rounded border border-white bg-white px-2 py-1 text-xs font-bold text-purple-900 hover:bg-purple-100 aria-disabled:opacity-60";
 
 /**
  * Where the panel opens, by the place of the icon. Only classes: the page
@@ -136,48 +146,6 @@ function SyncGlyph({ tone }: { tone: SyncStatusTone }) {
   );
 }
 
-function Members({ view }: { view: RoomSyncView }) {
-  const now = Date.now();
-  return (
-    <ul
-      className="m-0 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0"
-      aria-label="メンバー"
-      data-testid="sharing-sync-members"
-    >
-      {view.members.map((member) => {
-        const self = member.uid === view.uid;
-        const seen = self || memberSeenRecently(member, now);
-        const name = self ? "自分" : `${member.nickname}さん`;
-        // The app reports itself only while its screen is in front: a tab left
-        // open behind another one reads as not seen (SHR-DEC-147).
-        const presence = seen
-          ? "最近アプリの画面を見ています"
-          : "しばらくアプリの画面を見ていません";
-        return (
-          <li
-            key={member.uid}
-            title={`${name}（${presence}）`}
-            className="inline-flex items-center gap-1"
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[11px] font-bold leading-none ${
-                MEMBER_COLOR_CLASSES[member.color]
-              } ${seen ? "" : "opacity-60 outline-dashed outline-1 outline-offset-1 outline-slate-500"}`}
-            >
-              {self ? "自" : memberInitial(member.nickname)}
-            </span>
-            <span>
-              {name}
-              <span className="sr-only">（{presence}）</span>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 /**
  * The maps, halls, per-day settings and routes of the room: what is being
  * sent or received, what waits, and what could not be handled. Nothing is
@@ -224,33 +192,195 @@ function SharedMapStatus({ view }: { view: RoomSyncView }) {
   );
 }
 
+/**
+ * Taking this account's own pause mark off from a notice (SHR-DEC-235): the
+ * marks that stand, whether they can be changed now, and the step itself.
+ */
+type OwnPauseOff = {
+  /** The days this account is marked as paused for. */
+  readonly days: ReadonlySet<string>;
+  /** The list of the marks is the server's of this connection. */
+  readonly live: boolean;
+  clear(dayKey: string): Promise<unknown>;
+  /** Says something on the screen for a moment. */
+  onSaid(text: string): void;
+};
+
+/**
+ * The button of a notice that says this account was marked as paused: shown
+ * while that mark stands, so a notice that is kept does not offer a step
+ * that is over.
+ */
+function useOwnPauseOff(
+  pauseOff: OwnPauseOff | null,
+  dayKey: string | undefined,
+): {
+  shown: boolean;
+  disabled: boolean;
+  /** Why the button does nothing now, or what went wrong. */
+  note: string | null;
+  press(): void;
+} {
+  const [busy, setBusy] = React.useState(false);
+  const [failure, setFailure] = React.useState<string | null>(null);
+  const alive = React.useRef(true);
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const shown =
+    pauseOff !== null && dayKey !== undefined && pauseOff.days.has(dayKey);
+  const live = pauseOff?.live === true;
+  return {
+    shown,
+    disabled: busy || !live,
+    note: !shown ? null : (failure ?? (live ? null : PAUSE_OFFLINE_NOTE)),
+    press: () => {
+      if (!pauseOff || dayKey === undefined || !shown || busy || !live) return;
+      setBusy(true);
+      setFailure(null);
+      void pauseOff.clear(dayKey).then(
+        () => {
+          pauseOff.onSaid(pauseClearDoneText("あなた", dayKey, true));
+          if (alive.current) setBusy(false);
+        },
+        (error: unknown) => {
+          if (!alive.current) return;
+          setBusy(false);
+          setFailure(describePauseFailure(error));
+        },
+      );
+    },
+  };
+}
+
+function NoticeItem({
+  notice,
+  pauseOff,
+  onDismiss,
+}: {
+  notice: SyncNotice;
+  pauseOff: OwnPauseOff | null;
+  onDismiss(id: number): void;
+}) {
+  const off = useOwnPauseOff(pauseOff, notice.pauseDayKey);
+  return (
+    <li
+      className="my-1 flex items-start gap-2"
+      data-notice-tone={notice.tone}
+      data-notice-own={notice.own ? "" : undefined}
+    >
+      <span className="min-w-0 flex-1">
+        {notice.text}
+        {off.note !== null && (
+          <span className="mt-0.5 block" data-notice-pause-note="">
+            {off.note}
+          </span>
+        )}
+      </span>
+      {off.shown && (
+        <button
+          type="button"
+          className={`${smallButton} flex-none`}
+          aria-disabled={off.disabled}
+          data-notice-pause-off={notice.pauseDayKey}
+          onClick={off.press}
+        >
+          {PAUSE_CLEAR_LABEL}
+          <span className="sr-only">（{notice.pauseDayKey}）</span>
+        </button>
+      )}
+      <button
+        type="button"
+        className={`${smallButton} flex-none`}
+        data-notice-close=""
+        onClick={() => onDismiss(notice.id)}
+      >
+        閉じる<span className="sr-only">（{notice.text}）</span>
+      </button>
+    </li>
+  );
+}
+
 function NoticeList({
   notices,
+  pauseOff = null,
   onDismiss,
 }: {
   notices: readonly SyncNotice[];
+  pauseOff?: OwnPauseOff | null;
   onDismiss(id: number): void;
 }) {
   return (
     <ul className="m-0 mt-1 list-none p-0">
       {notices.map((notice) => (
-        <li
+        <NoticeItem
           key={notice.id}
-          className="my-1 flex items-start gap-2"
-          data-notice-tone={notice.tone}
-        >
-          <span className="min-w-0 flex-1">{notice.text}</span>
-          <button
-            type="button"
-            className={smallButton}
-            data-notice-close=""
-            onClick={() => onDismiss(notice.id)}
-          >
-            閉じる<span className="sr-only">（{notice.text}）</span>
-          </button>
-        </li>
+          notice={notice}
+          pauseOff={pauseOff}
+          onDismiss={onDismiss}
+        />
       ))}
     </ul>
+  );
+}
+
+/**
+ * Said on the screen when another member marks this account as paused
+ * (SHR-DEC-235): the sentence of the notice, with the button that takes the
+ * mark off, whatever day the screen shows. It stays until it is closed, the
+ * mark is taken off, or the notice is closed in the panel: the few seconds
+ * of an ordinary notice are too short to press a button in.
+ *
+ * No live region (the displays of the sync have none).
+ */
+function PauseOffCard({
+  notice,
+  pauseOff,
+  onClose,
+}: {
+  notice: SyncNotice;
+  pauseOff: OwnPauseOff;
+  onClose(): void;
+}) {
+  const off = useOwnPauseOff(pauseOff, notice.pauseDayKey);
+  if (!off.shown) return null;
+  return (
+    <div
+      role="group"
+      aria-label="中断のお知らせ"
+      data-testid="sharing-pause-off-card"
+      data-sharing-sync-keep=""
+      className="fixed left-1/2 top-28 z-[10000] w-[min(92vw,26rem)] -translate-x-1/2 rounded-lg bg-purple-700 px-4 py-2.5 text-sm font-medium text-white shadow-lg"
+    >
+      <p className="m-0">{notice.text}</p>
+      {off.note !== null && (
+        <p className="m-0 mt-1" data-testid="sharing-pause-off-card-note">
+          {off.note}
+        </p>
+      )}
+      <div className="mt-2 flex justify-end gap-2">
+        <button
+          type="button"
+          className={cardButton}
+          aria-disabled={off.disabled}
+          data-testid="sharing-pause-off-card-clear"
+          onClick={off.press}
+        >
+          {PAUSE_CLEAR_LABEL}
+        </button>
+        <button
+          type="button"
+          className={cardButton}
+          data-testid="sharing-pause-off-card-close"
+          onClick={onClose}
+        >
+          閉じる
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -261,6 +391,11 @@ export type SharingSyncIndicatorProps = {
   readonly client: SharingClientState;
   /** The mode of the screen: the header first in edit mode, else the footer. */
   readonly mode: SharingSyncScreenMode;
+  /**
+   * The day on the screen; "" (or absent) while no day is shown. A pause
+   * mark is set for this day (SHR-DEC-173).
+   */
+  readonly dayKey?: string;
   readonly onOpenSharing: () => void;
   /**
    * Called once at the moment the room stops while this screen is open, so
@@ -307,6 +442,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   link,
   client,
   mode,
+  dayKey = "",
   onOpenSharing,
   onStopped,
   onAnnounce,
@@ -347,6 +483,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   // A notice the screen says once, at the moment it arrives. What was there
   // when the screen opened is not said again: the panel holds it.
   const announcedRef = React.useRef<number | null>(null);
+  const [pauseSaidId, setPauseSaidId] = React.useState<number | null>(null);
   const onAnnounceRef = React.useRef(onAnnounce);
   onAnnounceRef.current = onAnnounce;
   React.useEffect(() => {
@@ -370,8 +507,36 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
         ),
     );
     const last = fresh[fresh.length - 1];
-    if (last) onAnnounceRef.current?.(last.text);
+    // That this account was marked as paused is said with the button that
+    // takes the mark off, and stays until it is closed (SHR-DEC-235).
+    const marked = [...fresh]
+      .reverse()
+      .find((notice) => notice.pauseDayKey !== undefined);
+    if (marked) setPauseSaidId(marked.id);
+    if (last && last !== marked) onAnnounceRef.current?.(last.text);
   }, [link.roomId, state.notices]);
+  // Closed in the panel: the card goes with its notice.
+  const pauseSaid =
+    pauseSaidId === null
+      ? null
+      : (state.notices.find((notice) => notice.id === pauseSaidId) ?? null);
+  const selfUid = view?.uid;
+  const ownMarks =
+    selfUid === undefined ? undefined : view?.pauses?.byMember.get(selfUid);
+  const pausesLive = view?.pauses?.live === true;
+  const roomId = view?.roomId;
+  const pauseOff = React.useMemo<OwnPauseOff | null>(
+    () =>
+      roomId === undefined || selfUid === undefined || !ownMarks?.length
+        ? null
+        : {
+            days: new Set(ownMarks.map((mark) => mark.dayKey)),
+            live: pausesLive,
+            clear: (day) => bridge.clearPause(roomId, selfUid, day),
+            onSaid: (text) => onAnnounceRef.current?.(text),
+          },
+    [bridge, ownMarks, pausesLive, roomId, selfUid],
+  );
 
   // The dialog that hands items over is drawn here: the rows and the bar of
   // the selection only ask for it.
@@ -381,6 +546,24 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     readHandoffGiveRequest,
     readHandoffGiveRequest,
   );
+  // The question before a member is marked as paused is drawn here, over
+  // the panel: the list of the members only asks for it.
+  const [pauseRequest, setPauseRequest] = React.useState<PauseRequest | null>(
+    null,
+  );
+  const closePause = React.useCallback((): void => {
+    setPauseRequest((request) => {
+      const target = request?.returnFocus;
+      // After the state is set: the dialog's own focus handling is over.
+      queueMicrotask(() =>
+        (target?.isConnected
+          ? target
+          : (panelRef.current ?? buttonRef.current)
+        )?.focus({ preventScroll: true }),
+      );
+      return null;
+    });
+  }, []);
   const closeGive = React.useCallback((): void => {
     const target = readHandoffGiveRequest()?.returnFocus;
     clearHandoffGiveRequest();
@@ -411,6 +594,9 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     .filter((notice) => notice.tone === "info")
     .reverse();
   const latestNewsId = news[0]?.id ?? 0;
+  // What this account did itself is kept, and not marked as unread
+  // (SHR-DEC-241).
+  const latestOthersId = news.find((notice) => !notice.own)?.id ?? 0;
   // Read once the panel has shown it. The setting only takes the mark away:
   // the news is kept in the panel either way.
   React.useEffect(() => {
@@ -418,7 +604,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     seenNoticeIds.set(bridge, latestNewsId);
     setSeenNoticeId(latestNewsId);
   }, [bridge, latestNewsId, open, seenNoticeId]);
-  const unread = !state.noticesMuted && latestNewsId > seenNoticeId;
+  const unread = !state.noticesMuted && latestOthersId > seenNoticeId;
   const warned = warnings.length > 0;
 
   const close = React.useCallback((returnFocus: boolean): void => {
@@ -431,7 +617,9 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     subscribeEntrusted,
     () => {
       const asked = readEntrustedRequests();
-      return asked.window !== null || asked.place !== null;
+      return (
+        asked.window !== null || asked.place !== null || asked.takeover !== null
+      );
     },
     () => false,
   );
@@ -529,11 +717,16 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
   const offered = view?.handoffs?.incoming.length ?? 0;
   // What this account received and has not dealt with yet (SHR-HAND-009).
   const entrusted = view?.handoffs?.entrusted.length ?? 0;
+  // A paused member has items left that nobody has taken over (SHR-DEC-214):
+  // of the day on the screen, or of any day while no day is shown.
+  const untaken = (view?.handoffs?.paused ?? []).some(
+    (entry) => entry.untaken > 0 && (dayKey === "" || entry.dayKey === dayKey),
+  );
   const buttonName = `共有の状態：${label}${warned ? "。注意があります" : ""}${
     unread ? "。未読のお知らせがあります" : ""
   }${offered > 0 ? `。${HANDOFF_ICON_NOTE}` : ""}${
     entrusted > 0 ? `。${entrustedIconNote(entrusted)}` : ""
-  }`;
+  }${untaken ? `。${TAKEOVER_ICON_NOTE}` : ""}`;
 
   const refresh = (): void => {
     if (refreshing || !view) return;
@@ -567,6 +760,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
       data-sync-warning={warned}
       data-sync-handoffs={offered}
       data-sync-entrusted={entrusted}
+      data-sync-untaken={untaken}
       className={`relative flex h-full w-full touch-manipulation select-none items-center justify-center rounded-full border bg-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${
         TONE_ICON_CLASS[tone]
       } ${open ? "ring-2 ring-blue-500" : ""}`}
@@ -609,6 +803,16 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           className="pointer-events-none absolute -bottom-1.5 -left-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-sm border border-amber-800 bg-amber-400 px-px text-[10px] font-bold leading-none text-amber-950"
         >
           渡
+        </span>
+      )}
+      {/* Bottom, in the middle: a paused member's items nobody took over. */}
+      {untaken && (
+        <span
+          aria-hidden="true"
+          data-testid="sharing-sync-untaken-mark"
+          className="pointer-events-none absolute -bottom-2 left-1/2 flex h-3.5 min-w-3.5 -translate-x-1/2 items-center justify-center rounded-sm border border-dashed border-slate-900 bg-white px-px text-[10px] font-bold leading-none text-slate-900"
+        >
+          {TAKEOVER_ICON_MARK}
         </span>
       )}
       {/* Bottom right: changes to decide, or else changes not confirmed yet. */}
@@ -744,7 +948,14 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               )}
             </div>
             <div className={sectionClass}>
-              <Members view={view} />
+              <SharingMembersSection
+                view={view}
+                dayKey={dayKey}
+                actions={bridge}
+                buttonClassName={smallButton}
+                onAskPause={setPauseRequest}
+                onSaid={(text) => onAnnounceRef.current?.(text)}
+              />
             </div>
             {view.isolatedCount > 0 && (
               <p
@@ -807,6 +1018,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               </div>
               <NoticeList
                 notices={news}
+                pauseOff={pauseOff}
                 onDismiss={(id) => bridge.dismissNotice(id)}
               />
             </section>
@@ -839,6 +1051,16 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
             document.body,
           )}
       {panel && createPortal(panel, panelHost ?? document.body)}
+      {pauseSaid &&
+        pauseOff &&
+        createPortal(
+          <PauseOffCard
+            notice={pauseSaid}
+            pauseOff={pauseOff}
+            onClose={() => setPauseSaidId(null)}
+          />,
+          document.body,
+        )}
       {attentionOpen &&
         view &&
         createPortal(
@@ -854,6 +1076,15 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           </div>,
           document.body,
         )}
+      {pauseRequest && view && (
+        <SharingPauseDialog
+          key={`${pauseRequest.memberUid}\n${pauseRequest.dayKey}`}
+          request={pauseRequest}
+          view={view}
+          actions={bridge}
+          onClose={closePause}
+        />
+      )}
       {giveRequest && giveRequest.roomId === link.roomId && (
         <SharingHandoffGiveDialog
           key={giveRequest.itemIds.join("\n")}

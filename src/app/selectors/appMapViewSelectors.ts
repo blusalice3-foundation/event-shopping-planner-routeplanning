@@ -270,6 +270,13 @@ export const areFocusModeSessionStatesEqual = (
           first.savedPhaseVisitKeys?.[phase],
           second.savedPhaseVisitKeys?.[phase],
         ),
+    ) ||
+    (["postponed", "late"] as const).some(
+      (phase) =>
+        !areOptionalStringArraysEqual(
+          first.phaseVisitOrder?.[phase],
+          second.phaseVisitOrder?.[phase],
+        ),
     )
   ) {
     return false;

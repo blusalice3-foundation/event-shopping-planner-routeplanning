@@ -382,7 +382,7 @@ test("a device shows another member's route in that member's order, leaves its o
     timeout: 30_000,
   });
   await expect(toggle).toHaveAccessibleName(
-    `回る順番を表示している人：${MEMBER_NAME}さん（表示のみ・3件。あなたの回る順番ではありません）。押すと、自分へ切り替えます`,
+    `回る順番を表示している人：${MEMBER_NAME}さん（表示のみ・3件。あなたの回る順番ではありません）。押すと、全員へ切り替えます`,
   );
   await expect(routeChip).toHaveText(Array.from(MEMBER_NAME)[0]);
   await expect(toggle).not.toContainText(MEMBER_NAME);
@@ -473,10 +473,65 @@ test("a device shows another member's route in that member's order, leaves its o
   await expect(routeState).toHaveText("3");
   await host.page.setViewportSize({ width: 1280, height: 720 });
 
-  // Back to the own route, with the same button (after the last member
-  // comes this device's own): as it was, and nothing of it was saved anew.
+  // After the last member: the routes of everyone at once (SHR-ROUTE-010).
+  // The button says so in words; a legend beside it says which line is whose
+  // (the own one unbroken, the member's a broken line), and there is no list
+  // of one member.
+  const legend = view.getByTestId("sharing-route-legend");
+  await expect(legend).toHaveCount(0);
+  await toggle.click();
+  await expect(view).toHaveAttribute("data-route-view", "all");
+  await expect(view).not.toHaveAttribute("data-route-member");
+  await expect(toggle).toHaveAttribute("data-route-state", "2人分", {
+    timeout: 30_000,
+  });
+  await expect(toggle).toHaveAccessibleName(
+    "回る順番を表示している人：全員（表示のみ・2人分。この間は、回る順番を変更できません）。押すと、自分へ切り替えます",
+  );
+  await expect(routeChip).toHaveText("全");
+  await expect(routeState).toHaveText("2");
+  await expect(listButton).toHaveCount(0);
+  await expect(list).toBeHidden();
+  await toggleIsCompact();
+  await expect(legend).toBeVisible();
+  await expect(legend.getByRole("listitem")).toHaveText([
+    "自自分：実線",
+    `${Array.from(MEMBER_NAME)[0]}${MEMBER_NAME}さん：破線・3件`,
+  ]);
+  await expect(
+    legend.locator("[data-route-legend='self'] line"),
+  ).not.toHaveAttribute("stroke-dasharray");
+  await expect(
+    legend.locator(`[data-route-legend='${uidOf(MEMBER_NAME)}'] line`),
+  ).toHaveAttribute("stroke-dasharray");
+  expect(
+    await onTopAtCentre(toggle),
+    "nothing lies over the button (everyone's routes)",
+  ).toBe(true);
+  // The device's own list (which can be reordered) does not open, and the
+  // reason is said.
+  await openVisitList(host.page);
+  await expect(
+    host.page
+      .getByText(
+        "全員の回る順番を表示している間は、実行リストと回る順番を変更できません",
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(
+    host.page.getByRole("complementary", { name: "訪問先リスト" }),
+  ).toHaveCount(0);
+  // Narrow as a phone: the legend and the button stay inside the screen.
+  await host.page.setViewportSize(narrow);
+  for (const part of [view, legend, toggle]) await insideWidth(part);
+  await toggle.click({ trial: true });
+  await host.page.setViewportSize({ width: 1280, height: 720 });
+
+  // Back to the own route, with the same button (after everyone comes this
+  // device's own): as it was, and nothing of it was saved anew.
   await toggle.click();
   await expect(view).toHaveAttribute("data-route-view", "self");
+  await expect(legend).toHaveCount(0);
   await expect(view).not.toHaveAttribute("data-route-member");
   await expect(toggle).toHaveAccessibleName(
     /^回る順番を表示している人：自分。/,
@@ -537,6 +592,18 @@ test("a device shows another member's route in that member's order, leaves its o
   for (const part of [view, routeState]) await aboveSaveStatus(part);
   for (const control of [toggle, listButton])
     expect(await onTopAtCentre(control)).toBe(true);
+  // Everyone: the legend, the button and the mark at the corner fit as well.
+  await toggle.click();
+  await expect(view).toHaveAttribute("data-route-view", "all");
+  await expect(toggle).toHaveAttribute("data-route-state", "2人分", {
+    timeout: 30_000,
+  });
+  await expect(legend).toBeVisible();
+  for (const part of [view, legend, toggle, routeState])
+    await insidePhone(part);
+  await toggleIsCompact();
+  for (const part of [view, routeState]) await aboveSaveStatus(part);
+  expect(await onTopAtCentre(toggle)).toBe(true);
   await toggle.click();
   await expect(view).toHaveAttribute("data-route-view", "self");
 

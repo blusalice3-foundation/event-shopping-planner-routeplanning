@@ -131,12 +131,26 @@ const segment: RouteSegment = {
     { row: 3, col: 1 },
   ],
 };
+// 2番（先頭ではない番号）は、押すとすぐ後へ入る。
 const markerHit = {
+  type: "marker" as const,
+  itemId: "last",
+  order: 1,
+  duplicateCandidates: [{ itemId: "last", order: 1 }],
+};
+// 1番（追加対象と同じホール・優先度の先頭）は、前か後かを聞く。
+const firstMarkerHit = {
   type: "marker" as const,
   itemId: "first",
   order: 0,
   duplicateCandidates: [{ itemId: "first", order: 0 }],
 };
+const HINT_TEXT =
+  "ルート線を押すとその間へ、番号を押すとその後へ入ります。1番は、前か後かを選べます。";
+const side = (name: "before" | "after" | "cancel") =>
+  document.querySelector<HTMLButtonElement>(
+    `[data-route-insert-side="${name}"]`,
+  );
 
 const setRoutePending = (pending: boolean) => {
   act(() => {
@@ -208,9 +222,8 @@ const expectInactiveCanvas = () => {
   expect(latestCanvas().routeInsertMissMapDataOverride).toBeUndefined();
   expect(latestCanvas().mapData).toBe(mapData);
   expect(screen.queryByTestId("insert-preview")).not.toBeInTheDocument();
-  expect(
-    screen.queryByText("ルート線または番号をクリックしてください"),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByText(HINT_TEXT)).not.toBeInTheDocument();
+  expect(screen.queryByTestId("map-route-insert-side")).not.toBeInTheDocument();
 };
 
 describe("MapView popup insertion relay ownership", () => {
@@ -261,7 +274,7 @@ describe("MapView popup insertion relay ownership", () => {
     act(() => activeCanvas.onRouteInsertHit?.(markerHit));
     expect(
       context.onAddToExecuteListAtPosition,
-    ).toHaveBeenCalledExactlyOnceWith("pending", "first", "after");
+    ).toHaveBeenCalledExactlyOnceWith("pending", "last", "after");
     expectInactiveCanvas();
   });
 
@@ -292,7 +305,7 @@ describe("MapView popup insertion relay ownership", () => {
     act(() => latestCanvas().onRouteInsertHit?.(markerHit));
     expect(
       context.onAddToExecuteListAtPosition,
-    ).toHaveBeenCalledExactlyOnceWith("pending", "first", "after");
+    ).toHaveBeenCalledExactlyOnceWith("pending", "last", "after");
     expectInactiveCanvas();
   });
 
@@ -356,7 +369,117 @@ describe("MapView popup insertion relay ownership", () => {
     act(() => latestCanvas().onRouteInsertHit?.(markerHit));
     expect(
       context.onAddToExecuteListAtPosition,
+    ).toHaveBeenCalledExactlyOnceWith("pending", "last", "after");
+    expectInactiveCanvas();
+  });
+});
+
+describe("MapView map-mode insertion in front of the first visit", () => {
+  beforeEach(() => {
+    canvasRender.mockClear();
+    popupRender.mockClear();
+    insertDialogRender.mockClear();
+    routeControl.listeners.clear();
+    routeControl.current = {
+      key: "controlled-route",
+      pending: false,
+      error: undefined,
+      result: {
+        displayRouteSegments: [segment],
+        mapInsertRouteSegments: [segment],
+        displayRouteState: "normal",
+      },
+    };
+  });
+
+  it("asks for the side at the first number and inserts in front of it", () => {
+    const context = setup("map");
+    context.startInsertion();
+    expect(screen.getByText(HINT_TEXT)).toBeVisible();
+
+    act(() => latestCanvas().onRouteInsertHit?.(firstMarkerHit));
+    expect(screen.getByTestId("map-route-insert-side")).toHaveTextContent(
+      "1番（A-01a）の前と後の、どちらへ入れますか？",
+    );
+    expect(side("before")).toHaveTextContent("前へ");
+    expect(side("after")).toHaveTextContent("後へ");
+    expect(side("cancel")).toHaveTextContent("やめる");
+    expect(latestCanvas().routeInsertSelectionActive).toBe(true);
+    context.expectNoWrites();
+
+    fireEvent.click(side("before")!);
+    expect(
+      context.onAddToExecuteListAtPosition,
+    ).toHaveBeenCalledExactlyOnceWith("pending", "first", "before");
+    expectInactiveCanvas();
+  });
+
+  it("closes only the question with やめる and on a press on another cell", () => {
+    const context = setup("map");
+    context.startInsertion();
+    act(() => latestCanvas().onRouteInsertHit?.(firstMarkerHit));
+    fireEvent.click(side("cancel")!);
+    expect(
+      screen.queryByTestId("map-route-insert-side"),
+    ).not.toBeInTheDocument();
+    expect(latestCanvas().routeInsertSelectionActive).toBe(true);
+
+    act(() => latestCanvas().onRouteInsertHit?.(firstMarkerHit));
+    expect(screen.getByTestId("map-route-insert-side")).toBeVisible();
+    act(() => latestCanvas().onRouteInsertMiss?.({ kind: "cell" }));
+    expect(
+      screen.queryByTestId("map-route-insert-side"),
+    ).not.toBeInTheDocument();
+    expect(latestCanvas().routeInsertSelectionActive).toBe(true);
+    context.expectNoWrites();
+
+    act(() => latestCanvas().onRouteInsertHit?.(firstMarkerHit));
+    fireEvent.click(side("after")!);
+    expect(
+      context.onAddToExecuteListAtPosition,
     ).toHaveBeenCalledExactlyOnceWith("pending", "first", "after");
+    expectInactiveCanvas();
+  });
+
+  it("asks for the side only for the first visit of overlapping visits", () => {
+    const context = setup("map");
+    context.startInsertion();
+    const overlappingHit = {
+      ...firstMarkerHit,
+      duplicateCandidates: [
+        { itemId: "first", order: 0 },
+        { itemId: "last", order: 1 },
+      ],
+    };
+    act(() => latestCanvas().onRouteInsertHit?.(overlappingHit));
+    const firstVisit = screen.getByRole("button", {
+      name: "1. first / A-01a の前か後",
+    });
+    expect(
+      screen.getByRole("button", { name: "2. last / A-03a の後" }),
+    ).toBeVisible();
+    context.expectNoWrites();
+
+    fireEvent.click(firstVisit);
+    expect(screen.getByTestId("map-route-insert-side")).toHaveTextContent(
+      "1番（A-01a）の前と後の、どちらへ入れますか？",
+    );
+    expect(
+      screen.queryByRole("button", { name: "2. last / A-03a の後" }),
+    ).not.toBeInTheDocument();
+    context.expectNoWrites();
+
+    // 重なった訪問先を選び直すと、質問は閉じる。先頭ではない訪問先は、すぐ後へ入る。
+    act(() => latestCanvas().onRouteInsertHit?.(overlappingHit));
+    expect(
+      screen.queryByTestId("map-route-insert-side"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "2. last / A-03a の後" }),
+    );
+    expect(
+      context.onAddToExecuteListAtPosition,
+    ).toHaveBeenCalledExactlyOnceWith("pending", "last", "after");
     expectInactiveCanvas();
   });
 });

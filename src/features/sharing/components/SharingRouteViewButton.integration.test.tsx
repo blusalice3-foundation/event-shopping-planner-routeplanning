@@ -15,7 +15,10 @@ import type { ShoppingItem } from "../../../types/item";
 import type { DayMapData, HallDefinition } from "../../../types/map";
 import { encodeHallGroup } from "../../consistency/domain/projection";
 import type { SharingBridge } from "../bridge/sharingBridge";
-import { MEMBER_COLOR_CLASSES } from "../domain/memberDisplay";
+import {
+  MEMBER_COLOR_CLASSES,
+  MEMBER_COLOR_HEX,
+} from "../domain/memberDisplay";
 import { MEMBER_COLORS, type MemberDocument } from "../domain/roomDocuments";
 import {
   EMPTY_SYNC_STATE,
@@ -24,6 +27,7 @@ import {
   type SharingSyncState,
 } from "../domain/syncState";
 import SharingRouteViewButton, {
+  ROUTE_VIEW_ALL_REFUSAL,
   ROUTE_VIEW_REFUSAL,
 } from "./SharingRouteViewButton";
 
@@ -228,16 +232,12 @@ const noteOf = (count: number, updated: string, missing = ""): string =>
   `${count}件。${updated}（その後の変更が、まだ届いていないことがあります）。${missing}`;
 
 /** The list of the member's visits, as the map screen is told while it is closed. */
-const closedList = (
-  nickname = "びー",
-  note?: string,
-): ExternalRouteView["list"] => ({
+type RouteList = NonNullable<ExternalRouteView["list"]>;
+const closedList = (nickname = "びー", note?: string): RouteList => ({
   heading: `${nickname}さんの回る順番（表示のみ）`,
   ...(note === undefined ? {} : { note }),
   open: false,
-  onOpenChange: expect.any(
-    Function,
-  ) as ExternalRouteView["list"]["onOpenChange"],
+  onOpenChange: expect.any(Function) as RouteList["onOpenChange"],
 });
 /** What the map screen draws when the member's route has nothing to show. */
 // `ownerId` names whose route it is: the map leaves that member's marks out.
@@ -321,15 +321,20 @@ describe("the choice of a member", () => {
     expect(toggle()).toHaveClass("border-dashed");
     expect(stateText()).toBe("受信中…");
     expect(queryMark()).not.toBeNull();
-    expect(onChange.mock.lastCall?.[0]?.list.heading).toBe(
+    expect(onChange.mock.lastCall?.[0]?.list?.heading).toBe(
       "びーさんの回る順番（表示のみ）",
     );
 
     press();
     expect(corner()).toHaveAttribute("data-route-member", CEE.uid);
     expect(chip()).toHaveTextContent(/^し$/);
-    expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "自分"));
+    expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "全員"));
     expect(toggle()).toHaveClass("border-dashed");
+
+    // After the last member: everyone at once, and then oneself again.
+    press();
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+    expect(corner()).not.toHaveAttribute("data-route-member");
 
     press();
     expect(corner()).toHaveAttribute("data-route-view", "self");
@@ -350,7 +355,7 @@ describe("the choice of a member", () => {
     const { publish } = renderButton({ room: roomOf([ME, CEE]) });
     expect(toggle()).toHaveAccessibleName(nameOf("自分", "しーさん"));
     press();
-    expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "自分"));
+    expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "全員"));
 
     // Another member joins behind the one on the screen.
     publish(roomOf([ME, CEE, BEE]));
@@ -358,23 +363,29 @@ describe("the choice of a member", () => {
     expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "びーさん"));
     press();
     expect(corner()).toHaveAttribute("data-route-member", BEE.uid);
-    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "自分"));
+    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "全員"));
   });
 
-  it("follows only the chosen member", () => {
+  it("follows only the members whose routes are on the screen", () => {
     const { watchRoutes } = renderButton();
     press();
     expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, [BEE.uid]);
 
     press();
     expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, [CEE.uid]);
+    // One member at a time, until everyone is chosen.
+    for (const [, uids] of watchRoutes.mock.calls)
+      expect(uids.length).toBeLessThanOrEqual(1);
+
+    // Everyone: all the other members, in the order of the room.
+    press();
+    expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, [BEE.uid, CEE.uid]);
 
     press();
     expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, []);
-    // Never the account's own routes, and never two members at once.
+    // Never the account's own routes.
     for (const [roomId, uids] of watchRoutes.mock.calls) {
       expect(roomId).toBe(ROOM);
-      expect(uids.length).toBeLessThanOrEqual(1);
       expect(uids).not.toContain(SELF);
     }
   });
@@ -386,7 +397,7 @@ describe("the choice of a member", () => {
     expect(corner()).toHaveAttribute("data-route-view", "member");
     expect(stateText()).toBe("受信中…");
     expect(shown()).toEqual(emptyView());
-    expect(shown()?.list.note).toBeUndefined();
+    expect(shown()?.list?.note).toBeUndefined();
     expect(queryListButton()).toBeNull();
 
     // The member is followed, and the server has not answered yet.
@@ -403,7 +414,7 @@ describe("the choice of a member", () => {
     );
     expect(stateText()).toBe("この日は未共有");
     expect(shown()).toEqual(emptyView());
-    expect(shown()?.list.note).toBeUndefined();
+    expect(shown()?.list?.note).toBeUndefined();
     expect(queryListButton()).toBeNull();
   });
 });
@@ -462,7 +473,14 @@ describe("what the button draws", () => {
     expect(chip()).toHaveClass(...colourOf(FOX));
     expect(chip()).not.toHaveClass(colourOf(CEE)[0]);
     expect(toggle().textContent).toBe("🦊…");
-    expect(toggle()).toHaveAccessibleName(nameOf("🦊きつねさん", "自分"));
+    expect(toggle()).toHaveAccessibleName(nameOf("🦊きつねさん", "全員"));
+
+    // Everyone: a character of its own, in no member's colour.
+    press();
+    expect(chip()).toHaveTextContent(/^全$/);
+    for (const member of [ME, BEE, CEE, FOX])
+      expect(chip()).not.toHaveClass(colourOf(member)[0]);
+    expect(toggle()).toHaveClass("border-dashed");
 
     press();
     expect(chip()).toHaveTextContent(/^自$/);
@@ -542,7 +560,9 @@ describe("what the button draws", () => {
     expect(stateText()).toBe("0件");
     expect(markText()).toBe("0");
 
-    // Back at oneself there is no state and no mark.
+    // Back at oneself (past the other member and everyone) there is no state
+    // and no mark.
+    press();
     press();
     press();
     expect(toggle()).not.toHaveAttribute("data-route-state");
@@ -576,8 +596,8 @@ describe("what the button draws", () => {
     expect(markText()).toBe("99+");
     expect(toggle().textContent).toBe("び99+");
     expect(stateText()).toBe("100件");
-    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "自分", "100件"));
-    expect(shown()?.list.note).toMatch(/^100件。/);
+    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "全員", "100件"));
+    expect(shown()?.list?.note).toMatch(/^100件。/);
   });
 });
 
@@ -653,7 +673,7 @@ describe("a received route", () => {
         new Map([[BEE.uid, [routeOf(DAY1, ["a"], { updatedAt: null })]]]),
       ),
     );
-    expect(shown()?.list.note).toBe(noteOf(1, "更新された時刻は分かりません"));
+    expect(shown()?.list?.note).toBe(noteOf(1, "更新された時刻は分かりません"));
     expect(stateText()).toBe("1件");
   });
 
@@ -674,7 +694,7 @@ describe("a received route", () => {
     );
     expect(shown()?.executeItemIds).toEqual(["b", "a", "c"]);
     expect(stateText()).toBe("3件");
-    expect(shown()?.list.note).toMatch(/^3件。/);
+    expect(shown()?.list?.note).toMatch(/^3件。/);
   });
 
   // この端末に無い品目は、件数を表示して、回る順番から外す。
@@ -701,10 +721,67 @@ describe("a received route", () => {
       { hallId: encodeHallGroup(east), itemIds: ["a"] },
     ]);
     expect(stateText()).toBe("2件");
-    expect(shown()?.list.note).toMatch(/^2件。/);
-    expect(shown()?.list.note).toContain(
+    expect(shown()?.list?.note).toMatch(/^2件。/);
+    expect(shown()?.list?.note).toContain(
       "この端末で場所を決められないアイテムが2件あり、地図と一覧には出ていません。",
     );
+  });
+
+  // SHR-TAKE-019: 引き継がれた分は、中断した人の線と一覧から除く。
+  it("leaves out what another member took over from the member, and says how many", () => {
+    const watched = new Map([
+      [
+        BEE.uid,
+        [
+          routeOf(DAY1, ["c", "a", "b"], {
+            hallVisitLists: [{ group: east, itemIds: ["b", "a"] }],
+          }),
+        ],
+      ],
+    ]);
+    const taken = (
+      takenOver: ReadonlyMap<string, ReadonlySet<string>>,
+    ): RoomSyncView => ({
+      ...roomOf([ME, BEE, CEE], watched),
+      handoffs: {
+        source: "live",
+        asOf: null,
+        incoming: [],
+        outgoing: [],
+        entrusted: [],
+        leaving: new Set(),
+        openByItem: new Map(),
+        paused: [],
+        takenOver,
+        unanswered: [],
+        dropped: [],
+        activity: {},
+        people: new Map(),
+        refused: { handoff_already_settled: 0, handoff_target_gone: 0 },
+      },
+    });
+    const { publish, shown } = renderButton();
+    press();
+    // What was taken over from someone else does not touch this line.
+    publish(taken(new Map([[CEE.uid, new Set(["a"])]])));
+    expect(shown()?.executeItemIds).toEqual(["c", "a", "b"]);
+    expect(shown()?.list?.note).not.toContain("引き継いだ");
+
+    publish(taken(new Map([[BEE.uid, new Set(["a"])]])));
+    expect(shown()?.executeItemIds).toEqual(["c", "b"]);
+    expect(shown()?.hallRouteSettings.hallVisitLists).toEqual([
+      { hallId: encodeHallGroup(east), itemIds: ["b"] },
+    ]);
+    expect(stateText()).toBe("2件");
+    expect(shown()?.list?.note).toMatch(/^2件。/);
+    expect(shown()?.list?.note).toContain(
+      "ほかのメンバーが引き継いだ1件は、出していません。",
+    );
+    expect(shown()?.list?.note).not.toContain("場所を決められない");
+
+    // Given back (or dealt with): the item is on the line again.
+    publish(taken(new Map()));
+    expect(shown()?.executeItemIds).toEqual(["c", "a", "b"]);
   });
 
   it("says nothing of missing items while every item of the route is held", () => {
@@ -713,8 +790,8 @@ describe("a received route", () => {
     publish(
       roomOf([ME, BEE, CEE], new Map([[BEE.uid, [routeOf(DAY1, ["a", "b"])]]])),
     );
-    expect(shown()?.list.note).toMatch(/^2件。/);
-    expect(shown()?.list.note).not.toContain("場所を決められない");
+    expect(shown()?.list?.note).toMatch(/^2件。/);
+    expect(shown()?.list?.note).not.toContain("場所を決められない");
   });
 
   it("counts an item whose place the map of the day does not have", () => {
@@ -759,7 +836,7 @@ describe("a received route", () => {
       ),
     );
     // "a" is on the map; "z" is held but has no place on it; "gone" is not held.
-    expect(shown()?.list.note).toContain(
+    expect(shown()?.list?.note).toContain(
       "この端末で場所を決められないアイテムが2件あり、地図と一覧には出ていません。",
     );
     // Only what the device does not hold is taken out of the list.
@@ -839,41 +916,46 @@ describe("the list of a member's visits", () => {
     expect(shown()).toMatchObject({ executeItemIds: ["c", "a"] });
 
     fireEvent.click(listButton());
-    expect(shown()?.list.open).toBe(false);
+    expect(shown()?.list?.open).toBe(false);
     expect(listButton()).toHaveTextContent(/^一覧$/);
   });
 
   it("is opened by the map screen, and gives the focus back when the list closes itself", () => {
     const { shown } = withRoute();
-    act(() => shown()?.list.onOpenChange(true));
-    expect(shown()?.list.open).toBe(true);
+    act(() => shown()?.list?.onOpenChange(true));
+    expect(shown()?.list?.open).toBe(true);
     expect(listButton()).toHaveAttribute("aria-expanded", "true");
 
-    act(() => shown()?.list.onOpenChange(false));
-    expect(shown()?.list.open).toBe(false);
+    act(() => shown()?.list?.onOpenChange(false));
+    expect(shown()?.list?.open).toBe(false);
     expect(listButton()).toHaveFocus();
   });
 
   it("gives the focus to the button that stays when the list closes itself without its own button", () => {
     const { shown, showDay } = withRoute();
-    act(() => shown()?.list.onOpenChange(true));
+    act(() => shown()?.list?.onOpenChange(true));
     // The day changes to one without a route: the button of the list is gone.
     showDay(DAY2);
     expect(queryListButton()).toBeNull();
-    act(() => shown()?.list.onOpenChange(false));
+    act(() => shown()?.list?.onOpenChange(false));
     expect(toggle()).toHaveFocus();
   });
 
   it("closes when the choice goes back to one's own route", () => {
     const { shown, onChange } = withRoute([ME, BEE]);
     fireEvent.click(listButton());
-    expect(shown()?.list.open).toBe(true);
+    expect(shown()?.list?.open).toBe(true);
+    // On to everyone: no list of one member, and no button for it.
+    press();
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+    expect(shown()?.list).toBeNull();
+    expect(queryListButton()).toBeNull();
     press();
     expect(onChange).toHaveBeenLastCalledWith(null);
     // Chosen again: the list does not come back open by itself.
     press();
     expect(corner()).toHaveAttribute("data-route-member", BEE.uid);
-    expect(shown()?.list.open).toBe(false);
+    expect(shown()?.list?.open).toBe(false);
     expect(listButton()).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -884,7 +966,7 @@ describe("the list of a member's visits", () => {
     publish(
       roomOf([ME, BEE, CEE], new Map([[CEE.uid, [routeOf(DAY1, ["a"])]]])),
     );
-    expect(shown()?.list.heading).toBe("しーさんの回る順番（表示のみ）");
+    expect(shown()?.list?.heading).toBe("しーさんの回る順番（表示のみ）");
     expect(stateText()).toBe("1件");
   });
 });
@@ -901,10 +983,12 @@ describe("going back to one's own route", () => {
 
   it("gives the map its own route back and stops following the member", () => {
     const { onChange, watchRoutes } = withRoute();
-    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "自分", "2件"));
+    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "全員", "2件"));
     onChange.mockClear();
     watchRoutes.mockClear();
 
+    // Past everyone, back to oneself.
+    press();
     press();
     expect(onChange).toHaveBeenLastCalledWith(null);
     expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, []);
@@ -927,6 +1011,8 @@ describe("going back to one's own route", () => {
     });
     expect(queryListButton()).toBeNull();
 
+    press();
+    expect(corner()).toHaveAttribute("data-route-view", "all");
     press();
     expect(corner()).toHaveAttribute("data-route-view", "self");
     expect(onChange).toHaveBeenLastCalledWith(null);
@@ -956,7 +1042,7 @@ describe("going back to one's own route", () => {
   it("keeps the focus on the button through the whole round", () => {
     withRoute([ME, BEE, CEE]);
     toggle().focus();
-    for (let presses = 0; presses < 4; presses += 1) {
+    for (let presses = 0; presses < 5; presses += 1) {
       press();
       expect(toggle()).toHaveFocus();
     }
@@ -984,7 +1070,7 @@ describe("going back to one's own route", () => {
     // The round is now oneself and the member that is left.
     expect(toggle()).toHaveAccessibleName(nameOf("自分", "しーさん"));
     press();
-    expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "自分"));
+    expect(toggle()).toHaveAccessibleName(nameOf("しーさん", "全員"));
   });
 
   it("stops following and gives the route back when the button goes away", () => {
@@ -999,8 +1085,290 @@ describe("going back to one's own route", () => {
   });
 });
 
+// 全員の回る順番を一度に表示する（SHR-ROUTE-010）。地図の経路は自分のもののままで、他の人の
+// 経路を重ねて描く。1人1色で、自分だけが実線、他の人は、人ごとに種類の違う破線。
+describe("everyone at once", () => {
+  const east = {
+    hall: { kind: "map", mapKey: MAP, hallId: "hall-east" },
+    priority: "none",
+  } as const;
+  const legend = () => within(corner()).getByTestId("sharing-route-legend");
+  const legendItems = () => within(legend()).getAllByRole("listitem");
+  /** Round to everyone: past every other member of the room. */
+  const pressToAll = (others: number) => {
+    for (let presses = 0; presses <= others; presses += 1) press();
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+  };
+  const nameOfAll = (state: string): string =>
+    `回る順番を表示している人：全員（表示のみ・${state}。この間は、回る順番を変更できません）。押すと、自分へ切り替えます`;
+
+  it("comes after the last member, and says that it is shown only", () => {
+    renderButton();
+    pressToAll(2);
+    expect(corner()).not.toHaveAttribute("data-route-member");
+    expect(chip()).toHaveTextContent(/^全$/);
+    // Not one's own route alone: the dashed frame and the words, not a colour.
+    expect(toggle()).toHaveClass("border-dashed");
+    expect(stateText()).toBe("1人分・受信中2人");
+    expect(markText()).toBe("…");
+    expect(toggle()).toHaveAccessibleName(nameOfAll("1人分・受信中2人"));
+    expect(toggle()).toHaveAttribute(
+      "title",
+      "回る順番を表示している人：全員（表示のみ・1人分・受信中2人）。押すと、自分へ切り替えます",
+    );
+    expect(queryListButton()).toBeNull();
+  });
+
+  it("is offered with one other member too", () => {
+    renderButton({ room: roomOf([ME, BEE]) });
+    press();
+    expect(toggle()).toHaveAccessibleName(nameOf("びーさん", "全員"));
+    press();
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+    press();
+    expect(corner()).toHaveAttribute("data-route-view", "self");
+  });
+
+  it("keeps the map on the device's own route and gives the routes of the others with it", () => {
+    const { publish, shown } = renderButton();
+    pressToAll(2);
+    publish(
+      roomOf(
+        [ME, BEE, CEE],
+        new Map([
+          [BEE.uid, [routeOf(DAY1, ["c", "gone", "a"], { hallOrder: [east] })]],
+          [CEE.uid, [routeOf(DAY1, ["b"])]],
+        ]),
+      ),
+    );
+    expect(shown()).toEqual({
+      eventName: EVENT,
+      day: DAY1,
+      // Not used: the route of the map stays the device's own.
+      executeItemIds: [],
+      hallRouteSettings: { hallOrder: [], hallVisitLists: [] },
+      refusal: ROUTE_VIEW_ALL_REFUSAL,
+      list: null,
+      together: {
+        self: { color: MEMBER_COLOR_HEX[ME.color], mark: "自" },
+        others: [
+          {
+            ownerId: BEE.uid,
+            color: MEMBER_COLOR_HEX[BEE.color],
+            mark: "び",
+            pattern: 0,
+            executeItemIds: ["c", "a"],
+            hallOrder: [encodeHallGroup(east)],
+          },
+          {
+            ownerId: CEE.uid,
+            color: MEMBER_COLOR_HEX[CEE.color],
+            mark: "し",
+            pattern: 1,
+            executeItemIds: ["b"],
+            hallOrder: [],
+          },
+        ],
+      },
+    });
+    // No member is left out of the marks of the map: no route has an owner.
+    expect(shown()?.ownerId).toBeUndefined();
+    expect(stateText()).toBe("3人分");
+    expect(markText()).toBe("3");
+    expect(toggle()).toHaveAccessibleName(nameOfAll("3人分"));
+  });
+
+  it("tells how to go back in the words shown when a change is refused", () => {
+    const { shown } = renderButton();
+    pressToAll(2);
+    expect(shown()?.refusal).toBe(ROUTE_VIEW_ALL_REFUSAL);
+    expect(ROUTE_VIEW_ALL_REFUSAL).toContain(
+      "全員の回る順番を表示している間は、実行リストと回る順番を変更できません",
+    );
+    expect(ROUTE_VIEW_ALL_REFUSAL).toContain("地図の右下のボタン");
+  });
+
+  // 届いていない人・その日を共有していない人は、線を出さない。線の種類と、ずらす位置は、
+  // その人のために空けておく（後から届いても、他の人の線が動かない）。
+  it("keeps the place of a member whose route is not there, without a line", () => {
+    const { publish, shown } = renderButton();
+    pressToAll(2);
+    // Nothing has arrived for anyone.
+    expect(shown()?.together?.others).toEqual([
+      expect.objectContaining({
+        ownerId: BEE.uid,
+        pattern: 0,
+        executeItemIds: [],
+      }),
+      expect.objectContaining({
+        ownerId: CEE.uid,
+        pattern: 1,
+        executeItemIds: [],
+      }),
+    ]);
+
+    // The first member shares nothing for the day; the second has a route.
+    publish(
+      roomOf(
+        [ME, BEE, CEE],
+        new Map([
+          [BEE.uid, [routeOf(DAY2, ["d"])]],
+          [CEE.uid, [routeOf(DAY1, ["a", "b"])]],
+        ]),
+      ),
+    );
+    expect(shown()?.together?.others).toEqual([
+      expect.objectContaining({
+        ownerId: BEE.uid,
+        pattern: 0,
+        executeItemIds: [],
+      }),
+      expect.objectContaining({
+        ownerId: CEE.uid,
+        pattern: 1,
+        executeItemIds: ["a", "b"],
+      }),
+    ]);
+    expect(stateText()).toBe("2人分・この日は未共有1人");
+    expect(markText()).toBe("2");
+  });
+
+  it("says which line is whose beside the button, not by colour alone", () => {
+    const { publish } = renderButton({ room: roomOf([ME, BEE, CEE, FOX]) });
+    pressToAll(3);
+    publish(
+      roomOf(
+        [ME, BEE, CEE, FOX],
+        new Map<string, readonly ReceivedRoute[] | null>([
+          [BEE.uid, [routeOf(DAY1, ["c", "a"])]],
+          [CEE.uid, [routeOf(DAY2, ["d"])]],
+          [FOX.uid, null],
+        ]),
+      ),
+    );
+    expect(legend()).toHaveAccessibleName("線の見分け方");
+    expect(legendItems().map((item) => item.textContent)).toEqual([
+      "自自分：実線",
+      "びびーさん：破線・2件",
+      "ししーさん：この日は未共有",
+      "🦊🦊きつねさん：受信中",
+    ]);
+    const [own, bee, cee, fox] = legendItems();
+    // The device's own line is the only unbroken one.
+    expect(own.querySelector("line")).not.toHaveAttribute("stroke-dasharray");
+    expect(own.querySelector("line")).toHaveAttribute(
+      "stroke",
+      MEMBER_COLOR_HEX[ME.color],
+    );
+    expect(bee.querySelector("line")).toHaveAttribute("stroke-dasharray");
+    expect(bee.querySelector("line")).toHaveAttribute(
+      "stroke",
+      MEMBER_COLOR_HEX[BEE.color],
+    );
+    // Every member has a kind of line of its own.
+    const dashes = [bee, cee, fox].map((item) =>
+      item.querySelector("line")?.getAttribute("stroke-dasharray"),
+    );
+    expect(new Set(dashes).size).toBe(3);
+    // A member without a line is an outline, in no colour of a line.
+    expect(bee).toHaveAttribute("data-route-legend-state", "shown");
+    expect(cee).toHaveAttribute("data-route-legend-state", "none");
+    expect(fox).toHaveAttribute("data-route-legend-state", "waiting");
+    expect(cee.querySelector("line")).toHaveAttribute("stroke", "currentColor");
+    expect(cee.firstElementChild).toHaveClass("border-dashed");
+    expect(bee.firstElementChild).toHaveClass(...colourOf(BEE));
+    // The legend is not a control: the buttons of the corner are the same.
+    expect(within(corner()).getAllByRole("button")).toEqual([toggle()]);
+  });
+
+  it("has no legend while one person's route is shown", () => {
+    renderButton();
+    expect(screen.queryByTestId("sharing-route-legend")).toBeNull();
+    press();
+    expect(screen.queryByTestId("sharing-route-legend")).toBeNull();
+  });
+
+  it("follows the day on the screen", () => {
+    const { publish, shown, showDay } = renderButton({
+      room: roomOf([ME, BEE]),
+    });
+    pressToAll(1);
+    publish(
+      roomOf(
+        [ME, BEE],
+        new Map([
+          [BEE.uid, [routeOf(DAY1, ["c", "a"]), routeOf(DAY2, ["e", "d"])]],
+        ]),
+      ),
+    );
+    expect(shown()).toMatchObject({ day: DAY1 });
+    expect(shown()?.together?.others[0].executeItemIds).toEqual(["c", "a"]);
+    showDay(DAY2);
+    expect(shown()).toMatchObject({ day: DAY2 });
+    expect(shown()?.together?.others[0].executeItemIds).toEqual(["e", "d"]);
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+  });
+
+  it("follows the members as they join and leave, and goes back by itself with nobody left", () => {
+    const { publish, shown, onChange, watchRoutes } = renderButton();
+    pressToAll(2);
+    publish(roomOf([ME, CEE]));
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+    expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, [CEE.uid]);
+    expect(
+      shown()?.together?.others.map(({ ownerId, pattern }) => [
+        ownerId,
+        pattern,
+      ]),
+    ).toEqual([[CEE.uid, 0]]);
+
+    publish(roomOf([ME]));
+    expect(queryCorner()).toBeNull();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, []);
+    // A member joins again: the choice is back at oneself.
+    publish(roomOf([ME, BEE]));
+    expect(corner()).toHaveAttribute("data-route-view", "self");
+  });
+
+  it("stops following and gives the route back when the button goes away", () => {
+    const { onChange, watchRoutes, unmount } = renderButton();
+    pressToAll(2);
+    expect(onChange.mock.lastCall?.[0]).not.toBeNull();
+    unmount();
+    expect(watchRoutes).toHaveBeenLastCalledWith(ROOM, []);
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+});
+
 // 読み上げに使われる名前・役割・構造を、axeの規則で検査する（中程度以上の違反が0件）。
 describe("what a screen reader is given", () => {
+  it("has no violation while the routes of everyone are shown", async () => {
+    const { publish } = renderButton();
+    press();
+    press();
+    press();
+    publish(
+      roomOf([ME, BEE, CEE], new Map([[BEE.uid, [routeOf(DAY1, ["c", "a"])]]])),
+    );
+    expect(corner()).toHaveAttribute("data-route-view", "all");
+    expect(screen.getByTestId("sharing-route-legend")).toBeInTheDocument();
+    const result = await axe.run(document.body, {
+      resultTypes: ["violations"],
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(
+      result.violations
+        .filter(({ impact }) =>
+          ["moderate", "serious", "critical"].includes(impact ?? ""),
+        )
+        .map(({ id, nodes }) => ({
+          id,
+          targets: nodes.map(({ target }) => target.join(" ")),
+        })),
+    ).toEqual([]);
+  });
+
   it("has no violation while a member's route is shown", async () => {
     const { publish } = renderButton();
     press();

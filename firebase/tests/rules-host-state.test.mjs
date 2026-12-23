@@ -198,9 +198,9 @@ describe("a room of another protocol version (SHR-NFR-004)", () => {
       roomId: "room-old",
       members: ["alice"],
       items: 1,
-      room: { protocolVersion: "sharing-fs-v2" },
+      room: { protocolVersion: "sharing-fs-v3" },
     });
-    assert.equal(PROTOCOL, "sharing-fs-v3");
+    assert.equal(PROTOCOL, "sharing-fs-v4");
     const host = dbOf(env, "host");
     await denied(
       setDoc(itemRef(host, "room-old", "new-1"), itemData("host", 1)),
@@ -223,7 +223,7 @@ describe("a room of another protocol version (SHR-NFR-004)", () => {
       members: ["alice"],
       items: 1,
     });
-    await setRuntime(env, { protocolVersions: ["sharing-fs-v2"] });
+    await setRuntime(env, { protocolVersions: ["sharing-fs-v3"] });
     await denied(
       updateDoc(
         itemRef(dbOf(env, "alice"), "room-new", "item-0"),
@@ -231,7 +231,7 @@ describe("a room of another protocol version (SHR-NFR-004)", () => {
       ),
     );
     await setRuntime(env, {
-      protocolVersions: ["sharing-fs-v2", "sharing-fs-v3"],
+      protocolVersions: ["sharing-fs-v3", "sharing-fs-v4"],
     });
     await allowed(
       updateDoc(

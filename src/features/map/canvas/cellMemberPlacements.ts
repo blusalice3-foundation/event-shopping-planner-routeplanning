@@ -17,14 +17,15 @@ export interface CellMemberPlacement {
   readonly otherPlacedCount: number;
   /**
    * Every item of the cell that is not in this device's own execute list is
-   * held by a confirmed member: nothing here is left without a taker.
+   * held by a confirmed member who is not paused: nothing here is left
+   * without a taker.
    */
   readonly otherPlacedAllOpen: boolean;
   /** An item of this device's own execute list is held by another member too. */
   readonly otherPlacedOverlap: boolean;
   /** Who holds them, in the order of the room. */
   readonly otherPlacedMembers: readonly ExternalPlacementMember[];
-  /** None of those members was confirmed for a while. */
+  /** Each of those members was not confirmed for a while, or is paused. */
   readonly allUnconfirmed: boolean;
 }
 
@@ -72,7 +73,8 @@ export function buildCellMemberPlacements(
     if (!holders?.length) continue;
     draft.count++;
     if (own) draft.overlap = true;
-    else if (holders.some((member) => !member.unconfirmed)) draft.openTaken++;
+    else if (holders.some((member) => !member.unconfirmed && !member.paused))
+      draft.openTaken++;
     for (const member of holders)
       if (!draft.members.has(member.uid)) draft.members.set(member.uid, member);
   }
@@ -85,19 +87,34 @@ export function buildCellMemberPlacements(
       otherPlacedAllOpen: draft.open > 0 && draft.openTaken === draft.open,
       otherPlacedOverlap: draft.overlap,
       otherPlacedMembers: members.slice(0, CELL_PLACEMENT_MEMBER_LIMIT),
-      allUnconfirmed: members.every((member) => member.unconfirmed),
+      allUnconfirmed: members.every(
+        (member) => member.unconfirmed || member.paused === true,
+      ),
     });
   }
   return result.size === 0 ? NO_CELL_MEMBER_PLACEMENTS : result;
 }
 
-/** What the mark of a cell says beside its square: two initials, or a number. */
+/** The letter of a paused member, as the rows show it (SHR-DEC-215). */
+export const CELL_PAUSED_LETTER = "止";
+
+/**
+ * What the mark of a cell says beside its square: two initials, or a number;
+ * "止" follows a paused member (after the number: one of them is paused).
+ */
 export const cellMemberPlacementLabel = (
   members: readonly ExternalPlacementMember[],
 ): string =>
   members.length <= 2
-    ? members.map((member) => member.initial).join("")
-    : `${members.length}人`;
+    ? members
+        .map(
+          (member) =>
+            `${member.initial}${member.paused ? CELL_PAUSED_LETTER : ""}`,
+        )
+        .join("")
+    : `${members.length}人${
+        members.some((member) => member.paused) ? CELL_PAUSED_LETTER : ""
+      }`;
 
 export interface CellMarkGeometry {
   /** The side of the square. */
@@ -136,6 +153,10 @@ type MarkContext = Pick<
   | "restore"
   | "fillRect"
   | "strokeRect"
+  | "beginPath"
+  | "moveTo"
+  | "lineTo"
+  | "stroke"
   | "setLineDash"
   | "measureText"
   | "translate"
@@ -156,11 +177,16 @@ type MarkContext = Pick<
  *
  * - hollow: only some of the open items are held; filled: all of them;
  * - a second frame: an item of this device's own execute list is held too;
- * - a dashed frame: none of the members was confirmed for a while;
+ * - a dashed frame: none of the members was confirmed for a while, or each
+ *   of them is paused;
+ * - a slash through the square: one of the members is paused (SHR-DEC-238).
+ *   The shape tells a paused member from one who was not confirmed, and it
+ *   shows in a cell an active member holds too;
  * - the member's colour for one member, a neutral grey for more.
  *
  * With `label`, the initials (or the number) of the members follow along the
- * lower edge when the cell has room; the lower right corner stays free.
+ * lower edge when the cell has room; the lower right corner stays free. When
+ * they have no room and a member is paused, "止" alone is written if it has.
  */
 export function drawCellMemberPlacement(
   ctx: MarkContext,
@@ -228,16 +254,31 @@ export function drawCellMemberPlacement(
     );
   }
   ctx.setLineDash([]);
+  const paused = members.some((member) => member.paused === true);
+  if (paused) {
+    // From the lower left corner to the upper right one, inside the square:
+    // in the colour on a hollow square, in the ground on a filled one.
+    const line = Math.max(1, Math.min(radius * 0.4, innerSize / 3));
+    ctx.lineWidth = line;
+    ctx.strokeStyle = placement.otherPlacedAllOpen ? ground : color;
+    ctx.beginPath();
+    ctx.moveTo(innerLeft + line / 2, innerTop + innerSize - line / 2);
+    ctx.lineTo(innerLeft + innerSize - line / 2, innerTop + line / 2);
+    ctx.stroke();
+  }
   if (options.label) {
-    const text = cellMemberPlacementLabel(members);
     const fontSize = Math.max(7, Math.min(11, size * 0.9));
     ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-    const width = ctx.measureText(text).width;
     const gap = 2;
     const inset = left - rect.x;
     // The lower right corner is kept free for a later mark.
     const limit = rect.x + rect.width - inset - size;
-    if (left + size + gap + width <= limit) {
+    const full = cellMemberPlacementLabel(members);
+    // Without room for the whole label, the letter of the pause alone.
+    const texts = paused ? [full, CELL_PAUSED_LETTER] : [full];
+    for (const text of texts) {
+      const width = ctx.measureText(text).width;
+      if (left + size + gap + width > limit) continue;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.translate(left + size + gap + width / 2, top + size / 2);
@@ -247,6 +288,7 @@ export function drawCellMemberPlacement(
       ctx.strokeText(text, 0, 0);
       ctx.fillStyle = options.isDarkMode ? "#F8FAFC" : "#0F172A";
       ctx.fillText(text, 0, 0);
+      break;
     }
   }
   ctx.restore();

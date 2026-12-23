@@ -777,10 +777,12 @@ test("a step is refused while a device is not connected, an offer to a member wh
     .getByRole("button", { name: "退出する" })
     .click();
   // The question says what of the handoffs goes with the member
-  // (SHR-DEC-132), also on a screen as narrow as a phone.
+  // (SHR-DEC-132), also on a screen as narrow as a phone. After it comes
+  // what is left of the member's own list that nobody took over
+  // (SHR-TAKE-024): the item held in trust, and one of its own.
   const leaveNote = panelOf(member.page).getByTestId("sharing-confirm-note");
   await expect(leaveNote).toHaveText(
-    "受け渡しの申し出が1件、受託アイテムが1件あります。退出すると、申し出は無くなります。受託アイテムは、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。",
+    "受け渡しの申し出が1件、受託アイテムが1件あります。退出すると、申し出は無くなります。受託アイテムは、渡した人の実行リストへは自動では戻りません（この端末の実行リストには残ります）。引き継がれていない残りが2件あります（1日目）。退出すると、ほかの参加者は、この残りを引き継げなくなります。1日目の残り2件を引き継いでもらうには、退出せずに「中断する」を選んでください。",
   );
   await member.page.setViewportSize(PHONE);
   await leaveNote.scrollIntoViewIfNeeded();

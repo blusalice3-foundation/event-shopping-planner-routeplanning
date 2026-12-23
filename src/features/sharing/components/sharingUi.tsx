@@ -59,6 +59,7 @@ export function ConfirmGroup({
   onConfirm,
   onCancel,
   className = cardClass,
+  other,
 }: {
   label: string;
   text: string;
@@ -70,6 +71,8 @@ export function ConfirmGroup({
   onConfirm(): void;
   onCancel(): void;
   className?: string;
+  /** One more answer, between the two: another way than the one asked about. */
+  other?: { label: string; onClick(): void; testId?: string };
 }) {
   const groupRef = React.useRef<HTMLDivElement>(null);
   const cancelRef = React.useRef<HTMLButtonElement>(null);
@@ -106,6 +109,17 @@ export function ConfirmGroup({
         >
           {confirmLabel}
         </button>
+        {other ? (
+          <button
+            type="button"
+            className={primaryButtonClass}
+            disabled={busy}
+            data-testid={other.testId}
+            onClick={other.onClick}
+          >
+            {other.label}
+          </button>
+        ) : null}
         <button
           ref={cancelRef}
           type="button"

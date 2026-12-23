@@ -12,6 +12,10 @@ import { SpaceNavigatorFooterButton } from "../features/space-navigation/compone
 import { useOptionalSpaceNavigator } from "../features/space-navigation/SpaceNavigatorContext";
 import { StatusSlot } from "../features/app-shell/statusSlots";
 import {
+  FooterUiVisibilityToggle,
+  useUiVisibilityToggle,
+} from "../features/app-shell/uiVisibilityToggle";
+import {
   clearFooterHeightAttribute,
   setFooterHeightAttribute,
 } from "../styles/runtimeLayoutAttributes";
@@ -133,6 +137,10 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
     <StatusSlot name="footer" className="relative h-10 w-10 flex-none" />
   );
 
+  // 「画面要素をすべて表示」の切り替え。ヘッダーやタブを隠す設定のときだけ、左端に入る。
+  const hasUiVisibilityToggle = useUiVisibilityToggle() !== null;
+  const uiVisibilityToggle = <FooterUiVisibilityToggle className="h-10 w-10" />;
+
   const remainingSummary = (
     <div
       className={
@@ -176,12 +184,18 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
       >
         {layoutMode === "smartphone" ? (
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-left">
+            {uiVisibilityToggle}
             <div className="flex flex-1 basis-32 flex-col justify-center">
               {purchasedSummary}
               {remainingSummary}
             </div>
-            {/* 中身のある子が1つも無い間は、場所を取らない（空きだけのときを含む）。 */}
-            <div className="flex shrink-0 items-center gap-2 [&:not(:has(>:not(:empty)))]:hidden">
+            {/* 中身のある子が1つも無い間は、場所を取らない（空きだけのときを含む）。
+                切り替えが左端にある間は、狭い幅で次の行へ折り返したときに、右へ寄せる。 */}
+            <div
+              className={`flex shrink-0 items-center gap-2 [&:not(:has(>:not(:empty)))]:hidden ${
+                hasUiVisibilityToggle ? "ml-auto" : ""
+              }`}
+            >
               {filterButton}
               {spaceNavigatorButton}
               {statusSlot}
@@ -189,7 +203,15 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row justify-between items-center text-center sm:text-left gap-2">
-            {purchasedSummary}
+            {hasUiVisibilityToggle ? (
+              // 縦に並ぶ幅でも、切り替えだけで1行を使わないよう、購入済みの件数と同じ行に置く。
+              <div className="flex items-center gap-2">
+                {uiVisibilityToggle}
+                {purchasedSummary}
+              </div>
+            ) : (
+              purchasedSummary
+            )}
             {filterButton}
             {spaceNavigatorButton}
             {statusSlot}

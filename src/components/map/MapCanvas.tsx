@@ -14,6 +14,14 @@ import {
   drawCellHandoffMark,
   drawCellMemberPlacement,
 } from "../../features/map/canvas/cellMemberPlacements";
+import {
+  collectRouteLayerLine,
+  drawRouteLayerMark,
+  placeRouteLayerMarks,
+  routeLayerShift,
+  type MapRouteLayer,
+  type MapRouteLook,
+} from "../../features/map/canvas/routeLayers";
 import React, {
   useRef,
   useEffect,
@@ -116,6 +124,18 @@ interface MapCanvasProps {
   routeInsertSelectionActive?: boolean;
   onRouteInsertHit?: (hit: MapRouteHitResult) => void;
   onRouteInsertMiss?: (miss: { kind: "cell" | "blank" }) => void;
+  /**
+   * 共有: 全員の回る順番を一度に描く（SHR-ROUTE-010）。この地図の経路（自分のもの）を `self` の
+   * 1色の実線で、`others` の経路を、それぞれの色の破線で描く。どの経路にも、最初の訪問先に
+   * 文字の印を描く。訪問順の番号は、この地図の経路にだけ描く。`slotCount` は、一緒に描く人の
+   * 数（経路がまだ無い人も数える）で、同じ通路の線をずらす幅を決める。
+   * 挿入位置を選んでいる間は使わない。
+   */
+  routeLayers?: {
+    readonly self: MapRouteLook;
+    readonly others: readonly MapRouteLayer[];
+    readonly slotCount: number;
+  } | null;
 }
 
 const BASE_CELL_SIZE = 28; // Base cell size.
@@ -305,6 +325,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
   routeInsertSelectionActive = false,
   onRouteInsertHit,
   onRouteInsertMiss,
+  routeLayers = null,
 }) => {
   const viewportOwnerKey = useMemo(
     () => ({
@@ -888,6 +909,19 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     return { crossingLookup, bridgeParams, edgeUsage };
   }, [effectiveRouteVisible, routeSegments, cellSize]);
 
+  // 共有: 全員の回る順番を一度に描く間の、他の人の経路。自分の経路の挿入位置を選んでいる間は描かない。
+  const layeredRoutes = routeInsertSelectionActive ? null : routeLayers;
+  // 他の人の経路が、自分自身と交わる所。ドラッグ中の描き直しで求め直さない。
+  const routeLayerCrossings = useMemo(
+    () =>
+      effectiveRouteVisible && layeredRoutes
+        ? layeredRoutes.others.map((layer) =>
+            buildCrossingLookup(getRouteCrossings(layer.segments, cellSize)),
+          )
+        : null,
+    [effectiveRouteVisible, layeredRoutes, cellSize],
+  );
+
   const gestureRaster = useRef(new CanvasGestureRaster());
   const lastDrawnViewportRef = useRef<{
     width: number;
@@ -901,6 +935,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       cellMemberPlacements,
       cellHandoffMarks,
       routeSegments,
+      layeredRoutes,
       isDetailedView,
       showNumbers,
       showBorders,
@@ -924,6 +959,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       cellMemberPlacements,
       cellHandoffMarks,
       routeSegments,
+      layeredRoutes,
       isDetailedView,
       showNumbers,
       showBorders,
@@ -2027,7 +2063,97 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       );
     });
 
+    // 訪問順の番号の丸。
+    const drawVisitNumber = (
+      point: { row: number; col: number; order: number },
+      color: string,
+    ) => {
+      const px = (point.col - 0.5) * cellSize;
+      const py = (point.row - 0.5) * cellSize;
+      const circleSize = Math.max(12, cellSize * 0.5);
+
+      ctx.beginPath();
+      ctx.fillStyle = color;
+      ctx.arc(px, py, circleSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = `bold ${Math.max(8, circleSize * 0.6)}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#FFFFFF";
+      drawUprightText(String(point.order + 1), px, py);
+    };
+
     if (
+      !isRotationInteracting &&
+      effectiveRouteVisible &&
+      layeredRoutes &&
+      routeLayerCrossings
+    ) {
+      // 共有: 全員の回る順番。1人1色で、自分は実線、他の人は破線。同じ通路の線は、人ごとにずらす。
+      const lineWidth = Math.max(2, cellSize * 0.08);
+      const routeMargin = cellSize * 2;
+      const bounds = {
+        minX: visibleMinX - routeMargin,
+        maxX: visibleMaxX + routeMargin,
+        minY: visibleMinY - routeMargin,
+        maxY: visibleMaxY + routeMargin,
+      };
+      const bridgeParams = getBridgeParams(cellSize);
+      const { self, others, slotCount } = layeredRoutes;
+      const batcher = new BatchedPathRenderer();
+      if (routeSegments.length > 0)
+        collectRouteLayerLine(
+          batcher,
+          { segments: routeSegments, color: self.color, pattern: null },
+          {
+            cellSize,
+            lineWidth,
+            shift: routeLayerShift(0, slotCount, cellSize),
+            bounds,
+            crossingLookup: routeCrossingData?.crossingLookup ?? new Map(),
+            bridgeParams,
+          },
+        );
+      others.forEach((layer, index) => {
+        collectRouteLayerLine(batcher, layer, {
+          cellSize,
+          lineWidth,
+          shift: routeLayerShift(layer.pattern + 1, slotCount, cellSize),
+          bounds,
+          crossingLookup: routeLayerCrossings[index] ?? new Map(),
+          bridgeParams,
+        });
+      });
+      batcher.flush(ctx);
+      ctx.setLineDash([]);
+
+      const inBounds = (point: { row: number; col: number }): boolean => {
+        const px = (point.col - 0.5) * cellSize;
+        const py = (point.row - 0.5) * cellSize;
+        return (
+          px >= bounds.minX &&
+          px <= bounds.maxX &&
+          py >= bounds.minY &&
+          py <= bounds.maxY
+        );
+      };
+      // 訪問順の番号は、自分の経路にだけ描く。
+      visibleRouteMarkers.forEach((point) => {
+        if (inBounds(point)) drawVisitNumber(point, self.color);
+      });
+      placeRouteLayerMarks([
+        { key: "self", ...self, points: routePoints },
+        ...others,
+      ]).forEach((mark) => {
+        if (inBounds(mark))
+          drawRouteLayerMark(ctx, mark, {
+            cellSize,
+            isDarkMode,
+            drawText: drawUprightText,
+          });
+      });
+    } else if (
       !isRotationInteracting &&
       effectiveRouteVisible &&
       routeSegments.length > 0 &&
@@ -2224,19 +2350,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
           if (px < visMinX || px > visMaxX || py < visMinY || py > visMaxY)
             return;
 
-          const circleSize = Math.max(12, cellSize * 0.5);
-          const pointColor = getPriorityColor(point.priorityLevel);
-
-          ctx.beginPath();
-          ctx.fillStyle = pointColor;
-          ctx.arc(px, py, circleSize / 2, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.font = `bold ${Math.max(8, circleSize * 0.6)}px sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = "#FFFFFF";
-          drawUprightText(String(point.order + 1), px, py);
+          drawVisitNumber(point, getPriorityColor(point.priorityLevel));
         });
       }
     }
@@ -2657,6 +2771,9 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     mergedCellsMap,
     effectiveRouteVisible,
     routeSegments,
+    routePoints,
+    layeredRoutes,
+    routeLayerCrossings,
     visibleRouteMarkers,
     dpr,
     isDetailedView,

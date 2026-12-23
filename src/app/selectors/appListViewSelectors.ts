@@ -20,10 +20,12 @@ import {
   matchesPurchaseStatusFilter,
 } from "../../utils/purchaseQuantity";
 import {
+  buildExecutionVisitProjectionKey,
   findExecutionDayBucketKey,
   normalizeExecutionVisitDay,
   projectItemsToExecutionVisits,
 } from "../../utils/visitProjection";
+import { applyVisitKeyOrder } from "../../utils/deferredPhaseWalkOrder";
 
 export type AppExecuteModeStore = Readonly<
   Record<string, Readonly<Record<string, readonly string[]>>>
@@ -457,6 +459,11 @@ export interface VisibleSearchMatchesSelectorInput {
   readonly spaceGroupingEnabled?: boolean;
   /** 実行モードの「スペース別」。 */
   readonly executeSpaceGroupingEnabled?: boolean;
+  /**
+   * 実行モードの「後回し」「遅参」の表示で、一覧に当てている訪問先の順（訪問先のキーの並び）。
+   * あるとき、一覧は、この順に並べ、ホールの見出しを出さない。
+   */
+  readonly executeWalkVisitOrder?: readonly string[] | null;
 }
 
 /** 同じ見出しの品目を、最初に現れた位置へまとめる（一覧の「スペース別」の見出しと同じまとめ方）。 */
@@ -500,17 +507,28 @@ export const selectVisibleSearchMatches = (
   const displayExecutionColumn = (
     items: readonly ShoppingItem[],
     spaceGrouping: boolean,
+    walkVisitOrder?: readonly string[] | null,
   ) => {
     const context = input.placementContext ?? {};
-    const placed = flattenExecutionPlacementItems(
+    const placedByPlacement = flattenExecutionPlacementItems(
       items,
       context,
       input.hallOrder,
     );
+    // 歩く順を当てているときは、一覧と同じく、配置の順へその順を当て、ホールの見出しは使わない。
+    const walkOrdered = !!walkVisitOrder && walkVisitOrder.length > 0;
+    const placed = walkOrdered
+      ? applyVisitKeyOrder(
+          placedByPlacement,
+          walkVisitOrder,
+          buildExecutionVisitProjectionKey,
+        )
+      : placedByPlacement;
     if (spaceGrouping)
       return gatherByHeading(placed, (item) =>
         buildExecutionPlacementVisitKey(item, context),
       );
+    if (walkOrdered) return placed;
     return groupItemsByHallOrder(
       placed,
       context.mapData ?? null,
@@ -533,6 +551,7 @@ export const selectVisibleSearchMatches = (
       ? displayExecutionColumn(
           input.visibleItems,
           !!input.executeSpaceGroupingEnabled,
+          input.executeWalkVisitOrder,
         )
       : [
           ...displayExecutionColumn(

@@ -666,6 +666,7 @@ describe("the offers a device does not use", () => {
       status: "open",
       createdByUid: holderUid,
       respondedByUid: null,
+      holderKept: false,
       rowVersion: 1,
       createdAt: clock.now(),
       updatedAt: clock.now(),

@@ -644,7 +644,7 @@ describe("the diagnostics of sharing", () => {
       before + 1,
     );
     const text = output.textContent ?? "";
-    expect(text).toContain("protocol: sharing-fs-v3");
+    expect(text).toContain("protocol: sharing-fs-v4");
     expect(text).toContain("共有の部品: running");
     expect(text).toContain("保存領域: ready");
     expect(text).toContain("タブの役割: owner");

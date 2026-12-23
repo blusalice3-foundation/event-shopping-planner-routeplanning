@@ -723,6 +723,74 @@ it("keeps an earlier accepted reversal from prematurely showing the next phase",
   expect(harness.spies.setShowPostponeFilterButton).not.toHaveBeenCalled();
 });
 
+describe("the item whose purchase status was changed last (the start of the walk order)", () => {
+  const setup = (readAccepted?: Map<string, ShoppingItem>) => {
+    const first = item("first");
+    const second = item("second", { number: "2" });
+    const third = item("third", { number: "2" });
+    const lastPurchaseChangedItemIdRef: { current: string | null } = {
+      current: null,
+    };
+    const harness = createHarness({
+      executeColumnItems: [first, second, third],
+      readAcceptedItem: readAccepted ? (id) => readAccepted.get(id) : undefined,
+    });
+    const ports = {
+      ...harness.ports,
+      state: { ...harness.ports.state, lastPurchaseChangedItemIdRef },
+    };
+    const { result } = renderHook(() =>
+      useShoppingSelectionExecutionCommands(ports),
+    );
+    return { first, second, third, lastPurchaseChangedItemIdRef, result };
+  };
+
+  it("records an item when its purchase status changes, and not for another edit", () => {
+    const { first, second, lastPurchaseChangedItemIdRef, result } = setup();
+
+    act(() => result.current.updateExecuteItem({ ...first, remarks: "memo" }));
+    expect(lastPurchaseChangedItemIdRef.current).toBeNull();
+
+    act(() =>
+      result.current.updateExecuteItem({ ...second, purchaseStatus: "Late" }),
+    );
+    expect(lastPurchaseChangedItemIdRef.current).toBe("second");
+
+    act(() =>
+      result.current.updateExecuteItem({
+        ...first,
+        purchaseStatus: "Purchased",
+      }),
+    );
+    expect(lastPurchaseChangedItemIdRef.current).toBe("first");
+  });
+
+  it("does not record a change that was not accepted", () => {
+    const target = item("first");
+    const accepted = new Map([[target.id, target]]);
+    const { lastPurchaseChangedItemIdRef, result } = setup(accepted);
+
+    act(() =>
+      result.current.updateExecuteItem({
+        ...target,
+        purchaseStatus: "Purchased",
+      }),
+    );
+
+    expect(lastPurchaseChangedItemIdRef.current).toBeNull();
+  });
+
+  it("records the last item of a group after a bulk change", () => {
+    const { second, third, lastPurchaseChangedItemIdRef, result } = setup();
+
+    act(() =>
+      result.current.changeBulkStatus("A-2", "Purchased", [second, third]),
+    );
+
+    expect(lastPurchaseChangedItemIdRef.current).toBe("third");
+  });
+});
+
 it("uses the accepted purchase result rather than a rejected intended status", () => {
   const target = item("target");
   const harness = createHarness({

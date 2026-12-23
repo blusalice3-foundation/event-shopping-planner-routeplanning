@@ -112,6 +112,7 @@ const acceptedGive = (
       status: { stringValue: "accepted" },
       createdByUid: { stringValue: holderUid },
       respondedByUid: { stringValue: takerUid },
+      holderKept: { booleanValue: false },
       rowVersion: { integerValue: "2" },
       createdAt: { timestampValue: now },
       updatedAt: { timestampValue: now },

@@ -54,6 +54,24 @@ export type ExternalRouteItemChange =
       itemId: string;
       referenceItemId: string;
       position: "before" | "after";
+    }
+  /**
+   * The order of the list (sharing: the order worked out for the items taken
+   * over from a paused member, and the order from before when that is
+   * undone). The items of the list that `itemIds` names take the places they
+   * hold among themselves, in the order of `itemIds`; an item the list does
+   * not hold is passed over, and an item that is not named stays where it is.
+   *
+   * `groupItemIds`: one item for each hall and priority, in the order the
+   * groups are to be gone through. The groups named take the places they hold
+   * in the order of the halls among themselves; a group the order does not
+   * hold yet is added at its end first. Left out: the order of the halls is
+   * not touched. An item whose hall is not settled names no group.
+   */
+  | {
+      kind: "order";
+      itemIds: readonly string[];
+      groupItemIds?: readonly string[];
     };
 
 /** What became of one `ExternalRouteItemChange`. */

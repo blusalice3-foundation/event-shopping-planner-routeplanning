@@ -67,6 +67,11 @@ import { useListInteractionState } from "./features/lists/hooks/useListInteracti
 import AppHeaderShell from "./features/app-shell/components/AppHeaderShell";
 import AppMainContent from "./features/app-shell/components/AppMainContent";
 import AppOverlayLayer from "./features/app-shell/components/AppOverlayLayer";
+import {
+  FloatingUiVisibilityToggle,
+  UiVisibilityToggleProvider,
+  type UiVisibilityToggleState,
+} from "./features/app-shell/uiVisibilityToggle";
 import { sharingBridge } from "./features/sharing/bridge/sharingBridge";
 import { createExternalEventSheetSourcePort } from "./app/state/externalEventSheetSourceAdapter";
 import { createExternalItemChangePort } from "./app/state/externalItemChangeAdapter";
@@ -93,6 +98,7 @@ import {
   sharedOwnItems,
   useMapMemberPlacements,
   useMemberAddState,
+  useOwnPause,
   useSharingBridgeState,
   useSharingClientState,
   useSharingEditBlockedNotice,
@@ -161,6 +167,10 @@ import {
 } from "./hooks/useSkipLimitedPurchaseForSingleQuantity";
 import { usePurchaseStatusControlMode } from "./hooks/usePurchaseStatusControlMode";
 import { usePostEventDistributionCheck } from "./hooks/usePostEventDistributionCheck";
+import { useDeferredPhaseWalkOrder } from "./hooks/useDeferredPhaseWalkOrder";
+import { useExecuteDeferredWalkOrder } from "./hooks/useExecuteDeferredWalkOrder";
+import { planExecuteDeferredWalkOrder } from "./utils/deferredPhaseWalkOrder";
+import { flattenExecutionPlacementItems } from "./utils/executionPlacement";
 import { useIndexedDbPersistence } from "./hooks/useIndexedDbPersistence";
 import type { ActiveTab, SortState } from "./features/app-shell/types";
 
@@ -209,6 +219,12 @@ const SharingPlacementFilterRow = SHARING_UI_ENABLED
 // 受託アイテムの一覧と、受け取ったアイテムの位置を決める画面は、共有中のイベントを開いたときに読み込む。
 const SharingEntrustedHost = SHARING_UI_ENABLED
   ? lazy(() => import("./features/sharing/components/SharingEntrustedHost"))
+  : null;
+const SharingReturnHost = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingReturnHost"))
+  : null;
+const SharingPauseLine = SHARING_UI_ENABLED
+  ? lazy(() => import("./features/sharing/components/SharingPauseLine"))
   : null;
 const NO_EVENT_HALLS: Readonly<Record<string, readonly HallDefinition[]>> =
   Object.freeze({});
@@ -757,6 +773,8 @@ const App: React.FC = () => {
     postEventDistributionCheckEnabled,
     setPostEventDistributionCheckEnabled,
   } = usePostEventDistributionCheck(appRuntime.persistenceCommands);
+  const { deferredPhaseWalkOrder, setDeferredPhaseWalkOrder } =
+    useDeferredPhaseWalkOrder(appRuntime.persistenceCommands);
   const { themeMode, setThemeMode } = useThemeMode(
     appRuntime.persistenceCommands,
   );
@@ -938,6 +956,20 @@ const App: React.FC = () => {
   const activeEventDate = useMemo(
     () => (activeEventName && eventDates.includes(activeTab) ? activeTab : ""),
     [activeEventName, activeTab, eventDates],
+  );
+  // 共有の画面へ渡す、表示中のイベントと日（退出の確認の「中断する」が、印を付ける日）。
+  const sharingShownDay = useMemo(
+    () =>
+      activeEventName !== null && activeEventDate !== ""
+        ? { eventName: activeEventName, dayKey: activeEventDate }
+        : null,
+    [activeEventName, activeEventDate],
+  );
+  // 自分に付いている、表示中の日の中断の印（共有ルームを追っているときだけ）。
+  const ownSharingPause = useOwnPause(
+    followedRoomLink === null ? null : followedRoomLink.roomId,
+    followedRoomLink === null ? null : followedRoomLink.uid,
+    activeEventDate,
   );
   const executeColumnItems = useMemo(
     () =>
@@ -1206,8 +1238,34 @@ const App: React.FC = () => {
       uiVisibilitySettings,
     ],
   );
+  // ヘッダーやタブを隠す設定のモードでだけ、「画面要素をすべて表示」の切り替えを出す。
+  // ボタンそのものは、フッター（無ければ画面の左上）が描く。
+  const uiVisibilityToggleAvailable =
+    rawHideSomething &&
+    activeEventName !== null &&
+    (currentMode === "focus" || currentMode === "execute");
+  const uiVisibilityToggle = useMemo<UiVisibilityToggleState | null>(
+    () =>
+      uiVisibilityToggleAvailable
+        ? {
+            overridden: uiVisibilityOverride,
+            onToggle: () => {
+              closeUiSettingsPanel({ resetVisibilityOverride: false });
+              setUiVisibilityOverride((prev) => !prev);
+            },
+          }
+        : null,
+    [
+      closeUiSettingsPanel,
+      setUiVisibilityOverride,
+      uiVisibilityOverride,
+      uiVisibilityToggleAvailable,
+    ],
+  );
 
   const spaceGroupDragItemIdsRef = useRef<readonly string[] | null>(null);
+  // 実行モードで、最後に購入状態を変えたアイテム（「後回し」「遅参」の表示の、歩き始めの場所）。
+  const lastExecutePurchaseChangedItemIdRef = useRef<string | null>(null);
   const {
     applyBulkAdd,
     handleBulkAdd,
@@ -1309,6 +1367,7 @@ const App: React.FC = () => {
       readAcceptedItem,
       recentlyChangedItemIds,
       spaceGroupDragItemIdsRef,
+      lastPurchaseChangedItemIdRef: lastExecutePurchaseChangedItemIdRef,
       items,
       selectedItemIds,
       executeModeItemsRef,
@@ -2413,6 +2472,36 @@ const App: React.FC = () => {
     ],
   );
 
+  // 実行モードの「後回し」「遅参」の表示：入った時点で、訪問先を、最後に購入状態を
+  // 変えた場所から歩く距離が短くなる順に並べる（設定が ON のとき。ホールと優先度を
+  // またぐ）。「巡回順」などの表示では、何も計算しない。
+  const executeWalkVisitOrder = useExecuteDeferredWalkOrder({
+    enabled:
+      deferredPhaseWalkOrder &&
+      activeEventName !== null &&
+      currentMode === "execute",
+    sortState,
+    scopeKey: JSON.stringify([activeEventName, activeEventDate]),
+    plan: (status) => {
+      const dayMapData = getMapDataForDate(activeEventDate);
+      if (!dayMapData) return null;
+      return planExecuteDeferredWalkOrder({
+        // 実行列の表示（ShoppingList）と同じ並べ方をした、今の順。
+        items: flattenExecutionPlacementItems(
+          executeColumnItems,
+          {
+            mapData: dayMapData,
+            hallDefinitions: getHallsForDate(activeEventDate),
+          },
+          getHallOrderForDate(activeEventDate),
+        ),
+        status,
+        mapData: dayMapData,
+        lastChangedItemId: lastExecutePurchaseChangedItemIdRef.current,
+      });
+    },
+  });
+
   const deferredSearchKeyword = useDeferredValue(searchKeyword);
   const [pendingSearchNext, setPendingSearchNext] = useState<{
     keyword: string;
@@ -2658,6 +2747,7 @@ const App: React.FC = () => {
         hallOrder: getHallOrderForDate(activeEventDate),
         spaceGroupingEnabled,
         executeSpaceGroupingEnabled,
+        executeWalkVisitOrder,
       }),
     [
       activeEventDate,
@@ -2666,6 +2756,7 @@ const App: React.FC = () => {
       dayModes,
       executeColumnItems,
       executeSpaceGroupingEnabled,
+      executeWalkVisitOrder,
       getHallOrderForDate,
       getHallsForDate,
       getMapDataForDate,
@@ -2862,6 +2953,7 @@ const App: React.FC = () => {
             intent={sharingIntent}
             onCreateLocalEvent={handleCreateEventFromSharing}
             readEventMaps={readSharingEventMaps}
+            shownDay={sharingShownDay}
             onClose={() => setSharingPanelOpen(false)}
           />
         </Suspense>
@@ -3054,6 +3146,7 @@ const App: React.FC = () => {
               link={followedRoomLink}
               client={sharingClientState}
               mode={currentMode}
+              dayKey={activeEventDate}
               onOpenSharing={() => openSharingPanel(followedRoomLink.eventName)}
               onStopped={(message) =>
                 overlayCommands.status.showSmartInsertToast(message, "error")
@@ -3085,6 +3178,25 @@ const App: React.FC = () => {
               revision={sharingRoutePlacesRevision}
               changeRouteItems={sharingPlaceRouteItems}
               lastChangedVisit={readSharingLastChangedVisit}
+              deferredPhaseWalkOrder={deferredPhaseWalkOrder}
+            />
+          </Suspense>
+        )}
+      {/* 引き継ぎの確認（引き継がれた分をどうするか、中断を外すか、外した引き継ぎを返すか）。
+          操作の途中では出さない。 */}
+      {followedRoomLink !== null &&
+        !sharedEventReadOnly &&
+        activeEventName !== null &&
+        SharingReturnHost && (
+          <Suspense fallback={null}>
+            <SharingReturnHost
+              roomId={followedRoomLink.roomId}
+              dayKey={activeEventDate}
+              pause={ownSharingPause}
+              userIsOperating={userIsOperatingOnLists}
+              onSaid={(message) =>
+                overlayCommands.status.showSmartInsertToast(message, "notice")
+              }
             />
           </Suspense>
         )}
@@ -3113,10 +3225,28 @@ const App: React.FC = () => {
         sharingEntry={sharingEntry}
         notice={
           sharedEventReadOnly ||
+          (ownSharingPause !== null && followedRoomLink !== null) ||
           unsavedRecoveryRecords.length > 0 ||
           application.unsavedJournalFailed ||
           autosaveJournalFailed ? (
             <>
+              {/* 自分が中断中のときの1行。押すと、その場で印を外せる。 */}
+              {ownSharingPause !== null &&
+                followedRoomLink !== null &&
+                SharingPauseLine && (
+                  <Suspense fallback={null}>
+                    <SharingPauseLine
+                      roomId={followedRoomLink.roomId}
+                      pause={ownSharingPause}
+                      onSaid={(message) =>
+                        overlayCommands.status.showSmartInsertToast(
+                          message,
+                          "notice",
+                        )
+                      }
+                    />
+                  </Suspense>
+                )}
               {sharedEventReadOnly && activeEventName !== null && (
                 <SharingStatus
                   eventName={activeEventName}
@@ -3186,6 +3316,7 @@ const App: React.FC = () => {
             DEFAULT_PURCHASE_STATUS_CONTROL_MODE,
             DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
             DEFAULT_UI_VISIBILITY,
+            deferredPhaseWalkOrder,
             disableLimitedPurchaseQuantityCheck,
             disablePriceUndefinedCheck,
             numberCellOutlineStyle,
@@ -3226,9 +3357,12 @@ const App: React.FC = () => {
             onImportMap: handleImportMapData,
             openVisitListPanel: (mapTab) => {
               // 他の参加者の回る順番を表示している間は、その順番の一覧（表示のみ）を開く。
-              // 自分の訪問先リスト（並べ替えができる）は開かない。
+              // 自分の訪問先リスト（並べ替えができる）は開かない。全員の回る順番を表示している間は、
+              // 1人の一覧が無いので、開けない理由を伝える。
               if (externalRouteView) {
-                externalRouteView.list.onOpenChange(true);
+                if (externalRouteView.list)
+                  externalRouteView.list.onOpenChange(true);
+                else showSharingRefusal(externalRouteView.refusal);
                 return;
               }
               openVisitListPanel(mapTab);
@@ -3278,6 +3412,7 @@ const App: React.FC = () => {
           },
           preferences: {
             handleZoomChange,
+            setDeferredPhaseWalkOrder,
             setDisableLimitedPurchaseQuantityCheck,
             setDisablePriceUndefinedCheck,
             setNumberCellOutlineStyle,
@@ -3296,70 +3431,9 @@ const App: React.FC = () => {
         }}
       />
 
-      {rawHideSomething &&
-        activeEventName &&
-        (currentMode === "focus" || currentMode === "execute") && (
-          <button
-            onClick={() => {
-              closeUiSettingsPanel({ resetVisibilityOverride: false });
-              setUiVisibilityOverride((prev) => !prev);
-            }}
-            className={`fixed z-[110] flex h-10 w-10 touch-manipulation select-none items-center justify-center rounded-full shadow-lg transition-all [-webkit-tap-highlight-color:transparent] ${
-              layoutMode === "smartphone" &&
-              currentMode === "focus" &&
-              focusModeMapVisible
-                ? "left-3 top-[4.25rem]"
-                : "left-3 top-3"
-            } ${
-              uiVisibilityOverride
-                ? "bg-blue-600 text-white hover:bg-blue-700"
-                : "bg-white/80 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-600 backdrop-blur-sm border border-slate-200 dark:border-slate-600"
-            }`}
-            title={
-              uiVisibilityOverride ? "自動表示に戻す" : "画面要素をすべて表示"
-            }
-            aria-label={
-              uiVisibilityOverride ? "自動表示に戻す" : "画面要素をすべて表示"
-            }
-            type="button"
-          >
-            {uiVisibilityOverride ? (
-              <svg
-                className="w-5 h-5 pointer-events-none"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21"
-                />
-              </svg>
-            ) : (
-              <svg
-                className="w-5 h-5 pointer-events-none"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                />
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                />
-              </svg>
-            )}
-          </button>
-        )}
+      {/* 「画面要素をすべて表示」の切り替え。ふだんはフッターの左端に入る。
+          フッターが無い画面と、フッターが覆われている間だけ、ここで左上に浮かせる。 */}
+      <FloatingUiVisibilityToggle />
 
       <AcceptedItemCommandsProvider
         captureGuard={captureItemGuard}
@@ -3422,6 +3496,7 @@ const App: React.FC = () => {
               executeColumnItems,
               executeModeItems,
               executeSpaceGroupingEnabled,
+              executeWalkVisitOrder,
               items,
               itemToEdit,
               retainedItemIds: retainedDialogItemIds,
@@ -3478,6 +3553,7 @@ const App: React.FC = () => {
               currentFocusSessionKey,
             },
             ui: {
+              deferredPhaseWalkOrder,
               disableLimitedPurchaseQuantityCheck,
               disablePriceUndefinedCheck,
               layoutMode,
@@ -3837,15 +3913,22 @@ const App: React.FC = () => {
       />
     </div>
   );
+  const framedScreen = (
+    <UiVisibilityToggleProvider value={uiVisibilityToggle}>
+      {screen}
+    </UiVisibilityToggleProvider>
+  );
   // 共有中のイベントでは、品目の行が「購入記録を最後に変えた人」を読めるようにする。
   // 機能フラグがOFFの版には入らない。
   return SHARING_UI_ENABLED ? (
     <ItemEntryRulesContext.Provider value={itemEntryScope}>
-      <SharingMarkScope eventName={activeEventName}>{screen}</SharingMarkScope>
+      <SharingMarkScope eventName={activeEventName}>
+        {framedScreen}
+      </SharingMarkScope>
       <ItemEntryRefusalAnnouncer />
     </ItemEntryRulesContext.Provider>
   ) : (
-    screen
+    framedScreen
   );
 };
 

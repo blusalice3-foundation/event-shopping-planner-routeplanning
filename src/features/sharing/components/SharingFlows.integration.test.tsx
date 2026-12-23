@@ -28,6 +28,7 @@ import type {
 import { removeMember } from "../data/roomService";
 import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
 import { parseInviteText } from "../domain/inviteLink";
+import type { PauseDocument, RoomPauseView } from "../domain/pauses";
 import { ROOM_SETTINGS, type MemberDocument } from "../domain/roomDocuments";
 import { SharingServerError } from "../domain/serverErrors";
 import {
@@ -41,6 +42,7 @@ import type {
   SharingRuntimeState,
   SharingTabRole,
 } from "../types";
+import type { MemberRemaining } from "../domain/takeovers";
 import SharingPanel, { type SharingPanelIntent } from "./SharingPanel";
 
 const EVENT = "夏の即売会";
@@ -219,6 +221,23 @@ async function hostedRoom(world: FakeSharingWorld, count = 3) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** What is left of a member's list of a day: `count` items nobody took over. */
+const untaken = (
+  memberUid: string,
+  dayKey: string,
+  count: number,
+): MemberRemaining => {
+  const itemIds = Array.from({ length: count }, (_, index) => `left-${index}`);
+  return {
+    memberUid,
+    dayKey,
+    left: itemIds,
+    takenBy: new Map(),
+    untaken: itemIds,
+    offered: new Map(),
+  };
+};
 
 describe("creating a room", () => {
   // 作成前に、共有する項目・人数の上限・期限・残るリスクを表示する。
@@ -989,6 +1008,7 @@ describe("leaving a room on this device", () => {
         status: "open",
         createdByUid: "guest",
         respondedByUid: null,
+        holderKept: false,
         rowVersion: 1,
         createdAt: 1,
         updatedAt: 1,
@@ -1005,6 +1025,11 @@ describe("leaving a room on this device", () => {
           entrusted: [],
           leaving: new Set(),
           openByItem: new Map(),
+          paused: [],
+          takenOver: new Map(),
+          unanswered: [],
+          dropped: [],
+          activity: {},
           people: new Map(),
           refused: { handoff_already_settled: 0, handoff_target_gone: 0 },
           ...lists,
@@ -1126,6 +1151,254 @@ describe("leaving a room on this device", () => {
       act(() => device.publishSync(EMPTY_SYNC_STATE));
       click("退出する");
       expect(note()).toBeNull();
+    });
+
+    // SHR-TAKE-025：hostが中断していて、その残りを引き継いだ人にも、hostだけの操作は出ない。
+    it("offers nothing that is the host's to a member who took the paused host's list over", async () => {
+      const world = createFakeSharingWorld();
+      const { device, roomId } = await joinedDevice(world);
+      device.bridge.remainingOf = (_room, memberUid, dayKey) =>
+        memberUid === "host"
+          ? {
+              ...untaken("host", dayKey, 2),
+              untaken: [],
+              takenBy: new Map([
+                ["left-0", "guest"],
+                ["left-1", "guest"],
+              ]),
+            }
+          : null;
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            pauses: {
+              live: true,
+              asOf: 1,
+              byMember: new Map([
+                [
+                  "host",
+                  [
+                    {
+                      pauseId: "host_1日目",
+                      memberUid: "host",
+                      dayKey: "1日目",
+                      setByUid: "guest",
+                      createdAt: 1,
+                      clearedByUid: null,
+                      clearedAt: null,
+                    },
+                  ],
+                ],
+              ]),
+              people: new Map(),
+            } satisfies RoomPauseView,
+          }),
+        ),
+      );
+
+      const detail = screen.getByTestId("sharing-room-detail");
+      // What a member has is there.
+      expect(
+        within(detail).getByRole("button", { name: "退出する" }),
+      ).toBeInTheDocument();
+      // What only the host has is not: taking a member out, ending the room,
+      // the invite.
+      for (const entry of within(detail).getAllByTestId("sharing-room-member"))
+        expect(within(entry).queryByRole("button")).toBeNull();
+      expect(
+        within(detail).queryByRole("button", { name: /さんを外す$/ }),
+      ).toBeNull();
+      expect(within(detail).queryByRole("button", { name: /終了/ })).toBeNull();
+      expect(within(detail).queryByTestId("sharing-invite")).toBeNull();
+    });
+    // SHR-TAKE-024、SHR-DEC-172：引き継がれていない残りがある人には、件数を確認に足し、
+    // 表示中の日の残りがあれば、「中断する」を出す。押すと、印が付き、退出はしない。
+    it("says before leaving what is left that nobody took over, and offers the pause mark instead", async () => {
+      const world = createFakeSharingWorld();
+      const view = await joinedDevice(world);
+      const { device, roomId, client } = view;
+      let left: Record<string, number> = { "1日目": 3, "2日目": 2 };
+      device.bridge.remainingOf = (_room, memberUid, dayKey) =>
+        memberUid === "guest" && left[dayKey]
+          ? untaken(memberUid, dayKey, left[dayKey])
+          : null;
+      const mark = (dayKey: string): PauseDocument => ({
+        pauseId: `guest_${dayKey}`,
+        memberUid: "guest",
+        dayKey,
+        setByUid: "guest",
+        createdAt: 1,
+        clearedByUid: null,
+        clearedAt: null,
+      });
+      const setPause = vi.fn(
+        async (_room: string, _member: string, dayKey: string) => mark(dayKey),
+      );
+      device.bridge.setPause = setPause;
+      const pauses = (
+        live: boolean,
+        marks: readonly PauseDocument[] = [],
+      ): Partial<RoomSyncView> => ({
+        pauses: {
+          live,
+          asOf: 1,
+          byMember: new Map(marks.length ? [["guest", marks]] : []),
+          people: new Map(),
+        } satisfies RoomPauseView,
+      });
+      // The event has items of two days; the screen behind the panel shows one.
+      const eventLists = {
+        [EVENT]: [
+          shoppingItem("item-0"),
+          shoppingItem("item-9", { eventDate: "2日目" }),
+        ],
+      };
+      const onClose = vi.fn();
+      const dependencies = { bridge: device.bridge, client };
+      const show = (dayKey: string | null, eventName = EVENT) =>
+        view.rerender(
+          <SharingPanel
+            eventLists={eventLists}
+            onClose={onClose}
+            dependencies={dependencies}
+            shownDay={dayKey === null ? null : { eventName, dayKey }}
+          />,
+        );
+      const note = () => screen.queryByTestId("sharing-confirm-note");
+      const pauseButton = () => screen.queryByTestId("sharing-leave-pause");
+      const cancel = () =>
+        fireEvent.click(
+          within(confirmGroup()).getByRole("button", { name: "やめる" }),
+        );
+
+      act(() => device.publishSync(followed(roomId, pauses(true))));
+      show("1日目");
+      click("退出する");
+      expect(confirmGroup()).toHaveTextContent("共有から退出します。");
+      expect(note()).toHaveTextContent(
+        "引き継がれていない残りが5件あります（1日目：3件、2日目：2件）。退出すると、ほかの参加者は、この残りを引き継げなくなります。1日目の残り3件を引き継いでもらうには、退出せずに「中断する」を選んでください。",
+      );
+      expect(pauseButton()).toHaveTextContent("中断する");
+      // The focus stays on the answer that changes nothing.
+      expect(
+        within(confirmGroup()).getByRole("button", { name: "やめる" }),
+      ).toHaveFocus();
+
+      // The mark instead of leaving: set for the day on the screen.
+      fireEvent.click(pauseButton()!);
+      await waitFor(() =>
+        expect(screen.getByTestId("sharing-leave-paused")).toHaveTextContent(
+          "1日目を、中断にしました。退出は、していません。",
+        ),
+      );
+      expect(setPause).toHaveBeenCalledTimes(1);
+      expect(setPause).toHaveBeenCalledWith(roomId, "guest", "1日目");
+      expect(screen.queryByRole("group", { name: "確認" })).toBeNull();
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
+      expect(world.calls).not.toContain("guest leaveRoom");
+      // Not a region that is read out by itself.
+      expect(screen.getByTestId("sharing-leave-paused")).not.toHaveAttribute(
+        "role",
+      );
+
+      // The mark stands: the count is still said, the button is not offered.
+      act(() =>
+        device.publishSync(followed(roomId, pauses(true, [mark("1日目")]))),
+      );
+      click("退出する");
+      expect(screen.queryByTestId("sharing-leave-paused")).toBeNull();
+      expect(note()).toHaveTextContent("引き継がれていない残りが5件あります");
+      expect(note()).not.toHaveTextContent("「中断する」");
+      expect(pauseButton()).toBeNull();
+      cancel();
+
+      // Another day on the screen, without a mark: offered for that day.
+      show("2日目");
+      click("退出する");
+      expect(note()).toHaveTextContent(
+        "2日目の残り2件を引き継いでもらうには、退出せずに「中断する」を選んでください。",
+      );
+      expect(pauseButton()).not.toBeNull();
+      cancel();
+
+      // No day of this event on the screen, a day with nothing left, and a
+      // room whose marks cannot be changed now: the count without the button.
+      for (const prepare of [
+        () => show(null),
+        () => show("1日目", "別のイベント"),
+        () => {
+          show("3日目");
+        },
+        () => {
+          show("2日目");
+          act(() => device.publishSync(followed(roomId, pauses(false))));
+        },
+      ]) {
+        prepare();
+        click("退出する");
+        expect(note()).toHaveTextContent("引き継がれていない残りが5件あります");
+        expect(pauseButton()).toBeNull();
+        cancel();
+      }
+
+      // One day only: named without the count of each day.
+      left = { "2日目": 4 };
+      act(() => device.publishSync(followed(roomId, pauses(true))));
+      click("退出する");
+      expect(note()).toHaveTextContent(
+        "引き継がれていない残りが4件あります（2日目）。",
+      );
+      expect(pauseButton()).not.toBeNull();
+      cancel();
+
+      // Nothing left, or not known: the question is as it was. Neither does
+      // the other way out say it.
+      left = {};
+      click("退出する");
+      expect(note()).toBeNull();
+      expect(pauseButton()).toBeNull();
+      cancel();
+      left = { "2日目": 4 };
+      click("この端末の結び付けを外す");
+      expect(note()).toBeNull();
+      expect(pauseButton()).toBeNull();
+    });
+
+    it("says why when the mark could not be set, and stays at the question", async () => {
+      const world = createFakeSharingWorld();
+      const view = await joinedDevice(world);
+      const { device, roomId, client } = view;
+      device.bridge.remainingOf = (_room, memberUid, dayKey) =>
+        untaken(memberUid, dayKey, 1);
+      device.bridge.setPause = vi.fn(() =>
+        Promise.reject(new SharingServerError("network")),
+      );
+      view.rerender(
+        <SharingPanel
+          eventLists={{ [EVENT]: [shoppingItem("item-0")] }}
+          onClose={vi.fn()}
+          dependencies={{ bridge: device.bridge, client }}
+          shownDay={{ eventName: EVENT, dayKey: "1日目" }}
+        />,
+      );
+      act(() =>
+        device.publishSync(
+          followed(roomId, {
+            pauses: {
+              live: true,
+              asOf: 1,
+              byMember: new Map(),
+              people: new Map(),
+            },
+          }),
+        ),
+      );
+      click("退出する");
+      fireEvent.click(screen.getByTestId("sharing-leave-pause"));
+      expect(await screen.findByRole("alert")).not.toBeEmptyDOMElement();
+      expect(confirmGroup()).toBeInTheDocument();
+      expect(screen.queryByTestId("sharing-leave-paused")).toBeNull();
+      expect(world.rooms.get(roomId)?.memberUids).toContain("guest");
     });
 
     // 場面③：通信でき、roomも開いている。
@@ -1749,6 +2022,42 @@ describe("the host stops the invite and takes a member out", () => {
     );
     // The invite is not touched by the removal itself.
     expect(world.invites.size).toBe(1);
+  });
+
+  // SHR-TAKE-024、SHR-DEC-190：外す人に、引き継がれていない残りがあれば、件数を確認に足す。
+  it("says before taking a member out what of the member's lists nobody took over", async () => {
+    const world = createFakeSharingWorld();
+    const { device } = await hostWithGuest(world);
+    let count = 3;
+    device.bridge.remainingOf = (_room, memberUid, dayKey) =>
+      memberUid === "guest" && count > 0
+        ? untaken(memberUid, dayKey, count)
+        : null;
+    const ask = () =>
+      fireEvent.click(screen.getByRole("button", { name: "げすとさんを外す" }));
+    const confirm = () =>
+      screen.getByRole("group", { name: "参加者を外す確認" });
+
+    ask();
+    expect(confirm()).toHaveTextContent(
+      "「げすと」さんを、この共有から外します。",
+    );
+    expect(
+      within(confirm()).getByTestId("sharing-confirm-note"),
+    ).toHaveTextContent(
+      "「げすと」さんの残りのうち、引き継がれていないものが3件あります（1日目）。外すと、ほかの参加者は、この残りを引き継げなくなります。",
+    );
+    const cancel = within(confirm()).getByRole("button", { name: "やめる" });
+    expect(cancel).toHaveFocus();
+    expect(cancel).toHaveAccessibleDescription(
+      /よろしいですか？ 「げすと」さんの残り/,
+    );
+    fireEvent.click(cancel);
+
+    // Nothing left, or not known: the question is as it was.
+    count = 0;
+    ask();
+    expect(within(confirm()).queryByTestId("sharing-confirm-note")).toBeNull();
   });
 
   it("offers neither to a member", async () => {

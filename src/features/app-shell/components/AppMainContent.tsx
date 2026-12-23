@@ -133,6 +133,13 @@ type AppMainContentFields = {
   disableLimitedPurchaseQuantityCheck: boolean;
   skipLimitedPurchaseForSingleQuantity: boolean;
   postEventDistributionCheckEnabled: boolean;
+  /** 後回し・遅参のフェーズを、歩く距離が短くなる順に並べる（設定）。 */
+  deferredPhaseWalkOrder?: boolean;
+  /**
+   * 実行モードの「後回し」「遅参」の表示で、訪問先を並べる順（訪問先のキーの並び）。
+   * null・無し：今までの順（ホールの順 → 優先度 → リストの順）。
+   */
+  executeWalkVisitOrder?: readonly string[] | null;
   duplicateCircleItemIds: Set<string>;
   eventDates: string[];
   eventLists: Record<string, ShoppingItem[]>;
@@ -317,6 +324,7 @@ export type AppMainContentModel = {
     | "executeColumnItems"
     | "executeModeItems"
     | "executeSpaceGroupingEnabled"
+    | "executeWalkVisitOrder"
     | "items"
     | "itemToEdit"
     | "retainedItemIds"
@@ -369,6 +377,7 @@ export type AppMainContentModel = {
   >;
   readonly ui: Pick<
     AppMainContentFields,
+    | "deferredPhaseWalkOrder"
     | "disableLimitedPurchaseQuantityCheck"
     | "disablePriceUndefinedCheck"
     | "layoutMode"
@@ -528,6 +537,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       executeColumnItems,
       executeModeItems,
       executeSpaceGroupingEnabled,
+      executeWalkVisitOrder,
       items,
       itemToEdit,
       retainedItemIds,
@@ -577,6 +587,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       currentFocusSessionKey,
     },
     ui: {
+      deferredPhaseWalkOrder,
       disableLimitedPurchaseQuantityCheck,
       disablePriceUndefinedCheck,
       layoutMode,
@@ -677,7 +688,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
   const refuseRouteChange = React.useCallback(() => {
     if (shownRoute) shownRoute.onRefused(shownRoute.view.refusal);
   }, [shownRoute]);
-  const shownRouteListChange = shownRoute?.view.list.onOpenChange;
+  const shownRouteListChange = shownRoute?.view.list?.onOpenChange;
   const closeShownRouteList = React.useCallback(() => {
     shownRouteListChange?.(false);
   }, [shownRouteListChange]);
@@ -702,9 +713,19 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
     | "onReorderExecuteList"
   > = shownRoute
     ? {
-        executeModeItemIds: shownRoute.view.executeItemIds,
-        routeHallOrder: shownRoute.view.hallRouteSettings.hallOrder,
-        hallRouteSettings: shownRoute.view.hallRouteSettings,
+        // 全員の回る順番（`together`）では、地図の経路は自分のもののままにし、他の人の経路を
+        // 重ねて描く。変更は、1人を表示しているときと同じく止める。
+        ...(shownRoute.view.together
+          ? {
+              executeModeItemIds: currentMapExecuteItemIds,
+              routeHallOrder: currentMapRouteHallOrder,
+              hallRouteSettings: currentHallRouteSettings,
+            }
+          : {
+              executeModeItemIds: shownRoute.view.executeItemIds,
+              routeHallOrder: shownRoute.view.hallRouteSettings.hallOrder,
+              hallRouteSettings: shownRoute.view.hallRouteSettings,
+            }),
         onAddToExecuteList: refuseRouteChange,
         onAddToExecuteListAtPosition: refuseRouteChangeAtPosition,
         onRemoveFromExecuteList: refuseRouteChange,
@@ -888,12 +909,13 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onViewportChange={handleMapViewportChange}
           numberCellOutlineStyle={numberCellOutlineStyle}
           visitListHeading={
-            shownRoute?.view.list.open ? shownRoute.view.list.heading : null
+            shownRoute?.view.list?.open ? shownRoute.view.list.heading : null
           }
-          visitListNote={shownRoute?.view.list.note}
+          visitListNote={shownRoute?.view.list?.note}
           onVisitListClose={closeShownRouteList}
           memberPlacements={memberPlacements}
           memberPlacementOwnItemIds={currentMapExecuteItemIds}
+          routeLayers={shownRoute?.view.together ?? null}
         />
       )}
       {activeEventName && mainContentVisible && !isMapTab && (
@@ -1243,6 +1265,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                 postEventDistributionCheckEnabled={
                   postEventDistributionCheckEnabled
                 }
+                deferredPhaseWalkOrder={deferredPhaseWalkOrder}
                 purchaseStatusControlMode={purchaseStatusControlMode}
               />
             </Suspense>
@@ -1273,6 +1296,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
               viewMode="execute"
               showSpaceGroups={executeSpaceGroupingEnabled}
               showHallGroups={!executeSpaceGroupingEnabled}
+              walkVisitOrder={executeWalkVisitOrder}
               collapsedSpaces={executeCollapsedSpaces}
               onToggleSpaceCollapse={handleExecuteToggleSpaceCollapse}
               onToggleAllSpaceCollapse={handleExecuteToggleAllSpaceCollapse}

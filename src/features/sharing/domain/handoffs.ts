@@ -18,8 +18,13 @@ import { SharingServerError } from "./serverErrors";
 import { SHARING_LIMITS } from "./shareability";
 import { MAP_LIMITS } from "./sharedMap";
 
-/** `give`: the holder offers the item. `take`: another member asks for it. */
-export type HandoffKind = "give" | "take";
+/**
+ * `give`: the holder offers the item. `take`: another member asks for it.
+ * `takeover`: another member took the item over from a holder who is marked
+ * as paused, without the holder's answer (`sharing-fs-v4`, protocol 4.6); such
+ * a record is made accepted, and is never open or declined.
+ */
+export type HandoffKind = "give" | "take" | "takeover";
 
 export type HandoffStatus =
   /** Offered; nobody has answered. */
@@ -31,7 +36,7 @@ export type HandoffStatus =
   /** Whoever received the item has dealt with it. */
   | "done";
 
-const KINDS: readonly HandoffKind[] = ["give", "take"];
+const KINDS: readonly HandoffKind[] = ["give", "take", "takeover"];
 const STATUSES: readonly HandoffStatus[] = [
   "open",
   "accepted",
@@ -58,6 +63,12 @@ export interface HandoffDocument {
   createdByUid: string;
   /** Who accepted or declined. Null while open, and when cancelled. */
   respondedByUid: string | null;
+  /**
+   * The holder told that the item stays in their own execute list as well
+   * (`sharing-fs-v4`, protocol 3.13). Only the record of a takeover carries
+   * it; in every other handoff it is false.
+   */
+  holderKept: boolean;
   rowVersion: number;
   /**
    * When the offer was opened (again), and when it was last written, in
@@ -90,6 +101,7 @@ const DOCUMENT_KEYS: readonly string[] = [
   "status",
   "createdByUid",
   "respondedByUid",
+  "holderKept",
   "rowVersion",
   "createdAt",
   "updatedAt",
@@ -116,6 +128,15 @@ function coherent(
       : status === "open" || status === "cancelled"
   )
     return false;
+  if (kind === "takeover") {
+    // A takeover stands at once, by whoever took the item over; it is given
+    // back (cancelled) or dealt with (done), and nothing else.
+    if (status === "open" || status === "declined") return false;
+    if (respondedByUid !== null && respondedByUid !== takerUid) return false;
+  } else if (value.holderKept) {
+    // Only the record of a takeover tells that the holder keeps the item.
+    return false;
+  }
   return Number.isInteger(value.rowVersion) && value.rowVersion >= 1;
 }
 
@@ -137,8 +158,8 @@ export function parseHandoffDocument(
   )
     return null;
   const { itemId, dayKey, holderUid, takerUid, kind, status } = value;
-  const { createdByUid, respondedByUid, rowVersion, createdAt, updatedAt } =
-    value;
+  const { createdByUid, respondedByUid, holderKept, rowVersion } = value;
+  const { createdAt, updatedAt } = value;
   if (
     !isText(itemId) ||
     !isText(dayKey) ||
@@ -148,6 +169,7 @@ export function parseHandoffDocument(
     !STATUSES.includes(status as HandoffStatus) ||
     !isText(createdByUid) ||
     !(respondedByUid === null || isText(respondedByUid)) ||
+    typeof holderKept !== "boolean" ||
     typeof rowVersion !== "number" ||
     !isTime(createdAt) ||
     !isTime(updatedAt)
@@ -163,6 +185,7 @@ export function parseHandoffDocument(
     status: status as HandoffStatus,
     createdByUid,
     respondedByUid,
+    holderKept,
     rowVersion,
     createdAt,
     updatedAt,
@@ -217,8 +240,22 @@ export const offerCounterpartUid = (offer: HandoffOffer): string | null =>
 export const offerHandoffId = (uid: string, offer: HandoffOffer): string =>
   handoffIdOf(offerHolderUid(uid, offer), offer.itemId);
 
-/** What an account does with an offer that exists. */
-export type HandoffStep = "accept" | "decline" | "cancel" | "done";
+/**
+ * What an account does with an offer that exists. The last three belong to
+ * the takeover of a paused member's route (protocol 4.6):
+ * - `return`: whoever took an item over gives it back;
+ * - `keep`: the holder tells that the item stays in their own list as well;
+ * - `finish`: "done", by whoever took the item over from the one who had
+ *   received it (the rules look at that takeover; SHR-DEC-189).
+ */
+export type HandoffStep =
+  | "accept"
+  | "decline"
+  | "cancel"
+  | "done"
+  | "return"
+  | "keep"
+  | "finish";
 
 export type HandoffDecision =
   /** `handoff` is what has to be written (its times are the server's to set). */
@@ -256,6 +293,7 @@ export function decideHandoffOffer(
     status: "open",
     createdByUid: uid,
     respondedByUid: null,
+    holderKept: false,
     rowVersion: current ? current.rowVersion + 1 : 1,
     createdAt: null,
     updatedAt: null,
@@ -276,6 +314,78 @@ export function decideHandoffOffer(
     current.kind === opened.kind &&
     current.takerUid === opened.takerUid &&
     current.dayKey === opened.dayKey
+    ? { outcome: "same-state", handoff: current }
+    : { outcome: "settled", handoff: current };
+}
+
+/** An item of a paused member's execute list that `uid` takes over. */
+export interface TakeoverTarget {
+  itemId: string;
+  dayKey: string;
+  holderUid: string;
+}
+
+/**
+ * What taking an item over does to the document of its holder and item
+ * (protocol 4.6, 5.12): the record is created, or made in the document of an
+ * offer that has ended; an open offer to take that `uid` made itself becomes
+ * the record (SHR-DEC-198). An open offer to give that `uid` can answer is
+ * accepted as it is (it stays an ordinary handoff; SHR-TAKE-011). Any other
+ * open offer, and an item somebody received and has not dealt with, is
+ * settled: the item is not taken.
+ */
+export function decideTakeover(
+  current: HandoffDocument | null,
+  uid: string,
+  target: TakeoverTarget,
+): HandoffDecision {
+  const record: HandoffDocument = {
+    handoffId: handoffIdOf(target.holderUid, target.itemId),
+    itemId: target.itemId,
+    dayKey: target.dayKey,
+    holderUid: target.holderUid,
+    takerUid: uid,
+    kind: "takeover",
+    status: "accepted",
+    createdByUid: uid,
+    respondedByUid: uid,
+    holderKept: false,
+    rowVersion: current ? current.rowVersion + 1 : 1,
+    createdAt: null,
+    updatedAt: null,
+  };
+  if (
+    uid === "" ||
+    target.itemId === "" ||
+    target.holderUid === "" ||
+    !coherent(record)
+  )
+    return { outcome: "invalid" };
+  if (!current) return { outcome: "write", handoff: record, create: true };
+  if (ENDED.includes(current.status))
+    return { outcome: "write", handoff: record, create: false };
+  if (current.status === "open") {
+    if (current.dayKey !== target.dayKey)
+      return { outcome: "settled", handoff: current };
+    if (current.kind === "take" && current.createdByUid === uid)
+      return {
+        outcome: "write",
+        create: false,
+        handoff: {
+          ...current,
+          kind: "takeover",
+          status: "accepted",
+          respondedByUid: uid,
+          rowVersion: current.rowVersion + 1,
+          updatedAt: null,
+        },
+      };
+    return current.kind === "give" && answers(current, uid)
+      ? decideHandoffStep(current, uid, "accept")
+      : { outcome: "settled", handoff: current };
+  }
+  // Accepted: this account's own, or somebody was first.
+  return handoffReceiverUid(current) === uid && current.dayKey === target.dayKey
     ? { outcome: "same-state", handoff: current }
     : { outcome: "settled", handoff: current };
 }
@@ -307,6 +417,38 @@ export function decideHandoffStep(
   const settled: HandoffDecision = { outcome: "settled", handoff: current };
   const same: HandoffDecision = { outcome: "same-state", handoff: current };
   const forbidden: HandoffDecision = { outcome: "forbidden", handoff: current };
+  if (step === "return") {
+    if (current.kind !== "takeover") return settled;
+    if (current.status === "cancelled")
+      return current.takerUid === uid ? same : settled;
+    if (current.status !== "accepted") return settled;
+    return current.takerUid === uid ? next("cancelled", null) : forbidden;
+  }
+  if (step === "keep") {
+    if (current.kind !== "takeover" || current.status !== "accepted")
+      return settled;
+    if (current.holderUid !== uid) return forbidden;
+    return current.holderKept
+      ? same
+      : {
+          outcome: "write",
+          create: false,
+          handoff: {
+            ...current,
+            holderKept: true,
+            rowVersion: current.rowVersion + 1,
+            updatedAt: null,
+          },
+        };
+  }
+  if (step === "finish") {
+    // Whether this account took the item over from whoever received it is
+    // the rules' to judge: they read that takeover.
+    if (current.status === "done") return same;
+    return current.status === "accepted"
+      ? next("done", current.respondedByUid)
+      : settled;
+  }
   if (step === "done") {
     if (current.status === "done")
       return handoffReceiverUid(current) === uid ? same : settled;
@@ -348,7 +490,7 @@ export const handoffProposalBlock = (
 
 /** Said when an offer names a day the room's per-day settings do not hold. */
 export const HANDOFF_DAY_NOT_SHARED_TEXT =
-  "この日は、共有している日ごとの設定に無いため、受け渡しできません。";
+  "この日は、まだルームで共有されていないため、受け渡しできません。ホストの端末が通信できるときに、共有されます。";
 /** Said when the item is not (known to be) in the holder's execute list. */
 export const HANDOFF_NOT_IN_LIST_TEXT =
   "このアイテムが、渡す人の実行リストに入っていることを、確かめられませんでした。";
@@ -498,6 +640,40 @@ export interface RoomHandoffView {
   leaving: ReadonlySet<string>;
   /** Every open offer of the room, by item: for the mark of a row. */
   openByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
+  /**
+   * For each pause mark that stands: how much of the member's execute list
+   * of that day is left, and how much of it nobody has taken over yet
+   * (SHR-TAKE-004; protocol 5.12). Without the marks whose list this device
+   * does not know. Empty from a kept list.
+   */
+  paused: readonly PausedRemaining[];
+  /**
+   * By holder: the items somebody took over from that member and has not
+   * dealt with or given back, unless the holder keeps them as well; and the
+   * items of a member who is marked as paused that somebody received by an
+   * ordinary handoff (SHR-DEC-243). They are left out of the holder's line on
+   * the map (SHR-TAKE-019).
+   */
+  takenOver: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * The items of this account's own execute lists somebody took over, which
+   * its user has not been asked about on this device yet (SHR-TAKE-020): the
+   * question is put once for the day that is shown. Empty from a kept list.
+   */
+  unanswered: readonly HandoffDocument[];
+  /**
+   * The items this account took over that this device's execute list holds
+   * no longer, while nothing of them is dealt with (SHR-TAKE-018): the user
+   * took them out, and is asked whether they go back to their holder. Also
+   * from the server's list while it is not reached; empty before it was.
+   */
+  dropped: readonly HandoffDocument[];
+  /**
+   * By day this account is marked as paused for: how often its user changed
+   * a purchase state or the execute list of that day, or made a step of a
+   * handoff, since the mark was seen (SHR-TAKE-005). Only days with a count.
+   */
+  activity: Readonly<Record<string, number>>;
   /** The members the lists name, by account. */
   people: ReadonlyMap<string, HandoffPerson>;
   /**
@@ -506,6 +682,29 @@ export interface RoomHandoffView {
    */
   refused: Readonly<Record<HandoffRefusalCode, number>>;
 }
+
+/** Nothing is taken over: the same map every time. */
+export const NO_TAKEN_OVER: ReadonlyMap<
+  string,
+  ReadonlySet<string>
+> = new Map();
+
+/** What is left of a paused member's execute list of a day, as counts. */
+export interface PausedRemaining {
+  memberUid: string;
+  dayKey: string;
+  /** Not dealt with ("購入済", "売切", "欠席" are). */
+  left: number;
+  /** Of them: taken by nobody yet. */
+  untaken: number;
+}
+
+export const NO_PAUSED_REMAINING: readonly PausedRemaining[] = [];
+
+/** Nothing to ask about: the same list every time. */
+export const NO_UNANSWERED: readonly HandoffDocument[] = [];
+export const NO_DROPPED: readonly HandoffDocument[] = [];
+export const NO_ACTIVITY: Readonly<Record<string, number>> = {};
 
 /** The two codes a refused step of a handoff is told apart by. */
 export type HandoffRefusalCode =
@@ -531,15 +730,36 @@ const byOpening = (a: HandoffDocument, b: HandoffDocument): number =>
  * worked out anew from the documents each time, so nothing of them is lost
  * with a reload (SHR-HAND-009, SHR-HAND-011). `finishing`: what this device
  * still owes the server a "done" for; those are held in trust no longer.
+ * `paused`: whether a member is marked as paused for a day, as far as the
+ * device knows.
  */
 export function describeHandoffs(
   usable: readonly HandoffDocument[],
   uid: string,
   finishing: HandoffFinishing = {},
-): Pick<RoomHandoffView, "incoming" | "outgoing" | "entrusted" | "openByItem"> {
+  paused: (memberUid: string, dayKey: string) => boolean = () => false,
+): Pick<
+  RoomHandoffView,
+  "incoming" | "outgoing" | "entrusted" | "openByItem" | "takenOver"
+> {
   const ordered = [...usable].sort(byOpening);
   const openByItem = new Map<string, HandoffDocument[]>();
+  let takenOver: Map<string, Set<string>> | null = null;
   for (const handoff of ordered) {
+    if (
+      handoff.status === "accepted" &&
+      (handoff.kind === "takeover"
+        ? !handoff.holderKept
+        : // An ordinary handoff takes the item out of the holder's list, but
+          // the device of a member who is away has not done so yet: somebody
+          // else has the item all the same (SHR-DEC-243).
+          paused(handoff.holderUid, handoff.dayKey))
+    ) {
+      takenOver ??= new Map();
+      const items = takenOver.get(handoff.holderUid) ?? new Set<string>();
+      items.add(handoff.itemId);
+      takenOver.set(handoff.holderUid, items);
+    }
     if (handoff.status !== "open") continue;
     const list = openByItem.get(handoff.itemId) ?? [];
     list.push(handoff);
@@ -559,6 +779,7 @@ export function describeHandoffs(
         finishing[handoff.handoffId] !== handoff.rowVersion,
     ),
     openByItem,
+    takenOver: takenOver ?? NO_TAKEN_OVER,
   };
 }
 
@@ -597,6 +818,24 @@ function ownMove(
   uid: string,
 ): { move: "add" | "remove"; dueVersion: number } | null {
   const { status, rowVersion } = handoff;
+  if (handoff.kind === "takeover") {
+    // The holder's list is not touched while the takeover stands: the holder
+    // is asked once they are back (protocol 5.12). An item that is given
+    // back comes into the holder's list again, should it have left it
+    // (SHR-TAKE-021); the device waits with that while the holder is marked
+    // as paused (`holderTakesBack`).
+    if (handoff.holderUid === uid)
+      return status === "cancelled"
+        ? { move: "add", dueVersion: rowVersion }
+        : null;
+    // Whoever took the item over holds it from the write on; the holder's
+    // answer ("I keep it") is one more write.
+    if (handoff.takerUid !== uid || status !== "accepted") return null;
+    return {
+      move: "add",
+      dueVersion: rowVersion - (handoff.holderKept ? 1 : 0),
+    };
+  }
   if (handoff.holderUid === uid)
     // The item left this account's list when the offer was accepted, also
     // when whoever received it has dealt with it since.
@@ -642,6 +881,49 @@ export function dueHandoffMoves(
   }
   return moves;
 }
+
+/**
+ * Whether the move is the holder's own list taking in an item that was taken
+ * over from it and given back (protocol 5.12).
+ */
+export const holderTakesBack = (
+  handoff: HandoffDocument,
+  uid: string,
+): boolean =>
+  handoff.kind === "takeover" &&
+  handoff.status === "cancelled" &&
+  handoff.holderUid === uid;
+
+/**
+ * By takeover record: the `rowVersion` at which the holder's device asked
+ * its user what becomes of the item in their own list (protocol 5.12).
+ */
+export type HandoffAsked = Readonly<Record<string, number>>;
+
+/**
+ * The takeovers of `uid`'s own items the device has not asked about yet
+ * (SHR-TAKE-020): standing, and not asked about at the version at which the
+ * item was taken over. One that is given back and taken over again has a new
+ * version, and is asked about again.
+ *
+ * "The holder keeps it" is one more write to the same record, so the version
+ * the question belongs to is the one before it. That the holder keeps the
+ * item is the answer of one device: another device of the same account asks
+ * about its own list all the same (SHR-DEC-202).
+ */
+export const takeoversToAnswer = (
+  usable: readonly HandoffDocument[],
+  uid: string,
+  asked: HandoffAsked,
+): HandoffDocument[] =>
+  usable.filter(
+    (handoff) =>
+      handoff.kind === "takeover" &&
+      handoff.status === "accepted" &&
+      handoff.holderUid === uid &&
+      (asked[handoff.handoffId] ?? 0) <
+        handoff.rowVersion - (handoff.holderKept ? 1 : 0),
+  );
 
 /**
  * The record without the handoffs the server no longer holds. A document
@@ -690,6 +972,40 @@ export function handoffsToFinish(
 }
 
 /**
+ * The accepted handoffs whose item somebody else received, and which this
+ * account took over from that member since (protocol 5.12, SHR-DEC-189): the
+ * member held the item in trust when they were marked as paused. The device
+ * of whoever took the item over marks such a handoff as done (step `finish`).
+ */
+export function inheritedHandoffsToFinish(
+  usable: readonly HandoffDocument[],
+  uid: string,
+): HandoffDocument[] {
+  const taken = new Set(
+    usable
+      .filter(
+        (handoff) =>
+          handoff.kind === "takeover" &&
+          handoff.status === "accepted" &&
+          handoff.takerUid === uid,
+      )
+      .map((handoff) => handoff.handoffId),
+  );
+  if (!taken.size) return [];
+  return usable.filter((received) => {
+    if (received.status !== "accepted") return false;
+    const receiver = handoffReceiverUid(received);
+    return (
+      receiver !== null &&
+      receiver !== uid &&
+      // The record of the same item with the receiver as its holder.
+      received.holderUid !== receiver &&
+      taken.has(handoffIdOf(receiver, received.itemId))
+    );
+  });
+}
+
+/**
  * By handoff: the `rowVersion` of an accepted handoff whose item the account
  * that received it has dealt with since: it changed the purchase record of
  * the item (SHR-HAND-010). Its device marks such a handoff as done once the
@@ -708,6 +1024,10 @@ const DEALT_PURCHASE_STATES: readonly string[] = [
   "SoldOut",
   "Absent",
 ];
+
+/** Whether nothing of an item in this purchase state is left to buy. */
+export const purchaseStateSettlesItem = (purchaseStatus: string): boolean =>
+  DEALT_PURCHASE_STATES.includes(purchaseStatus);
 
 /**
  * An item's purchase state with the number bought of it: what tells whether
@@ -823,6 +1143,18 @@ export interface HandoffDeviceRecord {
    * Left out while there is none (and in records written before stage 7).
    */
   finishing?: Record<string, number>;
+  /**
+   * By takeover record: the `rowVersion` with which this device took an item
+   * over that its own execute list held already. Such an item stays in the
+   * list when the takeover is given back. Left out while there is none.
+   */
+  heldBefore?: Record<string, number>;
+  /**
+   * By takeover record of this account's own items: the `rowVersion` at
+   * which the user was asked what becomes of the item in their own list
+   * (`HandoffAsked`). Left out while there is none.
+   */
+  asked?: Record<string, number>;
 }
 
 export const HANDOFF_RECORD_LIMITS = {
@@ -905,7 +1237,7 @@ export function parseHandoffDeviceRecord(
   value: unknown,
 ): HandoffDeviceRecord | null {
   if (!isRaw(value)) return null;
-  const { uid, applied, copy, finishing } = value;
+  const { uid, applied, copy, finishing, heldBefore, asked } = value;
   if (!isText(uid) || !isRaw(applied)) return null;
   const versions = (
     record: Record<string, unknown>,
@@ -933,10 +1265,26 @@ export function parseHandoffDeviceRecord(
       : null;
     if (!owed) return null;
   }
+  let held: Record<string, number> | null = {};
+  if (heldBefore !== null && heldBefore !== undefined) {
+    held = isRaw(heldBefore)
+      ? versions(heldBefore, HANDOFF_RECORD_LIMITS.handoffs)
+      : null;
+    if (!held) return null;
+  }
+  let answered: Record<string, number> | null = {};
+  if (asked !== null && asked !== undefined) {
+    answered = isRaw(asked)
+      ? versions(asked, HANDOFF_RECORD_LIMITS.handoffs)
+      : null;
+    if (!answered) return null;
+  }
   return {
     uid,
     applied: done,
     copy: kept,
     ...(Object.keys(owed).length ? { finishing: owed } : {}),
+    ...(Object.keys(held).length ? { heldBefore: held } : {}),
+    ...(Object.keys(answered).length ? { asked: answered } : {}),
   };
 }

@@ -98,6 +98,7 @@ const minimalAppHeaderShellProps = (): MutableAppHeaderShellProps => ({
       DEFAULT_PURCHASE_STATUS_CONTROL_MODE: "cycle",
       DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: true,
       DEFAULT_UI_VISIBILITY,
+      deferredPhaseWalkOrder: true,
       disableLimitedPurchaseQuantityCheck: false,
       disablePriceUndefinedCheck: false,
       numberCellOutlineStyle: "rounded",
@@ -161,6 +162,7 @@ const minimalAppHeaderShellProps = (): MutableAppHeaderShellProps => ({
     },
     preferences: {
       handleZoomChange: vi.fn(),
+      setDeferredPhaseWalkOrder: vi.fn(),
       setDisableLimitedPurchaseQuantityCheck: vi.fn(),
       setDisablePriceUndefinedCheck: vi.fn(),
       setNumberCellOutlineStyle: vi.fn(),
@@ -549,6 +551,31 @@ it("describes and toggles the distribution check for sold-out and limited purcha
   fireEvent.click(checkbox);
   expect(
     props.actions.preferences.setPostEventDistributionCheckEnabled,
+  ).toHaveBeenLastCalledWith(true);
+});
+
+it("describes and toggles the walk order of the postponed and late phases", () => {
+  const props = minimalAppHeaderShellProps();
+  const { rerender } = render(<AppHeaderShell {...props} />);
+  expect(screen.getByRole("button", { name: "回る順" })).toBeInTheDocument();
+  const checkbox = screen.getByRole("checkbox", {
+    name: /後回し・遅参は、ホールと優先度をまたいで近い順に回る/,
+  });
+  expect(checkbox).toBeChecked();
+  expect(checkbox).toHaveAccessibleName(
+    "後回し・遅参は、ホールと優先度をまたいで近い順に回る後回し・遅参をまとめて回るときに、今いる場所から歩く距離が短くなる順に並べます。OFFにすると、ホールの順・優先度の順で並びます。",
+  );
+  fireEvent.click(checkbox);
+  expect(
+    props.actions.preferences.setDeferredPhaseWalkOrder,
+  ).toHaveBeenLastCalledWith(false);
+
+  props.model.preferences.deferredPhaseWalkOrder = false;
+  rerender(<AppHeaderShell {...props} />);
+  expect(checkbox).not.toBeChecked();
+  fireEvent.click(checkbox);
+  expect(
+    props.actions.preferences.setDeferredPhaseWalkOrder,
   ).toHaveBeenLastCalledWith(true);
 });
 

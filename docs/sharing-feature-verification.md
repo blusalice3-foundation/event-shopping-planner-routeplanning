@@ -1804,6 +1804,449 @@ clientとemulator（`npm run test:sharing-client`。段4）:
 - screen readerと、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`により、確認の対象に
   しない）。
 
+### 6.2g 中断したmemberのrouteの引き継ぎ
+
+2026-12-23に追加した（`SHR-TAKE-001`〜`SHR-TAKE-027`。server契約は`sharing-fs-v4`。
+[protocol](./sharing-feature-protocol.md) 3.13、3.14、4.6、5.12。設計20章）。rulesとrulesの試験は、
+2026-12-23に作った（段1。下の「rules」の箇条は、作った試験の内容である。`npm run test:sharing-rules`は、
+409件が通った。印を外すことを更新へ改めた後の数である）。unitから後の箇条は、作る試験の計画である。
+段2から段4で作った試験は、この節の末尾の「段2で作った試験」「段3で作った試験」「段4で作った試験」に
+書いた。それより後の段の試験は、まだ無い（`NOT AVAILABLE`）。作ったら、段ごとに、書き足す。
+
+rules（emulator。`npm run test:sharing-rules`。段1。新しい`firebase/tests/rules-pauses.test.mjs`と
+`rules-takeovers.test.mjs`。`package.json`の`test:sharing-rules`へ、pathを書き足す）:
+
+- 中断の印: 通るもの（ほかのmember、自分、hostへの印。付けた人でないmemberによる削除。退出の書込の中での
+  自分の印の削除。hostによる後始末の削除。active memberのread）と、拒否されるもの（protocol 6.2の
+  `sharing-fs-v4`の箇条）。
+- 引き継ぎの記録: 通るもの（新しい文書での作成、終わった申し出の開き直しでの作成、100件のbatch、同時の
+  2人のうちの1人、`open`の`take`を本人が`takeover`にする、返す、返した記録を別の人が引き継ぐ、
+  持ち主による`holderKept`、中断した人が受け取っていた申し出を、引き継いだ人が`done`にする）と、
+  拒否されるもの（protocol 6.2）。
+- 今の受け渡しの試験（`rules-handoffs.test.mjs`）が、`holderKept`を足した形で、変わらず通ること。
+- rulesが、参照する文書の数の制約に収まること（引き継ぎの記録100件のbatch。退出の書込に、中断の印の
+  削除を足したもの）。
+
+unit（`npm run test:unit`）:
+
+- 中断の印の状態の計算（`domain/pauses.ts`）: 残り（「購入済」「売切」「欠席」を除く。返された記録の
+  itemを足す）、取得済み、引き継がれていない残り、表示中の日の分だけを数えること、対象の人または日が
+  roomに無い印を使わないこと、付けた人がroomにいない印の表示、共有していないeventでの空の値。
+- 申し出の状態の計算（`domain/handoffs.ts`）: `takeover`の受け取った側、持ち主の端末が`takeover`では
+  外さないこと、尋ねる対象の数え方（控えた記録は数えない。増えた分は数える）、誰の操作で済んでも
+  `done`にする判断、返された記録の入れ直しの判断（印がある間は入れ直さない）、飛ばす申し出と、
+  引き継ぎの中で受ける申し出の区別、`open`の`take`を`takeover`にする判断。今の`give`と`take`の
+  計算が変わらないこと。
+- 入れる順の計算（`domain/takeoverOrder.ts`）: 方式A（自分の順が変わらない。引き継いだ訪問先どうしの
+  前後が、中断した人の順のまま。済んだ訪問先より前へ入れない）、方式B（全部済んだ訪問先が動かない。
+  並べ直した後の距離が、並べ直す前より長くならない。時間の上限で止まる）、同じスペースの訪問先へ
+  加えること、hallと優先度のまとまりを越えないこと、新しいhallを最後へ足すことと、順を変えたときの
+  計算し直し、始点（現在地の目安、済んでいない最初の訪問先、利用者が選んだマス、前のまとまりの最後）、
+  場所が地図に無いitem、地図が無い日、経路が無い組。
+- ずれの計算: 「優先」「委託無」の判定が、今の札と同じであること。これから回る順で、訪問先を単位に
+  数えること。引き継いで入るitemは、入る順番だけを出すこと。
+- 候補列のfilterが、印がある人の、その日の分を隠さないこと。地図の線が、引き継がれた分を、中断した人の
+  線から除くこと。
+
+emulator（`npm run test:sharing-client`。新しい`*.emulator.test.ts`を、`package.json`へ書き足す）:
+
+- 2つのclientで、印を付ける、外す。もう一方が、listenerで知ること。
+- 引き継ぐ（まとめて作る）、同時に引き継いだときに、片方が断られ、読み直すと取れる分が分かること。
+- 返す、返した分を、別のclientが引き継ぐ。`holderKept`。元の受け渡しの記録を`done`にする。
+- 退出、remove、終了の書込で、中断の印と引き継ぎの記録が消えること。付けた人の退出では、印が残ること。
+
+integration（`npm run test:integration`）:
+
+- member欄の印のmenu（keyboardで開ける、focusが戻る）、確認、付けた後の表示、「退出する」の確認の
+  「中断する」。つながっていないとき、送受信を担当していないtabで、押せない形になること。
+- 本人の画面の1行の表示と「中断を外す」。操作の後の確認が、1回だけ出ること。印が付いた日以外では、
+  出ないこと。
+- 引き継ぐ画面（一覧と地図の切り替え、全部・hall・itemの選択、取得済みと飛ばすitemの表示、注意書き）、
+  方式を選ぶ画面（距離、ずれの要約と一覧、hallの順、始点、地図が無い日は出ない）、確定で断られたときの
+  確認、「元に戻す」。
+- 本人が戻ったときの確認（一覧、「全部外す」「全部残す」、印を外す、増えた分をもう一度）、
+  「まとめて返す」（初めは全部、一部だけ）、外す・「受託を終える」の確認。
+- 新しい表示に、読み上げ用の領域（`role="status"`、`aria-live`）が無いこと。axeの検査。
+
+E2E（`npm run test:sharing-browser`。新しい`tests/sharing-browser/sharing-route-takeover.spec.ts`）:
+
+- 3つのbrowser（中断する人、引き継ぐ人、もう1人）で、印を付ける → 引き継ぐ → もう1人の画面の通知と
+  「取得済み」 → 中断した人が戻る → 「全部外す」 → 印を外す、を通す。
+- 返す → 別の人が引き継ぎ直す。スマートフォンの幅で、引き継ぐ画面が収まること。
+
+回帰として確かめるもの（設計20.10）: 今の受け渡しの試験（6.2f）が、全部通ること。共有していないeventと、
+共有を無効にしたbuildの試験が、全部通ること。
+
+診断（合格の判定ではない。`SHR-DEC-206`）: 距離の表を作る時間と、方式A、Bの計算の時間を、自分の残り50件と
+引き継ぎ50件、地図ありの例で測り、記録する。既存の性能4群は、流さない（性能未確認）。
+
+確かめないもの: screen reader、browserの200% zoom、Androidでのkeyboardの操作（`AGENTS.md`）。実際の
+account、test用project、Androidの実機での確認は、段8で、別の承認を得て行う。
+
+段2で作った試験（2026-12-23。中断の印を付ける、外すまで）:
+
+- unit `src/features/sharing/domain/pauses.test.ts`: 文書を読む（形が違う文書、IDが合わない文書を
+  使わない）。使う印を選ぶ（roomにいない人、roomに無い日、IDが日と合わない印を除く。付けた人がroomに
+  いない印は使う）。memberごとの一覧。付ける、外す、付け直すの書込の判断。
+- unit `src/features/sharing/domain/pauseTexts.test.ts`: member欄の文（付けた人、自分、退出した人）。
+  確認の文。一覧の差からの通知（付けた、自分で中断した、外した、付け直した。最初の一覧からは言わない。
+  自分の操作は、画面には言わず、panelにだけ残す。設計20.12）。
+- unit `src/features/sharing/data/sharingSync.pauses.test.ts`（偽のserver）: 付けた印が全員に出る。
+  印がある間は書き直さない。誰でも外せて、誰が外したかが残る。付け直せる。通知。つながっていないとき、
+  roomに無い日、roomにいない人は断る。退出した人の印が消える。候補列のfilterが、中断した人の分を
+  隠さない。roomが終わると、印を出さない。
+- unit `otherMemberPlacements.test.ts`、`cellMemberPlacements.test.ts`へ足した場合: 行の印の名前
+  （「（中断中）」）、filterの例外、地図のマスの印（「止」、中断した人だけの分は「持たれている」に
+  数えない）。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`: member欄のbuttonと
+  開閉、確認のdialog（focus、Escape、「やめる」、結果、focusが戻る）、自分の中断、「中断を外す」と通知、
+  表示中の日が無いとき、つながっていないとき（押せない形と理由）、本人の画面の1行（詳細、外す）、
+  行の印、読み上げ用の領域が無いこと、axeの検査3件。
+- emulator `src/features/sharing/data/sharingPause.emulator.test.ts`（本物のrules）: clientの書込で、
+  付ける、外す、付け直す。roomにいない人、roomに無い日は、rulesが断る。削除は、本人とhostだけ。
+  listener。3つの端末の同期（表示、通知、filter）。2つの端末が同時に付けても、印は1つ。
+- E2E `tests/sharing-browser/sharing-pause.spec.ts`（3つのbrowser）: member欄から付ける → 本人への
+  通知と1行の表示 → ほかの人への通知と行の印 → スマートフォンの幅 → 本人が外す → 自分で中断する →
+  ほかの人が外す。serverの文書も見る。
+- まだ無いもの（後の段）: 残りの件数、同期のiconの印、「残りを引き継ぐ」、操作の後の確認、「退出する」の
+  確認の「中断する」、退出、remove、終了での印の片付け。
+
+段3で作った試験（2026-12-23。引き継ぎの記録の読み書きと、端末の出し入れ。引き継ぐ画面は、まだ無い）:
+
+- unit `src/features/sharing/domain/takeovers.test.ts`（43件）: 記録を読む（`holderKept`は`takeover`
+  だけ）。引き継ぐ書込の判断（新しい文書、終わった申し出の開き直し、自分の`take`を変える、答えられる
+  `give`を受ける、ほかの`open`の申し出は当事者に任せる、自分の分は引き継げない）。返す、「全部残す」、
+  `done`、`finish`の判断。端末の出し入れ（引き継いだ人は入れる、持ち主は外さない）。受託アイテムの一覧。
+  持ち主ごとの、引き継がれているitem。中断した人が受託中だった申し出を終える対象。残りの計算（済んだ
+  itemを除く、取得済み、返された分を足す、飛ばす申し出）。100件ずつに分ける。通知（最初の一覧からは
+  言わない、人と持ち主と日ごとに1つ、返した、「全部残す」、`take`が変わった）。件数の文。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`（偽のserver。16件）: 残りの件数が、全部の
+  端末に出る（持ち主が買うと減る、印が外れると出ない、つながっていないと分からない）。引き継ぐと、記録が
+  でき、自分の実行列へ入る。ほかの人へ、1回、残りと一緒に通知する。先に取られた、印が外れたときは、
+  何も取らない。つながっていないときは断り、貯めない。自分の分は断る。`open`の申し出の扱い。印が
+  付いたら、自分の`take`が`takeover`になる。誰が済ませても`done`になる。中断した人が受託中だった
+  申し出を終える。返す（記録が終わり、実行列から外れ、もう一度引き継げる。前からあったitemは残る。
+  印が外れた後も返せる。ほかの人は返せない）。
+- unit `src/features/sharing/domain/routeView.test.ts`へ足した場合（2件）: 引き継がれたitemを、線と
+  訪問先から除き、「場所を決められない」には数えない。routeは変えない。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`へ足した場合（5件）:
+  確認のdialogの残りの件数（ほかの人、自分、0件）、member欄の印の行の件数、同期のiconの印（表示中の
+  日だけ。日のtabでないときは、どの日でも）。
+- integration `src/features/sharing/components/SharingRouteViewButton.integration.test.tsx`へ足した場合
+  （1件）: ほかの人が引き継いだ分を、その人の回る順番から除き、件数を説明に出す。返されたら、戻る。
+- emulator `src/features/sharing/data/sharingTakeover.emulator.test.ts`（本物のrules。11件。
+  `package.json`の`test:sharing-client`へ、pathを書き足した）: clientの書込で、まとめて引き継ぐ。印が
+  無い、1件でも取られているときは、何も書かない。終わった文書、自分の`take`、答えられる`give`。
+  「全部残す」、返す、引き継ぎ直す。印が外れた後の、返す、`done`。中断した人が受託中だった申し出を
+  終えられるのは、引き継いだ後だけ。100件は通り、101件は断る。同期（実行列へ入る、通知、`done`、返す。
+  2つの端末が同時に引き継いでも、1人だけ。`take`が`takeover`になる。元の申し出が終わる）。
+- E2E `tests/sharing-browser/sharing-pause.spec.ts`へ足した確認: 確認のdialogの残りの件数、member欄の
+  件数、3つの画面の同期のiconの印（スマートフォンの幅で、切れずに見える）、印を外すと消える。
+- まだ無いもの（後の段）: 引き継ぐ画面のE2E、同時に引き継いだときの画面（どちらも、段4で作った。下）、
+  方式A・B、本人が戻ったときの確認、「まとめて返す」の画面、退出、remove、終了での片付け。
+
+段4で作った試験（2026-12-23。引き継ぐ画面。範囲を選ぶ、確定、同時の扱い、「元に戻す」）:
+
+- unit `src/features/sharing/domain/takeoverChoice.test.ts`（12件）: 残りを、hallごとに分ける（中断した
+  人の順、hallの無いitem、取得済みと申し出のある行の区別と件数）。選ばれているitem（初めは全部。取れなく
+  なった分は、選択から落ちる）。checkの3つの状態。まとめて選ぶ、外す。「元に戻す」の判定に使う値
+  （引き継いだitemを除いた並びと、購入状態で変わる。引き継いだitemの位置では変わらない）。
+- integration `src/features/sharing/components/SharingTakeover.integration.test.tsx`（偽のserverと、
+  同期のicon、受託アイテムのhostを、実際の組み合わせで描く。19件）:
+  - 入口: member欄の「このルートを引き継ぐ」（残りがある間だけ。自分の印と、全部が引き継がれた後には
+    出ない）。中断にした直後の「残りを引き継ぐ」（自分を中断にしたとき、残りが無いときは出ない）。開くと、
+    同期のpanelが閉じる。
+  - 選ぶ: 初めは全部が選ばれ、時刻と注意書きが出て、見出しへfocusが移る。hallを開く、1件を外す、hallの
+    check、「全部」のcheck、0件では確定できない。取得済みの行（名前、checkなし）。申し出のある行（理由、
+    checkなし。全部を引き継いでも、その申し出は、当事者のまま）。地図への切り替えと、マスでの選択。
+  - 引き継ぐ: 選んだitemが、自分の実行列へ入り、結果の文が出る。確定を押した後に、先に取られていたと
+    分かったときは、何も引き継がず、取れる分を示す。もう一度押すと、その分を引き継ぐ。印が外れた、
+    つながっていない、残りが無いときは、理由を出し、確定のbuttonが、押せない形になる。
+  - 「元に戻す」: 引き継いだ分が返り、実行列が前のとおりになり、範囲を選ぶ画面へ戻る。購入状態が
+    変わった後、実行列の並びが変わった後は、buttonが出ない。
+  - 名前と役割: dialogの名前、読み上げ用の領域が無いこと、axeの検査（選ぶ画面、hallを開いた状態、確定の
+    後）。Escapeと「閉じる」で閉じること。
+- integration `src/features/sharing/components/SharingTakeoverMap.integration.test.tsx`（地図の部品。
+  appの地図（`MapCanvas`）は、渡された値を取っておく作り物に置き換える。11件）: 地図へ渡すitem（残り
+  だけ）と、選んだitem。選んだマスごとに1つの番号（中断した人の順。同じマスは、1つ）。番号を描かせる
+  ための、1マスだけの区間（線は出ない）。場所が地図に無いitemの件数。拡大と縮小。マスを押すと、引き継げる
+  itemだけを、まとめて選ぶ・外す。取得済みのitemを含むマス、引き継げるitemが無いマス（理由の文）、
+  itemの無いマス、処理中。
+- E2E `tests/sharing-browser/sharing-takeover.spec.ts`（新しいspec。3つのbrowser、emulator、本物のrules。
+  1件）: 中断にした直後の表示から開く。dialogの名前、focus、時刻と注意書き。hallを開き、keyboardで
+  1件を外す。地図へ切り替えると、地図が描かれ、選んだマスに番号が出る（canvasの色を数えて確かめる）。
+  地図のマスを押して、選ぶ、外す。1件を引き継ぐ（serverの記録、自分の実行列、ほかの人への通知）。「元に
+  戻す」（記録が`cancelled`になり、実行列から外れる）。Escapeで閉じる。スマートフォンの幅（375×700）で、
+  member欄の入口から開き、一覧と地図と確定のbuttonが、幅と高さに収まる。全部を引き継ぐと、同期のiconの
+  印が消え、member欄に「全部、引き継がれています」と出て、入口が消える。
+- 試験の作りの変更: 3つのbrowserのroomを作る手順を、`tests/sharing-browser/sharingRoomOfThree.ts`へ
+  取り出した（`sharing-pause.spec.ts`と共用。試験の内容は、変えていない）。試験用の地図は、マスの中身が
+  空で、appの地図が何も描かないので、マスのある地図を選べるようにした（`sharingDevices.ts`の
+  `mapCells`。指定しない既存のspecの地図は、変わらない）。
+- 既存の試験の期待の変更（1件）: `SharingEntrusted.integration.test.tsx`の「何も開いていない」の値に、
+  引き継ぐ画面の求め（`takeover: null`）が増えた。動きは、同じである。
+- まだ無いもの（後の段）: 方式A・Bと、方式を選ぶ画面。「元に戻す」で、並びを前へ戻すこと（どちらも、
+  段5で作った。下）。本人が戻ったときの確認、「まとめて返す」の画面（どちらも、段6で作った。下の
+  「段6で作った試験」）。退出、remove、終了での片付け（段7で作った。下の「段7で作った試験」）。
+  送受信を担当していないtabでの、引き継ぐ画面。
+
+段5で作った試験（2026-12-23。実行列へ入れる順の計算、方式を選ぶ段、「元に戻す」で並びを戻すこと）:
+
+- unit `src/features/sharing/domain/takeoverDistances.test.ts`（9件）: スペースからスペースへの歩数。
+  壁を回る。スペースは通り抜けない。壁で道が無い組と、地図の外のマス。どちら向きでも同じ歩数で、
+  自分自身へは0。通路のマスからも始められる。道が無い組を、遠いものとして表す。地図のマスの読み方が、
+  今の経路の計算と同じであること。
+- unit `src/features/sharing/domain/takeoverOrder.test.ts`（21件）: 方式A（自分の順と、中断した人の順の
+  両方を保つ混ぜ方のうち、最も短いもの。同じ歩数なら、引き継いだ訪問先が前）。方式B（近い順と、区間の
+  入れ替え。時間の上限に来たら、そこまでの順と、終わっていない印）。済んだ訪問先が位置を保つこと。
+  同じスペースの訪問先へ加えること。まとまりごとに並べ、次のまとまりは、前のまとまりの最後の所から
+  始めること。始点が無いとき。場所の無い訪問先。道が無い区間の数。「優先」「委託無」のずれ（これから
+  回る順、訪問先を単位、引き継いで入るitem）。入れる順のitemの並び。
+- unit `src/features/sharing/domain/takeoverPlan.test.ts`（14件）: 画面の状態から、計算の入力を作る
+  （同じスペースの訪問先へ加える、済んだ訪問先、既に実行列にあるitemと、置けないitemを飛ばす）。
+  始点の目安（最後に購入状態を変えたitem、focus modeの記録、済んでいない最初の訪問先、分からない）。
+  新しいhallを、hallの順の最後へ足し、1つ前後へ動かすこと（元からあるhallは、動かせない）。方式の
+  保存と読み出し（保存できなかったときは、そう答える）。
+- unit `src/features/sharing/data/takeoverOrderClient.test.ts`（6件）と、worker
+  `src/features/sharing/worker/takeoverOrderProtocol.worker.test.ts`（4件）: workerへ頼む、答えを受ける。
+  新しい計算を頼むと、前の計算を止める。workerを作れない、workerが失敗したときは、同じthreadで計算する。
+- unit `src/features/consistency/domain/externalRoutes.test.ts`へ足した場合（7件）: 並べ直す口
+  （`order`）。名指したitemが、占めている位置へ、渡した順に入る。実行列に無いitemは飛ばし、名指さない
+  itemは動かさない。既にその順なら、保存しない。同じ計画で足したitemも、並べる。まとまりを名指さない
+  ときは、hallの順に触れない。名指したまとまり（新しいものを含む）が、渡した順に入る。hallの順だけを
+  変える。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`へ足した場合（2件）: 渡した順で、実行列へ
+  入る。返すときに、前の順へ戻る。
+- integration `src/features/sharing/components/SharingTakeoverMethod.integration.test.tsx`（方式を選ぶ段。
+  計算は、試験が答える。9件）: 計算の間は「計算中…」と出て、確定を押せない。引き継げない状態では、
+  確定を押せず、選び直すことはできる。計算できなかったときの文と、順なしの確定。道が無い区間の件数と、
+  時間切れの文（方式ごとに出る）。新しいhallの順（「前へ」「後ろへ」で計算し直し、押したbuttonにfocusが
+  残る。まとまりが1つのときは、出ない）。方式を変えると、端末に保存され、次に開いたときに選ばれている。
+- integration `src/features/sharing/components/SharingTakeoverRouteMap.integration.test.tsx`（順を
+  確かめる地図。appの地図は、渡された値を取っておく作り物に置き換える。8件）: これから回る、場所の
+  ある訪問先にだけ番号が付く。始点から順に、線の計算を頼む。始点の枠。始点を選ぶ間だけ、マスを押すと
+  始点になる（それ以外のとき、押しても何も起きない）。取り消し。線を描けないときは、線なしで番号だけを
+  出す。始点が最初の訪問先のとき、線を2度始めない。計算中の表示。拡大と縮小。
+- integration `src/features/sharing/components/SharingTakeover.integration.test.tsx`（29件。段4の19件を、
+  新しい流れに合わせ、10件を足した）: 「次へ」で方式を選ぶ段へ進む。2つの方式の歩く距離の目安、始点と
+  その理由、場所の無い件数、「優先」「委託無」の要約。ずれの一覧。地図で、方式ごとの順を確かめる。選んだ
+  方式の順で、実行列へ入り、方式が保存される。始点を地図で変えると、計算し直す。「選び直す」。地図に
+  場所の無いitemだけのときと、地図が無い日は、方式を尋ねない（`SHR-DEC-208`）。「元に戻す」で、前の
+  並びへ戻る（引き継ぐ前から持っていたitemは、前の位置に残る）。
+- emulator `src/features/sharing/data/sharingTakeover.emulator.test.ts`: 結果の値に、順が反映されたかの
+  項目（`ordered`）が増えた分の、期待の変更だけである（順は、端末の中の処理で、serverへは、今までどおり
+  routeとして送られる）。
+- E2E `tests/sharing-browser/sharing-takeover.spec.ts`（段4の1件を広げた）: 地図のある日は、「次へ」で
+  方式を選ぶ段へ進む。2つの方式と、歩く距離の目安、始点とその理由。keyboardで方式を変える。地図で
+  確かめる（番号が、実際に描かれる。地図を押しても、何も選ばれない）。始点を、地図で変える。確定すると、
+  引き継いだitemが、示した順（自分のitemの前）で、実行列へ入る。「元に戻す」で、前の並びへ戻る。
+  スマートフォンの幅（375×700）で、方式を選ぶ段と地図、「選び直す」、確定のbuttonが、幅と高さに収まる
+  （まとまりが1つなので、「ホールを回る順」は出ない）。
+- 診断 `src/features/sharing/domain/takeoverOrder.diagnostic.test.ts`（`SHR-DEC-206`。合格の基準は無い。
+  環境変数`ESP_TAKEOVER_ORDER_DIAGNOSTIC`へ、結果を書くfileのpathを渡したときだけ動く。渡さなければ、
+  skipになる）: 4万マスの地図と、訪問先100か所（自分の残り50、引き継ぎ50）で、距離の表と、2つの順を
+  求める時間を、5回測る。
+- 既存の試験の期待の変更: 段4の結合試験とE2Eの、確定のbuttonを押す所（地図のある日は、方式を選ぶ段を
+  通る）。`sharingSync.takeovers.test.ts`の結果の値（`ordered`が増えた）。
+- まだ無いもの（後の段）: 本人が戻ったときの確認、「まとめて返す」の画面（段6で作った。下）。退出、
+  remove、終了での片付け（段7）。送受信を担当していないtabでの、引き継ぐ画面。実際の地図での確認
+  （`M-TAKE-013`）。
+
+段6で作った試験（2026-12-23。本人が戻ったときの確認、中断中の操作の後の確認、「まとめて返す」、
+引き継いだitemを外したとき、返された分の入れ直し。`SHR-TAKE-005`、`018`、`020`、`021`）:
+
+- unit `src/features/sharing/domain/takeovers.test.ts`（46件。3件を足し、1件を改めた）: 返された
+  `takeover`は、持ち主の実行列へ、1回、入れ直す対象になる。尋ねる対象（成立していて、持ち主が自分で、
+  「残す」と答えておらず、控えに無いもの。`rowVersion`が進んだら、もう一度）。尋ねた記録の控えの
+  読み書き。改めた1件は、段3の「返された引き継ぎは、持ち主に何も求めない」で、段6の決まり（入れ直す）に
+  合わせた。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`（35件。17件を足した）:
+  - 持ち主の端末（8件）: 尋ねる対象が、持ち主の端末だけに出る。「全部外す」で、実行列から外れ、serverの
+    記録は変わらない。「全部残す」で、`holderKept`がtrueになり、引き継いだ人へ、件数をまとめた通知が、
+    1回出る。つながっていなくても、控える。後から増えた分を、もう一度尋ねる。返された分は、印がある間は
+    入れ直さず、印が外れたら入れ直す。印が外れた後に返されたら、すぐ入れ直す。実行列に、まだあるitemは、
+    入れ直さず、何も言わない。
+  - 手で外した引き継ぎ（6件）: 外すと、対象に出る。「返す」で、記録が`cancelled`になる。「戻す」で、
+    外す前の位置へ入る。つながっていなくても出て、済んだitemは出ない。同期が自分で外した分（返す、
+    用が済む）は出ない。2件を返したとき、ほかの人への通知が「2件」で1回である。
+  - 中断中の本人の操作（3件）: 購入状態の変更、実行列の変更、受け渡しの操作を数える。端末が自分で
+    行った出し入れは、数えない。印が付け直されたら、0から数える。
+- integration `src/features/sharing/components/SharingReturnHost.integration.test.tsx`（新しいfile。
+  15件。同期は本物で、serverは作り物）:
+  - ほかの日を表示している間（1件。`SHR-DEC-200`、`SHR-DEC-216`）: 引き継がれた分も、印のことも、
+    尋ねない。
+  - 引き継がれた分（4件）: 件数、引き継いだ人ごとの一覧、印を外すcheck。「全部外す」で、実行列から
+    外れる（印は、checkを入れたときだけ外れる。初めは、入っていない。設計20.12で改めた。段6では、
+    初めから入っていた）。「全部残す」で、記録に残り、checkを入れていなければ、印は残る（その後に
+    操作しても、「戻りましたか？」は出ない）。「後で決める」の後、増えた分で、もう一度出る。操作の途中では出ず、
+    終わると出る。axeの検査と、読み上げ用の領域が無いこと。
+  - 中断中の操作の後（2件）: 操作するまで出ない。1回出て、「中断を外す」で外れる。「中断のままにする」の
+    後は、出ない。印が付け直され、もう一度操作すると、出る。
+  - 手で外した引き継ぎ（3件）: 「返す」、「返さずに、実行リストへ戻す」（外す前の位置へ入る）。
+    つながっていないときは、「返す」を押せず、Escapeで戻る。
+  - 受託アイテムの一覧（5件）: 「まとめて返す」で、初めは全部が選ばれ、checkを外した分は返らない。
+    「受託を終える」は、確かめてから返す。「返さない」では、何も変わらない。つながっていないときは、
+    確定を押せない。購入状態を変えて、用が済むのを待っているitemは、数に入らない。
+- emulator `src/features/sharing/data/sharingTakeover.emulator.test.ts`（12件。1件を足した）: 実際の
+  rulesで、持ち主の端末だけが尋ねる対象を持つ。「残す」が記録に残り、引き継いだ人へ通知される。
+  「外す」は、serverの記録を変えず、持ち主のrouteから消える。印が外れた後に返された分が、持ち主の
+  実行列とrouteへ入り直し、通知される。
+- E2E `tests/sharing-browser/sharing-takeover-return.spec.ts`（新しいspec。1件。3つのbrowser、
+  マスのある地図）: 中断中の本人が購入状態を変えると、「戻りましたか？」が出て、Escapeで印は残る。
+  ほかの人が残りを引き継ぐと、持ち主の画面（スマートフォンの幅）に「引き継がれたアイテム」が出て、
+  buttonとcheckが幅と高さに収まり、keyboardでcheckを変えられる。「全部外す」で、実行列から外れ、印も
+  外れる。引き継いだ人が、受託アイテムの一覧で、1件を選んで返すと、持ち主の実行列へ入り直し、持ち主に
+  通知が出る。「受託を終える」は、確認が出て、Escapeでは返らない。編集modeで、引き継いだitemを実行列
+  から戻すと、「引き継いだアイテムを返します」が出て、「戻す」で実行列へ戻り、もう一度外して「返す」で、
+  持ち主へ返る。どのdialogにも、読み上げ用の領域が無い。
+- 計画にあって、段6では作っていない試験: 地図のpopupから外したとき（同期の検出は、外す道によらないが、
+  画面の試験は、編集modeの列の移動だけである）。同じaccountの2台で、それぞれ尋ねること（控えが端末
+  ごとであることは、unitで確かめた）。複数の日に印があるときの、日ごとの確認（表示中の日で絞ることは、
+  画面の作りにあるが、2日のeventでの試験は無い）。「全部残す」と、印を外せなかったときの文の、実際の
+  画面での表示。送受信を担当していないtabでの表示。
+- まだ無いもの（後の段）: 退出、remove、終了での片付けと、確認の文（段7で作った。下）。
+
+段7で作った試験（2026-12-23。退出、remove、終了での片付けと、確認の文。`SHR-TAKE-024`、`SHR-TAKE-002`の
+「退出する」の確認の「中断する」）:
+
+- unit `src/features/sharing/data/roomService.test.ts`（83件。7件を足し、2件の期待を改めた）: 退出で、
+  自分が対象の印（外してあるものを含む）が、退出の書込で消え、自分が付けた印は残る。書込が断られたら、
+  印を読み直して、もう一度退出する。印を読めなかったら、退出しない。removeで、その人が対象の印が、同じ
+  書込で消える。終了で、印が全部消えてから、memberが消える。`listPauses`、`deletePauses`で止まった
+  終了は、もう一度行うと終わる。改めた2件は、退出とremoveが呼ぶ口の並びに、`listPauses`が増えたもの。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`（40件。5件を足した）: 中断した人が、
+  退出した、またはremoveされたとき、印と記録が消え、引き継いだitemは、引き継いだ人の実行列に残り、
+  受託アイテムの一覧から消え、「返しますか」は尋ねない。引き継いだ人が退出すると、持ち主の残りを、
+  ほかの人が、もう一度引き継げる。印を付けた人が退出しても、印は残り、引き継ぎと、印を外すことが
+  できる。終了で、印と記録が全部消え、実行列は残る。
+- emulator `src/features/sharing/data/roomService.emulator.test.ts`（1件を足した）: 実際のrulesで、退出が、
+  自分が対象の印を消し、自分が付けた印を残す。memberが、ほかの人が対象の印を、退出の書込で消そうと
+  すると、拒否される。removeが、その人が対象の印を消す。終了が、全部を消す。
+- integration `src/features/sharing/components/SharingFlows.integration.test.tsx`（54件。3件を足した。
+  serverと同期は作り物）: 退出の確認に、件数（日が2つのときは、日ごと）と、「中断する」が出る。押すと、
+  表示中の日の印が付き、退出はしない。印がある日、別のevent、残りの無い日、印を変えられないときは、
+  件数だけが出る。残りが無いときと、「結び付けを外す」の確認には、出ない。印を付けられなかったときは、
+  理由が出て、確認に残る。removeの確認に、その人の件数が出る（残りが無ければ、出ない）。
+- E2E `tests/sharing-browser/sharing-takeover-leave.spec.ts`（新しいspec。1件。3つのbrowser、マスのある
+  地図）: 残りが2件あるmemberの退出の確認に、件数と「中断する」が出て、スマートフォンの幅に収まる。
+  keyboardで「中断する」を押すと、serverに印が付き、memberは3人のまま。印がある間は、buttonが出ない。
+  hostのremoveの確認に、その人の件数が出る。もう1人が残りを引き継いだ後は、件数が出ない。removeすると、
+  印と引き継ぎの記録が、serverから消え、引き継いだitemは、引き継いだ人の実行列に残る。
+- 既存の試験の期待の変更（1件）: E2E `tests/sharing-browser/sharing-handoff-screens.spec.ts`の、退出の
+  確認の文。受け渡しの文の後ろに、引き継がれていない残りの文が続く（そのmemberに、残りが2件あるため）。
+- 計画にあって、段7では作っていない試験（段8でも、作っていない）: 日が2つ以上あるeventでの、実際の画面（日ごとの件数は、
+  integrationで見た）。removeの確認の、スマートフォンの幅での表示。roomの終了の、実際の画面での確認
+  （終了での削除は、unitとemulatorで見た）。
+
+段8で作った試験（2026-12-23。対応表19章で、試験がそろっていなかった行の残り。製品のcodeは、変えて
+いない）:
+
+- integration `src/features/sharing/components/SharingLimitedCarry.integration.test.tsx`（1件を足した。
+  `SHR-TAKE-016`）: 中断した人から引き継いだ、一部だけ買ってあるitemに、「託 残り3」が出る。同期の
+  iconの受託の数に入る。持ち主が買い終えると、印が消え、記録は`done`になる。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`（25件。3件を足した）:
+  - `SHR-TAKE-022`: 2件を引き継ぐと、ほかの人の画面に、件数を入れた通知が1回出て、panelに残る。1件を
+    返したときも、同じ。
+  - `SHR-TAKE-026`: 別のtabが送受信を担当しているtab（roomを追っていない）では、行の印、iconの印、
+    member欄の「中断する」「中断を外す」「残りを引き継ぐ」、残りの件数が出ず、印と申し出のhookはnullを
+    返す。
+  - `SHR-TAKE-027`: roomを追っている端末でも、共有していないevent（roomが無い）では、印と申し出の
+    hookはnullを返し、行に印が出ない。
+- integration `src/features/sharing/components/SharingFlows.integration.test.tsx`（55件。1件を足した。
+  `SHR-TAKE-025`）: hostが中断していて、その残りを引き継いだmemberの共有の画面に、参加者を外す、
+  終了する、招待が出ない（「退出する」は出る）。
+- 回帰として流したもの: 一般機能の画面の試験（`npm run test:browser:functional`。共有を無効にした
+  build。axeの検査を含む）、`npm run test:sharing-rules`、`npm run test:sharing-client`、
+  `npm run test:sharing-browser`の全体。結果は、実行計画11.40の「段8」にある。
+- 段8でも作っていない試験（自動では確かめていないこと）: 同じaccountの2台。2日以上あるeventでの、実際の
+  画面。地図のpopupから、引き継いだitemを外したとき。送受信を担当していないtabを、実際の2つのtabで
+  開いたとき（結合試験は、roomを追っていない状態を作って見ている）。実際の地図（数万マス）での、
+  引き継ぐ画面。手動の確認（`M-TAKE-001`、`004`、`007`、`009`、`013`、`020`）は、利用者が行う。
+
+決定と突き合わせて直した後の試験（2026-12-23。設計20.12、`SHR-DEC-234`〜`247`。足した数は、試験の
+`it`の数。期待を改めた既存の試験は、数えていない）:
+
+- unit `src/features/sharing/domain/takeovers.test.ts`（3件を足した）: 同じaccountの別の端末が「全部残す」を
+  選んだ記録を、答えていない端末では尋ねること。中断の印が立っている持ち主の、成立している受け渡しの
+  分を、線から除く対象に入れること。引き継ぎと「残す」を同じ差で知ったとき、引き継いだ人に、両方を
+  伝えること。自分の引き継ぎ、返しは、画面に言わない通知（`own`）になること（期待を改めた）。
+- unit `src/features/sharing/domain/pauseTexts.test.ts`（1件を足した）: 付けた本人、外した本人の通知が、
+  `own`になること（期待を改めた）。ほかの人に付けられた本人の通知だけが、日（`pauseDayKey`）を持つこと。
+- unit `src/features/sharing/domain/takeoverPlan.test.ts`（4件を足した）: optionがonのとき、引き継ぎの前と
+  後で、地図に場所が無い訪問先の順番を、同じ数え方で数えること。optionがoffのときは、listの順のまま。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`（4件を足した。偽のserver）: 同じaccountの
+  2台で、1台が「全部残す」を選んでも、もう1台で尋ねること。中断した人が普通の受け渡しで渡した分が、
+  印がある間、線から除く対象に入ること。実行列に無い、その日のitemの購入状態の変更を数えること。
+  自分が引き継いだ、返したときを数えること。
+- unit `src/features/sharing/data/sharingSync.pauses.test.ts`（期待を改めた）: 付けた本人、外した本人の
+  お知らせ。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`（4件を足した）: ほかの人に
+  中断にされたときのcard（appの通知では言わない。読み上げ用の領域が無い）。ほかの日を表示していても、
+  cardの「中断を外す」で印が外れ、cardが消えること。cardを閉じても、panelのお知らせの行のbuttonで
+  外せて、外した後は、行のbuttonが消えること。つながっていないときは、押せない形になり、理由が出ること。
+  自分の操作が、panelにだけ残り、未読の印を付けないこと。
+- integration `src/features/sharing/components/SharingReturnHost.integration.test.tsx`（4件を足した）:
+  印を外すcheckが、初めは入っていないこと（確認を出すたびに）。checkを入れて答えると、印も外れること。
+  「戻りましたか？」の「中断を外す」が、つながっていないときに押せず、理由が出ること。「中断のままに
+  する」は、つながっていなくても押せること。
+- integration `src/features/sharing/components/SharingTakeover.integration.test.tsx`（1件を足した）: 飛ばす
+  分があるときの1行と、その位置。hallの見出しに、引継済と申し出ありの数が並ぶこと。
+- integration `src/features/sharing/components/SharingTakeoverMethod.integration.test.tsx`（5件を足した）:
+  方式とoptionを、選んだだけでは覚えず、確定を押したときに覚えること。何も引き継がない押し方では、
+  覚えないこと。optionを出していないときは、optionの値を書き換えないこと。
+- integration `src/components/FocusMode.deferredPhaseWalkOrder.integration.test.tsx`（1件を足した）: 遅参の
+  phaseから、後回しのphaseへ「最初から開始」で入ると、近い順に並ぶこと。
+- emulator `sharingPause.emulator.test.ts`、`sharingTakeover.emulator.test.ts`（期待を改めた。3件）: 実際の
+  rulesで、操作した本人の端末に、`own`の通知が残ること。
+- E2E `tests/sharing-browser/sharing-takeover-return.spec.ts`、`sharing-takeover.spec.ts`（期待を改めた）:
+  印を外すcheckが、初めは入っていないこと。optionの値は、変えただけでは端末に残らず、確定の後に残ること。
+- E2E `tests/sharing-browser/sharing-pause.spec.ts`（期待を改めた）: ほかの人に中断にされた本人の画面に、
+  appの通知ではなく、cardが出ること（文、「中断を外す」、読み上げ用の領域が無いこと）。「閉じる」で
+  cardが消えること。
+- 流した結果（2026-12-23。commitの前の作業tree）: 型、Lint、整形、文字code、architectureの検査は、通過。
+  unit 5028、integration 2132、worker 313、rules 409、client 92が通過。E2Eは、初めの通しで、49が通過し、
+  1件（上の`sharing-pause.spec.ts`の、通知を待つ所）が落ちた。期待を改めて、通しで流し直し、50が通過した。
+  `quality:local`、`test:a11y`、一般機能のbrowser test、性能4群は、流していない（性能未確認）。
+- 作っていない試験: cardの「中断を外す」と、panelのお知らせの行のbuttonを、実際の画面（E2E）で押すこと
+  （integrationで見た）。同じaccountの2台のE2E。地図の線から除く分（`SHR-DEC-243`）の、画面の試験
+  （同期の出力までを、unitで見た）。地図のセルの印（`SHR-DEC-238`）は、実際の地図の画面写真を撮った
+  （自動の試験ではない。見えたことは、
+  [引き継ぎの計画](./sharing-feature-route-takeover-plan-20261222.md)の5.7）。
+
+地図のセルの印を直した後の試験（`SHR-DEC-238`。2026-12-23）:
+
+- unit `src/features/map/canvas/cellMemberPlacements.test.ts`（3件を足した）: 中断の人の印に、斜めの線が
+  1本出て、中断の人がいない印（通常、未確認、2人）には出ないこと。線が、破線ではなく、印の色で、四角の
+  中に、左下から右上へ引かれること。動いている人と混ざる印にも線が出て、塗りの印では、地の色で引かれる
+  こと。重なりの二重の枠では、内側に引かれること。文字は、全部が入れば頭文字と「止」、入らなければ「止」
+  だけ、それも入らなければ何も添えず、中断の人がいなければ「止」を添えないこと。
+- 流した結果（commitの前の作業tree）: 型、Lint、整形、文字code、architectureの検査は、通過。unit 5031、
+  integration 2132が通過。worker、rules、client、E2E、`quality:local`、`test:a11y`、一般機能の
+  browser test、性能4群は、流していない（性能未確認。変えたのは、地図のcanvasに印を描く所だけで、共有の
+  同期、rules、画面の部品は、変えていない）。
+- 実際の地図の画面写真（自動の試験ではない）: 手元のemulatorと、確認用のevent（2日目）で、通常、中断、
+  未確認の印を、表示倍率100%と200%で撮り、混ざるセルも撮った。見えたことは、引き継ぎの計画の5.7の
+  「地図のセルの印を直した結果」。暗い表示、スマートフォンの幅、地図を回したときは、撮っていない。
+
+決め直した点と、地図の印を直した後の、全部の検査（2026-12-23。commit `13daf07`、作業treeはclean）:
+
+- 元の作業treeで流したもの: 型（`typecheck`）、Lint（`npx eslint src tests --max-warnings 0`）、
+  architectureの検査は、通過。unit 5031、integration 2132、worker 313が通過。`test:sharing-rules` 409、
+  `test:sharing-client` 92、`test:sharing-browser` 50が通過。
+- cleanな一時作業tree（`D:\`の直下）で流したもの: `quality:local`は、exit 0。`test:a11y`は、2件が通過。
+- `npm run test:browser:short`（一般機能と、性能4群の`short`）は、2回流した。
+  - 1回目のrun `2026-12-23T14-08-43-228Z-dacd564a-df16-4d7b-a11e-67ce43a251d5`は、不合格の記録として残す。
+    一般機能の1件（`cross-feature-consistency.spec.ts`の「stale block edit never recreates maps removed by
+    another tab's replacement: confirmation, all maps」）が、初めに画面を開く`page.goto`の
+    `net::ERR_NO_BUFFER_SPACE`で失敗した（669件が通過、54件がskip）。性能4群は、実行されなかった。試験の
+    中身へ入る前の失敗で、OSのnetworkの資源が足りなくなったときのerrorである。足りなくなった原因は、
+    確かめていない。直前に、同じPCで、共有の試験と`quality:local`と`test:a11y`を続けて流していた。
+    この記録を、合格へ読み替えない。
+  - 2回目のrun `2026-12-23T14-23-06-555Z-b199b018-2d37-4bf2-9757-d0c287ea2d39`は、合格。何も変えずに、
+    単独で流し直した。一般機能670件が通過（54件はskip）、`shopping` 8件、`range` 8件、`drag` 4件、
+    `transfer` 84件が通過で、記録の検証も、全群で通った。値は、引き継ぎの計画の12章。
+- 流していないもの: `completion`（各10回）の測定、変更前後の比較、実機での確認。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。

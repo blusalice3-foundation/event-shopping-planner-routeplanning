@@ -14,6 +14,16 @@ import type {
   HandoffOffer,
   HandoffStep,
 } from "../domain/handoffs";
+import type { PauseDocument } from "../domain/pauses";
+import type {
+  GiveBackOutcome,
+  TakenOverAnswer,
+  TakenOverAnswerOutcome,
+  MemberRemaining,
+  TakeoverOutcome,
+  TakeoverPlacement,
+  TakeoverRestore,
+} from "../domain/takeovers";
 import {
   sharedItemAdditionsBlockedReason,
   sharedItemChangeBlockedReason,
@@ -202,6 +212,53 @@ export interface SharingBridge {
   handoffDayOf(roomId: string, itemId: string): string | null;
   /** How the lists of the handoffs name an item (its circle and title). */
   handoffItemLabel(roomId: string, itemId: string): string;
+  /**
+   * Sets and takes off the pause mark of a member for a day (SHR-TAKE-001 to
+   * 004). Like the steps of a handoff: only by the tab in charge while its
+   * room is connected, otherwise they reject with the code `network`.
+   */
+  setPause(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseDocument>;
+  clearPause(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): Promise<PauseDocument | null>;
+  /**
+   * What is left of a member's execute list of a day (SHR-DEC-179); null
+   * while it is not known. Taking items of a paused member over, and giving
+   * them back (SHR-TAKE-007 to 012, 021): like the steps of a handoff, only
+   * by the tab in charge while its room is connected.
+   */
+  remainingOf(
+    roomId: string,
+    memberUid: string,
+    dayKey: string,
+  ): MemberRemaining | null;
+  takeOver(
+    roomId: string,
+    holderUid: string,
+    dayKey: string,
+    itemIds: readonly string[],
+    placement?: TakeoverPlacement,
+  ): Promise<TakeoverOutcome>;
+  giveBackTakeovers(
+    roomId: string,
+    handoffIds: readonly string[],
+    restore?: TakeoverRestore,
+  ): Promise<GiveBackOutcome>;
+  answerTakenOver(
+    roomId: string,
+    handoffIds: readonly string[],
+    answer: TakenOverAnswer,
+  ): Promise<TakenOverAnswerOutcome>;
+  putBackTakeovers(
+    roomId: string,
+    handoffIds: readonly string[],
+  ): Promise<boolean>;
   /**
    * Of `itemIds`, the item whose purchase record this account changed last;
    * null when it changed none of them (SHR-DEC-114).
@@ -516,6 +573,21 @@ export function createSharingBridge(
       sync?.handoffDayOf(roomId, itemId) ?? null,
     handoffItemLabel: (roomId, itemId) =>
       sync?.handoffItemLabel(roomId, itemId) ?? "",
+    setPause: (roomId, memberUid, dayKey) =>
+      sync?.setPause(roomId, memberUid, dayKey) ?? noSession(),
+    clearPause: (roomId, memberUid, dayKey) =>
+      sync?.clearPause(roomId, memberUid, dayKey) ?? noSession(),
+    remainingOf: (roomId, memberUid, dayKey) =>
+      sync?.remainingOf(roomId, memberUid, dayKey) ?? null,
+    takeOver: (roomId, holderUid, dayKey, itemIds, placement) =>
+      sync?.takeOver(roomId, holderUid, dayKey, itemIds, placement) ??
+      noSession(),
+    giveBackTakeovers: (roomId, handoffIds, restore) =>
+      sync?.giveBackTakeovers(roomId, handoffIds, restore) ?? noSession(),
+    answerTakenOver: (roomId, handoffIds, answer) =>
+      sync?.answerTakenOver(roomId, handoffIds, answer) ?? noSession(),
+    putBackTakeovers: (roomId, handoffIds) =>
+      sync?.putBackTakeovers(roomId, handoffIds) ?? noSession(),
     lastPurchaseChangedItem: (roomId, itemIds) =>
       sync?.lastPurchaseChangedItem(roomId, itemIds) ?? null,
     keepEntrusted: (roomId, kept) => sync?.keepEntrusted(roomId, kept),

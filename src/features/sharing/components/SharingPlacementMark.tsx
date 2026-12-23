@@ -5,6 +5,7 @@ import {
   MEMBER_OUTLINE_CLASSES,
   memberInitial,
   memberTimeText,
+  PAUSED_MARK_LETTER,
 } from "../domain/memberDisplay";
 import {
   placementMarkLabel,
@@ -16,6 +17,7 @@ import {
   useItemPlacementOverlap,
   useRoomPlacements,
 } from "../hooks/useSharingBridgeState";
+
 import { readEntrustedRequests } from "../hooks/entrustedRequest";
 import { claimTakenRow } from "../hooks/handoffGiveRequest";
 import { requestModalSafeFocus } from "../../../utils/modalFocusBoundary";
@@ -33,19 +35,30 @@ const SharingHandoffTake = React.lazy(() => import("./SharingHandoffTake"));
 export function PlacementSquare({
   mark,
 }: {
-  mark: Pick<MemberPlacementMark, "nickname" | "color" | "unconfirmed">;
+  mark: Pick<
+    MemberPlacementMark,
+    "nickname" | "color" | "unconfirmed" | "paused"
+  >;
 }) {
+  // A paused member (SHR-DEC-215): a dashed frame and "止" beside the
+  // initial. Told by the shape and the letter, not by the colour.
+  const outlined = mark.unconfirmed || mark.paused === true;
   return (
     <span
       aria-hidden="true"
-      data-placement-state={mark.unconfirmed ? "unconfirmed" : "usual"}
+      data-placement-state={
+        mark.paused ? "paused" : mark.unconfirmed ? "unconfirmed" : "usual"
+      }
       className={`inline-flex h-5 min-w-5 flex-none items-center justify-center rounded-[3px] px-1 text-[11px] font-bold leading-none ${
-        mark.unconfirmed
+        outlined
           ? `border border-dashed bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-200 ${MEMBER_OUTLINE_CLASSES[mark.color]}`
           : MEMBER_COLOR_CLASSES[mark.color]
       }`}
     >
       {memberInitial(mark.nickname)}
+      {mark.paused && (
+        <span className="ml-0.5 text-[10px]">{PAUSED_MARK_LETTER}</span>
+      )}
     </span>
   );
 }
@@ -193,6 +206,14 @@ function Marks({
         data-testid="sharing-placement-mark"
         data-no-long-press
         data-member-uids={marks.map((mark) => mark.uid).join(" ")}
+        data-paused-uids={
+          marks.some((mark) => mark.paused)
+            ? marks
+                .filter((mark) => mark.paused)
+                .map((mark) => mark.uid)
+                .join(" ")
+            : undefined
+        }
         data-placement-overlap={overlap ? "true" : undefined}
         aria-label={label}
         aria-haspopup="dialog"

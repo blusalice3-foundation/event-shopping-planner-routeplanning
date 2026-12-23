@@ -145,7 +145,7 @@ export function seedRoom(
 ): void {
   world.rooms.set(ROOM_ID, {
     roomId: ROOM_ID,
-    protocolVersion: "sharing-fs-v3",
+    protocolVersion: "sharing-fs-v4",
     eventLabel: EVENT_NAME,
     hostUid: "host",
     status: "open",
@@ -841,7 +841,10 @@ export function createSyncDevice(
                         changes,
                       );
                       changes.forEach((change, index) => {
-                        if (planned.outcomes[index] === "moved")
+                        if (
+                          change.kind !== "order" &&
+                          planned.outcomes[index] === "moved"
+                        )
                           device.handoffMoves.push({
                             dayKey,
                             itemId: change.itemId,

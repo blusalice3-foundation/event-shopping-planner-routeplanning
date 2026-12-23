@@ -66,6 +66,7 @@ const handoff = (handoffId: string): HandoffDocument =>
     status: "open",
     createdByUid: SECRETS.otherUid,
     respondedByUid: null,
+    holderKept: false,
     rowVersion: 1,
     createdAt: 1,
     updatedAt: 1,
@@ -118,6 +119,11 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     outgoing: [],
     entrusted: [handoff("second"), handoff("third")],
     leaving: new Set(),
+    paused: [],
+    takenOver: new Map(),
+    unanswered: [],
+    dropped: [],
+    activity: {},
     openByItem: new Map([[SECRETS.itemId, [handoff("first")]]]),
     people: new Map([
       [
@@ -164,7 +170,7 @@ const input = (
 ): SharingDiagnosticsInput => ({
   now: Date.UTC(2026, 11, 14, 3, 10, 0),
   appBuildId: "87ca1c4",
-  protocolVersion: "sharing-fs-v3",
+  protocolVersion: "sharing-fs-v4",
   bridgeStatus: "running",
   database: "ready",
   tabRole: "owner",
@@ -209,7 +215,7 @@ describe("buildSharingDiagnostics", () => {
     expect(diagnostics).toMatchObject({
       createdAt: Date.UTC(2026, 11, 14, 3, 10, 0),
       appBuildId: "87ca1c4",
-      protocolVersion: "sharing-fs-v3",
+      protocolVersion: "sharing-fs-v4",
       bridgeStatus: "running",
       database: "ready",
       tabRole: "owner",
@@ -376,7 +382,7 @@ describe("formatSharingDiagnostics", () => {
       "共有の診断情報",
       "作成: 2026-12-14T03:10:00.000Z",
       "アプリの版: 87ca1c4",
-      "protocol: sharing-fs-v3",
+      "protocol: sharing-fs-v4",
       "共有の部品: running",
       "保存領域: ready",
       "タブの役割: owner",

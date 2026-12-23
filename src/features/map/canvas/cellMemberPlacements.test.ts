@@ -23,6 +23,8 @@ const member = (
 const A = member("alice");
 const B = member("bob");
 const GONE = member("carol", { unconfirmed: true });
+/** A member who is marked as paused for the day. */
+const PAUSED = member("dave", { paused: true });
 
 const cells = (entries: Record<string, string[]>) =>
   Object.entries(entries).flatMap(([key, ids]) =>
@@ -116,6 +118,30 @@ describe("the marks of the map cells", () => {
     });
   });
 
+  // A paused member's item waits for someone to take it over: it does not
+  // count as taken, and a cell held by such members only is drawn dashed.
+  it("does not count an item as taken when only a paused member holds it", () => {
+    const result = buildCellMemberPlacements(
+      cells({ "1-1": ["a"], "1-2": ["b"], "1-3": ["c"] }),
+      marks({ a: [PAUSED], b: [PAUSED, A], c: [PAUSED, GONE] }),
+      new Set(),
+    );
+    expect(result.get("1-1")).toMatchObject({
+      otherPlacedCount: 1,
+      otherPlacedAllOpen: false,
+      otherPlacedMembers: [PAUSED],
+      allUnconfirmed: true,
+    });
+    expect(result.get("1-2")).toMatchObject({
+      otherPlacedAllOpen: true,
+      allUnconfirmed: false,
+    });
+    expect(result.get("1-3")).toMatchObject({
+      otherPlacedAllOpen: false,
+      allUnconfirmed: true,
+    });
+  });
+
   it("names each member once, four at most", () => {
     const many = ["m1", "m2", "m3", "m4", "m5"].map((uid) => member(uid));
     const result = buildCellMemberPlacements(
@@ -132,6 +158,12 @@ describe("the marks of the map cells", () => {
     expect(cellMemberPlacementLabel([A])).toBe("A");
     expect(cellMemberPlacementLabel([A, B])).toBe("AB");
     expect(cellMemberPlacementLabel([A, B, GONE])).toBe("3人");
+  });
+
+  it("adds the letter of a pause to the label", () => {
+    expect(cellMemberPlacementLabel([PAUSED])).toBe("D止");
+    expect(cellMemberPlacementLabel([A, PAUSED])).toBe("AD止");
+    expect(cellMemberPlacementLabel([A, B, PAUSED])).toBe("3人止");
   });
 
   it("puts the square into the lower left corner, sized like the priority dots", () => {
@@ -168,7 +200,7 @@ describe("drawing the mark of a cell", () => {
           ...args,
           ...(name === "fillRect" || name === "fillText"
             ? [state.fillStyle]
-            : name === "strokeRect"
+            : name === "strokeRect" || name === "stroke"
               ? [state.strokeStyle]
               : []),
         ]);
@@ -178,6 +210,10 @@ describe("drawing the mark of a cell", () => {
       restore: method("restore"),
       fillRect: method("fillRect"),
       strokeRect: method("strokeRect"),
+      beginPath: method("beginPath"),
+      moveTo: method("moveTo"),
+      lineTo: method("lineTo"),
+      stroke: method("stroke"),
       setLineDash: method("setLineDash"),
       translate: method("translate"),
       rotate: method("rotate"),
@@ -288,6 +324,114 @@ describe("drawing the mark of a cell", () => {
     expect(dash.every((value) => value > 0)).toBe(true);
     // The dash does not leak into what is drawn next.
     expect(named(calls, "setLineDash").at(-1)).toEqual(["setLineDash", []]);
+  });
+
+  // SHR-DEC-238: a paused member is told from one who was not confirmed by
+  // the shape, whatever the scale of the map.
+  it("draws a slash through the square of a paused member, and none without one", () => {
+    const { size, left, top } = cellMemberPlacementGeometry(RECT);
+    for (const mark of [
+      placement(),
+      placement({ otherPlacedMembers: [GONE], allUnconfirmed: true }),
+      placement({ otherPlacedMembers: [A, B], otherPlacedAllOpen: true }),
+    ]) {
+      const calls = draw(mark);
+      expect(named(calls, "stroke")).toHaveLength(0);
+      expect(named(calls, "moveTo")).toHaveLength(0);
+    }
+    const calls = draw(
+      placement({ otherPlacedMembers: [PAUSED], allUnconfirmed: true }),
+    );
+    // The frame stays dashed; the slash itself is a solid line in the colour.
+    expect((named(calls, "setLineDash")[0][1] as number[]).length).toBe(2);
+    const names = calls.map(([name]) => name);
+    expect(names.lastIndexOf("setLineDash")).toBeLessThan(
+      names.indexOf("stroke"),
+    );
+    expect(named(calls, "setLineDash").at(-1)).toEqual(["setLineDash", []]);
+    expect(named(calls, "stroke")).toHaveLength(1);
+    expect(named(calls, "stroke")[0].at(-1)).toBe(PAUSED.color);
+    // From the lower left to the upper right, inside the square.
+    const [, fromX, fromY] = named(calls, "moveTo")[0] as [
+      string,
+      number,
+      number,
+    ];
+    const [, toX, toY] = named(calls, "lineTo")[0] as [string, number, number];
+    expect(toX).toBeGreaterThan(fromX);
+    expect(toY).toBeLessThan(fromY);
+    for (const [x, y] of [
+      [fromX, fromY],
+      [toX, toY],
+    ]) {
+      expect(x).toBeGreaterThan(left);
+      expect(x).toBeLessThan(left + size);
+      expect(y).toBeGreaterThan(top);
+      expect(y).toBeLessThan(top + size);
+    }
+  });
+
+  it("draws the slash in a cell an active member holds too, in the ground on a filled square", () => {
+    const hollow = draw(placement({ otherPlacedMembers: [A, PAUSED] }));
+    // A solid frame in the grey of two members, and the slash in the same.
+    expect(named(hollow, "setLineDash")[0]).toEqual(["setLineDash", []]);
+    expect(named(hollow, "stroke")[0].at(-1)).toBe("#334155");
+    const filled = draw(
+      placement({ otherPlacedMembers: [A, PAUSED], otherPlacedAllOpen: true }),
+    );
+    expect(named(filled, "stroke")[0].at(-1)).toBe("rgba(255, 255, 255, 0.95)");
+    // Inside the inner square of an overlap.
+    const { size, left, top } = cellMemberPlacementGeometry(RECT);
+    const overlap = draw(
+      placement({ otherPlacedMembers: [PAUSED], otherPlacedOverlap: true }),
+    );
+    const [, fromX, fromY] = named(overlap, "moveTo")[0] as [
+      string,
+      number,
+      number,
+    ];
+    expect(fromX).toBeGreaterThan(left + 1);
+    expect(fromY).toBeLessThan(top + size - 1);
+  });
+
+  it("writes the letter of the pause alone when the whole label has no room", () => {
+    const { size, left } = cellMemberPlacementGeometry(RECT);
+    const inset = left - RECT.x;
+    const room = RECT.width - inset - size - (left + size + 2);
+    const widths = (wide: number, narrow: number) => (text: string) =>
+      text === "止" ? narrow : wide;
+    const texts = (
+      mark: CellMemberPlacement,
+      width: (text: string) => number,
+    ) => {
+      const { ctx, calls } = recorder();
+      (ctx as { measureText: unknown }).measureText = (text: string) =>
+        ({ width: width(text) }) as TextMetrics;
+      drawCellMemberPlacement(ctx, mark, RECT, {
+        isDarkMode: false,
+        label: true,
+      });
+      return named(calls, "fillText").map((call) => call[1]);
+    };
+    const paused = placement({
+      otherPlacedMembers: [PAUSED],
+      allUnconfirmed: true,
+    });
+    // Room for both: the initial and the letter, once.
+    expect(texts(paused, widths(room, room))).toEqual(["D止"]);
+    // Room for one character only: the letter alone.
+    expect(texts(paused, widths(room + 1, room))).toEqual(["止"]);
+    // No room for that either: nothing.
+    expect(texts(paused, widths(room + 1, room + 1))).toEqual([]);
+    // Two members, one of them paused.
+    expect(
+      texts(
+        placement({ otherPlacedMembers: [A, PAUSED] }),
+        widths(room + 1, room),
+      ),
+    ).toEqual(["止"]);
+    // Nobody is paused: no letter instead of the initial.
+    expect(texts(placement(), widths(room + 1, room))).toEqual([]);
   });
 
   it("uses a grey that fits the display for two members or more", () => {

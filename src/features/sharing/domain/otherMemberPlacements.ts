@@ -196,6 +196,12 @@ export interface MemberPlacementMark {
   readonly unconfirmed: boolean;
   /** The day of the member's route that holds the item. */
   readonly dayKey: string;
+  /**
+   * The member is marked as paused for that day (SHR-TAKE-004): the mark is
+   * drawn dashed with "止", and the filter of the candidate list does not
+   * hide the item for this member. Absent unless true.
+   */
+  readonly paused?: true;
 }
 
 /** The key of `RoomPlacementView.routeUpdatedAt` for a member's day. */
@@ -213,8 +219,8 @@ export interface RoomPlacementView {
   readonly byItem: ReadonlyMap<string, readonly MemberPlacementMark[]>;
   /**
    * The items the filter of the candidate list hides: those held by at least
-   * one member who is not unconfirmed. The same object until its content
-   * changes.
+   * one member who is neither unconfirmed nor paused. The same object until
+   * its content changes.
    */
   readonly hideable: ReadonlySet<string>;
   /**
@@ -252,7 +258,8 @@ const sameMark = (a: MemberPlacementMark, b: MemberPlacementMark): boolean =>
   a.nickname === b.nickname &&
   a.color === b.color &&
   a.unconfirmed === b.unconfirmed &&
-  a.dayKey === b.dayKey;
+  a.dayKey === b.dayKey &&
+  (a.paused ?? false) === (b.paused ?? false);
 
 const sameTimes = (
   a: ReadonlyMap<string, number | null>,
@@ -288,6 +295,8 @@ export function describeRoomPlacements(
     readonly source: RoomPlacementView["source"];
     /** The items in this device's own execute lists. */
     readonly ownItemIds?: ReadonlySet<string>;
+    /** Whether a member is marked as paused for a day. */
+    readonly paused?: (uid: string, dayKey: string) => boolean;
   },
   previous?: RoomPlacementView | null,
 ): { view: RoomPlacementView; changedItemIds: string[] } {
@@ -320,6 +329,9 @@ export function describeRoomPlacements(
         color: member.color,
         unconfirmed: unconfirmed.get(member.uid) ?? true,
         dayKey: placement.dayKey,
+        ...(input.paused?.(member.uid, placement.dayKey)
+          ? { paused: true as const }
+          : {}),
       };
       if (existing < 0) {
         marks.push(mark);
@@ -334,7 +346,10 @@ export function describeRoomPlacements(
     if (!marks.length) continue;
     const before = previous?.byItem.get(itemId);
     built.set(itemId, sameList(before, marks, sameMark) ? before! : marks);
-    if (marks.some((mark) => !mark.unconfirmed)) hideable.add(itemId);
+    // Held by someone who is on the way: not by a member who was not
+    // confirmed for a while, nor by one who is paused (SHR-DEC-184).
+    if (marks.some((mark) => !mark.unconfirmed && !mark.paused))
+      hideable.add(itemId);
     if (own.has(itemId)) overlap.add(itemId);
   }
   const changedItemIds = changedKeys(previous?.byItem, built);
@@ -477,9 +492,13 @@ export function parsePlacementSnapshot(
 
 /** The text of a mark on a row (design proposal 6.4). */
 export function placementMarkLabel(
-  mark: Pick<MemberPlacementMark, "nickname" | "unconfirmed">,
+  mark: Pick<MemberPlacementMark, "nickname" | "unconfirmed" | "paused">,
   overlap: boolean,
 ): string {
+  if (mark.paused)
+    return overlap
+      ? `${mark.nickname}さん（中断中）の実行リストにも入っています`
+      : `${mark.nickname}さん（中断中）の実行リストに入っています`;
   if (overlap) return `${mark.nickname}さんの実行リストにも入っています`;
   return mark.unconfirmed
     ? `${mark.nickname}さんの実行リストに入っています（15分以上確認できていません）`

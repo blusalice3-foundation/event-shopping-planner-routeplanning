@@ -10,8 +10,10 @@
  *   return arrives elsewhere the invite is gone and the user is asked to open
  *   the link again.
  *
- * This is the only file of the sharing module that touches these stores
- * (config/architecture-policy.json). Nothing else of sharing is kept in them.
+ * Of the sharing module, only this file touches sessionStorage, and only this
+ * file and `takeoverChoiceStorage.ts` (the two choices of the takeover screen,
+ * SHR-DEC-233) touch localStorage (config/architecture-policy.json). Nothing
+ * else of sharing is kept in them.
  */
 import { isInviteSecret } from "../domain/inviteLink";
 import {

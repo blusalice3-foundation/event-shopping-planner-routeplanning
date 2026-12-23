@@ -51,6 +51,7 @@ import type { SharingRole } from "../types";
 import type {
   HandoffEntry,
   NewServerItem,
+  PauseEntry,
   SharingServerApi,
 } from "./sharingServerApi";
 
@@ -754,6 +755,20 @@ const partyHandoffIds = (
     .map((entry) => entry.handoffId);
 
 /**
+ * The pause marks of `uid` in the room, standing or taken off: they leave
+ * the server with the member (protocol 5.12). The marks the member set on
+ * others stay (SHR-DEC-203). A document this version cannot read is left to
+ * the host.
+ */
+const memberPauseIds = (
+  entries: readonly PauseEntry[],
+  uid: string,
+): string[] =>
+  entries
+    .filter((entry) => entry.pause?.memberUid === uid)
+    .map((entry) => entry.pauseId);
+
+/**
  * Deletes all but the last `MEMBER_HANDOFF_WRITE_SIZE` of the handoffs and
  * returns those: they go in the write that takes the member out.
  */
@@ -802,15 +817,22 @@ export async function leaveRoom(
     } catch (error) {
       if (!isSharingServerError(error, "not_authorized")) throw error;
     }
-    // So do the handoffs the member is a party of (SHR-HAND-016). The server
-    // takes their delete only while each is there and names the member, and
-    // another party's device may delete one at the same moment: when the
-    // write is refused, they are listed and the write is tried once more.
+    // So do the handoffs the member is a party of (SHR-HAND-016; the records
+    // of a takeover are among them) and the member's own pause marks
+    // (protocol 5.12). The server takes their delete only while each is
+    // there and names the member, and another device may delete one at the
+    // same moment: when the write is refused, they are listed and the write
+    // is tried once more.
     for (let attempt = 0; ; attempt += 1) {
       let handoffIds: string[] = [];
+      let pauseIds: string[] = [];
       try {
         handoffIds = partyHandoffIds(
           await context.server.listHandoffs(roomId),
+          context.uid,
+        );
+        pauseIds = memberPauseIds(
+          await context.server.listPauses(roomId),
           context.uid,
         );
       } catch (error) {
@@ -823,12 +845,13 @@ export async function leaveRoom(
           lists: next,
           routeDayIds,
           handoffIds: await deleteAheadOfMember(context, roomId, handoffIds),
+          pauseIds,
         });
         return;
       } catch (error) {
         if (
           attempt > 0 ||
-          !handoffIds.length ||
+          !(handoffIds.length || pauseIds.length) ||
           !isSharingServerError(error, "not_authorized")
         )
           throw error;
@@ -842,10 +865,11 @@ export async function leaveRoom(
 
 /**
  * The host takes a member out of the room (protocol 5.7). The member's
- * document, join proof, routes and the handoffs it is a party of leave the
- * server in the same write, so the member reads and writes nothing of the
- * room from then on. A member that is no longer in the room is not an error:
- * the wanted state is reached.
+ * document, join proof, routes, the handoffs it is a party of and its pause
+ * marks (protocol 5.12) leave the server in the same write, so the member
+ * reads and writes nothing of the room from then on, and no mark names
+ * somebody who is not there. A member that is no longer in the room is not
+ * an error: the wanted state is reached.
  *
  * The invite is not touched. A member that still has the invite URL can join
  * again with it; the caller tells the host to make a new invite.
@@ -864,11 +888,16 @@ export async function removeMember(
     await context.server.listHandoffs(roomId),
     memberUid,
   );
+  const pauseIds = memberPauseIds(
+    await context.server.listPauses(roomId),
+    memberUid,
+  );
   await context.server.removeMember(
     roomId,
     memberUid,
     routes.map((entry) => entry.dayId),
     await deleteAheadOfMember(context, roomId, handoffIds),
+    pauseIds,
   );
 }
 
@@ -919,6 +948,13 @@ export async function closeRoom(
     await context.server.deleteHandoffs(
       roomId,
       batch.map((entry) => entry.handoffId),
+    );
+  // Every pause mark of the room, standing or taken off (protocol 5.12).
+  const pauses = await context.server.listPauses(roomId);
+  for (const batch of chunks(pauses, ROOM_SETTINGS.itemBatchSize))
+    await context.server.deletePauses(
+      roomId,
+      batch.map((entry) => entry.pauseId),
     );
   await context.server.deleteMembers(roomId, room.memberUids);
   const lists = await context.server.getUserRoomLists(context.uid);

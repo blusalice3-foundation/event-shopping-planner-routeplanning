@@ -2,6 +2,11 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import SummaryBar from "./SummaryBar";
+import {
+  RESTORE_AUTO_UI_LABEL,
+  SHOW_ALL_UI_LABEL,
+  UiVisibilityToggleProvider,
+} from "../features/app-shell/uiVisibilityToggle";
 
 vi.mock(
   "../features/space-navigation/components/SpaceNavigatorFooterButton",
@@ -89,5 +94,69 @@ describe("SummaryBar layout", () => {
       remainingSummary,
     ]);
     expect(navigatorButton).toHaveAttribute("data-compact", "false");
+  });
+
+  it("leaves out the UI visibility toggle while the mode has nothing to hide", () => {
+    render(<SummaryBar items={[]} layoutMode="smartphone" />);
+
+    expect(
+      screen.queryByRole("button", { name: SHOW_ALL_UI_LABEL }),
+    ).toBeNull();
+  });
+
+  it("puts the UI visibility toggle at the left end in smartphone mode", () => {
+    const onToggle = vi.fn();
+
+    render(
+      <UiVisibilityToggleProvider value={{ overridden: false, onToggle }}>
+        <SummaryBar
+          items={[]}
+          layoutMode="smartphone"
+          filterLabel="巡回順"
+          onFilterToggle={vi.fn()}
+        />
+      </UiVisibilityToggleProvider>,
+    );
+
+    const toggle = screen.getByRole("button", { name: SHOW_ALL_UI_LABEL });
+    const summaries = screen.getByText(/件購入済み/).parentElement;
+    const actions = screen.getByRole("button", { name: "ナビ" }).parentElement;
+    const row = toggle.parentElement;
+
+    // 1行に収まらない幅では、右の組だけが次の行へ折り返し、右へ寄る。
+    expect(row).toHaveClass("flex-wrap");
+    expect(Array.from(row?.children ?? [])).toEqual([
+      toggle,
+      summaries,
+      actions,
+    ]);
+    expect(toggle).toHaveClass("flex-none", "h-10", "w-10");
+    expect(actions).toHaveClass("ml-auto", "shrink-0");
+
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the UI visibility toggle on the purchased-count line in PC mode", () => {
+    render(
+      <UiVisibilityToggleProvider
+        value={{ overridden: true, onToggle: vi.fn() }}
+      >
+        <SummaryBar items={[]} layoutMode="pc" />
+      </UiVisibilityToggleProvider>,
+    );
+
+    const toggle = screen.getByRole("button", { name: RESTORE_AUTO_UI_LABEL });
+    const purchasedSummary = screen.getByText(/件購入済み/);
+
+    expect(toggle.parentElement).toBe(purchasedSummary.parentElement);
+    expect(toggle.nextElementSibling).toBe(purchasedSummary);
+    expect(toggle.parentElement?.parentElement).toHaveClass(
+      "flex-col",
+      "sm:flex-row",
+    );
+    expect(toggle.parentElement?.parentElement?.firstElementChild).toBe(
+      toggle.parentElement,
+    );
   });
 });

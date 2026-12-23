@@ -248,6 +248,64 @@ describe("describeRoomPlacements", () => {
     expect(view.asOf).toBe(NOW);
   });
 
+  // SHR-TAKE-004, 006 (SHR-DEC-184): a paused member's mark says so, and the filter
+  // does not hide what only a paused member holds.
+  it("marks a paused member and does not hide what only that member holds", () => {
+    const confirmed = [
+      member(BEE, "ビー", NOW - 60_000),
+      member(CEE, "シー", NOW - 60_000),
+    ];
+    const usual = describeRoomPlacements({
+      index,
+      members: confirmed,
+      asOf: NOW,
+      source: "live",
+    });
+    expect([...usual.view.hideable].sort()).toEqual([
+      "bee-only",
+      "both",
+      "cee-only",
+    ]);
+    expect(usual.view.byItem.get("bee-only")?.[0]).not.toHaveProperty("paused");
+
+    const { view, changedItemIds } = describeRoomPlacements(
+      {
+        index,
+        members: confirmed,
+        asOf: NOW,
+        source: "live",
+        paused: (uid, dayKey) => uid === BEE && dayKey === "1日目",
+      },
+      usual.view,
+    );
+    expect(view.byItem.get("bee-only")).toMatchObject([
+      { uid: BEE, paused: true },
+    ]);
+    expect(view.byItem.get("both")?.map((mark) => mark.paused)).toEqual([
+      true,
+      undefined,
+    ]);
+    // Held by the other member too: still hidden.
+    expect([...view.hideable].sort()).toEqual(["both", "cee-only"]);
+    expect(changedItemIds.sort()).toEqual(["bee-only", "both"]);
+    // The marks of the member who is not paused keep their identity.
+    expect(view.byItem.get("cee-only")).toBe(usual.view.byItem.get("cee-only"));
+
+    // Paused for another day only: nothing changes.
+    const other = describeRoomPlacements(
+      {
+        index,
+        members: confirmed,
+        asOf: NOW,
+        source: "live",
+        paused: (uid, dayKey) => uid === BEE && dayKey === "2日目",
+      },
+      usual.view,
+    );
+    expect(other.changedItemIds).toEqual([]);
+    expect(other.view.hideable).toBe(usual.view.hideable);
+  });
+
   it("does not change with time while this device is not in step", () => {
     const first = describeRoomPlacements({
       index,
@@ -512,6 +570,13 @@ describe("the texts", () => {
     );
     expect(placementMarkLabel({ ...mark, unconfirmed: true }, false)).toBe(
       "ビーさんの実行リストに入っています（15分以上確認できていません）",
+    );
+    // SHR-TAKE-004: a paused member is named as such.
+    expect(placementMarkLabel({ ...mark, paused: true }, false)).toBe(
+      "ビーさん（中断中）の実行リストに入っています",
+    );
+    expect(placementMarkLabel({ ...mark, paused: true }, true)).toBe(
+      "ビーさん（中断中）の実行リストにも入っています",
     );
   });
 

@@ -27,6 +27,8 @@ import type {
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
 import type { PurchaseStanding } from "../domain/handoffs";
+import { pauseOfDay } from "../domain/pauses";
+import { PAUSE_MEMBER_GONE_TEXT } from "../domain/pauseTexts";
 import {
   isResumableBlock,
   isResumableStop,
@@ -60,7 +62,7 @@ import {
   type SharingServerErrorCode,
 } from "../domain/serverErrors";
 import { SHARING_LIMITS } from "../domain/shareability";
-import { buildSharedRoute } from "../domain/sharedMap";
+import { buildSharedRoute, itemIsOfDay } from "../domain/sharedMap";
 import {
   compareServerTime,
   isServerTime,
@@ -112,6 +114,7 @@ import {
   type HandoffDependencies,
   type HandoffSession,
 } from "./sharingHandoffSync";
+import { createPauseSession, type PauseSession } from "./sharingPauseSync";
 import {
   createHostStateSession,
   type HostStateDependencies,
@@ -368,6 +371,8 @@ interface Room {
   hostState: HostStateSession | null;
   /** The handoffs of the room; null where they are not followed. */
   handoffs: HandoffSession | null;
+  /** The pause marks of the room; followed where the handoffs are. */
+  pauses: PauseSession | null;
   /** The outbox as the sharing database holds it, by operation ID. */
   outbox: Map<string, ReadOutboxRecord>;
   /** The writes of the outbox, one after the other. */
@@ -642,6 +647,7 @@ export function createSharingSync(
           }
         : {}),
       ...(room.handoffs ? { handoffs: room.handoffs.view() } : {}),
+      ...(room.pauses ? { pauses: room.pauses.view() } : {}),
     };
   };
   const publish = (): void => {
@@ -668,7 +674,12 @@ export function createSharingSync(
     tone: SyncNotice["tone"],
     about?: Pick<
       SyncNotice,
-      "roomId" | "announce" | "addedItemId" | "replaceKey"
+      | "roomId"
+      | "announce"
+      | "addedItemId"
+      | "replaceKey"
+      | "own"
+      | "pauseDayKey"
     >,
   ): void => {
     // The notices this one takes the place of go first, so that the last
@@ -808,6 +819,15 @@ export function createSharingSync(
     room.placements = view;
     publish();
   };
+  /** Whether a member is marked as paused for a day, as the room knows now. */
+  const pausedIn = (
+    room: Room,
+  ): ((memberUid: string, dayKey: string) => boolean) | undefined => {
+    const view = room.pauses?.view();
+    return view && view.byMember.size > 0
+      ? (memberUid, dayKey) => pauseOfDay(view, memberUid, dayKey) !== null
+      : undefined;
+  };
   const recomputePlacements = (room: Room): void => {
     room.placementScheduled = false;
     if (!placementStore || !room.shared || !room.alive) return;
@@ -863,6 +883,7 @@ export function createSharingSync(
         asOf: room.contactAt,
         source: "live",
         ownItemIds: room.ownExecute?.ids,
+        paused: pausedIn(room),
       },
       previous,
     );
@@ -959,6 +980,7 @@ export function createSharingSync(
     schedulePlacements(room, 0);
     // The handoffs are live, or shown as last received.
     room.handoffs?.changed();
+    room.pauses?.changed();
     // The maps and routes that waited for the server are handled now.
     if (phase === "live" && room.ready) {
       room.shared?.resume();
@@ -1698,16 +1720,21 @@ export function createSharingSync(
       return true;
     }
     const seen = new Map<string, ShoppingItem>();
+    // What is left of a paused member's list is counted from the purchase
+    // states this device holds (protocol 5.12).
+    let purchaseMoved = false;
     for (const item of list) {
       seen.set(item.id, item);
-      if (startup || room.lastSeen.get(item.id) !== item)
-        evaluate(room, item.id, item, startup);
+      const last = room.lastSeen.get(item.id);
+      if (last?.purchaseStatus !== item.purchaseStatus) purchaseMoved = true;
+      if (startup || last !== item) evaluate(room, item.id, item, startup);
     }
     for (const itemId of startup ? room.items.keys() : room.lastSeen.keys())
       if (!seen.has(itemId)) evaluate(room, itemId, null, startup);
     room.lastSeen = seen;
     room.lastList = list;
     pruneAdmitted(room, startup);
+    if (purchaseMoved) room.handoffs?.changed();
     publish();
     return true;
   };
@@ -2330,6 +2357,7 @@ export function createSharingSync(
     schedulePlacements(room);
     // A handoff whose parties are not all members is not used.
     room.handoffs?.changed();
+    room.pauses?.changed();
     publish();
   };
 
@@ -2367,6 +2395,7 @@ export function createSharingSync(
     }
     // The handoffs stay as last received; they go once the room is over.
     room.handoffs?.stopped(roomHasEnded(code));
+    room.pauses?.stopped(roomHasEnded(code));
     setPhase(room, "stopped");
     publish();
   }
@@ -2573,6 +2602,7 @@ export function createSharingSync(
     );
     if (room.shared) room.detach.push(room.shared.connect());
     if (room.handoffs) room.detach.push(room.handoffs.connect());
+    if (room.pauses) room.detach.push(room.pauses.connect());
   }
   /**
    * A request made anyway (the heartbeat) or for this purpose (one read of
@@ -2710,6 +2740,7 @@ export function createSharingSync(
       shared: null,
       hostState: null,
       handoffs: null,
+      pauses: null,
       outbox: new Map(),
       outboxWork: Promise.resolve(),
       outboxScheduled: false,
@@ -2764,7 +2795,10 @@ export function createSharingSync(
             // Whether a member holds an item is read from these routes.
             room.handoffs?.changed();
           },
-          daysChanged: () => room.handoffs?.changed(),
+          daysChanged: () => {
+            room.handoffs?.changed();
+            room.pauses?.changed();
+          },
         },
         { ...dependencies.shared, newId },
       );
@@ -2796,11 +2830,12 @@ export function createSharingSync(
           uid: room.uid,
           server: room.server,
           live: () => room.alive && room.ready && room.phase === "live",
-          notify: (text, announce, addedItemId) =>
+          notify: (text, announce, addedItemId, own) =>
             notify(text, "info", {
               roomId: room.roomId,
               announce,
               ...(addedItemId === undefined ? {} : { addedItemId }),
+              ...(own ? { own: true } : {}),
             }),
           itemLabel: (itemId) => itemLabelIn(room, itemId),
           now,
@@ -2838,11 +2873,62 @@ export function createSharingSync(
                 )
               : null;
           },
+          routeItems: (memberUid, dayKey) => {
+            if (memberUid === room.uid) {
+              const source = dependencies.shared?.application.readEventMaps(
+                room.eventName,
+              );
+              return source
+                ? (buildSharedRoute(source, dayKey)?.itemIds ?? [])
+                : null;
+            }
+            const routes = room.shared?.routes().watched.get(memberUid);
+            return routes
+              ? (routes.find((route) => route.dayKey === dayKey)?.itemIds ?? [])
+              : null;
+          },
+          // What this device holds of the item, with its own changes that
+          // are not sent yet (the saved items, as last looked at).
+          purchaseStatus: (itemId) =>
+            room.lastSeen.get(itemId)?.purchaseStatus ?? null,
+          itemOfDay: (itemId, dayKey) => {
+            const item = room.lastSeen.get(itemId);
+            return item !== undefined && itemIsOfDay(item, dayKey);
+          },
+          pauses: () =>
+            [...(room.pauses?.view()?.byMember.values() ?? [])].flat(),
           refusalCause: (error, counterpartUid) =>
             handoffRefusal(room, error, counterpartUid),
         },
         dependencies.handoffs,
       );
+    // The pause marks are followed where the handoffs are (protocol 5.12).
+    if (room.handoffs)
+      room.pauses = createPauseSession({
+        roomId: room.roomId,
+        uid: room.uid,
+        server: room.server,
+        live: () => room.alive && room.ready && room.phase === "live",
+        notify: (text, announce, about) =>
+          notify(text, "info", { roomId: room.roomId, announce, ...about }),
+        now,
+        publish,
+        listenerFailed: (error) => void connectionFailed(room, error),
+        members: () => (room.membersKnown ? room.members : null),
+        days: () => room.shared?.sharedDays() ?? null,
+        // What a paused member holds is not hidden by the filter, and what
+        // is left of that member's list is counted (protocol 5.12).
+        marksChanged: () => {
+          schedulePlacements(room, 0);
+          room.handoffs?.changed();
+        },
+        refusalCause: async (error, memberUid) => {
+          const cause = await handoffRefusal(room, error, memberUid);
+          return cause.code === "handoff_target_gone"
+            ? new SharingServerError("invalid_request", PAUSE_MEMBER_GONE_TEXT)
+            : cause;
+        },
+      });
     rooms.set(room.roomId, room);
     publish();
     void (async () => {
@@ -3257,6 +3343,28 @@ export function createSharingSync(
       const room = rooms.get(roomId);
       return room ? itemLabelIn(room, itemId) : labelOf(null);
     },
+    setPause: (roomId, memberUid, dayKey) =>
+      rooms.get(roomId)?.pauses?.set(memberUid, dayKey) ??
+      Promise.reject(handoffsUnavailable()),
+    clearPause: (roomId, memberUid, dayKey) =>
+      rooms.get(roomId)?.pauses?.clear(memberUid, dayKey) ??
+      Promise.reject(handoffsUnavailable()),
+    remainingOf: (roomId, memberUid, dayKey) =>
+      rooms.get(roomId)?.handoffs?.remainingOf(memberUid, dayKey) ?? null,
+    takeOver: (roomId, holderUid, dayKey, itemIds, placement) =>
+      rooms
+        .get(roomId)
+        ?.handoffs?.takeOver(holderUid, dayKey, itemIds, placement) ??
+      Promise.reject(handoffsUnavailable()),
+    giveBackTakeovers: (roomId, handoffIds, restore) =>
+      rooms.get(roomId)?.handoffs?.giveBack(handoffIds, restore) ??
+      Promise.reject(handoffsUnavailable()),
+    answerTakenOver: (roomId, handoffIds, answer) =>
+      rooms.get(roomId)?.handoffs?.answerTakenOver(handoffIds, answer) ??
+      Promise.reject(handoffsUnavailable()),
+    putBackTakeovers: (roomId, handoffIds) =>
+      rooms.get(roomId)?.handoffs?.putBack(handoffIds) ??
+      Promise.reject(handoffsUnavailable()),
     keepEntrusted: (roomId, kept) =>
       rooms.get(roomId)?.handoffs?.keepEntrusted(kept),
     lastPurchaseChangedItem(roomId, itemIds) {

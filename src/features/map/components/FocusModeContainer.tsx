@@ -69,6 +69,8 @@ type FocusModeContainerProps = {
   skipLimitedPurchaseForSingleQuantity: boolean;
   purchaseStatusControlMode?: PurchaseStatusControlMode;
   postEventDistributionCheckEnabled?: boolean;
+  /** 後回し・遅参のフェーズを、歩く距離が短くなる順に並べる（設定）。 */
+  deferredPhaseWalkOrder?: boolean;
 };
 
 const FocusModeContainer: React.FC<FocusModeContainerProps> = ({
@@ -102,6 +104,7 @@ const FocusModeContainer: React.FC<FocusModeContainerProps> = ({
   skipLimitedPurchaseForSingleQuantity,
   purchaseStatusControlMode = "cycle",
   postEventDistributionCheckEnabled = true,
+  deferredPhaseWalkOrder = false,
 }) => {
   // 現在表示中の日付（タブ名が日付と一致すればそれ、そうでなければ先頭日）
   const currentDay = useMemo(
@@ -414,6 +417,7 @@ const FocusModeContainer: React.FC<FocusModeContainerProps> = ({
       }
       purchaseStatusControlMode={purchaseStatusControlMode}
       postEventDistributionCheckEnabled={postEventDistributionCheckEnabled}
+      deferredPhaseWalkOrder={deferredPhaseWalkOrder}
     />
   );
 };

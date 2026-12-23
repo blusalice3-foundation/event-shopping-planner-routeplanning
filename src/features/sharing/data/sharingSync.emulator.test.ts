@@ -92,7 +92,7 @@ describe.skipIf(!emulatorHost)("item sync under the real rules", () => {
   const setGate = (over: Record<string, unknown> = {}) =>
     admin((db) =>
       setDoc(doc(db, "sharingConfig/runtime"), {
-        protocolVersions: ["sharing-fs-v3"],
+        protocolVersions: ["sharing-fs-v4"],
         createEnabled: true,
         joinEnabled: true,
         writesEnabled: true,

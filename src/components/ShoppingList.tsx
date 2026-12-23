@@ -72,6 +72,7 @@ import {
   getHallIdForItem,
   groupItemsByHallOrder,
 } from "../utils/hallGrouping";
+import { createWalkOrderedItemsProjector } from "../utils/deferredPhaseWalkOrder";
 import ShoppingItemCard from "./ShoppingItemCard";
 import LimitedPurchaseDialog from "./LimitedPurchaseDialog";
 import type {
@@ -247,6 +248,10 @@ interface ShoppingListProps {
   hallDefinitions?: HallDefinition[];
   hallOrder?: string[];
   mapData?: DayMapData | null;
+  // 実行モードの「後回し」「遅参」の表示用: 訪問先を並べる順（訪問先のキーの並び）。
+  // あるときは、実行列をこの順に並べ（並びに無い訪問先は、今の順のまま後ろ）、
+  // ホールの見出しは出さない。null・無し・空：今までの順。
+  walkVisitOrder?: readonly string[] | null;
   // スペースグループ化用のprops
   showSpaceGroups?: boolean;
   collapsedSpaces?: Set<string>;
@@ -610,10 +615,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
   onSearchScrollRequestConsumed,
   layoutMode = "pc",
   viewMode = "edit",
-  showHallGroups = false,
+  showHallGroups: showHallGroupsProp = false,
   hallDefinitions = EMPTY_HALL_DEFINITIONS,
   hallOrder = EMPTY_HALL_ORDER,
   mapData = null,
+  walkVisitOrder = null,
   showSpaceGroups = false,
   collapsedSpaces,
   onToggleSpaceCollapse: onToggleSpaceCollapseProp,
@@ -648,10 +654,22 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     createExecutionPlacementProjector,
     [],
   );
-  const items =
+  const placedItems =
     columnType === "execute"
       ? projectExecutionPlacement(inputItems, placementContext, hallOrder)
       : inputItems;
+  // 「後回し」「遅参」の表示へ入った時点で決めた順があるときだけ、その順に並べる。
+  // 無いとき（巡回順の表示を含む）は、上の配列をそのまま使い、何も足さない。
+  const projectWalkOrder = useMemo(createWalkOrderedItemsProjector, []);
+  const activeWalkVisitOrder =
+    columnType === "execute" && walkVisitOrder && walkVisitOrder.length > 0
+      ? walkVisitOrder
+      : null;
+  const items = activeWalkVisitOrder
+    ? projectWalkOrder(placedItems, activeWalkVisitOrder)
+    : placedItems;
+  // ホールと優先度をまたぐ順なので、ホールの見出しは出さない。
+  const showHallGroups = showHallGroupsProp && !activeWalkVisitOrder;
   const collisionSignature = useMemo(
     () =>
       buildSpaceGroupCollisionSignature(items, columnType, placementContext),
@@ -3829,6 +3847,56 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
         0,
       );
 
+      // スマートフォンの編集モードで畳んだ見出しは、2列の狭い幅に2段で並べる。
+      // 下段へ入るのは、ブロック-ナンバーと金額までなので、備考のアイコンは
+      // 上段へ置き、「▶」と1件のときの件数は出さない。
+      const isCompactEditHeader =
+        layoutMode === "smartphone" && group.isCollapsed && allowReorder;
+      // 上下の移動ボタンがある列（実行列）は、上段の空きが無い。
+      // つまみと追加ボタンの余白を詰めて、備考のアイコンの場所を作る。
+      const isTightControlRow =
+        isCompactEditHeader && Boolean(onMoveItemUp || onMoveItemDown);
+
+      // スマホ折りたたみ時：備考を💬/⚠️アイコンで表示
+      const remarksToggle =
+        layoutMode === "smartphone" && group.isCollapsed
+          ? (() => {
+              const remarksItems = group.items.filter((item) => item.remarks);
+              if (remarksItems.length === 0) return null;
+              const hasWarningRemarks = remarksItems.some(
+                (item) =>
+                  item.remarks.includes("委託無") ||
+                  item.remarks.includes("優先"),
+              );
+              const isExpanded = expandedRemarks.has(group.groupKey);
+              return (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedRemarks((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(group.groupKey)) {
+                        next.delete(group.groupKey);
+                      } else {
+                        next.add(group.groupKey);
+                      }
+                      return next;
+                    });
+                  }}
+                  className={`text-sm leading-none rounded hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors ${
+                    // 上段では、絵文字の幅が端末で違っても、場所を取る幅を変えない。
+                    isCompactEditHeader
+                      ? "w-5 h-5 flex flex-shrink-0 items-center justify-center"
+                      : "p-0.5"
+                  } ${isExpanded ? "bg-slate-200 dark:bg-slate-700" : ""}`}
+                  title="備考を表示"
+                >
+                  {hasWarningRemarks ? "⚠️" : "💬"}
+                </button>
+              );
+            })()
+          : null;
+
       // カードと見出しは同じスペース移動の可否を使う。
       const moveState = spaceMoveStates.get(group.items[0].id);
       const canMoveGroupUp = moveState?.canMoveUp ?? false;
@@ -4030,7 +4098,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                   )}
                   <GripVerticalIcon
                     className={
-                      layoutMode === "smartphone" ? "w-4 h-4 mx-1" : "w-5 h-5"
+                      layoutMode !== "smartphone"
+                        ? "w-5 h-5"
+                        : isTightControlRow
+                          ? "w-4 h-4"
+                          : "w-4 h-4 mx-1"
                     }
                   />
                   {onMoveItemDown && (
@@ -4050,51 +4122,58 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       />
                     </button>
                   )}
-                  {/* スマホ時：追加ボタンをコントロールバー右端に配置 */}
-                  {layoutMode === "smartphone" && onAddItem && (
+                  {/* スマホ時：備考のアイコンと追加ボタンをコントロールバー右端に配置 */}
+                  {layoutMode === "smartphone" && (
                     <>
                       <div className="flex-1" />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const spaceBlock = group.items[0].block;
-                          const spaceNumber = getBaseNumber(
-                            group.items[0].number,
-                          );
-                          const circles = [
-                            ...new Set(
-                              group.items
-                                .map((item) => item.circle)
-                                .filter(Boolean),
-                            ),
-                          ];
-                          openAddDialog(
-                            spaceBlock,
-                            spaceNumber,
-                            circles,
-                            e.currentTarget,
-                            group.items,
-                          );
-                        }}
-                        className="px-1.5 py-0.5 mr-1 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 rounded transition-colors"
-                        title="このスペースにアイテムを追加"
-                        aria-label="このスペースにアイテムを追加"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
+                      {remarksToggle}
+                      {onAddItem && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const spaceBlock = group.items[0].block;
+                            const spaceNumber = getBaseNumber(
+                              group.items[0].number,
+                            );
+                            const circles = [
+                              ...new Set(
+                                group.items
+                                  .map((item) => item.circle)
+                                  .filter(Boolean),
+                              ),
+                            ];
+                            openAddDialog(
+                              spaceBlock,
+                              spaceNumber,
+                              circles,
+                              e.currentTarget,
+                              group.items,
+                            );
+                          }}
+                          className={`${
+                            isTightControlRow
+                              ? "p-0.5 flex-shrink-0"
+                              : "px-1.5 py-0.5 mr-1"
+                          } text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 rounded transition-colors`}
+                          title="このスペースにアイテムを追加"
+                          aria-label="このスペースにアイテムを追加"
                         >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M12 4v16m8-8H4"
-                          />
-                        </svg>
-                      </button>
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M12 4v16m8-8H4"
+                            />
+                          </svg>
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -4110,14 +4189,17 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                   <div
                     className={`flex items-center min-w-0 ${layoutMode === "smartphone" ? "gap-1" : "gap-2"}`}
                   >
+                    {!isCompactEditHeader && (
+                      <span
+                        className={`text-xs transition-transform duration-200 flex-shrink-0 ${
+                          group.isCollapsed ? "" : "rotate-90"
+                        }`}
+                      >
+                        &#9654;
+                      </span>
+                    )}
                     <span
-                      className={`text-xs transition-transform duration-200 flex-shrink-0 ${
-                        group.isCollapsed ? "" : "rotate-90"
-                      }`}
-                    >
-                      &#9654;
-                    </span>
-                    <span
+                      data-space-header-name
                       className={`font-bold text-slate-700 dark:text-slate-300 flex-shrink-0 ${
                         layoutMode === "smartphone" ? "text-xs" : "text-sm"
                       }`}
@@ -4154,43 +4236,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                     })()}
                   </div>
                   <div
+                    data-space-header-summary
                     className={`flex items-center flex-shrink-0 ${layoutMode === "smartphone" ? "gap-1" : "gap-2"}`}
                   >
-                    {/* スマホ折りたたみ時：備考を💬/⚠️アイコンで表示 */}
-                    {layoutMode === "smartphone" &&
-                      group.isCollapsed &&
-                      (() => {
-                        const remarksItems = group.items.filter(
-                          (item) => item.remarks,
-                        );
-                        if (remarksItems.length === 0) return null;
-                        const hasWarningRemarks = remarksItems.some(
-                          (item) =>
-                            item.remarks.includes("委託無") ||
-                            item.remarks.includes("優先"),
-                        );
-                        const isExpanded = expandedRemarks.has(group.groupKey);
-                        return (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setExpandedRemarks((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(group.groupKey)) {
-                                  next.delete(group.groupKey);
-                                } else {
-                                  next.add(group.groupKey);
-                                }
-                                return next;
-                              });
-                            }}
-                            className={`text-sm leading-none p-0.5 rounded hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors ${isExpanded ? "bg-slate-200 dark:bg-slate-700" : ""}`}
-                            title="備考を表示"
-                          >
-                            {hasWarningRemarks ? "⚠️" : "💬"}
-                          </button>
-                        );
-                      })()}
+                    {/* 上段が無いとき（実行モード）は、備考のアイコンをここへ置く */}
+                    {!isCompactEditHeader && remarksToggle}
                     {/* 実行モード折りたたみ時：購入状態サマリー（色付き） */}
                     {viewMode === "execute" &&
                       group.isCollapsed &&
@@ -4245,14 +4295,18 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                           </span>
                         );
                       })()}
-                    {/* 件数表示（全モード共通） */}
-                    <span
-                      className={`text-slate-500 dark:text-slate-400 ${
-                        layoutMode === "smartphone" ? "text-[10px]" : "text-xs"
-                      }`}
-                    >
-                      {group.items.length}件
-                    </span>
+                    {/* 件数表示（スマホの編集モードで畳んだ見出しは、2件以上のときだけ） */}
+                    {(!isCompactEditHeader || group.items.length >= 2) && (
+                      <span
+                        className={`text-slate-500 dark:text-slate-400 ${
+                          layoutMode === "smartphone"
+                            ? "text-[10px]"
+                            : "text-xs"
+                        }`}
+                      >
+                        {group.items.length}件
+                      </span>
+                    )}
                     {group.isCollapsed &&
                       viewMode !== "execute" &&
                       (() => {

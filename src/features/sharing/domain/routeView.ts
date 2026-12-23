@@ -29,6 +29,11 @@ export interface ViewedRoute {
    * here, or with a block or number the map of the day does not have.
    */
   missingItemCount: number;
+  /**
+   * Items of the route another member took over from this one: left out of
+   * the list and of the line (SHR-TAKE-019). The route itself is not changed.
+   */
+  takenOverCount: number;
   /** When the server took the route (milliseconds); null when not known. */
   updatedAt: number | null;
 }
@@ -53,9 +58,20 @@ export function toViewedRoute(
     items: readonly ShoppingItem[];
     mapData: DayMapData | null;
     hallDefinitions: Readonly<Record<string, readonly HallDefinition[]>>;
+    /** The items somebody took over from the member of the route. */
+    takenOver?: ReadonlySet<string>;
   },
 ): ViewedRoute {
-  const byId = new Map(context.items.map((item) => [item.id, item]));
+  const known = new Map(context.items.map((item) => [item.id, item]));
+  const taken = context.takenOver;
+  const takenOverCount = taken
+    ? route.itemIds.filter((itemId) => known.has(itemId) && taken.has(itemId))
+        .length
+    : 0;
+  // What is drawn: the items this device has, without the ones taken over.
+  const byId = takenOverCount
+    ? new Map([...known].filter(([itemId]) => !taken?.has(itemId)))
+    : known;
   const group = (shared: SharedHallGroup): string =>
     encodeHallGroup({
       hall: shared.hall
@@ -64,7 +80,8 @@ export function toViewedRoute(
       priority: shared.priority,
     });
   const executeItemIds = route.itemIds.filter((itemId) => byId.has(itemId));
-  let missingItemCount = route.itemIds.length - executeItemIds.length;
+  let missingItemCount =
+    route.itemIds.length - executeItemIds.length - takenOverCount;
   if (context.mapData)
     for (const itemId of executeItemIds) {
       const item = byId.get(itemId)!;
@@ -81,6 +98,7 @@ export function toViewedRoute(
       })),
     },
     missingItemCount,
+    takenOverCount,
     updatedAt: route.updatedAt ?? null,
   };
 }

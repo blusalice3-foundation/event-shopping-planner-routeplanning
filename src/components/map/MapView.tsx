@@ -18,6 +18,9 @@ import {
 } from "../../types/map";
 import { ShoppingItem } from "../../types/item";
 import MapCanvas from "./MapCanvas";
+import MapRouteLayerCalculation, {
+  type MapRouteLayerResult,
+} from "./MapRouteLayerCalculation";
 import CellItemsPopup from "./CellItemsPopup";
 import { selectMapCellItems } from "./mapCellItems";
 import { createLocationResolver } from "../../features/consistency/domain/membership";
@@ -46,6 +49,15 @@ import { useRouteCalculation } from "../../features/map/routing/useRouteCalculat
 import { buildSelectedHallRouteMapData } from "../../utils/mapRouteMapData";
 import { createRouteInsertMapSnapshots } from "./mapViewRouteCalculations";
 import {
+  MAP_ROUTE_INSERT_AFTER_LABEL,
+  MAP_ROUTE_INSERT_BEFORE_LABEL,
+  MAP_ROUTE_INSERT_HINT_TEXT,
+  MAP_ROUTE_INSERT_SIDE_CANCEL_LABEL,
+  findMapSmartInsertSideAnchor,
+  mapRouteInsertSideCandidateLabel,
+  mapRouteInsertSideHintText,
+  mapRouteInsertSideText,
+  mapRouteInsertVisitLabel,
   validateMapSmartInsert,
   createNearbyVisitSelector,
 } from "../../utils/mapSmartInsert";
@@ -113,6 +125,13 @@ type MapRouteInsertPendingState = {
   message: string;
   errorMessage: string | null;
   duplicateCandidates: RouteInsertAnchorCandidate[];
+  /**
+   * 番号を押したときに、前か後かを聞く訪問先（追加対象と同じホール・優先度の、
+   * 順路でいちばん先の訪問先）。ほかの番号は、押すとすぐ後へ入る。
+   */
+  sideAnchorItemId: string | null;
+  /** 前か後かを聞いている訪問先。聞いていないときは null。 */
+  sideQuestion: { itemId: string; label: string } | null;
 } | null;
 
 interface MapViewProps {
@@ -207,7 +226,26 @@ interface MapViewProps {
   /** その一覧の見出しの下に出す説明（件数、最後に更新された時刻など）。 */
   visitListNote?: string;
   onVisitListClose?: () => void;
+  /**
+   * 共有: 全員の回る順番を一度に描く（SHR-ROUTE-010）。この地図の経路（`executeModeItemIds`。
+   * 自分のもの）を `self` の描き方で、`others` の経路を一緒に描く。`others` には、経路がまだ
+   * 無い人も、空の実行リストで入れる（線をずらす位置を、人ごとに固定するため）。
+   */
+  routeLayers?: {
+    readonly self: { readonly color: string; readonly mark: string };
+    readonly others: readonly {
+      readonly ownerId: string;
+      readonly color: string;
+      readonly mark: string;
+      readonly pattern: number;
+      readonly executeItemIds: readonly string[];
+      readonly hallOrder: readonly string[];
+    }[];
+  } | null;
 }
+
+const NO_ROUTE_LAYER_RESULTS: ReadonlyMap<string, MapRouteLayerResult> =
+  new Map();
 
 const MapView: React.FC<MapViewProps> = ({
   mapData,
@@ -259,6 +297,7 @@ const MapView: React.FC<MapViewProps> = ({
   visitListHeading = null,
   visitListNote,
   onVisitListClose,
+  routeLayers = null,
 }) => {
   const { begin, isCurrent, isVisible, transfer, invalidate } =
     useMapPopupSession(operationScope);
@@ -1157,6 +1196,10 @@ const MapView: React.FC<MapViewProps> = ({
         filteredMapData,
         routeResolutionMapData,
       );
+      const sideAnchor = findMapSmartInsertSideAnchor({
+        routePoints: existingRoutePointsAtStart,
+        pendingPoints: pendingMapPointsAtStart,
+      });
       const nextPending: MapRouteInsertPendingState = {
         session,
         itemIds: [...itemIds],
@@ -1167,9 +1210,13 @@ const MapView: React.FC<MapViewProps> = ({
         pendingMapPoints: pendingMapPointsAtStart,
         validationPoints: validationPointsAtStart,
         pendingHallVisitEntries: pendingHallVisitEntriesAtStart,
-        message: "ルート線または番号をクリックしてください",
+        message: sideAnchor
+          ? `${MAP_ROUTE_INSERT_HINT_TEXT}${mapRouteInsertSideHintText(sideAnchor.order + 1)}`
+          : MAP_ROUTE_INSERT_HINT_TEXT,
         errorMessage: null,
         duplicateCandidates: [],
+        sideAnchorItemId: sideAnchor?.itemId ?? null,
+        sideQuestion: null,
       };
       mapRouteInsertPendingRef.current = nextPending;
       setMapRouteInsertPending(nextPending);
@@ -1864,13 +1911,17 @@ const MapView: React.FC<MapViewProps> = ({
     onVisitListClose?.();
   }, [onVisitListClose]);
 
-  const insertPendingItemsAfterAnchor = useCallback(
-    (itemIds: string[], anchorItemId: string): boolean => {
+  const insertPendingItemsAtAnchor = useCallback(
+    (
+      itemIds: string[],
+      anchorItemId: string,
+      position: "before" | "after",
+    ): boolean => {
       if (itemIds.length > 1) {
         if (!onBatchAddToExecuteListAtPosition) return false;
         return (
           normalizeInsertedItemIds(
-            onBatchAddToExecuteListAtPosition(itemIds, anchorItemId, "after"),
+            onBatchAddToExecuteListAtPosition(itemIds, anchorItemId, position),
             itemIds,
           ) !== null
         );
@@ -1880,7 +1931,7 @@ const MapView: React.FC<MapViewProps> = ({
       if (!itemId || !onAddToExecuteListAtPosition) return false;
       return (
         normalizeInsertedItemIds(
-          onAddToExecuteListAtPosition(itemId, anchorItemId, "after"),
+          onAddToExecuteListAtPosition(itemId, anchorItemId, position),
           [itemId],
         ) !== null
       );
@@ -1892,22 +1943,31 @@ const MapView: React.FC<MapViewProps> = ({
     ],
   );
 
-  const applyMapRouteInsertAfter = useCallback(
-    (anchorItemId: string, session: MapPopupSession) => {
+  const applyMapRouteInsert = useCallback(
+    (
+      anchorItemId: string,
+      session: MapPopupSession,
+      position: "before" | "after",
+    ) => {
       if (!isCurrent(session, "relay")) return;
       const pending = mapRouteInsertPendingRef.current;
       if (!pending || pending.session.id !== session.id) return;
-
-      if (!executeModeItemIds.includes(anchorItemId)) {
+      // 断るときは、理由だけを残し、選びかけの一覧と前後の質問は閉じる。
+      const refuse = (errorMessage: string) =>
         setMapRouteInsertPending((prev) =>
           prev
             ? {
                 ...prev,
-                errorMessage:
-                  "選択した基準アイテムが現在の実行リストにありません。別のルート線または番号を選んでください。",
+                errorMessage,
                 duplicateCandidates: [],
+                sideQuestion: null,
               }
             : prev,
+        );
+
+      if (!executeModeItemIds.includes(anchorItemId)) {
+        refuse(
+          "選択した基準アイテムが現在の実行リストにありません。別のルート線または番号を選んでください。",
         );
         return;
       }
@@ -1916,15 +1976,8 @@ const MapView: React.FC<MapViewProps> = ({
         executeModeItemIds.includes(id),
       );
       if (alreadyInsertedPendingIds.length > 0) {
-        setMapRouteInsertPending((prev) =>
-          prev
-            ? {
-                ...prev,
-                errorMessage:
-                  "追加対象が現在の実行リストに既にあります。キャンセルして最新の状態からやり直してください。",
-                duplicateCandidates: [],
-              }
-            : prev,
+        refuse(
+          "追加対象が現在の実行リストに既にあります。キャンセルして最新の状態からやり直してください。",
         );
         return;
       }
@@ -1935,32 +1988,18 @@ const MapView: React.FC<MapViewProps> = ({
         routePoints: pending.validationPoints,
       });
       if (!validation.ok) {
-        setMapRouteInsertPending((prev) =>
-          prev
-            ? {
-                ...prev,
-                errorMessage: validation.message,
-                duplicateCandidates: [],
-              }
-            : prev,
-        );
+        refuse(validation.message);
         return;
       }
 
-      const inserted = insertPendingItemsAfterAnchor(
+      const inserted = insertPendingItemsAtAnchor(
         pending.itemIds,
         anchorItemId,
+        position,
       );
       if (!inserted) {
-        setMapRouteInsertPending((prev) =>
-          prev
-            ? {
-                ...prev,
-                errorMessage:
-                  "位置指定追加が現在利用できません。キャンセルして最新の状態からやり直してください。",
-                duplicateCandidates: [],
-              }
-            : prev,
+        refuse(
+          "位置指定追加が現在利用できません。キャンセルして最新の状態からやり直してください。",
         );
         return;
       }
@@ -1973,28 +2012,69 @@ const MapView: React.FC<MapViewProps> = ({
     [
       applyPendingHallVisitEntries,
       executeModeItemIds,
-      insertPendingItemsAfterAnchor,
+      insertPendingItemsAtAnchor,
       isCurrent,
       invalidate,
     ],
+  );
+
+  /**
+   * 番号（または重なった訪問先の一覧）で選んだ訪問先へ入れる。前か後かを聞く訪問先
+   * （`sideAnchorItemId`）のときは、入れずに聞く。ほかの訪問先は、すぐ後へ入れる。
+   */
+  const chooseMapRouteInsertVisit = useCallback(
+    (anchorItemId: string, session: MapPopupSession) => {
+      if (!isCurrent(session, "relay")) return;
+      const pending = mapRouteInsertPendingRef.current;
+      if (!pending || pending.session.id !== session.id) return;
+      if (pending.sideAnchorItemId !== anchorItemId) {
+        applyMapRouteInsert(anchorItemId, session, "after");
+        return;
+      }
+      const point = pending.existingRoutePointsAtStart.find(
+        (entry) => entry.itemId === anchorItemId,
+      );
+      const item = itemsById.get(anchorItemId);
+      const label = mapRouteInsertVisitLabel(
+        (point?.order ?? 0) + 1,
+        item ? `${item.block}-${item.number}` : "",
+      );
+      setMapRouteInsertPending((prev) =>
+        prev
+          ? {
+              ...prev,
+              errorMessage: null,
+              duplicateCandidates: [],
+              sideQuestion: { itemId: anchorItemId, label },
+            }
+          : prev,
+      );
+    },
+    [applyMapRouteInsert, isCurrent, itemsById],
   );
 
   const buildDuplicateAnchorCandidates = useCallback(
     (
       hitCandidates: Array<{ itemId: string; order: number }>,
       routePointsAtStart: MapRoutePoint[],
+      sideAnchorItemId: string | null,
     ): RouteInsertAnchorCandidate[] => {
       const pointByItemId = new Map(
         routePointsAtStart.map((point) => [point.itemId, point]),
       );
       return hitCandidates.map((candidate) => {
         const point = pointByItemId.get(candidate.itemId);
+        const label =
+          point?.anchorLabel ??
+          `${candidate.order + 1}. ${candidate.itemId} の後`;
         return {
           itemId: candidate.itemId,
           order: candidate.order,
+          // 前か後かを聞く訪問先は、選んでもすぐには入らない。
           label:
-            point?.anchorLabel ??
-            `${candidate.order + 1}. ${candidate.itemId} の後`,
+            candidate.itemId === sideAnchorItemId
+              ? mapRouteInsertSideCandidateLabel(label)
+              : label,
         };
       });
     },
@@ -2015,20 +2095,22 @@ const MapView: React.FC<MapViewProps> = ({
                 duplicateCandidates: buildDuplicateAnchorCandidates(
                   hit.duplicateCandidates,
                   prev.existingRoutePointsAtStart,
+                  prev.sideAnchorItemId,
                 ),
+                sideQuestion: null,
               }
             : prev,
         );
         return;
       }
 
-      applyMapRouteInsertAfter(
-        hit.type === "marker" ? hit.itemId : hit.fromItemId,
-        session,
-      );
+      // 線は、その間（手前の訪問先の後）へ入る。番号は、訪問先によって前後を聞く。
+      if (hit.type === "marker") chooseMapRouteInsertVisit(hit.itemId, session);
+      else applyMapRouteInsert(hit.fromItemId, session, "after");
     },
     [
-      applyMapRouteInsertAfter,
+      applyMapRouteInsert,
+      chooseMapRouteInsertVisit,
       buildDuplicateAnchorCandidates,
       mapRouteInsertPending?.session,
       isCurrent,
@@ -2047,13 +2129,22 @@ const MapView: React.FC<MapViewProps> = ({
               ...prev,
               errorMessage: null,
               duplicateCandidates: [],
-              message: "ルート線または番号をクリックしてください",
+              sideQuestion: null,
             }
           : prev,
       );
     },
     [mapRouteInsertPending?.session, isCurrent],
   );
+
+  /** 「やめる」：前後の質問だけを閉じる。選択モードは続く。 */
+  const closeMapRouteInsertSideQuestion = useCallback(() => {
+    const session = mapRouteInsertPending?.session;
+    if (!session || !isCurrent(session, "relay")) return;
+    setMapRouteInsertPending((prev) =>
+      prev ? { ...prev, sideQuestion: null } : prev,
+    );
+  }, [mapRouteInsertPending?.session, isCurrent]);
 
   const cancelMapRouteInsertSelection = useCallback(() => {
     const session = mapRouteInsertPending?.session;
@@ -2082,6 +2173,50 @@ const MapView: React.FC<MapViewProps> = ({
   const routeSegmentsForCanvas =
     activeMapRouteInsertPending?.existingRouteSegmentsAtStart ??
     displayRouteSegments;
+  // 共有: 一緒に描く、他の人の経路。経路ごとの計算（`MapRouteLayerCalculation`）の結果を集める。
+  const [routeLayerResults, setRouteLayerResults] = useState(
+    NO_ROUTE_LAYER_RESULTS,
+  );
+  const handleRouteLayerResult = useCallback(
+    (ownerId: string, result: MapRouteLayerResult | null) => {
+      setRouteLayerResults((previous) => {
+        const current = previous.get(ownerId);
+        if (
+          result === null
+            ? !current
+            : current?.points === result.points &&
+              current.segments === result.segments
+        )
+          return previous;
+        const next = new Map(previous);
+        if (result) next.set(ownerId, result);
+        else next.delete(ownerId);
+        return next;
+      });
+    },
+    [],
+  );
+  const routeLayersForCanvas = useMemo(
+    () =>
+      routeLayers
+        ? {
+            self: routeLayers.self,
+            slotCount: routeLayers.others.length + 1,
+            others: routeLayers.others.map((layer) => {
+              const result = routeLayerResults.get(layer.ownerId);
+              return {
+                key: layer.ownerId,
+                color: layer.color,
+                mark: layer.mark,
+                pattern: layer.pattern,
+                points: result?.points ?? [],
+                segments: result?.segments ?? [],
+              };
+            }),
+          }
+        : null,
+    [routeLayerResults, routeLayers],
+  );
   const mapDataForCanvas =
     activeMapRouteInsertPending?.canvasMapDataAtStart ?? filteredMapData;
   const routeInsertMissMapDataForCanvas =
@@ -2172,20 +2307,6 @@ const MapView: React.FC<MapViewProps> = ({
           </label>
         </div>
       )}
-      <div className="absolute bottom-4 left-4 z-10 flex flex-col items-start gap-2">
-        <button
-          type="button"
-          onClick={() => setFitContentRequest((value) => value + 1)}
-          aria-label="マップ全体を表示"
-          title="マップ全体を表示"
-          className="min-h-11 touch-manipulation select-none rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 shadow-md [-webkit-tap-highlight-color:transparent] hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          全体
-        </button>
-        <div className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm shadow-md text-slate-700 dark:text-slate-300 select-none">
-          {zoomLevel}%
-        </div>
-      </div>
       {visitMergeNotice && (
         <div
           role="status"
@@ -2228,7 +2349,7 @@ const MapView: React.FC<MapViewProps> = ({
                   key={`${candidate.itemId}-${candidate.order}`}
                   type="button"
                   onClick={() =>
-                    applyMapRouteInsertAfter(
+                    chooseMapRouteInsertVisit(
                       candidate.itemId,
                       activeMapRouteInsertPending.session,
                     )
@@ -2242,6 +2363,21 @@ const MapView: React.FC<MapViewProps> = ({
           </div>
         )}
       <div className="relative min-h-0 flex-1">
+        {/* 全体表示と倍率。地図の領域の左下に置く（下に前後の質問が出たら、その上へ寄る）。 */}
+        <div className="absolute bottom-4 left-4 z-10 flex flex-col items-start gap-2">
+          <button
+            type="button"
+            onClick={() => setFitContentRequest((value) => value + 1)}
+            aria-label="マップ全体を表示"
+            title="マップ全体を表示"
+            className="min-h-11 touch-manipulation select-none rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 shadow-md [-webkit-tap-highlight-color:transparent] hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            全体
+          </button>
+          <div className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm shadow-md text-slate-700 dark:text-slate-300 select-none">
+            {zoomLevel}%
+          </div>
+        </div>
         {/* Map canvas */}
         <MapCanvas
           mapData={mapDataForCanvas}
@@ -2287,8 +2423,65 @@ const MapView: React.FC<MapViewProps> = ({
           numberCellOutlineStyle={numberCellOutlineStyle}
           memberPlacements={memberPlacements}
           memberPlacementOwnItemIds={memberPlacementOwnItemIds}
+          routeLayers={routeLayersForCanvas}
         />
+        {routeLayers?.others.map((layer) => (
+          <MapRouteLayerCalculation
+            key={layer.ownerId}
+            layer={layer}
+            items={filteredItems}
+            mapData={filteredMapData}
+            pathfindingMapData={displayRoutePathfindingMapData}
+            hallDefinitions={halls}
+            dayName={mapDayName || normalizeDisplayText(mapName)}
+            selectedHallId={selectedHallId}
+            enabled={includeDisplayRoute}
+            onResult={handleRouteLayerResult}
+          />
+        ))}
       </div>
+      {/* 番号の前か後かの質問。地図の下に置き、押した直後に地図が動かないようにする。 */}
+      {activeMapRouteInsertPending?.sideQuestion && (
+        <div
+          data-testid="map-route-insert-side"
+          className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-800"
+        >
+          <span className="font-medium text-slate-900 dark:text-slate-100">
+            {mapRouteInsertSideText(
+              activeMapRouteInsertPending.sideQuestion.label,
+            )}
+          </span>
+          {(["before", "after"] as const).map((position) => (
+            <button
+              key={position}
+              type="button"
+              data-route-insert-side={position}
+              onClick={() => {
+                const question = activeMapRouteInsertPending.sideQuestion;
+                if (!question) return;
+                applyMapRouteInsert(
+                  question.itemId,
+                  activeMapRouteInsertPending.session,
+                  position,
+                );
+              }}
+              className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700"
+            >
+              {position === "before"
+                ? MAP_ROUTE_INSERT_BEFORE_LABEL
+                : MAP_ROUTE_INSERT_AFTER_LABEL}
+            </button>
+          ))}
+          <button
+            type="button"
+            data-route-insert-side="cancel"
+            onClick={closeMapRouteInsertSideQuestion}
+            className="rounded bg-slate-100 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200"
+          >
+            {MAP_ROUTE_INSERT_SIDE_CANCEL_LABEL}
+          </button>
+        </div>
+      )}
       {/* Cell detail popup */}
       {popupState.isOpen &&
         popupSession &&
