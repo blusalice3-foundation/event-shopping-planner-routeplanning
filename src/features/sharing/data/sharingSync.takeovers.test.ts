@@ -260,7 +260,7 @@ describe("taking a paused member's items over", () => {
 
     expect(about(third, /引き継ぎました/)).toHaveLength(1);
     expect(about(third, /引き継ぎました/)[0]).toMatch(
-      /残り1件を引き継ぎました。まだ1件あります。$/,
+      /残り1件を引き継ぎました。引き継がれていない残りは、あと1件です。$/,
     );
     expect(about(host, /引き継ぎました/)[0]).toMatch(
       /^.+が、あなたの.+残り1件/,

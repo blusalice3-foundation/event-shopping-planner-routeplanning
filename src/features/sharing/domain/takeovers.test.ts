@@ -693,13 +693,15 @@ describe("the notices of a takeover (SHR-TAKE-022)", () => {
     expect(texts([], nine, C)).toEqual([
       {
         announce: true,
-        text: "ぶんさんが、あおいさんの1日目の残り9件を引き継ぎました。まだ5件あります。",
+        text: "ぶんさんが、あおいさんの1日目の残り9件を引き継ぎました。引き継がれていない残りは、あと5件です。",
       },
     ]);
     expect(texts([], nine, A)[0].text).toBe(
-      "ぶんさんが、あなたの1日目の残り9件を引き継ぎました。まだ5件あります。",
+      "ぶんさんが、あなたの1日目の残り9件を引き継ぎました。引き継がれていない残りは、あと5件です。",
     );
-    expect(texts([], nine, C, 0)[0].text).toMatch(/残りは、ありません。$/);
+    expect(texts([], nine, C, 0)[0].text).toMatch(
+      /引き継ぎました。これで、全部引き継がれました。$/,
+    );
     expect(texts([], nine, C, null)[0].text).toMatch(/引き継ぎました。$/);
     // Whoever took them over, and the same list again: nothing.
     expect(texts([], nine, B)).toEqual([]);

@@ -41,7 +41,7 @@ export const PAUSE_NO_DAY_NOTE =
   "日を表示しているときに、その日を中断にできます。";
 /** Said when the day on the screen is not one the room shares. */
 export const PAUSE_DAY_NOT_SHARED_TEXT =
-  "この日は、共有している日ごとの設定に無いため、中断にできません。";
+  "この日は、まだルームで共有されていないため、中断にできません。ホストの端末が通信できるときに、共有されます。";
 /** Said when the member is no longer in the room. */
 export const PAUSE_MEMBER_GONE_TEXT =
   "このメンバーは、ルームにいないため、中断にできません。";

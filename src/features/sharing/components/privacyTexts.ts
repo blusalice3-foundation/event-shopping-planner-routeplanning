@@ -27,7 +27,7 @@ export const HANDOFF_PRIVACY =
  * (SHR-TAKE-001, SHR-TAKE-008). The wording is a draft (SHR-DEC-204).
  */
 export const TAKEOVER_PRIVACY =
-  "巡回を中断したメンバーの印（誰が、誰に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。";
+  "巡回を中断した参加者の印（誰が、誰に、どの日に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。";
 
 /**
  * Any member can mark another one as paused, and the rest of a paused

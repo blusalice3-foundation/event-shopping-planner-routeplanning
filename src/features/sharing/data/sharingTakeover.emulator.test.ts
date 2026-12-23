@@ -575,10 +575,10 @@ describe.skipIf(!emulatorHost)("takeovers under the real rules", () => {
           "item-1",
         ]);
         expect(textsOf(c, roomId)).toContain(
-          `めんばーさんが、ほすとさんの${DAY}の残り2件を引き継ぎました。残りは、ありません。`,
+          `めんばーさんが、ほすとさんの${DAY}の残り2件を引き継ぎました。これで、全部引き継がれました。`,
         );
         expect(textsOf(a, roomId)).toContain(
-          `めんばーさんが、あなたの${DAY}の残り2件を引き継ぎました。残りは、ありません。`,
+          `めんばーさんが、あなたの${DAY}の残り2件を引き継ぎました。これで、全部引き継がれました。`,
         );
         for (const device of [a, b, c])
           expect(device.room().handoffs?.paused).toEqual([

@@ -84,7 +84,7 @@ test("a member with a list that is not done leaves, or is taken out", async ({
   await memberRoom.getByRole("button", { name: "退出する" }).click();
   const leaveNote = panelOf(member.page).getByTestId("sharing-confirm-note");
   await expect(leaveNote).toHaveText(
-    `引き継がれていない残りが2件あります（${DAY}）。退出すると、あなたの回る順番と中断の印はサーバーから消え、ほかのメンバーは、この残りを引き継げなくなります。${DAY}の残り2件を引き継いでもらうには、退出せずに「中断する」を選んでください。`,
+    `引き継がれていない残りが2件あります（${DAY}）。退出すると、ほかの参加者は、この残りを引き継げなくなります。${DAY}の残り2件を引き継いでもらうには、退出せずに「中断する」を選んでください。`,
   );
   const pauseInstead = panelOf(member.page).getByTestId("sharing-leave-pause");
   await expect(pauseInstead).toHaveText("中断する");
@@ -110,7 +110,7 @@ test("a member with a list that is not done leaves, or is taken out", async ({
   await member.page.keyboard.press("Enter");
   const paused = panelOf(member.page).getByTestId("sharing-leave-paused");
   await expect(paused).toHaveText(
-    `${DAY}を、中断にしました。退出は、していません。ほかのメンバーが、あなたの残りを引き継げます。戻ったら、「中断を外す」を押してください。`,
+    `${DAY}を、中断にしました。退出は、していません。ほかの参加者が、あなたの残りを引き継げます。戻ったら、「中断を外す」を押してください。`,
     { timeout: 30_000 },
   );
   await expect(paused).not.toHaveAttribute("role", /.*/);
@@ -151,7 +151,7 @@ test("a member with a list that is not done leaves, or is taken out", async ({
     name: "参加者を外す確認",
   });
   await expect(removeConfirm.getByTestId("sharing-confirm-note")).toHaveText(
-    `「${MEMBER_NAME}」さんの残りのうち、引き継がれていないものが2件あります（${DAY}）。外すと、ほかのメンバーは、この残りを引き継げなくなります。`,
+    `「${MEMBER_NAME}」さんの残りのうち、引き継がれていないものが2件あります（${DAY}）。外すと、ほかの参加者は、この残りを引き継げなくなります。`,
     { timeout: 30_000 },
   );
   await shot(host.page, "04-remove-question");

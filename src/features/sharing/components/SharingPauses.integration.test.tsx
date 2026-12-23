@@ -749,7 +749,7 @@ describe("the notices of a takeover (SHR-TAKE-022)", () => {
     // Two records, one notice with the number.
     expect(taken).toHaveLength(1);
     expect(taken[0]).toBe(
-      `メンバー1さんが、ホストさんの${DAY}の残り2件を引き継ぎました。残りは、ありません。`,
+      `メンバー1さんが、ホストさんの${DAY}の残り2件を引き継ぎました。これで、全部引き継がれました。`,
     );
     expect(openPanel()).toHaveTextContent(taken[0]!);
 

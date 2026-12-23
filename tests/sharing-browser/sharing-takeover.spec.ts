@@ -238,7 +238,7 @@ test("a member takes over what is left of a paused member's list", async ({
   // next to it.
   for (const block of [keep, reorder])
     await expect(block.getByTestId("sharing-takeover-steps")).toHaveText(
-      "歩く距離の目安：約1マス",
+      "歩く距離の目安：約1セル分",
       { timeout: 15_000 },
     );
   const start = dialog.getByTestId("sharing-takeover-start");
@@ -282,7 +282,7 @@ test("a member takes over what is left of a paused member's list", async ({
   await dialog.getByTestId("sharing-takeover-start-pick").click();
   await expect(routeMap).toHaveAttribute("data-route-picking", "true");
   await expect(routeMap).toContainText(
-    "歩き始める場所にするマスを、押してください。",
+    "歩き始める場所にするセルを、押してください。",
   );
   await shot(member.page, "04e-method-pick-start");
   // The space of 東A-01a (row 2, column 2 of the map).
@@ -299,7 +299,7 @@ test("a member takes over what is left of a paused member's list", async ({
   );
   // From there the taken visit comes first: no step to it, one to the next.
   await expect(keep.getByTestId("sharing-takeover-steps")).toHaveText(
-    "歩く距離の目安：約1マス",
+    "歩く距離の目安：約1セル分",
     { timeout: 15_000 },
   );
   await expect(
@@ -328,7 +328,7 @@ test("a member takes over what is left of a paused member's list", async ({
     .toEqual(["item-1", "item-2"]);
   await expect(noticeToast(third.page)).toContainText(
     new RegExp(
-      `${MEMBER_NAME}さんが、${HOLDER}の.*残り1件を引き継ぎました。まだ1件あります。`,
+      `${MEMBER_NAME}さんが、${HOLDER}の.*残り1件を引き継ぎました。引き継がれていない残りは、あと1件です。`,
     ),
     { timeout: 30_000 },
   );
@@ -410,7 +410,7 @@ test("a member takes over what is left of a paused member's list", async ({
     await insidePhone(methodBlock(phone, value));
     await expect(
       methodBlock(phone, value).getByTestId("sharing-takeover-steps"),
-    ).toHaveText("歩く距離の目安：約4マス", { timeout: 15_000 });
+    ).toHaveText("歩く距離の目安：約4セル分", { timeout: 15_000 });
   }
   await insidePhone(phone.getByTestId("sharing-takeover-start-pick"));
   // One hall only: there is no order of the halls to choose.
@@ -456,7 +456,7 @@ test("a member takes over what is left of a paused member's list", async ({
       "item-3": `accepted:${thirdUid}`,
     });
 
-  // ── ほかの人の画面：通知、取得済み、アイコンの印 ─────────────────────
+  // ── ほかの人の画面：通知、引継済、アイコンの印 ─────────────────────
   await expect(noticeToast(host.page)).toContainText(
     /残り2件を引き継ぎました/,
     {

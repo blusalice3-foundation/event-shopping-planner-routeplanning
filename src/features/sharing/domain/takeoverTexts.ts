@@ -51,8 +51,8 @@ const takenText = (
   (untaken === null
     ? ""
     : untaken === 0
-      ? "残りは、ありません。"
-      : `まだ${untaken}件あります。`);
+      ? "これで、全部引き継がれました。"
+      : `引き継がれていない残りは、あと${untaken}件です。`);
 
 const returnedText = (
   taker: string,
@@ -204,7 +204,7 @@ export const TAKEOVER_ROUTE_LABEL = "このルートを引き継ぐ";
 export const takeoverTitleText = (holder: string, dayKey: string): string =>
   `${holder}の${dayKey}の残りを引き継ぐ`;
 export const TAKEOVER_LEAD_TEXT =
-  "引き継ぐアイテムを選んでください。引き継いだアイテムは、あなたの実行リストへ入り、ほかのメンバーには「取得済み」と表示されます。";
+  "引き継ぐアイテムを選んでください。引き継いだアイテムは、あなたの実行リストへ入り、ほかのメンバーには「引継済」と表示されます。";
 /** `updated`, `seen`: the times as the screens write them ("10:42", "不明"). */
 export const takeoverTimesText = (
   holder: string,
@@ -222,11 +222,11 @@ export const takeoverHallLabel = (
   free: number,
   taken: number,
 ): string =>
-  `${name} ${free}件${taken > 0 ? `（ほかに、取得済み${taken}件）` : ""}`;
+  `${name} ${free}件${taken > 0 ? `（ほかに、引継済${taken}件）` : ""}`;
 export const takeoverHallToggleLabel = (name: string): string =>
   `${name}のアイテムを表示`;
 export const takeoverTakenText = (taker: string): string =>
-  `取得済み（${taker}）`;
+  `引継済（${taker}）`;
 export const TAKEOVER_OFFERED_TEXT =
   "受け渡しの申し出があるので、引き継ぎでは飛ばします";
 export const takeoverSelectedText = (count: number): string =>
@@ -243,7 +243,7 @@ export const takeoverUndoneText = (count: number): string =>
 export const TAKEOVER_UNDO_NOTE_TEXT =
   "実行リストか購入状態を変えるまで、元に戻せます。";
 export const TAKEOVER_MAP_HINT_TEXT =
-  "マスを押すと、そのスペースのアイテムを選ぶ・外すができます。番号のあるマスが、選択中です。";
+  "セルを押すと、そのスペースのアイテムを選ぶ・外すができます。番号のあるセルが、選択中です。";
 export const takeoverMapMissingText = (count: number): string =>
   `地図に場所が無いアイテムが${count}件あります（一覧で選べます）。`;
 /** What a press on a space of the map did. */
@@ -254,7 +254,7 @@ export const takeoverMapPressText = (
 ): string =>
   `「${space}」の${count}件を、${chosen ? "選びました" : "外しました"}。`;
 export const takeoverMapNoneText = (space: string): string =>
-  `「${space}」に、引き継げるアイテムはありません（取得済み、または、受け渡しの申し出があります）。`;
+  `「${space}」に、引き継げるアイテムはありません（引継済、または、受け渡しの申し出があります）。`;
 export const TAKEOVER_NO_HALL_TEXT = "ホール未定義";
 export const TAKEOVER_PART_TEXT =
   "ほかのメンバーが先に引き継いだアイテムがあったため、一部だけを引き継ぎました。";
@@ -290,7 +290,7 @@ export const TAKEOVER_CALCULATING_TEXT = "計算中…";
 export const TAKEOVER_ORDER_FAILED_TEXT =
   "入れる順を、計算できませんでした。引き継ぐアイテムは、それぞれのホールの最後へ入れます。";
 export const takeoverStepsText = (steps: number): string =>
-  `歩く距離の目安：約${steps}マス`;
+  `歩く距離の目安：約${steps}セル分`;
 export const takeoverUnreachedText = (count: number): string =>
   `道が見つからない区間が${count}か所あります（距離の目安には、含めていません）。`;
 export const TAKEOVER_UNSETTLED_TEXT =
@@ -346,7 +346,7 @@ export const TAKEOVER_START_UNKNOWN_TEXT =
 export const TAKEOVER_START_PICK_LABEL = "地図で変える";
 export const TAKEOVER_START_RESET_LABEL = "目安へ戻す";
 export const TAKEOVER_START_PICKING_TEXT =
-  "歩き始める場所にするマスを、押してください。";
+  "歩き始める場所にするセルを、押してください。";
 export const TAKEOVER_START_CANCEL_LABEL = "変えない";
 
 /** The halls in the order they are gone through (SHR-DEC-218). */
@@ -383,7 +383,7 @@ export const TAKEOVER_BY_ROUTE_LABEL = "地図で確かめる";
 export const TAKEOVER_ROUTE_HINT_TEXT =
   "番号は、これから回る順です。線は、歩く道の目安です。";
 export const TAKEOVER_ROUTE_START_NOTE_TEXT =
-  "枠で囲んだマスが、歩き始める場所です。";
+  "枠で囲んだセルが、歩き始める場所です。";
 /** Right after a takeover whose order could not be applied at once. */
 export const TAKEOVER_ORDER_LATER_TEXT =
   "入れる順は、反映できませんでした。引き継いだアイテムは、それぞれのホールの最後に入ります。";
@@ -480,7 +480,7 @@ export const takeoverLeaveNote = (
 ): string => {
   const total = untakenTotal(days);
   if (total < 1) return "";
-  return `引き継がれていない残りが${total}件あります（${untakenDaysText(days)}）。退出すると、あなたの回る順番と中断の印はサーバーから消え、ほかのメンバーは、この残りを引き継げなくなります。${
+  return `引き継がれていない残りが${total}件あります（${untakenDaysText(days)}）。退出すると、ほかの参加者は、この残りを引き継げなくなります。${
     pauseDay
       ? `${pauseDay.dayKey}の残り${pauseDay.count}件を引き継いでもらうには、退出せずに「中断する」を選んでください。`
       : ""
@@ -492,7 +492,7 @@ export const TAKEOVER_LEAVE_PAUSE_LABEL = "中断する";
 
 /** Said after the button: the mark is set, and the member is still in the room. */
 export const takeoverLeavePausedText = (dayKey: string): string =>
-  `${dayKey}を、中断にしました。退出は、していません。ほかのメンバーが、あなたの残りを引き継げます。戻ったら、「中断を外す」を押してください。`;
+  `${dayKey}を、中断にしました。退出は、していません。ほかの参加者が、あなたの残りを引き継げます。戻ったら、「中断を外す」を押してください。`;
 
 /**
  * What the question before the host takes a member out adds while items of
@@ -505,5 +505,5 @@ export const takeoverRemoveNote = (
   const total = untakenTotal(days);
   return total < 1
     ? ""
-    : `「${nickname}」さんの残りのうち、引き継がれていないものが${total}件あります（${untakenDaysText(days)}）。外すと、ほかのメンバーは、この残りを引き継げなくなります。`;
+    : `「${nickname}」さんの残りのうち、引き継がれていないものが${total}件あります（${untakenDaysText(days)}）。外すと、ほかの参加者は、この残りを引き継げなくなります。`;
 };

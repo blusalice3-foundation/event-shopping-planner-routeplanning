@@ -59,7 +59,7 @@ describe("the privacy texts about the handoffs", () => {
 describe("the privacy texts about the pause marks and the takeover", () => {
   it("say to both sides who sees the marks and the takeovers, and that others can set the mark", () => {
     expect(TAKEOVER_PRIVACY).toBe(
-      "巡回を中断したメンバーの印（誰が、誰に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。",
+      "巡回を中断した参加者の印（誰が、誰に、どの日に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。",
     );
     expect(PAUSE_BY_OTHERS_PRIVACY).toBe(
       "ほかの参加者は、あなたを「中断」にできます。その間、あなたの実行リストの残りを、ほかの参加者が引き継げます。あなたは、いつでも「中断」を外せます。",

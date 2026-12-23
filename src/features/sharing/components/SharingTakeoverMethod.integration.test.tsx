@@ -159,8 +159,8 @@ describe("while the order is worked out", () => {
 
     // From space 1 (the list's own visit) to space 2: one step.
     expect(steps()).toEqual([
-      "歩く距離の目安：約1マス",
-      "歩く距離の目安：約1マス",
+      "歩く距離の目安：約1セル分",
+      "歩く距離の目安：約1セル分",
     ]);
     expect(confirmButton()).toHaveAttribute("aria-disabled", "false");
     fireEvent.click(confirmButton());

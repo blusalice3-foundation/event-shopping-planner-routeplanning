@@ -490,7 +490,7 @@ export const handoffProposalBlock = (
 
 /** Said when an offer names a day the room's per-day settings do not hold. */
 export const HANDOFF_DAY_NOT_SHARED_TEXT =
-  "この日は、共有している日ごとの設定に無いため、受け渡しできません。";
+  "この日は、まだルームで共有されていないため、受け渡しできません。ホストの端末が通信できるときに、共有されます。";
 /** Said when the item is not (known to be) in the holder's execute list. */
 export const HANDOFF_NOT_IN_LIST_TEXT =
   "このアイテムが、渡す人の実行リストに入っていることを、確かめられませんでした。";

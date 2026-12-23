@@ -1276,7 +1276,7 @@ describe("leaving a room on this device", () => {
       click("退出する");
       expect(confirmGroup()).toHaveTextContent("共有から退出します。");
       expect(note()).toHaveTextContent(
-        "引き継がれていない残りが5件あります（1日目：3件、2日目：2件）。退出すると、あなたの回る順番と中断の印はサーバーから消え、ほかのメンバーは、この残りを引き継げなくなります。1日目の残り3件を引き継いでもらうには、退出せずに「中断する」を選んでください。",
+        "引き継がれていない残りが5件あります（1日目：3件、2日目：2件）。退出すると、ほかの参加者は、この残りを引き継げなくなります。1日目の残り3件を引き継いでもらうには、退出せずに「中断する」を選んでください。",
       );
       expect(pauseButton()).toHaveTextContent("中断する");
       // The focus stays on the answer that changes nothing.
@@ -2045,7 +2045,7 @@ describe("the host stops the invite and takes a member out", () => {
     expect(
       within(confirm()).getByTestId("sharing-confirm-note"),
     ).toHaveTextContent(
-      "「げすと」さんの残りのうち、引き継がれていないものが3件あります（1日目）。外すと、ほかのメンバーは、この残りを引き継げなくなります。",
+      "「げすと」さんの残りのうち、引き継がれていないものが3件あります（1日目）。外すと、ほかの参加者は、この残りを引き継げなくなります。",
     );
     const cancel = within(confirm()).getByRole("button", { name: "やめる" });
     expect(cancel).toHaveFocus();

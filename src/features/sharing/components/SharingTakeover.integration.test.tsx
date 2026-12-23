@@ -569,11 +569,11 @@ describe("choosing what is taken over", () => {
     );
 
     expect(screen.getByTestId("sharing-takeover-hall")).toHaveTextContent(
-      "ホール未定義 2件（ほかに、取得済み1件）",
+      "ホール未定義 2件（ほかに、引継済1件）",
     );
     openHall();
     expect(rowOf("b")).toHaveAttribute("data-item-state", "taken");
-    expect(rowOf("b")).toHaveTextContent(/取得済み（.+さん）/);
+    expect(rowOf("b")).toHaveTextContent(/引継済（.+さん）/);
     expect(within(rowOf("b")).queryByRole("checkbox")).toBeNull();
     expect(count()).toHaveTextContent("選択中 2件");
   });
@@ -780,7 +780,7 @@ describe("choosing where the taken items go", () => {
     );
     expect(stepsOf("keep")).toHaveAttribute("data-steps", "2");
     expect(stepsOf("reorder")).toHaveAttribute("data-steps", "1");
-    expect(stepsOf("reorder")).toHaveTextContent("歩く距離の目安：約1マス");
+    expect(stepsOf("reorder")).toHaveTextContent("歩く距離の目安：約1セル分");
     // `d` has no place on the map.
     expect(screen.getByTestId("sharing-takeover-loose")).toHaveTextContent(
       "地図に場所が無い1件は、それぞれのホールの最後へ入れます。",
