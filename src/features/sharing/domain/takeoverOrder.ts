@@ -121,6 +121,19 @@ export interface TakeoverOrderPlans {
   reorder: TakeoverOrderPlan;
 }
 
+/**
+ * What works both orders out for a screen (`data/takeoverOrderClient.ts`
+ * makes one). Named here so that the screens need not import `data`.
+ */
+export interface TakeoverOrderCalculator {
+  calculate(
+    input: TakeoverOrderInput,
+    grid: WalkGrid,
+  ): Promise<TakeoverOrderPlans>;
+  /** Gives up what is running. */
+  stop(): void;
+}
+
 /** The longest the exchanges of `reorder` go on (design 20.6). */
 export const TAKEOVER_REORDER_BUDGET_MS = 2000;
 

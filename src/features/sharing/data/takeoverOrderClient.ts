@@ -4,10 +4,9 @@
  * its promise rejects with `TakeoverOrderSuperseded`). Where a worker cannot
  * be started, or fails, the order is worked out in this thread instead.
  */
-import type { WalkGrid } from "../domain/takeoverDistances";
 import {
   planTakeoverOrders,
-  type TakeoverOrderInput,
+  type TakeoverOrderCalculator,
   type TakeoverOrderPlans,
 } from "../domain/takeoverOrder";
 import type {
@@ -30,14 +29,7 @@ export class TakeoverOrderSuperseded extends Error {
   }
 }
 
-export interface TakeoverOrderCalculator {
-  calculate(
-    input: TakeoverOrderInput,
-    grid: WalkGrid,
-  ): Promise<TakeoverOrderPlans>;
-  /** Gives up what is running. */
-  stop(): void;
-}
+export type { TakeoverOrderCalculator };
 
 const defaultWorker: (() => TakeoverOrderWorker) | null =
   typeof Worker === "undefined"

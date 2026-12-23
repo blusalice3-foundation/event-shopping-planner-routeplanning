@@ -288,17 +288,15 @@ export const TAKEOVER_METHOD_STORAGE_KEY =
   "__esp_internal__:sharing-takeover-method:v1";
 export const DEFAULT_TAKEOVER_METHOD: TakeoverMethod = "keep";
 
-interface MethodStorage {
+/**
+ * Where the two choices of the takeover screen are kept on a device. The
+ * device's own store is handed in by `data/takeoverChoiceStorage.ts`; null
+ * where there is none.
+ */
+export interface TakeoverChoiceStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
-const browserStorage = (): MethodStorage | null => {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * Whether the postponed and the late visits are gone to after the others,
@@ -309,8 +307,9 @@ export const TAKEOVER_LATER_STORAGE_KEY =
   "__esp_internal__:sharing-takeover-later:v1";
 export const DEFAULT_TAKEOVER_LATER = true;
 
-export function readTakeoverLater(supplied?: MethodStorage | null): boolean {
-  const storage = supplied === undefined ? browserStorage() : supplied;
+export function readTakeoverLater(
+  storage: TakeoverChoiceStorage | null,
+): boolean {
   try {
     const raw = storage?.getItem(TAKEOVER_LATER_STORAGE_KEY) ?? null;
     const parsed: unknown = raw === null ? null : JSON.parse(raw);
@@ -331,9 +330,8 @@ export function readTakeoverLater(supplied?: MethodStorage | null): boolean {
 /** False when it could not be kept; the screen goes on all the same. */
 export function writeTakeoverLater(
   value: boolean,
-  supplied?: MethodStorage | null,
+  storage: TakeoverChoiceStorage | null,
 ): boolean {
-  const storage = supplied === undefined ? browserStorage() : supplied;
   if (!storage) return false;
   try {
     storage.setItem(
@@ -348,9 +346,8 @@ export function writeTakeoverLater(
 
 /** Method A where nothing readable is kept. */
 export function readTakeoverMethod(
-  supplied?: MethodStorage | null,
+  storage: TakeoverChoiceStorage | null,
 ): TakeoverMethod {
-  const storage = supplied === undefined ? browserStorage() : supplied;
   try {
     const raw = storage?.getItem(TAKEOVER_METHOD_STORAGE_KEY) ?? null;
     const parsed: unknown = raw === null ? null : JSON.parse(raw);
@@ -371,9 +368,8 @@ export function readTakeoverMethod(
 /** False when it could not be kept; the screen goes on all the same. */
 export function writeTakeoverMethod(
   value: TakeoverMethod,
-  supplied?: MethodStorage | null,
+  storage: TakeoverChoiceStorage | null,
 ): boolean {
-  const storage = supplied === undefined ? browserStorage() : supplied;
   if (!storage) return false;
   try {
     storage.setItem(

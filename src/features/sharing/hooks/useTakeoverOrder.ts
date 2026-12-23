@@ -2,10 +2,10 @@ import React from "react";
 import {
   createTakeoverOrderCalculator,
   TakeoverOrderSuperseded,
-  type TakeoverOrderCalculator,
 } from "../data/takeoverOrderClient";
 import type { WalkGrid } from "../domain/takeoverDistances";
 import type {
+  TakeoverOrderCalculator,
   TakeoverOrderInput,
   TakeoverOrderPlans,
 } from "../domain/takeoverOrder";

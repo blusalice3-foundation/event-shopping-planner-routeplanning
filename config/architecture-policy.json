@@ -272,7 +272,7 @@
     },
     {
       "id": "sharing-no-local-storage",
-      "sourceRegex": "^src/features/sharing/(?!data/signInHandoffStorage\\.ts$)",
+      "sourceRegex": "^src/features/sharing/(?!data/(?:signInHandoffStorage|takeoverChoiceStorage)\\.ts$)",
       "pattern": "\\blocalStorage\\b"
     },
     {

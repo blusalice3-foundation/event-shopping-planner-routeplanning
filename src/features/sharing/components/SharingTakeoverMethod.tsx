@@ -1,7 +1,6 @@
 import React from "react";
 import type { ExternalRoutePlaces } from "../../consistency/domain/externalRoutes";
 import type { ShoppingItem } from "../../../types/item";
-import type { TakeoverOrderCalculator } from "../data/takeoverOrderClient";
 import { purchaseStateSettlesItem } from "../domain/handoffs";
 import { buildWalkGrid, type WalkCell } from "../domain/takeoverDistances";
 import {
@@ -10,6 +9,7 @@ import {
   takeoverTagsOf,
   type TakeoverLaterPhases,
   type TakeoverMethod,
+  type TakeoverOrderCalculator,
   type TakeoverOrderPlan,
 } from "../domain/takeoverOrder";
 import {
@@ -18,13 +18,9 @@ import {
   describeTakeoverGroups,
   estimateTakeoverStart,
   moveTakeoverGroup,
-  readTakeoverLater,
-  readTakeoverMethod,
   takeoverPhaseOf,
   takeoverTurnVisits,
   takeoverTurnsBefore,
-  writeTakeoverLater,
-  writeTakeoverMethod,
   type TakeoverStart,
 } from "../domain/takeoverPlan";
 import type { TakeoverPlacement } from "../domain/takeovers";
@@ -65,6 +61,12 @@ import {
   takeoverStepsText,
   takeoverUnreachedText,
 } from "../domain/takeoverTexts";
+import {
+  keepTakeoverLater,
+  keepTakeoverMethod,
+  keptTakeoverLater,
+  keptTakeoverMethod,
+} from "../hooks/takeoverChoices";
 import { useTakeoverOrder } from "../hooks/useTakeoverOrder";
 import { buttonClass, primaryButtonClass } from "./sharingUi";
 import { takeoverMapCells } from "./takeoverMapCells";
@@ -170,7 +172,7 @@ export default function SharingTakeoverMethod({
       ),
     [places, chosen, settled, phaseOf],
   );
-  const [laterOn, setLaterOn] = React.useState(() => readTakeoverLater());
+  const [laterOn, setLaterOn] = React.useState(() => keptTakeoverLater());
   const later = hasLater && laterOn ? laterPhases : undefined;
 
   const groups = React.useMemo(
@@ -236,7 +238,7 @@ export default function SharingTakeoverMethod({
   );
 
   const [method, setMethod] = React.useState<TakeoverMethod>(() =>
-    readTakeoverMethod(),
+    keptTakeoverMethod(),
   );
   const plan: TakeoverOrderPlan | null = plans?.[method] ?? null;
   const shifts = React.useMemo(() => {
@@ -335,7 +337,7 @@ export default function SharingTakeoverMethod({
           checked={method === value}
           onChange={() => {
             setMethod(value);
-            writeTakeoverMethod(value);
+            keepTakeoverMethod(value);
           }}
         />
         <span className="min-w-0 flex-1">
@@ -474,7 +476,7 @@ export default function SharingTakeoverMethod({
                 checked={laterOn}
                 onChange={(event) => {
                   setLaterOn(event.target.checked);
-                  writeTakeoverLater(event.target.checked);
+                  keepTakeoverLater(event.target.checked);
                 }}
               />
               <span className="min-w-0 flex-1">

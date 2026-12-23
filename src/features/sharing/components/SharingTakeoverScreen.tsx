@@ -4,8 +4,10 @@ import { useModalDialogBehavior } from "../../../hooks/useModalDialogBehavior";
 import type { ShoppingItem } from "../../../types/item";
 import { getHallIdForItem } from "../../../utils/hallGrouping";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
-import type { TakeoverOrderCalculator } from "../data/takeoverOrderClient";
-import type { TakeoverLaterPhases } from "../domain/takeoverOrder";
+import type {
+  TakeoverLaterPhases,
+  TakeoverOrderCalculator,
+} from "../domain/takeoverOrder";
 import type { HandoffDocument } from "../domain/handoffs";
 import { handoffMemberName } from "../domain/handoffTexts";
 import { memberTimeText } from "../domain/memberDisplay";

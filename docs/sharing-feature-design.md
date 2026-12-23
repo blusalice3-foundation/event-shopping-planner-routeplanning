@@ -516,18 +516,18 @@ M4で、読み込みは次のようになった（2026-12-12）。
 共有のために`config/architecture-policy.json`へ足した規則は、次の10個である（2026-12-14に照合。
 `npm run verify:architecture`が検査する）。
 
-| 規則                                     | 内容                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `firebase-sdk-only-in-sharing-adapter`   | Firebase SDKをimportしてよいのは、`data`の4つのfileだけ                         |
-| `application-startup-no-firebase-sdk`    | 起動経路（静的import）から、その4つのfileへ到達しない                           |
-| `application-startup-no-sharing-runtime` | 起動経路から、`data/sharingRuntime.ts`へ到達しない                              |
-| `application-startup-no-sharing-screens` | 起動経路から、共有の画面、room操作、QRへ到達しない（1行、入口、状態、印は例外） |
-| `application-startup-no-sharing-sync`    | 起動経路から、同期のsessionへ到達しない                                         |
-| `service-worker-no-sharing`              | Service Workerから、共有moduleへ到達しない                                      |
-| `containment-entry-no-sharing`           | 起動を止める部分（`src/pwa/containment/`）から、共有moduleへ到達しない          |
-| `sharing-no-existing-persistence`        | 共有moduleは、既存の保存（`src/persistence/`など）をimportしない                |
-| `sharing-ui-no-data-adapter`             | 共有の画面（`components`）は、`data`をimportしない                              |
-| `sharing-no-local-storage`               | `localStorage`の名前を書けるのは、`data/signInHandoffStorage.ts`だけ            |
+| 規則                                     | 内容                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `firebase-sdk-only-in-sharing-adapter`   | Firebase SDKをimportしてよいのは、`data`の4つのfileだけ                                                                                           |
+| `application-startup-no-firebase-sdk`    | 起動経路（静的import）から、その4つのfileへ到達しない                                                                                             |
+| `application-startup-no-sharing-runtime` | 起動経路から、`data/sharingRuntime.ts`へ到達しない                                                                                                |
+| `application-startup-no-sharing-screens` | 起動経路から、共有の画面、room操作、QRへ到達しない（1行、入口、状態、印は例外）                                                                   |
+| `application-startup-no-sharing-sync`    | 起動経路から、同期のsessionへ到達しない                                                                                                           |
+| `service-worker-no-sharing`              | Service Workerから、共有moduleへ到達しない                                                                                                        |
+| `containment-entry-no-sharing`           | 起動を止める部分（`src/pwa/containment/`）から、共有moduleへ到達しない                                                                            |
+| `sharing-no-existing-persistence`        | 共有moduleは、既存の保存（`src/persistence/`など）をimportしない                                                                                  |
+| `sharing-ui-no-data-adapter`             | 共有の画面（`components`）は、`data`をimportしない                                                                                                |
+| `sharing-no-local-storage`               | `localStorage`の名前を書けるのは、`data/signInHandoffStorage.ts`と、`data/takeoverChoiceStorage.ts`（引き継ぐ画面の2つの選択。`SHR-DEC-233`）だけ |
 
 ## 5. local data model
 
@@ -883,7 +883,9 @@ M3の実装で決まった点（2026-12-11）:
 
 - 有効期間は10分で確定した。控えのkeyは、`localStorage`の`esp-sharing-sign-in-v1`と、
   `sessionStorage`の`esp-sharing-sign-in-invite-v1`である。この2つを読み書きするのは
-  `data/signInHandoffStorage.ts`だけで、共有moduleのほかのfileが`localStorage`に触れないことを、
+  `data/signInHandoffStorage.ts`だけである。共有moduleで`localStorage`に触れるfileは、このfileと、
+  引き継ぐ画面の2つの選択（入れ方、後回し・遅参を後で回るか）を端末に覚える
+  `data/takeoverChoiceStorage.ts`（20.6、`SHR-DEC-233`）の2つだけで、ほかのfileが触れないことを、
   architectureの検査で確かめる。
 - 戻ってきたID tokenについて、state、nonce、発行先（`aud`）、発行元（`iss`）を照合してから、
   Firebaseへ渡す。fragmentは、読み取った直後にaddress barと履歴から除く（招待URLと同じ処理）。
@@ -3644,7 +3646,9 @@ databaseのversion、`ShoppingItem`・XLSX・backupの形は、変えていな�
   - 方式: 2つを、radioで並べる。それぞれに、説明、「歩く距離の目安：約Nマス」、ずれの要約を出すので、
     選ぶ前に比べられる。初めに選んであるのは、前回選んだ方式で、初めてのときはAである
     （`RTO-ASM-13`）。端末の設定として持つ（`localStorage`の
-    `__esp_internal__:sharing-takeover-method:v1`。eventごとには持たない）。
+    `__esp_internal__:sharing-takeover-method:v1`。eventごとには持たない）。端末の置き場を渡すのは
+    `data/takeoverChoiceStorage.ts`だけで、画面は`hooks/takeoverChoices.ts`を通して読み書きする
+    （`SHR-DEC-233`。置くのは、この選択と、下の「後で回るか」の2つだけ）。
   - 始点: 「歩き始める場所：あ-02b（まだ回っていない最初の訪問先）」のように、場所と、そう決めた理由を
     出す。「地図で変える」を押すと、地図に切り替わり、「歩き始める場所にするマスを、押してください。」と
     出る。この間だけ、地図のマスを押すと、そこが始点になる（通路でも、スペースでもよい）。それ以外の
