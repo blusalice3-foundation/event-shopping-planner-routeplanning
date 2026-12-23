@@ -44,6 +44,7 @@ import {
   pauseBackAsked,
   rememberPauseBackAsked,
 } from "../hooks/pauseBackAsked";
+import { showReturnQuestion } from "../hooks/returnQuestionShown";
 import { useRoomHandoffs, useRoomPauses } from "../hooks/useSharingBridgeState";
 import { buttonClass, primaryButtonClass } from "./sharingUi";
 
@@ -118,6 +119,9 @@ function Question({
     initialFocusRef: headingRef,
     fallbackFocusRef: fallbackFocus,
   });
+  // The card of a pause mark gives way while a question is open
+  // (SHR-DEC-256). Before the paint, so that the two are never drawn together.
+  React.useLayoutEffect(() => showReturnQuestion(), []);
   return (
     <div
       ref={dialogRef}

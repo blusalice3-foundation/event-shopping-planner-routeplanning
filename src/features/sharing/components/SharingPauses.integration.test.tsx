@@ -58,6 +58,7 @@ import {
 import { SharingServerError } from "../domain/serverErrors";
 import { routeDayId } from "../domain/sharedMap";
 import { TAKEOVER_ICON_NOTE } from "../domain/takeoverTexts";
+import { showReturnQuestion } from "../hooks/returnQuestionShown";
 import {
   useOwnPause,
   useRoomHandoffs,
@@ -453,6 +454,32 @@ describe("the members of the panel", () => {
     // The notice stays; the step that is over is offered no longer.
     expect(openPanel()).toHaveTextContent(`あなたを${DAY}の中断にしました`);
     expect(openPanel().querySelector("[data-notice-pause-off]")).toBeNull();
+  });
+
+  // SHR-DEC-256: the card lay over the text of the question.
+  it("does not draw the card over a question put to the person who came back", async () => {
+    renderScreen(host, "host", { dayKey: "2日目" });
+    await pause(member, "host");
+    expect(screen.getByTestId("sharing-pause-off-card")).toBeVisible();
+
+    let over = (): void => {};
+    act(() => {
+      over = showReturnQuestion();
+    });
+
+    expect(screen.queryByTestId("sharing-pause-off-card")).toBeNull();
+    expect(serverPause("host")).toMatchObject({ clearedByUid: null });
+    // The notice of the panel keeps its button.
+    expect(
+      openPanel().querySelector("[data-notice-pause-off]"),
+    ).toHaveAccessibleName(`中断を外す（${DAY}）`);
+
+    // The question is closed with the mark still on: the card is back.
+    act(() => over());
+
+    expect(screen.getByTestId("sharing-pause-off-card")).toHaveTextContent(
+      `あなたを${DAY}の中断にしました`,
+    );
   });
 
   it("does not offer the button of the notice while the server cannot be reached", async () => {
