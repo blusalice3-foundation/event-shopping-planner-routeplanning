@@ -153,6 +153,10 @@ type MarkContext = Pick<
   | "restore"
   | "fillRect"
   | "strokeRect"
+  | "beginPath"
+  | "moveTo"
+  | "lineTo"
+  | "stroke"
   | "setLineDash"
   | "measureText"
   | "translate"
@@ -175,10 +179,14 @@ type MarkContext = Pick<
  * - a second frame: an item of this device's own execute list is held too;
  * - a dashed frame: none of the members was confirmed for a while, or each
  *   of them is paused;
+ * - a slash through the square: one of the members is paused (SHR-DEC-238).
+ *   The shape tells a paused member from one who was not confirmed, and it
+ *   shows in a cell an active member holds too;
  * - the member's colour for one member, a neutral grey for more.
  *
  * With `label`, the initials (or the number) of the members follow along the
- * lower edge when the cell has room; the lower right corner stays free.
+ * lower edge when the cell has room; the lower right corner stays free. When
+ * they have no room and a member is paused, "止" alone is written if it has.
  */
 export function drawCellMemberPlacement(
   ctx: MarkContext,
@@ -246,16 +254,31 @@ export function drawCellMemberPlacement(
     );
   }
   ctx.setLineDash([]);
+  const paused = members.some((member) => member.paused === true);
+  if (paused) {
+    // From the lower left corner to the upper right one, inside the square:
+    // in the colour on a hollow square, in the ground on a filled one.
+    const line = Math.max(1, Math.min(radius * 0.4, innerSize / 3));
+    ctx.lineWidth = line;
+    ctx.strokeStyle = placement.otherPlacedAllOpen ? ground : color;
+    ctx.beginPath();
+    ctx.moveTo(innerLeft + line / 2, innerTop + innerSize - line / 2);
+    ctx.lineTo(innerLeft + innerSize - line / 2, innerTop + line / 2);
+    ctx.stroke();
+  }
   if (options.label) {
-    const text = cellMemberPlacementLabel(members);
     const fontSize = Math.max(7, Math.min(11, size * 0.9));
     ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-    const width = ctx.measureText(text).width;
     const gap = 2;
     const inset = left - rect.x;
     // The lower right corner is kept free for a later mark.
     const limit = rect.x + rect.width - inset - size;
-    if (left + size + gap + width <= limit) {
+    const full = cellMemberPlacementLabel(members);
+    // Without room for the whole label, the letter of the pause alone.
+    const texts = paused ? [full, CELL_PAUSED_LETTER] : [full];
+    for (const text of texts) {
+      const width = ctx.measureText(text).width;
+      if (left + size + gap + width > limit) continue;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.translate(left + size + gap + width / 2, top + size / 2);
@@ -265,6 +288,7 @@ export function drawCellMemberPlacement(
       ctx.strokeText(text, 0, 0);
       ctx.fillStyle = options.isDarkMode ? "#F8FAFC" : "#0F172A";
       ctx.fillText(text, 0, 0);
+      break;
     }
   }
   ctx.restore();

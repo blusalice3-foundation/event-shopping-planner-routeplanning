@@ -22,9 +22,9 @@ export interface ExternalPlacementMember {
    */
   readonly unconfirmed: boolean;
   /**
-   * The member is marked as paused for the day of the item: the mark is
-   * drawn dashed with "止", and the item counts as not taken by this member.
-   * Absent unless true.
+   * The member is marked as paused for the day of the item: the mark of a
+   * row is drawn dashed with "止", that of a map cell with a slash, and the
+   * item counts as not taken by this member. Absent unless true.
    */
   readonly paused?: true;
 }
