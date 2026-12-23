@@ -1889,8 +1889,8 @@ account、test用project、Androidの実機での確認は、段8で、別の承
   使わない）。使う印を選ぶ（roomにいない人、roomに無い日、IDが日と合わない印を除く。付けた人がroomに
   いない印は使う）。memberごとの一覧。付ける、外す、付け直すの書込の判断。
 - unit `src/features/sharing/domain/pauseTexts.test.ts`: member欄の文（付けた人、自分、退出した人）。
-  確認の文。一覧の差からの通知（付けた、自分で中断した、外した、付け直した。自分の操作と、最初の一覧
-  からは言わない）。
+  確認の文。一覧の差からの通知（付けた、自分で中断した、外した、付け直した。最初の一覧からは言わない。
+  自分の操作は、画面には言わず、panelにだけ残す。設計20.12）。
 - unit `src/features/sharing/data/sharingSync.pauses.test.ts`（偽のserver）: 付けた印が全員に出る。
   印がある間は書き直さない。誰でも外せて、誰が外したかが残る。付け直せる。通知。つながっていないとき、
   roomに無い日、roomにいない人は断る。退出した人の印が消える。候補列のfilterが、中断した人の分を
@@ -2076,8 +2076,9 @@ account、test用project、Androidの実機での確認は、段8で、別の承
   - ほかの日を表示している間（1件。`SHR-DEC-200`、`SHR-DEC-216`）: 引き継がれた分も、印のことも、
     尋ねない。
   - 引き継がれた分（4件）: 件数、引き継いだ人ごとの一覧、印を外すcheck。「全部外す」で、実行列から
-    外れ、印も外れる。「全部残す」で、記録に残り、checkを外していれば、印は残る（その後に操作しても、
-    「戻りましたか？」は出ない）。「後で決める」の後、増えた分で、もう一度出る。操作の途中では出ず、
+    外れる（印は、checkを入れたときだけ外れる。初めは、入っていない。設計20.12で改めた。段6では、
+    初めから入っていた）。「全部残す」で、記録に残り、checkを入れていなければ、印は残る（その後に
+    操作しても、「戻りましたか？」は出ない）。「後で決める」の後、増えた分で、もう一度出る。操作の途中では出ず、
     終わると出る。axeの検査と、読み上げ用の領域が無いこと。
   - 中断中の操作の後（2件）: 操作するまで出ない。1回出て、「中断を外す」で外れる。「中断のままにする」の
     後は、出ない。印が付け直され、もう一度操作すると、出る。
@@ -2161,6 +2162,56 @@ account、test用project、Androidの実機での確認は、段8で、別の承
   画面。地図のpopupから、引き継いだitemを外したとき。送受信を担当していないtabを、実際の2つのtabで
   開いたとき（結合試験は、roomを追っていない状態を作って見ている）。実際の地図（数万マス）での、
   引き継ぐ画面。手動の確認（`M-TAKE-001`、`004`、`007`、`009`、`013`、`020`）は、利用者が行う。
+
+決定と突き合わせて直した後の試験（2026-12-23。設計20.12、`SHR-DEC-234`〜`247`。足した数は、試験の
+`it`の数。期待を改めた既存の試験は、数えていない）:
+
+- unit `src/features/sharing/domain/takeovers.test.ts`（3件を足した）: 同じaccountの別の端末が「全部残す」を
+  選んだ記録を、答えていない端末では尋ねること。中断の印が立っている持ち主の、成立している受け渡しの
+  分を、線から除く対象に入れること。引き継ぎと「残す」を同じ差で知ったとき、引き継いだ人に、両方を
+  伝えること。自分の引き継ぎ、返しは、画面に言わない通知（`own`）になること（期待を改めた）。
+- unit `src/features/sharing/domain/pauseTexts.test.ts`（1件を足した）: 付けた本人、外した本人の通知が、
+  `own`になること（期待を改めた）。ほかの人に付けられた本人の通知だけが、日（`pauseDayKey`）を持つこと。
+- unit `src/features/sharing/domain/takeoverPlan.test.ts`（4件を足した）: optionがonのとき、引き継ぎの前と
+  後で、地図に場所が無い訪問先の順番を、同じ数え方で数えること。optionがoffのときは、listの順のまま。
+- unit `src/features/sharing/data/sharingSync.takeovers.test.ts`（4件を足した。偽のserver）: 同じaccountの
+  2台で、1台が「全部残す」を選んでも、もう1台で尋ねること。中断した人が普通の受け渡しで渡した分が、
+  印がある間、線から除く対象に入ること。実行列に無い、その日のitemの購入状態の変更を数えること。
+  自分が引き継いだ、返したときを数えること。
+- unit `src/features/sharing/data/sharingSync.pauses.test.ts`（期待を改めた）: 付けた本人、外した本人の
+  お知らせ。
+- integration `src/features/sharing/components/SharingPauses.integration.test.tsx`（4件を足した）: ほかの人に
+  中断にされたときのcard（appの通知では言わない。読み上げ用の領域が無い）。ほかの日を表示していても、
+  cardの「中断を外す」で印が外れ、cardが消えること。cardを閉じても、panelのお知らせの行のbuttonで
+  外せて、外した後は、行のbuttonが消えること。つながっていないときは、押せない形になり、理由が出ること。
+  自分の操作が、panelにだけ残り、未読の印を付けないこと。
+- integration `src/features/sharing/components/SharingReturnHost.integration.test.tsx`（4件を足した）:
+  印を外すcheckが、初めは入っていないこと（確認を出すたびに）。checkを入れて答えると、印も外れること。
+  「戻りましたか？」の「中断を外す」が、つながっていないときに押せず、理由が出ること。「中断のままに
+  する」は、つながっていなくても押せること。
+- integration `src/features/sharing/components/SharingTakeover.integration.test.tsx`（1件を足した）: 飛ばす
+  分があるときの1行と、その位置。hallの見出しに、引継済と申し出ありの数が並ぶこと。
+- integration `src/features/sharing/components/SharingTakeoverMethod.integration.test.tsx`（5件を足した）:
+  方式とoptionを、選んだだけでは覚えず、確定を押したときに覚えること。何も引き継がない押し方では、
+  覚えないこと。optionを出していないときは、optionの値を書き換えないこと。
+- integration `src/components/FocusMode.deferredPhaseWalkOrder.integration.test.tsx`（1件を足した）: 遅参の
+  phaseから、後回しのphaseへ「最初から開始」で入ると、近い順に並ぶこと。
+- emulator `sharingPause.emulator.test.ts`、`sharingTakeover.emulator.test.ts`（期待を改めた。3件）: 実際の
+  rulesで、操作した本人の端末に、`own`の通知が残ること。
+- E2E `tests/sharing-browser/sharing-takeover-return.spec.ts`、`sharing-takeover.spec.ts`（期待を改めた）:
+  印を外すcheckが、初めは入っていないこと。optionの値は、変えただけでは端末に残らず、確定の後に残ること。
+- E2E `tests/sharing-browser/sharing-pause.spec.ts`（期待を改めた）: ほかの人に中断にされた本人の画面に、
+  appの通知ではなく、cardが出ること（文、「中断を外す」、読み上げ用の領域が無いこと）。「閉じる」で
+  cardが消えること。
+- 流した結果（2026-12-23。commitの前の作業tree）: 型、Lint、整形、文字code、architectureの検査は、通過。
+  unit 5028、integration 2132、worker 313、rules 409、client 92が通過。E2Eは、初めの通しで、49が通過し、
+  1件（上の`sharing-pause.spec.ts`の、通知を待つ所）が落ちた。期待を改めて、通しで流し直し、50が通過した。
+  `quality:local`、`test:a11y`、一般機能のbrowser test、性能4群は、流していない（性能未確認）。
+- 作っていない試験: cardの「中断を外す」と、panelのお知らせの行のbuttonを、実際の画面（E2E）で押すこと
+  （integrationで見た）。同じaccountの2台のE2E。地図の線から除く分（`SHR-DEC-243`）の、画面の試験
+  （同期の出力までを、unitで見た）。地図のセルの印（`SHR-DEC-238`）は、実際の地図の画面写真を撮った
+  （自動の試験ではない。見えたことは、
+  [引き継ぎの計画](./sharing-feature-route-takeover-plan-20261222.md)の5.7）。
 
 ### 6.3 feature gate
 
