@@ -3,8 +3,8 @@
  * member who is marked as paused (SHR-TAKE-007 to 027). Plain functions: the
  * screens and the sync session both read them.
  *
- * The wording is the draft of the plan; the user confirms it on the screens
- * (SHR-DEC-204).
+ * The user confirmed the wording on 2026-12-23 (SHR-DEC-204). The list of
+ * the texts: docs/sharing-feature-route-takeover-texts-20261223.md.
  */
 import type { HandoffDocument } from "./handoffs";
 import {

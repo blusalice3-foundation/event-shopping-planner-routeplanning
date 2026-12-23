@@ -4,8 +4,8 @@
  * not taken. Plain functions: the screens and the sync session both read
  * them.
  *
- * The wording is the draft of the plan (SHR-DEC-204): the user confirms it
- * on the screens once they are made.
+ * The user confirmed the wording on 2026-12-23 (SHR-DEC-204). The list of
+ * the texts: docs/sharing-feature-route-takeover-texts-20261223.md.
  */
 import { handoffMemberName, type HandoffNames } from "./handoffTexts";
 import { memberTimeText } from "./memberDisplay";

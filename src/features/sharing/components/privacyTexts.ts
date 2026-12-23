@@ -24,7 +24,7 @@ export const HANDOFF_PRIVACY =
 
 /**
  * The pause marks, and who took whose list over, are read by every member
- * (SHR-TAKE-001, SHR-TAKE-008). The wording is a draft (SHR-DEC-204).
+ * (SHR-TAKE-001, SHR-TAKE-008). The user confirmed the wording (SHR-DEC-204).
  */
 export const TAKEOVER_PRIVACY =
   "巡回を中断した参加者の印（誰が、誰に、どの日に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。";
@@ -32,7 +32,7 @@ export const TAKEOVER_PRIVACY =
 /**
  * Any member can mark another one as paused, and the rest of a paused
  * member's list can be taken over without an answer (SHR-TAKE-001,
- * SHR-TAKE-007). The wording is a draft (SHR-DEC-204).
+ * SHR-TAKE-007). The user confirmed the wording (SHR-DEC-204).
  */
 export const PAUSE_BY_OTHERS_PRIVACY =
   "ほかの参加者は、あなたを「中断」にできます。その間、あなたの実行リストの残りを、ほかの参加者が引き継げます。あなたは、いつでも「中断」を外せます。";
