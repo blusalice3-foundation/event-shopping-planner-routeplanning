@@ -105,3 +105,21 @@ lockfileの差分は、unzipperの版（0.10.14から0.12.5）と、その依存
 変更後に、型チェック、Lint、`test:foundation`（1,567件）、Vitestの全プロジェクト（323ファイル・4,745件通過・88件スキップ）、worker、API、coverage、`verify:artifact`、`test:provider`が通過した。
 
 製品コード、exceljsの版（4.4.0）、監査ロジック、High/Criticalの拒否条件は変更していない。
+
+## 推移的依存parse5の勧告への対処（2026-12-23）
+
+ブランチclaude/sharing-route-takeover-implの一括検査（`npm run quality:local`）で、Reachability-aware audit（`npm run verify:audit`）が停止した。package-lock.jsonはmain（1259967）と同じで、package.jsonのmainとの差分はscriptsの2行だけである。原因はnpmの勧告データベースの更新で、parse5 7.0.0以上8.1.1未満に新たなHigh勧告（[GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)。不正なlow surrogateの組み合わせによる、サービス拒否）が付いたことである。jsdom 30.0.1が`parse5 ^8.0.1`に依存し、lockfileが8.0.1を指していたため、「例外のないHigh」1件で停止した。
+
+parse5 8を使うのは、jsdom（devの依存。Vitestのintegration projectの環境）だけである。配信するアプリには入らない。firebase-toolsの配下にあるparse5 5.1.1と6.0.1は、勧告の範囲の外である。
+
+利用者の指定（2026-12-23）により、前例（unzipper）と同じく、overridesへ`"parse5@8": "8.1.1"`を足した（修正版は8.1.1で、最新でもある）。8.1.1はjsdomが指定する範囲の中である。例外（waiver）は使っていない。規則は緩めていない。
+
+lockfileの差分は、parse5の版（8.0.1から8.1.1）と、その配下のentitiesの版（8.0.0から9.0.0。parse5 8.1.1が`entities ^9.0.0`を指定するため）だけである。
+
+更新後の全依存はHigh0・Critical0で、waiversは空のままである。Moderate55件とLow2件が残る（firebase-tools、vercel、typescript-eslint、vitestなどのdevの依存群）。監査の拒否条件（High・Critical）の対象ではないので、対処していない。
+
+重複版inventoryは159件のままで、parse5の版の8.0.1が8.1.1に変わった（5.1.1、6.0.1、8.1.1）。同じ計算で旧lockfileから既存のベースライン値を再現したうえで、config/toolchain-versions.jsonのsha256を更新した。
+
+変更後に、`verify:audit`、`verify:toolchain:policy`、`verify:dependency-usage`、`verify:baseline`、型チェック、Vitestの全プロジェクト（unit 5,015件、integration 2,117件、worker 313件）が通過した。
+
+製品コード、jsdomの版（30.0.1）、監査ロジック、High/Criticalの拒否条件は変更していない。
