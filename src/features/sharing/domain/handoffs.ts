@@ -649,8 +649,10 @@ export interface RoomHandoffView {
   paused: readonly PausedRemaining[];
   /**
    * By holder: the items somebody took over from that member and has not
-   * dealt with or given back, unless the holder keeps them as well. They are
-   * left out of the holder's line on the map (SHR-TAKE-019).
+   * dealt with or given back, unless the holder keeps them as well; and the
+   * items of a member who is marked as paused that somebody received by an
+   * ordinary handoff (SHR-DEC-243). They are left out of the holder's line on
+   * the map (SHR-TAKE-019).
    */
   takenOver: ReadonlyMap<string, ReadonlySet<string>>;
   /**
@@ -728,11 +730,14 @@ const byOpening = (a: HandoffDocument, b: HandoffDocument): number =>
  * worked out anew from the documents each time, so nothing of them is lost
  * with a reload (SHR-HAND-009, SHR-HAND-011). `finishing`: what this device
  * still owes the server a "done" for; those are held in trust no longer.
+ * `paused`: whether a member is marked as paused for a day, as far as the
+ * device knows.
  */
 export function describeHandoffs(
   usable: readonly HandoffDocument[],
   uid: string,
   finishing: HandoffFinishing = {},
+  paused: (memberUid: string, dayKey: string) => boolean = () => false,
 ): Pick<
   RoomHandoffView,
   "incoming" | "outgoing" | "entrusted" | "openByItem" | "takenOver"
@@ -742,9 +747,13 @@ export function describeHandoffs(
   let takenOver: Map<string, Set<string>> | null = null;
   for (const handoff of ordered) {
     if (
-      handoff.kind === "takeover" &&
       handoff.status === "accepted" &&
-      !handoff.holderKept
+      (handoff.kind === "takeover"
+        ? !handoff.holderKept
+        : // An ordinary handoff takes the item out of the holder's list, but
+          // the device of a member who is away has not done so yet: somebody
+          // else has the item all the same (SHR-DEC-243).
+          paused(handoff.holderUid, handoff.dayKey))
     ) {
       takenOver ??= new Map();
       const items = takenOver.get(handoff.holderUid) ?? new Set<string>();
@@ -893,9 +902,14 @@ export type HandoffAsked = Readonly<Record<string, number>>;
 
 /**
  * The takeovers of `uid`'s own items the device has not asked about yet
- * (SHR-TAKE-020): standing, not kept by the holder, and not asked about at
- * this version. One that is given back and taken over again has a new
+ * (SHR-TAKE-020): standing, and not asked about at the version at which the
+ * item was taken over. One that is given back and taken over again has a new
  * version, and is asked about again.
+ *
+ * "The holder keeps it" is one more write to the same record, so the version
+ * the question belongs to is the one before it. That the holder keeps the
+ * item is the answer of one device: another device of the same account asks
+ * about its own list all the same (SHR-DEC-202).
  */
 export const takeoversToAnswer = (
   usable: readonly HandoffDocument[],
@@ -907,8 +921,8 @@ export const takeoversToAnswer = (
       handoff.kind === "takeover" &&
       handoff.status === "accepted" &&
       handoff.holderUid === uid &&
-      !handoff.holderKept &&
-      (asked[handoff.handoffId] ?? 0) < handoff.rowVersion,
+      (asked[handoff.handoffId] ?? 0) <
+        handoff.rowVersion - (handoff.holderKept ? 1 : 0),
   );
 
 /**

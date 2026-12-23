@@ -167,9 +167,15 @@ export interface HandoffRoom {
   /**
    * Tells the user something once; `announce`: also on the screen.
    * `addedItemId`: the notice says that this item came into this device's
-   * execute list by a handoff.
+   * execute list by a handoff. `own`: it records what this account did
+   * itself (SHR-DEC-241).
    */
-  notify: (text: string, announce: boolean, addedItemId?: string) => void;
+  notify: (
+    text: string,
+    announce: boolean,
+    addedItemId?: string,
+    own?: boolean,
+  ) => void;
   /** How the lists and notices name an item (circle and title). */
   itemLabel: (itemId: string) => string;
   now: () => number;
@@ -203,6 +209,8 @@ export interface HandoffRoom {
    * not got the item.
    */
   purchaseStatus: (itemId: string) => string | null;
+  /** Whether the item, as this device has it, is one of the day. */
+  itemOfDay: (itemId: string, dayKey: string) => boolean;
   /** The pause marks that stand, as far as the device uses them. */
   pauses: () => readonly PauseDocument[];
   /**
@@ -325,6 +333,8 @@ const resultOf = (decision: HandoffDecision): HandoffWriteResult =>
     ? { outcome: "written", handoff: decision.handoff }
     : decision;
 
+const NO_MARKS: readonly string[] = [];
+
 const signatureOf = (
   source: string,
   handoffs: readonly HandoffDocument[],
@@ -336,9 +346,11 @@ const signatureOf = (
   unanswered: readonly HandoffDocument[] = NO_UNANSWERED,
   dropped: readonly HandoffDocument[] = NO_DROPPED,
   activity: Readonly<Record<string, number>> = NO_ACTIVITY,
+  marks: readonly string[] = NO_MARKS,
 ): string =>
   JSON.stringify([
     source,
+    marks,
     unanswered.map((handoff) => handoff.handoffId),
     dropped.map((handoff) => handoff.handoffId),
     activity,
@@ -1128,7 +1140,19 @@ export function createHandoffSession(
       const source = live ? "live" : "kept";
       const names = new Map(people.map((person) => [person.uid, person]));
       for (const person of people) seenNames.set(person.uid, person);
-      const lists = describeHandoffs(usable, uid, record.finishing);
+      // The marks themselves: what is left out of a line follows them, also
+      // while what is left of a list cannot be counted.
+      const marks = room
+        .pauses()
+        .map((mark) => `${mark.memberUid}\n${mark.dayKey}`)
+        .sort();
+      const marked = new Set(marks);
+      const lists = describeHandoffs(
+        usable,
+        uid,
+        record.finishing,
+        (memberUid, dayKey) => marked.has(`${memberUid}\n${dayKey}`),
+      );
       const leaving = leavingOf(lists.entrusted);
       const paused = live ? pausedOf(usable) : NO_PAUSED_REMAINING;
       const unanswered = live ? unansweredOf(usable) : NO_UNANSWERED;
@@ -1146,6 +1170,7 @@ export function createHandoffSession(
         unanswered,
         dropped,
         activity,
+        marks,
       );
       if (text !== currentText)
         next = {
@@ -1182,7 +1207,7 @@ export function createHandoffSession(
         else if (takeoverNoticesDue) {
           takeoverNoticesDue = false;
           for (const notice of aboutTakeovers)
-            room.notify(notice.text, notice.announce);
+            room.notify(notice.text, notice.announce, undefined, notice.own);
           toldTakeovers = usable;
         } else if (!takeoverNoticesWaiting) {
           takeoverNoticesWaiting = true;
@@ -1429,11 +1454,13 @@ export function createHandoffSession(
         turn: (pending?.turn ?? 0) + 1,
       };
       unsettled.set(itemId, change);
-      // The user's own change (not one that came back from the server).
+      // The user's own change (not one that came back from the server): of
+      // any item of a day this account is marked as paused for, in its
+      // execute list or not (SHR-DEC-245).
       if (before) {
         trackOwnPauses();
         for (const [day, seen] of pausedDays)
-          if (room.holds(uid, day, itemId) === true) seen.count += 1;
+          if (room.itemOfDay(itemId, day)) seen.count += 1;
       }
       recomputeSoon();
       room.later(() => {
@@ -1675,6 +1702,9 @@ export function createHandoffSession(
       }
       for (const handoff of taken) placing.delete(handoff.handoffId);
       recompute();
+      // Whoever takes over is there: should this account be marked as paused
+      // for the day itself, its user is asked about the mark (SHR-DEC-234).
+      if (taken.length) acted(dayKey);
       if (failure !== null && !taken.length) throw failure;
       return {
         taken,
@@ -1691,7 +1721,13 @@ export function createHandoffSession(
       const kept = new Set(Object.keys(record.heldBefore ?? {}));
       for (const handoffId of ids) returning.add(handoffId);
       try {
-        return await giveBackNow(ids, kept, restore);
+        const outcome = await giveBackNow(ids, kept, restore);
+        // Giving back is the user's step as well (SHR-DEC-234).
+        for (const dayKey of new Set(
+          outcome.returned.map((handoff) => handoff.dayKey),
+        ))
+          acted(dayKey);
+        return outcome;
       } finally {
         for (const handoffId of ids) returning.delete(handoffId);
         recomputeSoon();

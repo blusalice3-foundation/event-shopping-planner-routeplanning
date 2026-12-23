@@ -62,7 +62,7 @@ import {
   type SharingServerErrorCode,
 } from "../domain/serverErrors";
 import { SHARING_LIMITS } from "../domain/shareability";
-import { buildSharedRoute } from "../domain/sharedMap";
+import { buildSharedRoute, itemIsOfDay } from "../domain/sharedMap";
 import {
   compareServerTime,
   isServerTime,
@@ -674,7 +674,12 @@ export function createSharingSync(
     tone: SyncNotice["tone"],
     about?: Pick<
       SyncNotice,
-      "roomId" | "announce" | "addedItemId" | "replaceKey"
+      | "roomId"
+      | "announce"
+      | "addedItemId"
+      | "replaceKey"
+      | "own"
+      | "pauseDayKey"
     >,
   ): void => {
     // The notices this one takes the place of go first, so that the last
@@ -2825,11 +2830,12 @@ export function createSharingSync(
           uid: room.uid,
           server: room.server,
           live: () => room.alive && room.ready && room.phase === "live",
-          notify: (text, announce, addedItemId) =>
+          notify: (text, announce, addedItemId, own) =>
             notify(text, "info", {
               roomId: room.roomId,
               announce,
               ...(addedItemId === undefined ? {} : { addedItemId }),
+              ...(own ? { own: true } : {}),
             }),
           itemLabel: (itemId) => itemLabelIn(room, itemId),
           now,
@@ -2885,6 +2891,10 @@ export function createSharingSync(
           // are not sent yet (the saved items, as last looked at).
           purchaseStatus: (itemId) =>
             room.lastSeen.get(itemId)?.purchaseStatus ?? null,
+          itemOfDay: (itemId, dayKey) => {
+            const item = room.lastSeen.get(itemId);
+            return item !== undefined && itemIsOfDay(item, dayKey);
+          },
           pauses: () =>
             [...(room.pauses?.view()?.byMember.values() ?? [])].flat(),
           refusalCause: (error, counterpartUid) =>
@@ -2899,8 +2909,8 @@ export function createSharingSync(
         uid: room.uid,
         server: room.server,
         live: () => room.alive && room.ready && room.phase === "live",
-        notify: (text, announce) =>
-          notify(text, "info", { roomId: room.roomId, announce }),
+        notify: (text, announce, about) =>
+          notify(text, "info", { roomId: room.roomId, announce, ...about }),
         now,
         publish,
         listenerFailed: (error) => void connectionFailed(room, error),

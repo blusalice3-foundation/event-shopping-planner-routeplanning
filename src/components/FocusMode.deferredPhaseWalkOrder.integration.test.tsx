@@ -235,6 +235,53 @@ describe("FocusMode: the order of the postponed phase by the way to walk", () =>
     ]);
   });
 
+  it("orders the visits when the phase is entered from the late phase", async () => {
+    // 実行リストの順：A-3 → B-2 → A-2（どれも後回し）→ B-1（遅参）→ A-1（未購入）。
+    const items = [
+      makeItem("a3", "A", "03a", "Postpone"),
+      makeItem("b2", "B", "02a", "Postpone"),
+      makeItem("a2", "A", "02a", "Postpone"),
+      makeItem("b1", "B", "01a", "Late"),
+      makeItem("a1", "A", "01a", "None"),
+    ];
+    const { view, getSession } = renderHarness(items, {
+      deferredPhaseWalkOrder: true,
+    });
+
+    // 通常 → 遅参（最初から開始）：B-1 にいる。
+    fireEvent.change(screen.getByRole("combobox", { name: "phase" }), {
+      target: { value: "late" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /最初から開始/ }),
+    );
+    expect(await screen.findByText("遅参: 1/1")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        view.container.querySelector('[data-item-id="b1"]'),
+      ).toBeInTheDocument(),
+    );
+    // 後回しのフェーズには、まだ入っていない（順は、決めていない）。
+    expect(getSession().phaseVisitOrder?.postponed).toBeUndefined();
+
+    // 遅参 → 後回し（最初から開始）。B-1 から：B-2（8）→ A-3（10）→ A-2（4）は 22、
+    // 今までの順の A-3（18）→ B-2（10）→ A-2（14）は 42。
+    await startPostponedPhase();
+    await expectPostponedVisit(view.container, "b2", "1/3");
+    next();
+    await expectPostponedVisit(view.container, "a3", "2/3");
+    next();
+    await expectPostponedVisit(view.container, "a2", "3/3");
+
+    await waitFor(() =>
+      expect(getSession().phaseVisitOrder?.postponed).toEqual([
+        keyOf(items, "b2"),
+        keyOf(items, "a3"),
+        keyOf(items, "a2"),
+      ]),
+    );
+  });
+
   it("keeps the order when the focus mode is left and opened again", async () => {
     const items = createItems();
     const first = renderHarness(items, { deferredPhaseWalkOrder: true });

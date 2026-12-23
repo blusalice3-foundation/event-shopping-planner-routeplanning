@@ -8,6 +8,7 @@ import type { PauseDocument } from "../domain/pauses";
 import {
   describePauseFailure,
   PAUSE_CLEAR_LABEL,
+  PAUSE_OFFLINE_NOTE,
   pauseClearDoneText,
 } from "../domain/pauseTexts";
 import type { TakenOverAnswer } from "../domain/takeovers";
@@ -43,7 +44,7 @@ import {
   pauseBackAsked,
   rememberPauseBackAsked,
 } from "../hooks/pauseBackAsked";
-import { useRoomHandoffs } from "../hooks/useSharingBridgeState";
+import { useRoomHandoffs, useRoomPauses } from "../hooks/useSharingBridgeState";
 import { buttonClass, primaryButtonClass } from "./sharingUi";
 
 export interface SharingReturnHostProps {
@@ -66,6 +67,8 @@ export interface SharingReturnHostProps {
 export const RETURN_QUESTION_CHECK_MS = 300;
 
 type Kind = "dropped" | "taken" | "back";
+
+const offClass = "cursor-not-allowed opacity-50";
 
 /** Where the focus goes when what had it is gone: the sync icon. */
 const fallbackFocus = {
@@ -199,6 +202,8 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
   bridge = sharingBridge,
 }) => {
   const handoffs = useRoomHandoffs(roomId, bridge);
+  // Whether a mark can be changed now: as the line above the event has it.
+  const pausesLive = useRoomPauses(roomId, bridge)?.live === true;
   const names: HandoffNames = handoffs?.people ?? new Map();
   const dropped = handoffs?.dropped ?? [];
   const taken = React.useMemo(
@@ -216,7 +221,8 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
   const [shown, setShown] = React.useState<Kind | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
-  const [clearMark, setClearMark] = React.useState(true);
+  /** The mark comes off with the answer only where the user asks for it. */
+  const [clearMark, setClearMark] = React.useState(false);
   const alive = React.useRef(true);
   React.useEffect(() => {
     alive.current = true;
@@ -254,7 +260,7 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
     const open = (): boolean => {
       if (userIsOperating()) return false;
       setFailure(null);
-      setClearMark(true);
+      setClearMark(false);
       setShown(wanted);
       return true;
     };
@@ -467,7 +473,8 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
     forgetBack();
   };
   const clear = (): void => {
-    if (busy) return;
+    // A mark is changed only while the room is connected (SHR-DEC-217).
+    if (busy || !pausesLive) return;
     setBusy(true);
     setFailure(null);
     void bridge
@@ -504,10 +511,12 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
           >
             {PAUSE_BACK_STAY_LABEL}
           </button>
+          {/* Not `disabled`: a disabled button gives up the keyboard focus,
+              and the reason stands below the question. */}
           <button
             type="button"
-            className={primaryButtonClass}
-            aria-disabled={busy}
+            className={`${primaryButtonClass} ${pausesLive ? "" : offClass}`}
+            aria-disabled={busy || !pausesLive}
             onClick={clear}
             data-testid="sharing-pause-back-clear"
           >
@@ -517,6 +526,11 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
       }
     >
       <p className="m-0">{pauseBackText(pause.dayKey)}</p>
+      {!pausesLive && (
+        <p className="m-0 mt-2" data-testid="sharing-pause-back-offline">
+          {PAUSE_OFFLINE_NOTE}
+        </p>
+      )}
     </Question>,
     document.body,
   );

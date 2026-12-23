@@ -576,6 +576,8 @@ describe("choosing what is taken over", () => {
     expect(rowOf("b")).toHaveTextContent(/引継済（.+さん）/);
     expect(within(rowOf("b")).queryByRole("checkbox")).toBeNull();
     expect(count()).toHaveTextContent("選択中 2件");
+    // Nothing is skipped: no line says so.
+    expect(screen.queryByTestId("sharing-takeover-skipped")).toBeNull();
   });
 
   it("shows an item with an open offer, says why it is skipped, and does not offer it", async () => {
@@ -592,6 +594,21 @@ describe("choosing what is taken over", () => {
     await opened();
 
     expect(count()).toHaveTextContent("選択中 2件");
+    // How many are skipped is said before a hall is opened (RTO-DEC-73):
+    // above the list, and in the heading of the hall.
+    const skipped = screen.getByTestId("sharing-takeover-skipped");
+    expect(skipped).toHaveTextContent(
+      "受け渡しの申し出がある1件は、引き継ぎでは飛ばします。",
+    );
+    expect(
+      skipped.compareDocumentPosition(
+        screen.getByTestId("sharing-takeover-all"),
+      ),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(skipped.closest('[role="status"], [aria-live]')).toBeNull();
+    expect(screen.getByTestId("sharing-takeover-hall")).toHaveTextContent(
+      "ホール未定義 2件（ほかに、申し出あり1件）",
+    );
     openHall();
     expect(rowOf("d")).toHaveAttribute("data-item-state", "offered");
     expect(rowOf("d")).toHaveTextContent(TAKEOVER_OFFERED_TEXT);
@@ -605,6 +622,36 @@ describe("choosing what is taken over", () => {
       kind: "give",
       status: "open",
     });
+  });
+
+  it("counts the taken and the skipped items of a hall side by side", async () => {
+    await act(async () => {
+      await host.sync.proposeHandoff(ROOM_ID, {
+        kind: "give",
+        itemId: "d",
+        dayKey: DAY,
+        takerUid: "third",
+      });
+    });
+    await settleAll();
+    await pause(third, "host");
+    await act(async () => {
+      await third.sync.takeOver(ROOM_ID, "host", DAY, ["b"]);
+    });
+    await settleAll();
+    render(<Screen target={member} uid="member" />);
+    await settleAll();
+    await press(
+      within(openMember("host")).getByTestId("sharing-takeover-open"),
+    );
+
+    expect(screen.getByTestId("sharing-takeover-skipped")).toHaveTextContent(
+      "受け渡しの申し出がある1件は、引き継ぎでは飛ばします。",
+    );
+    expect(screen.getByTestId("sharing-takeover-hall")).toHaveTextContent(
+      "ホール未定義 1件（ほかに、引継済1件、申し出あり1件）",
+    );
+    expect(count()).toHaveTextContent("選択中 1件");
   });
 
   it("chooses on the map as well, where the day has one", async () => {

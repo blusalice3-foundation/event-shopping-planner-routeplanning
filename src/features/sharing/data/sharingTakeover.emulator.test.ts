@@ -591,7 +591,20 @@ describe.skipIf(!emulatorHost)("takeovers under the real rules", () => {
       expect(
         b.room().handoffs?.entrusted.map((handoff) => handoff.itemId),
       ).toEqual(["item-0", "item-1"]);
-      expect(textsOf(b, roomId).join("\n")).not.toContain("引き継ぎました");
+      // Whoever took them over: kept in the panel, not said on the screen
+      // (SHR-DEC-241).
+      expect(
+        b.sync
+          .getState()
+          .notices.filter((notice) => notice.text.includes("引き継ぎました")),
+      ).toMatchObject([
+        {
+          roomId,
+          announce: false,
+          own: true,
+          text: `あなたが、ほすとさんの${DAY}の残り2件を引き継ぎました。これで、全部引き継がれました。`,
+        },
+      ]);
 
       // SHR-DEC-197: the holder buys one of them; the takeover ends.
       a.edit("item-0", { purchaseStatus: "Purchased" });

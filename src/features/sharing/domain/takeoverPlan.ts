@@ -187,9 +187,11 @@ export const takeoverPhaseOf = (purchaseStatus: string): TakeoverPhase =>
 
 /**
  * The visits in the order their turns are counted in (SHR-DEC-183): the order
- * of the list, or, where the phases are followed, the order the way goes
- * through them (each visit at its first turn), then those the map has no
- * place for.
+ * of the list, or, where the phases are followed, phase by phase: the order
+ * the way goes through the visits of the phase (each visit at its first
+ * turn), then those of the phase the map has no place for, in the order of
+ * the list. `takeoverTurnsBefore` counts the same way, so that a visit that
+ * does not move keeps its turn.
  */
 export function takeoverTurnVisits(
   plan: Pick<TakeoverOrderPlan, "visits" | "walk" | "legs">,
@@ -199,21 +201,31 @@ export function takeoverTurnVisits(
   const walked = plan.walk.filter(
     (visit) => !keys.has(visit.key) && !!keys.add(visit.key),
   );
-  return [
-    ...walked,
-    ...plan.visits.filter((visit) => !visit.done && !keys.has(visit.key)),
-  ];
+  const loose = plan.visits.filter(
+    (visit) => !visit.done && !keys.has(visit.key),
+  );
+  /** The phase a visit is first gone to in: that of its first open item. */
+  const first = (visit: TakeoverOrderVisit): TakeoverPhase =>
+    visit.phases?.[0] ?? "normal";
+  return TAKEOVER_PHASES.flatMap((phase) => [
+    ...walked.filter((visit) => first(visit) === phase),
+    ...loose.filter((visit) => first(visit) === phase),
+  ]);
 }
 
 /**
  * The visits of the list before the takeover that are still to be gone to,
  * in the order their turns are counted in: the order of the list, or, where
- * the phases are followed, the visits of an earlier phase first.
+ * the phases are followed, the visits of an earlier phase first. `placed`
+ * (looked at where the phases are followed) says whether the map has a place
+ * for a visit: in each phase those without one come after the others, as
+ * `takeoverTurnVisits` has them. Left out: every visit has a place.
  */
 export function takeoverTurnsBefore<T extends { itemIds: readonly string[] }>(
   visits: readonly T[],
   settled: (itemId: string) => boolean,
   phaseOf?: (itemId: string) => TakeoverPhase,
+  placed: (visit: T) => boolean = () => true,
 ): T[] {
   const open = visits.filter((visit) => !visit.itemIds.every(settled));
   if (!phaseOf) return open;
@@ -223,9 +235,13 @@ export function takeoverTurnsBefore<T extends { itemIds: readonly string[] }>(
         .filter((itemId) => !settled(itemId))
         .map((itemId) => TAKEOVER_PHASES.indexOf(phaseOf(itemId))),
     );
-  return TAKEOVER_PHASES.flatMap((_, phase) =>
-    open.filter((visit) => first(visit) === phase),
-  );
+  return TAKEOVER_PHASES.flatMap((_, phase) => {
+    const ofPhase = open.filter((visit) => first(visit) === phase);
+    return [
+      ...ofPhase.filter((visit) => placed(visit)),
+      ...ofPhase.filter((visit) => !placed(visit)),
+    ];
+  });
 }
 
 /** Where the way starts, and how the screen came to it. */

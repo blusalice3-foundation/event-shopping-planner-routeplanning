@@ -48,7 +48,7 @@ import { SHARED_SEND_DELAY_MS } from "../data/sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "../data/sharingSync";
 import { handoffIdOf, type HandoffDocument } from "../domain/handoffs";
 import { pauseOfDay } from "../domain/pauses";
-import { pauseClearDoneText } from "../domain/pauseTexts";
+import { PAUSE_OFFLINE_NOTE, pauseClearDoneText } from "../domain/pauseTexts";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   PAUSE_BACK_TITLE,
@@ -291,8 +291,9 @@ describe("the member whose items were taken over (SHR-TAKE-020)", () => {
         row.getAttribute("data-item-id"),
       ),
     ).toEqual(["a", "b"]);
+    // The mark comes off only where the member asks for it (RTO-DEC-84).
     const check = within(dialog).getByLabelText(takenOverClearPauseLabel(DAY));
-    expect(check).toBeChecked();
+    expect(check).not.toBeChecked();
     expect(await violations()).toEqual([]);
     expect(dialog.querySelector('[role="status"], [aria-live]')).toBeNull();
 
@@ -304,6 +305,22 @@ describe("the member whose items were taken over (SHR-TAKE-020)", () => {
       status: "accepted",
       holderKept: false,
     });
+    expect(marked()).toBe(true);
+    expect(said).toEqual([takenOverReleasedText(2)]);
+  });
+
+  it("takes the mark off with the answer once the box is checked", async () => {
+    await taken(["a", "b"]);
+    render(<Screen target={host} uid="host" />);
+    await settleAll();
+
+    const check = screen.getByTestId("sharing-taken-over-clear-pause");
+    fireEvent.click(check);
+    expect(check).toBeChecked();
+    await press(screen.getByTestId("sharing-taken-over-release"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(listOf(host)).toEqual(["d"]);
     expect(marked()).toBe(false);
     expect(said).toEqual([
       takenOverReleasedText(2),
@@ -311,12 +328,31 @@ describe("the member whose items were taken over (SHR-TAKE-020)", () => {
     ]);
   });
 
+  it("starts with the box unchecked each time the question is put", async () => {
+    await taken(["a"]);
+    render(<Screen target={host} uid="host" />);
+    await settleAll();
+
+    fireEvent.click(screen.getByTestId("sharing-taken-over-clear-pause"));
+    await press(screen.getByTestId("sharing-taken-over-later"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(marked()).toBe(true);
+
+    await act(async () => {
+      await third.sync.takeOver(ROOM_ID, "host", DAY, ["b"]);
+    });
+    await settleAll();
+
+    expect(
+      screen.getByTestId("sharing-taken-over-clear-pause"),
+    ).not.toBeChecked();
+  });
+
   it("keeps them, and the mark, when that is the answer", async () => {
     await taken(["a", "b"]);
     render(<Screen target={host} uid="host" />);
     await settleAll();
 
-    fireEvent.click(screen.getByTestId("sharing-taken-over-clear-pause"));
     await press(screen.getByTestId("sharing-taken-over-keep"));
 
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -411,6 +447,62 @@ describe("the member who is marked as paused and goes on (SHR-TAKE-005)", () => 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(marked()).toBe(false);
     expect(said).toEqual([pauseClearDoneText("あなた", DAY, true)]);
+  });
+
+  it("cannot take the mark off there while the server is not reached, and reads why", async () => {
+    await paused();
+    act(() => host.edit("a", { purchaseStatus: "Purchased" }));
+    await settleAll();
+    world.down = () => new SharingServerError("network");
+    act(() => world.staleListeners());
+    await settleAll();
+
+    const dialog = screen.getByRole("dialog", { name: PAUSE_BACK_TITLE });
+    expect(screen.getByTestId("sharing-pause-back-offline")).toHaveTextContent(
+      PAUSE_OFFLINE_NOTE,
+    );
+    expect(dialog.querySelector('[role="status"], [aria-live]')).toBeNull();
+    const clear = screen.getByTestId("sharing-pause-back-clear");
+    expect(clear).toHaveAttribute("aria-disabled", "true");
+    expect(await violations()).toEqual([]);
+
+    // The press does nothing: no request, and so no failure to tell.
+    await press(clear);
+    expect(
+      screen.getByRole("dialog", { name: PAUSE_BACK_TITLE }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("sharing-pause-back-failure")).toBeNull();
+    expect(said).toEqual([]);
+
+    // Connected again, the same button takes the mark off.
+    world.down = null;
+    await act(async () => {
+      await host.sync.refresh(ROOM_ID);
+    });
+    await settleAll();
+    expect(screen.queryByTestId("sharing-pause-back-offline")).toBeNull();
+    expect(screen.getByTestId("sharing-pause-back-clear")).toHaveAttribute(
+      "aria-disabled",
+      "false",
+    );
+    await press(screen.getByTestId("sharing-pause-back-clear"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(marked()).toBe(false);
+  });
+
+  it("can leave the mark on while the server is not reached", async () => {
+    await paused();
+    act(() => host.edit("a", { purchaseStatus: "Purchased" }));
+    await settleAll();
+    world.down = () => new SharingServerError("network");
+    act(() => world.staleListeners());
+    await settleAll();
+
+    const stay = screen.getByTestId("sharing-pause-back-stay");
+    expect(stay).toHaveAttribute("aria-disabled", "false");
+    await press(stay);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("is not asked again once the mark was left on, until it is set anew", async () => {

@@ -183,6 +183,8 @@ export interface HandoffNotice {
   text: string;
   /** Also said on the screen for a moment, not only kept in the panel. */
   announce: boolean;
+  /** What this account did itself: kept in the panel only (SHR-DEC-241). */
+  own?: boolean;
 }
 
 export const handoffRemovedText = (label: string): string =>

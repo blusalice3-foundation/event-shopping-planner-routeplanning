@@ -576,7 +576,7 @@ test("the postponed items of a takeover are gone to after the others", async ({
   await shot(member.page, "21-method-later-route");
   await dialog.locator('[data-takeover-view="method"]').click();
 
-  // ── off：今までの計算（状態を見ない）。選んだ値は、端末が覚える ─────
+  // ── off：今までの計算（状態を見ない）。変えただけでは、端末は覚えない ─
   await option.getByRole("checkbox").focus();
   await member.page.keyboard.press("Space");
   await expect(option.getByRole("checkbox")).not.toBeChecked();
@@ -587,11 +587,11 @@ test("the postponed items of a takeover are gone to after the others", async ({
     { timeout: 15_000 },
   );
   await expect(keep).toContainText("自分の訪問先の順は、変えません。");
-  expect(
-    await member.page.evaluate(() =>
+  const keptLater = () =>
+    member.page.evaluate(() =>
       localStorage.getItem("__esp_internal__:sharing-takeover-later:v1"),
-    ),
-  ).toBe(JSON.stringify({ version: 1, value: false }));
+    );
+  expect(await keptLater()).toBeNull();
   await option.getByRole("checkbox").click();
   await expect(option.getByRole("checkbox")).toBeChecked();
   await expect(keep.getByTestId("sharing-takeover-legs")).toHaveAttribute(
@@ -603,7 +603,15 @@ test("the postponed items of a takeover are gone to after the others", async ({
   // ── 引き継ぐ：後回しの訪問先は、ホールの最後に入る ───────────────────
   const confirm = dialog.getByTestId("sharing-takeover-confirm");
   await expect(confirm).toHaveText("この順で2件を引き継ぐ");
+  expect(await keptLater()).toBeNull();
   await confirm.click();
+  // 確定したときに、選んだ値を端末が覚える。
+  expect(await keptLater()).toBe(JSON.stringify({ version: 1, value: true }));
+  expect(
+    await member.page.evaluate(() =>
+      localStorage.getItem("__esp_internal__:sharing-takeover-method:v1"),
+    ),
+  ).toBe(JSON.stringify({ version: 1, value: "keep" }));
   await expect(dialog).toHaveAttribute("data-takeover-phase", "done", {
     timeout: 30_000,
   });

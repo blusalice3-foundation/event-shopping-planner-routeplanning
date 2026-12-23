@@ -1758,6 +1758,9 @@ const FocusMode: React.FC<FocusModeProps> = ({
       });
       setLatePhaseItemIds(currentLateIds);
       planPhaseVisitOrder("late", currentLateIds);
+    } else if (currentPhase === "late" && targetPhase === "postponed") {
+      // 遅参フェーズから後回しへ：表示するアイテムは変えず、今いる訪問先からの順を決め直す。
+      planPhaseVisitOrder("postponed", postponedPhaseItemIds);
     }
     setCurrentPhase(targetPhase);
     setCurrentPhaseIndex(0);
@@ -1784,6 +1787,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     executeItems,
     isInspecting,
     latePhaseItemIds,
+    postponedPhaseItemIds,
     clearAutoAdvanceTimer,
     planPhaseVisitOrder,
     setCurrentPhase,

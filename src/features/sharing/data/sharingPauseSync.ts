@@ -21,6 +21,7 @@ import {
   PAUSE_DAY_NOT_SHARED_TEXT,
   PAUSE_MEMBER_GONE_TEXT,
   pauseNoticesBetween,
+  type PauseNotice,
 } from "../domain/pauseTexts";
 import type { MemberDocument } from "../domain/roomDocuments";
 import {
@@ -41,8 +42,15 @@ export interface PauseRoom {
   server: SharingServerApi;
   /** The room is followed and the server can be reached. */
   live: () => boolean;
-  /** Tells the user something once; `announce`: also on the screen. */
-  notify: (text: string, announce: boolean) => void;
+  /**
+   * Tells the user something once; `announce`: also on the screen. `about`:
+   * what the notice is, where the screens treat it differently.
+   */
+  notify: (
+    text: string,
+    announce: boolean,
+    about?: Pick<PauseNotice, "own" | "pauseDayKey">,
+  ) => void;
   now: () => number;
   publish: () => void;
   /** A listener ended: the room's connection decides what follows. */
@@ -202,7 +210,12 @@ export function createPauseSession(room: PauseRoom): PauseSession {
     const names = new Map(people.map((person) => [person.uid, person]));
     if (live) {
       for (const notice of pauseNoticesBetween(told, usable, uid, names))
-        room.notify(notice.text, notice.announce);
+        room.notify(notice.text, notice.announce, {
+          ...(notice.own ? { own: true } : {}),
+          ...(notice.pauseDayKey === undefined
+            ? {}
+            : { pauseDayKey: notice.pauseDayKey }),
+        });
       told = usable;
     }
     const byMember = describePauses(usable);

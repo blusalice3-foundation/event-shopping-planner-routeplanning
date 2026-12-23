@@ -144,6 +144,9 @@ const settle = (work: () => void = () => {}) =>
     for (let turn = 0; turn < 10; turn++) await Promise.resolve();
   });
 const confirmButton = () => screen.getByTestId("sharing-takeover-confirm");
+/** What the device keeps under `key`; null where nothing is kept. */
+const kept = (key: string): unknown =>
+  JSON.parse(window.localStorage.getItem(key) ?? "null");
 const steps = () =>
   screen
     .getAllByTestId("sharing-takeover-steps")
@@ -351,21 +354,88 @@ describe("the method that is offered first", () => {
     expect(radioOf("keep")).not.toBeChecked();
   });
 
-  it("is kept when another one is chosen", async () => {
-    show();
+  it("is not kept by choosing another one: the screen is left without a takeover (RTO-DEC-83)", async () => {
+    window.localStorage.setItem(
+      TAKEOVER_METHOD_STORAGE_KEY,
+      JSON.stringify({ version: 1, value: "keep" }),
+    );
+    const { unmount } = show();
     await settle();
+    await settle(() => asked[0]!.answer());
     expect(radioOf("keep")).toBeChecked();
 
     fireEvent.click(radioOf("reorder"));
 
     expect(radioOf("reorder")).toBeChecked();
-    expect(
-      JSON.parse(
-        window.localStorage.getItem(TAKEOVER_METHOD_STORAGE_KEY) ?? "null",
-      ),
-    ).toEqual({ version: 1, value: "reorder" });
+    expect(kept(TAKEOVER_METHOD_STORAGE_KEY)).toEqual({
+      version: 1,
+      value: "keep",
+    });
     // The same answer serves both methods: nothing is worked out again.
     expect(asked).toHaveLength(1);
+
+    // Going back, or closing the screen, keeps nothing either.
+    fireEvent.click(screen.getByTestId("sharing-takeover-back"));
+    unmount();
+    expect(kept(TAKEOVER_METHOD_STORAGE_KEY)).toEqual({
+      version: 1,
+      value: "keep",
+    });
+    expect(kept(TAKEOVER_LATER_STORAGE_KEY)).toBeNull();
+
+    // The next time, the method kept before is offered.
+    show();
+    await settle();
+    expect(radioOf("keep")).toBeChecked();
+  });
+
+  it("is kept once the takeover is confirmed with it", async () => {
+    show();
+    await settle();
+    await settle(() => asked[0]!.answer());
+    fireEvent.click(radioOf("reorder"));
+    expect(kept(TAKEOVER_METHOD_STORAGE_KEY)).toBeNull();
+
+    fireEvent.click(confirmButton());
+
+    expect(confirmed).toHaveLength(1);
+    expect(kept(TAKEOVER_METHOD_STORAGE_KEY)).toEqual({
+      version: 1,
+      value: "reorder",
+    });
+    // The option was not on the screen: what is kept of it is left alone.
+    expect(kept(TAKEOVER_LATER_STORAGE_KEY)).toBeNull();
+  });
+
+  it("is not kept by a press that takes nothing over", async () => {
+    show(false);
+    await settle();
+    await settle(() => asked[0]!.answer());
+    fireEvent.click(radioOf("reorder"));
+
+    fireEvent.click(confirmButton());
+
+    expect(confirmed).toEqual([]);
+    expect(kept(TAKEOVER_METHOD_STORAGE_KEY)).toBeNull();
+  });
+
+  it("leaves the kept option alone while the option is not on the screen", async () => {
+    window.localStorage.setItem(
+      TAKEOVER_LATER_STORAGE_KEY,
+      JSON.stringify({ version: 1, value: false }),
+    );
+    show();
+    await settle();
+    await settle(() => asked[0]!.answer());
+    expect(screen.queryByTestId("sharing-takeover-later")).toBeNull();
+
+    fireEvent.click(confirmButton());
+
+    expect(confirmed).toHaveLength(1);
+    expect(kept(TAKEOVER_LATER_STORAGE_KEY)).toEqual({
+      version: 1,
+      value: false,
+    });
   });
 });
 
@@ -433,7 +503,7 @@ describe("the postponed and the late visits (SHR-DEC-226 to 228)", () => {
     ]);
   });
 
-  it("are left where the methods put them once the option is taken off, and that is kept", async () => {
+  it("are left where the methods put them once the option is taken off; that is kept with the takeover", async () => {
     show(true, ["w1", "n1"], places, { items: postponed });
     await settle();
     await settle(() => asked[0]!.answer());
@@ -442,11 +512,8 @@ describe("the postponed and the late visits (SHR-DEC-226 to 228)", () => {
     await settle();
 
     expect(box()).not.toBeChecked();
-    expect(
-      JSON.parse(
-        window.localStorage.getItem(TAKEOVER_LATER_STORAGE_KEY) ?? "null",
-      ),
-    ).toEqual({ version: 1, value: false });
+    // Not kept by the change alone (RTO-DEC-83).
+    expect(kept(TAKEOVER_LATER_STORAGE_KEY)).toBeNull();
     expect(asked).toHaveLength(2);
     expect(asked[1]!.input.later).toBeUndefined();
     expect(phasesOf(asked[1]!.input)).toEqual([
@@ -459,6 +526,73 @@ describe("the postponed and the late visits (SHR-DEC-226 to 228)", () => {
 
     await settle(() => asked[1]!.answer());
     expect(screen.queryByTestId("sharing-takeover-legs")).toBeNull();
+
+    // Confirming the takeover keeps both choices.
+    fireEvent.click(confirmButton());
+    expect(confirmed).toHaveLength(1);
+    expect(kept(TAKEOVER_LATER_STORAGE_KEY)).toEqual({
+      version: 1,
+      value: false,
+    });
+    expect(kept(TAKEOVER_METHOD_STORAGE_KEY)).toEqual({
+      version: 1,
+      value: "keep",
+    });
+  });
+
+  it("are not kept as taken off when the screen is left without a takeover", async () => {
+    const { unmount } = show(true, ["w1", "n1"], places, { items: postponed });
+    await settle();
+    await settle(() => asked[0]!.answer());
+
+    fireEvent.click(box());
+    await settle();
+    unmount();
+
+    expect(kept(TAKEOVER_LATER_STORAGE_KEY)).toBeNull();
+    show(true, ["w1", "n1"], places, { items: postponed });
+    await settle();
+    expect(box()).toBeChecked();
+  });
+
+  it("count a visit the map has no place for the same way before and after (RTO-DEC-48)", async () => {
+    // The list: e1, n1 (marked 優先; no place on the map), w1. The takeover
+    // brings `t1`, which is postponed.
+    const t1 = shoppingItem("t1", {
+      number: "02b",
+      purchaseStatus: "Postpone",
+    });
+    const all = [ITEMS[0]!, { ...ITEMS[2]!, remarks: "優先" }, ITEMS[1]!, t1];
+    const list: ExternalRoutePlaces = {
+      ...places,
+      items: all,
+      itemIds: ["e1", "n1", "w1"],
+      visits: ["e1", "n1", "w1"].map((itemId) => ({
+        key: itemId.toUpperCase(),
+        group: GROUPS[itemId]!,
+        focusKey: `focus:${itemId}`,
+        space: itemId,
+        itemIds: [itemId],
+      })),
+      keys: new Map([...places.keys, ["t1", { visit: "T1", group: "west" }]]),
+    };
+    show(true, ["t1"], list, {
+      items: new Map(all.map((item) => [item.id, item])),
+    });
+    await settle();
+    await settle(() => asked[0]!.answer());
+
+    expect(box()).toBeChecked();
+    // n1 stays behind e1 and w1, which the way goes to before the postponed
+    // visit: it does not come later.
+    for (const block of screen.getAllByTestId("sharing-takeover-method"))
+      expect(
+        within(block).getByTestId("sharing-takeover-shift"),
+      ).toHaveTextContent("「優先」1件：遅くなりません");
+    fireEvent.click(screen.getByTestId("sharing-takeover-shifts-toggle"));
+    expect(
+      screen.getByTestId("sharing-takeover-shift-entry"),
+    ).toHaveTextContent("row n1（優先）：3番目のまま");
   });
 
   it("start with what was chosen last on this device", async () => {

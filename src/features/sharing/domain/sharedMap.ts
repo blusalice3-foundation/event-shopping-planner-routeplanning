@@ -508,6 +508,12 @@ const toSharedGroup = (group: HallGroupRef): SharedHallGroup => ({
 });
 
 /** This device's route of one day, as it is sent. Null when it does not fit. */
+/** Whether an item's day is `day`, however either of them is written. */
+export const itemIsOfDay = (
+  item: { eventDate: string },
+  day: string,
+): boolean => sameDay(item.eventDate, day);
+
 export function buildSharedRoute(
   source: SharedEventSource,
   day: string,

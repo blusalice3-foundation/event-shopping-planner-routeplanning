@@ -107,8 +107,33 @@ describe("pauseNoticesBetween", () => {
     ]);
   });
 
-  it("does not tell whoever set the mark", () => {
-    expect(textsOf([], [mark()], "b")).toEqual([]);
+  // SHR-DEC-241: kept in the panel, not said on the screen.
+  it("keeps what whoever set the mark did, without saying it on the screen", () => {
+    expect(pauseNoticesBetween([], [mark()], "b", NAMES)).toEqual([
+      {
+        announce: false,
+        own: true,
+        text: "あなたが、あおいさんを1日目の中断にしました。",
+      },
+    ]);
+    expect(
+      pauseNoticesBetween([], [mark({ setByUid: "a" })], "a", NAMES),
+    ).toEqual([
+      {
+        announce: false,
+        own: true,
+        text: "あなたが、1日目の巡回を中断しました。",
+      },
+    ]);
+  });
+
+  // SHR-DEC-235: the notice carries the button that takes the mark off.
+  it("names the day in the notice of the member who was marked by somebody else", () => {
+    expect(pauseNoticesBetween([], [mark()], "a", NAMES)).toMatchObject([
+      { announce: true, pauseDayKey: "1日目" },
+    ]);
+    for (const notice of pauseNoticesBetween([], [mark()], "c", NAMES))
+      expect(notice).not.toHaveProperty("pauseDayKey");
   });
 
   it("tells that a mark was taken off, and by whom", () => {
@@ -122,8 +147,28 @@ describe("pauseNoticesBetween", () => {
     expect(textsOf([mark()], [cleared], "a")).toEqual([
       "ちゃさんが、あなたの1日目の中断を外しました。",
     ]);
-    // Not to whoever took it off.
-    expect(textsOf([mark()], [cleared], "c")).toEqual([]);
+    // Whoever took it off: kept in the panel only (SHR-DEC-241).
+    expect(pauseNoticesBetween([mark()], [cleared], "c", NAMES)).toEqual([
+      {
+        announce: false,
+        own: true,
+        text: "あなたが、あおいさんの1日目の中断を外しました。",
+      },
+    ]);
+    expect(
+      pauseNoticesBetween(
+        [mark()],
+        [mark({ clearedByUid: "a", clearedAt: 5 })],
+        "a",
+        NAMES,
+      ),
+    ).toEqual([
+      {
+        announce: false,
+        own: true,
+        text: "あなたが、1日目の中断を外しました。",
+      },
+    ]);
   });
 
   it("tells that the member took their own mark off", () => {

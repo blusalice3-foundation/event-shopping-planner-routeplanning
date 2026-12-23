@@ -408,8 +408,91 @@ describe("the members of the panel", () => {
     await pause(member, "host");
 
     const text = `メンバー1さんが、あなたを${DAY}の中断にしました。戻ったら、「中断を外す」を押してください。`;
-    expect(onAnnounce).toHaveBeenCalledWith(text);
+    // Said with the button that takes the mark off, not as a notice that
+    // goes after a few seconds (SHR-DEC-235).
+    expect(onAnnounce).not.toHaveBeenCalledWith(text);
+    expect(screen.getByTestId("sharing-pause-off-card")).toHaveTextContent(
+      text,
+    );
     expect(openPanel()).toHaveTextContent(text);
+  });
+
+  // SHR-DEC-235: whatever day the screen shows.
+  it("takes the mark off from the card that says it, on another day's screen", async () => {
+    const onAnnounce = vi.fn();
+    renderScreen(host, "host", { onAnnounce, dayKey: "2日目" });
+    await pause(member, "host");
+
+    const card = screen.getByTestId("sharing-pause-off-card");
+    expect(card.querySelector("[role=status], [aria-live]")).toBeNull();
+    fireEvent.click(within(card).getByTestId("sharing-pause-off-card-clear"));
+    await settleAll();
+
+    expect(serverPause("host")).toMatchObject({ clearedByUid: "host" });
+    expect(onAnnounce).toHaveBeenCalledWith(`${DAY}の中断を外しました。`);
+    // The card goes with the mark.
+    expect(screen.queryByTestId("sharing-pause-off-card")).toBeNull();
+  });
+
+  it("closes the card without taking the mark off, and keeps the button in the panel", async () => {
+    renderScreen(host, "host", { dayKey: "2日目" });
+    await pause(member, "host");
+
+    fireEvent.click(screen.getByTestId("sharing-pause-off-card-close"));
+    expect(screen.queryByTestId("sharing-pause-off-card")).toBeNull();
+    expect(serverPause("host")).toMatchObject({ clearedByUid: null });
+
+    const off = openPanel().querySelector<HTMLElement>(
+      "[data-notice-pause-off]",
+    );
+    expect(off).toHaveAccessibleName(`中断を外す（${DAY}）`);
+    fireEvent.click(off as HTMLElement);
+    await settleAll();
+
+    expect(serverPause("host")).toMatchObject({ clearedByUid: "host" });
+    // The notice stays; the step that is over is offered no longer.
+    expect(openPanel()).toHaveTextContent(`あなたを${DAY}の中断にしました`);
+    expect(openPanel().querySelector("[data-notice-pause-off]")).toBeNull();
+  });
+
+  it("does not offer the button of the notice while the server cannot be reached", async () => {
+    renderScreen(host, "host", { dayKey: "2日目" });
+    await pause(member, "host");
+    await offline();
+
+    const clear = screen.getByTestId("sharing-pause-off-card-clear");
+    expect(clear).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("sharing-pause-off-card-note")).toHaveTextContent(
+      PAUSE_OFFLINE_NOTE,
+    );
+    fireEvent.click(clear);
+    await settleAll();
+    expect(serverPause("host")).toMatchObject({ clearedByUid: null });
+  });
+
+  // SHR-DEC-241.
+  it("keeps what this account did itself in the panel, without marking it as unread", async () => {
+    const onAnnounce = vi.fn();
+    renderScreen(member, "member", { onAnnounce });
+    // What was there before is read.
+    const icon = screen.getByTestId("sharing-sync-icon");
+    openPanel();
+    fireEvent.click(icon);
+    expect(screen.queryByTestId("sharing-sync-panel")).toBeNull();
+    expect(icon).not.toHaveAccessibleName(/未読/);
+    onAnnounce.mockClear();
+
+    await pause(member, "host");
+
+    expect(onAnnounce).not.toHaveBeenCalled();
+    expect(icon).not.toHaveAccessibleName(/未読/);
+    const own = openPanel().querySelector("[data-notice-own]");
+    expect(own).toHaveTextContent(
+      `あなたが、ホストさんを${DAY}の中断にしました。`,
+    );
+    // Nobody else marked this account: nothing to take off from the notice.
+    expect(screen.queryByTestId("sharing-pause-off-card")).toBeNull();
+    expect(openPanel().querySelector("[data-notice-pause-off]")).toBeNull();
   });
 
   it("lists the marks of every day, and offers only the day on the screen", async () => {

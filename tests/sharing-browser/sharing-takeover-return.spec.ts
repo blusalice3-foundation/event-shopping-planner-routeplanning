@@ -168,8 +168,9 @@ test("what is asked after a paused member's list was taken over", async ({
   await expect(taken).toContainText(`${TAKER}が引き継いだもの（2件）`);
   await expect(taken.locator("[data-item-id]")).toHaveCount(2);
   await noLiveRegion(taken);
+  // The mark comes off with the answer only where the member asks for it.
   const clearMark = taken.getByTestId("sharing-taken-over-clear-pause");
-  await expect(clearMark).toBeChecked();
+  await expect(clearMark).not.toBeChecked();
   for (const name of ["later", "keep", "release"])
     await insidePhone(taken.getByTestId(`sharing-taken-over-${name}`));
   await insidePhone(clearMark);
@@ -180,6 +181,8 @@ test("what is asked after a paused member's list was taken over", async ({
   await shot(host.page, "02-phone-taken-over");
   // The keyboard reaches the box and changes it.
   await clearMark.focus();
+  await host.page.keyboard.press("Space");
+  await expect(clearMark).toBeChecked();
   await host.page.keyboard.press("Space");
   await expect(clearMark).not.toBeChecked();
   await host.page.keyboard.press("Space");

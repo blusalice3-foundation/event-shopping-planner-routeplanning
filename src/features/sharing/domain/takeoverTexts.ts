@@ -143,8 +143,11 @@ export function takeoverNoticesBetween(
           count("kept", handoff);
         continue;
       }
-      if (handoff.takerUid !== uid) count("taken", handoff);
-      else if (last?.status === "open" && last.kind === "take")
+      if (
+        handoff.takerUid === uid &&
+        last?.status === "open" &&
+        last.kind === "take"
+      )
         // This account's own offer, made a takeover by its device.
         notices.push({
           announce: false,
@@ -153,19 +156,24 @@ export function takeoverNoticesBetween(
             labelOf(handoff.itemId),
           ),
         });
-    } else if (
-      handoff.status === "cancelled" &&
-      standing(last) &&
-      handoff.takerUid !== uid
-    )
+      else count("taken", handoff);
+      // The holder kept it before this device told of the takeover (the
+      // differences of a moment are told together): that is told as well.
+      if (handoff.holderKept && handoff.takerUid === uid)
+        count("kept", handoff);
+    } else if (handoff.status === "cancelled" && standing(last))
       count("returned", handoff);
   }
   for (const group of groups.values()) {
-    const taker = handoffMemberName(names, group.takerUid);
+    // What this account did itself is kept in the panel, and not said on the
+    // screen: its own screen shows it at once (SHR-DEC-241).
+    const own = group.takerUid === uid && group.event !== "kept";
+    const taker = own ? "あなた" : handoffMemberName(names, group.takerUid);
     const holder = who(names, group.holderUid, uid);
     const untaken = untakenOf(group.holderUid, group.dayKey);
     notices.push({
-      announce: true,
+      announce: !own,
+      ...(own ? { own: true } : {}),
       text:
         group.event === "taken"
           ? takenText(taker, holder, group.dayKey, group.count, untaken)
@@ -216,19 +224,33 @@ export const TAKEOVER_CAUTION_TEXT =
 export const TAKEOVER_BY_LIST_LABEL = "一覧で選ぶ";
 export const TAKEOVER_BY_MAP_LABEL = "地図で選ぶ";
 export const takeoverAllLabel = (count: number): string => `全部（${count}件）`;
-/** The heading of a hall: its items that can be taken, and the taken ones. */
+/**
+ * The heading of a hall: its items that can be taken, then the taken ones
+ * and the ones a takeover skips for an open offer (`offered`; SHR-DEC-188).
+ */
 export const takeoverHallLabel = (
   name: string,
   free: number,
   taken: number,
-): string =>
-  `${name} ${free}件${taken > 0 ? `（ほかに、引継済${taken}件）` : ""}`;
+  offered = 0,
+): string => {
+  const others = [
+    taken > 0 ? `引継済${taken}件` : null,
+    offered > 0 ? `申し出あり${offered}件` : null,
+  ].filter((part) => part !== null);
+  return `${name} ${free}件${
+    others.length > 0 ? `（ほかに、${others.join("、")}）` : ""
+  }`;
+};
 export const takeoverHallToggleLabel = (name: string): string =>
   `${name}のアイテムを表示`;
 export const takeoverTakenText = (taker: string): string =>
   `引継済（${taker}）`;
 export const TAKEOVER_OFFERED_TEXT =
   "受け渡しの申し出があるので、引き継ぎでは飛ばします";
+/** Above the list, while a takeover skips items for an open offer. */
+export const takeoverSkippedText = (count: number): string =>
+  `受け渡しの申し出がある${count}件は、引き継ぎでは飛ばします。`;
 export const takeoverSelectedText = (count: number): string =>
   `選択中 ${count}件`;
 export const takeoverConfirmLabel = (count: number): string =>

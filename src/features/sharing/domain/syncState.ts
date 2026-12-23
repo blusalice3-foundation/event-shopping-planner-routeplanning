@@ -104,6 +104,18 @@ export interface SyncNotice {
    * kept (SHR-DEC-146).
    */
   replaceKey?: string;
+  /**
+   * The notice records what this account did itself (a pause mark, a
+   * takeover; SHR-DEC-241). The panel keeps it; the screen does not say it,
+   * and the icon does not mark it as unread.
+   */
+  own?: boolean;
+  /**
+   * The notice says that another member marked this account as paused for
+   * this day: while that mark stands, the notice carries the button that
+   * takes it off (SHR-DEC-235).
+   */
+  pauseDayKey?: string;
 }
 
 /** Who last changed an item's purchase record, as a row shows it. */

@@ -21,7 +21,7 @@ import {
   type TakeoverChoice,
   type TakeoverHall,
 } from "../domain/takeoverChoice";
-import type { TakeoverPlacement } from "../domain/takeovers";
+import { skippedForOffers, type TakeoverPlacement } from "../domain/takeovers";
 import {
   describeTakeoverFailure,
   TAKEOVER_BY_LIST_LABEL,
@@ -50,6 +50,7 @@ import {
   takeoverNextLabel,
   takeoverReturnFailedText,
   takeoverSelectedText,
+  takeoverSkippedText,
   takeoverTakenText,
   takeoverTimesText,
   takeoverTitleText,
@@ -223,6 +224,14 @@ export default function SharingTakeoverScreen({
         ? describeTakeoverChoice(remaining, uid, hallOf)
         : null,
     [remaining, uid, hallOf],
+  );
+  /** What a takeover leaves to the parties of an open offer (SHR-DEC-188). */
+  const skipped = React.useMemo(
+    (): ReadonlySet<string> =>
+      new Set(
+        remaining && uid !== null ? skippedForOffers(remaining, uid) : [],
+      ),
+    [remaining, uid],
   );
 
   /** Null until the user changes the choice: everything is chosen. */
@@ -466,7 +475,12 @@ export default function SharingTakeoverScreen({
 
   const hallBlock = (hall: TakeoverHall): React.ReactNode => {
     const open = openHalls.has(hall.key);
-    const label = takeoverHallLabel(hall.name, hall.free.length, hall.taken);
+    const label = takeoverHallLabel(
+      hall.name,
+      hall.free.length,
+      hall.taken,
+      hall.rows.filter((row) => skipped.has(row.itemId)).length,
+    );
     const listId = `sharing-takeover-hall-${hall.key || "none"}`;
     return (
       <li
@@ -742,6 +756,14 @@ export default function SharingTakeoverScreen({
               className="mt-1 min-h-0 flex-1 overflow-y-auto"
               data-testid="sharing-takeover-list"
             >
+              {choice && skipped.size > 0 && (
+                <p
+                  className="m-0 mb-2 px-2 text-xs"
+                  data-testid="sharing-takeover-skipped"
+                >
+                  {takeoverSkippedText(skipped.size)}
+                </p>
+              )}
               {choice && choice.free.length > 0 && (
                 <div className="mb-2 flex items-center px-2">
                   <GroupBox

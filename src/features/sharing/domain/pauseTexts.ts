@@ -108,14 +108,42 @@ export interface PauseNotice {
   text: string;
   /** Also said on the screen for a moment, not only kept in the panel. */
   announce: boolean;
+  /** What this account did itself: kept in the panel only (SHR-DEC-241). */
+  own?: boolean;
+  /**
+   * Another member marked this account as paused for this day: the notice
+   * carries the button that takes the mark off (SHR-DEC-235).
+   */
+  pauseDayKey?: string;
 }
+
+/** What the panel keeps of a mark this account set itself (SHR-DEC-241). */
+export const pauseOwnSetText = (
+  member: string,
+  dayKey: string,
+  self: boolean,
+): string =>
+  self
+    ? `あなたが、${dayKey}の巡回を中断しました。`
+    : `あなたが、${member}を${dayKey}の中断にしました。`;
+
+/** What the panel keeps of a mark this account took off itself. */
+export const pauseOwnClearedText = (
+  member: string,
+  dayKey: string,
+  self: boolean,
+): string =>
+  self
+    ? `あなたが、${dayKey}の中断を外しました。`
+    : `あなたが、${member}の${dayKey}の中断を外しました。`;
 
 /**
  * What changed between two lists of the marks a device uses (SHR-TAKE-003):
  * a mark that was set, and one that was taken off, with who did it. What
- * this account did itself is not told (its screen says it at once). A mark
- * whose document is gone tells nothing: the member left the room.
- * `previous` null (nothing known before): nothing is told.
+ * this account did itself is not said on the screen (its screen says it at
+ * once), but the panel keeps it, also on another device of the account
+ * (SHR-DEC-241). A mark whose document is gone tells nothing: the member
+ * left the room. `previous` null (nothing known before): nothing is told.
  */
 export function pauseNoticesBetween(
   previous: readonly PauseDocument[] | null,
@@ -134,10 +162,18 @@ export function pauseNoticesBetween(
       // Set, or set again since the last list.
       if (last && pauseStands(last) && last.createdAt === pause.createdAt)
         continue;
-      if (pause.setByUid === uid) continue;
+      if (pause.setByUid === uid) {
+        notices.push({
+          announce: false,
+          own: true,
+          text: pauseOwnSetText(member, day, pause.memberUid === uid),
+        });
+        continue;
+      }
       const by = handoffMemberName(names, pause.setByUid);
       notices.push({
         announce: true,
+        ...(pause.memberUid === uid ? { pauseDayKey: day } : {}),
         text:
           pause.memberUid === uid
             ? `${by}が、あなたを${day}の中断にしました。戻ったら、「${PAUSE_CLEAR_LABEL}」を押してください。`
@@ -148,7 +184,15 @@ export function pauseNoticesBetween(
       continue;
     }
     // Taken off: told only for a mark that was seen standing.
-    if (!last || !pauseStands(last) || pause.clearedByUid === uid) continue;
+    if (!last || !pauseStands(last)) continue;
+    if (pause.clearedByUid === uid) {
+      notices.push({
+        announce: false,
+        own: true,
+        text: pauseOwnClearedText(member, day, pause.memberUid === uid),
+      });
+      continue;
+    }
     const by = handoffMemberName(names, pause.clearedByUid);
     notices.push({
       announce: true,

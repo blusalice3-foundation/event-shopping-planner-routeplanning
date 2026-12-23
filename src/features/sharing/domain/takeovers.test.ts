@@ -31,7 +31,11 @@ import {
   takeoversHeldBy,
   takesToConvert,
 } from "./takeovers";
-import { pausedRemainingText, takeoverNoticesBetween } from "./takeoverTexts";
+import {
+  pausedRemainingText,
+  takeoverKeptText,
+  takeoverNoticesBetween,
+} from "./takeoverTexts";
 
 const A = "uid-a";
 const B = "uid-b";
@@ -386,14 +390,32 @@ describe("the device's own list", () => {
     });
     const others = takeover({ itemId: "item-5", holderUid: C });
     const all = [first, second, kept, back, others, give({ itemId: "item-6" })];
-    expect(takeoversToAnswer(all, A, {})).toEqual([first, second]);
+    // The device that answered "I keep it" asked at the version before.
+    const answered = { [kept.handoffId]: 1 };
+    expect(takeoversToAnswer(all, A, answered)).toEqual([first, second]);
     expect(takeoversToAnswer(all, B, {})).toEqual([]);
-    expect(takeoversToAnswer(all, A, { [first.handoffId]: 1 })).toEqual([
-      second,
-    ]);
+    expect(
+      takeoversToAnswer(all, A, { ...answered, [first.handoffId]: 1 }),
+    ).toEqual([second]);
     // Given back and taken over again: a later version, asked about again.
     const again = takeover({ itemId: "item-1", rowVersion: 3 });
     expect(takeoversToAnswer([again], A, { [first.handoffId]: 1 })).toEqual([
+      again,
+    ]);
+  });
+
+  // SHR-DEC-202: "the holder keeps it" is the answer of one device.
+  it("asks on another device of the account although one device kept the items", () => {
+    const kept = takeover({ holderKept: true, rowVersion: 2 });
+    // The device that answered: asked at the version before its own write.
+    expect(takeoversToAnswer([kept], A, { [kept.handoffId]: 1 })).toEqual([]);
+    // Another device of the account: not asked yet.
+    expect(takeoversToAnswer([kept], A, {})).toEqual([kept]);
+    // And once it has answered as well.
+    expect(takeoversToAnswer([kept], A, { [kept.handoffId]: 2 })).toEqual([]);
+    // Taken over again after that: a new question for both.
+    const again = takeover({ rowVersion: 4 });
+    expect(takeoversToAnswer([again], A, { [kept.handoffId]: 2 })).toEqual([
       again,
     ]);
   });
@@ -451,6 +473,41 @@ describe("the device's own list", () => {
       [C, ["item-3"]],
     ]);
     expect(describeHandoffs([give()], B).takenOver.size).toBe(0);
+  });
+
+  // SHR-DEC-243: the device of a member who is away has not taken the item
+  // out of its list yet.
+  it("names what a paused member handed over as well, while the handoff stands", () => {
+    const handoffs = [
+      give({ itemId: "item-7", status: "accepted", respondedByUid: B }),
+      give({ itemId: "item-8" }),
+      give({
+        itemId: "item-9",
+        status: "done",
+        respondedByUid: B,
+        rowVersion: 3,
+      }),
+      give({
+        itemId: "item-10",
+        holderUid: C,
+        createdByUid: C,
+        status: "accepted",
+        respondedByUid: B,
+      }),
+    ];
+    const named = (paused: (uid: string, day: string) => boolean) =>
+      [...describeHandoffs(handoffs, B, {}, paused).takenOver].map(
+        ([holder, items]) => [holder, [...items]],
+      );
+    expect(named((uid, day) => uid === A && day === DAY)).toEqual([
+      [A, ["item-7"]],
+    ]);
+    expect(named((uid) => uid === A || uid === C)).toEqual([
+      [A, ["item-7"]],
+      [C, ["item-10"]],
+    ]);
+    expect(named((_uid, day) => day === "2日目")).toEqual([]);
+    expect(named(() => false)).toEqual([]);
   });
 
   it("keeps what the list held before a takeover across a reload", () => {
@@ -703,9 +760,17 @@ describe("the notices of a takeover (SHR-TAKE-022)", () => {
       /引き継ぎました。これで、全部引き継がれました。$/,
     );
     expect(texts([], nine, C, null)[0].text).toMatch(/引き継ぎました。$/);
-    // Whoever took them over, and the same list again: nothing.
-    expect(texts([], nine, B)).toEqual([]);
+    // Whoever took them over: kept in the panel only (SHR-DEC-241).
+    expect(texts([], nine, B)).toEqual([
+      {
+        announce: false,
+        own: true,
+        text: "あなたが、あおいさんの1日目の残り9件を引き継ぎました。引き継がれていない残りは、あと5件です。",
+      },
+    ]);
+    // The same list again: nothing.
     expect(texts(nine, nine, C)).toEqual([]);
+    expect(texts(nine, nine, B)).toEqual([]);
   });
 
   it("tells a takeover made in the document of an offer that has ended", () => {
@@ -738,7 +803,27 @@ describe("the notices of a takeover (SHR-TAKE-022)", () => {
     expect(texts(nine, [...back, ...nine.slice(3)], A, 3)[0].text).toMatch(
       /^ぶんさんが、あなたの1日目の分を3件返しました。あなたの、/,
     );
-    expect(texts(nine, [...back, ...nine.slice(3)], B)).toEqual([]);
+    expect(texts(nine, [...back, ...nine.slice(3)], B, 3)).toEqual([
+      {
+        announce: false,
+        own: true,
+        text: "あなたが、あおいさんの1日目の分を3件返しました。あおいさんの、引き継がれていない残りは、3件です。",
+      },
+    ]);
+  });
+
+  // The differences of a moment are told together: the holder's answer can
+  // be in the list this device first sees the takeover in.
+  it("tells the taker that the holder keeps what it first sees taken and kept", () => {
+    const kept = nine
+      .slice(0, 2)
+      .map((record) => ({ ...record, holderKept: true, rowVersion: 2 }));
+    expect(texts([], kept, B).map((notice) => notice.text)).toEqual([
+      "あなたが、あおいさんの1日目の残り2件を引き継ぎました。引き継がれていない残りは、あと5件です。",
+      takeoverKeptText("あおいさん", 2),
+    ]);
+    // Nobody else is told that the holder keeps them.
+    expect(texts([], kept, C)).toHaveLength(1);
   });
 
   it("tells nothing when a takeover is dealt with", () => {

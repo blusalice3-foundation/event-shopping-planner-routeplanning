@@ -243,11 +243,19 @@ export default function SharingTakeoverMethod({
   const plan: TakeoverOrderPlan | null = plans?.[method] ?? null;
   const shifts = React.useMemo(() => {
     if (!plans) return null;
-    // Where the phases are followed, the turns are counted in their order.
+    // Where the phases are followed, the turns are counted in their order,
+    // and in each phase the visits without a place on the map come last: on
+    // both sides by the place the plans know the visit by.
+    const placed = new Set(
+      input.own
+        .filter((visit) => visit.cell !== null)
+        .map((visit) => visit.key),
+    );
     const before = takeoverTurnsBefore(
       places.visits,
       settled,
       later === undefined ? undefined : phaseOf,
+      (visit) => placed.has(visit.key),
     );
     const tagsOf = (itemId: string) =>
       settled(itemId) ? [] : takeoverTagsOf(items.get(itemId)?.remarks);
@@ -263,7 +271,7 @@ export default function SharingTakeoverMethod({
         tagsOf,
       }),
     };
-  }, [plans, places, settled, items, later, phaseOf]);
+  }, [plans, places, input, settled, items, later, phaseOf]);
   const loose = chosen.filter((itemId) => !cells.has(itemId)).length;
 
   /** One item of each group: what names the group to the list. */
@@ -306,6 +314,11 @@ export default function SharingTakeoverMethod({
   const confirmable = ready && !busy && !pending;
   const confirm = (): void => {
     if (!confirmable) return;
+    // What was chosen is kept for the next time once a takeover is confirmed
+    // with it, whatever the server answers; looking at the other method, or
+    // closing the screen, keeps nothing. The option only where it was shown.
+    keepTakeoverMethod(method);
+    if (hasLater) keepTakeoverLater(laterOn);
     onConfirm(
       plan
         ? {
@@ -335,10 +348,7 @@ export default function SharingTakeoverMethod({
           name="sharing-takeover-method"
           className="mt-1 h-5 w-5 flex-none"
           checked={method === value}
-          onChange={() => {
-            setMethod(value);
-            keepTakeoverMethod(value);
-          }}
+          onChange={() => setMethod(value)}
         />
         <span className="min-w-0 flex-1">
           <span className="block font-bold">
@@ -474,10 +484,7 @@ export default function SharingTakeoverMethod({
                 type="checkbox"
                 className="mt-1 h-5 w-5 flex-none"
                 checked={laterOn}
-                onChange={(event) => {
-                  setLaterOn(event.target.checked);
-                  keepTakeoverLater(event.target.checked);
-                }}
+                onChange={(event) => setLaterOn(event.target.checked)}
               />
               <span className="min-w-0 flex-1">
                 <span className="block font-bold">{TAKEOVER_LATER_LABEL}</span>

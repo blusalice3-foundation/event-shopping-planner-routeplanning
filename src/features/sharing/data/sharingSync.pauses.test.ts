@@ -231,7 +231,19 @@ describe("what a device is told about the marks", () => {
     expect(textsOf(third)).toEqual([
       `メンバー1さんが、ホストさんを${DAY}の中断にしました。残りを引き継げます。`,
     ]);
-    expect(textsOf(member)).toEqual([]);
+    // The notice of the marked member carries the day: the button that takes
+    // the mark off (SHR-DEC-235).
+    expect(noticesOf(host)[0]).toMatchObject({ pauseDayKey: DAY });
+    expect(noticesOf(third)[0]).not.toHaveProperty("pauseDayKey");
+    // Whoever set it: kept in the panel, not said on the screen (SHR-DEC-241).
+    expect(noticesOf(member)).toMatchObject([
+      {
+        tone: "info",
+        announce: false,
+        own: true,
+        text: `あなたが、ホストさんを${DAY}の中断にしました。`,
+      },
+    ]);
   });
 
   it("tells who took a mark off", async () => {
@@ -242,14 +254,20 @@ describe("what a device is told about the marks", () => {
     await host.sync.clearPause(ROOM_ID, "host", DAY);
     await settle();
 
-    expect(textsOf(member)).toEqual([
+    expect(textsOf(member).at(-1)).toBe(
       `ホストさんが、${DAY}の中断を外しました。`,
-    ]);
+    );
     expect(textsOf(third).at(-1)).toBe(
       `ホストさんが、${DAY}の中断を外しました。`,
     );
-    // The host's own screen says it at once: no notice of its own step.
-    expect(textsOf(host)).toHaveLength(1);
+    // The host's own screen says it at once: its own step is kept in the
+    // panel, and not said on the screen (SHR-DEC-241).
+    expect(noticesOf(host)).toHaveLength(2);
+    expect(noticesOf(host).at(-1)).toMatchObject({
+      announce: false,
+      own: true,
+      text: `あなたが、${DAY}の中断を外しました。`,
+    });
   });
 
   // What stood before the device joined in is not news.

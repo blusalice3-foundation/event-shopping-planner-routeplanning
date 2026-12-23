@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExternalRoutePlaces } from "../../consistency/domain/externalRoutes";
+import type { WalkCell, WalkGrid } from "./takeoverDistances";
+import { describeTakeoverShifts, planTakeoverOrders } from "./takeoverOrder";
 import {
   arrangeTakeoverGroups,
   buildTakeoverOrderInput,
@@ -415,6 +417,68 @@ describe("the phases of a takeover (SHR-DEC-226 to 228)", () => {
     ).toEqual([c, a, b]);
   });
 
+  it("counts a visit without a place behind the others of its phase, before and after alike", () => {
+    const visits = [
+      { key: "N1", itemIds: ["a1"] },
+      { key: "U", itemIds: ["s1"] },
+      { key: "N2", itemIds: ["w1"] },
+      { key: "PU", itemIds: ["b1"] },
+      { key: "P", itemIds: ["a2"] },
+      { key: "L", itemIds: ["x1"] },
+    ];
+    const loose = (entry: { key: string }) => entry.key.endsWith("U");
+    expect(
+      takeoverTurnsBefore(
+        visits,
+        () => false,
+        phaseOf,
+        (entry) => !loose(entry),
+      ).map((entry) => entry.key),
+    ).toEqual(["N1", "N2", "U", "P", "PU", "L"]);
+    // Where the phases are not followed, the order of the list as it is.
+    expect(
+      takeoverTurnsBefore(
+        visits,
+        () => false,
+        undefined,
+        (entry) => !loose(entry),
+      ).map((entry) => entry.key),
+    ).toEqual(["N1", "U", "N2", "PU", "P", "L"]);
+
+    const visit = (
+      key: string,
+      phases: Array<"normal" | "postponed" | "late">,
+      done = false,
+    ) => ({
+      key,
+      group: "g",
+      cell: null,
+      done,
+      taken: false,
+      itemIds: [key],
+      phases,
+    });
+    const n = visit("n", ["normal", "postponed"]);
+    const u = visit("u", ["normal"]);
+    const p = visit("p", ["postponed"]);
+    const pu = visit("pu", ["postponed"]);
+    const l = visit("l", ["late"]);
+    const lu = visit("lu", ["late"]);
+    const d = visit("d", [], true);
+    const plan = {
+      visits: [n, u, d, pu, p, lu, l],
+      // `n` is gone to in both of its phases; it counts at its first turn.
+      walk: [n, p, n, l],
+    };
+    expect(
+      takeoverTurnVisits({
+        ...plan,
+        legs: { normal: 0, postponed: 0, late: 0 },
+      }),
+    ).toEqual([n, u, p, pu, l, lu]);
+    expect(takeoverTurnVisits(plan)).toEqual(plan.visits);
+  });
+
   it("keeps whether the phases are followed on this device, yes at first", () => {
     const kept = new Map<string, string>();
     const storage = {
@@ -432,5 +496,124 @@ describe("the phases of a takeover (SHR-DEC-226 to 228)", () => {
     expect(readTakeoverLater(storage)).toBe(true);
     expect(readTakeoverLater(null)).toBe(true);
     expect(writeTakeoverLater(true, null)).toBe(false);
+  });
+});
+
+describe("the turn of a visit the map has no place for (RTO-DEC-48)", () => {
+  // One row of spaces above one aisle.
+  const COLS = 8;
+  const grid: WalkGrid = {
+    maxRow: 2,
+    maxCol: COLS,
+    passable: new Uint8Array(2 * COLS).fill(1).fill(0, 0, COLS),
+  };
+  // The list: A, U (marked 優先; the map has no place for it), B, and P, which
+  // is postponed. X and Y can be taken over.
+  const own = places(
+    [
+      ["A", "g", ["a"]],
+      ["U", "g", ["u"]],
+      ["B", "g", ["b"]],
+      ["P", "g", ["p"]],
+    ],
+    [
+      ["x", "X", "g"],
+      ["y", "Y", "g"],
+    ],
+  );
+  const at: Record<string, WalkCell> = {
+    a: { row: 1, col: 2 },
+    b: { row: 1, col: 4 },
+    p: { row: 1, col: 6 },
+    x: { row: 1, col: 7 },
+    y: { row: 1, col: 3 },
+  };
+  const phaseOf = (itemId: string) =>
+    itemId === "p" || itemId === "x" ? "postponed" : "normal";
+  const settled = () => false;
+  /** As the screen of the second step counts them. */
+  const turns = (chosen: string[], later: "free" | "grouped" | undefined) => {
+    const input = buildTakeoverOrderInput({
+      places: own,
+      chosen,
+      groups: ["g"],
+      cellOf: (itemId) => at[itemId] ?? null,
+      settled,
+      start: { row: 2, col: 1 },
+      later,
+      phaseOf,
+    });
+    const plans = planTakeoverOrders(input, grid);
+    const placed = new Set(
+      input.own
+        .filter((visit) => visit.cell !== null)
+        .map((visit) => visit.key),
+    );
+    const before = takeoverTurnsBefore(
+      own.visits,
+      settled,
+      later === undefined ? undefined : phaseOf,
+      (visit) => placed.has(visit.key),
+    );
+    const of = (method: "keep" | "reorder") => {
+      const after = takeoverTurnVisits(plans[method]);
+      return {
+        list: plans[method].visits.map((visit) => visit.key).join(" "),
+        after: after
+          .filter((visit) => !visit.done)
+          .map((visit) => visit.key)
+          .join(" "),
+        shifts: describeTakeoverShifts({
+          before,
+          after,
+          tagsOf: (itemId) => (itemId === "u" ? ["優先"] : []),
+        }),
+      };
+    };
+    return {
+      before: before.map((visit) => visit.key).join(" "),
+      keep: of("keep"),
+      reorder: of("reorder"),
+    };
+  };
+
+  it.each(["free", "grouped"] as const)(
+    "does not change where the visit does not move (the later phases %s)",
+    (later) => {
+      // A postponed visit comes in: it is gone to after U on both sides.
+      const counted = turns(["x"], later);
+      expect(counted.before).toBe("A B U P");
+      for (const method of ["keep", "reorder"] as const) {
+        const { after, shifts } = counted[method];
+        expect(after.startsWith("A B U ")).toBe(true);
+        expect(shifts.entries).toEqual([
+          { itemId: "u", tag: "優先", before: 3, after: 3 },
+        ]);
+        expect(shifts.summaries).toEqual([
+          { tag: "優先", count: 1, later: 0, earlier: 0, most: 0, entering: 0 },
+        ]);
+      }
+      // In the list itself U stays behind the visit it followed (method A).
+      expect(counted.keep.list.startsWith("A U B ")).toBe(true);
+    },
+  );
+
+  it("comes later by the visits of its phase that are taken over", () => {
+    // Y is not postponed: it is gone to before U, which the map cannot place.
+    const counted = turns(["y"], "free");
+    expect(counted.before).toBe("A B U P");
+    expect(counted.keep.after).toBe("A Y B U P");
+    expect(counted.keep.shifts.entries).toEqual([
+      { itemId: "u", tag: "優先", before: 3, after: 4 },
+    ]);
+  });
+
+  it("is counted in the order of the list where the phases are not followed", () => {
+    const counted = turns(["x"], undefined);
+    expect(counted.before).toBe("A U B P");
+    expect(counted.keep.after.startsWith("A U B ")).toBe(true);
+    expect(counted.keep.shifts.entries).toEqual([
+      { itemId: "u", tag: "優先", before: 2, after: 2 },
+    ]);
   });
 });

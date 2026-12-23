@@ -150,10 +150,23 @@ test("a member is marked as paused, is told, and takes the mark off", async ({
   await shot(member.page, "04b-icon-untaken-mark");
 
   // ── 本人への通知と、1行の表示 ────────────────────────────────────────
-  await expect(noticeToast(host.page)).toContainText(
+  // Told on a card of its own, from which the mark can be taken off
+  // (SHR-DEC-235); the app's notice does not say it a second time.
+  const card = host.page.getByTestId("sharing-pause-off-card");
+  await expect(card).toContainText(
     `${MEMBER_NAME}さんが、あなたを${DAY}の中断にしました。`,
     { timeout: 30_000 },
   );
+  await expect(card.getByTestId("sharing-pause-off-card-clear")).toHaveText(
+    "中断を外す",
+  );
+  await expect(card.locator('[role="status"], [aria-live]')).toHaveCount(0);
+  await expect(card).not.toHaveAttribute("role", "status");
+  await expect(noticeToast(host.page)).toHaveCount(0);
+  await shot(host.page, "04c-host-pause-card");
+  // Closed, the mark stays: the line below takes it off later.
+  await card.getByTestId("sharing-pause-off-card-close").click();
+  await expect(card).toHaveCount(0);
   const line = pauseLine(host.page);
   await expect(line).toContainText(`中断中です（${DAY}）`);
   await expect(line.locator('[role="status"], [aria-live]')).toHaveCount(0);

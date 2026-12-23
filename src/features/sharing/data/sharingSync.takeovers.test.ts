@@ -265,8 +265,19 @@ describe("taking a paused member's items over", () => {
     expect(about(host, /引き継ぎました/)[0]).toMatch(
       /^.+が、あなたの.+残り1件/,
     );
-    // Whoever took them over is not told: the screen shows it.
-    expect(about(member, /引き継ぎました/)).toEqual([]);
+    // Whoever took them over: the screen shows it, and the panel keeps it
+    // without saying it on the screen (SHR-DEC-241).
+    expect(
+      member.sync
+        .getState()
+        .notices.filter((notice) => /引き継ぎました/.test(notice.text)),
+    ).toMatchObject([
+      {
+        announce: false,
+        own: true,
+        text: `あなたが、ホストさんの${DAY}の残り1件を引き継ぎました。引き継がれていない残りは、あと1件です。`,
+      },
+    ]);
   });
 
   it("takes nothing when somebody was first with one of the items", async () => {
@@ -488,7 +499,17 @@ describe("what was taken over", () => {
     ]);
     expect(about(third, /返しました/)).toHaveLength(1);
     expect(about(host, /返しました/)[0]).toMatch(/あなたの/);
-    expect(about(member, /返しました/)).toEqual([]);
+    expect(
+      member.sync
+        .getState()
+        .notices.filter((notice) => /返しました/.test(notice.text)),
+    ).toMatchObject([
+      {
+        announce: false,
+        own: true,
+        text: `あなたが、ホストさんの${DAY}の分を1件返しました。ホストさんの、引き継がれていない残りは、1件です。`,
+      },
+    ]);
 
     await third.sync.takeOver(ROOM_ID, "host", DAY, ["a"]);
     await settle();
@@ -637,6 +658,58 @@ describe("the member whose items were taken over", () => {
     expect(about(third, /自分の実行リストにも残しました/)).toEqual([]);
     // The taker's list is as it was: the item is not put in a second time.
     expect([...listOf(member)].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  // SHR-DEC-202: the answer of one device is not the answer of another.
+  it("is asked on a second device of the account although the first kept them", async () => {
+    const [host, member] = await paused();
+    const second = device("host", ["a", "b"]);
+    await settle();
+    await member.sync.takeOver(ROOM_ID, "host", DAY, ["a", "b"]);
+    await settle();
+    expect(unanswered(second)).toEqual(["a", "b"]);
+
+    await host.sync.answerTakenOver(ROOM_ID, ids, "keep");
+    await settle();
+
+    expect(serverHandoff("host", "a")).toMatchObject({ holderKept: true });
+    expect(unanswered(host)).toEqual([]);
+    expect(unanswered(second)).toEqual(["a", "b"]);
+
+    await second.sync.answerTakenOver(ROOM_ID, ids, "release");
+    await settle();
+
+    expect(unanswered(second)).toEqual([]);
+    expect(listOf(second)).toEqual([]);
+    expect(unanswered(host)).toEqual([]);
+  });
+
+  // SHR-DEC-243: what a paused member handed over is left out of their line.
+  it("names what the paused member handed over, while the mark stands", async () => {
+    const [host, member, third] = await paused();
+    const handed = (target: SyncDevice): string[] => [
+      ...(viewOf(target).takenOver.get("host") ?? []),
+    ];
+
+    await host.sync.proposeHandoff(ROOM_ID, {
+      kind: "give",
+      itemId: "b",
+      dayKey: DAY,
+      takerUid: "member",
+    });
+    await settle();
+    expect(handed(third)).toEqual([]);
+    await member.sync.answerHandoff(
+      ROOM_ID,
+      handoffIdOf("host", "b"),
+      "accept",
+    );
+    await settle();
+    expect(handed(third)).toEqual(["b"]);
+
+    await third.sync.clearPause(ROOM_ID, "host", DAY);
+    await settle();
+    expect(handed(third)).toEqual([]);
   });
 
   it("records the answer although the server cannot be told that the items are kept", async () => {
@@ -904,6 +977,33 @@ describe("what the member who is marked as paused does on their own device", () 
 
     expect(listOf(host)).toEqual([]);
     expect(activity(host)).toBe(0);
+  });
+
+  // SHR-DEC-245.
+  it("is counted for an item of the day that is not in the execute list", async () => {
+    const [host, member] = await paused();
+
+    host.edit("d", { purchaseStatus: "Purchased" });
+    await settle();
+
+    expect(activity(host)).toBe(1);
+    expect(activity(member)).toBe(0);
+  });
+
+  // SHR-DEC-234.
+  it("is counted when the member takes over, and gives back, themselves", async () => {
+    const [, member, third] = await paused();
+    await third.sync.setPause(ROOM_ID, "member", DAY);
+    await settle();
+    expect(activity(member)).toBe(0);
+
+    await member.sync.takeOver(ROOM_ID, "host", DAY, ["a"]);
+    await settle();
+    expect(activity(member)).toBe(1);
+
+    await member.sync.giveBackTakeovers(ROOM_ID, [handoffIdOf("host", "a")]);
+    await settle();
+    expect(activity(member)).toBe(2);
   });
 
   it("starts anew with a mark that is set again, and ends with the mark", async () => {

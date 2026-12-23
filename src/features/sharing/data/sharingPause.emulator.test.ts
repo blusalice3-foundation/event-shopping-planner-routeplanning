@@ -415,7 +415,25 @@ describe.skipIf(!emulatorHost)("pause marks under the real rules", () => {
           { uid: "host", paused: true },
         ]);
       });
-      expect(textsOf(b, roomId)).toEqual([]);
+      // Whoever set it: kept in the panel, not said on the screen
+      // (SHR-DEC-241).
+      await wait(() => {
+        expect(
+          b.sync
+            .getState()
+            .notices.filter((notice) => notice.roomId === roomId),
+        ).toMatchObject([
+          {
+            announce: false,
+            own: true,
+            text: `あなたが、ほすとさんを${DAY}の中断にしました。`,
+          },
+        ]);
+      });
+      // The marked member's notice carries the day (SHR-DEC-235).
+      expect(
+        a.sync.getState().notices.filter((notice) => notice.roomId === roomId),
+      ).toMatchObject([{ announce: true, pauseDayKey: DAY }]);
       expect(await stored(roomId, "host")).toMatchObject({
         setByUid: "member",
         clearedByUid: null,
@@ -425,9 +443,15 @@ describe.skipIf(!emulatorHost)("pause marks under the real rules", () => {
       await wait(() => {
         for (const device of [a, b, c])
           expect(daysOf(device, "host")).toEqual([]);
+        // After its own step, kept in the panel.
         expect(textsOf(b, roomId)).toEqual([
+          `あなたが、ほすとさんを${DAY}の中断にしました。`,
           `ほすとさんが、${DAY}の中断を外しました。`,
         ]);
+        // Whoever took it off: kept in the panel as well.
+        expect(textsOf(a, roomId).at(-1)).toBe(
+          `あなたが、${DAY}の中断を外しました。`,
+        );
         expect([...(c.room().placements?.hideable ?? [])].sort()).toEqual([
           "item-0",
           "item-1",
