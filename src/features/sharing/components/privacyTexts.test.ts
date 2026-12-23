@@ -1,7 +1,8 @@
 /**
  * The sentences of the privacy texts about a member's adds (design 16.1,
- * SHR-ADD-003, SHR-ADD-009), and about the offers to hand an item over
- * (SHR-DEC-061).
+ * SHR-ADD-003, SHR-ADD-009), about the offers to hand an item over
+ * (SHR-DEC-061), and about the pause marks and the takeover of a paused
+ * member's list (SHR-TAKE-001, SHR-TAKE-007, SHR-TAKE-008).
  */
 import { describe, expect, it } from "vitest";
 import { SHARING_LIMITS } from "../domain/shareability";
@@ -10,8 +11,10 @@ import {
   HANDOFF_PRIVACY,
   ITEM_CREATOR_PRIVACY,
   JOIN_ROOM_PRIVACY,
+  PAUSE_BY_OTHERS_PRIVACY,
   PLACEMENT_MARK_PRIVACY,
   SIGN_IN_PRIVACY,
+  TAKEOVER_PRIVACY,
 } from "./privacyTexts";
 
 describe("the privacy texts about a member's adds", () => {
@@ -53,11 +56,32 @@ describe("the privacy texts about the handoffs", () => {
   });
 });
 
+describe("the privacy texts about the pause marks and the takeover", () => {
+  it("say to both sides who sees the marks and the takeovers, and that others can set the mark", () => {
+    expect(TAKEOVER_PRIVACY).toBe(
+      "巡回を中断したメンバーの印（誰が、誰に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。",
+    );
+    expect(PAUSE_BY_OTHERS_PRIVACY).toBe(
+      "ほかの参加者は、あなたを「中断」にできます。その間、あなたの実行リストの残りを、ほかの参加者が引き継げます。あなたは、いつでも「中断」を外せます。",
+    );
+    for (const text of [CREATE_ROOM_PRIVACY, JOIN_ROOM_PRIVACY]) {
+      // Right after the sentence about the offers, in this order.
+      const at = text.points.indexOf(HANDOFF_PRIVACY);
+      expect(text.points.slice(at + 1, at + 3)).toEqual([
+        TAKEOVER_PRIVACY,
+        PAUSE_BY_OTHERS_PRIVACY,
+      ]);
+    }
+  });
+});
+
 describe("the word for an item in the privacy texts (SHR-DEC-098)", () => {
   it("is アイテム, not 品目, in every sentence", () => {
     const sentences = [
       PLACEMENT_MARK_PRIVACY,
       HANDOFF_PRIVACY,
+      TAKEOVER_PRIVACY,
+      PAUSE_BY_OTHERS_PRIVACY,
       ITEM_CREATOR_PRIVACY,
       ...[SIGN_IN_PRIVACY, CREATE_ROOM_PRIVACY, JOIN_ROOM_PRIVACY].flatMap(
         (text) => [text.lead, ...text.points],

@@ -22,6 +22,21 @@ export const PLACEMENT_MARK_PRIVACY =
 export const HANDOFF_PRIVACY =
   "アイテムの受け渡しの申し出（誰が、どのアイテムを、誰へ渡そうとしているか、誰から引き受けようとしているか）は、参加者全員に見えます。";
 
+/**
+ * The pause marks, and who took whose list over, are read by every member
+ * (SHR-TAKE-001, SHR-TAKE-008). The wording is a draft (SHR-DEC-204).
+ */
+export const TAKEOVER_PRIVACY =
+  "巡回を中断したメンバーの印（誰が、誰に付けたか）と、その人の残りを誰が引き継いだかは、参加者全員に見えます。";
+
+/**
+ * Any member can mark another one as paused, and the rest of a paused
+ * member's list can be taken over without an answer (SHR-TAKE-001,
+ * SHR-TAKE-007). The wording is a draft (SHR-DEC-204).
+ */
+export const PAUSE_BY_OTHERS_PRIVACY =
+  "ほかの参加者は、あなたを「中断」にできます。その間、あなたの実行リストの残りを、ほかの参加者が引き継げます。あなたは、いつでも「中断」を外せます。";
+
 /** Who added an item stays with it and is shown (SHR-ADD-003, SHR-ADD-009). */
 export const ITEM_CREATOR_PRIVACY =
   "アイテムには、追加した人を区別する値が残ります。誰が追加したかは、参加者全員に、ニックネームで表示されます。";
@@ -46,6 +61,8 @@ export const CREATE_ROOM_PRIVACY: PrivacyText = {
     "参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,
     HANDOFF_PRIVACY,
+    TAKEOVER_PRIVACY,
+    PAUSE_BY_OTHERS_PRIVACY,
     `招待の URL または QR コードを受け取った人は、誰でも参加できます（あなたを含めて ${ROOM_SETTINGS.maxMembers} 人まで）。信頼できる相手にだけ渡してください。漏れたときは、招待を作り直すと、古い招待は使えなくなります。`,
     "マップは参加者の端末へ配られ、退出や共有の終了の後も、その端末に残ります。",
     "備考とニックネームには、本名や連絡先など、個人を特定できる内容を書かないでください。",
@@ -65,6 +82,8 @@ export const JOIN_ROOM_PRIVACY: PrivacyText = {
     "あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,
     HANDOFF_PRIVACY,
+    TAKEOVER_PRIVACY,
+    PAUSE_BY_OTHERS_PRIVACY,
     "共有のアイテム（URL と保護設定を含む）とマップが、この端末に取り込まれます。退出した後も、この端末に残ります。",
     "Google アカウントのメールアドレスと名前は、サーバーに保存されず、他の参加者にも運用者にも見えません。運用者は、管理画面で、共有の内容とニックネームを見ることができます。",
     "共有の内容は、サーバーに保存されます。期限を過ぎるか、共有を始めた人が終了すると、使えなくなります。",

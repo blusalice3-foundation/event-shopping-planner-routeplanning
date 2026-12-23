@@ -7251,6 +7251,19 @@ productionには、つないでいない。pushしていない。
   性能は未確認である（`SHR-DEC-206`）。画面の文と、privacyの文面は、案のままで、利用者の確認は、まだで
   ある（`SHR-DEC-204`）。
 
+#### 段8の後（2026-12-23。画面の文の一覧と、privacyの文面）
+
+- 画面の文と、privacyの文面を、利用者が確かめるための一覧を作った
+  （`docs/sharing-feature-route-takeover-texts-20261223.md`。文に記号を振り、直すかどうかを決めてほしい
+  点を、末尾に8つ挙げた）。確定は、まだである（`SHR-DEC-204`）。
+- 一覧を作る途中で、privacyの文面に足すと決めていた2文（設計16.1）が、appに入っていないことに気付いた
+  （段0〜段8の割り振りから漏れていた）。案の文のまま、共有を始める前と、参加する前の文面へ足した
+  （`components/privacyTexts.ts`）。unit（`privacyTexts.test.ts`。6件）で、文と、並ぶ位置を確かめた。
+- 結果: `npx tsc --noEmit`は、誤りなし。`npm run test:integration`は2,099件が通った。共有を始める、
+  参加する画面のE2E（`tests/sharing-browser/sharing-rooms.spec.ts`）は、5件が通った。
+- 確かめていないこと: 文面が2文長くなった確認の画面の、スマートフォンの幅での見え方（画面写真は、
+  撮っていない）。
+
 #### 段取り
 
 | 段  | 内容                                                                                                 | 状態 |
