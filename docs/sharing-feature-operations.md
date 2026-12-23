@@ -768,7 +768,10 @@ roomを1つと、`closed`のroomを1つ消して確かめた。記録は、
    後に、`sharingRooms/{roomのID}/hostState`が残っていないことを確かめる（`sharing-fs-v2`のroomでの
    consoleの削除は、まだ行っていない）。`sharing-fs-v3`のroomでは、申し出（`handoffs`）も、同じ階層に
    あり、一緒に消える見込みである。消した後に、`sharingRooms/{roomのID}/handoffs`が残っていないことを
-   確かめる（`sharing-fs-v3`のroomでのconsoleの削除は、まだ行っていない）。
+   確かめる（`sharing-fs-v3`のroomでのconsoleの削除は、まだ行っていない）。`sharing-fs-v4`のroomでは、
+   中断の印（`pauses`。protocol 3.14）も、同じ階層にあり、一緒に消える見込みである。消した後に、
+   `sharingRooms/{roomのID}/pauses`が残っていないことを確かめる（`sharing-fs-v4`のroomは、実際のprojectに、
+   まだ1つも作っていない。2026-12-24）。
 4. `sharingInvites`に、`roomId`がそのroomのIDである文書が残っていれば、消す。
 5. 2で控えた`status`が`closed`でなかった場合（hostが終了しないまま、期限切れになったroom）は、
    `sharingUsers`の、2で控えた`hostUid`の文書を開き、`hostedRoomIds`と`joinedRoomIds`の両方から、
@@ -1863,6 +1866,12 @@ host（PC）のニックネームは「ほすと」、member（Android）は「�
 （[protocol](./sharing-feature-protocol.md)の冒頭）。この章は、案であり、ここに書いた手順は、どれも
 実行していない。rulesもclientも、まだ`sharing-fs-v3`のままである（2026-12-23）。
 
+2026-12-24の追記: 実装が済み、mainへ入った（PR `#52`。mainは`bc22e98`）。上の「rulesもclientも、まだ
+`sharing-fs-v3`のままである」は、repositoryについては、この追記より前の状態である。productionは、今も
+`sharing-fs-v3`のはずである（15.8の後に変えた記録は、無い。開発機からは、見ていない）。今の状態に
+合わせた手順の案を、16.6から16.9に書いた。16.2から16.5と食い違う所は、16.6から16.9を優先する。16.6から
+16.9の手順も、どれも実行していない。
+
 ### 16.1 前提と、決まっていること
 
 - productionは、`sharing-fs-v3`で動いている（15.8）。
@@ -1913,3 +1922,137 @@ host（PC）のニックネームは「ほすと」、member（Android）は「�
 - `sharing-fs-v4`のrulesは、まだ書いていない。emulatorでも、実際のFirestoreでも、確かめていない。
 - 読み書きの回数（中断の印の監視、引き継ぎの記録のbatch）は、測っていない。段8で、emulatorで測り、
   8.6へ足す。
+
+### 16.6 今の状態と、確かめた値（2026-12-24）
+
+repositoryの値は、mainの`bc22e98`の作業ツリーで、sourceを読み、計算して確かめた。productionと
+test用projectは、見ていない（前の記録のまま、と見ている）。
+
+- main: 先頭は`bc22e98`（PR `#52`。2026-12-24）。rulesもclientも、`sharing-fs-v4`である。
+- rules（`firebase/firestore.rules`）: 794行（改行の数。15.3のscriptと同じ数え方）、SHA-256は
+  `aa7ece51…`、3行目は`sharing-fs-v4`。最後に変えたcommitは、`c340115`である。`pauses`のmatchが加わり、
+  `handoffs`に、`takeover`と`holderKept`が加わった。同じ方法で計算した`1259967`のrulesは、688行、
+  `a621be98…`で、15.8の記録と合う。emulatorの試験（`npm run test:sharing-rules`）は、409件が通っている
+  （commit `13daf07`。検証計画6.2g）。
+- index定義（`firebase/firestore.indexes.json`）: 変えていない（`19abf29`と同じ。SHA-256は`3819673e…`で、
+  14.6と同じ）。置き直さない。
+- 端末: 共有専用のdatabaseのversionは、上げていない（`src/features/sharing/data/sharingDb.ts`の
+  `SHARING_DB_VERSION`は、1のまま）。16.2の「段3で決める」は、これで済んだ。
+- CLI: `package.json`が固定する`firebase-tools`は、15.39.0である。
+- 版が合わないときの動き（codeを読んだだけである。`sharing-fs-v4`では、実機で確かめていない）:
+  - `protocolVersions`に`sharing-fs-v4`が無い間、`sharing-fs-v4`のclientは、作成と参加を
+    `protocol_mismatch`で断り、同期も始めない（`roomService.ts`、`sharingSync.ts`）。
+  - `sharing-fs-v4`のclientは、`sharing-fs-v3`のroomを追わない。`SHR-DEC-143`の文（「この共有ルームは、
+    前の版のアプリで作られたため、いまのアプリでは続けられません。…」）を示す見込みである。
+- production（15.8の記録のまま、と見ている）: rulesは`sharing-fs-v3`（`a621be98…`）、配信中のclientは
+  `1259967`、受け付ける版は`sharing-fs-v3`。gateの今の値と、開いているroomの数は、分からない。
+- test用project（15.7の終わりの状態のままなら）: rulesは全拒否。受付設定は、3つのgateが`true`で、
+  受け付ける版は`sharing-fs-v3`。配信先は、`sharing-fs-v3`のbuild（期限は2026-12-27）。
+- 15章のときと違う点: 今回は、切り替えより先に、mainが`sharing-fs-v4`になった。下の16.7の4と5より前に、
+  mainをproductionへ配信すると、clientと、受け付ける版・rulesが合わず、共有が止まる（上の「版が
+  合わないときの動き」）。共有と関係の無い修正だけを、mainから先に配信することも、できない。
+  切り替えまで、productionの配信は、`1259967`のままにする。
+- 16.7の6の配信で、一緒にproductionへ出る、引き継ぎのほかの変更（PR `#52`の説明の「引き継ぎのほかに
+  入っているもの」）: member全員の回る順を地図に出す表示、後回しと遅参の回る順（設定で切り替えられる。
+  共有していないeventでも変わる）、地図モードでの挿入の尋ね方、footerの「すべて表示」、スマートフォンの
+  幅でのスペースの見出し。
+
+### 16.7 手順（案。2026-12-24）
+
+15.3と同じ形である。「承認」は、1件ずつ、利用者の承認が要る。「利用者」は、利用者自身の操作が要る。
+project ID、account、接続設定の値、配信先のaddress、roomのID、招待の値は、本書とrepositoryへ書かない。
+
+| No. | 作業                                                                                                                                                | 区分           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| 0-1 | test用projectで、先に通す（行うかどうかは、決まっていない。16.9の2）                                                                                | 承認と、利用者 |
+| 0-2 | mainへ入れる（済んだ。PR `#52`、`bc22e98`）                                                                                                         | -              |
+| 0-3 | production用のscriptを作り、手元で`check`を流す（下の注。productionへは、つながない）                                                               | 手元           |
+| 1   | 連絡: 共有を使っているのが利用者だけなら、無い（15.8と同じ）。ほかにいれば、日時と、共有中のroomを、作った人が先に終了することを伝える              | 利用者         |
+| 2   | 始める前の確認: 使用量、`status`が`open`で期限内のroomの数、Vercelで配信中のcommit（`1259967`のはず）、gateの今の値                                 | 利用者         |
+| 3   | gateを閉じる: `sharingConfig/runtime`の3つを`false`にする（`reason`に、切り替えであることを書く）                                                   | 利用者         |
+| 4   | rulesのdeploy: 13.4の「deployの前の確認」（二回確認）を行い、scriptの`deploy-rules --confirm production`で、`sharing-fs-v4`のrulesを置く            | 承認           |
+| 5   | 受け付ける版の書き換え: `protocolVersions`を、`["sharing-fs-v4"]`にする（gateは閉じたまま）                                                         | 利用者         |
+| 6   | clientの配信: mainのcommit（`bc22e98`か、その時のmainの先頭）を、Vercelから手動で配信する。端末の診断情報で、アプリの版と、protocolの表示を確かめる | 承認と、利用者 |
+| 7   | gateを開く（13.6の順）                                                                                                                              | 利用者         |
+| 8   | 確認: 下の注の項目を、実際のaccountで、1回だけ通す                                                                                                  | 承認と、利用者 |
+| 9   | 後始末: 残った`sharing-fs-v3`のroomと、確認に使ったroomの残りを、11章の「consoleでの削除の手順」で削除する                                          | 利用者         |
+| 10  | 使用量を読み、記録する（10章）                                                                                                                      | 利用者         |
+
+- 0-3の注: 新しいscriptとして作る（例: `artifacts/sharing-v4-switch-production-<日付>/production-v4-cli.mjs`）。
+  `sharing-fs-v3`のscript（`artifacts/sharing-v3-switch-production-20261220/production-v3-cli.mjs`）は、15.8の
+  記録が指しているので、書き換えない。制限は、同じにする（project IDは、production用の設定fileからだけ
+  読む。test用と同じなら止まる。文書を消すcommandは無い。project ID、projectの番号、accountは、出力から
+  伏せる。どのdeployも、`--confirm production`を付けないと止まる）。
+  - `deploy-rules`が進む条件: 追跡しているfileに未commitの変更が無い。rules、index定義、`firebase.json`が
+    `c340115`と同じ。index定義が`19abf29`と同じ。rulesの3行目が`sharing-fs-v4`。`hostState`、`handoffs`、
+    `pauses`のmatchと、`addedItemIds`、`createdByUid`、`holderKept`がある。CLIが、固定の版と同じ。
+  - 置くのは、rulesだけである（index定義は、変えていないので、置き直さない。15.8と同じ）。
+  - 戻し用のcommand: `deploy-v3-rules`（`1259967`のrules。3行目が`sharing-fs-v3`で、SHA-256が`a621be98`で
+    始まるときだけ進む）と、`deploy-deny-all`。
+- 2の注意: 開いている`sharing-fs-v3`のroomは、切り替えの後は続けられない（16.2）。先に終了するか、
+  切り替えの後に終了するかは、決まっていない（16.9の3）。`sharing-fs-v4`のclientのhostから、
+  `sharing-fs-v3`のroomを終了できるかどうかは、この案を書くときには、確かめていない（15.7では、
+  `sharing-fs-v3`のclientから、`sharing-fs-v2`のroomを終了できた）。
+- 6の注意: 15.3の6と同じである（gateを閉じたまま、loginと、作成が「共有の受付を、運用側で止めています」で
+  止まることを確かめる。appの更新は、「保存して更新準備」を押し、そのappのtabとwindowをすべて閉じてから、
+  開き直す）。診断情報は、「protocol: sharing-fs-v4」になる見込みである。
+- 8の確認の項目（2台で通せる。hostはPC、memberはAndroid。15.8と同じ組み合わせ）:
+  1. 前からある動き: 作成、参加と取り込み、同期、memberによる追加、受け渡し（渡す、受ける、位置を決める）。
+  2. 中断の印: 本人が付けて、外す。ほかのmemberが付けると、本人に、カードとお知らせが出て、「中断を外す」で
+     外せる。
+  3. 印の表示: 同期のpanelのmember欄、一覧の行、地図のセル（斜めの線）、同期のアイコン。
+  4. 引き継ぐ: ホールを選ぶ。入れ方は、「自分の順を保つ」と「並べ直す」を、1回ずつ。引き継がれた側の端末の、
+     「引継済」の印と通知。
+  5. 返す: 1件を返す。「まとめて返す」。引き継いだitemを実行リストから外したときの確認。
+  6. 本人が戻ったとき: 確認の画面（「全部残す」または「全部外す」）と、印を外す操作。
+  7. 終了: 印と、引き継ぎの記録が残ったまま、hostが終了する。終了の後、consoleで、そのroomの`pauses`と
+     `handoffs`が残っていないことを見る。
+  8. 100件の引き継ぎ（入れるかどうかは、決まっていない。16.9の4）。
+  - 通さない案のもの: 2人が同時に同じitemを引き継ぐ場合（3台目のaccountが要る）、100件を超える引き継ぎ、
+    hostの中断、remove、退出。emulatorの試験と、2つのbrowserの試験の結果だけになる。
+- 8は、productionへ、確認用のroomの文書を書く。確認用のeventは、15.8と同じく、用意したものを「別名で復元」で
+  足して使い、利用者の実際のeventには触れない。終わったら、roomを終了し、残りを9で消す。
+- 9の注意: `sharing-fs-v4`のroomには、中断の印の文書（`pauses`）がある（11章の手順の3に、足した）。
+- 10の注意: `sharing-fs-v4`で足した読み書き（中断の印の監視、引き継ぎの記録のbatch）の回数は、8.6へ
+  足されていない。測った記録は、この案を書くときには、見つけていない。
+
+### 16.8 戻し方（2026-12-24）
+
+16.4のとおりである。値と、足すことだけを書く。
+
+- 戻し用のrulesは、`1259967`のもの（688行、SHA-256は`a621be98…`。15.8で置いたもの）である。
+- 直前のclientは、Vercelの画面で、直前のdeployment（`1259967`）へ戻す。
+- 端末: `sharing-fs-v3`のclientへ戻した端末には、`sharing-fs-v4`のclientが足した控え（共有専用のdatabaseの、
+  尋ねた記録。`localStorage`の、入れ方の選択と、後回しと遅参の回る順の設定）が残る。`sharing-fs-v3`の
+  clientが、それを持った端末で起動することは、確かめていない（databaseのversionは、同じである）。
+- この戻し方を、test用projectでも、productionでも、通すかどうかは、決まっていない（16.9の5。15章では、
+  通さなかった。`SHR-DEC-139`）。
+
+### 16.9 決まっていない点と、確かめていないこと（2026-12-24）
+
+決まっていない点（利用者が決める）:
+
+1. 切り替えの日時（共有を使っていない時。`SHR-DEC-205`）。
+2. test用projectで、先に通すかどうか（`SHR-DEC-161`を、今回も同じにするか）。案: 通す。理由は、
+   `sharing-fs-v4`のrulesと、引き継ぎの動きを、実際のFirestoreでは、1度も動かしていないためである
+   （確かめたのは、emulatorと、手元のbrowserだけである）。15章のときは、2026-12-20に、rehearsalを1回
+   通してから、productionで行った。通す場合は、test用projectへの、rulesのdeploy、配信先へのbuildの配置、
+   最後の文書の削除に、承認が要る。受付設定の書き換えは、利用者が、consoleで行う（15.6と同じ）。
+3. 開いている`sharing-fs-v3`のroomを、先に終了するか、切り替えの後に終了するか（`SHR-DEC-163`を、今回も
+   同じにするか）。案: 先に終了する。理由は、`sharing-fs-v4`のclientからの終了を、確かめていないためで
+   ある（16.7の2の注意）。
+4. 16.7の8の確認に、100件の引き継ぎを入れるかどうか。rulesが、実際のFirestoreの制約（1回の書込で
+   参照できる文書の数）に収まることは、emulatorでしか見ていない（設計20.11）。入れる場合は、100件以上を
+   実行リストに持つ確認用のeventを用意する。test用projectで先に通すなら、そこで見る案もある。
+5. 戻し方（16.8）を、通すかどうか。案: 通さない（15章と同じ）。
+6. 0-3のscriptを、いつ作るか（手元の作業で、productionへは、つながない）。
+
+確かめていないこと:
+
+- `sharing-fs-v4`のrulesとclientの、実際のserverと、実際の端末での動き（全部）。
+- `sharing-fs-v4`のclientからの、`sharing-fs-v3`のroomの見え方と、終了。
+- Service Workerの更新で、`sharing-fs-v3`のbuildが端末に残る時間（15.5の4と同じ。tabを開いたままの端末と、
+  installしたPWAでは、確かめていない）。
+- 読み書きの回数と、無料枠に対する割合（16.7の10の注意）。
+- 共有中の操作の時間（測る試験が無い）。性能4群は、`short`（各5回）で合格している（commit `13daf07`。
+  `docs/sharing-feature-route-takeover-plan-20261222.md`の12章）。`completion`（各10回）では、測っていない。
