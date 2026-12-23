@@ -2228,6 +2228,25 @@ account、test用project、Androidの実機での確認は、段8で、別の承
   未確認の印を、表示倍率100%と200%で撮り、混ざるセルも撮った。見えたことは、引き継ぎの計画の5.7の
   「地図のセルの印を直した結果」。暗い表示、スマートフォンの幅、地図を回したときは、撮っていない。
 
+決め直した点と、地図の印を直した後の、全部の検査（2026-12-23。commit `13daf07`、作業treeはclean）:
+
+- 元の作業treeで流したもの: 型（`typecheck`）、Lint（`npx eslint src tests --max-warnings 0`）、
+  architectureの検査は、通過。unit 5031、integration 2132、worker 313が通過。`test:sharing-rules` 409、
+  `test:sharing-client` 92、`test:sharing-browser` 50が通過。
+- cleanな一時作業tree（`D:\`の直下）で流したもの: `quality:local`は、exit 0。`test:a11y`は、2件が通過。
+- `npm run test:browser:short`（一般機能と、性能4群の`short`）は、2回流した。
+  - 1回目のrun `2026-12-23T14-08-43-228Z-dacd564a-df16-4d7b-a11e-67ce43a251d5`は、不合格の記録として残す。
+    一般機能の1件（`cross-feature-consistency.spec.ts`の「stale block edit never recreates maps removed by
+    another tab's replacement: confirmation, all maps」）が、初めに画面を開く`page.goto`の
+    `net::ERR_NO_BUFFER_SPACE`で失敗した（669件が通過、54件がskip）。性能4群は、実行されなかった。試験の
+    中身へ入る前の失敗で、OSのnetworkの資源が足りなくなったときのerrorである。足りなくなった原因は、
+    確かめていない。直前に、同じPCで、共有の試験と`quality:local`と`test:a11y`を続けて流していた。
+    この記録を、合格へ読み替えない。
+  - 2回目のrun `2026-12-23T14-23-06-555Z-b199b018-2d37-4bf2-9757-d0c287ea2d39`は、合格。何も変えずに、
+    単独で流し直した。一般機能670件が通過（54件はskip）、`shopping` 8件、`range` 8件、`drag` 4件、
+    `transfer` 84件が通過で、記録の検証も、全群で通った。値は、引き継ぎの計画の12章。
+- 流していないもの: `completion`（各10回）の測定、変更前後の比較、実機での確認。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。
