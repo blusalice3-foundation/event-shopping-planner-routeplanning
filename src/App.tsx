@@ -167,6 +167,10 @@ import {
 } from "./hooks/useSkipLimitedPurchaseForSingleQuantity";
 import { usePurchaseStatusControlMode } from "./hooks/usePurchaseStatusControlMode";
 import { usePostEventDistributionCheck } from "./hooks/usePostEventDistributionCheck";
+import { useDeferredPhaseWalkOrder } from "./hooks/useDeferredPhaseWalkOrder";
+import { useExecuteDeferredWalkOrder } from "./hooks/useExecuteDeferredWalkOrder";
+import { planExecuteDeferredWalkOrder } from "./utils/deferredPhaseWalkOrder";
+import { flattenExecutionPlacementItems } from "./utils/executionPlacement";
 import { useIndexedDbPersistence } from "./hooks/useIndexedDbPersistence";
 import type { ActiveTab, SortState } from "./features/app-shell/types";
 
@@ -769,6 +773,8 @@ const App: React.FC = () => {
     postEventDistributionCheckEnabled,
     setPostEventDistributionCheckEnabled,
   } = usePostEventDistributionCheck(appRuntime.persistenceCommands);
+  const { deferredPhaseWalkOrder, setDeferredPhaseWalkOrder } =
+    useDeferredPhaseWalkOrder(appRuntime.persistenceCommands);
   const { themeMode, setThemeMode } = useThemeMode(
     appRuntime.persistenceCommands,
   );
@@ -1258,6 +1264,8 @@ const App: React.FC = () => {
   );
 
   const spaceGroupDragItemIdsRef = useRef<readonly string[] | null>(null);
+  // 実行モードで、最後に購入状態を変えたアイテム（「後回し」「遅参」の表示の、歩き始めの場所）。
+  const lastExecutePurchaseChangedItemIdRef = useRef<string | null>(null);
   const {
     applyBulkAdd,
     handleBulkAdd,
@@ -1359,6 +1367,7 @@ const App: React.FC = () => {
       readAcceptedItem,
       recentlyChangedItemIds,
       spaceGroupDragItemIdsRef,
+      lastPurchaseChangedItemIdRef: lastExecutePurchaseChangedItemIdRef,
       items,
       selectedItemIds,
       executeModeItemsRef,
@@ -2463,6 +2472,36 @@ const App: React.FC = () => {
     ],
   );
 
+  // 実行モードの「後回し」「遅参」の表示：入った時点で、訪問先を、最後に購入状態を
+  // 変えた場所から歩く距離が短くなる順に並べる（設定が ON のとき。ホールと優先度を
+  // またぐ）。「巡回順」などの表示では、何も計算しない。
+  const executeWalkVisitOrder = useExecuteDeferredWalkOrder({
+    enabled:
+      deferredPhaseWalkOrder &&
+      activeEventName !== null &&
+      currentMode === "execute",
+    sortState,
+    scopeKey: JSON.stringify([activeEventName, activeEventDate]),
+    plan: (status) => {
+      const dayMapData = getMapDataForDate(activeEventDate);
+      if (!dayMapData) return null;
+      return planExecuteDeferredWalkOrder({
+        // 実行列の表示（ShoppingList）と同じ並べ方をした、今の順。
+        items: flattenExecutionPlacementItems(
+          executeColumnItems,
+          {
+            mapData: dayMapData,
+            hallDefinitions: getHallsForDate(activeEventDate),
+          },
+          getHallOrderForDate(activeEventDate),
+        ),
+        status,
+        mapData: dayMapData,
+        lastChangedItemId: lastExecutePurchaseChangedItemIdRef.current,
+      });
+    },
+  });
+
   const deferredSearchKeyword = useDeferredValue(searchKeyword);
   const [pendingSearchNext, setPendingSearchNext] = useState<{
     keyword: string;
@@ -2708,6 +2747,7 @@ const App: React.FC = () => {
         hallOrder: getHallOrderForDate(activeEventDate),
         spaceGroupingEnabled,
         executeSpaceGroupingEnabled,
+        executeWalkVisitOrder,
       }),
     [
       activeEventDate,
@@ -2716,6 +2756,7 @@ const App: React.FC = () => {
       dayModes,
       executeColumnItems,
       executeSpaceGroupingEnabled,
+      executeWalkVisitOrder,
       getHallOrderForDate,
       getHallsForDate,
       getMapDataForDate,
@@ -3137,6 +3178,7 @@ const App: React.FC = () => {
               revision={sharingRoutePlacesRevision}
               changeRouteItems={sharingPlaceRouteItems}
               lastChangedVisit={readSharingLastChangedVisit}
+              deferredPhaseWalkOrder={deferredPhaseWalkOrder}
             />
           </Suspense>
         )}
@@ -3274,6 +3316,7 @@ const App: React.FC = () => {
             DEFAULT_PURCHASE_STATUS_CONTROL_MODE,
             DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
             DEFAULT_UI_VISIBILITY,
+            deferredPhaseWalkOrder,
             disableLimitedPurchaseQuantityCheck,
             disablePriceUndefinedCheck,
             numberCellOutlineStyle,
@@ -3369,6 +3412,7 @@ const App: React.FC = () => {
           },
           preferences: {
             handleZoomChange,
+            setDeferredPhaseWalkOrder,
             setDisableLimitedPurchaseQuantityCheck,
             setDisablePriceUndefinedCheck,
             setNumberCellOutlineStyle,
@@ -3452,6 +3496,7 @@ const App: React.FC = () => {
               executeColumnItems,
               executeModeItems,
               executeSpaceGroupingEnabled,
+              executeWalkVisitOrder,
               items,
               itemToEdit,
               retainedItemIds: retainedDialogItemIds,
@@ -3508,6 +3553,7 @@ const App: React.FC = () => {
               currentFocusSessionKey,
             },
             ui: {
+              deferredPhaseWalkOrder,
               disableLimitedPurchaseQuantityCheck,
               disablePriceUndefinedCheck,
               layoutMode,

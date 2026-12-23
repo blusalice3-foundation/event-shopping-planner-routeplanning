@@ -12,6 +12,7 @@ import {
   TAKEOVER_CALCULATING_TEXT,
   TAKEOVER_MAP_ZOOM_IN_LABEL,
   TAKEOVER_MAP_ZOOM_OUT_LABEL,
+  TAKEOVER_ROUTE_HINT_LATER_TEXT,
   TAKEOVER_ROUTE_HINT_TEXT,
   TAKEOVER_ROUTE_START_NOTE_TEXT,
   TAKEOVER_START_CANCEL_LABEL,
@@ -27,11 +28,18 @@ const ZOOM_STEP = 20;
  * way, and a frame the place the way starts at. While the user chooses that
  * place (`picking`), a press on a cell names it (SHR-DEC-209); a press does
  * nothing otherwise, so that it is never mistaken for choosing items.
+ *
+ * `walk` is the way where it is not the order of the list (the postponed and
+ * the late visits gone to after the others, SHR-DEC-226): a visit carries the
+ * turn the way first comes to it at, and the line passes it again where the
+ * way does.
  */
 export default function SharingTakeoverRouteMap({
   places,
   items,
   visits,
+  walk = null,
+  phased = false,
   start,
   pending,
   picking,
@@ -43,6 +51,10 @@ export default function SharingTakeoverRouteMap({
   items: readonly ShoppingItem[];
   /** The list after the takeover; null while it is worked out. */
   visits: readonly TakeoverOrderVisit[] | null;
+  /** The visits the way goes through, in its order; null: as `visits`. */
+  walk?: readonly TakeoverOrderVisit[] | null;
+  /** The way follows the phases: the hint says so. */
+  phased?: boolean;
   start: WalkCell | null;
   pending: boolean;
   picking: boolean;
@@ -51,42 +63,55 @@ export default function SharingTakeoverRouteMap({
 }) {
   const mapData = places.mapData!;
   const shown = React.useMemo(() => [...items], [items]);
-  const points = React.useMemo((): MapRoutePoint[] => {
+  const through = walk ?? visits;
+  // A visit carries the turn the way first comes to it at.
+  const { points, pointByKey } = React.useMemo(() => {
     const byId = new Map(shown.map((item) => [item.id, item]));
-    const result: MapRoutePoint[] = [];
-    for (const visit of visits ?? []) {
-      if (visit.done || !visit.cell) continue;
+    const points: MapRoutePoint[] = [];
+    const pointByKey = new Map<string, MapRoutePoint>();
+    for (const visit of through ?? []) {
+      if (visit.done || !visit.cell || pointByKey.has(visit.key)) continue;
       const item = byId.get(visit.itemIds[0] ?? "");
-      result.push({
+      const point: MapRoutePoint = {
         itemId: visit.itemIds[0] ?? visit.key,
         row: visit.cell.row,
         col: visit.cell.col,
-        order: result.length,
+        order: points.length,
         priorityLevel: item?.priorityLevel || "none",
         groupKey: null,
         hallId: null,
         anchorLabel: item ? `${item.block}-${item.number}` : "",
-      });
+      };
+      points.push(point);
+      pointByKey.set(visit.key, point);
     }
-    return result;
-  }, [visits, shown]);
+    return { points, pointByKey };
+  }, [through, shown]);
   const startRow = start?.row ?? null;
   const startCol = start?.col ?? null;
-  // The way: from the place it starts at, through the visits in their order.
+  // The way: from the place it starts at, through the visits in their order
+  // (a visit the way comes to twice is passed twice).
   const way = React.useMemo((): RouteVisitPoint[] => {
-    const through = points.map((point) => ({
-      row: point.row,
-      col: point.col,
-      priorityLevel: point.priorityLevel,
-      itemId: point.itemId,
-    }));
-    const first = through[0];
+    const passed = (through ?? []).flatMap((visit): RouteVisitPoint[] => {
+      const point = visit.done ? undefined : pointByKey.get(visit.key);
+      return point
+        ? [
+            {
+              row: point.row,
+              col: point.col,
+              priorityLevel: point.priorityLevel,
+              itemId: point.itemId,
+            },
+          ]
+        : [];
+    });
+    const first = passed[0];
     return startRow !== null &&
       startCol !== null &&
       !(first && first.row === startRow && first.col === startCol)
-      ? [{ row: startRow, col: startCol }, ...through]
-      : through;
-  }, [points, startRow, startCol]);
+      ? [{ row: startRow, col: startCol }, ...passed]
+      : passed;
+  }, [through, pointByKey, startRow, startCol]);
   const calculation = useRouteCalculation({
     kind: "segments",
     mapData,
@@ -160,7 +185,11 @@ export default function SharingTakeoverRouteMap({
           </>
         ) : (
           <span>
-            {pending ? TAKEOVER_CALCULATING_TEXT : TAKEOVER_ROUTE_HINT_TEXT}
+            {pending
+              ? TAKEOVER_CALCULATING_TEXT
+              : phased
+                ? TAKEOVER_ROUTE_HINT_LATER_TEXT
+                : TAKEOVER_ROUTE_HINT_TEXT}
             {start ? TAKEOVER_ROUTE_START_NOTE_TEXT : ""}
           </span>
         )}

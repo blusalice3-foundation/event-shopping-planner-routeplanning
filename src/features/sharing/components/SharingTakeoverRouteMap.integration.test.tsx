@@ -17,6 +17,7 @@ import type { TakeoverOrderVisit } from "../domain/takeoverOrder";
 import {
   TAKEOVER_CALCULATING_TEXT,
   TAKEOVER_ROUTE_HINT_TEXT,
+  TAKEOVER_ROUTE_HINT_LATER_TEXT,
   TAKEOVER_ROUTE_START_NOTE_TEXT,
   TAKEOVER_START_PICKING_TEXT,
 } from "../domain/takeoverTexts";
@@ -103,6 +104,8 @@ const VISITS: TakeoverOrderVisit[] = [
 const renderMap = (
   more: {
     visits?: readonly TakeoverOrderVisit[] | null;
+    walk?: readonly TakeoverOrderVisit[] | null;
+    phased?: boolean;
     start?: WalkCell | null;
     pending?: boolean;
     picking?: boolean;
@@ -115,6 +118,8 @@ const renderMap = (
       places={places}
       items={ITEMS}
       visits={more.visits === undefined ? VISITS : more.visits}
+      walk={more.walk}
+      phased={more.phased}
       start={more.start === undefined ? { row: 3, col: 2 } : more.start}
       pending={more.pending ?? false}
       picking={more.picking ?? false}
@@ -155,6 +160,34 @@ describe("what the map is given", () => {
     expect(map().items.map((item) => item.id)).toEqual(
       ITEMS.map((item) => item.id),
     );
+  });
+
+  it("follows the way where it is not the order of the list (SHR-DEC-226)", () => {
+    const [, c, b, , d] = VISITS;
+    // `c` holds items of two phases: the way comes to it twice.
+    renderMap({ walk: [c!, d!, b!, c!], phased: true });
+
+    expect(
+      map().routePointsOverride!.map((point) => [point.itemId, point.order]),
+    ).toEqual([
+      ["c", 0],
+      ["d", 1],
+      ["b", 2],
+    ]);
+    expect(
+      map().routeSegmentsOverride!.map((segment) => [
+        segment.fromCol,
+        segment.toCol,
+      ]),
+    ).toEqual([
+      [2, 4],
+      [4, 5],
+      [5, 3],
+      [3, 4],
+    ]);
+    // The colours of the map still come from the list.
+    expect(map().executeModeItemIds).toEqual(["a", "c", "b", "gone", "d"]);
+    expect(root()).toHaveTextContent(TAKEOVER_ROUTE_HINT_LATER_TEXT);
   });
 
   it("draws the way from the place it starts at, and frames that place", () => {

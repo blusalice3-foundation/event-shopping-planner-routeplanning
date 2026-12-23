@@ -1,5 +1,9 @@
 import { useCallback, useState } from "react";
-import type { FocusModeSessionState, FocusPhase } from "../../../types/focus";
+import type {
+  DeferredFocusPhase,
+  FocusModeSessionState,
+  FocusPhase,
+} from "../../../types/focus";
 
 export type FocusNotificationTone = "info" | "warning";
 
@@ -65,6 +69,10 @@ export function useFocusSessionState(
     postponed: resumeState?.savedPhaseIndices?.postponed || 0,
     late: resumeState?.savedPhaseIndices?.late || 0,
   }));
+  // 後回し・遅参のフェーズへ入った時点で決めた、訪問先の順（無ければ、今の順のまま）。
+  const [phaseVisitOrder, setPhaseVisitOrder] = useState<
+    Partial<Record<DeferredFocusPhase, string[]>>
+  >(() => resumeState?.phaseVisitOrder ?? {});
 
   return {
     currentPhase,
@@ -91,5 +99,7 @@ export function useFocusSessionState(
     setLastPurchaseChangeAt,
     savedPhaseIndices,
     setSavedPhaseIndices,
+    phaseVisitOrder,
+    setPhaseVisitOrder,
   };
 }

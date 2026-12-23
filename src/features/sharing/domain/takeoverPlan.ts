@@ -6,10 +6,14 @@
  */
 import type { ExternalRoutePlaces } from "../../consistency/domain/externalRoutes";
 import type { WalkCell } from "./takeoverDistances";
-import type {
-  TakeoverMethod,
-  TakeoverOrderInput,
-  TakeoverOrderVisit,
+import {
+  TAKEOVER_PHASES,
+  type TakeoverLaterPhases,
+  type TakeoverMethod,
+  type TakeoverOrderInput,
+  type TakeoverOrderPlan,
+  type TakeoverOrderVisit,
+  type TakeoverPhase,
 } from "./takeoverOrder";
 
 type Places = Pick<ExternalRoutePlaces, "visits" | "keys">;
@@ -96,8 +100,27 @@ export function buildTakeoverOrderInput(input: {
   /** Whether nothing of the item is left to buy. */
   settled(itemId: string): boolean;
   start: WalkCell | null;
+  /**
+   * Set: the postponed and the late visits are gone to after the others
+   * (SHR-DEC-226); `phaseOf` then names the phase an item is gone to in.
+   */
+  later?: TakeoverLaterPhases;
+  phaseOf?(itemId: string): TakeoverPhase;
 }): TakeoverOrderInput {
   const { places, chosen, cellOf, settled } = input;
+  const phased = input.later !== undefined && input.phaseOf !== undefined;
+  /** The phases of the items that are still to be bought. */
+  const phasesOf = (
+    itemIds: readonly string[],
+  ): { phases?: TakeoverPhase[] } => {
+    if (!phased) return {};
+    const found = new Set(
+      itemIds
+        .filter((itemId) => !settled(itemId))
+        .map((itemId) => input.phaseOf!(itemId)),
+    );
+    return { phases: TAKEOVER_PHASES.filter((phase) => found.has(phase)) };
+  };
   const cellOfVisit = (itemIds: readonly string[]): WalkCell | null => {
     for (const itemId of itemIds) {
       const cell = cellOf(itemId);
@@ -131,6 +154,7 @@ export function buildTakeoverOrderInput(input: {
       done: itemIds.every(settled),
       taken: false,
       itemIds,
+      ...phasesOf(itemIds),
     };
   });
   const taken = [...brought].map(
@@ -141,9 +165,67 @@ export function buildTakeoverOrderInput(input: {
       done: visit.itemIds.every(settled),
       taken: true,
       itemIds: visit.itemIds,
+      ...phasesOf(visit.itemIds),
     }),
   );
-  return { groups: input.groups, own, taken, start: input.start };
+  return {
+    groups: input.groups,
+    own,
+    taken,
+    start: input.start,
+    ...(phased ? { later: input.later } : {}),
+  };
+}
+
+/** The phase an item of a purchase state is gone to in. */
+export const takeoverPhaseOf = (purchaseStatus: string): TakeoverPhase =>
+  purchaseStatus === "Postpone"
+    ? "postponed"
+    : purchaseStatus === "Late"
+      ? "late"
+      : "normal";
+
+/**
+ * The visits in the order their turns are counted in (SHR-DEC-183): the order
+ * of the list, or, where the phases are followed, the order the way goes
+ * through them (each visit at its first turn), then those the map has no
+ * place for.
+ */
+export function takeoverTurnVisits(
+  plan: Pick<TakeoverOrderPlan, "visits" | "walk" | "legs">,
+): TakeoverOrderVisit[] {
+  if (!plan.legs) return plan.visits;
+  const keys = new Set<string>();
+  const walked = plan.walk.filter(
+    (visit) => !keys.has(visit.key) && !!keys.add(visit.key),
+  );
+  return [
+    ...walked,
+    ...plan.visits.filter((visit) => !visit.done && !keys.has(visit.key)),
+  ];
+}
+
+/**
+ * The visits of the list before the takeover that are still to be gone to,
+ * in the order their turns are counted in: the order of the list, or, where
+ * the phases are followed, the visits of an earlier phase first.
+ */
+export function takeoverTurnsBefore<T extends { itemIds: readonly string[] }>(
+  visits: readonly T[],
+  settled: (itemId: string) => boolean,
+  phaseOf?: (itemId: string) => TakeoverPhase,
+): T[] {
+  const open = visits.filter((visit) => !visit.itemIds.every(settled));
+  if (!phaseOf) return open;
+  const first = (visit: T): number =>
+    Math.min(
+      ...visit.itemIds
+        .filter((itemId) => !settled(itemId))
+        .map((itemId) => TAKEOVER_PHASES.indexOf(phaseOf(itemId))),
+    );
+  return TAKEOVER_PHASES.flatMap((_, phase) =>
+    open.filter((visit) => first(visit) === phase),
+  );
 }
 
 /** Where the way starts, and how the screen came to it. */
@@ -217,6 +299,52 @@ const browserStorage = (): MethodStorage | null => {
     return null;
   }
 };
+
+/**
+ * Whether the postponed and the late visits are gone to after the others,
+ * as the user chose last on this device (SHR-DEC-228): yes where nothing
+ * readable is kept.
+ */
+export const TAKEOVER_LATER_STORAGE_KEY =
+  "__esp_internal__:sharing-takeover-later:v1";
+export const DEFAULT_TAKEOVER_LATER = true;
+
+export function readTakeoverLater(supplied?: MethodStorage | null): boolean {
+  const storage = supplied === undefined ? browserStorage() : supplied;
+  try {
+    const raw = storage?.getItem(TAKEOVER_LATER_STORAGE_KEY) ?? null;
+    const parsed: unknown = raw === null ? null : JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { version?: unknown }).version === 1
+    ) {
+      const { value } = parsed as { value?: unknown };
+      if (typeof value === "boolean") return value;
+    }
+  } catch {
+    // Unreadable: as if nothing was kept.
+  }
+  return DEFAULT_TAKEOVER_LATER;
+}
+
+/** False when it could not be kept; the screen goes on all the same. */
+export function writeTakeoverLater(
+  value: boolean,
+  supplied?: MethodStorage | null,
+): boolean {
+  const storage = supplied === undefined ? browserStorage() : supplied;
+  if (!storage) return false;
+  try {
+    storage.setItem(
+      TAKEOVER_LATER_STORAGE_KEY,
+      JSON.stringify({ version: 1, value }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Method A where nothing readable is kept. */
 export function readTakeoverMethod(

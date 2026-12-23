@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import ShoppingList from "../../components/ShoppingList";
 import type { ShoppingItem } from "../../types/item";
 import type { HallDefinition } from "../../types/map";
+import { buildExecutionVisitProjectionKey } from "../../utils/visitProjection";
 import { selectVisibleSearchMatches } from "./appListViewSelectors";
 
 // 軽微な指摘 M18：「次を検索」でたどる順が、一覧に表示される行の並びと一致すること。
@@ -116,6 +117,129 @@ describe("search walks the displayed list order (M18)", () => {
       expect(matches).toEqual(displayed);
     },
   );
+
+  // 実行モードの「後回し」「遅参」の表示：訪問先を、決めた順（ホールと優先度をまたぐ）に並べる。
+  describe("execution column with a walk order of the visits", () => {
+    const keyOf = (id: string) =>
+      buildExecutionVisitProjectionKey(
+        executionItems.find((entry) => entry.id === id)!,
+      );
+    // 東の A-03 → 西の B-01 → 東の A-02（優先度が最も高い）。残りは、今の順のまま後ろ。
+    const walkVisitOrder = [
+      keyOf("a-03a-east"),
+      keyOf("b-01a-west"),
+      keyOf("a-02a-highest"),
+    ];
+    const renderExecution = (
+      grouping: boolean,
+      order: readonly string[] | null,
+    ) =>
+      render(
+        <ShoppingList
+          {...commonProps}
+          items={executionItems}
+          columnType="execute"
+          viewMode="execute"
+          showSpaceGroups={grouping}
+          showHallGroups={!grouping}
+          hallDefinitions={halls}
+          hallOrder={hallOrder}
+          mapData={null}
+          walkVisitOrder={order}
+        />,
+      );
+
+    it.each([false, true])(
+      "shows the visits in that order, and search follows the rows (space grouping: %s)",
+      (grouping) => {
+        const { container } = renderExecution(grouping, walkVisitOrder);
+        const displayed = displayedItemIds(container);
+
+        // 順にある訪問先が先（ホールと優先度をまたぐ）。順に無い訪問先は、その後ろ。
+        expect(displayed.slice(0, 3)).toEqual([
+          "a-03a-east",
+          "b-01a-west",
+          "a-02a-highest",
+        ]);
+        expect([...displayed.slice(3)].sort()).toEqual([
+          "a-01a-east",
+          "a-01a2-south",
+          "a-01a3-east",
+          "b-03a-priority",
+        ]);
+        // 順に無い訪問先どうしは、配置の順のまま（B-03 は、A-01 の後ろ）。
+        expect(displayed.indexOf("a-01a-east")).toBeLessThan(
+          displayed.indexOf("b-03a-priority"),
+        );
+
+        const matches = selectVisibleSearchMatches({
+          searchMatches: [...executionItems].reverse().map(({ id }) => id),
+          activeEventName: "event",
+          activeEventDate: day,
+          dayModes: { event: { [day]: "execute" } },
+          visibleItems: executionItems,
+          executeColumnItems: executionItems,
+          candidateColumnItems: [],
+          placementContext: { mapData: null, hallDefinitions: halls },
+          hallOrder,
+          executeSpaceGroupingEnabled: grouping,
+          executeWalkVisitOrder: walkVisitOrder,
+        });
+        expect(matches).toEqual(displayed);
+      },
+    );
+
+    it("does not show the hall headings while the order is applied", () => {
+      const baseline = renderExecution(false, null);
+      expect(
+        baseline.container.querySelectorAll(".esp-list-sticky-header").length,
+      ).toBeGreaterThan(0);
+      baseline.unmount();
+
+      const { container } = renderExecution(false, walkVisitOrder);
+      expect(
+        container.querySelectorAll(".esp-list-sticky-header"),
+      ).toHaveLength(0);
+    });
+
+    it.each([false, true])(
+      "keeps the rows as they are for an empty order (space grouping: %s)",
+      (grouping) => {
+        const baseline = renderExecution(grouping, null);
+        const baselineDisplayed = displayedItemIds(baseline.container);
+        const baselineHeadings = baseline.container.querySelectorAll(
+          ".esp-list-sticky-header",
+        ).length;
+        baseline.unmount();
+
+        const { container } = renderExecution(grouping, []);
+        expect(displayedItemIds(container)).toEqual(baselineDisplayed);
+        expect(
+          container.querySelectorAll(".esp-list-sticky-header"),
+        ).toHaveLength(baselineHeadings);
+      },
+    );
+
+    it("does not apply the order to the candidate column", () => {
+      const candidate = (order: readonly string[] | null) =>
+        render(
+          <ShoppingList
+            {...commonProps}
+            items={executionItems}
+            columnType="candidate"
+            viewMode="edit"
+            walkVisitOrder={order}
+          />,
+        );
+      const baseline = candidate(null);
+      const baselineDisplayed = displayedItemIds(baseline.container);
+      baseline.unmount();
+
+      expect(displayedItemIds(candidate(walkVisitOrder).container)).toEqual(
+        baselineDisplayed,
+      );
+    });
+  });
 
   it.each([false, true])(
     "candidate column follows the rendered rows (space grouping: %s)",

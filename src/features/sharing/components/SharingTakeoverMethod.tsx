@@ -8,6 +8,7 @@ import {
   describeTakeoverShifts,
   takeoverOrderItemIds,
   takeoverTagsOf,
+  type TakeoverLaterPhases,
   type TakeoverMethod,
   type TakeoverOrderPlan,
 } from "../domain/takeoverOrder";
@@ -17,7 +18,12 @@ import {
   describeTakeoverGroups,
   estimateTakeoverStart,
   moveTakeoverGroup,
+  readTakeoverLater,
   readTakeoverMethod,
+  takeoverPhaseOf,
+  takeoverTurnVisits,
+  takeoverTurnsBefore,
+  writeTakeoverLater,
   writeTakeoverMethod,
   type TakeoverStart,
 } from "../domain/takeoverPlan";
@@ -31,10 +37,13 @@ import {
   TAKEOVER_GROUP_FRESH_TAG,
   TAKEOVER_GROUP_LATER_TEXT,
   TAKEOVER_GROUPS_HEADING,
+  TAKEOVER_LATER_LABEL,
+  TAKEOVER_LATER_NOTE_TEXT,
   TAKEOVER_METHOD_LABELS,
   TAKEOVER_METHOD_LEAD_TEXT,
   TAKEOVER_METHOD_LEGEND,
   TAKEOVER_METHOD_NOTES,
+  TAKEOVER_METHOD_NOTES_LATER,
   TAKEOVER_NO_SHIFT_TEXT,
   TAKEOVER_ORDER_FAILED_TEXT,
   TAKEOVER_SHIFTS_NOTE_TEXT,
@@ -47,6 +56,7 @@ import {
   takeoverGroupEarlierLabel,
   takeoverGroupLabel,
   takeoverGroupLaterLabel,
+  takeoverLegsText,
   takeoverLooseText,
   takeoverOrderedConfirmLabel,
   takeoverShiftEntryText,
@@ -75,6 +85,11 @@ const NO_TURNS: ReadonlyMap<string, number> = new Map();
  * 委託無, lets the user say where the way starts and in which turn a hall
  * that is new to the list is gone through, and shows the order on the map
  * before anything is written.
+ *
+ * Where the list or the chosen items hold a postponed or a late item, an
+ * option (SHR-DEC-226 to 228; on at first) has the orders follow the phases
+ * of the app: the postponed and the late visits close their halls, and the
+ * way goes to them after the others.
  */
 export default function SharingTakeoverMethod({
   places,
@@ -84,6 +99,7 @@ export default function SharingTakeoverMethod({
   hallOf,
   lastChangedItemId,
   lastChangedFocusKey,
+  laterPhases = "free",
   compact,
   busy,
   ready,
@@ -100,6 +116,12 @@ export default function SharingTakeoverMethod({
   hallOf: (itemId: string) => { key: string; name: string };
   lastChangedItemId: string | null;
   lastChangedFocusKey: string | null;
+  /**
+   * How this device goes through the postponed and the late phase: in an
+   * order with a short way across the halls (`free`, what the app does
+   * unless the setting is off), or hall by hall (`grouped`).
+   */
+  laterPhases?: TakeoverLaterPhases;
   /** The width of a phone. */
   compact: boolean;
   busy: boolean;
@@ -134,6 +156,22 @@ export default function SharingTakeoverMethod({
     },
     [items],
   );
+
+  const phaseOf = React.useCallback(
+    (itemId: string) =>
+      takeoverPhaseOf(items.get(itemId)?.purchaseStatus ?? "None"),
+    [items],
+  );
+  /** A postponed or a late item is among those still to be bought. */
+  const hasLater = React.useMemo(
+    () =>
+      [...places.itemIds, ...chosen].some(
+        (itemId) => !settled(itemId) && phaseOf(itemId) !== "normal",
+      ),
+    [places, chosen, settled, phaseOf],
+  );
+  const [laterOn, setLaterOn] = React.useState(() => readTakeoverLater());
+  const later = hasLater && laterOn ? laterPhases : undefined;
 
   const groups = React.useMemo(
     () => describeTakeoverGroups(places, chosen),
@@ -176,8 +214,20 @@ export default function SharingTakeoverMethod({
           startRow === null || startCol === null
             ? null
             : { row: startRow, col: startCol },
+        later,
+        phaseOf,
       }),
-    [places, chosen, arranged, cellOf, settled, startRow, startCol],
+    [
+      places,
+      chosen,
+      arranged,
+      cellOf,
+      settled,
+      startRow,
+      startCol,
+      later,
+      phaseOf,
+    ],
   );
   const { plans, pending, failed } = useTakeoverOrder(
     input,
@@ -191,24 +241,27 @@ export default function SharingTakeoverMethod({
   const plan: TakeoverOrderPlan | null = plans?.[method] ?? null;
   const shifts = React.useMemo(() => {
     if (!plans) return null;
-    const before = places.visits.filter(
-      (visit) => !visit.itemIds.every(settled),
+    // Where the phases are followed, the turns are counted in their order.
+    const before = takeoverTurnsBefore(
+      places.visits,
+      settled,
+      later === undefined ? undefined : phaseOf,
     );
     const tagsOf = (itemId: string) =>
       settled(itemId) ? [] : takeoverTagsOf(items.get(itemId)?.remarks);
     return {
       keep: describeTakeoverShifts({
         before,
-        after: plans.keep.visits,
+        after: takeoverTurnVisits(plans.keep),
         tagsOf,
       }),
       reorder: describeTakeoverShifts({
         before,
-        after: plans.reorder.visits,
+        after: takeoverTurnVisits(plans.reorder),
         tagsOf,
       }),
     };
-  }, [plans, places, settled, items]);
+  }, [plans, places, settled, items, later, phaseOf]);
   const loose = chosen.filter((itemId) => !cells.has(itemId)).length;
 
   /** One item of each group: what names the group to the list. */
@@ -289,7 +342,13 @@ export default function SharingTakeoverMethod({
           <span className="block font-bold">
             {TAKEOVER_METHOD_LABELS[value]}
           </span>
-          <span className="block text-xs">{TAKEOVER_METHOD_NOTES[value]}</span>
+          <span className="block text-xs">
+            {
+              (later === undefined
+                ? TAKEOVER_METHOD_NOTES
+                : TAKEOVER_METHOD_NOTES_LATER)[value]
+            }
+          </span>
           <span
             className="mt-1 block"
             data-testid="sharing-takeover-steps"
@@ -301,6 +360,15 @@ export default function SharingTakeoverMethod({
                 ? ""
                 : TAKEOVER_CALCULATING_TEXT}
           </span>
+          {of?.legs && of.stops && takeoverLegsText(of.legs, of.stops) && (
+            <span
+              className="block text-xs"
+              data-testid="sharing-takeover-legs"
+              data-legs={`${of.legs.normal}-${of.legs.postponed}-${of.legs.late}`}
+            >
+              {takeoverLegsText(of.legs, of.stops)}
+            </span>
+          )}
           {of && of.unreached > 0 && (
             <span className="block text-xs">
               {takeoverUnreachedText(of.unreached)}
@@ -361,6 +429,8 @@ export default function SharingTakeoverMethod({
               places={places}
               items={shown}
               visits={plan?.visits ?? null}
+              walk={plan?.walk ?? null}
+              phased={later !== undefined}
               start={start?.cell ?? null}
               pending={pending}
               picking={picking}
@@ -391,6 +461,30 @@ export default function SharingTakeoverMethod({
             </legend>
             {METHODS.map(methodBlock)}
           </fieldset>
+          {hasLater && (
+            <label
+              className="mb-2 flex cursor-pointer items-start gap-2 rounded-lg border border-slate-300 p-2 dark:border-slate-600"
+              data-testid="sharing-takeover-later"
+              data-later-on={laterOn}
+              data-later-phases={later ?? ""}
+            >
+              <input
+                type="checkbox"
+                className="mt-1 h-5 w-5 flex-none"
+                checked={laterOn}
+                onChange={(event) => {
+                  setLaterOn(event.target.checked);
+                  writeTakeoverLater(event.target.checked);
+                }}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold">{TAKEOVER_LATER_LABEL}</span>
+                <span className="block text-xs">
+                  {TAKEOVER_LATER_NOTE_TEXT}
+                </span>
+              </span>
+            </label>
+          )}
           <div
             className="mb-2 flex flex-wrap items-center gap-2"
             data-testid="sharing-takeover-start"

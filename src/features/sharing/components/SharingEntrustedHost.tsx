@@ -80,6 +80,12 @@ export interface SharingEntrustedHostProps {
    * (the key focus mode names a visit by). Null: nothing was recorded.
    */
   lastChangedVisit: (day: string) => string | null;
+  /**
+   * The setting of this device: the visits of the postponed and the late
+   * phase are put in an order with a short way across the halls (SHR-DEC-230,
+   * 231). Left out: yes.
+   */
+  deferredPhaseWalkOrder?: boolean;
   bridge?: SharingBridge;
 }
 
@@ -621,6 +627,7 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
   revision,
   changeRouteItems,
   lastChangedVisit,
+  deferredPhaseWalkOrder = true,
   bridge = sharingBridge,
 }) => {
   React.useEffect(() => hostEntrusted(), []);
@@ -706,6 +713,7 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
             readPlaces={readDayPlaces}
             revision={revision}
             lastChangedVisit={lastChangedVisit}
+            laterPhases={deferredPhaseWalkOrder ? "free" : "grouped"}
             compact={layoutMode === "smartphone"}
             fallbackFocusRef={fallbackFocus}
             onClose={closeTakeover}

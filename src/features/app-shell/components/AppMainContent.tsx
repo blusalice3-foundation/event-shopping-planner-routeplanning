@@ -133,6 +133,13 @@ type AppMainContentFields = {
   disableLimitedPurchaseQuantityCheck: boolean;
   skipLimitedPurchaseForSingleQuantity: boolean;
   postEventDistributionCheckEnabled: boolean;
+  /** 後回し・遅参のフェーズを、歩く距離が短くなる順に並べる（設定）。 */
+  deferredPhaseWalkOrder?: boolean;
+  /**
+   * 実行モードの「後回し」「遅参」の表示で、訪問先を並べる順（訪問先のキーの並び）。
+   * null・無し：今までの順（ホールの順 → 優先度 → リストの順）。
+   */
+  executeWalkVisitOrder?: readonly string[] | null;
   duplicateCircleItemIds: Set<string>;
   eventDates: string[];
   eventLists: Record<string, ShoppingItem[]>;
@@ -317,6 +324,7 @@ export type AppMainContentModel = {
     | "executeColumnItems"
     | "executeModeItems"
     | "executeSpaceGroupingEnabled"
+    | "executeWalkVisitOrder"
     | "items"
     | "itemToEdit"
     | "retainedItemIds"
@@ -369,6 +377,7 @@ export type AppMainContentModel = {
   >;
   readonly ui: Pick<
     AppMainContentFields,
+    | "deferredPhaseWalkOrder"
     | "disableLimitedPurchaseQuantityCheck"
     | "disablePriceUndefinedCheck"
     | "layoutMode"
@@ -528,6 +537,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       executeColumnItems,
       executeModeItems,
       executeSpaceGroupingEnabled,
+      executeWalkVisitOrder,
       items,
       itemToEdit,
       retainedItemIds,
@@ -577,6 +587,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       currentFocusSessionKey,
     },
     ui: {
+      deferredPhaseWalkOrder,
       disableLimitedPurchaseQuantityCheck,
       disablePriceUndefinedCheck,
       layoutMode,
@@ -1254,6 +1265,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
                 postEventDistributionCheckEnabled={
                   postEventDistributionCheckEnabled
                 }
+                deferredPhaseWalkOrder={deferredPhaseWalkOrder}
                 purchaseStatusControlMode={purchaseStatusControlMode}
               />
             </Suspense>
@@ -1284,6 +1296,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
               viewMode="execute"
               showSpaceGroups={executeSpaceGroupingEnabled}
               showHallGroups={!executeSpaceGroupingEnabled}
+              walkVisitOrder={executeWalkVisitOrder}
               collapsedSpaces={executeCollapsedSpaces}
               onToggleSpaceCollapse={handleExecuteToggleSpaceCollapse}
               onToggleAllSpaceCollapse={handleExecuteToggleAllSpaceCollapse}

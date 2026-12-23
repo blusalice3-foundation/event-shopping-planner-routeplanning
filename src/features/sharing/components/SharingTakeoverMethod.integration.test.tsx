@@ -20,10 +20,16 @@ import {
   type TakeoverOrderInput,
   type TakeoverOrderPlans,
 } from "../domain/takeoverOrder";
-import { TAKEOVER_METHOD_STORAGE_KEY } from "../domain/takeoverPlan";
+import {
+  TAKEOVER_LATER_STORAGE_KEY,
+  TAKEOVER_METHOD_STORAGE_KEY,
+} from "../domain/takeoverPlan";
 import type { TakeoverPlacement } from "../domain/takeovers";
 import {
   TAKEOVER_CALCULATING_TEXT,
+  TAKEOVER_LATER_LABEL,
+  TAKEOVER_METHOD_NOTES,
+  TAKEOVER_METHOD_NOTES_LATER,
   TAKEOVER_ORDER_FAILED_TEXT,
   TAKEOVER_UNSETTLED_TEXT,
 } from "../domain/takeoverTexts";
@@ -98,20 +104,27 @@ beforeEach(() => {
   confirmed = [];
   back = 0;
   window.localStorage.removeItem(TAKEOVER_METHOD_STORAGE_KEY);
+  window.localStorage.removeItem(TAKEOVER_LATER_STORAGE_KEY);
 });
 afterEach(() => {
   window.localStorage.removeItem(TAKEOVER_METHOD_STORAGE_KEY);
+  window.localStorage.removeItem(TAKEOVER_LATER_STORAGE_KEY);
 });
 
 const show = (
   ready = true,
   chosen: string[] = ["w1", "n1"],
   list: ExternalRoutePlaces = places,
+  extra: {
+    items?: ReadonlyMap<string, ShoppingItem>;
+    laterPhases?: "free" | "grouped";
+  } = {},
 ) =>
   render(
     <SharingTakeoverMethod
       places={list}
-      items={byId}
+      items={extra.items ?? byId}
+      laterPhases={extra.laterPhases}
       chosen={chosen}
       rowText={(itemId) => `row ${itemId}`}
       hallOf={(itemId) => ({ key: itemId, name: HALLS[itemId] ?? "" })}
@@ -353,5 +366,120 @@ describe("the method that is offered first", () => {
     ).toEqual({ version: 1, value: "reorder" });
     // The same answer serves both methods: nothing is worked out again.
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe("the postponed and the late visits (SHR-DEC-226 to 228)", () => {
+  // `w1`, which the takeover brings, is postponed.
+  const postponed = new Map(
+    ITEMS.map((item) => [
+      item.id,
+      item.id === "w1"
+        ? { ...item, purchaseStatus: "Postpone" as const }
+        : item,
+    ]),
+  );
+  const option = () => screen.queryByTestId("sharing-takeover-later");
+  const box = () => within(option()!).getByRole("checkbox");
+  const phasesOf = (input: TakeoverOrderInput) =>
+    [...input.own, ...input.taken].map((visit) => [
+      visit.key,
+      visit.phases?.join("+"),
+    ]);
+
+  it("are not asked about where the list and the takeover hold none", async () => {
+    show();
+    await settle();
+
+    expect(option()).toBeNull();
+    expect(asked[0]!.input.later).toBeUndefined();
+  });
+
+  it("are gone to after the others unless the user says otherwise", async () => {
+    show(true, ["w1", "n1"], places, { items: postponed });
+    await settle();
+
+    expect(option()).toHaveTextContent(TAKEOVER_LATER_LABEL);
+    expect(box()).toBeChecked();
+    expect(asked[0]!.input.later).toBe("free");
+    expect(phasesOf(asked[0]!.input)).toEqual([
+      ["E1", "normal"],
+      ["W1", "postponed"],
+      ["N1", "normal"],
+    ]);
+    const [keep] = screen.getAllByTestId("sharing-takeover-method");
+    expect(keep).toHaveTextContent(TAKEOVER_METHOD_NOTES_LATER.keep);
+
+    await settle(() => asked[0]!.answer());
+
+    // One step from space 1 to space 2, all of it in the postponed phase.
+    expect(
+      screen
+        .getAllByTestId("sharing-takeover-legs")
+        .map((element) => element.getAttribute("data-legs")),
+    ).toEqual(["0-1-0", "0-1-0"]);
+    // The phases the way goes to a visit in, with the unit; none is late.
+    expect(
+      screen
+        .getAllByTestId("sharing-takeover-legs")
+        .map((element) => element.textContent),
+    ).toEqual([
+      "（未購入：約0セル分、後回し：約1セル分）",
+      "（未購入：約0セル分、後回し：約1セル分）",
+    ]);
+    expect(steps()).toEqual([
+      "歩く距離の目安：約1セル分",
+      "歩く距離の目安：約1セル分",
+    ]);
+  });
+
+  it("are left where the methods put them once the option is taken off, and that is kept", async () => {
+    show(true, ["w1", "n1"], places, { items: postponed });
+    await settle();
+    await settle(() => asked[0]!.answer());
+
+    fireEvent.click(box());
+    await settle();
+
+    expect(box()).not.toBeChecked();
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(TAKEOVER_LATER_STORAGE_KEY) ?? "null",
+      ),
+    ).toEqual({ version: 1, value: false });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.input.later).toBeUndefined();
+    expect(phasesOf(asked[1]!.input)).toEqual([
+      ["E1", undefined],
+      ["W1", undefined],
+      ["N1", undefined],
+    ]);
+    const [keep] = screen.getAllByTestId("sharing-takeover-method");
+    expect(keep).toHaveTextContent(TAKEOVER_METHOD_NOTES.keep);
+
+    await settle(() => asked[1]!.answer());
+    expect(screen.queryByTestId("sharing-takeover-legs")).toBeNull();
+  });
+
+  it("start with what was chosen last on this device", async () => {
+    window.localStorage.setItem(
+      TAKEOVER_LATER_STORAGE_KEY,
+      JSON.stringify({ version: 1, value: false }),
+    );
+    show(true, ["w1", "n1"], places, { items: postponed });
+    await settle();
+
+    expect(box()).not.toBeChecked();
+    expect(asked[0]!.input.later).toBeUndefined();
+  });
+
+  it("follow the halls where this device goes through the phases hall by hall", async () => {
+    show(true, ["w1", "n1"], places, {
+      items: postponed,
+      laterPhases: "grouped",
+    });
+    await settle();
+
+    expect(asked[0]!.input.later).toBe("grouped");
   });
 });

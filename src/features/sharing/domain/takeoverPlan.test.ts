@@ -6,8 +6,14 @@ import {
   describeTakeoverGroups,
   estimateTakeoverStart,
   moveTakeoverGroup,
+  readTakeoverLater,
   readTakeoverMethod,
+  TAKEOVER_LATER_STORAGE_KEY,
   TAKEOVER_METHOD_STORAGE_KEY,
+  takeoverPhaseOf,
+  takeoverTurnsBefore,
+  takeoverTurnVisits,
+  writeTakeoverLater,
   writeTakeoverMethod,
 } from "./takeoverPlan";
 
@@ -315,5 +321,116 @@ describe("the method chosen last", () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("the phases of a takeover (SHR-DEC-226 to 228)", () => {
+  const phases: Record<string, "postponed" | "late"> = {
+    a2: "postponed",
+    b1: "postponed",
+    x1: "late",
+    x2: "late",
+  };
+  const phaseOf = (itemId: string) => phases[itemId] ?? "normal";
+  const build = (later: "free" | "grouped" | undefined, settledIds: string[]) =>
+    buildTakeoverOrderInput({
+      places: list,
+      chosen: ["x1", "x2", "w1"],
+      groups: ["east", "south", "west"],
+      cellOf,
+      settled: (itemId) => settledIds.includes(itemId),
+      start: null,
+      later,
+      phaseOf,
+    });
+  const phasesByKey = (input: ReturnType<typeof build>) =>
+    Object.fromEntries(
+      [...input.own, ...input.taken].map((visit) => [visit.key, visit.phases]),
+    );
+
+  it("names the phases of the items of a visit that are still to be bought", () => {
+    const input = build("free", []);
+    expect(input.later).toBe("free");
+    expect(phasesByKey(input)).toEqual({
+      A: ["normal", "postponed"],
+      B: ["postponed"],
+      S: ["normal"],
+      X: ["late"],
+      W: ["normal"],
+    });
+    // A dealt-with item no longer counts: A is left with its postponed one.
+    expect(phasesByKey(build("grouped", ["a1", "x1", "x2"]))).toMatchObject({
+      A: ["postponed"],
+      X: [],
+    });
+  });
+
+  it("leaves the phases out where they are not followed", () => {
+    const input = build(undefined, []);
+    expect(input.later).toBeUndefined();
+    expect(input.own.every((visit) => visit.phases === undefined)).toBe(true);
+  });
+
+  it("reads the phase of an item from its purchase state", () => {
+    expect(takeoverPhaseOf("Postpone")).toBe("postponed");
+    expect(takeoverPhaseOf("Late")).toBe("late");
+    expect(takeoverPhaseOf("None")).toBe("normal");
+    expect(takeoverPhaseOf("LimitedPurchase")).toBe("normal");
+  });
+
+  it("counts the turns in the order of the phases", () => {
+    const settled = (itemId: string) => itemId === "s1";
+    expect(
+      takeoverTurnsBefore(list.visits, settled).map((visit) => visit.key),
+    ).toEqual(["A", "B"]);
+    const visits = [
+      { key: "P", itemIds: ["b1"] },
+      { key: "L", itemIds: ["x1"] },
+      { key: "N", itemIds: ["a1", "a2"] },
+    ];
+    expect(
+      takeoverTurnsBefore(visits, () => false, phaseOf).map(
+        (visit) => visit.key,
+      ),
+    ).toEqual(["N", "P", "L"]);
+
+    const visit = (key: string, done = false) => ({
+      key,
+      group: "g",
+      cell: null,
+      done,
+      taken: false,
+      itemIds: [key],
+    });
+    const [a, b, c, d] = [visit("a"), visit("b"), visit("c"), visit("d", true)];
+    const plan = { visits: [a!, b!, c!, d!], walk: [c!, a!, c!] };
+    // The order of the list where the phases are not followed.
+    expect(takeoverTurnVisits(plan)).toEqual([a, b, c, d]);
+    // The way first, each visit once; then those it does not go through.
+    expect(
+      takeoverTurnVisits({
+        ...plan,
+        legs: { normal: 0, postponed: 0, late: 0 },
+      }),
+    ).toEqual([c, a, b]);
+  });
+
+  it("keeps whether the phases are followed on this device, yes at first", () => {
+    const kept = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    };
+    expect(readTakeoverLater(storage)).toBe(true);
+    expect(writeTakeoverLater(false, storage)).toBe(true);
+    expect(JSON.parse(kept.get(TAKEOVER_LATER_STORAGE_KEY)!)).toEqual({
+      version: 1,
+      value: false,
+    });
+    expect(readTakeoverLater(storage)).toBe(false);
+    kept.set(TAKEOVER_LATER_STORAGE_KEY, "{broken");
+    expect(readTakeoverLater(storage)).toBe(true);
+    expect(readTakeoverLater(null)).toBe(true);
+    expect(writeTakeoverLater(true, null)).toBe(false);
   });
 });

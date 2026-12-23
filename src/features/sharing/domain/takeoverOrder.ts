@@ -1,6 +1,7 @@
 /**
  * The order in which the visits taken over from a paused member come into an
- * execute list (design 20.6; SHR-DEC-182, 193, 194, 208 to 211, 218).
+ * execute list (design 20.6; SHR-DEC-182, 193, 194, 208 to 211, 218, 226 to
+ * 231).
  *
  * A visit is the items of one space. The list is gone through group by group
  * (hall and priority), and a visit never leaves its group. Two orders are
@@ -19,8 +20,19 @@
  * the list stays where the order of the list has it (`keep`) or follows the
  * measured ones (`reorder`), a taken one comes last in its group.
  *
+ * With `later` set, the way follows the phases of the app: first every visit
+ * with an item that is neither postponed nor late (group by group), then the
+ * visits with a postponed item, then those with a late one. In its group a
+ * visit stands with the first phase it has an item in, so that the postponed
+ * and the late ones close the group; a visit with items of two phases is
+ * walked to in each. `later` says how the later phases are gone through:
+ * `free` in an order with a short way across the groups (what the app does
+ * when it puts a phase in order as the phase begins), `grouped` group by
+ * group in the order of the list.
+ *
  * Pure functions of plain data: they run in a worker.
  */
+import { shortenWalk } from "../../../utils/walkOrder";
 import {
   measureWalkDistances,
   type WalkCell,
@@ -28,6 +40,16 @@ import {
 } from "./takeoverDistances";
 
 export type TakeoverMethod = "keep" | "reorder";
+
+/** The phases the app goes through a list in. */
+export type TakeoverPhase = "normal" | "postponed" | "late";
+export const TAKEOVER_PHASES: readonly TakeoverPhase[] = [
+  "normal",
+  "postponed",
+  "late",
+];
+/** How the postponed and the late phase are gone through. */
+export type TakeoverLaterPhases = "free" | "grouped";
 
 export interface TakeoverOrderVisit {
   /** Tells the visits apart (hall, priority and space). */
@@ -41,6 +63,11 @@ export interface TakeoverOrderVisit {
   /** Not in the list before the takeover. */
   taken: boolean;
   itemIds: readonly string[];
+  /**
+   * The phases its items that are still to be bought are gone to in, in the
+   * order of the phases. Left out: `normal`.
+   */
+  phases?: readonly TakeoverPhase[];
 }
 
 export interface TakeoverOrderInput {
@@ -58,6 +85,11 @@ export interface TakeoverOrderInput {
   taken: readonly TakeoverOrderVisit[];
   /** Where the user is; null when that is not known. */
   start: WalkCell | null;
+  /**
+   * Set: the postponed and the late visits are gone to after the others
+   * (SHR-DEC-226). Left out: the phases are not looked at.
+   */
+  later?: TakeoverLaterPhases;
 }
 
 export interface TakeoverOrderPlan {
@@ -65,10 +97,19 @@ export interface TakeoverOrderPlan {
   /** Every visit of the list after the takeover, in its order. */
   visits: TakeoverOrderVisit[];
   /**
+   * The visits the way goes through, in the order it does (those the map has
+   * a place for). With `later`, a visit with items of two phases comes twice.
+   */
+  walk: TakeoverOrderVisit[];
+  /**
    * The steps from the start through the visits that are still to be gone
    * to, in their order (those the map has a place for).
    */
   steps: number;
+  /** With `later`: the steps of each phase; they add up to `steps`. */
+  legs?: Record<TakeoverPhase, number>;
+  /** With `later`: how many visits the way goes to in each phase. */
+  stops?: Record<TakeoverPhase, number>;
   /** The legs of that way no way was found for; `steps` leaves them out. */
   unreached: number;
   /** False: the time ran out while exchanges still made the way shorter. */
@@ -114,10 +155,13 @@ export function planTakeoverOrders(
   const groups = [...input.groups];
   for (const visit of [...input.own, ...input.taken])
     if (!groups.includes(visit.group)) groups.push(visit.group);
-  const ofGroup = (
-    visits: readonly TakeoverOrderVisit[],
-    group: string,
-  ): TakeoverOrderVisit[] => visits.filter((visit) => visit.group === group);
+
+  const later = input.later;
+  const phasesOf = (visit: TakeoverOrderVisit): readonly TakeoverPhase[] =>
+    later === undefined || !visit.phases?.length ? ["normal"] : visit.phases;
+  /** The phase a visit stands with in its group. */
+  const firstPhase = (visit: TakeoverOrderVisit): TakeoverPhase =>
+    TAKEOVER_PHASES.find((phase) => phasesOf(visit).includes(phase))!;
 
   /**
    * Method A: the two orders mixed, each kept, with the shortest way. By how
@@ -185,51 +229,49 @@ export function planTakeoverOrders(
     visits: readonly TakeoverOrderVisit[],
     from: number,
   ): TakeoverOrderVisit[] => {
-    const rest = [...visits];
-    const route: TakeoverOrderVisit[] = [];
-    let here = from;
-    while (rest.length) {
-      let pick = 0;
-      let nearest = Infinity;
-      rest.forEach((visit, index) => {
-        const far = cost(here, at(visit));
-        if (far < nearest) {
-          nearest = far;
-          pick = index;
+    const result = shortenWalk(visits, from, at, cost, () => now() >= deadline);
+    if (!result.settled) settled = false;
+    return result.route;
+  };
+
+  /**
+   * The visits of one group (and, with `later`, of one phase) in their order
+   * from `from`: `own` are those of the list that are not dealt with, in the
+   * order of the list; `taken` those the takeover brings.
+   */
+  const arrange = (
+    method: TakeoverMethod,
+    own: readonly TakeoverOrderVisit[],
+    taken: readonly TakeoverOrderVisit[],
+    from: number,
+  ): TakeoverOrderVisit[] => {
+    const measured = own.filter((visit) => at(visit) >= 0);
+    const placed = taken.filter((visit) => at(visit) >= 0);
+    let sequence: TakeoverOrderVisit[];
+    if (method === "keep") {
+      sequence = mix(measured, placed, from);
+      // A visit of the list without a place stays behind the visit it
+      // followed.
+      let anchor: TakeoverOrderVisit | null = null;
+      let behind = 0;
+      for (const visit of own) {
+        if (at(visit) >= 0) {
+          anchor = visit;
+          behind = 0;
+          continue;
         }
-      });
-      const [next] = rest.splice(pick, 1);
-      route.push(next!);
-      here = at(next!);
-    }
-    const count = route.length;
-    const index = (position: number): number =>
-      position < 0 ? from : at(route[position]!);
-    let improved = count > 2 || (count === 2 && from >= 0);
-    while (improved) {
-      improved = false;
-      for (let i = 0; i < count - 1; i++) {
-        if (now() >= deadline) {
-          settled = false;
-          return route;
-        }
-        for (let j = i + 1; j < count; j++) {
-          // The visits from i to j are gone through the other way round.
-          const head = index(i - 1);
-          const tail = j + 1 < count;
-          const was =
-            cost(head, index(i)) + (tail ? cost(index(j), index(j + 1)) : 0);
-          const would =
-            cost(head, index(j)) + (tail ? cost(index(i), index(j + 1)) : 0);
-          if (would < was) {
-            for (let a = i, b = j; a < b; a++, b--)
-              [route[a], route[b]] = [route[b]!, route[a]!];
-            improved = true;
-          }
-        }
+        const base = anchor ? sequence.indexOf(anchor) + 1 : 0;
+        sequence.splice(base + behind, 0, visit);
+        behind++;
       }
+    } else {
+      sequence = [
+        ...shorten([...measured, ...placed], from),
+        ...own.filter((visit) => at(visit) < 0),
+      ];
     }
-    return route;
+    sequence.push(...taken.filter((visit) => at(visit) < 0));
+    return sequence;
   };
 
   const plan = (method: TakeoverMethod): TakeoverOrderPlan => {
@@ -237,62 +279,127 @@ export function planTakeoverOrders(
     let here = start;
     let steps = 0;
     let unreached = 0;
+    const legs: Record<TakeoverPhase, number> = {
+      normal: 0,
+      postponed: 0,
+      late: 0,
+    };
+    const stops: Record<TakeoverPhase, number> = {
+      normal: 0,
+      postponed: 0,
+      late: 0,
+    };
+    const walk: TakeoverOrderVisit[] = [];
+    const go = (visit: TakeoverOrderVisit, phase: TakeoverPhase): void => {
+      const to = at(visit);
+      if (to < 0) return;
+      stops[phase]++;
+      if (here >= 0) {
+        const far = distances.between(here, to);
+        if (far === null) unreached++;
+        else {
+          steps += far;
+          legs[phase] += far;
+        }
+      }
+      here = to;
+      walk.push(visit);
+    };
+    const open = (
+      visits: readonly TakeoverOrderVisit[],
+      group: string,
+      phase: TakeoverPhase,
+      taken: boolean,
+    ): TakeoverOrderVisit[] =>
+      visits.filter(
+        (visit) =>
+          visit.group === group &&
+          // A taken visit that is dealt with still comes into the list.
+          (taken || !visit.done) &&
+          firstPhase(visit) === phase,
+      );
+
+    // By group and phase: the visits that stand there, in their order.
+    const blocks = new Map<string, TakeoverOrderVisit[]>();
+    const block = (group: string, phase: TakeoverPhase): TakeoverOrderVisit[] =>
+      blocks.get(`${phase}\n${group}`) ?? [];
+    for (const group of groups) {
+      const sequence = arrange(
+        method,
+        open(input.own, group, "normal", false),
+        open(input.taken, group, "normal", true),
+        here,
+      );
+      blocks.set(`normal\n${group}`, sequence);
+      for (const visit of sequence) go(visit, "normal");
+    }
+    if (later !== undefined)
+      for (const phase of ["postponed", "late"] as const) {
+        const earlier = TAKEOVER_PHASES.slice(
+          0,
+          TAKEOVER_PHASES.indexOf(phase),
+        );
+        if (later === "free") {
+          // Every visit with an item of the phase, across the groups.
+          const stops = [...input.own, ...input.taken].filter(
+            (visit) => at(visit) >= 0 && phasesOf(visit).includes(phase),
+          );
+          const route = shorten(stops, here);
+          for (const visit of route) go(visit, phase);
+          for (const group of groups) {
+            const own = open(input.own, group, phase, false);
+            const taken = open(input.taken, group, phase, true);
+            blocks.set(`${phase}\n${group}`, [
+              ...route.filter(
+                (visit) => own.includes(visit) || taken.includes(visit),
+              ),
+              ...own.filter((visit) => at(visit) < 0),
+              ...taken.filter((visit) => at(visit) < 0),
+            ]);
+          }
+          continue;
+        }
+        for (const group of groups) {
+          // The visits of an earlier phase with an item of this one are
+          // passed where the list has them.
+          for (const before of earlier)
+            for (const visit of block(group, before))
+              if (phasesOf(visit).includes(phase)) go(visit, phase);
+          const sequence = arrange(
+            method,
+            open(input.own, group, phase, false),
+            open(input.taken, group, phase, true),
+            here,
+          );
+          blocks.set(`${phase}\n${group}`, sequence);
+          for (const visit of sequence) go(visit, phase);
+        }
+      }
+
     const visits: TakeoverOrderVisit[] = [];
     for (const group of groups) {
-      const own = ofGroup(input.own, group);
-      const taken = ofGroup(input.taken, group);
-      const open = own.filter((visit) => !visit.done);
-      const measured = open.filter((visit) => at(visit) >= 0);
-      const placed = taken.filter((visit) => at(visit) >= 0);
-      let sequence: TakeoverOrderVisit[];
-      if (method === "keep") {
-        sequence = mix(measured, placed, here);
-        // A visit of the list without a place stays behind the visit it
-        // followed.
-        let anchor: TakeoverOrderVisit | null = null;
-        let behind = 0;
-        for (const visit of open) {
-          if (at(visit) >= 0) {
-            anchor = visit;
-            behind = 0;
-            continue;
-          }
-          const base = anchor ? sequence.indexOf(anchor) + 1 : 0;
-          sequence.splice(base + behind, 0, visit);
-          behind++;
-        }
-      } else {
-        sequence = [
-          ...shorten([...measured, ...placed], here),
-          ...open.filter((visit) => at(visit) < 0),
-        ];
-      }
-      sequence.push(...taken.filter((visit) => at(visit) < 0));
-
       // A visit that is dealt with keeps its place; the others fill the
       // places between, in their new order.
-      const waiting = [...sequence];
-      for (const visit of own)
+      const waiting = TAKEOVER_PHASES.flatMap((phase) => block(group, phase));
+      for (const visit of input.own) {
+        if (visit.group !== group) continue;
         visits.push(visit.done ? visit : waiting.shift()!);
-      visits.push(...waiting);
-
-      for (const visit of sequence) {
-        const to = at(visit);
-        if (to < 0) continue;
-        if (here >= 0) {
-          const far = distances.between(here, to);
-          if (far === null) unreached++;
-          else steps += far;
-        }
-        here = to;
       }
+      visits.push(...waiting);
     }
-    return { method, visits, steps, unreached, settled };
+    return {
+      method,
+      visits,
+      walk,
+      steps,
+      ...(later === undefined ? {} : { legs, stops }),
+      unreached,
+      settled,
+    };
   };
 
   return { keep: plan("keep"), reorder: plan("reorder") };
 }
-
 /** The item IDs of a plan, in the order of the list after the takeover. */
 export const takeoverOrderItemIds = (
   plan: Pick<TakeoverOrderPlan, "visits">,

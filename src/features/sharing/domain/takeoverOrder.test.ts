@@ -368,3 +368,121 @@ describe("describeTakeoverShifts", () => {
     expect(shifts([{ itemIds: ["b"] }]).summaries).toEqual([]);
   });
 });
+
+describe("planTakeoverOrders: the postponed and the late phase (SHR-DEC-226)", () => {
+  const postponed = { phases: ["postponed"] as const };
+  const late = { phases: ["late"] as const };
+  const walked = (plan: TakeoverOrderPlan): string =>
+    plan.walk.map((entry) => entry.key).join(" ");
+
+  it("goes to the postponed visits after the others, then to the late ones", () => {
+    const { keep, reorder } = plans({
+      own: [visit("A", 2), visit("P", 4, postponed), visit("B", 6)],
+      taken: [taken("X", 8), taken("Q", 10, postponed), taken("L", 12, late)],
+      later: "free",
+    });
+    for (const plan of [keep, reorder]) {
+      // The postponed and the late ones close the group, the list's own too.
+      expect(keys(plan)).toBe("A B X Q P L");
+      expect(walked(plan)).toBe("A B X Q P L");
+      // 2 + 6 + 4; from X: 4 to Q, 8 on to P; from P: 10 to L.
+      expect(plan.legs).toEqual({ normal: 12, postponed: 12, late: 10 });
+      expect(plan.steps).toBe(34);
+    }
+  });
+
+  it("does not look at the phases without `later`", () => {
+    const { keep } = plans({
+      own: [visit("A", 2), visit("P", 4, postponed), visit("B", 6)],
+    });
+    expect(keys(keep)).toBe("A P B");
+    expect(walked(keep)).toBe("A P B");
+    expect(keep.legs).toBeUndefined();
+  });
+
+  it("goes through a later phase across the groups (`free`) or group by group (`grouped`)", () => {
+    const list = {
+      groups: ["g1", "g2"],
+      own: [
+        visit("A", 2, { group: "g1" }),
+        visit("P", 3, { group: "g1", ...postponed }),
+        visit("B", 10, { group: "g2" }),
+        visit("R", 12, { group: "g2", ...postponed }),
+      ],
+    };
+    const free = plans({ ...list, later: "free" }).reorder;
+    // In the list, a visit stays in its group either way.
+    expect(keys(free)).toBe("A P B R");
+    // From B: 4 to R, then 11 back to P.
+    expect(walked(free)).toBe("A B R P");
+    expect(free.legs).toEqual({ normal: 12, postponed: 15, late: 0 });
+    // How many visits each phase goes to: none is late.
+    expect(free.stops).toEqual({ normal: 2, postponed: 2, late: 0 });
+
+    const grouped = plans({ ...list, later: "grouped" }).reorder;
+    expect(keys(grouped)).toBe("A P B R");
+    // From B: 9 back to P, then 11 to R.
+    expect(walked(grouped)).toBe("A B P R");
+    expect(grouped.legs).toEqual({ normal: 12, postponed: 20, late: 0 });
+  });
+
+  it("walks to a visit with items of two phases in each of them", () => {
+    const { reorder } = plans({
+      own: [
+        visit("M", 4, { phases: ["normal", "postponed"] }),
+        visit("A", 8),
+        visit("P", 11, postponed),
+      ],
+      later: "free",
+    });
+    // It stands with the first of its phases.
+    expect(keys(reorder)).toBe("M A P");
+    expect(walked(reorder)).toBe("M A P M");
+    // 4 + 6; from A: 5 to P, 9 back to M.
+    expect(reorder.legs).toEqual({ normal: 10, postponed: 14, late: 0 });
+  });
+
+  it("passes a visit of an earlier phase where the list has it (`grouped`)", () => {
+    const { keep } = plans({
+      own: [
+        visit("M", 4, { phases: ["normal", "postponed"] }),
+        visit("A", 8),
+        visit("P", 11, postponed),
+      ],
+      later: "grouped",
+    });
+    expect(walked(keep)).toBe("M A M P");
+    // 4 + 6; from A: 6 back to M, 9 on to P.
+    expect(keep.legs).toEqual({ normal: 10, postponed: 15, late: 0 });
+  });
+
+  it("leaves a visit that is dealt with in its place", () => {
+    const { keep } = plans({
+      own: [
+        visit("A", 2),
+        visit("D", 4, { done: true }),
+        visit("P", 6, postponed),
+        visit("B", 8),
+      ],
+      later: "free",
+    });
+    expect(keys(keep)).toBe("A D B P");
+    expect(walked(keep)).toBe("A B P");
+  });
+
+  it("puts a visit without a place last in the block of its phase", () => {
+    const { keep, reorder } = plans({
+      own: [visit("A", 2)],
+      taken: [
+        taken("U", null, postponed),
+        taken("Q", 6, postponed),
+        taken("L", 9, late),
+      ],
+      later: "free",
+    });
+    for (const plan of [keep, reorder]) {
+      expect(keys(plan)).toBe("A Q U L");
+      expect(walked(plan)).toBe("A Q L");
+    }
+  });
+});

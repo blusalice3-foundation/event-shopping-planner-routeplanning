@@ -39,6 +39,11 @@ export interface ShoppingSelectionExecutionStatePort {
   readonly spaceGroupDragItemIdsRef: MutableCommandValue<
     readonly string[] | null
   >;
+  /**
+   * 実行モードで、最後に購入状態を変えたアイテムの id を書く所（任意）。
+   * 「後回し」「遅参」の表示で、歩き始めの場所を決めるのに使う。
+   */
+  readonly lastPurchaseChangedItemIdRef?: MutableCommandValue<string | null>;
 }
 
 export interface ShoppingSelectionInteractionPort {
@@ -150,6 +155,7 @@ export const useShoppingSelectionExecutionCommands = ({
     recentlyChangedItemIds,
     executeModeItemsRef,
     spaceGroupDragItemIdsRef,
+    lastPurchaseChangedItemIdRef,
   } = state;
   const {
     clearSelection,
@@ -358,6 +364,9 @@ export const useShoppingSelectionExecutionCommands = ({
             : clearLimitedPurchase({ ...item, purchaseStatus: nextStatus });
         if (latest) progress.apply(latest, true);
       }
+      const lastGroupItem = groupItems[groupItems.length - 1];
+      if (lastPurchaseChangedItemIdRef && lastGroupItem)
+        lastPurchaseChangedItemIdRef.current = lastGroupItem.id;
       setRecentlyChangedItemIds((currentIds) => {
         const next = new Set(currentIds);
         groupItems.forEach((item) => next.add(item.id));
@@ -397,6 +406,12 @@ export const useShoppingSelectionExecutionCommands = ({
         ? readAcceptedItem(updatedItem.id)
         : updatedItem;
       if (!latest) return;
+      if (
+        lastPurchaseChangedItemIdRef &&
+        before &&
+        before.purchaseStatus !== latest.purchaseStatus
+      )
+        lastPurchaseChangedItemIdRef.current = latest.id;
       progress.apply(
         latest,
         !!before &&

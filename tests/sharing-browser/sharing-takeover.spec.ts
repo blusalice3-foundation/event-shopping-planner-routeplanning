@@ -480,3 +480,144 @@ test("a member takes over what is left of a paused member's list", async ({
 
   expect(errors).toEqual([]);
 });
+
+test("the postponed items of a takeover are gone to after the others", async ({
+  browser,
+}, testInfo) => {
+  // SHR-TAKE-028 (SHR-DEC-226 to 228): the option of the second step, on the
+  // real app. The host postpones the item 3 (東A-03a) before it is paused;
+  // the member, whose list holds the item 2 (東A-02a), takes both over.
+  test.setTimeout(300_000);
+  const { host, member, errors, roomId, hostUid, memberUid } =
+    await shareBetween(
+      browser,
+      { host: [1, 3], member: [2], third: [] },
+      { mapCells: true },
+    );
+  const shot = (page: Page, name: string) =>
+    page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+
+  await host.page.evaluate(() =>
+    localStorage.setItem("purchaseStatusControlMode", "radial"),
+  );
+  await openApp(host.page);
+  await openEvent(host.page);
+  await synced(host.page);
+  await listedRow(host.page, 3)
+    .first()
+    .getByRole("button", {
+      name: "Current status: 未購入. Click to change.",
+      exact: true,
+    })
+    .click();
+  await host.page
+    .getByRole("radio", { name: "Postponeに変更", exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        textOf(
+          (await serverDocuments(`sharingRooms/${roomId}/items`)).find(
+            (entry) => entry.id === "item-3",
+          )?.fields.purchaseStatus,
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe("Postpone");
+  await synced(member.page);
+
+  const detail = await memberDetail(member.page, hostUid);
+  await detail.getByTestId("sharing-pause-set").click();
+  const pauseDialog = member.page.getByTestId("sharing-pause-dialog");
+  await pauseDialog.getByTestId("sharing-pause-submit").click();
+  // A postponed item is left to buy all the same (SHR-DEC-179).
+  await expect(
+    pauseDialog.getByTestId("sharing-pause-result-remaining"),
+  ).toHaveText(`${HOST_NAME}さんの、この日の残りは、2件です。`);
+  await pauseDialog.getByTestId("sharing-pause-takeover").click();
+  const dialog = takeoverScreen(member.page);
+  await dialog.getByTestId("sharing-takeover-next").click();
+  await expect(dialog).toHaveAttribute("data-takeover-phase", "method");
+
+  // ── 初めは on：後回しは、後の道で数える ─────────────────────────────
+  const option = dialog.getByTestId("sharing-takeover-later");
+  await expect(option).toContainText("後回し・遅参は、後でまとめて回る");
+  await expect(option.getByRole("checkbox")).toBeChecked();
+  await expect(option).toHaveAttribute("data-later-phases", "free");
+  const keep = methodBlock(dialog, "keep");
+  const reorder = methodBlock(dialog, "reorder");
+  // From the member's own visit (東A-02a) one step to 東A-01a; from there
+  // the way to 東A-03a goes round 東A-02a: four steps.
+  for (const block of [keep, reorder]) {
+    await expect(block.getByTestId("sharing-takeover-legs")).toHaveAttribute(
+      "data-legs",
+      "1-4-0",
+      { timeout: 15_000 },
+    );
+    await expect(block.getByTestId("sharing-takeover-steps")).toHaveText(
+      "歩く距離の目安：約5セル分",
+    );
+    // No visit is late: that phase is left out.
+    await expect(block.getByTestId("sharing-takeover-legs")).toHaveText(
+      "（未購入：約1セル分、後回し：約4セル分）",
+    );
+  }
+  await expect(keep).toContainText(
+    "未購入の訪問先の中では、自分の順を変えません。",
+  );
+  await shot(member.page, "20-method-later-on");
+  await dialog.locator('[data-takeover-view="route"]').click();
+  const routeMap = dialog.getByTestId("sharing-takeover-route-map");
+  await expect(routeMap).toHaveAttribute("data-route-visits", "3");
+  await expect(routeMap).toContainText("未購入、後回し、遅参の順");
+  await expect
+    .poll(async () => (await drawnOnMap(routeMap)).marks, { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  await shot(member.page, "21-method-later-route");
+  await dialog.locator('[data-takeover-view="method"]').click();
+
+  // ── off：今までの計算（状態を見ない）。選んだ値は、端末が覚える ─────
+  await option.getByRole("checkbox").focus();
+  await member.page.keyboard.press("Space");
+  await expect(option.getByRole("checkbox")).not.toBeChecked();
+  await expect(dialog.getByTestId("sharing-takeover-legs")).toHaveCount(0);
+  // 東A-01a, the member's own 東A-02a, 東A-03a: one step each.
+  await expect(keep.getByTestId("sharing-takeover-steps")).toHaveText(
+    "歩く距離の目安：約3セル分",
+    { timeout: 15_000 },
+  );
+  await expect(keep).toContainText("自分の訪問先の順は、変えません。");
+  expect(
+    await member.page.evaluate(() =>
+      localStorage.getItem("__esp_internal__:sharing-takeover-later:v1"),
+    ),
+  ).toBe(JSON.stringify({ version: 1, value: false }));
+  await option.getByRole("checkbox").click();
+  await expect(option.getByRole("checkbox")).toBeChecked();
+  await expect(keep.getByTestId("sharing-takeover-legs")).toHaveAttribute(
+    "data-legs",
+    "1-4-0",
+    { timeout: 15_000 },
+  );
+
+  // ── 引き継ぐ：後回しの訪問先は、ホールの最後に入る ───────────────────
+  const confirm = dialog.getByTestId("sharing-takeover-confirm");
+  await expect(confirm).toHaveText("この順で2件を引き継ぐ");
+  await confirm.click();
+  await expect(dialog).toHaveAttribute("data-takeover-phase", "done", {
+    timeout: 30_000,
+  });
+  await expect(dialog.getByTestId("sharing-takeover-unordered")).toHaveCount(0);
+  await expect
+    .poll(() => serverTakeovers(roomId, hostUid), { timeout: 30_000 })
+    .toEqual({
+      "item-1": `accepted:${memberUid}`,
+      "item-3": `accepted:${memberUid}`,
+    });
+  await expect
+    .poll(() => listedOrder(member.page), { timeout: 15_000 })
+    .toEqual(["item-2", "item-1", "item-3"]);
+  await shot(member.page, "22-later-done");
+
+  expect(errors).toEqual([]);
+});

@@ -5,6 +5,7 @@ import type { ShoppingItem } from "../../../types/item";
 import { getHallIdForItem } from "../../../utils/hallGrouping";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
 import type { TakeoverOrderCalculator } from "../data/takeoverOrderClient";
+import type { TakeoverLaterPhases } from "../domain/takeoverOrder";
 import type { HandoffDocument } from "../domain/handoffs";
 import { handoffMemberName } from "../domain/handoffTexts";
 import { memberTimeText } from "../domain/memberDisplay";
@@ -73,6 +74,12 @@ export interface SharingTakeoverScreenProps {
   revision: unknown;
   /** The visit focus mode last recorded for a day (SHR-DEC-114). */
   lastChangedVisit?: (day: string) => string | null;
+  /**
+   * How this device goes through the postponed and the late phase
+   * (SHR-DEC-230, 231); the order of a takeover follows it. Left out: across
+   * the halls.
+   */
+  laterPhases?: TakeoverLaterPhases;
   /** The width of a phone. */
   compact: boolean;
   fallbackFocusRef: React.RefObject<HTMLElement | null>;
@@ -139,6 +146,7 @@ export default function SharingTakeoverScreen({
   readPlaces,
   revision,
   lastChangedVisit,
+  laterPhases,
   compact,
   fallbackFocusRef,
   onClose,
@@ -650,6 +658,7 @@ export default function SharingTakeoverScreen({
               hallOf={hallOf}
               lastChangedItemId={lastChangedItemId}
               lastChangedFocusKey={lastChangedFocusKey}
+              laterPhases={laterPhases}
               compact={compact}
               busy={busy}
               ready={ready}

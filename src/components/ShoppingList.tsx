@@ -72,6 +72,7 @@ import {
   getHallIdForItem,
   groupItemsByHallOrder,
 } from "../utils/hallGrouping";
+import { createWalkOrderedItemsProjector } from "../utils/deferredPhaseWalkOrder";
 import ShoppingItemCard from "./ShoppingItemCard";
 import LimitedPurchaseDialog from "./LimitedPurchaseDialog";
 import type {
@@ -247,6 +248,10 @@ interface ShoppingListProps {
   hallDefinitions?: HallDefinition[];
   hallOrder?: string[];
   mapData?: DayMapData | null;
+  // 実行モードの「後回し」「遅参」の表示用: 訪問先を並べる順（訪問先のキーの並び）。
+  // あるときは、実行列をこの順に並べ（並びに無い訪問先は、今の順のまま後ろ）、
+  // ホールの見出しは出さない。null・無し・空：今までの順。
+  walkVisitOrder?: readonly string[] | null;
   // スペースグループ化用のprops
   showSpaceGroups?: boolean;
   collapsedSpaces?: Set<string>;
@@ -610,10 +615,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
   onSearchScrollRequestConsumed,
   layoutMode = "pc",
   viewMode = "edit",
-  showHallGroups = false,
+  showHallGroups: showHallGroupsProp = false,
   hallDefinitions = EMPTY_HALL_DEFINITIONS,
   hallOrder = EMPTY_HALL_ORDER,
   mapData = null,
+  walkVisitOrder = null,
   showSpaceGroups = false,
   collapsedSpaces,
   onToggleSpaceCollapse: onToggleSpaceCollapseProp,
@@ -648,10 +654,22 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     createExecutionPlacementProjector,
     [],
   );
-  const items =
+  const placedItems =
     columnType === "execute"
       ? projectExecutionPlacement(inputItems, placementContext, hallOrder)
       : inputItems;
+  // 「後回し」「遅参」の表示へ入った時点で決めた順があるときだけ、その順に並べる。
+  // 無いとき（巡回順の表示を含む）は、上の配列をそのまま使い、何も足さない。
+  const projectWalkOrder = useMemo(createWalkOrderedItemsProjector, []);
+  const activeWalkVisitOrder =
+    columnType === "execute" && walkVisitOrder && walkVisitOrder.length > 0
+      ? walkVisitOrder
+      : null;
+  const items = activeWalkVisitOrder
+    ? projectWalkOrder(placedItems, activeWalkVisitOrder)
+    : placedItems;
+  // ホールと優先度をまたぐ順なので、ホールの見出しは出さない。
+  const showHallGroups = showHallGroupsProp && !activeWalkVisitOrder;
   const collisionSignature = useMemo(
     () =>
       buildSpaceGroupCollisionSignature(items, columnType, placementContext),

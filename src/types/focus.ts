@@ -1,4 +1,6 @@
 export type FocusPhase = "normal" | "postponed" | "late";
+/** 通常フェーズの後にまとめて回るフェーズ。 */
+export type DeferredFocusPhase = Exclude<FocusPhase, "normal">;
 
 export interface FocusModeAddItemResult {
   newItemId: string;
@@ -34,6 +36,12 @@ export interface FocusModeSessionState {
   savedPhaseIndices: Record<FocusPhase, number>;
   /** savedPhaseIndices と対になる、フェーズごとの訪問先キーの並び。旧セッション状態には無い。 */
   savedPhaseVisitKeys?: Partial<Record<FocusPhase, string[]>>;
+  /**
+   * 後回し・遅参のフェーズへ入った時点で決めた、訪問先キーの順（歩く距離が短くなる順）。
+   * 並びに無い訪問先は、今の順のまま後ろに付く。順を決めていないフェーズと、
+   * 旧セッション状態には無い。
+   */
+  phaseVisitOrder?: Partial<Record<DeferredFocusPhase, string[]>>;
   postponedItemIds: string[];
   lateItemIds: string[];
   isCompleted: boolean;

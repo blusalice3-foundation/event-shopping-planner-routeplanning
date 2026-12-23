@@ -286,6 +286,39 @@ export const TAKEOVER_METHOD_NOTES = {
   reorder:
     "まだ回っていない訪問先を、引き継ぐ分と合わせて並べ直します。全部のアイテムが済んだ訪問先は、動かしません。",
 } as const;
+/**
+ * The postponed and the late visits are gone to after the others (SHR-DEC-226
+ * to 228). The label of the option, what it does, and how the texts of the
+ * two methods read while it is on.
+ */
+export const TAKEOVER_LATER_LABEL = "後回し・遅参は、後でまとめて回る";
+export const TAKEOVER_LATER_NOTE_TEXT =
+  "後回し・遅参の訪問先を、各ホールの最後へ寄せます（自分の分も動きます）。距離は、未購入、後回し、遅参の順に回るものとして計算した、いまの時点での見込みです。";
+export const TAKEOVER_METHOD_NOTES_LATER = {
+  keep: "未購入の訪問先の中では、自分の順を変えません。引き継ぐ訪問先を、歩く距離が増えにくい所へ入れます。",
+  reorder:
+    "まだ回っていない訪問先を、引き継ぐ分と合わせて並べ直します。全部のアイテムが済んだ訪問先は、動かしません。",
+} as const;
+const TAKEOVER_LEG_NAMES = [
+  ["normal", "未購入"],
+  ["postponed", "後回し"],
+  ["late", "遅参"],
+] as const;
+/**
+ * The steps of each phase, under the steps of the whole way. A phase the way
+ * goes to no visit in is left out; with none left, there is no text.
+ */
+export const takeoverLegsText = (
+  legs: { normal: number; postponed: number; late: number },
+  stops: { normal: number; postponed: number; late: number },
+): string => {
+  const parts = TAKEOVER_LEG_NAMES.filter(([phase]) => stops[phase] > 0).map(
+    ([phase, name]) => `${name}：約${legs[phase]}セル分`,
+  );
+  return parts.length > 0 ? `（${parts.join("、")}）` : "";
+};
+export const TAKEOVER_ROUTE_HINT_LATER_TEXT =
+  "番号は、これから回る順です（未購入、後回し、遅参の順）。線は、歩く道の目安です。";
 export const TAKEOVER_CALCULATING_TEXT = "計算中…";
 export const TAKEOVER_ORDER_FAILED_TEXT =
   "入れる順を、計算できませんでした。引き継ぐアイテムは、それぞれのホールの最後へ入れます。";

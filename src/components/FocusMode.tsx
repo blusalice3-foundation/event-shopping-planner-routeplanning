@@ -32,6 +32,10 @@ import {
   createPhaseVisitProjector,
   createRoutingItemsProjector,
 } from "../utils/executionVisitIndex";
+import {
+  applyVisitKeyOrder,
+  planDeferredPhaseVisitOrder,
+} from "../utils/deferredPhaseWalkOrder";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { measureShoppingOperation } from "../utils/shoppingPerformance";
 import { resolveDayMap } from "../features/consistency/domain/context";
@@ -55,6 +59,7 @@ import {
   NumberCellOutlineStyle,
 } from "../types/map";
 import {
+  DeferredFocusPhase,
   FocusModeSessionState,
   FocusModeAddItemReturn,
   FocusPhase,
@@ -212,6 +217,11 @@ interface FocusModeProps {
   skipLimitedPurchaseForSingleQuantity: boolean;
   purchaseStatusControlMode?: PurchaseStatusControlMode;
   postEventDistributionCheckEnabled?: boolean;
+  /**
+   * 後回し・遅参のフェーズへ入るときに、訪問先を、ホールと優先度をまたいで、
+   * 歩く距離が短くなる順に並べる（設定）。false のときは、今までの順のまま。
+   */
+  deferredPhaseWalkOrder?: boolean;
 }
 type PostEventDistributionCheckContext = {
   mode: PostEventDistributionCheckMode;
@@ -243,6 +253,8 @@ const resolveFocusDayMapData = (
 const getSpaceDisplayLabel = (item: ShoppingItem): string => {
   return `${normalizeSpaceBlock(item.block)}-${normalizeBaseSpaceNumber(item.number).toUpperCase()}`;
 };
+
+const visitKeyOf = (visit: { key: string }): string => visit.key;
 
 const preserveEqualItemIds = (previous: Set<string>, next: Set<string>) => {
   if (previous === next) return previous;
@@ -278,6 +290,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
   skipLimitedPurchaseForSingleQuantity,
   purchaseStatusControlMode = "cycle",
   postEventDistributionCheckEnabled = true,
+  deferredPhaseWalkOrder = false,
 }) => {
   const spaceNavigator = useOptionalSpaceNavigator();
   const noopRotationHandler = useCallback(() => {}, []);
@@ -308,6 +321,8 @@ const FocusMode: React.FC<FocusModeProps> = ({
     setLastPurchaseChangeAt,
     savedPhaseIndices,
     setSavedPhaseIndices,
+    phaseVisitOrder,
+    setPhaseVisitOrder,
   } = useFocusSessionState(resumeState);
   const [notificationRevision, setNotificationRevision] = useState(0);
   const clearAutoAdvanceTimer = useCallback(() => {}, []);
@@ -625,13 +640,34 @@ const FocusMode: React.FC<FocusModeProps> = ({
     [],
   );
   const projectLateVisits = useMemo(() => createPhaseVisitProjector(false), []);
-  const postponedVisits = projectPostponedVisits(
+  // 後回し・遅参のフェーズへ入った時点で決めた順（設定が OFF のとき、決めていない
+  // ときは、今の順のまま：下の並べ替えは、受け取った配列をそのまま返す）。
+  const postponedVisitOrder = deferredPhaseWalkOrder
+    ? phaseVisitOrder.postponed
+    : undefined;
+  const lateVisitOrder = deferredPhaseWalkOrder
+    ? phaseVisitOrder.late
+    : undefined;
+  const placedPostponedVisits = projectPostponedVisits(
     allVisits,
     currentPhase === "normal" ? currentPostponedItemIds : postponedPhaseItemIds,
   );
-  const lateVisits = projectLateVisits(
+  const placedLateVisits = projectLateVisits(
     allVisits,
     currentPhase === "late" ? latePhaseItemIds : currentLateItemIds,
+  );
+  const postponedVisits = useMemo(
+    () =>
+      applyVisitKeyOrder(
+        placedPostponedVisits,
+        postponedVisitOrder,
+        visitKeyOf,
+      ),
+    [placedPostponedVisits, postponedVisitOrder],
+  );
+  const lateVisits = useMemo(
+    () => applyVisitKeyOrder(placedLateVisits, lateVisitOrder, visitKeyOf),
+    [placedLateVisits, lateVisitOrder],
   );
   const visitsByPhase = useMemo(
     () => ({ normal: allVisits, postponed: postponedVisits, late: lateVisits }),
@@ -676,6 +712,36 @@ const FocusMode: React.FC<FocusModeProps> = ({
     postponedPhaseItemIds,
   ]);
 
+  // 後回し・遅参のフェーズへ入る時点で、そのフェーズの訪問先の順を決める（1回だけ）。
+  // 歩き始めは、今いる訪問先（無ければ、最後に購入状態を変えた訪問先）。
+  // 地図が無い・地図に場所のある訪問先が無いときは、順を持たず、今の順のままにする。
+  const planPhaseVisitOrder = useStableCallback(
+    (phase: DeferredFocusPhase, phaseItemIds: ReadonlySet<string>) => {
+      if (!deferredPhaseWalkOrder) return;
+      const startVisit =
+        formalCurrentVisit ??
+        (lastPurchaseChangeAt
+          ? visitIndex.visitsByKey.get(lastPurchaseChangeAt.visitKey)
+          : undefined);
+      const order = planDeferredPhaseVisitOrder({
+        mapData: routeDayMapData,
+        stops: allVisits
+          .filter((visit) =>
+            visit.items.some((item) => phaseItemIds.has(item.id)),
+          )
+          .map((visit) => ({ key: visit.key, item: visit.items[0] })),
+        startItem: startVisit?.items[0] ?? null,
+      });
+      setPhaseVisitOrder((previous) => {
+        if (order) return { ...previous, [phase]: order };
+        if (!(phase in previous)) return previous;
+        const next = { ...previous };
+        delete next[phase];
+        return next;
+      });
+    },
+  );
+
   const effectivePostponedItemIds =
     currentPhase === "normal" ? currentPostponedItemIds : postponedPhaseItemIds;
   const effectiveLateItemIds =
@@ -685,11 +751,25 @@ const FocusMode: React.FC<FocusModeProps> = ({
     [],
   );
   const projectLateSources = useMemo(() => createPhaseVisitProjector(), []);
-  const postponedSources = projectPostponedSources(
+  const placedPostponedSources = projectPostponedSources(
     allVisits,
     effectivePostponedItemIds,
   );
-  const lateSources = projectLateSources(allVisits, effectiveLateItemIds);
+  const placedLateSources = projectLateSources(allVisits, effectiveLateItemIds);
+  // スペースナビの並びも、フェーズの訪問先と同じ順にする（添字が同じ訪問先を指すように）。
+  const postponedSources = useMemo(
+    () =>
+      applyVisitKeyOrder(
+        placedPostponedSources,
+        postponedVisitOrder,
+        visitKeyOf,
+      ),
+    [placedPostponedSources, postponedVisitOrder],
+  );
+  const lateSources = useMemo(
+    () => applyVisitKeyOrder(placedLateSources, lateVisitOrder, visitKeyOf),
+    [placedLateSources, lateVisitOrder],
+  );
   const navigatorSourcesByPhase = useMemo(
     () => ({
       normal: allVisits,
@@ -1560,6 +1640,10 @@ const FocusMode: React.FC<FocusModeProps> = ({
         ...savedPhaseVisitKeysRef.current,
         [currentPhase]: formalPhaseVisitKeys,
       },
+      // 順を決めたフェーズがあるときだけ持つ（無いときは、項目そのものを置かない）。
+      ...(phaseVisitOrder.postponed || phaseVisitOrder.late
+        ? { phaseVisitOrder }
+        : {}),
       postponedItemIds: Array.from(postponedPhaseItemIds),
       lateItemIds: Array.from(latePhaseItemIds),
       lastPurchaseChangeAt,
@@ -1580,6 +1664,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     latePhaseItemIds,
     lastPurchaseChangeAt,
     isCompleted,
+    phaseVisitOrder,
   ]);
   const handlePhaseChangeRequest = useCallback(
     (targetPhase: FocusPhase) => {
@@ -1658,6 +1743,11 @@ const FocusMode: React.FC<FocusModeProps> = ({
           .map((item) => item.id),
       );
       setLatePhaseItemIds(lateIds);
+      // 最初から始めるときは、今いる訪問先からの順を決め直す。
+      planPhaseVisitOrder(
+        targetPhase,
+        targetPhase === "postponed" ? postponedIds : lateIds,
+      );
     } else if (currentPhase === "postponed" && targetPhase === "late") {
       // 後回しフェーズから遅参へ：遅参アイテムを更新
       const currentLateIds = new Set(latePhaseItemIds);
@@ -1667,6 +1757,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
         }
       });
       setLatePhaseItemIds(currentLateIds);
+      planPhaseVisitOrder("late", currentLateIds);
     }
     setCurrentPhase(targetPhase);
     setCurrentPhaseIndex(0);
@@ -1694,6 +1785,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     isInspecting,
     latePhaseItemIds,
     clearAutoAdvanceTimer,
+    planPhaseVisitOrder,
     setCurrentPhase,
     setCurrentPhaseIndex,
     setIsCompleted,
@@ -1937,6 +2029,10 @@ const FocusMode: React.FC<FocusModeProps> = ({
     setPostponedPhaseItemIds(next.postponed);
     setLatePhaseItemIds(next.late);
     if (next.nextPhase) {
+      planPhaseVisitOrder(
+        next.nextPhase,
+        next.nextPhase === "postponed" ? next.postponed : next.late,
+      );
       setNotification(
         next.nextPhase === "postponed"
           ? "後回しアイテムの巡回を開始します"
@@ -1955,6 +2051,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     executeItems,
     postponedPhaseItemIds,
     latePhaseItemIds,
+    planPhaseVisitOrder,
     setPostponedPhaseItemIds,
     setLatePhaseItemIds,
     setNotification,

@@ -20,6 +20,7 @@ import {
   clearAppHeaderHeightAttribute,
   setAppHeaderHeightAttribute,
 } from "../../../styles/runtimeLayoutAttributes";
+import { DEFERRED_PHASE_WALK_ORDER_TEXTS } from "../../../hooks/useDeferredPhaseWalkOrder";
 import type { ThemeMode } from "../../../hooks/useThemeMode";
 import type {
   UIVisibilityModeKey,
@@ -238,6 +239,7 @@ export type AppHeaderShellModel = {
     readonly DEFAULT_PURCHASE_STATUS_CONTROL_MODE: PurchaseStatusControlMode;
     readonly DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: boolean;
     readonly DEFAULT_UI_VISIBILITY: UIVisibilitySettings;
+    readonly deferredPhaseWalkOrder: boolean;
     readonly disableLimitedPurchaseQuantityCheck: boolean;
     readonly disablePriceUndefinedCheck: boolean;
     readonly numberCellOutlineStyle: NumberCellOutlineStyle;
@@ -332,6 +334,9 @@ export type AppHeaderShellActions = {
   };
   readonly preferences: {
     readonly handleZoomChange: (newZoom: number) => void;
+    readonly setDeferredPhaseWalkOrder: React.Dispatch<
+      React.SetStateAction<boolean>
+    >;
     readonly setDisableLimitedPurchaseQuantityCheck: React.Dispatch<
       React.SetStateAction<boolean>
     >;
@@ -428,6 +433,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       DEFAULT_PURCHASE_STATUS_CONTROL_MODE,
       DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
       DEFAULT_UI_VISIBILITY,
+      deferredPhaseWalkOrder,
       disableLimitedPurchaseQuantityCheck,
       disablePriceUndefinedCheck,
       numberCellOutlineStyle,
@@ -490,6 +496,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
     },
     preferences: {
       handleZoomChange,
+      setDeferredPhaseWalkOrder,
       setDisableLimitedPurchaseQuantityCheck,
       setDisablePriceUndefinedCheck,
       setNumberCellOutlineStyle,
@@ -608,6 +615,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       ["display", "表示"],
       ["map", "マップ"],
       ["purchase", "購入確認"],
+      ["walk", DEFERRED_PHASE_WALK_ORDER_TEXTS.heading],
       ["navigator", "スペースナビ"],
     ] as const
   ).filter(([key]) => key !== "navigator" || hasSpaceNavigatorSettings);
@@ -1188,6 +1196,43 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                                   setPurchaseStatusControlMode
                                 }
                               />
+                            </section>
+
+                            <section
+                              id={`${settingsIdPrefix}-walk`}
+                              className="scroll-mt-2"
+                            >
+                              <h3 className={SETTINGS_HEADING_CLASS}>
+                                {DEFERRED_PHASE_WALK_ORDER_TEXTS.heading}
+                              </h3>
+                              <div className={SETTINGS_CARD_CLASS}>
+                                <label
+                                  className={`${SETTINGS_ROW_CLASS} cursor-pointer`}
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span
+                                      className={`block ${SETTINGS_LABEL_CLASS}`}
+                                    >
+                                      {DEFERRED_PHASE_WALK_ORDER_TEXTS.label}
+                                    </span>
+                                    <span className={SETTINGS_NOTE_CLASS}>
+                                      {
+                                        DEFERRED_PHASE_WALK_ORDER_TEXTS.description
+                                      }
+                                    </span>
+                                  </span>
+                                  <input
+                                    type="checkbox"
+                                    checked={deferredPhaseWalkOrder}
+                                    onChange={(e) =>
+                                      setDeferredPhaseWalkOrder(
+                                        e.target.checked,
+                                      )
+                                    }
+                                    className={SETTINGS_CHECKBOX_CLASS}
+                                  />
+                                </label>
+                              </div>
                             </section>
 
                             <div
