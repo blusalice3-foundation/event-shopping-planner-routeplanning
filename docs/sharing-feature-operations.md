@@ -2203,7 +2203,8 @@ productionには、つないでいない。**
 4. 16.7の4（productionへのrulesのdeploy）の「置くrules」は、上の値のものになる。戻し用のrules
    （`a621be98…`）は、変わらない。
 
-1と2は、同じ日に行った（rulesの変更のcommitは`b91a3cb`。3は、まだ行っていない）:
+1と2は、同じ日に行った（rulesの変更のcommitは`b91a3cb`。3は、この記録の時点では、まだ行っていない。
+下に、3の記録がある）:
 
 - 2つのscriptとも、比べるcommitを`b91a3cb`にし、rulesに`heldFromUid`と`holderContentUpdate`の語があることを、
   進む条件に足した。この2つの語は、`c340115`のrulesには無く、`b91a3cb`のrulesにはある（`git show`で
@@ -2219,6 +2220,30 @@ productionには、つないでいない。**
 - test用projectの道具の`check`: 妨げ無しで終わった（819行、SHA-256の先頭は`af9c2afd074f`）。知らない
   commandは、使い方を出して終わった。`deploy-v4`は、実行していない。
 - productionとtest用projectへは、つないでいない（`whoami`と、どのdeployも、実行していない）。
+
+3も、同じ日に行った（利用者の指示。手元だけ。test用projectへは、つないでいない）:
+
+- `D:\esp-v4-t100`を、`37af73f`（branch `claude/sharing-item-rules-followup`の先頭。`b91a3cb`を含む。pushして
+  いないcommitで、mainには無い）へ切り替え、test用projectの接続設定と`VITE_SHARING_ENABLED=true`を
+  環境変数に入れて、`npm run build:release-a`を流した。依存は、`bc22e98`から変わっていない
+  （`package-lock.json`に差が無い）ので、`npm ci`は、やり直していない。終了codeは0（「exact source」と出た）。
+- `dist`の中を調べた結果: test用のproject IDを含むfileが1つ、production用のproject IDを含むfileは0。
+  `sharing-fs-v4`を含むfileが3つ、`sharing-fs-v1`から`v3`を含むfileは0。`firebaseRuntime`のchunkがあり、
+  `firebaseEmulatorRuntime`のchunkは無い。`heldFromUid`を含むfileが2つ、断りの文（`SHR-DEC-270`）を含むfileが
+  1つ（値は、表示していない）。
+- このbuildは、まだ、どこにも置いていない（T-4は、承認の後）。mainに無いcommitのbuildなので、置くbuildを
+  このままにするか、mainへ入った後のcommitで作り直すかは、T-4の承認のときに決める。
+
+同じcommit（`37af73f`）で、全体の検査を流し直した（手元。作業ツリーは、追跡しているfileに変更が無い状態）:
+
+- 型（`npm run typecheck`）、Lint（`npx eslint src tests --max-warnings 0`）、構成（539 production files）: 通過。
+- `npm run test:unit`: 5,078件が通過（99件はskip）。`npm run test:integration`: 2,154件が通過（88件はskip）。
+- `npm run test:sharing-rules`: 429件が通過、失敗0（2回流して、2回とも）。`npm run test:sharing-client`: 98件が通過。
+  `npm run test:sharing-browser`: 53件が通過（8.3分）。
+- 一般機能のブラウザテスト（性能4群と1,500アイテムの任意診断を除く。4並列）: 670件が通過、54件はskip、
+  失敗0（13.9分）。この作業ツリーの`npm run build:release-a`は、未追跡のfileがあるので、最後の検証で止まる
+  （`sourceState`が`dirty`。`dist`はできる）。試験は、その`dist`で流した。
+- 流していないもの: 性能4群（性能未確認）、実際のFirestore、実機。
 
 確認の項目へ足すもの（案）:
 

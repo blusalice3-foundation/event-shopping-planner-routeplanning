@@ -123,3 +123,12 @@
 - build（`D:\esp-v4-t100`）: **作り直していない。** 今のbuildは、`heldFromUid`を送らないclientである。
   引き継ぎの記録を書く所（T-6）は、`b91a3cb`では、clientもrulesも変えていない。引き継いだitemのtitleを直す確認を足す
   ときは、`b91a3cb`を含むcommitで、作り直す。どのcommitで作るかは、T-4の承認のときに決める。
+  - **追記（同じ日）**: 作り直した（利用者の指示。手元だけ）。`D:\esp-v4-t100`を`37af73f`（branch
+    `claude/sharing-item-rules-followup`の先頭。`b91a3cb`と、`SHR-DEC-256`の直しを含む。pushしていない
+    commitで、mainには無い）へ切り替え、上の「準備の記録」と同じ方法で作った（依存に差が無いので、`npm ci`は、
+    やり直していない）。終了codeは0（「exact source」と出た）。`dist`の中: test用のproject IDを含むfileが
+    1つ、production用のproject IDを含むfileは0。`sharing-fs-v4`を含むfileが3つ、`sharing-fs-v1`から`v3`を含む
+    fileは0。`firebaseRuntime`のchunkがあり、`firebaseEmulatorRuntime`のchunkは無い。`heldFromUid`を含むfileが
+    2つ（値は、表示していない）。まだ、どこにも置いていない。上の「client: `origin/main`の`bc22e98`」と、
+    「この直しは、上のbuildには入っていない」は、作り直す前のbuildについての記述である。置くbuildを
+    このままにするか、mainへ入った後のcommitで作り直すかは、T-4の承認のときに決める。
