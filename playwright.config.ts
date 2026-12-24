@@ -34,6 +34,20 @@ export default defineConfig({
     : "list",
   use: {
     baseURL,
+    // The tour summary is a dialog that covers the screen when a day is
+    // switched to execute or focus mode. The browser tests start with its
+    // automatic display turned off, so that the dialog does not stand between
+    // a mode switch and the next step of a test. The tests of the summary
+    // itself turn it on (tests/browser/tour-summary.spec.ts).
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: new URL(baseURL).origin,
+          localStorage: [{ name: "tourSummaryAutoShow", value: "false" }],
+        },
+      ],
+    },
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",

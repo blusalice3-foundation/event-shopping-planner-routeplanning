@@ -178,6 +178,7 @@ import {
   groupCellItemsBySpace,
 } from "../features/space-navigation/domain/opportunisticNavigation";
 import { useOptionalSpaceNavigator } from "../features/space-navigation/SpaceNavigatorContext";
+import { useOptionalTourSummary } from "../features/tour-summary/TourSummaryContext";
 import { SPACE_NAVIGATOR_RAIL_WIDTH_PX } from "../features/space-navigation/components/SpaceNavigatorRail";
 // フェーズの定義
 interface FocusModeProps {
@@ -795,6 +796,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
     setLatePhaseItemIds,
     setCurrentPhaseIndex,
   });
+  const tourSummaryOpen = useOptionalTourSummary()?.isOpen ?? false;
   const formalTransitionReady =
     isResumeInitResolved &&
     !isResumeTransitioning &&
@@ -3319,12 +3321,14 @@ const FocusMode: React.FC<FocusModeProps> = ({
       }
     };
   }, [usesStickyFocusHeader]);
-  const resumeChoiceDialogJSX = resumeChoiceDialog?.isOpen ? (
-    <ResumeChoiceDialogView
-      dialog={resumeChoiceDialog}
-      onChoice={applyResumeChoice}
-    />
-  ) : null;
+  // 巡回のサマリーが出ている間は、再開の選択を描かない（サマリーを閉じてから出す）。
+  const resumeChoiceDialogJSX =
+    resumeChoiceDialog?.isOpen && !tourSummaryOpen ? (
+      <ResumeChoiceDialogView
+        dialog={resumeChoiceDialog}
+        onChoice={applyResumeChoice}
+      />
+    ) : null;
   const limitedPurchaseDialogJSX = (
     <LimitedPurchaseDialog
       isOpen={limitedBulkDialogContext !== null}

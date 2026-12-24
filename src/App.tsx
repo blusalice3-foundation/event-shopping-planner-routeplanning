@@ -168,6 +168,11 @@ import {
 import { usePurchaseStatusControlMode } from "./hooks/usePurchaseStatusControlMode";
 import { usePostEventDistributionCheck } from "./hooks/usePostEventDistributionCheck";
 import { useDeferredPhaseWalkOrder } from "./hooks/useDeferredPhaseWalkOrder";
+import {
+  TourSummaryProvider,
+  useTourSummaryController,
+} from "./features/tour-summary/TourSummaryContext";
+import { TourSummaryDialog } from "./features/tour-summary/components/TourSummaryDialog";
 import { useExecuteDeferredWalkOrder } from "./hooks/useExecuteDeferredWalkOrder";
 import { planExecuteDeferredWalkOrder } from "./utils/deferredPhaseWalkOrder";
 import { flattenExecutionPlacementItems } from "./utils/executionPlacement";
@@ -1093,6 +1098,16 @@ const App: React.FC = () => {
       }),
     [activeEventDate, activeEventName, dayModes],
   );
+
+  // 巡回を始めるときのサマリー（実行モード・集中モードへ切り替えたときに出す）。
+  const tourSummary = useTourSummaryController({
+    ready: isInitialized,
+    eventName: activeEventName,
+    dayKey: activeEventDate,
+    mode: currentMode,
+    items: executeColumnItems,
+    preferences: appRuntime.persistenceCommands,
+  });
 
   const {
     sessionKey: currentFocusSessionKey,
@@ -3914,9 +3929,12 @@ const App: React.FC = () => {
     </div>
   );
   const framedScreen = (
-    <UiVisibilityToggleProvider value={uiVisibilityToggle}>
-      {screen}
-    </UiVisibilityToggleProvider>
+    <TourSummaryProvider value={tourSummary.context}>
+      <UiVisibilityToggleProvider value={uiVisibilityToggle}>
+        {screen}
+      </UiVisibilityToggleProvider>
+      <TourSummaryDialog dialog={tourSummary.dialog} />
+    </TourSummaryProvider>
   );
   // 共有中のイベントでは、品目の行が「購入記録を最後に変えた人」を読めるようにする。
   // 機能フラグがOFFの版には入らない。

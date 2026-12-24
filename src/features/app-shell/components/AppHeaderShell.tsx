@@ -6,6 +6,9 @@ import SearchBar from "../../../components/SearchBar";
 import MapRotationControls from "../../../components/map/MapRotationControls";
 import { SpaceNavigatorSettingsPanel } from "../../space-navigation/components/SpaceNavigatorSettingsPanel";
 import { useOptionalSpaceNavigator } from "../../space-navigation/SpaceNavigatorContext";
+import { TourSummarySettingsPanel } from "../../tour-summary/components/TourSummarySettingsPanel";
+import { useOptionalTourSummary } from "../../tour-summary/TourSummaryContext";
+import { DEFAULT_TOUR_SUMMARY_AUTO_SHOW } from "../../tour-summary/tourSummarySettings";
 import AppSideMenu, {
   type AppSideMenuEventSummary,
   type AppSideMenuSharingEntry,
@@ -169,9 +172,12 @@ export const DisplaySettingsResetButton: React.FC<
   setZoomLevel,
 }) => {
   const spaceNavigator = useOptionalSpaceNavigator();
+  const tourSummary = useOptionalTourSummary();
   return (
     <button
       onClick={() => {
+        tourSummary?.setAutoShow(DEFAULT_TOUR_SUMMARY_AUTO_SHOW);
+        tourSummary?.clearSnooze();
         setUiVisibilitySettings(DEFAULT_UI_VISIBILITY);
         setZoomLevel(100);
         setNumberCellOutlineStyle(DEFAULT_OUTLINE_STYLE);
@@ -610,15 +616,21 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
   };
   const settingsIdPrefix = React.useId();
   const hasSpaceNavigatorSettings = useOptionalSpaceNavigator() !== null;
+  const hasTourSummarySettings = useOptionalTourSummary() !== null;
   const settingsSections = (
     [
       ["display", "表示"],
       ["map", "マップ"],
       ["purchase", "購入確認"],
       ["walk", DEFERRED_PHASE_WALK_ORDER_TEXTS.heading],
+      ["tour-summary", "サマリー"],
       ["navigator", "スペースナビ"],
     ] as const
-  ).filter(([key]) => key !== "navigator" || hasSpaceNavigatorSettings);
+  ).filter(
+    ([key]) =>
+      (key !== "navigator" || hasSpaceNavigatorSettings) &&
+      (key !== "tour-summary" || hasTourSummarySettings),
+  );
   const scrollToSettingsSection = (key: string) => {
     const section = document.getElementById(`${settingsIdPrefix}-${key}`);
     if (typeof section?.scrollIntoView === "function") {
@@ -1234,6 +1246,13 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                                 </label>
                               </div>
                             </section>
+
+                            <div
+                              id={`${settingsIdPrefix}-tour-summary`}
+                              className="scroll-mt-2"
+                            >
+                              <TourSummarySettingsPanel />
+                            </div>
 
                             <div
                               id={`${settingsIdPrefix}-navigator`}

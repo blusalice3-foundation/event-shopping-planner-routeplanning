@@ -21,6 +21,18 @@ export default defineConfig({
     // emulators' addresses. The CSP is checked by the general browser run and
     // by the login check on the HTTPS host, not here.
     bypassCSP: true,
+    // As in playwright.config.ts: the tests start with the automatic display
+    // of the tour summary turned off (it also reaches the contexts that
+    // tests/sharing-browser/sharingDevices.ts opens for each device).
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: baseURL,
+          localStorage: [{ name: "tourSummaryAutoShow", value: "false" }],
+        },
+      ],
+    },
     serviceWorkers: "block",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
