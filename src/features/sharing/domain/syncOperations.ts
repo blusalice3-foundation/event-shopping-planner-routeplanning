@@ -57,6 +57,17 @@ export const RESTORED_FIELD_NAMES = [
   "sheetIdentityFingerprint",
 ] as const satisfies readonly (typeof CONTENT_FIELD_NAMES)[number][];
 
+/**
+ * The same for an item the device's account holds for another member
+ * (received in a handoff, or taken over): the URL is then the device's to
+ * change as well (SHR-DEC-262, 266), and the rest stays the room's.
+ */
+export const HOLDER_KEPT_RESTORED_FIELD_NAMES = [
+  "protectionLevel",
+  "source",
+  "sheetIdentityFingerprint",
+] as const satisfies readonly (typeof RESTORED_FIELD_NAMES)[number][];
+
 export type PurchaseFields = Pick<
   SharedItemFields,
   (typeof PURCHASE_FIELD_NAMES)[number]
@@ -97,6 +108,14 @@ export type ItemOperation = ItemOperationChange & {
   itemId: string;
   /** The `rowVersion` the change was made on; 0 for a new item. */
   expectedVersion: number;
+  /**
+   * On a content update of an item the sender did not add and is not the
+   * host of: the member the sender holds the item from (SHR-DEC-262, 268).
+   * The rules read the handoff of that member and the item as the proof
+   * that the sender may change the content (protocol 3.5). Set when the
+   * operation is sent.
+   */
+  heldFromUid?: string;
 };
 
 /** What a room holds for one item, as far as the decision needs it. */
@@ -202,17 +221,19 @@ export const withoutRaise = (change: ItemFieldChange): ItemFieldChange =>
 
 /**
  * Whether the content update changes nothing of `on` outside the fields a
- * device is restored from (`RESTORED_FIELD_NAMES`).
+ * device is restored from (`RESTORED_FIELD_NAMES`, or the narrower list for
+ * an item the account holds for another member).
  */
 export const changesRestoredFieldsOnly = (
   change: ItemFieldChange,
   on: SharedItemFields | null,
+  restored: readonly string[] = RESTORED_FIELD_NAMES,
 ): boolean =>
   change.kind === "content" &&
   on !== null &&
   CONTENT_FIELD_NAMES.every(
     (name) =>
-      (RESTORED_FIELD_NAMES as readonly string[]).includes(name) ||
+      restored.includes(name) ||
       !(name in change.fields) ||
       change.fields[name] === on[name],
   );

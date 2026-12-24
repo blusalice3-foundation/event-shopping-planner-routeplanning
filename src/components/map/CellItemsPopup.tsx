@@ -38,8 +38,9 @@ import {
   entryPriceAccepted,
   entryRefused,
   entryTextAccepted,
-  useItemEntryOwned,
+  itemEntryContentReasons,
   useItemEntryRules,
+  useItemEntryStanding,
 } from "../../app/state/itemEntryRules";
 import { ItemContentLockNote } from "../ItemEntryNotice";
 import SharingPlacementMark from "../../features/sharing/components/SharingPlacementMark";
@@ -158,10 +159,13 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   const entryScope = useItemEntryRules();
   const [longPressItem, setLongPressItem] = useState<ShoppingItem | null>(null);
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
-  // 内容を変えられない端末でも、この端末の利用者が追加した品目は変えられる。
-  const editingOwnItem = useItemEntryOwned(editingItem?.id ?? null);
-  const contentLockedReason =
-    entryScope?.rules.itemContentBlockedReason(editingOwnItem) ?? null;
+  // 内容を変えられない端末でも、この端末の利用者が追加した品目と、受け取って持っている
+  // 品目（共有の受託中・引継済）は変えられる。
+  const editingStanding = useItemEntryStanding(editingItem?.id ?? null);
+  const contentLockedReason = itemEntryContentReasons(
+    entryScope,
+    editingStanding,
+  ).content;
   const contentLocked = contentLockedReason !== null;
   const editViewportRef = useDialogViewport(isOpen && editingItem !== null);
   const editingOriginalItemRef = useRef<ShoppingItem | null>(null);

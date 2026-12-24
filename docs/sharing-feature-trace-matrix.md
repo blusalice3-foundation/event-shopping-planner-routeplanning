@@ -980,3 +980,10 @@ emulator `data/sharingTakeover.emulator.test.ts`、E2E `tests/sharing-browser/sh
   「段8」の結果のとおり。
 
 決定（`SHR-DEC-164`〜`225`）と、要件の行の対応は、要件4.16の各行の末尾にある。
+
+2026-12-24の追記: itemを持っている人による内容の変更（要件8.1の`SHR-DEC-262`、`264`〜`268`）は、新しい
+要件の行を足していない。`SHR-ADD-004`（内容を変えられる人）の試験に、検証計画6.2hの試験が加わる
+（rules `rules-item-holders.test.mjs`、unit `sharingSync.heldItems.test.ts`ほか、emulator
+`sharingHeldItems.emulator.test.ts`、E2E `sharing-held-item-edit.spec.ts`）。`sharing-fs-v4`のrelease
+候補では、`SHR-ADD-004`と`SHR-SEC-003`（rules）を、判定し直す。privacyの文面（設計16.1）も、1文を足し、
+1文を改めたので、文面を見る行を、判定し直す。

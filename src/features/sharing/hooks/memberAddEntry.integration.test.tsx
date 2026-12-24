@@ -13,7 +13,9 @@ import {
   entryItemRefused,
   entryRefused,
   useItemEntryOwned,
+  useItemEntryStanding,
 } from "../../../app/state/itemEntryRules";
+import type { HandoffDocument } from "../domain/handoffs";
 import {
   MEMBER_ADD_OWN_LIMIT_REASON,
   MEMBER_CONTENT_REASON,
@@ -123,6 +125,112 @@ describe("sharedOwnItems", () => {
     expect(fake.listenerCount()).toBe(0);
     fake.show(roomView());
     expect(listener).toHaveBeenCalledOnce();
+  });
+});
+
+// SHR-DEC-262、267：受け取って持っているitem（受託中・引継済）を、itemごとに答える。
+describe("the items a member holds for another", () => {
+  const record = (itemId: string): HandoffDocument => ({
+    handoffId: `uid-h_${itemId}`,
+    itemId,
+    dayKey: "1日目",
+    holderUid: "uid-h",
+    takerUid: "uid-a",
+    kind: "takeover",
+    status: "accepted",
+    createdByUid: "uid-a",
+    respondedByUid: "uid-a",
+    holderKept: false,
+    rowVersion: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const handoffs = (
+    entrusted: string[],
+    leaving: string[] = [],
+  ): RoomSyncView["handoffs"] =>
+    ({
+      entrusted: entrusted.map(record),
+      leaving: new Set(leaving),
+    }) as unknown as RoomSyncView["handoffs"];
+
+  it("are the ones held in trust and not dealt with, as the sync session holds them", () => {
+    const fake = fakeSource(
+      roomView({ handoffs: handoffs(["x", "y"], ["y"]) }),
+    );
+    const own = sharedOwnItems(EVENT, fake.source);
+    expect(own.holds?.("x")).toBe(true);
+    // Dealt with on this device, though the server is not told yet.
+    expect(own.holds?.("y")).toBe(false);
+    expect(own.holds?.("a")).toBe(false);
+    expect(own.has("x")).toBe(false);
+    expect(sharedOwnItems("夏", fake.source).holds?.("x")).toBe(false);
+    fake.show(roomView());
+    expect(own.holds?.("x")).toBe(false);
+    fake.show();
+    expect(own.holds?.("x")).toBe(false);
+  });
+
+  function Standing({ itemId }: { itemId: string }): ReactElement {
+    const standing = useItemEntryStanding(itemId);
+    const draws = useRef(0);
+    draws.current += 1;
+    return (
+      <li data-testid={itemId} data-draws={draws.current}>
+        {standing}
+      </li>
+    );
+  }
+
+  it("draw again only the row whose standing changed", () => {
+    const held = handoffs(["x"]);
+    const fake = fakeSource(roomView());
+    const scope: ItemEntryScope = {
+      rules: sharedItemEntryRules("member", "open"),
+      refuse: vi.fn(),
+      ownItems: sharedOwnItems(EVENT, fake.source),
+    };
+    render(
+      <ItemEntryRulesContext.Provider value={scope}>
+        <ul>
+          <Standing itemId="a" />
+          <Standing itemId="x" />
+        </ul>
+      </ItemEntryRulesContext.Provider>,
+    );
+    expect(screen.getByTestId("x")).toHaveTextContent("other");
+    const before = { a: draws("a"), x: draws("x") };
+
+    act(() => fake.show(roomView({ handoffs: held })));
+    expect(screen.getByTestId("x")).toHaveTextContent("held");
+    expect(screen.getByTestId("a")).toHaveTextContent("other");
+    expect(draws("x")).toBe(before.x + 1);
+    expect(draws("a")).toBe(before.a);
+
+    // Another change of the sync session draws no row again.
+    act(() => fake.show(roomView({ handoffs: held, pendingCount: 1 })));
+    expect(draws("x")).toBe(before.x + 1);
+    expect(draws("a")).toBe(before.a);
+
+    // The member's own item is its own, also while it holds it.
+    act(() =>
+      fake.show(roomView({ handoffs: held, ownItemIds: new Set(["x"]) })),
+    );
+    expect(screen.getByTestId("x")).toHaveTextContent("own");
+
+    act(() => fake.show(roomView({ handoffs: handoffs(["x"], ["x"]) })));
+    expect(screen.getByTestId("x")).toHaveTextContent("other");
+  });
+
+  it("open the content to the entry of a screen, and not the deletion", () => {
+    const scope: ItemEntryScope = {
+      rules: sharedItemEntryRules("member", "open"),
+      refuse: vi.fn(),
+    };
+    expect(entryItemRefused(scope, "content", false, true)).toBe(false);
+    expect(scope.refuse).not.toHaveBeenCalled();
+    expect(entryItemRefused(scope, "delete", false)).toBe(true);
+    expect(scope.refuse).toHaveBeenLastCalledWith(MEMBER_DELETE_REASON);
   });
 });
 

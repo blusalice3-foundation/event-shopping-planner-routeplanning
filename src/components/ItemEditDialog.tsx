@@ -147,6 +147,8 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
   // 内容を変えられない端末でも、この端末の利用者が追加した品目は変えられる。
   const entryGate = useItemEntryGate(item.id);
   const contentLocked = entryGate.contentBlockedReason !== null;
+  // 受け取って持っている品目（共有の受託中・引継済）は、内容を変えられるが、参加日は変えられない。
+  const dayLocked = entryGate.ownerFieldsBlockedReason !== null;
   const hallLocked = entryGate.mapLayoutBlockedReason !== null;
   // 共有中のイベントで、この品目を追加した人（分からなければ出さない）。
   const addedBy = useItemEntryRules()?.itemAddedBy?.(item.id) ?? null;
@@ -382,7 +384,11 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
           </p>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-          <ItemEntryNotice gate={entryGate} showContentLock />
+          <ItemEntryNotice
+            gate={entryGate}
+            showContentLock
+            showOwnerFieldsLock
+          />
           {ITEM_ENTRY_RULES_BUILT_IN && addedBy !== null && (
             <p
               data-testid="item-added-by"
@@ -444,7 +450,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
               <label htmlFor={fieldIds.eventDate} className={labelClass}>
                 参加日
               </label>
-              {eventDayOptions !== null && !contentLocked ? (
+              {eventDayOptions !== null && !dayLocked ? (
                 <select
                   id={fieldIds.eventDate}
                   value={form.eventDate}
@@ -465,7 +471,7 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
                   id={fieldIds.eventDate}
                   ref={eventDateInputRef}
                   type="text"
-                  disabled={contentLocked}
+                  disabled={dayLocked}
                   value={form.eventDate}
                   aria-invalid={eventDateError || undefined}
                   aria-describedby={

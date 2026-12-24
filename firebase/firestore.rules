@@ -276,7 +276,8 @@ service cloud.firestore {
                    'createdByUid',
                    'rowVersion', 'deleted', 'updatedByUid', 'updatedAt',
                    'purchaseUpdatedByUid', 'purchaseUpdatedAt',
-                   'lastOperationId', 'lastOperationKind'])
+                   'lastOperationId', 'lastOperationKind',
+                   'heldFromUid'])
             && d.keys().hasAll(['circle', 'eventDate', 'block', 'number', 'title', 'quantity',
                    'priorityLevel', 'purchaseStatus', 'limitedPurchasedQuantity', 'price', 'remarks',
                    'url', 'protectionLevel', 'source', 'sheetIdentityFingerprint',
@@ -286,6 +287,9 @@ service cloud.firestore {
                    'lastOperationId', 'lastOperationKind'])
             // Who added the item. Checked against the writer at creation, never changed after.
             && d.createdByUid is string
+            // The member an item was held from when its holder last edited it (see
+            // `holderContentUpdate`). Not there until then.
+            && (!('heldFromUid' in d) || textBetween(d.heldFromUid, 1, 128))
             && shortText(d.circle, 200) && shortText(d.eventDate, 40)
             && shortText(d.block, 40) && shortText(d.number, 40)
             && shortText(d.title, 400) && shortText(d.remarks, 2000)
@@ -341,7 +345,7 @@ service cloud.firestore {
             && request.resource.data.deleted == (request.resource.data.lastOperationKind == 'delete');
         }
         function hostContentUpdate(r) {
-          return isHost(r) && contentUpdate();
+          return isHost(r) && contentUpdate() && unchanged(['heldFromUid']);
         }
         // Whoever added the item edits and removes it as the host does, the URL and the
         // protection level included, but not where the item came from (SHR-ADD-004,
@@ -350,7 +354,26 @@ service cloud.firestore {
         function creatorContentUpdate() {
           return resource.data.createdByUid == uid()
             && contentUpdate()
-            && unchanged(['source', 'sheetIdentityFingerprint']);
+            && unchanged(['source', 'sheetIdentityFingerprint', 'heldFromUid']);
+        }
+        // Whoever holds the item for another member edits its content as the one who
+        // added it does, but not its day and not its protection level, and does not
+        // remove it (SHR-DEC-262 to 267). Holding: the item was received in a handoff, or
+        // taken over, and that handoff is not done (3.13). The update names the member
+        // the item is held from (`heldFromUid`): the handoff `{heldFromUid}_{itemId}` is
+        // read as the proof. The field stays in the document afterwards and gives nobody
+        // a right: every edit of a holder is checked against the handoff again.
+        function holderContentUpdate() {
+          let from = request.resource.data.heldFromUid;
+          let record = get(/databases/$(database)/documents/sharingRooms/$(roomId)/handoffs/$(from + '_' + itemId)).data;
+          return request.resource.data.lastOperationKind == 'content'
+            && contentUpdate()
+            && unchanged(['eventDate', 'protectionLevel', 'source', 'sheetIdentityFingerprint'])
+            // The ID of a handoff is its holder and its item (3.13): with the item of
+            // the document checked, the document is the one of this item.
+            && record.itemId == itemId
+            && record.status == 'accepted'
+            && (record.kind == 'give' ? record.respondedByUid == uid() : record.takerUid == uid());
         }
         function ownMember() {
           return get(/databases/$(database)/documents/sharingRooms/$(roomId)/members/$(uid())).data;
@@ -378,6 +401,7 @@ service cloud.firestore {
           && request.resource.data.rowVersion == 1
           && request.resource.data.deleted == false
           && request.resource.data.lastOperationKind == 'create'
+          && !('heldFromUid' in request.resource.data)
           && (request.resource.data.purchaseUpdatedByUid == null
               || request.resource.data.purchaseUpdatedByUid == uid())
           && (request.resource.data.purchaseUpdatedAt == null
@@ -389,7 +413,8 @@ service cloud.firestore {
           && resource.data.deleted == false
           && request.resource.data.rowVersion == resource.data.rowVersion + 1
           && unchanged(['createdByUid'])
-          && (purchaseUpdate() || hostContentUpdate(room(roomId)) || creatorContentUpdate());
+          && (purchaseUpdate() || hostContentUpdate(room(roomId)) || creatorContentUpdate()
+              || holderContentUpdate());
         allow delete: if signedIn() && hostCleanup(room(roomId));
       }
 

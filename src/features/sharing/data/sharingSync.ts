@@ -26,7 +26,11 @@ import type {
   ExternalItemChanges,
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
-import type { PurchaseStanding } from "../domain/handoffs";
+import {
+  acceptedHolderUid,
+  entrustedHolderUid,
+  type PurchaseStanding,
+} from "../domain/handoffs";
 import {
   itemDeletedNotice,
   itemsAddedNotice,
@@ -85,8 +89,11 @@ import {
   applyItemChange,
   changesRestoredFieldsOnly,
   diffItemChanges,
+  HOLDER_KEPT_RESTORED_FIELD_NAMES,
+  isProtectionRaise,
   isValidSharedItem,
   purchaseFieldsOf,
+  RESTORED_FIELD_NAMES,
   touchedItemChanges,
   withoutRaise,
   withPurchaseOf,
@@ -134,7 +141,7 @@ import {
 import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 export const MEMBER_CONTENT_NOTICE =
-  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更・削除は、共有を作成した人と、そのアイテムを追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人、そのアイテムを追加した人、そのアイテムが受託中・引継済の人（参加日と保護設定を除く）だけができます。削除は、共有を作成した人と、そのアイテムを追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
 export const UNSHAREABLE_NOTICE =
   "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
 export const OFFLINE_CONTENT_NOTICE =
@@ -287,6 +294,13 @@ interface ItemSync {
  * failed) must not count against the member's 50 items for the whole session.
  */
 const ADMITTED_ADD_WAIT_MS = 60_000;
+/**
+ * How many edits of items this account holds for another member go in one
+ * request. The rules read one handoff for each, and a request may make them
+ * read 20 documents in all (protocol 6.3): the room, the server's switch and
+ * these.
+ */
+export const HELD_EDIT_BATCH_LIMIT = 10;
 
 interface Room {
   roomId: string;
@@ -1249,6 +1263,21 @@ export function createSharingSync(
       ? sync.server.createdByUid === room.uid
       : room.admitted.has(sync.itemId);
   /**
+   * Whether this device's account holds the item for another member: it
+   * received the item in a handoff, or took it over, and has not dealt with
+   * it (SHR-DEC-262, 267). While it does, a member who is not the host
+   * changes the content of an item it did not add, but not the day and not
+   * the protection level, and does not delete it.
+   */
+  const holds = (room: Room, itemId: string): boolean =>
+    entrustedHolderUid(room.handoffs?.view(), itemId) !== null;
+  /**
+   * The member the server takes the item as held from by this account, or
+   * null: an edit of the item's content that is sent names this member.
+   */
+  const heldFrom = (room: Room, itemId: string): string | null =>
+    acceptedHolderUid(room.handoffs?.view(), room.uid, itemId);
+  /**
    * How many items the account has added to the room, deleted ones and
    * those on their way included (SHR-ADD-005). The member document holds the
    * list; an add of this session may not be in it yet.
@@ -1300,12 +1329,17 @@ export function createSharingSync(
    *   room) is not sent.
    * - A change or a delete: of an item the account added itself. Where the
    *   item came from stays as it is; the rules refuse a change of it.
+   * - A change of an item the account holds for another member (`held`;
+   *   SHR-DEC-262): not a delete, and neither the day nor the protection
+   *   level (SHR-DEC-265, 266). The raise of the level that goes with a
+   *   purchase is no change of it here: it travels with the purchase record.
    */
   const memberMayChange = (
     room: Room,
     sync: ItemSync,
     base: ItemState,
     local: ItemState,
+    held: boolean,
   ): boolean => {
     if (base === null)
       return (
@@ -1313,11 +1347,17 @@ export function createSharingSync(
         local.source === "app" &&
         room.admitted.has(sync.itemId)
       );
+    const provenanceKept =
+      local !== null &&
+      local.source === base.source &&
+      local.sheetIdentityFingerprint === base.sheetIdentityFingerprint;
+    if (owns(room, sync)) return local === null || provenanceKept;
     return (
-      owns(room, sync) &&
-      (local === null ||
-        (local.source === base.source &&
-          local.sheetIdentityFingerprint === base.sheetIdentityFingerprint))
+      held &&
+      provenanceKept &&
+      local.eventDate === base.eventDate &&
+      (local.protectionLevel === base.protectionLevel ||
+        isProtectionRaise(base, local))
     );
   };
   const attend = (
@@ -1327,10 +1367,11 @@ export function createSharingSync(
     device: ItemState,
     changes: readonly ItemFieldChange[],
   ): void => {
-    // What this device may send again: everything on the host's device and
-    // for an item the account added itself, the purchase record otherwise.
+    // What this device may send again: everything on the host's device, for
+    // an item the account added itself and for one it holds for another
+    // member; the purchase record otherwise.
     const sendable =
-      room.role === "host" || owns(room, sync)
+      room.role === "host" || owns(room, sync) || holds(room, sync.itemId)
         ? changes
         : changes.filter((change) => change.kind === "purchase");
     room.attention.set(sync.itemId, {
@@ -1385,6 +1426,9 @@ export function createSharingSync(
    * about (SHR-DEV-003). Neither is, on a device that is not the host's, a
    * difference in the fields a device is restored from (SHR-DEV-002): there
    * the room's values stand, except for an item the account added itself.
+   * For an item the account holds for another member, the URL is the
+   * device's to change as well (SHR-DEC-266); the rest of those fields is
+   * the room's.
    */
   const serverHolds = (
     room: Room,
@@ -1393,11 +1437,17 @@ export function createSharingSync(
   ): boolean => {
     const server = serverState(sync);
     const all = room.role === "host" || owns(room, sync);
+    const roomFields = holds(room, sync.itemId)
+      ? HOLDER_KEPT_RESTORED_FIELD_NAMES
+      : RESTORED_FIELD_NAMES;
     return sameState(
       applyChanges(
         server,
         changes
-          .filter((change) => all || !changesRestoredFieldsOnly(change, server))
+          .filter(
+            (change) =>
+              all || !changesRestoredFieldsOnly(change, server, roomFields),
+          )
           .map(withoutRaise),
       ),
       server,
@@ -1462,6 +1512,9 @@ export function createSharingSync(
     local: ItemState,
   ): void => {
     let changes = diffItemChanges(base, local);
+    // Asked before the change of the purchase state is counted below: an
+    // edit that also deals with the item is still one of its holder.
+    const held = room.role !== "host" && holds(room, sync.itemId);
     if (base !== null && local !== null) {
       // What the user changed now: from the state the item was last put to
       // in this session (the server may hold an older one for a while, so a
@@ -1482,13 +1535,14 @@ export function createSharingSync(
         room.handoffs?.purchaseChanged(sync.itemId, before, after);
       }
     }
-    // A device that is not the host's sends the purchase record, its own add
-    // and the changes of what it added (`sharing-fs-v3`); those go the way
-    // of the host's changes below.
+    // A device that is not the host's sends the purchase record, its own add,
+    // the changes of what it added (`sharing-fs-v3`) and the changes of what
+    // it holds for another member (`sharing-fs-v4`); those go the way of the
+    // host's changes below.
     const whole =
       room.role === "host" ||
       (changes.some((change) => change.kind !== "purchase") &&
-        memberMayChange(room, sync, base, local));
+        memberMayChange(room, sync, base, local, held));
     if (!whole) {
       const purchases = changes.filter((change) => change.kind === "purchase");
       if (purchases.length !== changes.length) {
@@ -2103,22 +2157,40 @@ export function createSharingSync(
                 room.items.get(itemId)?.queued[0]
               )?.kind === "create",
           );
+    let heldEdits = 0;
     for (const itemId of alone === undefined ? room.active : [alone]) {
       const sync = room.items.get(itemId);
       if (!sync) {
         room.active.delete(itemId);
         continue;
       }
-      if (!sync.inflight) {
-        const next = sync.queued.shift();
-        if (!next) {
-          room.active.delete(itemId);
-          continue;
-        }
-        next.expectedVersion = next.kind === "create" ? 0 : sync.view.version;
-        sync.inflight = next;
+      const coming = sync.inflight ?? sync.queued[0];
+      if (!coming) {
+        room.active.delete(itemId);
+        continue;
       }
-      operations.push(sync.inflight);
+      // The edit of an item this account holds for another member names who
+      // it is held from, as it is at this moment: the rules read that handoff
+      // (SHR-DEC-262, 268). Each is one more document for the rules of the
+      // request, so only so many go at once (protocol 6.3); the rest follows
+      // with the next request.
+      const from =
+        coming.kind === "content" && room.role !== "host" && !owns(room, sync)
+          ? heldFrom(room, itemId)
+          : null;
+      if (from !== null && heldEdits >= HELD_EDIT_BATCH_LIMIT) continue;
+      if (!sync.inflight) {
+        sync.queued.shift();
+        coming.expectedVersion =
+          coming.kind === "create" ? 0 : sync.view.version;
+        sync.inflight = coming;
+      }
+      if (from === null) delete coming.heldFromUid;
+      else {
+        coming.heldFromUid = from;
+        heldEdits += 1;
+      }
+      operations.push(coming);
       if (operations.length >= limit) break;
     }
     if (!operations.length) {

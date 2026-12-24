@@ -32,7 +32,11 @@ import {
   heldInTrust,
   type HandoffMarkKind,
 } from "../domain/handoffMarks";
-import type { HandoffDocument, RoomHandoffView } from "../domain/handoffs";
+import {
+  entrustedHolderUid,
+  type HandoffDocument,
+  type RoomHandoffView,
+} from "../domain/handoffs";
 import {
   pauseOfDay,
   type PauseDocument,
@@ -365,20 +369,20 @@ export function useMemberAddState(
 
 /**
  * The items of an event's room this device's account added, in the form the
- * screens ask for them (`ItemEntryScope.ownItems`). It holds no state of its
- * own: make it once per event and keep it (`useMemo`), so the rows that
- * read it stay subscribed.
+ * screens ask for them (`ItemEntryScope.ownItems`), and the items it holds
+ * for another member (received in a handoff, or taken over, and not dealt
+ * with; SHR-DEC-262, 267). It holds no state of its own: make it once per
+ * event and keep it (`useMemo`), so the rows that read it stay subscribed.
  */
 export function sharedOwnItems(
   eventName: string,
   source: SharingSyncSource = sharingBridge,
 ): ItemEntryOwnItems {
+  const roomOf = (): RoomSyncView | undefined =>
+    source.getSyncState().rooms.find((room) => room.eventName === eventName);
   return {
-    has: (itemId) =>
-      source
-        .getSyncState()
-        .rooms.find((room) => room.eventName === eventName)
-        ?.ownItemIds?.has(itemId) ?? false,
+    has: (itemId) => roomOf()?.ownItemIds?.has(itemId) ?? false,
+    holds: (itemId) => entrustedHolderUid(roomOf()?.handoffs, itemId) !== null,
     subscribe: (listener) => source.subscribeSync(listener),
   };
 }

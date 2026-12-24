@@ -2170,3 +2170,47 @@ T-6をT-6aからT-6cへ、T-7をT-7aからT-7cへ分けた。
     いない（落ちたときの画面の記録は、残っていない）。原因は、調べない（利用者の判断。同じ日）。
 - 次に要るもの: T-1（利用者が、consoleで、test用projectの今の状態と使用量を見る）。その後、T-2（rulesの
   deploy）の承認。
+  - **追記（同じ日）**: rulesが変わったので、T-1より先に、16.12の作り直しが要る。
+
+### 16.12 rulesを変えた後の、準備の作り直し（2026-12-24。手元だけ）
+
+切り替えの前に、`sharing-fs-v4`のrulesを、もう1度変えた（itemを持っている人による内容の変更。要件8.1の
+`SHR-DEC-262`、`264`〜`268`。設計20.13、protocol 3.5）。productionは`sharing-fs-v3`のままで、
+`sharing-fs-v4`のrulesは、まだ、どこにも置いていないので、版の名前は変えていない。**test用projectと
+productionには、つないでいない。**
+
+変わった値（未commitの作業ツリーで、16.6と同じ方法で計算した）:
+
+- rules（`firebase/firestore.rules`）: 819行、SHA-256は`af9c2afd…`、3行目は`sharing-fs-v4`のまま。
+  itemの文書の任意のkey `heldFromUid`と、`holderContentUpdate()`が加わった。16.6の値（794行、
+  `aa7ece51…`、最後に変えたcommitは`c340115`）は、変える前のものである。
+- index定義、`firebase.json`、共有専用のdatabaseのversion、CLIの版: 変えていない。
+- emulatorの試験（`npm run test:sharing-rules`）: 429件が通った（変える前は409件。足したのは、
+  `firebase/tests/rules-item-holders.test.mjs`の20件）。
+
+作り直すもの（このrulesの変更をcommitした後に行う。置くrulesを、commitで固定しているため）:
+
+1. production用のscript（`artifacts/sharing-v4-switch-production-20261224/production-v4-cli.mjs`）: 比べる
+   commit（`V4_RULES_COMMIT`）を、このrulesのcommitへ変える。進む条件に、rulesが`heldFromUid`と
+   `holderContentUpdate`を持つことを足す。手元で`check`と、止まるべき場合を、もう1度試す（productionへは、
+   つながない）。それまでは、`deploy-rules`は、rulesが`c340115`と違うので、止まる（古いrulesを置くことは
+   無い）。
+2. test用projectの道具（`artifacts/sharing-v4-takeover-100-check-20261224/rules-cli.mjs`）: 同じ2点を変える。
+3. T-4のbuild（`D:\esp-v4-t100`。`bc22e98`のもの）: 新しいcommitの一時作業ツリーで、作り直す。古いbuildは、
+   `heldFromUid`を送らないclientで、今回の変更を含まない。
+4. 16.7の4（productionへのrulesのdeploy）の「置くrules」は、上の値のものになる。戻し用のrules
+   （`a621be98…`）は、変わらない。
+
+確認の項目へ足すもの（案）:
+
+- 16.7の8（productionの確認）へ、9を足す: 引き継いだ人が、引き継いだitemのtitleを直し、もう1台に届く。
+  編集の画面で、参加日が変えられない。用を済ませた後は、内容を変えられない。
+- 16.10のT-6（test用projectの100件の確認）の後に、同じ確認を1回足す（引き継いだ100件のうちの1件の
+  titleを直す）。rulesが、内容を変える書込から受け渡しの記録を読む所を、実際のFirestoreで、はじめて
+  動かすことになる。行うかどうかは、T-2の承認のときに決める。
+
+確かめていないこと:
+
+- このrulesが、実際のprojectへ置けること（構文と、置くときの検査）と、実際のFirestoreでの動き。
+- 持っている人の変更を、1回の要求に10件入れた書込の、実際のFirestoreでの動き（emulatorでは、通った。
+  protocol 6.3）。

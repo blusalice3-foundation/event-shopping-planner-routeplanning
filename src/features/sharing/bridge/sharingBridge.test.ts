@@ -7,6 +7,7 @@ import {
   incompleteSharingAvailability,
 } from "../../../test/sharingFixtures";
 import {
+  HOLDER_OWNER_FIELDS_REASON,
   MEMBER_ADD_OWN_LIMIT_REASON,
   MEMBER_ADD_ROOM_LIMIT_REASON,
   MEMBER_ADD_UNREADY_REASON,
@@ -867,6 +868,58 @@ describe("the sync session", () => {
       // 別のevent（別のroom）の一覧は、見ない。
       show(roomView({ eventName: "夏", ownItemIds: new Set(["x"]) }));
       expect(guard.itemChangeBlockedReason?.("即売会", own, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+    });
+
+    // SHR-DEC-262、265〜267：受け取って持っているitem（受託中・引継済）は、内容を変えられる。
+    // 参加日・保護設定・削除は、止める。用を済ませた後（leaving）は、持っていない扱い。
+    it("lets a member change the content of an item it holds, and no more", async () => {
+      const { guard, show } = await following();
+      const edited = { ...other, title: "改題", number: "21a" };
+      const held = (leaving: string[] = []): RoomSyncView["handoffs"] =>
+        ({
+          entrusted: [{ itemId: "a", holderUid: "host" }],
+          leaving: new Set(leaving),
+        }) as unknown as RoomSyncView["handoffs"];
+      expect(guard.itemChangeBlockedReason?.("即売会", other, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+
+      show(roomView({ handoffs: held() }));
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", other, edited),
+      ).toBeNull();
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", other, {
+          ...other,
+          eventDate: "2日目",
+        }),
+      ).toBe(HOLDER_OWNER_FIELDS_REASON);
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", other, {
+          ...other,
+          protectionLevel: "full",
+        }),
+      ).toBe(HOLDER_OWNER_FIELDS_REASON);
+      expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBe(
+        MEMBER_DELETE_REASON,
+      );
+      // 持っていないitemは、今までどおり。
+      expect(
+        guard.itemChangeBlockedReason?.("即売会", own, {
+          ...own,
+          title: "改題",
+        }),
+      ).toBe(MEMBER_CONTENT_REASON);
+
+      // 用を済ませた（判定待ち）。別のevent（別のroom）。
+      show(roomView({ handoffs: held(["a"]) }));
+      expect(guard.itemChangeBlockedReason?.("即売会", other, edited)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+      show(roomView({ eventName: "夏", handoffs: held() }));
+      expect(guard.itemChangeBlockedReason?.("即売会", other, edited)).toBe(
         MEMBER_CONTENT_REASON,
       );
     });
