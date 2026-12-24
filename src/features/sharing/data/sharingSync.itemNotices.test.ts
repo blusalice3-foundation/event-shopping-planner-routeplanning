@@ -143,6 +143,100 @@ describe("an item another member deleted", () => {
   });
 });
 
+describe("an item another member deleted while this device was closed (SHR-DEC-272)", () => {
+  /** The same device after the app was opened again: its event and its sharing database. */
+  const reopened = (
+    uid: string,
+    before: SyncDevice,
+    execute: string[],
+  ): SyncDevice =>
+    createSyncDevice(world, clock, {
+      uid,
+      role: "member",
+      items: before.items(),
+      replicas: before.stored(),
+      shared: sharedDayMemberStores(execute),
+      placements: createPlacementStores(),
+      handoffs: {},
+    });
+
+  it("is said on the screen once the app is open again, when the execute list held it", async () => {
+    const host = device("host", ["a"]);
+    const member = device("member", ["b", "c"]);
+    const third = device("third", ["d"]);
+    await settle();
+    member.sync.stop();
+    third.sync.stop();
+
+    host.remove("b");
+    await settle();
+
+    const memberAgain = reopened("member", member, ["b", "c"]);
+    const thirdAgain = reopened("third", third, ["d"]);
+    await settle();
+
+    expect(told(memberAgain)).toEqual([
+      {
+        text: "ホストさんが「サークルb / 新刊b」を削除したため、あなたの実行リストから外れました。",
+        announce: true,
+        roomId: ROOM_ID,
+      },
+    ]);
+    // Marked for the screen of the event, which opens after the notice is there.
+    expect(
+      memberAgain.sync
+        .getState()
+        .notices.find((notice) => notice.text.includes("新刊b"))?.missed,
+    ).toBe(true);
+    // What arrives at the start says nothing else, as before: whoever did not
+    // hold the item is not told.
+    expect(told(thirdAgain)).toEqual([]);
+  });
+
+  it("sums up several of them, and leaves out what the list did not hold", async () => {
+    const host = device("host", ["a"]);
+    const member = device("member", ["b", "c"]);
+    await settle();
+    member.sync.stop();
+
+    host.remove("b");
+    host.remove("c");
+    host.remove("d");
+    await settle();
+
+    const again = reopened("member", member, ["b", "c"]);
+    await settle();
+
+    expect(told(again)).toEqual([
+      {
+        text: "ホストさんが2件のアイテムを削除したため、あなたの実行リストから外れました。",
+        announce: true,
+        roomId: ROOM_ID,
+      },
+    ]);
+  });
+
+  it("is not said again the next time the app is opened", async () => {
+    const host = device("host", ["a"]);
+    const member = device("member", ["b"]);
+    await settle();
+    member.sync.stop();
+    host.remove("b");
+    await settle();
+    const again = reopened("member", member, ["b"]);
+    await settle();
+    expect(told(again)).toHaveLength(1);
+    again.sync.stop();
+
+    // (The list of this harness still names the item: the room's record of
+    // the deletion is what the device has by now.)
+    const onceMore = reopened("member", again, ["b"]);
+    await settle();
+
+    expect(told(onceMore)).toEqual([]);
+  });
+});
+
 describe("changes of one member that arrive together", () => {
   it("are told apart by what was done", async () => {
     const host = device("host", ["a"]);

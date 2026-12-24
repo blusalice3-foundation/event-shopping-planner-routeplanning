@@ -116,6 +116,12 @@ export interface SyncNotice {
    * takes it off (SHR-DEC-235).
    */
   pauseDayKey?: string;
+  /**
+   * The notice tells what happened while the app was closed: an item was
+   * deleted from this device's execute list. It is there before the event's
+   * screen opens, and the screen says it once all the same (SHR-DEC-272).
+   */
+  missed?: boolean;
 }
 
 /** Who last changed an item's purchase record, as a row shows it. */

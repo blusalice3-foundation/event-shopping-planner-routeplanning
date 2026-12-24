@@ -384,6 +384,13 @@ interface Room {
   /** Who added each item the server holds, as last published. */
   creators: ReadonlyMap<string, string>;
   marksDirty: boolean;
+  /**
+   * Deletions by other members that arrived without a notice (the first
+   * reading after the app was opened, a reading of everything) while an
+   * execute list of this device held the item: told once the room is ready
+   * (SHR-DEC-272).
+   */
+  missedDeletions: ServerItemRecord[];
   lastConfirmedAt: number | null;
   /** The maps and routes of the room; null where they are not shared. */
   shared: MapRouteSession | null;
@@ -700,6 +707,7 @@ export function createSharingSync(
       | "replaceKey"
       | "own"
       | "pauseDayKey"
+      | "missed"
     >,
   ): void => {
     // The notices this one takes the place of go first, so that the last
@@ -2311,17 +2319,23 @@ export function createSharingSync(
      * notice says so, on the screen as well (SHR-DEC-257).
      */
     held: boolean;
+    /**
+     * It arrived without a notice, while the app was closed: the screen says
+     * it when the event opens (SHR-DEC-272).
+     */
+    missed?: boolean;
   }
   // An item that left this device's execute list is said on the screen too.
-  const leftOwnList = (room: Room) => ({
+  const leftOwnList = (room: Room, missed = false) => ({
     roomId: room.roomId,
     announce: true,
+    ...(missed ? { missed: true } : {}),
   });
   const announceOne = (
     room: Room,
     uid: string,
     name: string,
-    { record, before, held }: ArrivedChange,
+    { record, before, held, missed }: ArrivedChange,
   ): void => {
     const label = labelOf(record.fields);
     const kind = record.lastOperationKind;
@@ -2330,7 +2344,7 @@ export function createSharingSync(
       notify(
         itemDeletedNotice(name, label, held),
         "info",
-        held ? leftOwnList(room) : undefined,
+        held ? leftOwnList(room, missed) : undefined,
       );
       return;
     }
@@ -2392,7 +2406,12 @@ export function createSharingSync(
         notify(
           itemsDeletedNotice(name, deleted.length, heldCount),
           "info",
-          heldCount > 0 ? leftOwnList(room) : undefined,
+          heldCount > 0
+            ? leftOwnList(
+                room,
+                deleted.some((entry) => entry.missed),
+              )
+            : undefined,
         );
       }
       if (added.length > 1)
@@ -2402,6 +2421,28 @@ export function createSharingSync(
       for (const group of [deleted, added, other])
         if (group.length === 1) announceOne(room, uid, name, group[0]);
     }
+  };
+  /**
+   * What arrives without a notice says nothing of the changes of others, with
+   * one exception: an item that was deleted while an execute list of this
+   * device held it. The user finds the list shorter, so it is told as soon as
+   * the room is ready and the names of its members are known, with the words
+   * of a deletion that arrives while the app is open (SHR-DEC-272).
+   */
+  const tellMissedDeletions = (room: Room): void => {
+    if (!room.ready || !room.membersKnown || !room.missedDeletions.length)
+      return;
+    const missed = room.missedDeletions;
+    room.missedDeletions = [];
+    announce(
+      room,
+      missed.map((record) => ({
+        record,
+        before: null,
+        held: true,
+        missed: true,
+      })),
+    );
   };
   const itemsArrived = (
     room: Room,
@@ -2430,13 +2471,12 @@ export function createSharingSync(
       room.marksDirty = true;
       // The room knows the item: whose it is, the server says from now on.
       forgetAdmitted(room, record.itemId);
-      if (merged === "newer" && !quiet && record.updatedByUid !== room.uid)
-        changed.push({
-          record,
-          before,
-          held:
-            record.lastOperationKind === "delete" && heldHere(record.itemId),
-        });
+      if (merged === "newer" && record.updatedByUid !== room.uid) {
+        const held =
+          record.lastOperationKind === "delete" && heldHere(record.itemId);
+        if (!quiet) changed.push({ record, before, held });
+        else if (held) room.missedDeletions.push(record);
+      }
       if (!room.ready) continue;
       const local = localState(room.lastSeen.get(record.itemId));
       const attention = room.attention.get(record.itemId);
@@ -2455,6 +2495,7 @@ export function createSharingSync(
       reconcile(room, sync, local);
     }
     if (changed.length) announce(room, changed);
+    tellMissedDeletions(room);
     // An item that arrived or was deleted gets or loses its mark.
     if (records.length) schedulePlacements(room);
     // A handoff of an item that arrived is used, one of a deleted item not.
@@ -2481,6 +2522,7 @@ export function createSharingSync(
     room.members = members;
     room.membersKnown = true;
     room.marksDirty = true;
+    tellMissedDeletions(room);
     contacted(room);
     // The routes of whoever joined are followed, those of whoever left not.
     if (
@@ -2647,6 +2689,7 @@ export function createSharingSync(
           attend(room, sync, attention.kind, local, heldChanges(sync, local));
         reconcile(room, sync, local);
       }
+      tellMissedDeletions(room);
     }
     if (!room.sendDelay) {
       room.quotaUntil = null;
@@ -2870,6 +2913,7 @@ export function createSharingSync(
       marks: new Map(),
       creators: new Map(),
       marksDirty: false,
+      missedDeletions: [],
       lastConfirmedAt: null,
       shared: null,
       hostState: null,

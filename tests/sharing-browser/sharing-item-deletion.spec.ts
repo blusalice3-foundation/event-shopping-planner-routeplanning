@@ -4,6 +4,7 @@ import {
   HOST_NAME,
   MEMBER_NAME,
   closeSyncPanel,
+  openApp,
   openSyncPanel,
   resetServer,
   savedInStore,
@@ -21,7 +22,8 @@ import {
 // Deleting an item that other members hold in their execute lists, on three
 // devices of the real app: the confirmation of the deletion says who holds it
 // (SHR-DEC-259), and a device whose execute list held it says so on the
-// screen once the deletion arrives (SHR-DEC-257).
+// screen once the deletion arrives (SHR-DEC-257), also when the app was closed
+// meanwhile and is opened again (SHR-DEC-272).
 // Against the Authentication and Firestore emulators with the real rules.
 // Run with `npm run test:sharing-browser`.
 //
@@ -211,6 +213,54 @@ test("the host deletes items other members hold in their execute lists", async (
     });
   await shot(third.page, "07-taker-toast");
   await expectList(third.page, [2]);
+
+  expect(errors).toEqual([]);
+  for (const device of [host, member, third]) await device.context.close();
+});
+
+test("an item deleted while a device was closed is told when the app is opened again", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const { host, member, third, errors } = await shareBetween(
+    browser,
+    { host: [], member: [1, 2], third: [3] },
+    { mapCells: true },
+  );
+  await showEveryItem(host.page);
+
+  // The third member's app is closed: its page is gone, its data stays.
+  await third.page.goto("about:blank");
+  const confirm = await requestDelete(host.page, 3);
+  await confirm.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await confirmPlacementIfAsked(host.page);
+  await expect(card(host.page, 3)).toHaveCount(0);
+  // The room has the deletion: the device that stayed open tells it.
+  await expect(await panelNotices(member.page)).toContainText(DELETED(3), {
+    timeout: 30_000,
+  });
+  await closeSyncPanel(member.page);
+
+  // Opened again: the app starts at the list of events, and takes the
+  // deletion in from there. No screen of the event is open yet.
+  await openApp(third.page);
+  await expectList(third.page, []);
+  await expect(noticeToast(third.page)).toHaveCount(0);
+  // The event is opened: said on the screen once, although the notice was
+  // there before, and kept in the panel (SHR-DEC-272).
+  await third.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true })
+    .click();
+  await expect(noticeToast(third.page)).toContainText(LEFT_OWN_LIST(3), {
+    timeout: 30_000,
+  });
+  await third.page.screenshot({
+    path: testInfo.outputPath("08-reopened-toast.png"),
+  });
+  await expect(await panelNotices(third.page)).toContainText(LEFT_OWN_LIST(3));
+  await closeSyncPanel(third.page);
 
   expect(errors).toEqual([]);
   for (const device of [host, member, third]) await device.context.close();

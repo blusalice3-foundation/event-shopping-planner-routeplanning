@@ -2245,6 +2245,15 @@ productionには、つないでいない。**
   （`sourceState`が`dirty`。`dist`はできる）。試験は、その`dist`で流した。
 - 流していないもの: 性能4群（性能未確認）、実際のFirestore、実機。
 
+同じ日に、clientを、もう1度変えた（appを閉じていた間の削除の知らせ。要件8.1の`SHR-DEC-272`）。rules、
+index定義、protocolは、変えていない（2つのscriptの、置くrulesの条件は、そのまま使える）。上のbuild
+（`37af73f`）には、この変更は入っていない。100件の引き継ぎの確認には、関係しない。この変更の後に
+流した検査（手元。未commitの作業ツリー）: 型、Lint、構成は通過。`npm run test:unit`は5,081件、
+`npm run test:integration`は2,154件、`npm run test:sharing-client`は98件、`npm run test:sharing-browser`は
+54件が通った（8.5分。足したのは、appを閉じていた間の削除の1件）。rulesの試験と、一般機能のブラウザテストは、
+流し直していない（rulesは変えていない。一般機能の試験は、共有を無効にしたbuildで流すもので、変えた所を
+通らない）。
+
 確認の項目へ足すもの（案）:
 
 - 16.7の8（productionの確認）へ、9を足す: 引き継いだ人が、引き継いだitemのtitleを直し、もう1台に届く。

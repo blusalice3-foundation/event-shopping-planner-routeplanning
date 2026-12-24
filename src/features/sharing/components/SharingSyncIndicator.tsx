@@ -427,6 +427,12 @@ export type SharingSyncIndicatorProps = {
  * stored: the notices themselves do not outlive the tab either.
  */
 const seenNoticeIds = new WeakMap<SharingBridge, number>();
+/**
+ * The notices of what happened while the app was closed that the screen has
+ * said, per connection to the sync (SHR-DEC-272). Kept outside the icon for
+ * the same reason: coming back to the event must not say them again.
+ */
+const saidMissedNoticeIds = new WeakMap<SharingBridge, Set<number>>();
 
 /** Said once, for a few seconds, at the moment a room stops. */
 export const SHARING_STOPPED_NOTICE =
@@ -498,7 +504,24 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
     );
     const said = announcedRef.current;
     announcedRef.current = newest;
-    if (said === null) return;
+    const saidMissed = saidMissedNoticeIds.get(bridge) ?? new Set<number>();
+    saidMissedNoticeIds.set(bridge, saidMissed);
+    if (said === null) {
+      // With one exception: an item that was deleted from this device's
+      // execute list while the app was closed. That notice is there before
+      // the event's screen is, and is said once all the same (SHR-DEC-272).
+      const missed = state.notices.filter(
+        (notice) =>
+          notice.missed &&
+          notice.announce &&
+          notice.roomId === link.roomId &&
+          !saidMissed.has(notice.id),
+      );
+      for (const notice of missed) saidMissed.add(notice.id);
+      const lastMissed = missed[missed.length - 1];
+      if (lastMissed) onAnnounceRef.current?.(lastMissed.text);
+      return;
+    }
     const fresh = state.notices.filter(
       (notice) =>
         notice.id > said &&
@@ -511,6 +534,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
           placeCoversItem(notice.addedItemId)
         ),
     );
+    for (const notice of fresh) if (notice.missed) saidMissed.add(notice.id);
     const last = fresh[fresh.length - 1];
     // That this account was marked as paused is said with the button that
     // takes the mark off, and stays until it is closed (SHR-DEC-235).
@@ -519,7 +543,7 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
       .find((notice) => notice.pauseDayKey !== undefined);
     if (marked) setPauseSaidId(marked.id);
     if (last && last !== marked) onAnnounceRef.current?.(last.text);
-  }, [link.roomId, state.notices]);
+  }, [bridge, link.roomId, state.notices]);
   // Closed in the panel: the card goes with its notice.
   const pauseSaid =
     pauseSaidId === null
