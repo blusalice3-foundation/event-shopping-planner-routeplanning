@@ -26,9 +26,10 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-// The last commit that changed the rules of `sharing-fs-v4`, and the commit
-// of the index definitions that are in both projects.
-const V4_RULES_COMMIT = "c340115";
+// The last commit that changed the rules of `sharing-fs-v4` (whoever holds
+// an item changes its content, 2026-12-24; it was `c340115` until then), and
+// the commit of the index definitions that are in both projects.
+const V4_RULES_COMMIT = "b91a3cb";
 const INDEXES_COMMIT = "19abf29";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -107,7 +108,14 @@ function problems() {
     found.push("line 3 does not name sharing-fs-v4");
   for (const name of ["hostState", "handoffs", "pauses"])
     if (!rules.includes(`match /${name}/`)) found.push(`no match for ${name}`);
-  for (const word of ["addedItemIds", "createdByUid", "takeover", "holderKept"])
+  for (const word of [
+    "addedItemIds",
+    "createdByUid",
+    "takeover",
+    "holderKept",
+    "heldFromUid",
+    "holderContentUpdate",
+  ])
     if (!rules.includes(word)) found.push(`the rules do not name ${word}`);
   if (git("status", "--porcelain", "--", "firebase").trim() !== "")
     found.push("there are uncommitted changes under firebase/");

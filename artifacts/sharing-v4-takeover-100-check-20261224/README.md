@@ -26,8 +26,10 @@
 - rules: `rules-cli.mjs`（このfolder）。`check`（手元のfileだけを見る）と、`deploy-v4`（作業ツリーの
   `firebase/firestore.rules`。rulesだけで、indexには触れない）。次のどれかに当たると、置かない: 3行目が
   `sharing-fs-v4`でない、`hostState`・`handoffs`・`pauses`のmatchが無い、`addedItemIds`・`createdByUid`・
-  `takeover`・`holderKept`の語が無い、`firebase/`に未commitの変更がある、置くfileが`c340115`と違う、index
-  定義が`19abf29`と違う。接続設定のproject IDが、production用のfileのものと同じなら、止まる。
+  `takeover`・`holderKept`・`heldFromUid`・`holderContentUpdate`の語が無い、`firebase/`に未commitの変更が
+  ある、置くfileが`b91a3cb`と違う、index定義が`19abf29`と違う。接続設定のproject IDが、production用のfileの
+  ものと同じなら、止まる（`heldFromUid`と`holderContentUpdate`の語と、`b91a3cb`は、rulesをもう1度変えた
+  後に、改めた。それより前は、置くfileを`c340115`と比べていた。下の「準備の記録」の追記）。
 - 全拒否のrulesと、文書の削除: `artifacts/sharing-m2-real-check-20261211/project-cli.mjs`
   （`deploy-deny-all`、`delete`）。
 - 配信先への配置: `artifacts/sharing-m3-https-check-20261212/hosting-cli.mjs`（Hostingのpreview channel。
@@ -58,7 +60,7 @@
 | No.  | 作業                                                                                                                           | 見込み                                                                                                                    | 結果         |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | T-1  | 利用者が、consoleで、今の状態を見る（rules、3つのgate、`protocolVersions`、使用量）                                            | rulesは全拒否。gateは3つとも`true`。`protocolVersions`は`["sharing-fs-v3"]`                                               | 行っていない |
-| T-2  | `rules-cli.mjs check`の後、`rules-cli.mjs deploy-v4`                                                                           | 成功（794行）                                                                                                             | 行っていない |
+| T-2  | `rules-cli.mjs check`の後、`rules-cli.mjs deploy-v4`                                                                           | 成功（819行。rulesを変える前の見込みは、794行だった）                                                                     | 行っていない |
 | T-3  | 利用者が、`protocolVersions`を`["sharing-fs-v4"]`にする                                                                        | 書き換わる                                                                                                                | 行っていない |
 | T-4  | `hosting-cli.mjs deploy <buildのfolder>`                                                                                       | 成功。addressは、repositoryの外のfileへ入る                                                                               | 行っていない |
 | T-5a | PCのChromeで、配信先を開く（新しいbuildへ更新されるまで待つ）。「JSONバックアップ復元」の「別名で復元」で、確認用のeventを足す | 「引き継ぎ100件確認用」が増える。実行モードの1日目に、100件                                                               | 行っていない |
@@ -108,3 +110,16 @@
   - **追記（同じ日）**: 直した（`SHR-DEC-256`）。確認が開いている間は、カードを出さない。確認を閉じた後、
     印がまだ付いていれば、カードが出る。この直しは、上のbuild（`bc22e98`）には入っていないので、T-6cで
     PCの画面を見るときは、直す前の重なりが出る（T-5dで中断にした後、PCのカードを閉じておけば、出ない）。
+
+## 準備の記録への追記（2026-12-24。rulesを変えた後。手元だけ）
+
+`sharing-fs-v4`のrulesを、もう1度変えた（itemを持っている人による内容の変更。commitは`b91a3cb`。運用計画
+16.12）。上の「準備の記録」の、rulesの値（794行、`aa7ece51e102`）と、build（`bc22e98`）は、変える前の
+ものである。
+
+- `rules-cli.mjs`: 比べるcommitを`b91a3cb`にし、`heldFromUid`と`holderContentUpdate`の語があることを、置く
+  条件に足した。`check`は、妨げ無しで終わった（rulesは819行、SHA-256の先頭は`af9c2afd074f`。作業ツリーは
+  `b91a3cb`、`origin/main`は`bc22e98`）。`deploy-v4`は、実行していない。
+- build（`D:\esp-v4-t100`）: **作り直していない。** 今のbuildは、`heldFromUid`を送らないclientである。
+  引き継ぎの記録を書く所（T-6）は、`b91a3cb`では、clientもrulesも変えていない。引き継いだitemのtitleを直す確認を足す
+  ときは、`b91a3cb`を含むcommitで、作り直す。どのcommitで作るかは、T-4の承認のときに決める。

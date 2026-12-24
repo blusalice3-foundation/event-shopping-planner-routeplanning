@@ -1986,6 +1986,8 @@ project ID、account、接続設定の値、配信先のaddress、roomのID、�
   - `deploy-rules`が進む条件: 追跡しているfileに未commitの変更が無い。rules、index定義、`firebase.json`が
     `c340115`と同じ。index定義が`19abf29`と同じ。rulesの3行目が`sharing-fs-v4`。`hostState`、`handoffs`、
     `pauses`のmatchと、`addedItemIds`、`createdByUid`、`holderKept`がある。CLIが、固定の版と同じ。
+    **追記（2026-12-24）**: rulesをもう1度変えたので、比べるcommitを`b91a3cb`へ変え、`heldFromUid`と
+    `holderContentUpdate`があることを、条件に足した（16.12）。
   - 置くのは、rulesだけである（index定義は、変えていないので、置き直さない。15.8と同じ）。
   - 戻し用のcommand: `deploy-v3-rules`（`1259967`のrules。3行目が`sharing-fs-v3`で、SHA-256が`a621be98`で
     始まるときだけ進む）と、`deploy-deny-all`。
@@ -2200,6 +2202,21 @@ productionには、つないでいない。**
    `heldFromUid`を送らないclientで、今回の変更を含まない。
 4. 16.7の4（productionへのrulesのdeploy）の「置くrules」は、上の値のものになる。戻し用のrules
    （`a621be98…`）は、変わらない。
+
+1と2は、同じ日に行った（rulesの変更のcommitは`b91a3cb`。3は、まだ行っていない）:
+
+- 2つのscriptとも、比べるcommitを`b91a3cb`にし、rulesに`heldFromUid`と`holderContentUpdate`の語があることを、
+  進む条件に足した。この2つの語は、`c340115`のrulesには無く、`b91a3cb`のrulesにはある（`git show`で
+  確かめた）。index定義と`firebase.json`は、`c340115`から変わっていない。
+- production用のscriptの`check`（手元のfileだけを見る）: rulesは819行、SHA-256は`af9c2afd…`、語の条件は
+  すべて「yes」、置くfileは`b91a3cb`と同じ、戻し先は688行で`a621be98…`、index定義は`3819673e…`、CLIは
+  固定の版と同じ、と表示した。妨げは、1つだけ出た（追跡しているfileに、未commitの変更がある。scriptと、
+  この記録の変更である）。commitの後の`check`は、この記録の時点では、流していない。
+- `--confirm`の無い`deploy-rules`と`deploy-deny-all`、`--confirm`の値が違う`deploy-v3-rules`は、CLIを呼ぶ前に
+  止まった（終了codeは2）。
+- test用projectの道具の`check`: 妨げ無しで終わった（819行、SHA-256の先頭は`af9c2afd074f`）。知らない
+  commandは、使い方を出して終わった。`deploy-v4`は、実行していない。
+- productionとtest用projectへは、つないでいない（`whoami`と、どのdeployも、実行していない）。
 
 確認の項目へ足すもの（案）:
 

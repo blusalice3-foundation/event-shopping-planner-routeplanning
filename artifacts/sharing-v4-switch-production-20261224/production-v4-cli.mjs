@@ -43,8 +43,10 @@ import { fileURLToPath } from "node:url";
 
 const ENVIRONMENT = "production";
 // The last commit that changed the rules of `sharing-fs-v4`: the one that
-// made a pause mark tell who took it off (2026-12-23).
-const V4_RULES_COMMIT = "c340115";
+// lets whoever holds an item change its content (2026-12-24; operations
+// document 16.12). Until then it was `c340115` (a pause mark tells who took
+// it off, 2026-12-23).
+const V4_RULES_COMMIT = "b91a3cb";
 // The commit whose rules are in production before the switch (placed on
 // 2026-12-21; operations document 15.8), and the start of their SHA-256 as
 // recorded then. The rules of main at `1259967` equal the ones of this commit.
@@ -204,6 +206,11 @@ function check() {
     rulesText.includes("addedItemIds") && rulesText.includes("createdByUid");
   const hasTakeovers =
     rulesText.includes("takeover") && rulesText.includes("holderKept");
+  // The rules of `c340115` have neither word: they would be the v4 rules
+  // without the edits of held items.
+  const hasHolderEdits =
+    rulesText.includes("heldFromUid") &&
+    rulesText.includes("holderContentUpdate");
   const back = v3Rules();
   const blockers = [];
   if (changed !== "")
@@ -223,6 +230,8 @@ function check() {
     blockers.push("the rules do not name addedItemIds and createdByUid");
   if (!hasTakeovers)
     blockers.push("the rules do not name takeover and holderKept");
+  if (!hasHolderEdits)
+    blockers.push("the rules do not name heldFromUid and holderContentUpdate");
   if (firebaseEntry === null) blockers.push("firebase-tools is not installed");
   else if (cliVersion !== pinnedCliVersion) {
     blockers.push(
@@ -240,7 +249,7 @@ function check() {
       `tracked files without uncommitted changes: ${changed === "" ? "yes" : "NO"}`,
       `rules, indexes and firebase.json equal ${V4_RULES_COMMIT}: ${sameAsV4Commit ? "yes" : "NO"}`,
       `index definitions equal ${INDEXES_COMMIT}: ${indexesUnchanged ? "yes" : "NO"}`,
-      `firestore.rules: ${lineCount(rules)} lines, names sharing-fs-v4: ${namesV4 ? "yes" : "NO"}, hostState: ${hasHostState ? "yes" : "NO"}, handoffs: ${hasHandoffs ? "yes" : "NO"}, pauses: ${hasPauses ? "yes" : "NO"}, addedItemIds and createdByUid: ${hasAdds ? "yes" : "NO"}, takeover and holderKept: ${hasTakeovers ? "yes" : "NO"}`,
+      `firestore.rules: ${lineCount(rules)} lines, names sharing-fs-v4: ${namesV4 ? "yes" : "NO"}, hostState: ${hasHostState ? "yes" : "NO"}, handoffs: ${hasHandoffs ? "yes" : "NO"}, pauses: ${hasPauses ? "yes" : "NO"}, addedItemIds and createdByUid: ${hasAdds ? "yes" : "NO"}, takeover and holderKept: ${hasTakeovers ? "yes" : "NO"}, heldFromUid and holderContentUpdate: ${hasHolderEdits ? "yes" : "NO"}`,
       `firestore.rules sha256: ${sha256(rules)}`,
       `firestore.indexes.json sha256: ${sha256(readFileSync(indexesPath))}`,
       `way back (rules of ${V3_RULES_COMMIT}): ${back.content === undefined ? `NOT USABLE: ${back.reason}` : `${lineCount(back.content)} lines, sha256: ${sha256(back.content)}`}`,
