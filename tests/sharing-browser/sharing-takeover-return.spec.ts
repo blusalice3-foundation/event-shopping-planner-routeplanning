@@ -118,6 +118,10 @@ test("what is asked after a paused member's list was taken over", async ({
   // next state: "未購入" to "購入済".
   const back = host.page.getByTestId("sharing-pause-back");
   await expect(back).toHaveCount(0);
+  // The card that says who set the mark stays until it is closed; it gives
+  // way while a question is open (SHR-DEC-256).
+  const card = host.page.getByTestId("sharing-pause-off-card");
+  await expect(card).toBeVisible({ timeout: 30_000 });
   await row(host.page, 1)
     .getByRole("button", {
       name: "Current status: 未購入. Click to change.",
@@ -131,10 +135,12 @@ test("what is asked after a paused member's list was taken over", async ({
   );
   await expect(back.getByRole("heading", { level: 2 })).toBeFocused();
   await noLiveRegion(back);
+  await expect(card).toHaveCount(0);
   await shot(host.page, "01-pause-back");
   // Escape leaves the mark on.
   await host.page.keyboard.press("Escape");
   await expect(back).toBeHidden();
+  await expect(card).toBeVisible();
   expect(await serverPaused(roomId, hostUid)).toBe(true);
   await expect(host.page.getByTestId("sharing-pause-line")).toBeVisible();
 
@@ -162,6 +168,7 @@ test("what is asked after a paused member's list was taken over", async ({
   const taken = host.page.getByTestId("sharing-taken-over");
   await expect(taken).toBeVisible({ timeout: 30_000 });
   await expect(taken).toHaveAccessibleName("引き継がれたアイテム");
+  await expect(card).toHaveCount(0);
   await expect(taken.getByTestId("sharing-taken-over-lead")).toHaveText(
     `あなたの${DAY}の実行リストのうち、2件が引き継がれました。あなたの実行リストから、外しますか？`,
   );

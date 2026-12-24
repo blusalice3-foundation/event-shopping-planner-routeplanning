@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   abandonedHandoffIds,
+  acceptedHolderUid,
   buildHandoffCopy,
   decideHandoffOffer,
   decideHandoffStep,
@@ -8,6 +9,7 @@ import {
   describeHandoffs,
   dueHandoffFinishes,
   dueHandoffMoves,
+  entrustedHolderUid,
   handoffIdOf,
   handoffProposalBlock,
   handoffReceiverUid,
@@ -515,6 +517,90 @@ describe("abandonedHandoffIds (SHR-HAND-016)", () => {
       handoffIdOf(A, "item-4"),
     ]);
     expect(abandonedHandoffIds(handoffs, new Set([A, B, C]))).toEqual([]);
+  });
+});
+
+// SHR-DEC-262、267、268：「持っている」の2つの答え。画面と保存の前の検査が使う答えと、
+// server が受け付ける根拠（送るときに名指しする相手）。
+describe("who an item is held from", () => {
+  const received = give({
+    holderUid: C,
+    itemId: "item-4",
+    takerUid: null,
+    status: "accepted",
+    respondedByUid: B,
+    rowVersion: 2,
+  });
+  const takenByB = take({
+    holderUid: A,
+    itemId: "item-5",
+    takerUid: B,
+    status: "accepted",
+    respondedByUid: A,
+    rowVersion: 2,
+  });
+  const takenOverByB = take({
+    holderUid: A,
+    itemId: "item-6",
+    takerUid: B,
+    kind: "takeover",
+    status: "accepted",
+    respondedByUid: B,
+  });
+  const done = give({
+    holderUid: C,
+    itemId: "item-7",
+    status: "done",
+    respondedByUid: B,
+    rowVersion: 3,
+  });
+  const open = give({ holderUid: C, itemId: "item-8" });
+  const all = [received, takenByB, takenOverByB, done, open];
+  const viewOf = (uid: string, leaving: string[] = [], finishing = {}) => ({
+    ...describeHandoffs(all, uid, finishing),
+    leaving: new Set(leaving),
+  });
+
+  it("tells the member the server takes the item as held from", () => {
+    const view = viewOf(B);
+    expect(acceptedHolderUid(view, B, "item-4")).toBe(C);
+    expect(acceptedHolderUid(view, B, "item-5")).toBe(A);
+    expect(acceptedHolderUid(view, B, "item-6")).toBe(A);
+    // Dealt with, still open, or no handoff at all: held from nobody.
+    expect(acceptedHolderUid(view, B, "item-7")).toBeNull();
+    expect(acceptedHolderUid(view, B, "item-8")).toBeNull();
+    expect(acceptedHolderUid(view, B, "item-9")).toBeNull();
+    // Whoever gave the item away, or agreed to it being taken, holds it no more.
+    expect(acceptedHolderUid(view, C, "item-4")).toBeNull();
+    expect(acceptedHolderUid(view, A, "item-5")).toBeNull();
+    expect(acceptedHolderUid(null, B, "item-4")).toBeNull();
+    expect(acceptedHolderUid(undefined, B, "item-4")).toBeNull();
+  });
+
+  it("tells whether this account holds the item now", () => {
+    const view = viewOf(B);
+    expect(entrustedHolderUid(view, "item-4")).toBe(C);
+    expect(entrustedHolderUid(view, "item-5")).toBe(A);
+    expect(entrustedHolderUid(view, "item-6")).toBe(A);
+    expect(entrustedHolderUid(view, "item-7")).toBeNull();
+    expect(entrustedHolderUid(view, "item-8")).toBeNull();
+    expect(entrustedHolderUid(viewOf(A), "item-5")).toBeNull();
+    expect(entrustedHolderUid(null, "item-4")).toBeNull();
+    expect(entrustedHolderUid(undefined, "item-4")).toBeNull();
+  });
+
+  it("holds an item no more once its user has dealt with it, before the server is told", () => {
+    // The purchase state deals with the item, and the change is not judged yet.
+    const leaving = viewOf(B, ["item-4"]);
+    expect(entrustedHolderUid(leaving, "item-4")).toBeNull();
+    expect(entrustedHolderUid(leaving, "item-5")).toBe(A);
+    // The server still holds the handoff as accepted: an edit that was made
+    // with the purchase is sent with the name of the holder.
+    expect(acceptedHolderUid(leaving, B, "item-4")).toBe(C);
+    // The device owes the server the "done": not held in trust any more.
+    const finishing = viewOf(B, [], { [received.handoffId]: 2 });
+    expect(entrustedHolderUid(finishing, "item-4")).toBeNull();
+    expect(acceptedHolderUid(finishing, B, "item-4")).toBe(C);
   });
 });
 

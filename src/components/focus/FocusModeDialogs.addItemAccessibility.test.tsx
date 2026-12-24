@@ -28,6 +28,7 @@ function AddItemDialogFocusHarness({ onClose }: { onClose: () => void }) {
           remarks: "",
           url: "",
           purchaseStatus: "Purchased",
+          addToExecuteList: false,
         }}
         setDialog={() => undefined}
         setForm={() => undefined}
@@ -66,6 +67,7 @@ describe("AddItemDialogView accessibility", () => {
           remarks: "スケブお願い",
           url: "https://example.com",
           purchaseStatus: "Purchased",
+          addToExecuteList: false,
         }}
         setDialog={vi.fn()}
         setForm={vi.fn()}
@@ -98,8 +100,9 @@ describe("AddItemDialogView accessibility", () => {
       ),
     );
 
-    expect(labels).toHaveLength(11);
-    expect(controls).toHaveLength(11);
+    // 「実行リストへ入れる」のチェックを含む。
+    expect(labels).toHaveLength(12);
+    expect(controls).toHaveLength(12);
     expect(new Set(controls.map((control) => control.id)).size).toBe(
       controls.length,
     );

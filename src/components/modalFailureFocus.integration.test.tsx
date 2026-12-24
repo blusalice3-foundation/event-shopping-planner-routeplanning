@@ -69,6 +69,7 @@ const addForm = {
   remarks: "",
   url: "",
   purchaseStatus: "Purchased" as const,
+  addToExecuteList: false,
 };
 const addDialog = (
   <AddItemDialogView

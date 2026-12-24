@@ -7,8 +7,10 @@ import {
   contentFieldsOf,
   decideItemOperation,
   diffItemChanges,
+  HOLDER_KEPT_RESTORED_FIELD_NAMES,
   isProtectionRaise,
   purchaseFieldsOf,
+  RESTORED_FIELD_NAMES,
   touchedItemChanges,
   withoutRaise,
   withPurchaseOf,
@@ -541,6 +543,24 @@ describe("the fields a device is restored from", () => {
       ),
     ).toBe(false);
     expect(changesRestoredFieldsOnly(change, null)).toBe(false);
+  });
+
+  // SHR-DEC-266：受け取って持っているitemでは、URLは、その端末が変える内容になる。
+  // 保護設定と取り込み元は、roomの値のまま。
+  it("leave the URL out for an item the device holds for another member", () => {
+    const on = fields();
+    const [urlOnly] = diffItemChanges(on, fields({ url: "x" }));
+    expect(changesRestoredFieldsOnly(urlOnly, on)).toBe(true);
+    expect(
+      changesRestoredFieldsOnly(urlOnly, on, HOLDER_KEPT_RESTORED_FIELD_NAMES),
+    ).toBe(false);
+    const [rest] = diffItemChanges(on, fields({ ...restored, url: on.url }));
+    expect(
+      changesRestoredFieldsOnly(rest, on, HOLDER_KEPT_RESTORED_FIELD_NAMES),
+    ).toBe(true);
+    expect(HOLDER_KEPT_RESTORED_FIELD_NAMES).toEqual(
+      RESTORED_FIELD_NAMES.filter((name) => name !== "url"),
+    );
   });
 });
 

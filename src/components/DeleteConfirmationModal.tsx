@@ -8,12 +8,15 @@ interface DeleteConfirmationModalProps {
   item: ShoppingItem;
   onConfirm: () => void;
   onCancel: () => void;
+  /** 対象のアイテムの下に足す注意（共有中に、ほかの人が回っているアイテムなど）。 */
+  note?: React.ReactNode;
 }
 
 const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
   item,
   onConfirm,
   onCancel,
+  note,
 }) => {
   const dialogRef = React.useRef<HTMLDivElement>(null);
   useModalFocusBoundary({ isOpen: true, dialogRef });
@@ -67,6 +70,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
             )}
           </div>
         </div>
+        {note}
         <div className="esp-dialog-actions mt-6 flex justify-end gap-4">
           <button
             onClick={onCancel}

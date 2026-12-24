@@ -9,10 +9,11 @@ import type { ExternalRoutePort } from "../../../app/ports/ExternalRoutePort";
 import type { ShoppingItem } from "../../../types/item";
 import { SharingError } from "../domain/errors";
 import type { SharingAvailability } from "../domain/featureGate";
-import type {
-  HandoffDocument,
-  HandoffOffer,
-  HandoffStep,
+import {
+  entrustedHolderUid,
+  type HandoffDocument,
+  type HandoffOffer,
+  type HandoffStep,
 } from "../domain/handoffs";
 import type { PauseDocument } from "../domain/pauses";
 import type {
@@ -313,6 +314,13 @@ export function createSharingBridge(
   const ownsItem = (eventName: string, itemId: string): boolean =>
     admitted.has(itemId) ||
     (roomOf(eventName)?.ownItemIds?.has(itemId) ?? false);
+  /**
+   * Whether this device's account holds the item for another member: it
+   * received it in a handoff, or took it over, and has not dealt with it
+   * (SHR-DEC-262, 267).
+   */
+  const holdsItem = (eventName: string, itemId: string): boolean =>
+    entrustedHolderUid(roomOf(eventName)?.handoffs, itemId) !== null;
   const endSync = (): void => {
     releaseSync?.();
     releaseSync = null;
@@ -464,6 +472,9 @@ export function createSharingBridge(
           role === "member" &&
             previous !== null &&
             ownsItem(eventName, previous.id),
+          role === "member" &&
+            previous !== null &&
+            holdsItem(eventName, previous.id),
         );
       },
       itemAdditionsBlockedReason(eventName, added) {

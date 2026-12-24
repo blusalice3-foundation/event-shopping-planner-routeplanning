@@ -45,6 +45,7 @@ import { SHARING_LIMITS } from "../features/sharing/domain/shareability";
 import { TAKEOVER_BATCH_LIMIT } from "../features/sharing/domain/takeovers";
 import {
   decideItemOperation,
+  type ItemOperation,
   type OperationDecision,
 } from "../features/sharing/domain/syncOperations";
 import type {
@@ -688,21 +689,57 @@ export function createFakeSharingWorld(
           // Beyond that the host writes everything; another member adds an
           // item of the app together with its own list, and changes or
           // deletes what it added itself, but not where an item came from.
-          if (!stopped && room.hostUid !== uid)
+          // Whoever holds an item for another member changes its content,
+          // but not its day and its protection level (SHR-DEC-262): the
+          // request names who the item is held from, and the handoff of
+          // that member and the item is the proof.
+          const heldBySender = (operation: ItemOperation): boolean => {
+            if (operation.heldFromUid === undefined) return false;
+            const record = handoffsOf(roomId).get(
+              handoffIdOf(operation.heldFromUid, operation.itemId),
+            );
+            return (
+              record !== undefined &&
+              record.itemId === operation.itemId &&
+              record.status === "accepted" &&
+              (record.kind === "give"
+                ? record.respondedByUid
+                : record.takerUid) === uid
+            );
+          };
+          if (!stopped)
             requested.forEach((operation, index) => {
               if (decisions[index].outcome !== "write") return;
               if (operation.kind === "purchase") return;
               const before = map.get(operation.itemId) ?? null;
+              const provenanceKept =
+                operation.kind === "content" &&
+                before !== null &&
+                operation.fields.source === before.fields.source &&
+                operation.fields.sheetIdentityFingerprint ===
+                  before.fields.sheetIdentityFingerprint;
+              // The host and whoever added the item leave the name of who
+              // it was held from as it is: they send none.
+              const named = operation.heldFromUid !== undefined;
               const allowed =
-                operation.kind === "create"
-                  ? added !== null &&
-                    operation.fields.source === "app" &&
-                    operation.fields.sheetIdentityFingerprint === null
-                  : before?.createdByUid === uid &&
-                    (operation.kind === "delete" ||
-                      (operation.fields.source === before.fields.source &&
-                        operation.fields.sheetIdentityFingerprint ===
-                          before.fields.sheetIdentityFingerprint));
+                room.hostUid === uid
+                  ? !named
+                  : operation.kind === "create"
+                    ? added !== null &&
+                      !named &&
+                      operation.fields.source === "app" &&
+                      operation.fields.sheetIdentityFingerprint === null
+                    : before?.createdByUid === uid
+                      ? !named &&
+                        (operation.kind === "delete" || provenanceKept)
+                      : provenanceKept &&
+                        before !== null &&
+                        operation.kind === "content" &&
+                        operation.fields.eventDate ===
+                          before.fields.eventDate &&
+                        operation.fields.protectionLevel ===
+                          before.fields.protectionLevel &&
+                        heldBySender(operation);
               if (!allowed) throw denied();
             });
           const { time, millis } = stamp();

@@ -1554,6 +1554,21 @@ describe("notices", () => {
     ]);
   });
 
+  // SHR-DEC-258：まとめて届いた削除は、「変更」にまとめず、削除として知らせる。
+  it("tells deletions that arrive together as deletions", async () => {
+    const a = host();
+    const b = member();
+    await clock.settle();
+    a.remove("a");
+    a.remove("b");
+    await clock.settle();
+    // Without execute lists on the device, nothing left one: the panel only.
+    expect(b.sync.getState().notices).toMatchObject([
+      { text: "ホストさんが2件のアイテムを削除しました。" },
+    ]);
+    expect(b.sync.getState().notices[0]?.announce).toBeUndefined();
+  });
+
   // SHR-DEC-146：循環クリックで購入状態を進めても、同じ人・同じアイテムのお知らせは、最後の1件だけを残す。
   it("keeps only the last of the statuses one member steps an item through", async () => {
     const a = host();

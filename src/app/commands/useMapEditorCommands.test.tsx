@@ -740,6 +740,78 @@ describe("useMapEditorCommands", () => {
     expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual([added.id]);
   });
 
+  // 追加の dialog の「実行リストへ入れる」（SHR-DEC-260）。チェックが無ければ、「未購入」の
+  // 品目は実行列へ入らない。チェックがあれば、その日の実行列へ入る。
+  it.each([
+    [undefined, false],
+    [{ addToExecuteList: false }, false],
+    [{ addToExecuteList: true }, true],
+  ] as const)(
+    "hands the add-to-execute option of a None item on (%j → in the execute list: %s)",
+    (options, entersExecuteList) => {
+      const harness = createHarness({
+        executeModeItems: { [EVENT]: { [DAY]: ["a1"] } },
+      });
+      const { result } = renderHarness(harness);
+      let focusResult:
+        | ReturnType<typeof result.current.handleAddItemFromFocusMode>
+        | undefined;
+      act(() => {
+        focusResult = result.current.handleAddItemFromFocusMode(
+          {
+            circle: "チェックの追加",
+            eventDate: DAY,
+            block: "D",
+            number: "04",
+            title: "",
+            price: null,
+            quantity: 1,
+            purchaseStatus: "None",
+            remarks: "",
+          },
+          options,
+        );
+      });
+      const added = harness.stores.eventLists[EVENT][3];
+      expect(added).toMatchObject({ circle: "チェックの追加" });
+      expect(added).not.toHaveProperty("addToExecuteList");
+      expect(focusResult).toMatchObject({ newItemId: added.id });
+      expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual(
+        entersExecuteList ? ["a1", added.id] : ["a1"],
+      );
+    },
+  );
+
+  // 共有中のイベントで追加が断られたときは、チェックを付けていても、実行列へ入れない。
+  it("leaves the execute list alone when a checked add was refused", () => {
+    const harness = createHarness({ isItemAddRefused: () => true });
+    harness.spies.setEventLists.mockImplementation(() => {});
+    const { result } = renderHarness(harness);
+    let focusResult:
+      | ReturnType<typeof result.current.handleAddItemFromFocusMode>
+      | undefined;
+    act(() => {
+      focusResult = result.current.handleAddItemFromFocusMode(
+        {
+          circle: "断られる追加",
+          eventDate: DAY,
+          block: "D",
+          number: "04",
+          title: "",
+          price: null,
+          quantity: 1,
+          purchaseStatus: "None",
+          remarks: "",
+        },
+        { addToExecuteList: true },
+      );
+    });
+    expect(focusResult).toBeUndefined();
+    expect(harness.spies.updateExecuteModeItems).not.toHaveBeenCalled();
+    expect(harness.stores.executeModeItems[EVENT][DAY]).toEqual([]);
+    expect(harness.stores.eventLists[EVENT]).toHaveLength(3);
+  });
+
   it("updates priority stores together and keeps changed execute groups adjacent", async () => {
     const items = [
       shoppingItem("x1", { block: "X", number: "09", priorityLevel: "none" }),

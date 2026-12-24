@@ -770,6 +770,11 @@ export function createFirebaseSharingApi(db: Firestore): SharingServerApi {
                 transaction.update(references[index], {
                   ...operation.fields,
                   ...management,
+                  // The edit of a member who holds the item for another
+                  // (SHR-DEC-262): who it is held from, for the rules.
+                  ...(operation.heldFromUid === undefined
+                    ? {}
+                    : { heldFromUid: operation.heldFromUid }),
                 });
               else
                 transaction.update(references[index], {

@@ -91,6 +91,7 @@ import type { ItemEntryScope } from "./app/ports/ItemEntryRulesPort";
 import {
   ItemEntryRulesContext,
   itemEntryRefusals,
+  itemEntryStandingOf,
 } from "./app/state/itemEntryRules";
 import { ItemEntryRefusalAnnouncer } from "./components/ItemEntryNotice";
 import {
@@ -168,6 +169,11 @@ import {
 import { usePurchaseStatusControlMode } from "./hooks/usePurchaseStatusControlMode";
 import { usePostEventDistributionCheck } from "./hooks/usePostEventDistributionCheck";
 import { useDeferredPhaseWalkOrder } from "./hooks/useDeferredPhaseWalkOrder";
+import {
+  TourSummaryProvider,
+  useTourSummaryController,
+} from "./features/tour-summary/TourSummaryContext";
+import { TourSummaryDialog } from "./features/tour-summary/components/TourSummaryDialog";
 import { useExecuteDeferredWalkOrder } from "./hooks/useExecuteDeferredWalkOrder";
 import { planExecuteDeferredWalkOrder } from "./utils/deferredPhaseWalkOrder";
 import { flattenExecutionPlacementItems } from "./utils/executionPlacement";
@@ -553,19 +559,23 @@ const App: React.FC = () => {
   }, [followedEventName, followedRole, memberAddState]);
   /**
    * 入口で止める理由があれば表示して true を返す。品目を指定した場合は、その品目を
-   * この端末の利用者が追加したかどうかで判定する（SHR-ADD-004）。
+   * この端末の利用者が追加したかどうか（SHR-ADD-004）と、受け取って持っているかどうか
+   * （内容の変更だけ。SHR-DEC-262）で判定する。
    */
   const refuseItemEntry = useCallback(
     (kind: "add" | "delete" | "content", itemId?: string): boolean => {
       if (!itemEntryScope) return false;
-      const own =
-        itemId !== undefined && (itemEntryScope.ownItems?.has(itemId) ?? false);
+      const standing = itemEntryStandingOf(itemEntryScope, itemId);
+      const own = standing === "own";
       const reason =
         kind === "add"
           ? itemEntryScope.rules.addBlockedReason
           : kind === "delete"
             ? itemEntryScope.rules.itemDeleteBlockedReason(own)
-            : itemEntryScope.rules.itemContentBlockedReason(own);
+            : itemEntryScope.rules.itemContentBlockedReason(
+                own,
+                standing === "held",
+              );
       if (reason === null) return false;
       itemEntryScope.refuse(reason);
       return true;
@@ -1093,6 +1103,16 @@ const App: React.FC = () => {
       }),
     [activeEventDate, activeEventName, dayModes],
   );
+
+  // 巡回を始めるときのサマリー（実行モード・集中モードへ切り替えたときに出す）。
+  const tourSummary = useTourSummaryController({
+    ready: isInitialized,
+    eventName: activeEventName,
+    dayKey: activeEventDate,
+    mode: currentMode,
+    items: executeColumnItems,
+    preferences: appRuntime.persistenceCommands,
+  });
 
   const {
     sessionKey: currentFocusSessionKey,
@@ -3914,9 +3934,12 @@ const App: React.FC = () => {
     </div>
   );
   const framedScreen = (
-    <UiVisibilityToggleProvider value={uiVisibilityToggle}>
-      {screen}
-    </UiVisibilityToggleProvider>
+    <TourSummaryProvider value={tourSummary.context}>
+      <UiVisibilityToggleProvider value={uiVisibilityToggle}>
+        {screen}
+      </UiVisibilityToggleProvider>
+      <TourSummaryDialog dialog={tourSummary.dialog} />
+    </TourSummaryProvider>
   );
   // 共有中のイベントでは、品目の行が「購入記録を最後に変えた人」を読めるようにする。
   // 機能フラグがOFFの版には入らない。

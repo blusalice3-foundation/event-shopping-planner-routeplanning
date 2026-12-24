@@ -31,12 +31,25 @@ export interface ItemEntryRules {
   readonly deleteBlockedReason: string | null;
   /**
    * The two questions above for one item. `own`: the user of this device
-   * added the item (`ItemEntryScope.ownItems`). `contentBlockedReason` and
-   * `deleteBlockedReason` are the answers for an item that is not the
-   * user's own.
+   * added the item (`ItemEntryScope.ownItems`). `held`: the user holds the
+   * item for somebody else (`ItemEntryOwnItems.holds`). `contentBlockedReason`
+   * and `deleteBlockedReason` are the answers for an item that is neither.
    */
-  itemContentBlockedReason(own: boolean): string | null;
+  itemContentBlockedReason(own: boolean, held?: boolean): string | null;
   itemDeleteBlockedReason(own: boolean): string | null;
+  /**
+   * Why this device may not change the day and the protection level of one
+   * item whose content it may change otherwise, or null. Asked for an item
+   * `itemContentBlockedReason` leaves open: the two stay with whoever added
+   * the item, also where somebody else holds it.
+   */
+  itemOwnerFieldsBlockedReason(own: boolean): string | null;
+  /**
+   * What a form says above its fields about such an item, where nothing has
+   * been refused yet: which of its fields are open. Absent, or null: the
+   * form shows `itemOwnerFieldsBlockedReason` there.
+   */
+  itemOwnerFieldsNote?(own: boolean): string | null;
   /**
    * Why this device may not give an item a day the event does not have yet
    * (it chooses among the days of the event instead), or null.
@@ -65,6 +78,12 @@ export interface ItemEntryRules {
  */
 export interface ItemEntryOwnItems {
   has(itemId: string): boolean;
+  /**
+   * Whether the user of this device holds the item for somebody else
+   * (sharing: received in a handoff, or taken over, and not dealt with yet).
+   * Absent where no item is held this way.
+   */
+  holds?(itemId: string): boolean;
   /** Calls `listener` when the answer for any item may have changed. */
   subscribe(listener: () => void): () => void;
 }

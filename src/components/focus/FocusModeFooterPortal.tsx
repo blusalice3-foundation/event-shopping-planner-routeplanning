@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import { SpaceNavigatorFooterButton } from "../../features/space-navigation/components/SpaceNavigatorFooterButton";
 import { useOptionalSpaceNavigator } from "../../features/space-navigation/SpaceNavigatorContext";
+import { useOptionalTourSummary } from "../../features/tour-summary/TourSummaryContext";
 import { StatusSlot } from "../../features/app-shell/statusSlots";
 import {
   FooterUiVisibilityToggle,
@@ -78,6 +79,26 @@ export function FocusModeFooterPortal({
   const spaceNavigator = useOptionalSpaceNavigator();
   const spaceNavigatorFooterEnabled = Boolean(
     spaceNavigator?.settings.footerButtonVisible,
+  );
+
+  const openTourSummary = useOptionalTourSummary()?.open ?? null;
+  const remainingCostContent = (
+    <>
+      {!compact && (
+        <span className="text-[0.875em] text-slate-500 dark:text-slate-400">
+          残りの合計:{" "}
+        </span>
+      )}
+      <span
+        className={
+          compact
+            ? "font-bold text-blue-600 dark:text-blue-400"
+            : "font-bold text-[1.25em] text-blue-600 dark:text-blue-400"
+        }
+      >
+        ¥{remainingCost.toLocaleString()}
+      </span>
+    </>
   );
 
   const rowRef = useRef<HTMLDivElement>(null);
@@ -237,22 +258,25 @@ export function FocusModeFooterPortal({
                 ? `/${executeItemsLength}`
                 : ` / ${executeItemsLength} 件購入済み`}
             </div>
-            <div className={compact ? "text-[0.875em]" : ""}>
-              {!compact && (
-                <span className="text-[0.875em] text-slate-500 dark:text-slate-400">
-                  残りの合計:{" "}
-                </span>
-              )}
-              <span
-                className={
-                  compact
-                    ? "font-bold text-blue-600 dark:text-blue-400"
-                    : "font-bold text-[1.25em] text-blue-600 dark:text-blue-400"
-                }
+            {/* 「残りの合計」を押すと、巡回のサマリーが開く。押せる範囲は、周りへ少し広げる
+                （見た目と並びは、押せないときと同じ）。 */}
+            {openTourSummary ? (
+              <button
+                type="button"
+                onClick={openTourSummary}
+                title="巡回のサマリーを表示"
+                aria-label={`残りの合計 ¥${remainingCost.toLocaleString()}、巡回のサマリーを表示`}
+                className={`relative rounded after:absolute after:-inset-2 after:content-[''] ${
+                  compact ? "text-[0.875em]" : ""
+                }`}
               >
-                ¥{remainingCost.toLocaleString()}
-              </span>
-            </div>
+                {remainingCostContent}
+              </button>
+            ) : (
+              <div className={compact ? "text-[0.875em]" : ""}>
+                {remainingCostContent}
+              </div>
+            )}
           </div>
           <div
             className={`col-start-3 row-start-1 flex flex-none items-center ${

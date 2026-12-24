@@ -24,9 +24,25 @@ export const MEMBER_ADD_REASON =
 /** SHR-ADD-004: a member deletes only what its own account added. */
 export const MEMBER_DELETE_REASON =
   "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。";
-/** SHR-ADD-004: a member changes the content only of what its own account added. */
+/**
+ * SHR-ADD-004, SHR-DEC-262: a member changes the content only of what its
+ * own account added, and of what it holds for another member.
+ */
 export const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人、そのアイテムを追加した人、そのアイテムが受託中・引継済の人だけができます。購入の状態、金額、備考は変更できます。";
+/**
+ * SHR-DEC-265, 266: whoever holds an item for another member changes neither
+ * its day nor its protection level. The refusal of such a change
+ * (SHR-DEC-270).
+ */
+export const HOLDER_OWNER_FIELDS_REASON =
+  "受託中・引継済のアイテムの参加日と保護設定は、変更できません。";
+/**
+ * What the form that edits a held item says above its fields: nothing has
+ * been refused there, so it says what is open (SHR-DEC-269, 270).
+ */
+export const HOLDER_OWNER_FIELDS_NOTE =
+  "受託中・引継済のアイテムです。参加日と保護設定のほかは、変更できます。";
 /** Shown where a member starts the update of the event from its sheet. */
 export const MEMBER_SHEET_UPDATE_REASON =
   "共有中のイベントでは、表からの「アイテム更新」は、共有を作成した人だけができます。";
@@ -76,12 +92,18 @@ export const memberAddBlockedReason = (
  * `sharedItemAdditionsBlockedReason`), and changes and deletes an item its
  * account added (`own`; SHR-ADD-004), but not where the item came from. A
  * device whose role is not known does none of this.
+ *
+ * Since `sharing-fs-v4` such a device also changes the content of an item it
+ * holds for another member (`held`: received in a handoff, or taken over,
+ * and not dealt with; SHR-DEC-262, 267), but neither the day nor the
+ * protection level of it (SHR-DEC-265, 266), and it does not delete it.
  */
 export function sharedItemChangeBlockedReason(
   role: SharingRole | null,
   previous: ShoppingItem | null,
   next: ShoppingItem | null,
   own = false,
+  held = false,
 ): string | null {
   if (role !== "host" && role !== "member" && (!previous || !next))
     return UNKNOWN_ROLE_REASON;
@@ -96,17 +118,23 @@ export function sharedItemChangeBlockedReason(
   if (previous) {
     const before = toSharedItemFields(previous);
     if (sharedItemFieldsEqual(before, after)) return null;
-    if (
-      role !== "host" &&
-      !sharedItemFieldsEqual(withPurchaseOf(before, after), after)
-    ) {
+    // What every member may change: the purchase record, with the raise of
+    // the protection level that goes with it.
+    const open = withPurchaseOf(before, after);
+    if (role !== "host" && !sharedItemFieldsEqual(open, after)) {
       if (role !== "member") return UNKNOWN_ROLE_REASON;
       if (
-        !own ||
+        (!own && !held) ||
         before.source !== after.source ||
         before.sheetIdentityFingerprint !== after.sheetIdentityFingerprint
       )
         return MEMBER_CONTENT_REASON;
+      if (
+        !own &&
+        (open.eventDate !== after.eventDate ||
+          open.protectionLevel !== after.protectionLevel)
+      )
+        return HOLDER_OWNER_FIELDS_REASON;
     }
   }
   // A value over a limit of the room is stopped here, not shortened.

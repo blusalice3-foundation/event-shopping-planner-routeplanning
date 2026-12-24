@@ -10,6 +10,7 @@ import {
 } from "../utils/purchaseQuantity";
 import { SpaceNavigatorFooterButton } from "../features/space-navigation/components/SpaceNavigatorFooterButton";
 import { useOptionalSpaceNavigator } from "../features/space-navigation/SpaceNavigatorContext";
+import { useOptionalTourSummary } from "../features/tour-summary/TourSummaryContext";
 import { StatusSlot } from "../features/app-shell/statusSlots";
 import {
   FooterUiVisibilityToggle,
@@ -141,14 +142,14 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
   const hasUiVisibilityToggle = useUiVisibilityToggle() !== null;
   const uiVisibilityToggle = <FooterUiVisibilityToggle className="h-10 w-10" />;
 
-  const remainingSummary = (
-    <div
-      className={
-        layoutMode === "smartphone"
-          ? "flex flex-wrap items-baseline gap-x-1 leading-5"
-          : ""
-      }
-    >
+  // 実行モードで参加日を開いている間は、「残りの合計」を押すと、巡回のサマリーが開く。
+  const openTourSummary = useOptionalTourSummary()?.open ?? null;
+  const remainingSummaryClass =
+    layoutMode === "smartphone"
+      ? "flex flex-wrap items-baseline gap-x-1 leading-5"
+      : "";
+  const remainingSummaryContent = (
+    <>
       <span
         className={
           layoutMode === "smartphone"
@@ -165,7 +166,20 @@ const SummaryBar: React.FC<SummaryBarProps> = ({
       >
         ¥{summary.remainingCost.toLocaleString()}
       </span>
-    </div>
+    </>
+  );
+  // 押せる範囲は、周りへ少し広げる（見た目と並びは、押せないときと同じ）。
+  const remainingSummary = openTourSummary ? (
+    <button
+      type="button"
+      onClick={openTourSummary}
+      title="巡回のサマリーを表示"
+      className={`relative rounded text-left after:absolute after:-inset-2 after:content-[''] ${remainingSummaryClass}`}
+    >
+      {remainingSummaryContent}
+    </button>
+  ) : (
+    <div className={remainingSummaryClass}>{remainingSummaryContent}</div>
   );
 
   return (

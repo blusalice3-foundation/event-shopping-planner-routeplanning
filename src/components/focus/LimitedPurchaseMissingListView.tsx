@@ -79,7 +79,7 @@ export function LimitedPurchaseMissingListView({
     ),
   );
   // 開いているイベントの入力の規則。購入予定量は品目の内容なので、変更できない端末がある。
-  // この端末の利用者が追加した品目は、変更できる（品目ごとに判定する）。
+  // この端末の利用者が追加した品目と、受け取って持っている品目は、変更できる（品目ごとに判定する）。
   const entryGate = useItemEntryGate();
   const entryScope = useItemEntryRules();
   const lockedItemIds = new Set(

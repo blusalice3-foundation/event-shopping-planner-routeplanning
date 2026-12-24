@@ -205,6 +205,52 @@ export const handoffReceiverUid = (handoff: HandoffDocument): string | null =>
       ? handoff.respondedByUid
       : handoff.takerUid;
 
+/**
+ * The member `uid` received the item from, by a handoff the server holds as
+ * accepted and not done; null when there is none. The server reads the
+ * handoff of that member and the item as the proof that `uid` may change the
+ * content of the item (protocol 3.5; SHR-DEC-262, 268): an edit that is sent
+ * names this member.
+ */
+export const acceptedHolderUid = (
+  view: Pick<RoomHandoffView, "acceptedByItem"> | null | undefined,
+  uid: string,
+  itemId: string,
+): string | null =>
+  view?.acceptedByItem
+    .get(itemId)
+    ?.find((handoff) => handoffReceiverUid(handoff) === uid)?.holderUid ?? null;
+
+const entrustedHolders = new WeakMap<
+  readonly HandoffDocument[],
+  ReadonlyMap<string, string>
+>();
+
+/**
+ * The member this device's account holds the item from, or null when it
+ * holds it from nobody: the item is one of those it received and has not
+ * dealt with (`entrusted`), and no change of this device's user that deals
+ * with it waits to be judged (`leaving`). While it holds the item, the
+ * account changes the content of an item it did not add, but not the day and
+ * not the protection level, and does not delete it (SHR-DEC-262 to 267). The
+ * screens and the check before saving ask this; what the server takes is
+ * told by `acceptedHolderUid`.
+ */
+export const entrustedHolderUid = (
+  view: Pick<RoomHandoffView, "entrusted" | "leaving"> | null | undefined,
+  itemId: string,
+): string | null => {
+  if (!view || view.leaving.has(itemId)) return null;
+  let holders = entrustedHolders.get(view.entrusted);
+  if (!holders) {
+    holders = new Map(
+      view.entrusted.map((handoff) => [handoff.itemId, handoff.holderUid]),
+    );
+    entrustedHolders.set(view.entrusted, holders);
+  }
+  return holders.get(itemId) ?? null;
+};
+
 /** The accounts a handoff names: the holder, the taker, whoever answered. */
 export const handoffParties = (handoff: HandoffDocument): string[] => [
   ...new Set(
@@ -641,6 +687,12 @@ export interface RoomHandoffView {
   /** Every open offer of the room, by item: for the mark of a row. */
   openByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
   /**
+   * Every accepted handoff of the room that is not dealt with, by item: who
+   * holds an item in trust or took it over, whoever that is. The
+   * confirmation of a deletion names them (SHR-DEC-259).
+   */
+  acceptedByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
+  /**
    * For each pause mark that stands: how much of the member's execute list
    * of that day is left, and how much of it nobody has taken over yet
    * (SHR-TAKE-004; protocol 5.12). Without the marks whose list this device
@@ -740,12 +792,23 @@ export function describeHandoffs(
   paused: (memberUid: string, dayKey: string) => boolean = () => false,
 ): Pick<
   RoomHandoffView,
-  "incoming" | "outgoing" | "entrusted" | "openByItem" | "takenOver"
+  | "incoming"
+  | "outgoing"
+  | "entrusted"
+  | "openByItem"
+  | "acceptedByItem"
+  | "takenOver"
 > {
   const ordered = [...usable].sort(byOpening);
   const openByItem = new Map<string, HandoffDocument[]>();
+  const acceptedByItem = new Map<string, HandoffDocument[]>();
   let takenOver: Map<string, Set<string>> | null = null;
   for (const handoff of ordered) {
+    if (handoff.status === "accepted") {
+      const list = acceptedByItem.get(handoff.itemId) ?? [];
+      list.push(handoff);
+      acceptedByItem.set(handoff.itemId, list);
+    }
     if (
       handoff.status === "accepted" &&
       (handoff.kind === "takeover"
@@ -779,6 +842,7 @@ export function describeHandoffs(
         finishing[handoff.handoffId] !== handoff.rowVersion,
     ),
     openByItem,
+    acceptedByItem,
     takenOver: takenOver ?? NO_TAKEN_OVER,
   };
 }

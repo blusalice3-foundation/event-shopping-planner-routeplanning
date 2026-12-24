@@ -41,6 +41,15 @@ export const PAUSE_BY_OTHERS_PRIVACY =
 export const ITEM_CREATOR_PRIVACY =
   "アイテムには、追加した人を区別する値が残ります。誰が追加したかは、参加者全員に、ニックネームで表示されます。";
 
+/**
+ * Whoever holds an item for another member (received in a handoff, or taken
+ * over) changes its content while holding it, but not the day and not the
+ * protection level, and does not delete it (SHR-DEC-262, 264 to 267). The
+ * user confirmed the wording (SHR-DEC-269).
+ */
+export const HOLDER_EDIT_PRIVACY =
+  "受け渡しや引き継ぎでアイテムを受け取った参加者は、持っている間、そのアイテムの内容を変更できます（参加日、保護設定、削除を除く）。";
+
 export const SIGN_IN_PRIVACY: PrivacyText = {
   lead: "共有を使うには、Google アカウントでのログインが必要です。",
   points: [
@@ -55,7 +64,8 @@ export const CREATE_ROOM_PRIVACY: PrivacyText = {
   points: [
     "共有されるもの: このイベントのすべてのアイテムの、サークル名、参加日、ブロック、番号、タイトル、数量、優先度、購入状態（買えた数を含む）、価格、備考、URL、保護設定、追加した方法（表から取り込んだか、アプリで追加したか）、表の行と照合するための値（短い符号で、表の内容そのものではありません）。マップとホールの設定。",
     "共有されないもの: この端末だけの表示の設定。",
-    `参加者は全員、購入状態、価格、備考を書き換えられます。参加者は、アイテムを 1 件ずつ追加でき（1 人 ${SHARING_LIMITS.memberAddedItemCount} 件まで）、自分が追加したアイテムの内容（URL と保護設定を含む）の変更と削除ができます。それ以外の、まとめての追加、ほかの人が追加したアイテムの削除と内容（URL と保護設定を含む）の変更ができるのは、共有を始めたあなただけです。保護設定が「保護なし」のアイテムは、誰かが購入を記録すると、自動で「削除のみ許可」になります。`,
+    `参加者は全員、購入状態、価格、備考を書き換えられます。参加者は、アイテムを 1 件ずつ追加でき（1 人 ${SHARING_LIMITS.memberAddedItemCount} 件まで）、自分が追加したアイテムの内容（URL と保護設定を含む）の変更と削除ができます。それ以外の、まとめての追加、ほかの人が追加したアイテムの削除と内容（URL と保護設定を含む）の変更ができるのは、次の場合を除いて、共有を始めたあなただけです。保護設定が「保護なし」のアイテムは、誰かが購入を記録すると、自動で「削除のみ許可」になります。`,
+    HOLDER_EDIT_PRIVACY,
     ITEM_CREATOR_PRIVACY,
     "このイベントを表（スプレッドシート）から作った場合は、表の URL、シート名、最後に取り込んだ日時も、サーバーに保存されます。あなたが別の端末で「アイテム更新」を続けるためのもので、他の参加者には見えません。運用者は、管理画面で見ることができます。",
     "参加者それぞれの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
@@ -78,6 +88,7 @@ export const JOIN_ROOM_PRIVACY: PrivacyText = {
     "ニックネームは、この共有の参加者全員に表示されます。本名など、個人を特定できる名前は避けてください。",
     "あなたが変えた購入状態、価格、備考は、参加者全員に届きます。誰が変えたかは、ニックネームで表示されます。",
     `あなたは、アイテムを 1 件ずつ追加できます（${SHARING_LIMITS.memberAddedItemCount} 件まで）。追加したアイテムは、参加者全員に届き、あなたが退出した後も共有に残ります。自分が追加したアイテムは、内容（URL と保護設定を含む）の変更と削除ができます。`,
+    HOLDER_EDIT_PRIVACY,
     ITEM_CREATOR_PRIVACY,
     "あなたの回る順番（実行列の並びと、ホールを回る順番）は、他の参加者から見えます。",
     PLACEMENT_MARK_PRIVACY,

@@ -21,6 +21,7 @@ import {
   patchServerDocument,
   resetServer,
   restoreEvent,
+  savedInStore,
   serverDocuments,
   syncIcon,
 } from "./sharingDevices";
@@ -32,7 +33,7 @@ import {
 
 const OTHER_NAME = "さんばん";
 const MEMBER_CONTENT_REASON =
-  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人、そのアイテムを追加した人、そのアイテムが受託中・引継済の人だけができます。購入の状態、金額、備考は変更できます。";
 const MEMBER_DELETE_REASON =
   "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。";
 const OWN_LIMIT_REASON =
@@ -345,6 +346,110 @@ test("a member adds an item from the list, changes and deletes it, and the other
   await host.context.close();
   await member.context.close();
   await other.context.close();
+});
+
+test("a member adds an item into its execute list with the check, and the host is told before deleting it", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+  const roomId = await roomIdOnServer();
+  const page = member.page;
+  const shot = (name: string) =>
+    page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+  /** The execute list of the first day, as the device has saved it. */
+  const savedExecuteList = async (): Promise<string[]> => {
+    for (const [key, value] of await savedInStore(page, "executeModeItems")) {
+      if (key.startsWith("[")) {
+        const [eventName, path] = JSON.parse(key) as [string, string[]];
+        if (eventName === EVENT && path.length === 1 && path[0] === "1日目")
+          return (value as string[] | null) ?? [];
+        continue;
+      }
+      const days = (value as Record<string, Record<string, unknown>> | null)?.[
+        EVENT
+      ];
+      if (days && "1日目" in days)
+        return (days["1日目"] as string[] | null) ?? [];
+    }
+    return [];
+  };
+
+  // The check is there, and is not set when the dialog opens (SHR-DEC-260).
+  await addButtons(page).first().click();
+  const add = addDialog(page);
+  const check = add.getByRole("checkbox", { name: "実行リストへ入れる" });
+  await expect(check).not.toBeChecked();
+  await expect(check).toBeEnabled();
+  await shot("01-add-dialog");
+  // "後回し" goes into the execute list whatever the check says: it is shown
+  // as set and cannot be changed. Back at "未購入" it is the user's again.
+  const status = add.getByRole("combobox", { name: "購入状態", exact: true });
+  await status.selectOption("Postpone");
+  await expect(check).toBeChecked();
+  await expect(check).toBeDisabled();
+  await shot("02-add-dialog-postpone");
+  await status.selectOption("None");
+  await expect(check).not.toBeChecked();
+  await expect(check).toBeEnabled();
+  // On a screen as narrow as a phone, the check is not cut off.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await check.scrollIntoViewIfNeeded();
+  const box = (await check.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  await shot("03-phone-add-dialog");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Added with the check, as "未購入": it is in the member's execute list.
+  await check.focus();
+  await page.keyboard.press("Space");
+  await expect(check).toBeChecked();
+  await add.getByLabel(/サークル名/).fill("回るサークル");
+  await add.getByRole("textbox", { name: "タイトル", exact: true }).fill("本");
+  await add.getByRole("button", { name: "リストに追加", exact: true }).click();
+  await expect(add).toBeHidden();
+  await confirmPlacementIfAsked(page);
+  const itemId = await addedItemId(roomId);
+  await expect
+    .poll(async () => (await savedExecuteList()).includes(itemId), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+  // It is among the items to buy, in the list where purchases are recorded:
+  // in the visit of the space it was added from, after the item there.
+  await expect(card(page, itemId)).toContainText("本");
+  await expect(page.getByText("サークル1 & 回るサークル")).toBeVisible();
+  await shot("04-added-to-execute-list");
+  await synced(page);
+
+  // The host knows whose execute list holds it, and is told before deleting
+  // it (SHR-DEC-259). "No" deletes nothing.
+  await showEveryItem(host.page);
+  await expect(card(host.page, itemId)).toContainText("回るサークル");
+  await expect
+    .poll(
+      async () => {
+        await requestDelete(host.page, itemId);
+        const confirm = host.page.getByRole("dialog", {
+          name: "アイテムを削除",
+        });
+        const text = await confirm
+          .getByTestId("sharing-delete-note")
+          .textContent({ timeout: 1000 })
+          .catch(() => null);
+        await confirm.getByRole("button", { name: "No", exact: true }).click();
+        await expect(confirm).toBeHidden();
+        return text;
+      },
+      { timeout: 60_000, intervals: [2000] },
+    )
+    .toBe(`⚠ このアイテムは、${MEMBER_NAME}さんの実行リストに入っています。`);
+  await expect(card(host.page, itemId)).toContainText("回るサークル");
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
 });
 
 test("a member adds from the add screen among the days of the event, and is refused once its 50 items are used", async ({

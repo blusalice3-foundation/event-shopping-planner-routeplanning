@@ -1,3 +1,4 @@
+import { AddItemExecuteListField } from "../AddItemExecuteListField";
 import { PriceQuickSelect } from "../PriceQuickSelect";
 import type React from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -72,6 +73,8 @@ type AddItemFormState = {
   remarks: string;
   url: string;
   purchaseStatus: "Purchased" | "Postpone" | "Late";
+  // 「実行リストへ入れる」のチェック（後回し・遅参は、チェックが無くても入る）。
+  addToExecuteList: boolean;
 };
 
 const formInputClass =
@@ -810,6 +813,14 @@ export function AddItemDialogView({
               labels={{ Purchased: "購入済", Postpone: "後回し", Late: "遅参" }}
             />
           </div>
+
+          <AddItemExecuteListField
+            purchaseStatus={form.purchaseStatus}
+            checked={form.addToExecuteList}
+            onChange={(checked) =>
+              setForm((prev) => ({ ...prev, addToExecuteList: checked }))
+            }
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <TextField
