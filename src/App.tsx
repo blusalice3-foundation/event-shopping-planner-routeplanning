@@ -91,6 +91,7 @@ import type { ItemEntryScope } from "./app/ports/ItemEntryRulesPort";
 import {
   ItemEntryRulesContext,
   itemEntryRefusals,
+  itemEntryStandingOf,
 } from "./app/state/itemEntryRules";
 import { ItemEntryRefusalAnnouncer } from "./components/ItemEntryNotice";
 import {
@@ -558,19 +559,23 @@ const App: React.FC = () => {
   }, [followedEventName, followedRole, memberAddState]);
   /**
    * 入口で止める理由があれば表示して true を返す。品目を指定した場合は、その品目を
-   * この端末の利用者が追加したかどうかで判定する（SHR-ADD-004）。
+   * この端末の利用者が追加したかどうか（SHR-ADD-004）と、受け取って持っているかどうか
+   * （内容の変更だけ。SHR-DEC-262）で判定する。
    */
   const refuseItemEntry = useCallback(
     (kind: "add" | "delete" | "content", itemId?: string): boolean => {
       if (!itemEntryScope) return false;
-      const own =
-        itemId !== undefined && (itemEntryScope.ownItems?.has(itemId) ?? false);
+      const standing = itemEntryStandingOf(itemEntryScope, itemId);
+      const own = standing === "own";
       const reason =
         kind === "add"
           ? itemEntryScope.rules.addBlockedReason
           : kind === "delete"
             ? itemEntryScope.rules.itemDeleteBlockedReason(own)
-            : itemEntryScope.rules.itemContentBlockedReason(own);
+            : itemEntryScope.rules.itemContentBlockedReason(
+                own,
+                standing === "held",
+              );
       if (reason === null) return false;
       itemEntryScope.refuse(reason);
       return true;

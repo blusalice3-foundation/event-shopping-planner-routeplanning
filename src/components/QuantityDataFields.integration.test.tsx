@@ -166,6 +166,7 @@ describe("quantity and synchronized field presentation", () => {
           remarks: "",
           url: "",
           purchaseStatus: "Purchased",
+          addToExecuteList: false,
         }}
         setDialog={vi.fn()}
         setForm={vi.fn()}

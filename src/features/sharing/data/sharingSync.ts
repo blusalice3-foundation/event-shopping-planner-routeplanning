@@ -26,7 +26,17 @@ import type {
   ExternalItemChanges,
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
-import type { PurchaseStanding } from "../domain/handoffs";
+import {
+  acceptedHolderUid,
+  entrustedHolderUid,
+  type PurchaseStanding,
+} from "../domain/handoffs";
+import {
+  itemDeletedNotice,
+  itemsAddedNotice,
+  itemsChangedNotice,
+  itemsDeletedNotice,
+} from "../domain/itemDeletionTexts";
 import { pauseOfDay } from "../domain/pauses";
 import { PAUSE_MEMBER_GONE_TEXT } from "../domain/pauseTexts";
 import {
@@ -79,8 +89,11 @@ import {
   applyItemChange,
   changesRestoredFieldsOnly,
   diffItemChanges,
+  HOLDER_KEPT_RESTORED_FIELD_NAMES,
+  isProtectionRaise,
   isValidSharedItem,
   purchaseFieldsOf,
+  RESTORED_FIELD_NAMES,
   touchedItemChanges,
   withoutRaise,
   withPurchaseOf,
@@ -128,7 +141,7 @@ import {
 import type { ItemOperationResult, SharingServerApi } from "./sharingServerApi";
 
 export const MEMBER_CONTENT_NOTICE =
-  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更・削除は、共有を作成した人と、そのアイテムを追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
+  "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人、そのアイテムを追加した人、そのアイテムが受託中・引継済の人（参加日と保護設定を除く）だけができます。削除は、共有を作成した人と、そのアイテムを追加した人だけができます。まとめての追加は、共有を作成した人だけができます。この端末の変更を元へ戻しました。";
 export const UNSHAREABLE_NOTICE =
   "共有できる範囲（文字数、数量、金額、件数）を超える変更があるため、送っていません。「要確認」で内容を確かめてください。";
 export const OFFLINE_CONTENT_NOTICE =
@@ -281,6 +294,13 @@ interface ItemSync {
  * failed) must not count against the member's 50 items for the whole session.
  */
 const ADMITTED_ADD_WAIT_MS = 60_000;
+/**
+ * How many edits of items this account holds for another member go in one
+ * request. The rules read one handoff for each, and a request may make them
+ * read 20 documents in all (protocol 6.3): the room, the server's switch and
+ * these.
+ */
+export const HELD_EDIT_BATCH_LIMIT = 10;
 
 interface Room {
   roomId: string;
@@ -364,6 +384,13 @@ interface Room {
   /** Who added each item the server holds, as last published. */
   creators: ReadonlyMap<string, string>;
   marksDirty: boolean;
+  /**
+   * Deletions by other members that arrived without a notice (the first
+   * reading after the app was opened, a reading of everything) while an
+   * execute list of this device held the item: told once the room is ready
+   * (SHR-DEC-272).
+   */
+  missedDeletions: ServerItemRecord[];
   lastConfirmedAt: number | null;
   /** The maps and routes of the room; null where they are not shared. */
   shared: MapRouteSession | null;
@@ -680,6 +707,7 @@ export function createSharingSync(
       | "replaceKey"
       | "own"
       | "pauseDayKey"
+      | "missed"
     >,
   ): void => {
     // The notices this one takes the place of go first, so that the last
@@ -1243,6 +1271,21 @@ export function createSharingSync(
       ? sync.server.createdByUid === room.uid
       : room.admitted.has(sync.itemId);
   /**
+   * Whether this device's account holds the item for another member: it
+   * received the item in a handoff, or took it over, and has not dealt with
+   * it (SHR-DEC-262, 267). While it does, a member who is not the host
+   * changes the content of an item it did not add, but not the day and not
+   * the protection level, and does not delete it.
+   */
+  const holds = (room: Room, itemId: string): boolean =>
+    entrustedHolderUid(room.handoffs?.view(), itemId) !== null;
+  /**
+   * The member the server takes the item as held from by this account, or
+   * null: an edit of the item's content that is sent names this member.
+   */
+  const heldFrom = (room: Room, itemId: string): string | null =>
+    acceptedHolderUid(room.handoffs?.view(), room.uid, itemId);
+  /**
    * How many items the account has added to the room, deleted ones and
    * those on their way included (SHR-ADD-005). The member document holds the
    * list; an add of this session may not be in it yet.
@@ -1294,12 +1337,17 @@ export function createSharingSync(
    *   room) is not sent.
    * - A change or a delete: of an item the account added itself. Where the
    *   item came from stays as it is; the rules refuse a change of it.
+   * - A change of an item the account holds for another member (`held`;
+   *   SHR-DEC-262): not a delete, and neither the day nor the protection
+   *   level (SHR-DEC-265, 266). The raise of the level that goes with a
+   *   purchase is no change of it here: it travels with the purchase record.
    */
   const memberMayChange = (
     room: Room,
     sync: ItemSync,
     base: ItemState,
     local: ItemState,
+    held: boolean,
   ): boolean => {
     if (base === null)
       return (
@@ -1307,11 +1355,17 @@ export function createSharingSync(
         local.source === "app" &&
         room.admitted.has(sync.itemId)
       );
+    const provenanceKept =
+      local !== null &&
+      local.source === base.source &&
+      local.sheetIdentityFingerprint === base.sheetIdentityFingerprint;
+    if (owns(room, sync)) return local === null || provenanceKept;
     return (
-      owns(room, sync) &&
-      (local === null ||
-        (local.source === base.source &&
-          local.sheetIdentityFingerprint === base.sheetIdentityFingerprint))
+      held &&
+      provenanceKept &&
+      local.eventDate === base.eventDate &&
+      (local.protectionLevel === base.protectionLevel ||
+        isProtectionRaise(base, local))
     );
   };
   const attend = (
@@ -1321,10 +1375,11 @@ export function createSharingSync(
     device: ItemState,
     changes: readonly ItemFieldChange[],
   ): void => {
-    // What this device may send again: everything on the host's device and
-    // for an item the account added itself, the purchase record otherwise.
+    // What this device may send again: everything on the host's device, for
+    // an item the account added itself and for one it holds for another
+    // member; the purchase record otherwise.
     const sendable =
-      room.role === "host" || owns(room, sync)
+      room.role === "host" || owns(room, sync) || holds(room, sync.itemId)
         ? changes
         : changes.filter((change) => change.kind === "purchase");
     room.attention.set(sync.itemId, {
@@ -1379,6 +1434,9 @@ export function createSharingSync(
    * about (SHR-DEV-003). Neither is, on a device that is not the host's, a
    * difference in the fields a device is restored from (SHR-DEV-002): there
    * the room's values stand, except for an item the account added itself.
+   * For an item the account holds for another member, the URL is the
+   * device's to change as well (SHR-DEC-266); the rest of those fields is
+   * the room's.
    */
   const serverHolds = (
     room: Room,
@@ -1387,11 +1445,17 @@ export function createSharingSync(
   ): boolean => {
     const server = serverState(sync);
     const all = room.role === "host" || owns(room, sync);
+    const roomFields = holds(room, sync.itemId)
+      ? HOLDER_KEPT_RESTORED_FIELD_NAMES
+      : RESTORED_FIELD_NAMES;
     return sameState(
       applyChanges(
         server,
         changes
-          .filter((change) => all || !changesRestoredFieldsOnly(change, server))
+          .filter(
+            (change) =>
+              all || !changesRestoredFieldsOnly(change, server, roomFields),
+          )
           .map(withoutRaise),
       ),
       server,
@@ -1456,6 +1520,9 @@ export function createSharingSync(
     local: ItemState,
   ): void => {
     let changes = diffItemChanges(base, local);
+    // Asked before the change of the purchase state is counted below: an
+    // edit that also deals with the item is still one of its holder.
+    const held = room.role !== "host" && holds(room, sync.itemId);
     if (base !== null && local !== null) {
       // What the user changed now: from the state the item was last put to
       // in this session (the server may hold an older one for a while, so a
@@ -1476,13 +1543,14 @@ export function createSharingSync(
         room.handoffs?.purchaseChanged(sync.itemId, before, after);
       }
     }
-    // A device that is not the host's sends the purchase record, its own add
-    // and the changes of what it added (`sharing-fs-v3`); those go the way
-    // of the host's changes below.
+    // A device that is not the host's sends the purchase record, its own add,
+    // the changes of what it added (`sharing-fs-v3`) and the changes of what
+    // it holds for another member (`sharing-fs-v4`); those go the way of the
+    // host's changes below.
     const whole =
       room.role === "host" ||
       (changes.some((change) => change.kind !== "purchase") &&
-        memberMayChange(room, sync, base, local));
+        memberMayChange(room, sync, base, local, held));
     if (!whole) {
       const purchases = changes.filter((change) => change.kind === "purchase");
       if (purchases.length !== changes.length) {
@@ -2097,22 +2165,40 @@ export function createSharingSync(
                 room.items.get(itemId)?.queued[0]
               )?.kind === "create",
           );
+    let heldEdits = 0;
     for (const itemId of alone === undefined ? room.active : [alone]) {
       const sync = room.items.get(itemId);
       if (!sync) {
         room.active.delete(itemId);
         continue;
       }
-      if (!sync.inflight) {
-        const next = sync.queued.shift();
-        if (!next) {
-          room.active.delete(itemId);
-          continue;
-        }
-        next.expectedVersion = next.kind === "create" ? 0 : sync.view.version;
-        sync.inflight = next;
+      const coming = sync.inflight ?? sync.queued[0];
+      if (!coming) {
+        room.active.delete(itemId);
+        continue;
       }
-      operations.push(sync.inflight);
+      // The edit of an item this account holds for another member names who
+      // it is held from, as it is at this moment: the rules read that handoff
+      // (SHR-DEC-262, 268). Each is one more document for the rules of the
+      // request, so only so many go at once (protocol 6.3); the rest follows
+      // with the next request.
+      const from =
+        coming.kind === "content" && room.role !== "host" && !owns(room, sync)
+          ? heldFrom(room, itemId)
+          : null;
+      if (from !== null && heldEdits >= HELD_EDIT_BATCH_LIMIT) continue;
+      if (!sync.inflight) {
+        sync.queued.shift();
+        coming.expectedVersion =
+          coming.kind === "create" ? 0 : sync.view.version;
+        sync.inflight = coming;
+      }
+      if (from === null) delete coming.heldFromUid;
+      else {
+        coming.heldFromUid = from;
+        heldEdits += 1;
+      }
+      operations.push(coming);
       if (operations.length >= limit) break;
     }
     if (!operations.length) {
@@ -2224,14 +2310,77 @@ export function createSharingSync(
   const nameOf = (room: Room, uid: string): string =>
     room.members.find((member) => member.uid === uid)?.nickname ??
     "ほかのメンバー";
-  const announce = (
+  /** A change of another member that arrived, as the notices tell it. */
+  interface ArrivedChange {
+    record: ServerItemRecord;
+    before: ServerItemRecord | null;
+    /**
+     * The item was deleted while an execute list of this device held it: the
+     * notice says so, on the screen as well (SHR-DEC-257).
+     */
+    held: boolean;
+    /**
+     * It arrived without a notice, while the app was closed: the screen says
+     * it when the event opens (SHR-DEC-272).
+     */
+    missed?: boolean;
+  }
+  // An item that left this device's execute list is said on the screen too.
+  const leftOwnList = (room: Room, missed = false) => ({
+    roomId: room.roomId,
+    announce: true,
+    ...(missed ? { missed: true } : {}),
+  });
+  const announceOne = (
     room: Room,
-    changed: Array<{
-      record: ServerItemRecord;
-      before: ServerItemRecord | null;
-    }>,
+    uid: string,
+    name: string,
+    { record, before, held, missed }: ArrivedChange,
   ): void => {
-    const byAuthor = new Map<string, typeof changed>();
+    const label = labelOf(record.fields);
+    const kind = record.lastOperationKind;
+    const status = record.fields.purchaseStatus;
+    if (kind === "delete") {
+      notify(
+        itemDeletedNotice(name, label, held),
+        "info",
+        held ? leftOwnList(room, missed) : undefined,
+      );
+      return;
+    }
+    if (kind !== "purchase") {
+      notify(
+        kind === "create"
+          ? `${name}さんが「${label}」を追加しました。`
+          : `${name}さんが「${label}」の内容を変更しました。`,
+        "info",
+      );
+      return;
+    }
+    if (!before || before.fields.purchaseStatus !== status) {
+      // Stepping an item through the statuses leaves one notice, the last
+      // (SHR-DEC-146).
+      notify(
+        `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+        "info",
+        {
+          replaceKey: `purchase-status:${room.roomId}:${record.itemId}:${uid}`,
+        },
+      );
+      return;
+    }
+    // The status is the same: the count bought of a limited item is told as
+    // such, not as "the price or the memo" (SHR-DEC-145).
+    const bought = record.fields.limitedPurchasedQuantity;
+    notify(
+      bought !== null && bought !== before.fields.limitedPurchasedQuantity
+        ? `${name}さんが「${label}」の購入数を ${bought}/${record.fields.quantity} に変更しました。`
+        : `${name}さんが「${label}」の金額またはメモを変更しました。`,
+      "info",
+    );
+  };
+  const announce = (room: Room, changed: readonly ArrivedChange[]): void => {
+    const byAuthor = new Map<string, ArrivedChange[]>();
     for (const entry of changed) {
       const list = byAuthor.get(entry.record.updatedByUid) ?? [];
       list.push(entry);
@@ -2239,60 +2388,81 @@ export function createSharingSync(
     }
     for (const [uid, entries] of byAuthor) {
       const name = nameOf(room, uid);
-      if (entries.length > 1) {
-        notify(
-          `${name}さんが${entries.length}件のアイテムを変更しました。`,
-          "info",
-        );
-        continue;
-      }
-      const { record, before } = entries[0];
-      const label = labelOf(record.fields);
-      const kind = record.lastOperationKind;
-      const status = record.fields.purchaseStatus;
-      if (kind !== "purchase") {
-        notify(
-          kind === "delete"
-            ? `${name}さんが「${label}」を削除しました。`
-            : kind === "create"
-              ? `${name}さんが「${label}」を追加しました。`
-              : `${name}さんが「${label}」の内容を変更しました。`,
-          "info",
-        );
-        continue;
-      }
-      if (!before || before.fields.purchaseStatus !== status) {
-        // Stepping an item through the statuses leaves one notice, the last
-        // (SHR-DEC-146).
-        notify(
-          `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
-          "info",
-          {
-            replaceKey: `purchase-status:${room.roomId}:${record.itemId}:${uid}`,
-          },
-        );
-        continue;
-      }
-      // The status is the same: the count bought of a limited item is told as
-      // such, not as "the price or the memo" (SHR-DEC-145).
-      const bought = record.fields.limitedPurchasedQuantity;
-      notify(
-        bought !== null && bought !== before.fields.limitedPurchasedQuantity
-          ? `${name}さんが「${label}」の購入数を ${bought}/${record.fields.quantity} に変更しました。`
-          : `${name}さんが「${label}」の金額またはメモを変更しました。`,
-        "info",
+      // What arrived together is summed up by what was done: a deletion is
+      // not told as a change (SHR-DEC-258).
+      const deleted = entries.filter(
+        (entry) => entry.record.lastOperationKind === "delete",
       );
+      const added = entries.filter(
+        (entry) => entry.record.lastOperationKind === "create",
+      );
+      const other = entries.filter(
+        (entry) =>
+          entry.record.lastOperationKind !== "delete" &&
+          entry.record.lastOperationKind !== "create",
+      );
+      if (deleted.length > 1) {
+        const heldCount = deleted.filter((entry) => entry.held).length;
+        notify(
+          itemsDeletedNotice(name, deleted.length, heldCount),
+          "info",
+          heldCount > 0
+            ? leftOwnList(
+                room,
+                deleted.some((entry) => entry.missed),
+              )
+            : undefined,
+        );
+      }
+      if (added.length > 1)
+        notify(itemsAddedNotice(name, added.length), "info");
+      if (other.length > 1)
+        notify(itemsChangedNotice(name, other.length), "info");
+      for (const group of [deleted, added, other])
+        if (group.length === 1) announceOne(room, uid, name, group[0]);
     }
+  };
+  /**
+   * What arrives without a notice says nothing of the changes of others, with
+   * one exception: an item that was deleted while an execute list of this
+   * device held it. The user finds the list shorter, so it is told as soon as
+   * the room is ready and the names of its members are known, with the words
+   * of a deletion that arrives while the app is open (SHR-DEC-272).
+   */
+  const tellMissedDeletions = (room: Room): void => {
+    if (!room.ready || !room.membersKnown || !room.missedDeletions.length)
+      return;
+    const missed = room.missedDeletions;
+    room.missedDeletions = [];
+    announce(
+      room,
+      missed.map((record) => ({
+        record,
+        before: null,
+        held: true,
+        missed: true,
+      })),
+    );
   };
   const itemsArrived = (
     room: Room,
     records: readonly ServerItemRecord[],
     quiet: boolean,
   ): void => {
-    const changed: Array<{
-      record: ServerItemRecord;
-      before: ServerItemRecord | null;
-    }> = [];
+    const changed: ArrivedChange[] = [];
+    // What this device's execute lists hold before the records are applied:
+    // a deleted item leaves them with the reconciling below. Read once, and
+    // only when another member deleted something.
+    let ownLists: ReadonlySet<string> | null | undefined;
+    const heldHere = (itemId: string): boolean => {
+      if (ownLists === undefined) {
+        const lists = dependencies.shared?.application.readEventMaps(
+          room.eventName,
+        )?.executeModeItems;
+        ownLists = lists ? new Set(Object.values(lists).flat()) : null;
+      }
+      return ownLists?.has(itemId) ?? false;
+    };
     for (const record of records) {
       const sync = itemOf(room, record.itemId);
       const before = sync.server;
@@ -2301,8 +2471,12 @@ export function createSharingSync(
       room.marksDirty = true;
       // The room knows the item: whose it is, the server says from now on.
       forgetAdmitted(room, record.itemId);
-      if (merged === "newer" && !quiet && record.updatedByUid !== room.uid)
-        changed.push({ record, before });
+      if (merged === "newer" && record.updatedByUid !== room.uid) {
+        const held =
+          record.lastOperationKind === "delete" && heldHere(record.itemId);
+        if (!quiet) changed.push({ record, before, held });
+        else if (held) room.missedDeletions.push(record);
+      }
       if (!room.ready) continue;
       const local = localState(room.lastSeen.get(record.itemId));
       const attention = room.attention.get(record.itemId);
@@ -2321,6 +2495,7 @@ export function createSharingSync(
       reconcile(room, sync, local);
     }
     if (changed.length) announce(room, changed);
+    tellMissedDeletions(room);
     // An item that arrived or was deleted gets or loses its mark.
     if (records.length) schedulePlacements(room);
     // A handoff of an item that arrived is used, one of a deleted item not.
@@ -2347,6 +2522,7 @@ export function createSharingSync(
     room.members = members;
     room.membersKnown = true;
     room.marksDirty = true;
+    tellMissedDeletions(room);
     contacted(room);
     // The routes of whoever joined are followed, those of whoever left not.
     if (
@@ -2513,6 +2689,7 @@ export function createSharingSync(
           attend(room, sync, attention.kind, local, heldChanges(sync, local));
         reconcile(room, sync, local);
       }
+      tellMissedDeletions(room);
     }
     if (!room.sendDelay) {
       room.quotaUntil = null;
@@ -2736,6 +2913,7 @@ export function createSharingSync(
       marks: new Map(),
       creators: new Map(),
       marksDirty: false,
+      missedDeletions: [],
       lastConfirmedAt: null,
       shared: null,
       hostState: null,

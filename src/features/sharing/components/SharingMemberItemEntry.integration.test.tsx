@@ -35,6 +35,8 @@ import ShoppingItemCard from "../../../components/ShoppingItemCard";
 import ShoppingList from "../../../components/ShoppingList";
 import type { ShoppingItem } from "../../../types/item";
 import {
+  HOLDER_OWNER_FIELDS_NOTE,
+  HOLDER_OWNER_FIELDS_REASON,
   MEMBER_ADD_OWN_LIMIT_REASON,
   MEMBER_ADD_ROOM_LIMIT_REASON,
   MEMBER_ADD_UNREADY_REASON,
@@ -71,8 +73,12 @@ const MINE = item("mine");
 const NO_SELECTION = new Set<string>();
 const HOSTS = item("hosts");
 
+/** An item of the host's that the member received, or took over, and holds. */
+const HELD = item("held", { protectionLevel: "none" });
+
 const own = (...ids: string[]): ItemEntryOwnItems => ({
   has: (itemId) => ids.includes(itemId),
+  holds: (itemId) => itemId === "held",
   subscribe: () => () => {},
 });
 const addedBy = (itemId: string): string | null =>
@@ -143,6 +149,42 @@ describe("a row of the list on a member's device (SHR-ADD-004)", () => {
     expect(
       screen.getByRole("combobox", { name: "購入予定数量" }),
     ).toBeEnabled();
+  });
+
+  // SHR-DEC-262、266：受け取って持っている品目は、数量を変えられる。保護設定は変えられない。
+  it("opens the quantity of an item the member holds, and not its protection level", () => {
+    const scope = memberScope();
+    const onUpdate = vi.fn();
+    renderIn(scope, card(HELD, onUpdate));
+    expect(
+      screen.getByRole("combobox", { name: "購入予定数量" }),
+    ).toBeEnabled();
+    expect(screen.queryByTestId("quantity-locked")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "保護なし" }));
+    expect(scope.refuse).toHaveBeenCalledExactlyOnceWith(
+      HOLDER_OWNER_FIELDS_REASON,
+    );
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("changes the protection level of the member's own item, and not of another's", () => {
+    const mine = memberScope();
+    const onUpdate = vi.fn();
+    const first = renderIn(
+      mine,
+      card({ ...MINE, protectionLevel: "none" }, onUpdate),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保護なし" }));
+    expect(mine.refuse).not.toHaveBeenCalled();
+    expect(onUpdate).toHaveBeenCalledOnce();
+    first.unmount();
+
+    const others = memberScope();
+    renderIn(others, card({ ...HOSTS, protectionLevel: "none" }));
+    fireEvent.click(screen.getByRole("button", { name: "保護なし" }));
+    expect(others.refuse).toHaveBeenCalledExactlyOnceWith(
+      MEMBER_CONTENT_REASON,
+    );
   });
 
   // 誰が追加したかは、編集のdialogにだけ出す（SHR-ADD-009）。行には、印を足さない。
@@ -234,6 +276,36 @@ describe("the edit dialog on a member's device (SHR-ADD-004, SHR-ADD-009)", () =
     expect(screen.getByRole("textbox", { name: "購入金額" })).toBeEnabled();
   });
 
+  // SHR-DEC-262、265：受け取って持っている品目は、内容を変えられる。参加日だけは閉じたまま。
+  it("opens the content of an item the member holds, and keeps its day closed with the reason", async () => {
+    const onSave = vi.fn();
+    renderIn(memberScope(), dialog(HELD, { onSave }));
+    expect(screen.getByTestId("item-content-lock-note")).toHaveTextContent(
+      HOLDER_OWNER_FIELDS_NOTE,
+    );
+    expect(screen.getByLabelText(/サークル名/)).toBeEnabled();
+    for (const name of ["タイトル", "ブロック", "ナンバー", "URL"])
+      expect(screen.getByRole("textbox", { name })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: "数量" })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: "優先度" })).toBeEnabled();
+    // The day is shown as it is, and is not a choice.
+    expect(screen.queryByRole("combobox", { name: "参加日" })).toBeNull();
+    const day = screen.getByRole("textbox", { name: "参加日" });
+    expect(day).toBeDisabled();
+    expect(day).toHaveValue("1日目");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "ナンバー" }), {
+      target: { value: "21a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      id: "held",
+      number: "21a",
+      eventDate: "1日目",
+    });
+  });
+
   it("leaves the host's dialog as it was, with who added the item", () => {
     renderIn(hostScope(), dialog(MINE));
     expect(screen.queryByTestId("item-content-lock-note")).toBeNull();
@@ -273,6 +345,17 @@ describe("the planned quantity on a member's device", () => {
     expect(planned).not.toHaveAttribute("readonly");
     fireEvent.change(planned, { target: { value: "4" } });
     expect(planned).toHaveValue("4");
+    expect(view.queryByTestId("item-content-lock-note")).toBeNull();
+  });
+
+  it("is the member's to change for an item it holds", () => {
+    renderIn(memberScope(), dialog("held"));
+    const view = within(screen.getByRole("dialog"));
+    const planned = view.getByRole("textbox", { name: "購入予定量" });
+    expect(planned).not.toHaveAttribute("readonly");
+    fireEvent.change(planned, { target: { value: "4" } });
+    expect(planned).toHaveValue("4");
+    // The dialog has no field of the day: nothing to explain.
     expect(view.queryByTestId("item-content-lock-note")).toBeNull();
   });
 
@@ -629,6 +712,87 @@ describe("what a form asks about one item", () => {
       </output>
     );
   }
+  function OwnerFields({ itemId }: { itemId?: string }): ReactElement {
+    const gate = useItemEntryGate(itemId);
+    return (
+      <>
+        <output data-testid="owner-fields">
+          {gate.ownerFieldsBlockedReason ?? "open"}
+        </output>
+        <output data-testid="owner-fields-note">
+          {gate.ownerFieldsNote ?? "none"}
+        </output>
+      </>
+    );
+  }
+
+  // SHR-DEC-262、265、266：持っている品目は、内容は開き、参加日と保護設定は閉じる。
+  it("opens the content of an item the member holds, and not its day", () => {
+    const shown = (
+      itemId?: string,
+      scope: ItemEntryScope | null = memberScope(),
+    ) => {
+      const view = renderIn(
+        scope,
+        <>
+          <Gate itemId={itemId} />
+          <OwnerFields itemId={itemId} />
+        </>,
+      );
+      const answer = [
+        screen.getByTestId("gate").textContent?.split("|")[0],
+        screen.getByTestId("owner-fields").textContent,
+      ];
+      view.unmount();
+      return answer;
+    };
+    expect(shown("held")).toEqual(["open", HOLDER_OWNER_FIELDS_REASON]);
+    expect(shown("mine")).toEqual(["open", "open"]);
+    expect(shown("hosts")).toEqual([
+      MEMBER_CONTENT_REASON,
+      MEMBER_CONTENT_REASON,
+    ]);
+    // A form of a new item asks about no item that exists.
+    expect(shown()).toEqual([MEMBER_CONTENT_REASON, "open"]);
+    expect(shown("held", hostScope())).toEqual(["open", "open"]);
+    expect(shown("held", null)).toEqual(["open", "open"]);
+    // The closed rules of a member open nothing, held or not.
+    expect(
+      shown("held", {
+        rules: sharedItemEntryRules("member"),
+        refuse: vi.fn(),
+        ownItems: own("mine"),
+      }),
+    ).toEqual([MEMBER_CONTENT_REASON, MEMBER_CONTENT_REASON]);
+  });
+
+  // SHR-DEC-270：編集の画面の上の説明は、断る文とは別の文。内容が閉じているitemには、出さない
+  // （内容を断る文が出る）。
+  it("says above the fields of a held item what is open, apart from the refusal", () => {
+    const note = (
+      itemId?: string,
+      scope: ItemEntryScope | null = memberScope(),
+    ) => {
+      const view = renderIn(scope, <OwnerFields itemId={itemId} />);
+      const answer = screen.getByTestId("owner-fields-note").textContent;
+      view.unmount();
+      return answer;
+    };
+    expect(note("held")).toBe(HOLDER_OWNER_FIELDS_NOTE);
+    expect(note("mine")).toBe("none");
+    expect(note("hosts")).toBe("none");
+    expect(note()).toBe("none");
+    expect(note("held", hostScope())).toBe("none");
+    expect(note("held", null)).toBe("none");
+    // Rules that say nothing of their own for the note: the reason stands in.
+    const plain = memberScope();
+    expect(
+      note("held", {
+        ...plain,
+        rules: { ...plain.rules, itemOwnerFieldsNote: undefined },
+      }),
+    ).toBe(HOLDER_OWNER_FIELDS_REASON);
+  });
 
   it("opens the content for the member's own item only", () => {
     const first = renderIn(memberScope(), <Gate itemId="mine" />);
@@ -655,6 +819,7 @@ describe("what a form asks about one item", () => {
     const scope = memberScope();
     expect(entryItemContentLocked(scope, "mine")).toBe(false);
     expect(entryItemContentLocked(scope, "hosts")).toBe(true);
+    expect(entryItemContentLocked(scope, "held")).toBe(false);
     expect(entryItemContentLocked(hostScope(), "mine")).toBe(false);
     expect(entryItemContentLocked(null, "hosts")).toBe(false);
     // The closed rules of a member take every item as another's.

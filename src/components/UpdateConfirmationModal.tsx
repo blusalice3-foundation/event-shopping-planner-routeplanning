@@ -29,6 +29,8 @@ interface UpdateConfirmationModalProps {
   pendingPurchasedQuantityChanges?: PendingPurchasedQuantityChange[];
   limitedPurchaseQuantityConflicts?: LimitedPurchaseQuantityConflict[];
   nextSource?: SpreadsheetSource;
+  /** 削除の一覧の下に足す注意（共有中に、ほかの人が回っているアイテムなど）。 */
+  deleteNote?: React.ReactNode;
   onConfirm: (options: EventUpdateApplyOptions) => void;
   onCancel: () => void;
 }
@@ -48,6 +50,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
   nextSource,
   csvReview,
   sheetImport,
+  deleteNote,
   onConfirm,
   onCancel,
 }) => {
@@ -180,6 +183,7 @@ const UpdateConfirmationModal: React.FC<UpdateConfirmationModalProps> = ({
                     <li>...他 {itemsToDelete.length - 5}件</li>
                   )}
                 </ul>
+                {deleteNote}
               </div>
             )}
 

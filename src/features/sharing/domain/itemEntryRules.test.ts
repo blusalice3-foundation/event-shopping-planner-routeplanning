@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  HOLDER_OWNER_FIELDS_NOTE,
+  HOLDER_OWNER_FIELDS_REASON,
   MEMBER_ADD_OWN_LIMIT_REASON,
   MEMBER_ADD_REASON,
   MEMBER_ADD_ROOM_LIMIT_REASON,
@@ -198,10 +200,55 @@ describe("sharedItemEntryRules", () => {
   // SHR-ADD-004：断る文は、ほかの人が追加した品目についての文として読める。
   it("words the refusals of the content and the deletion for another's item", () => {
     expect(MEMBER_CONTENT_REASON).toBe(
-      "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人と、そのアイテムを追加した人だけができます。購入の状態、金額、備考は変更できます。",
+      "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人、そのアイテムを追加した人、そのアイテムが受託中・引継済の人だけができます。購入の状態、金額、備考は変更できます。",
     );
     expect(MEMBER_DELETE_REASON).toBe(
       "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。",
+    );
+  });
+
+  // SHR-DEC-262、265、266：受け取って持っている品目は、内容を変えられる。参加日と保護設定、
+  // 削除は、追加した人と共有を作成した人だけ。
+  it("opens the content of an item the member holds, but not its day, its protection level and its deletion", () => {
+    for (const state of [
+      "open",
+      "own-limit",
+      "room-limit",
+      "unready",
+    ] as const) {
+      const rules = sharedItemEntryRules("member", state);
+      expect(rules.itemContentBlockedReason(false, true)).toBeNull();
+      expect(rules.itemContentBlockedReason(false, false)).toBe(
+        MEMBER_CONTENT_REASON,
+      );
+      expect(rules.itemContentBlockedReason(false)).toBe(MEMBER_CONTENT_REASON);
+      expect(rules.itemOwnerFieldsBlockedReason(false)).toBe(
+        HOLDER_OWNER_FIELDS_REASON,
+      );
+      expect(rules.itemOwnerFieldsBlockedReason(true)).toBeNull();
+      // 編集の画面の上の説明は、断る文とは別の文（SHR-DEC-270）。
+      expect(rules.itemOwnerFieldsNote?.(false)).toBe(HOLDER_OWNER_FIELDS_NOTE);
+      expect(rules.itemOwnerFieldsNote?.(true)).toBeNull();
+      expect(rules.itemDeleteBlockedReason(false)).toBe(MEMBER_DELETE_REASON);
+    }
+    expect(
+      sharedItemEntryRules("host").itemOwnerFieldsBlockedReason(false),
+    ).toBeNull();
+    // 入口を閉じた端末と、役割が分からない端末では、持っていても開かない。
+    expect(
+      sharedItemEntryRules("member").itemContentBlockedReason(false, true),
+    ).toBe(MEMBER_CONTENT_REASON);
+    expect(
+      sharedItemEntryRules(null).itemContentBlockedReason(false, true),
+    ).toBe(UNKNOWN_ROLE_REASON);
+    expect(sharedItemEntryRules(null).itemOwnerFieldsBlockedReason(false)).toBe(
+      UNKNOWN_ROLE_REASON,
+    );
+    expect(HOLDER_OWNER_FIELDS_REASON).toBe(
+      "受託中・引継済のアイテムの参加日と保護設定は、変更できません。",
+    );
+    expect(HOLDER_OWNER_FIELDS_NOTE).toBe(
+      "受託中・引継済のアイテムです。参加日と保護設定のほかは、変更できます。",
     );
   });
 
@@ -211,6 +258,8 @@ describe("sharedItemEntryRules", () => {
       MEMBER_ADD_REASON,
       MEMBER_DELETE_REASON,
       MEMBER_CONTENT_REASON,
+      HOLDER_OWNER_FIELDS_REASON,
+      HOLDER_OWNER_FIELDS_NOTE,
       MEMBER_SHEET_UPDATE_REASON,
       MEMBER_NEW_DAY_REASON,
       UNKNOWN_ROLE_REASON,

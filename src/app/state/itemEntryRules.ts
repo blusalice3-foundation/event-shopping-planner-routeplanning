@@ -35,26 +35,80 @@ export const useItemEntryRules: () => ItemEntryScope | null =
 
 const noSubscription = (): (() => void) => () => {};
 
-function useOwnedFromScope(itemId: string | null): boolean {
-  const ownItems = useContext(ItemEntryRulesContext)?.ownItems;
-  const read = (): boolean =>
-    ownItems !== undefined && itemId !== null && ownItems.has(itemId);
+/**
+ * How the user of this device stands to an item of the open event. `own`:
+ * the user added it (sharing: a member changes and deletes such an item).
+ * `held`: the user holds it for somebody else (sharing: a member changes its
+ * content, but not its day and its protection level, and does not delete
+ * it). `other`: neither, and everywhere without rules.
+ */
+export type ItemEntryStanding = "own" | "held" | "other";
+
+/** The same, read when it is asked for (no screen is drawn again for it). */
+export const itemEntryStandingOf = (
+  scope: ItemEntryScope | null,
+  itemId: string | null | undefined,
+): ItemEntryStanding => {
+  const ownItems = scope?.ownItems;
+  if (ownItems === undefined || itemId === null || itemId === undefined)
+    return "other";
+  return ownItems.has(itemId)
+    ? "own"
+    : ownItems.holds?.(itemId)
+      ? "held"
+      : "other";
+};
+
+function useStandingFromScope(itemId: string | null): ItemEntryStanding {
+  const scope = useContext(ItemEntryRulesContext);
+  const read = (): ItemEntryStanding => itemEntryStandingOf(scope, itemId);
   return useSyncExternalStore(
-    ownItems?.subscribe ?? noSubscription,
+    scope?.ownItems?.subscribe ?? noSubscription,
     read,
     read,
   );
 }
-const useNeverOwned = (): boolean => false;
+const useNoStanding = (): ItemEntryStanding => "other";
+
+/**
+ * How the user of this device stands to the item (`ItemEntryStanding`). The
+ * row that reads it is drawn again only when the answer for its own item
+ * changes.
+ */
+export const useItemEntryStanding: (
+  itemId: string | null,
+) => ItemEntryStanding = ITEM_ENTRY_RULES_BUILT_IN
+  ? useStandingFromScope
+  : useNoStanding;
 
 /**
  * Whether the user of this device added the item (`ItemEntryScope.ownItems`;
  * sharing: a member changes and deletes such an item). False without rules
- * and where no item counts as the user's own. The row that reads it is drawn
- * again only when the answer for its own item changes.
+ * and where no item counts as the user's own.
  */
-export const useItemEntryOwned: (itemId: string | null) => boolean =
-  ITEM_ENTRY_RULES_BUILT_IN ? useOwnedFromScope : useNeverOwned;
+export const useItemEntryOwned = (itemId: string | null): boolean =>
+  useItemEntryStanding(itemId) === "own";
+
+const NO_CONTENT_REASONS = Object.freeze({ content: null, ownerFields: null });
+
+/**
+ * Why the user may not change the content of the item, and why not its day
+ * and its protection level, by how the user stands to it. Null: no rules, or
+ * the change is open.
+ */
+export const itemEntryContentReasons = (
+  scope: ItemEntryScope | null,
+  standing: ItemEntryStanding,
+): { content: string | null; ownerFields: string | null } => {
+  const rules = scope?.rules;
+  if (!rules) return NO_CONTENT_REASONS;
+  const own = standing === "own";
+  const content = rules.itemContentBlockedReason(own, standing === "held");
+  return {
+    content,
+    ownerFields: content ?? rules.itemOwnerFieldsBlockedReason(own),
+  };
+};
 
 /**
  * The last refusal shown as the application's notice, for a screen reader.
@@ -99,6 +153,18 @@ export const itemEntryRefusals = {
 export interface ItemEntryGate {
   /** Why the content of the item cannot be changed here, or null. */
   readonly contentBlockedReason: string | null;
+  /**
+   * Why the day and the protection level of the item cannot be changed here,
+   * or null. Set whenever the content is closed, and also for an item whose
+   * content is open because the user holds it for somebody else.
+   */
+  readonly ownerFieldsBlockedReason: string | null;
+  /**
+   * What the form says above its fields about an item whose content is open
+   * and whose day and protection level are not, or null (also where the
+   * content is closed: `contentBlockedReason` is shown then).
+   */
+  readonly ownerFieldsNote: string | null;
   /** Why the hall of the item cannot be chosen here, or null. */
   readonly mapLayoutBlockedReason: string | null;
   /**
@@ -172,18 +238,20 @@ export function entryRefused(
 /**
  * The same for one item: its content or its deletion. `own`: the user of
  * this device added the item (`useItemEntryOwned`, or `scope.ownItems`).
+ * `held`: the user holds it for somebody else (`useItemEntryStanding`).
  */
 export function entryItemRefused(
   scope: ItemEntryScope | null,
   kind: "delete" | "content",
   own: boolean,
+  held = false,
 ): boolean {
   if (!scope) return false;
   return !shown(
     scope,
     kind === "delete"
       ? scope.rules.itemDeleteBlockedReason(own)
-      : scope.rules.itemContentBlockedReason(own),
+      : scope.rules.itemContentBlockedReason(own, held),
   );
 }
 
@@ -196,31 +264,42 @@ export function entryItemContentLocked(
   scope: ItemEntryScope | null,
   itemId: string,
 ): boolean {
-  if (!scope) return false;
   return (
-    scope.rules.itemContentBlockedReason(
-      scope.ownItems?.has(itemId) ?? false,
-    ) !== null
+    itemEntryContentReasons(scope, itemEntryStandingOf(scope, itemId))
+      .content !== null
   );
 }
 
 /**
  * `itemId`: the item the form changes. Its content is open to the user who
- * added it (`useItemEntryOwned`). A form that changes no item that exists
- * (the form that adds one) leaves it out.
+ * added it, and to the user who holds it for somebody else
+ * (`useItemEntryStanding`). A form that changes no item that exists (the
+ * form that adds one) leaves it out: nothing of the new item is closed to
+ * whoever adds it.
  */
 export function useItemEntryGate(itemId: string | null = null): ItemEntryGate {
   const scope = useItemEntryRules();
   const rules = scope?.rules ?? null;
-  const own = useItemEntryOwned(itemId);
+  const standing = useItemEntryStanding(itemId);
   const [notice, setNotice] = useState<string | null>(null);
   const settle = useCallback((reason: string | null): boolean => {
     setNotice(reason);
     return reason === null;
   }, []);
-  return useMemo(
-    () => ({
-      contentBlockedReason: rules?.itemContentBlockedReason(own) ?? null,
+  return useMemo(() => {
+    const own = standing === "own";
+    const reasons =
+      itemId === null
+        ? NO_CONTENT_REASONS
+        : itemEntryContentReasons(scope, standing);
+    return {
+      contentBlockedReason:
+        rules?.itemContentBlockedReason(own, standing === "held") ?? null,
+      ownerFieldsBlockedReason: reasons.ownerFields,
+      ownerFieldsNote:
+        reasons.content !== null || reasons.ownerFields === null
+          ? null
+          : (rules?.itemOwnerFieldsNote?.(own) ?? reasons.ownerFields),
       mapLayoutBlockedReason: rules?.mapLayoutBlockedReason ?? null,
       newDayBlockedReason: rules?.newDayBlockedReason ?? null,
       notice: rules ? notice : null,
@@ -236,7 +315,6 @@ export function useItemEntryGate(itemId: string | null = null): ItemEntryGate {
         const value = wholeNumber(text);
         return settle(value === null ? null : rules.quantityRefusal(value));
       },
-    }),
-    [rules, own, notice, settle],
-  );
+    };
+  }, [scope, rules, itemId, standing, notice, settle]);
 }

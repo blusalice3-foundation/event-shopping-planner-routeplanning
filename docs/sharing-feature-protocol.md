@@ -383,6 +383,38 @@ roomの状態によらない）。
 - memberの端末が、`content`と`delete`を送るのは、`createdByUid`が自分のitemだけである。`source`と
   `sheetIdentityFingerprint`を変える変更は、送らずに、serverの内容へ戻す。
 
+`sharing-fs-v4`で加えるfield（2026-12-24決定。rulesとclientは、同じ日に作った。`SHR-DEC-262`、
+`264`〜`268`）:
+
+- `heldFromUid: string`（任意。1〜128文字）。itemを受け取って持っている人（受け渡しで受け取った人、
+  引き継いだ人）が、内容を変える書込に付ける。受け渡しの記録（3.13）の持ち主（`holderUid`）のuidで
+  ある。rulesが、どの記録を根拠にする書込かを知るためのfieldで、権利を与えるものではない。
+
+制約（`sharing-fs-v4`。上の「`content`または`delete`の更新は、次のどちらかの場合に通る」へ、3つ目を
+足す）:
+
+- `heldFromUid`は、持たなくてよい（今までの文書は、そのまま通る）。持つ場合は、1〜128文字の文字列で
+  あること。
+- 作成では、持てない。hostの`content`／`delete`の更新、作成者の`content`／`delete`の更新、`purchase`の
+  更新では、変えられない（前の値が残る。無ければ、無いまま）。
+- 持っている人による`content`の更新（`SHR-DEC-262`）: hostでも作成者でもないactive memberの更新は、
+  次を全部満たすときに通る。
+  - `lastOperationKind`が`content`である（`delete`は通らない）。
+  - 更新の後の`heldFromUid`が指す記録（`handoffs/{heldFromUid}_{itemId}`）があり、その`itemId`がこの
+    itemで、`status`が`accepted`で、受け取った人が本人である（`kind`が`give`なら`respondedByUid`、
+    `take`と`takeover`なら`takerUid`）。
+  - `eventDate`、`protectionLevel`、`source`、`sheetIdentityFingerprint`を変えない（`SHR-DEC-265`、
+    `266`）。購入の記録と`purchaseUpdatedByUid`、`purchaseUpdatedAt`、`createdByUid`を変えない（hostの
+    `content`の更新と同じ）。
+  - 変えられるのは、`circle`、`block`、`number`、`title`、`quantity`、`priorityLevel`、`url`である。
+- 記録が`accepted`でなくなった後（`done`、`cancelled`、開き直し、削除）は、通らない（`SHR-DEC-267`）。
+  文書に残った`heldFromUid`は、その後の更新の根拠にならない（rulesは、毎回、記録を読む）。別の人が
+  同じitemを持って内容を変えると、その人の書込の値に置き換わる。
+- `kind`は、区別しない（`give`、`take`、`takeover`のどれで受け取っていても、同じ範囲である。
+  `SHR-DEC-264`）。対象のitemも、区別しない（表から登録したitemでも、通る）。
+- `purchase`の更新での、`protectionLevel`の`deletable`への引き上げは、今までと同じである（持っている
+  人にも通る）。
+
 ### 3.6 `sharingInvites/{inviteId}`
 
 文書IDが招待秘密である。招待秘密は、serverではhash化しない（Cloud Functionsがなく、rulesでは
@@ -1240,6 +1272,29 @@ memberによるitemの追加と、作成者による変更・削除（`sharing-f
   （控えの記録ごと消す）。
 - outboxは、購入の記録だけのままである（4.3）。追加は、outboxへ入れない。
 
+itemを持っている人による、内容の変更（`sharing-fs-v4`。2026-12-24決定。`SHR-DEC-262`、`264`〜`268`。
+文書の制約は3.5。client（`data/sharingSync.ts`、`data/firebaseSharingApi.ts`）のとおり）:
+
+- 「持っている」の判定は、2つある。端末の判定（画面、保存の前の検査、送る変更を作るとき）は、
+  「受託アイテム」と同じである。自分が受け取った`accepted`の記録があり、用を済ませていない
+  （`RoomHandoffView.entrusted`にあり、`leaving`に無い。`SHR-DEC-267`）。送るときの判定は、serverが
+  `accepted`として持つ記録である（`acceptedByItem`）。端末のほうが、厳しい。
+- 送る変更を作るとき: hostでも作成者でもないmemberの端末は、持っているitemの内容の違いを、`content`と
+  して送る。参加日、保護設定（購入の記録に伴う、自動の引き上げを除く）、取り込み元を変える違いと、
+  削除は、今までどおり、送らずに、serverの内容へ戻す（お知らせを出す）。URLだけの違いも、持っている
+  itemでは、送る（持っていないitemでは、今までどおり、何も言わずに戻す。`SHR-DEV-002`）。
+- 同じ保存で、内容を変え、用を済ませる購入状態（購入済、売切、欠席）にした場合は、内容の変更も送る
+  （持っているかどうかを、その保存の購入の記録を数える前に見る）。
+- 送るとき: `content`の操作へ、`heldFromUid`（そのitemの、自分が受け取った`accepted`の記録の
+  `holderUid`）を付ける。送るたびに、付け直す（送り直しの間に記録が変わっていれば、付けない）。hostと
+  作成者の操作には、付けない。clientは、付いていれば、itemの文書の`heldFromUid`へ書く。
+- 1回の要求に入れる、持っている人の`content`は、10件までとする（rulesが、1件ごとに記録を1つ読むため。
+  6.3）。残りは、次の要求で送る。
+- 書込が断られたとき（記録が先に`done`になった、返された、消えた、など）は、今の拒否と同じである
+  （serverの内容へ戻し、「要確認」の種類`failed`として示す）。同じ保存の購入の記録と、記録を`done`に
+  する書込が先に届いた場合に、起こりうる（設計20.13）。
+- offlineではqueueしない（hostと同じ。`SHR-OFF-001`）。
+
 ### 5.6 memberの最終確認時刻
 
 - 各memberは、画面を開いている間だけ、自分のmember文書の`lastSeenAt`を2分ごとに更新する
@@ -1855,6 +1910,20 @@ emulator上で、少なくとも次が拒否されることを試験する。
   外れた後に返すこと、返した記録を別の人が引き継ぐこと、中断した人が受け取っていた申し出を、
   引き継いだ人が`done`にすること、今の`give`と`take`の遷移（4.5）が変わらず通ること。
 
+`sharing-fs-v4`で足すnegative test（その2。2026-12-24決定。rulesと試験は、同じ日に作った。
+`firebase/tests/rules-item-holders.test.mjs`）。上の「他人のitemの内容の変更と削除」は、「持っていない
+他人のitemの内容の変更と、他人のitemの削除」に改める。
+
+- 持っている人の更新（3.5）: `heldFromUid`を付けない更新、別の人を指す`heldFromUid`、別のitemの記録を
+  指すこと（IDの末尾が同じitemを含む）、`open`・`declined`・`cancelled`・`done`の記録、渡した側の人・
+  当事者でない人・退出した人による更新、参加日・保護設定・`source`・`sheetIdentityFingerprint`・
+  `createdByUid`の変更、購入の記録を混ぜた`content`、削除、server gateがOFFのとき、削除済みのitem。
+  hostと作成者の更新、`purchase`の更新、作成での`heldFromUid`の書き込みと書き換え。
+- 通ることを確かめるもの: `give`で受け取った人（名指し、「誰でも」）、`take`で受け取った人、
+  `takeover`で引き継いだ人（表から登録したitem、`holderKept`がtrueの記録を含む）、受け取った人から
+  さらに引き継いだ人。購入の記録の更新と、それに伴う保護設定の引き上げ。次に持った人の更新で、
+  `heldFromUid`が置き換わること。`heldFromUid`が残った文書への、hostと作成者の更新。
+
 ### 6.3 rulesの制約
 
 公式文書で確認した内容:
@@ -1975,6 +2044,22 @@ M2で、protocolどおりのrules（`firebase/firestore.rules`）と試験（`fi
   申し出の削除を入れることは、段10で作り、同じく、emulatorのこのrulesで確かめた
   （`roomService.emulator.test.ts`。memberが、もう無い申し出を退出の書込に入れたときに断られることと、
   読み直してやり直すと通ることを含む）。
+
+持っている人による内容の更新（`sharing-fs-v4`。3.5）のrulesについて、emulatorで確かめた内容
+（2026-12-24。`npm run test:sharing-rules`、`npm run test:sharing-client`）:
+
+- 6.2の、その2のnegative testと、許可側が、期待どおりに拒否される／通る。
+- この更新が参照するのは、room文書、`sharingConfig/runtime`、受け渡しの記録の3つである。記録は、
+  itemごとに別の文書なので、1つのtransactionに入れた件数だけ、参照が増える。上限は合計20回なので、
+  clientは、1回の要求に、この更新を10件までしか入れない（5.5）。10件を1つの書込で送ると通り
+  （参照は12文書）、20件では拒否される（22文書）ことを、rulesの試験で確かめた。clientが10件ずつに
+  分けることは、試験用のserver（`src/test/sharingFakeServer.ts`）で確かめた。
+- hostと作成者の更新、`purchase`の更新が参照する文書は、今までと同じである（記録を読まない）。
+
+持っている人による内容の更新について、確かめていないもの:
+
+- 実際のFirestoreでの動作（test用projectへ、このrulesを置いていない）。
+- 参照の上限にちょうど当たる件数（18件と19件の境）。clientは10件までなので、確かめていない。
 
 ## 7. 冪等性と結果不明
 

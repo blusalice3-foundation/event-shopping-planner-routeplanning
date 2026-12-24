@@ -1,6 +1,7 @@
 import { buildExecutionPlacementVisitKey as buildExecutionVisitProjectionKey } from "../../../utils/executionPlacement";
 import { normalizeItemOptionalFields } from "../../../utils/itemOptionalFields";
 import { recordEntry } from "../../../utils/ownRecord";
+import type { FocusModeAddItemOptions } from "../../../types/focus";
 import type {
   ExecuteModeItems,
   ItemSource,
@@ -134,6 +135,13 @@ export interface AddItemFromFocusModeResult {
   mergedIntoVisitItemIds?: string[];
 }
 
+/** 追加するときの購入状態が、チェックが無くても実行リストへ入るものか（後回し・遅参）。 */
+export function addedItemAlwaysEntersExecuteList(
+  purchaseStatus: PurchaseStatus | undefined,
+): boolean {
+  return purchaseStatus === "Postpone" || purchaseStatus === "Late";
+}
+
 /**
  * フォーカスモードからの新規アイテム追加。
  */
@@ -141,6 +149,7 @@ export function computeAddItemFromFocusMode(
   items: ShoppingItem[],
   newItem: Omit<ShoppingItem, "id"> & { purchaseStatus?: PurchaseStatus },
   executeModeItems: ExecuteModeItems,
+  options?: FocusModeAddItemOptions,
 ): AddItemFromFocusModeResult {
   const purchaseStatus = newItem.purchaseStatus || "None";
 
@@ -158,7 +167,10 @@ export function computeAddItemFromFocusMode(
   let placement: AddItemFromFocusModeResult["placement"];
   let mergedIntoVisitItemIds: string[] | undefined;
 
-  if (purchaseStatus === "Postpone" || purchaseStatus === "Late") {
+  if (
+    options?.addToExecuteList ||
+    addedItemAlwaysEntersExecuteList(purchaseStatus)
+  ) {
     const dayName =
       findExecutionDayBucketKey(
         Object.keys(executeModeItems),

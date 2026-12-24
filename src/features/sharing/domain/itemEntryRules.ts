@@ -16,6 +16,8 @@ import type {
 } from "../../../app/ports/ItemEntryRulesPort";
 import type { SharingRole } from "../types";
 import {
+  HOLDER_OWNER_FIELDS_NOTE,
+  HOLDER_OWNER_FIELDS_REASON,
   MEMBER_ADD_REASON,
   MEMBER_BULK_ADD_REASON,
   MEMBER_CONTENT_REASON,
@@ -69,6 +71,7 @@ const HOST_RULES: ItemEntryRules = Object.freeze({
   bulkAddBlockedReason: null,
   deleteBlockedReason: null,
   itemContentBlockedReason: allowed,
+  itemOwnerFieldsBlockedReason: allowed,
   itemDeleteBlockedReason: allowed,
   newDayBlockedReason: null,
   sheetUpdateBlockedReason: null,
@@ -85,6 +88,7 @@ const MEMBER_RULES: ItemEntryRules = Object.freeze({
   bulkAddBlockedReason: MEMBER_ADD_REASON,
   deleteBlockedReason: MEMBER_DELETE_REASON,
   itemContentBlockedReason: () => MEMBER_CONTENT_REASON,
+  itemOwnerFieldsBlockedReason: () => MEMBER_CONTENT_REASON,
   itemDeleteBlockedReason: () => MEMBER_DELETE_REASON,
   newDayBlockedReason: MEMBER_NEW_DAY_REASON,
   sheetUpdateBlockedReason: MEMBER_SHEET_UPDATE_REASON,
@@ -97,6 +101,7 @@ const UNKNOWN_ROLE_RULES: ItemEntryRules = Object.freeze({
   bulkAddBlockedReason: UNKNOWN_ROLE_REASON,
   deleteBlockedReason: UNKNOWN_ROLE_REASON,
   itemContentBlockedReason: () => UNKNOWN_ROLE_REASON,
+  itemOwnerFieldsBlockedReason: () => UNKNOWN_ROLE_REASON,
   itemDeleteBlockedReason: () => UNKNOWN_ROLE_REASON,
   newDayBlockedReason: UNKNOWN_ROLE_REASON,
   sheetUpdateBlockedReason: UNKNOWN_ROLE_REASON,
@@ -107,8 +112,10 @@ const UNKNOWN_ROLE_RULES: ItemEntryRules = Object.freeze({
 /**
  * A member's device with what `sharing-fs-v3` lets it do (SHR-ADD-001 to
  * SHR-ADD-005): it adds one item at a time while the room can take it, and
- * changes and deletes the items its account added. One object per state of
- * the room, made once: adding an item makes no new rules.
+ * changes and deletes the items its account added. Since `sharing-fs-v4` it
+ * also changes the content of an item it holds for another member, but not
+ * the day and the protection level of it (SHR-DEC-262, 265, 266). One object
+ * per state of the room, made once: adding an item makes no new rules.
  */
 const memberAddingRules = (state: MemberAddState): ItemEntryRules =>
   Object.freeze({
@@ -116,8 +123,12 @@ const memberAddingRules = (state: MemberAddState): ItemEntryRules =>
     addBlockedReason: memberAddBlockedReason(state),
     bulkAddBlockedReason: MEMBER_BULK_ADD_REASON,
     deleteBlockedReason: MEMBER_DELETE_REASON,
-    itemContentBlockedReason: (own: boolean) =>
-      own ? null : MEMBER_CONTENT_REASON,
+    itemContentBlockedReason: (own: boolean, held = false) =>
+      own || held ? null : MEMBER_CONTENT_REASON,
+    itemOwnerFieldsBlockedReason: (own: boolean) =>
+      own ? null : HOLDER_OWNER_FIELDS_REASON,
+    itemOwnerFieldsNote: (own: boolean) =>
+      own ? null : HOLDER_OWNER_FIELDS_NOTE,
     itemDeleteBlockedReason: (own: boolean) =>
       own ? null : MEMBER_DELETE_REASON,
     newDayBlockedReason: MEMBER_NEW_DAY_REASON,

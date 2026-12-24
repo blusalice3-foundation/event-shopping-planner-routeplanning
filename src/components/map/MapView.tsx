@@ -164,6 +164,7 @@ interface MapViewProps {
     item: Omit<ShoppingItem, "id"> & {
       purchaseStatus?: import("../../types/item").PurchaseStatus;
     },
+    options?: import("../../types/focus").FocusModeAddItemOptions,
   ) => void;
   onAddToExecuteListAtPosition?: (
     itemId: string,

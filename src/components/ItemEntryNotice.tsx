@@ -60,10 +60,20 @@ export const ItemEntryNotice: React.FC<{
   gate: ItemEntryGate;
   /** Whether the form has fields of the item's content. */
   showContentLock?: boolean;
-}> = ({ gate, showContentLock = false }) => (
+  /**
+   * Whether the form has the field of the item's day: where that field alone
+   * is closed and the rest of the content is open, the note then says so.
+   */
+  showOwnerFieldsLock?: boolean;
+}> = ({ gate, showContentLock = false, showOwnerFieldsLock = false }) => (
   <>
     {showContentLock && (
-      <ItemContentLockNote reason={gate.contentBlockedReason} />
+      <ItemContentLockNote
+        reason={
+          gate.contentBlockedReason ??
+          (showOwnerFieldsLock ? gate.ownerFieldsNote : null)
+        }
+      />
     )}
     {ITEM_ENTRY_RULES_BUILT_IN && gate.notice !== null && (
       <p

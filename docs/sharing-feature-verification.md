@@ -2247,6 +2247,83 @@ account、test用project、Androidの実機での確認は、段8で、別の承
     `transfer` 84件が通過で、記録の検証も、全群で通った。値は、引き継ぎの計画の12章。
 - 流していないもの: `completion`（各10回）の測定、変更前後の比較、実機での確認。
 
+### 6.2h itemを持っている人による、内容の変更
+
+2026-12-24に追加した（要件8.1の`SHR-DEC-262`、`264`〜`268`。server契約は`sharing-fs-v4`のまま。
+[protocol](./sharing-feature-protocol.md) 3.5、5.5、6.2、6.3。設計20.13）。新しい要件の行は無い
+（`SHR-ADD-004`と、4.16の1点を改めた）。下は、作った試験の内容である。
+
+rules（emulator。`npm run test:sharing-rules`。新しい`firebase/tests/rules-item-holders.test.mjs`。
+`package.json`へ、pathを書き足した）:
+
+- 通るもの: `give`で受け取った人（名指し、「誰でも」）、`take`で受け取った人、`takeover`で引き継いだ人
+  （表から登録したitem、持ち主が「残す」と答えた記録を含む）、受け取った人からさらに引き継いだ人。
+  購入の記録と、それに伴う保護設定の引き上げ。次に持った人の書込で、`heldFromUid`が置き換わること。
+- 拒否されるもの: protocol 6.2の「その2」の箇条。
+- `heldFromUid`が残った文書: hostと作成者の更新が通ること。残った値が、誰にも権利を与えないこと。作成、
+  hostの更新、作成者の更新、購入の記録の更新で、書けない・変えられないこと。
+- 参照する文書の数: 持っている人の変更10件を、1つの書込で送ると通ること。20件では、拒否されること。
+
+unit（`npm run test:unit`）:
+
+- 「持っている」の計算（`domain/handoffs.test.ts`）: 端末の判定（受託アイテムにあり、用を済ませる変更が
+  判定待ちでない）と、送るときの判定（serverが`accepted`として持つ記録の持ち主）。
+- 保存の前の検査（`domain/itemChangeGuard.test.ts`、`bridge/sharingBridge.test.ts`）と、入力の規則
+  （`domain/itemEntryRules.test.ts`）: 内容は通る、参加日と保護設定は専用の文で断る、削除は断る、取り込み
+  元の変更は断る、購入の記録と自動の引き上げと一緒の変更は通る、自分のitemは今までどおり。文の固定。
+- 同期（新しい`data/sharingSync.heldItems.test.ts`。試験用のserver）: `give`で受け取った人と、引き継いだ
+  人の変更が送られる。引き継いでいないitemは戻る。内容と購入済が一緒に通る。参加日は、お知らせを出して
+  戻る。保護設定だけの変更は、何も言わずに戻る。削除はできない。用を済ませた後は戻る。13件の変更は、
+  10件と3件の、2回の要求になる。
+- 送る操作（`domain/syncOperations.test.ts`）: 持っているitemでは、URLが端末の内容になる。
+- privacyの文面（`components/privacyTexts.test.ts`）: 足した文と、並び。
+
+integration（`npm run test:integration`）:
+
+- `components/SharingMemberItemEntry.integration.test.tsx`: listのcard（内容の操作が開く、保護設定の
+  buttonは文で断る）、編集のdialog（説明、内容の欄が開く、参加日は変えられない、保存で届く）、限数の
+  dialog、立場ごとの値。
+- `hooks/memberAddEntry.integration.test.tsx`: 持っているitemの集まり、立場が変わった行だけを描き直す
+  こと。
+
+emulator（`npm run test:sharing-client`。新しい`data/sharingHeldItems.emulator.test.ts`。`package.json`へ、
+pathを書き足した）:
+
+- clientの書込: 引き継いだ人が、`heldFromUid`を付けて内容を変える。名前なし、誤った名前、別のitem、別の
+  accountは、`not_authorized`。参加日と保護設定は、`not_authorized`。`done`と、返した後は、
+  `not_authorized`。`give`で受け取った人。hostの更新の後も`heldFromUid`が残り、権利を与えない。
+- 同期のsession: 引き継いだ人の変更が、もう1人へ届く。参加日は戻る。持っていない人の変更は戻る。内容と
+  購入済が一緒に通り、記録が`done`になる。その後の変更は戻る。
+
+E2E（`npm run test:sharing-browser`。新しい`tests/sharing-browser/sharing-held-item-edit.spec.ts`。
+3つのbrowser）:
+
+- 引き継ぐ前は、編集の画面が閉じている。引き継いだ後は、説明が出て、内容の欄が開き、参加日は
+  変えられない（PCの幅と、スマートフォンの幅で、説明が切れない）。titleを直して保存すると、serverの
+  itemに`heldFromUid`が付き、hostと、中断した人の画面に届く。hostのお知らせに、「…の内容を変更
+  しました。」が出る。保護設定のbuttonと、削除は、文で断る。引き継いでいないitemと、中断した人の
+  端末の同じitemは、閉じたままである。購入済にした後は、閉じる。もう1件は、開いたままである。
+
+結果（2026-12-24。未commitの作業ツリー。commitの後に流し直した分は、その旨を書く）:
+
+- `npm run typecheck`、`npx eslint src tests --max-warnings 0`、`npm run verify:architecture`、
+  `npm run test:encoding`: 通った。
+- `npm run test:unit`: 5,078件が通った（99件はskip。emulatorの試験は、ここではskipになる）。
+- `npm run test:integration`: 2,153件が通った（88件はskip）。
+- `npm run test:sharing-rules`: 429件が通った（変える前は409件。足したfileの20件）。
+- `npm run test:sharing-client`: 9 file、98件が通った。
+- `npm run test:sharing-browser`: 53件が通った（足したspecの1件を含む。1回）。
+- 一般機能のブラウザテスト（性能4群と1,500アイテムの任意診断を除く。4並列）: 670件が通った（54件は
+  skip。1回）。
+- 画面の文を直した後（`SHR-DEC-269`。同じ日。変えたのは、文と、文を固定している試験だけ）: 型、Lint、
+  `src/features/sharing`と`src/app`のunit・integration（3,271件）、文を固定している3つのspec
+  （`sharing-held-item-edit`、`sharing-member-add`、`sharing-sync`。11件）が通った。上の全体の検査
+  （rules、client、共有の画面の全体、一般機能）は、文を直した後には、流し直していない。
+- 説明と断りの文を分けた後（`SHR-DEC-270`。同じ日。変えたのは、入力の規則の口、編集のdialogの説明、
+  文と、その試験）: 型、Lint、構成、`src/features/sharing`・`src/app`・`src/components`のunit・
+  integration（4,401件）、同じ3つのspec（11件）が通った。全体の検査は、流し直していない。
+- 流していないもの: 性能4群（性能は未確認）、実際のFirestore、実機での確認。
+
 ### 6.3 feature gate
 
 - flag未設定、false、Firebase設定の欠落。

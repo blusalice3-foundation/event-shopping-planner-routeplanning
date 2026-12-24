@@ -383,6 +383,123 @@ describe("itemOps regressions", () => {
     expect(result).not.toHaveProperty("mergedIntoVisitItemIds");
   });
 
+  // 仕様（SHR-DEC-260）：追加の dialog の「実行リストへ入れる」。チェックが無ければ、これまでと
+  // 同じで、「未購入」の品目は実行列へ入れない（指定を渡さない場合も、false を渡した場合も）。
+  it.each([undefined, {}, { addToExecuteList: false }] as const)(
+    "keeps an unchecked None addition out of the execute list (options: %j)",
+    (options) => {
+      const a1 = makeItem("a1", "A", "01a");
+      const between = makeItem("between", "B", "02");
+      const executeModeItems = { [dayName]: ["a1", "between"] };
+
+      const result = computeAddItemFromFocusMode(
+        [a1, between],
+        makeItem("ignored", "A", "01a2"),
+        executeModeItems,
+        options,
+      );
+
+      expect(result.items[2]).toMatchObject({ purchaseStatus: "None" });
+      expect(result.executeModeItems).toBe(executeModeItems);
+      expect(result.executeModeItems).toEqual({ [dayName]: ["a1", "between"] });
+      expect(result).not.toHaveProperty("placement");
+      expect(result).not.toHaveProperty("mergedIntoVisitItemIds");
+    },
+  );
+
+  // チェックを付けた品目は、同じ訪問先が実行列に無ければ、その日の末尾へ入る。
+  it("appends a checked None addition to the end of its day", () => {
+    const a1 = makeItem("a1", "A", "01a");
+    const between = makeItem("between", "B", "02");
+    const otherDay = {
+      ...makeItem("other", "C", "03"),
+      eventDate: "2026-01-02",
+    };
+
+    const result = computeAddItemFromFocusMode(
+      [a1, between, otherDay],
+      makeItem("ignored", "C", "03"),
+      { [dayName]: ["a1", "between"], "2026-01-02": ["other"] },
+      { addToExecuteList: true },
+    );
+
+    expect(result.items[3]).toMatchObject({ purchaseStatus: "None" });
+    expect(result.items[3]).not.toHaveProperty("addToExecuteList");
+    expect(result.executeModeItems).toEqual({
+      [dayName]: ["a1", "between", result.newItemId],
+      "2026-01-02": ["other"],
+    });
+    expect(result.placement).toBe("positioned");
+    expect(result).not.toHaveProperty("mergedIntoVisitItemIds");
+  });
+
+  // 同じ訪問先が実行列にあれば、その訪問先の最後の品目のすぐ後ろへ入る（後回し・遅参と同じ位置）。
+  it("inserts a checked None addition right after the last item of its visit", () => {
+    const a1 = makeItem("a1", "A", "01a");
+    const a2 = makeItem("a2", "A", "01a2");
+    const between = makeItem("between", "B", "02");
+
+    const result = computeAddItemFromFocusMode(
+      [a1, a2, between],
+      makeItem("ignored", "A", "01a3"),
+      { [dayName]: ["a1", "a2", "between"] },
+      { addToExecuteList: true },
+    );
+
+    expect(result.executeModeItems[dayName]).toEqual([
+      "a1",
+      "a2",
+      result.newItemId,
+      "between",
+    ]);
+    expect(result).toMatchObject({
+      placement: "merged-into-existing-visit",
+      mergedIntoVisitItemIds: ["a1"],
+    });
+  });
+
+  // その日の実行列がまだ無いときは、その日の実行列を作って入れる。
+  it("starts the day's execute list with a checked addition when the day has none", () => {
+    const result = computeAddItemFromFocusMode(
+      [],
+      { ...makeItem("ignored", "A", "01a"), purchaseStatus: "Purchased" },
+      {},
+      { addToExecuteList: true },
+    );
+
+    expect(result.items[0]).toMatchObject({ purchaseStatus: "Purchased" });
+    expect(result.executeModeItems).toEqual({ [dayName]: [result.newItemId] });
+    expect(result.placement).toBe("positioned");
+  });
+
+  // 「後回し」「遅参」は、チェックが無くても（指定が無くても、false でも）実行列へ入る。
+  it.each([
+    ["Postpone", undefined],
+    ["Late", undefined],
+    ["Postpone", { addToExecuteList: false }],
+    ["Late", { addToExecuteList: true }],
+  ] as const)(
+    "puts a %s addition into the execute list whatever the option is (%j)",
+    (purchaseStatus, options) => {
+      const a1 = makeItem("a1", "A", "01a");
+      const between = makeItem("between", "B", "02");
+
+      const result = computeAddItemFromFocusMode(
+        [a1, between],
+        { ...makeItem("ignored", "C", "03"), purchaseStatus },
+        { [dayName]: ["a1", "between"] },
+        options,
+      );
+
+      expect(result.executeModeItems[dayName]).toEqual([
+        "a1",
+        "between",
+        result.newItemId,
+      ]);
+      expect(result.placement).toBe("positioned");
+    },
+  );
+
   it("keeps a normalized same-day identity edit in the source bucket", () => {
     const a1 = makeItem("a1", "A", "01a");
     const between = makeItem("between", "B", "02");

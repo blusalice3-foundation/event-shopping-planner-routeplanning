@@ -208,6 +208,112 @@ describe("space + item addition", () => {
       expect(original.number).toBe("01a2");
     },
   );
+
+  // 仕様（SHR-DEC-260）：「実行リストへ入れる」は、開くたびにチェックを外した状態から始める。
+  // チェックを付けたときだけ、追加の指定として渡す（品目には持たせない）。
+  it("hands the add-to-execute option on only when its checkbox was checked, and unchecks it on every open", () => {
+    const onAddItem = vi.fn();
+    render(
+      <ShoppingList
+        {...commonProps}
+        items={[makeItem("original", "none")]}
+        columnType="candidate"
+        viewMode="edit"
+        layoutMode="smartphone"
+        onAddItem={onAddItem}
+      />,
+    );
+
+    let dialog = openDialog();
+    let checkbox = dialog.getByRole("checkbox", { name: "実行リストへ入れる" });
+    expect(checkbox).toBe(dialog.getByTestId("add-item-to-execute"));
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeEnabled();
+    fireEvent.change(dialog.getByRole("combobox", { name: "サークル名" }), {
+      target: { value: "チェックなし" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "リストに追加" }));
+    // チェックが無いときは、これまでと同じで、品目だけを渡す。
+    expect(onAddItem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        circle: "チェックなし",
+        purchaseStatus: "None",
+      }),
+    );
+
+    dialog = openDialog();
+    checkbox = dialog.getByTestId("add-item-to-execute");
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    fireEvent.change(dialog.getByRole("combobox", { name: "サークル名" }), {
+      target: { value: "チェックあり" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "リストに追加" }));
+    expect(onAddItem).toHaveBeenCalledTimes(2);
+    expect(onAddItem).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        circle: "チェックあり",
+        purchaseStatus: "None",
+      }),
+      { addToExecuteList: true },
+    );
+    expect(onAddItem.mock.calls[1][0]).not.toHaveProperty("addToExecuteList");
+
+    // 前の追加でチェックを付けていても、次に開いたときは外れている。
+    dialog = openDialog();
+    expect(dialog.getByTestId("add-item-to-execute")).not.toBeChecked();
+  });
+
+  // 「後回し」「遅参」は、チェックが無くても実行リストへ入る。チェックを付けた表示にして、
+  // 変えられなくする。
+  it.each(["Postpone", "Late"] as const)(
+    "shows the add-to-execute checkbox checked and disabled for %s",
+    (purchaseStatus) => {
+      const onAddItem = vi.fn();
+      render(
+        <ShoppingList
+          {...commonProps}
+          items={[makeItem("original", "none")]}
+          columnType="candidate"
+          viewMode="edit"
+          layoutMode="pc"
+          onAddItem={onAddItem}
+        />,
+      );
+      const dialog = openDialog();
+      const checkbox = dialog.getByTestId("add-item-to-execute");
+      const status = dialog.getByLabelText("購入状態");
+
+      fireEvent.change(status, { target: { value: purchaseStatus } });
+      expect(checkbox).toBeChecked();
+      expect(checkbox).toBeDisabled();
+
+      // 購入状態を戻すと、利用者が付けていないチェックは外れ、また変えられる。
+      fireEvent.change(status, { target: { value: "Purchased" } });
+      expect(checkbox).not.toBeChecked();
+      expect(checkbox).toBeEnabled();
+
+      fireEvent.change(status, { target: { value: purchaseStatus } });
+      fireEvent.change(dialog.getByRole("combobox", { name: "サークル名" }), {
+        target: { value: "追加サークル" },
+      });
+      // チェックが使えない間も、focus は dialog の中を回る。
+      const circle = dialog.getByRole("combobox", { name: "サークル名" });
+      const submit = dialog.getByRole("button", { name: "リストに追加" });
+      circle.focus();
+      fireEvent.keyDown(circle, { key: "Tab", shiftKey: true });
+      expect(submit).toHaveFocus();
+      fireEvent.keyDown(submit, { key: "Tab" });
+      expect(circle).toHaveFocus();
+
+      fireEvent.click(submit);
+      // 利用者がチェックを付けていないので、これまでと同じで、品目だけを渡す。
+      expect(onAddItem).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ purchaseStatus }),
+      );
+    },
+  );
+
   it("closes a form whose day or event context has expired", () => {
     const onAddItem = vi.fn();
     const props = {

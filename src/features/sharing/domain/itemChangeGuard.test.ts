@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { shoppingItem } from "../../../test/sharingFakes";
 import {
+  HOLDER_OWNER_FIELDS_REASON,
   MEMBER_ADD_OWN_LIMIT_REASON,
   MEMBER_ADD_ROOM_LIMIT_REASON,
   MEMBER_ADD_UNREADY_REASON,
@@ -119,6 +120,93 @@ describe("sharedItemChangeBlockedReason", () => {
         true,
       ),
     ).toBe(MEMBER_CONTENT_REASON);
+  });
+
+  // SHR-DEC-262、264：受け取って持っているitem（受託中・引継済）は、誰が登録したitemでも、
+  // 内容を変えられる。削除はできない。
+  it("lets a member change the content of an item it holds, and not remove it", () => {
+    const fromSheet = {
+      ...item,
+      source: "spreadsheet" as const,
+      sheetIdentityFingerprint: "sheet-v1:1:0123456789abcdef",
+    };
+    for (const held of [item, fromSheet])
+      for (const next of [
+        { ...held, title: "改題" },
+        { ...held, circle: "別のサークル", block: "B", number: "21a" },
+        { ...held, quantity: 5, priorityLevel: "highest" as const },
+        { ...held, url: "https://example.invalid/a" },
+        { ...held, title: "改題", purchaseStatus: "Purchased" as const },
+      ])
+        expect(
+          sharedItemChangeBlockedReason("member", held, next, false, true),
+        ).toBeNull();
+    expect(
+      sharedItemChangeBlockedReason("member", item, null, false, true),
+    ).toBe(MEMBER_DELETE_REASON);
+    // 上限は、持っているitemにも掛かる。
+    expect(
+      sharedItemChangeBlockedReason(
+        "member",
+        item,
+        { ...item, title: "あ".repeat(401) },
+        false,
+        true,
+      ),
+    ).toContain("タイトル");
+  });
+
+  // SHR-DEC-265、266：持っている人は、参加日と保護設定を変えられない。取り込み元も変えられない。
+  it("stops the holder's change of the day, the protection level and where the item came from", () => {
+    for (const next of [
+      { ...item, eventDate: "2日目" },
+      { ...item, protectionLevel: "full" as const },
+      { ...item, title: "改題", eventDate: "2日目" },
+      // 購入の記録と一緒でも、自動の引き上げ（none→deletable）以外の保護設定は、止める。
+      {
+        ...item,
+        purchaseStatus: "Purchased" as const,
+        protectionLevel: "full" as const,
+      },
+    ])
+      expect(
+        sharedItemChangeBlockedReason("member", item, next, false, true),
+      ).toBe(HOLDER_OWNER_FIELDS_REASON);
+    expect(
+      sharedItemChangeBlockedReason(
+        "member",
+        item,
+        { ...item, source: "spreadsheet" },
+        false,
+        true,
+      ),
+    ).toBe(MEMBER_CONTENT_REASON);
+    // 購入の記録に伴う、保護設定の自動の引き上げは、内容の変更と一緒でも通る。
+    const unprotected = { ...item, protectionLevel: "none" as const };
+    expect(
+      sharedItemChangeBlockedReason(
+        "member",
+        unprotected,
+        {
+          ...unprotected,
+          title: "改題",
+          purchaseStatus: "Purchased",
+          protectionLevel: "deletable",
+        },
+        false,
+        true,
+      ),
+    ).toBeNull();
+    // 自分が追加したitemを持っている（受け取り直した）ときは、追加した人として全部変えられる。
+    expect(
+      sharedItemChangeBlockedReason(
+        "member",
+        item,
+        { ...item, eventDate: "2日目" },
+        true,
+        true,
+      ),
+    ).toBeNull();
   });
 
   it("lets a member change the purchase record and what is not shared", () => {

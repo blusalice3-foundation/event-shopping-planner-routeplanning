@@ -1,4 +1,5 @@
 import { useDialogViewport } from "../../hooks/useDialogViewport";
+import { AddItemExecuteListField } from "../AddItemExecuteListField";
 import { PriceQuickSelect } from "../PriceQuickSelect";
 import React, {
   useState,
@@ -15,6 +16,7 @@ import {
   PurchaseStatus,
   PurchaseStatuses,
 } from "../../types/item";
+import type { FocusModeAddItemOptions } from "../../types/focus";
 import { externalUrlHref } from "../../utils/externalUrl";
 import { getBaseNumber } from "../../utils/spaceGrouping";
 import {
@@ -36,8 +38,9 @@ import {
   entryPriceAccepted,
   entryRefused,
   entryTextAccepted,
-  useItemEntryOwned,
+  itemEntryContentReasons,
   useItemEntryRules,
+  useItemEntryStanding,
 } from "../../app/state/itemEntryRules";
 import { ItemContentLockNote } from "../ItemEntryNotice";
 import SharingPlacementMark from "../../features/sharing/components/SharingPlacementMark";
@@ -65,6 +68,7 @@ interface CellItemsPopupProps {
   onDeleteItem?: (itemId: string) => void;
   onAddItem?: (
     item: Omit<ShoppingItem, "id"> & { purchaseStatus?: PurchaseStatus },
+    options?: FocusModeAddItemOptions,
   ) => void;
   onUpdateItemPriority?: (
     itemId: string,
@@ -155,10 +159,13 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
   const entryScope = useItemEntryRules();
   const [longPressItem, setLongPressItem] = useState<ShoppingItem | null>(null);
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
-  // 内容を変えられない端末でも、この端末の利用者が追加した品目は変えられる。
-  const editingOwnItem = useItemEntryOwned(editingItem?.id ?? null);
-  const contentLockedReason =
-    entryScope?.rules.itemContentBlockedReason(editingOwnItem) ?? null;
+  // 内容を変えられない端末でも、この端末の利用者が追加した品目と、受け取って持っている
+  // 品目（共有の受託中・引継済）は変えられる。
+  const editingStanding = useItemEntryStanding(editingItem?.id ?? null);
+  const contentLockedReason = itemEntryContentReasons(
+    entryScope,
+    editingStanding,
+  ).content;
   const contentLocked = contentLockedReason !== null;
   const editViewportRef = useDialogViewport(isOpen && editingItem !== null);
   const editingOriginalItemRef = useRef<ShoppingItem | null>(null);
@@ -181,6 +188,8 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     url: "",
     numberOverride: "",
     purchaseStatus: "None" as "None" | "Purchased" | "Postpone" | "Late",
+    // 「実行リストへ入れる」。開くたびに、チェックを外した状態から始める。
+    addToExecuteList: false,
   });
   const addDialogInitialFormRef = useRef<typeof newItemForm | null>(null);
 
@@ -296,6 +305,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
       url: "",
       numberOverride: String(number),
       purchaseStatus: "None",
+      addToExecuteList: false,
     };
     addDialogInitialFormRef.current = initialForm;
     setNewItemForm(initialForm);
@@ -361,7 +371,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     }
     const price =
       newItemForm.price === "" ? null : parseInt(newItemForm.price, 10) || 0;
-    onAddItem({
+    const newItem = {
       eventDate: eventDate || "",
       block: blockName,
       number: newItemForm.numberOverride || String(number),
@@ -372,7 +382,14 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
       remarks: newItemForm.remarks,
       url: newItemForm.url || undefined,
       purchaseStatus: newItemForm.purchaseStatus,
-    });
+    };
+    // 「実行リストへ入れる」は、品目には持たせず、追加の指定として渡す。チェックが無いときは、
+    // これまでと同じ呼び方にする。
+    if (newItemForm.addToExecuteList) {
+      onAddItem(newItem, { addToExecuteList: true });
+    } else {
+      onAddItem(newItem);
+    }
     closeAddDialog();
     onClose();
   }, [
@@ -1537,6 +1554,16 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
                   </select>
                 </div>
               </div>
+              <AddItemExecuteListField
+                purchaseStatus={newItemForm.purchaseStatus}
+                checked={newItemForm.addToExecuteList}
+                onChange={(checked) =>
+                  setNewItemForm((prev) => ({
+                    ...prev,
+                    addToExecuteList: checked,
+                  }))
+                }
+              />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor={addDialogIds.remarks} className={labelClass}>

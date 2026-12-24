@@ -75,6 +75,7 @@ import {
   requestEntrustedWindow,
 } from "../hooks/entrustedRequest";
 import { forgetPauseBackAsked } from "../hooks/pauseBackAsked";
+import { returnQuestionShown } from "../hooks/returnQuestionShown";
 import SharingEntrustedHost from "./SharingEntrustedHost";
 import SharingReturnHost, {
   RETURN_QUESTION_CHECK_MS,
@@ -307,6 +308,24 @@ describe("the member whose items were taken over (SHR-TAKE-020)", () => {
     });
     expect(marked()).toBe(true);
     expect(said).toEqual([takenOverReleasedText(2)]);
+  });
+
+  // SHR-DEC-256: the card of the pause mark gives way for that long.
+  it("says that a question is on the screen, for as long as it is", async () => {
+    expect(returnQuestionShown()).toBe(false);
+    await taken(["a", "b"]);
+    render(<Screen target={host} uid="host" />);
+    await settleAll();
+
+    expect(
+      screen.getByRole("dialog", { name: TAKEN_OVER_TITLE }),
+    ).toBeVisible();
+    expect(returnQuestionShown()).toBe(true);
+
+    await press(screen.getByTestId("sharing-taken-over-later"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(returnQuestionShown()).toBe(false);
   });
 
   it("takes the mark off with the answer once the box is checked", async () => {
