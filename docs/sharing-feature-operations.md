@@ -2211,7 +2211,9 @@ productionには、つないでいない。**
 - production用のscriptの`check`（手元のfileだけを見る）: rulesは819行、SHA-256は`af9c2afd…`、語の条件は
   すべて「yes」、置くfileは`b91a3cb`と同じ、戻し先は688行で`a621be98…`、index定義は`3819673e…`、CLIは
   固定の版と同じ、と表示した。妨げは、1つだけ出た（追跡しているfileに、未commitの変更がある。scriptと、
-  この記録の変更である）。commitの後の`check`は、この記録の時点では、流していない。
+  この記録の変更である）。commitの後の`check`は、この記録の時点では、流していない。**追記（同じ日）**:
+  commit（`b6432ee`）の後に`check`を流し、妨げは無かった（表示した値は、上と同じ）。test用projectの道具の
+  `check`も、妨げ無しで終わった。
 - `--confirm`の無い`deploy-rules`と`deploy-deny-all`、`--confirm`の値が違う`deploy-v3-rules`は、CLIを呼ぶ前に
   止まった（終了codeは2）。
 - test用projectの道具の`check`: 妨げ無しで終わった（819行、SHA-256の先頭は`af9c2afd074f`）。知らない
