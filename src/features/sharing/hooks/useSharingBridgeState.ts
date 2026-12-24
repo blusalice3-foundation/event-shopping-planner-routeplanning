@@ -417,6 +417,30 @@ export function useItemPlacementMarks(
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 
+/**
+ * How many of the given items of an event other members hold in their
+ * execute lists, as far as this device knows their routes (SHR-DEC-259). The
+ * room is found by the event, so the count is also right where the rows
+ * around belong to no followed room. Zero while the event is not followed.
+ */
+export function useEventPlacementCount(
+  eventName: string | null,
+  itemIds: readonly string[],
+  source: SharingSyncSource = sharingBridge,
+): number {
+  const read = (): number => {
+    if (eventName === null) return 0;
+    const marks = source
+      .getSyncState()
+      .rooms.find((room) => room.eventName === eventName)?.placements?.byItem;
+    if (!marks || marks.size === 0) return 0;
+    let count = 0;
+    for (const itemId of itemIds) if (marks.has(itemId)) count += 1;
+    return count;
+  };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
 /** Whether this device holds a marked item in an execute list of its own. */
 export function useItemPlacementOverlap(
   roomId: string,

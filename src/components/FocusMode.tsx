@@ -61,6 +61,7 @@ import {
 import {
   DeferredFocusPhase,
   FocusModeSessionState,
+  FocusModeAddItemOptions,
   FocusModeAddItemReturn,
   FocusPhase,
   FocusMapCenteringMode,
@@ -199,6 +200,7 @@ interface FocusModeProps {
   // 新規アイテム追加（purchaseStatusを含めることが可能）
   onAddItem?: (
     item: Omit<ShoppingItem, "id"> & { purchaseStatus?: PurchaseStatus },
+    options?: FocusModeAddItemOptions,
   ) => FocusModeAddItemReturn;
   // アイテム編集・削除
   onEditRequest?: (item: ShoppingItem) => void;
@@ -441,6 +443,8 @@ const FocusMode: React.FC<FocusModeProps> = ({
     remarks: "",
     url: "",
     purchaseStatus: "Purchased" as "Purchased" | "Postpone" | "Late",
+    // 「実行リストへ入れる」。開くたびに、チェックを外した状態から始める。
+    addToExecuteList: false,
   });
   const headerContainerClass = useMemo(
     () =>
@@ -3025,6 +3029,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
       remarks: "",
       url: "",
       purchaseStatus: "Purchased",
+      addToExecuteList: false,
     });
     closeCellPopup();
   }, [currentVisit, cellPopupState, closeCellPopup, entryScope, isInspecting]);
@@ -3050,6 +3055,7 @@ const FocusMode: React.FC<FocusModeProps> = ({
       remarks: "",
       url: "",
       purchaseStatus: "Purchased",
+      addToExecuteList: false,
     });
   }, [currentVisit, entryScope, isInspecting]);
   // アイテム追加ダイアログを閉じる
@@ -3075,7 +3081,11 @@ const FocusMode: React.FC<FocusModeProps> = ({
     } satisfies Omit<ShoppingItem, "id"> & {
       purchaseStatus?: PurchaseStatus;
     };
-    const addResult = onAddItem(newItem);
+    // 「実行リストへ入れる」は、品目には持たせず、追加の指定として渡す。チェックが無いときは、
+    // これまでと同じ呼び方にする。
+    const addResult = newItemForm.addToExecuteList
+      ? onAddItem(newItem, { addToExecuteList: true })
+      : onAddItem(newItem);
     // 入力の規則があるイベント（共有中）では、追加が断られると結果が返らない。断った理由は
     // 別に表示されるので、「追加しました」は出さず、入力した内容を残す。
     if (entryScope && addResult === undefined) return;
@@ -3086,10 +3096,12 @@ const FocusMode: React.FC<FocusModeProps> = ({
     } else if (newItemId && newItemForm.purchaseStatus === "Late") {
       setLatePhaseItemIds((previous) => new Set(previous).add(newItemId));
     }
-    // 購入状態に応じたメッセージ
+    // 購入状態に応じたメッセージ（「購入済」は、チェックを付けたときだけ実行リストへ入る）
     const statusText =
       newItemForm.purchaseStatus === "Purchased"
-        ? "候補リスト"
+        ? newItemForm.addToExecuteList
+          ? "実行リスト"
+          : "候補リスト"
         : newItemForm.purchaseStatus === "Postpone"
           ? "後回しフェーズ"
           : "遅参フェーズ";

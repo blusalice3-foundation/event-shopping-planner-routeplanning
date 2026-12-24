@@ -641,6 +641,12 @@ export interface RoomHandoffView {
   /** Every open offer of the room, by item: for the mark of a row. */
   openByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
   /**
+   * Every accepted handoff of the room that is not dealt with, by item: who
+   * holds an item in trust or took it over, whoever that is. The
+   * confirmation of a deletion names them (SHR-DEC-259).
+   */
+  acceptedByItem: ReadonlyMap<string, readonly HandoffDocument[]>;
+  /**
    * For each pause mark that stands: how much of the member's execute list
    * of that day is left, and how much of it nobody has taken over yet
    * (SHR-TAKE-004; protocol 5.12). Without the marks whose list this device
@@ -740,12 +746,23 @@ export function describeHandoffs(
   paused: (memberUid: string, dayKey: string) => boolean = () => false,
 ): Pick<
   RoomHandoffView,
-  "incoming" | "outgoing" | "entrusted" | "openByItem" | "takenOver"
+  | "incoming"
+  | "outgoing"
+  | "entrusted"
+  | "openByItem"
+  | "acceptedByItem"
+  | "takenOver"
 > {
   const ordered = [...usable].sort(byOpening);
   const openByItem = new Map<string, HandoffDocument[]>();
+  const acceptedByItem = new Map<string, HandoffDocument[]>();
   let takenOver: Map<string, Set<string>> | null = null;
   for (const handoff of ordered) {
+    if (handoff.status === "accepted") {
+      const list = acceptedByItem.get(handoff.itemId) ?? [];
+      list.push(handoff);
+      acceptedByItem.set(handoff.itemId, list);
+    }
     if (
       handoff.status === "accepted" &&
       (handoff.kind === "takeover"
@@ -779,6 +796,7 @@ export function describeHandoffs(
         finishing[handoff.handoffId] !== handoff.rowVersion,
     ),
     openByItem,
+    acceptedByItem,
     takenOver: takenOver ?? NO_TAKEN_OVER,
   };
 }

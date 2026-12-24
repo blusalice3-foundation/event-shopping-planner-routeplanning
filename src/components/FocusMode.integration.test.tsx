@@ -179,6 +179,87 @@ describe("FocusMode resume dialog - integration", () => {
     );
   });
 
+  // 仕様（SHR-DEC-260）：追加の dialog の「実行リストへ入れる」は、開くたびにチェックを外した
+  // 状態から始める。チェックを付けたときだけ、追加の指定として渡す（品目には持たせない）。
+  it("hands the add-to-execute option on only when its checkbox was checked, and unchecks it on every open", () => {
+    const onAddItem = vi.fn();
+    onAddItem.mockReturnValue({ newItemId: "focus-added" });
+    render(
+      <FocusMode
+        {...minimalProps(singleVisitNoneItemFixture)}
+        onAddItem={onAddItem}
+      />,
+    );
+
+    fireEvent.click(screen.getByTitle("新規アイテム追加"));
+    let checkbox = screen.getByRole("checkbox", { name: "実行リストへ入れる" });
+    expect(checkbox).toBe(screen.getByTestId("add-item-to-execute"));
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "リストに追加" }));
+    // チェックが無いときは、これまでと同じで、品目だけを渡す。
+    expect(onAddItem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ purchaseStatus: "Purchased" }),
+    );
+    expect(
+      screen.getByText("A-01a を候補リストに追加しました"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("新規アイテム追加"));
+    checkbox = screen.getByTestId("add-item-to-execute");
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "リストに追加" }));
+    expect(onAddItem).toHaveBeenCalledTimes(2);
+    expect(onAddItem).toHaveBeenLastCalledWith(
+      expect.objectContaining({ purchaseStatus: "Purchased" }),
+      { addToExecuteList: true },
+    );
+    expect(onAddItem.mock.calls[1][0]).not.toHaveProperty("addToExecuteList");
+    expect(
+      screen.getByText("A-01a を実行リストに追加しました"),
+    ).toBeInTheDocument();
+
+    // 前の追加でチェックを付けていても、次に開いたときは外れている。
+    fireEvent.click(screen.getByTitle("新規アイテム追加"));
+    expect(screen.getByTestId("add-item-to-execute")).not.toBeChecked();
+  });
+
+  // 「後回し」「遅参」は、チェックが無くても実行リストへ入る。チェックを付けた表示にして、
+  // 変えられなくする。
+  it.each(["Postpone", "Late"] as const)(
+    "shows the add-to-execute checkbox checked and disabled for %s",
+    (purchaseStatus) => {
+      const onAddItem = vi.fn();
+      onAddItem.mockReturnValue({ newItemId: "focus-added" });
+      render(
+        <FocusMode
+          {...minimalProps(singleVisitNoneItemFixture)}
+          onAddItem={onAddItem}
+        />,
+      );
+
+      fireEvent.click(screen.getByTitle("新規アイテム追加"));
+      const checkbox = screen.getByTestId("add-item-to-execute");
+      const status = screen.getByLabelText("購入状態");
+      fireEvent.change(status, { target: { value: purchaseStatus } });
+      expect(checkbox).toBeChecked();
+      expect(checkbox).toBeDisabled();
+
+      // 購入状態を戻すと、利用者が付けていないチェックは外れ、また変えられる。
+      fireEvent.change(status, { target: { value: "Purchased" } });
+      expect(checkbox).not.toBeChecked();
+      expect(checkbox).toBeEnabled();
+
+      fireEvent.change(status, { target: { value: purchaseStatus } });
+      fireEvent.click(screen.getByRole("button", { name: "リストに追加" }));
+      // 利用者がチェックを付けていないので、これまでと同じで、品目だけを渡す。
+      expect(onAddItem).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ purchaseStatus }),
+      );
+    },
+  );
+
   it("completed resume state with no visits renders the empty visit state", () => {
     render(<FocusMode {...minimalProps({ resumeState: completedFixture })} />);
 

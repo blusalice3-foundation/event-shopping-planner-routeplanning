@@ -52,7 +52,10 @@ import type {
   PurchaseStatus,
   ShoppingItem,
 } from "../../types/item";
-import type { FocusModeAddItemResult } from "../../types/focus";
+import type {
+  FocusModeAddItemOptions,
+  FocusModeAddItemResult,
+} from "../../types/focus";
 import type { ApplicationSnapshotCommitPort } from "./ApplicationSnapshotCommitPort";
 import {
   buildExecutionVisitProjectionKey,
@@ -183,6 +186,7 @@ export interface MapEditorCommands {
   ): void;
   handleAddItemFromFocusMode(
     item: Omit<ShoppingItem, "id"> & { purchaseStatus?: PurchaseStatus },
+    options?: FocusModeAddItemOptions,
   ): FocusModeAddItemResult | undefined;
   handleMoveToFirstFromMap(itemId: string): void;
   handleMoveToLastFromMap(itemId: string): void;
@@ -554,12 +558,14 @@ export const useMapEditorCommands = ({
       newItem: Omit<ShoppingItem, "id"> & {
         purchaseStatus?: PurchaseStatus;
       },
+      options?: FocusModeAddItemOptions,
     ): FocusModeAddItemResult | undefined => {
       if (!activeEventName) return;
       const result = computeAddItemFromFocusMode(
         recordEntry(eventLists, activeEventName) ?? [],
         newItem,
         recordEntry(executeModeItemsRef.current, activeEventName) ?? {},
+        options,
       );
       const added = result.items[result.items.length - 1];
       // The item is put after the items as they are now, not after the copy

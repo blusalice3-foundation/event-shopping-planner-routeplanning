@@ -27,6 +27,12 @@ import type {
 } from "../../../app/ports/ExternalItemChangePort";
 import type { ShoppingItem } from "../../../types/item";
 import type { PurchaseStanding } from "../domain/handoffs";
+import {
+  itemDeletedNotice,
+  itemsAddedNotice,
+  itemsChangedNotice,
+  itemsDeletedNotice,
+} from "../domain/itemDeletionTexts";
 import { pauseOfDay } from "../domain/pauses";
 import { PAUSE_MEMBER_GONE_TEXT } from "../domain/pauseTexts";
 import {
@@ -2224,14 +2230,71 @@ export function createSharingSync(
   const nameOf = (room: Room, uid: string): string =>
     room.members.find((member) => member.uid === uid)?.nickname ??
     "ほかのメンバー";
-  const announce = (
+  /** A change of another member that arrived, as the notices tell it. */
+  interface ArrivedChange {
+    record: ServerItemRecord;
+    before: ServerItemRecord | null;
+    /**
+     * The item was deleted while an execute list of this device held it: the
+     * notice says so, on the screen as well (SHR-DEC-257).
+     */
+    held: boolean;
+  }
+  // An item that left this device's execute list is said on the screen too.
+  const leftOwnList = (room: Room) => ({
+    roomId: room.roomId,
+    announce: true,
+  });
+  const announceOne = (
     room: Room,
-    changed: Array<{
-      record: ServerItemRecord;
-      before: ServerItemRecord | null;
-    }>,
+    uid: string,
+    name: string,
+    { record, before, held }: ArrivedChange,
   ): void => {
-    const byAuthor = new Map<string, typeof changed>();
+    const label = labelOf(record.fields);
+    const kind = record.lastOperationKind;
+    const status = record.fields.purchaseStatus;
+    if (kind === "delete") {
+      notify(
+        itemDeletedNotice(name, label, held),
+        "info",
+        held ? leftOwnList(room) : undefined,
+      );
+      return;
+    }
+    if (kind !== "purchase") {
+      notify(
+        kind === "create"
+          ? `${name}さんが「${label}」を追加しました。`
+          : `${name}さんが「${label}」の内容を変更しました。`,
+        "info",
+      );
+      return;
+    }
+    if (!before || before.fields.purchaseStatus !== status) {
+      // Stepping an item through the statuses leaves one notice, the last
+      // (SHR-DEC-146).
+      notify(
+        `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
+        "info",
+        {
+          replaceKey: `purchase-status:${room.roomId}:${record.itemId}:${uid}`,
+        },
+      );
+      return;
+    }
+    // The status is the same: the count bought of a limited item is told as
+    // such, not as "the price or the memo" (SHR-DEC-145).
+    const bought = record.fields.limitedPurchasedQuantity;
+    notify(
+      bought !== null && bought !== before.fields.limitedPurchasedQuantity
+        ? `${name}さんが「${label}」の購入数を ${bought}/${record.fields.quantity} に変更しました。`
+        : `${name}さんが「${label}」の金額またはメモを変更しました。`,
+      "info",
+    );
+  };
+  const announce = (room: Room, changed: readonly ArrivedChange[]): void => {
+    const byAuthor = new Map<string, ArrivedChange[]>();
     for (const entry of changed) {
       const list = byAuthor.get(entry.record.updatedByUid) ?? [];
       list.push(entry);
@@ -2239,49 +2302,33 @@ export function createSharingSync(
     }
     for (const [uid, entries] of byAuthor) {
       const name = nameOf(room, uid);
-      if (entries.length > 1) {
-        notify(
-          `${name}さんが${entries.length}件のアイテムを変更しました。`,
-          "info",
-        );
-        continue;
-      }
-      const { record, before } = entries[0];
-      const label = labelOf(record.fields);
-      const kind = record.lastOperationKind;
-      const status = record.fields.purchaseStatus;
-      if (kind !== "purchase") {
-        notify(
-          kind === "delete"
-            ? `${name}さんが「${label}」を削除しました。`
-            : kind === "create"
-              ? `${name}さんが「${label}」を追加しました。`
-              : `${name}さんが「${label}」の内容を変更しました。`,
-          "info",
-        );
-        continue;
-      }
-      if (!before || before.fields.purchaseStatus !== status) {
-        // Stepping an item through the statuses leaves one notice, the last
-        // (SHR-DEC-146).
-        notify(
-          `${name}さんが「${label}」を「${PURCHASE_STATUS_LABELS[status]}」にしました。`,
-          "info",
-          {
-            replaceKey: `purchase-status:${room.roomId}:${record.itemId}:${uid}`,
-          },
-        );
-        continue;
-      }
-      // The status is the same: the count bought of a limited item is told as
-      // such, not as "the price or the memo" (SHR-DEC-145).
-      const bought = record.fields.limitedPurchasedQuantity;
-      notify(
-        bought !== null && bought !== before.fields.limitedPurchasedQuantity
-          ? `${name}さんが「${label}」の購入数を ${bought}/${record.fields.quantity} に変更しました。`
-          : `${name}さんが「${label}」の金額またはメモを変更しました。`,
-        "info",
+      // What arrived together is summed up by what was done: a deletion is
+      // not told as a change (SHR-DEC-258).
+      const deleted = entries.filter(
+        (entry) => entry.record.lastOperationKind === "delete",
       );
+      const added = entries.filter(
+        (entry) => entry.record.lastOperationKind === "create",
+      );
+      const other = entries.filter(
+        (entry) =>
+          entry.record.lastOperationKind !== "delete" &&
+          entry.record.lastOperationKind !== "create",
+      );
+      if (deleted.length > 1) {
+        const heldCount = deleted.filter((entry) => entry.held).length;
+        notify(
+          itemsDeletedNotice(name, deleted.length, heldCount),
+          "info",
+          heldCount > 0 ? leftOwnList(room) : undefined,
+        );
+      }
+      if (added.length > 1)
+        notify(itemsAddedNotice(name, added.length), "info");
+      if (other.length > 1)
+        notify(itemsChangedNotice(name, other.length), "info");
+      for (const group of [deleted, added, other])
+        if (group.length === 1) announceOne(room, uid, name, group[0]);
     }
   };
   const itemsArrived = (
@@ -2289,10 +2336,20 @@ export function createSharingSync(
     records: readonly ServerItemRecord[],
     quiet: boolean,
   ): void => {
-    const changed: Array<{
-      record: ServerItemRecord;
-      before: ServerItemRecord | null;
-    }> = [];
+    const changed: ArrivedChange[] = [];
+    // What this device's execute lists hold before the records are applied:
+    // a deleted item leaves them with the reconciling below. Read once, and
+    // only when another member deleted something.
+    let ownLists: ReadonlySet<string> | null | undefined;
+    const heldHere = (itemId: string): boolean => {
+      if (ownLists === undefined) {
+        const lists = dependencies.shared?.application.readEventMaps(
+          room.eventName,
+        )?.executeModeItems;
+        ownLists = lists ? new Set(Object.values(lists).flat()) : null;
+      }
+      return ownLists?.has(itemId) ?? false;
+    };
     for (const record of records) {
       const sync = itemOf(room, record.itemId);
       const before = sync.server;
@@ -2302,7 +2359,12 @@ export function createSharingSync(
       // The room knows the item: whose it is, the server says from now on.
       forgetAdmitted(room, record.itemId);
       if (merged === "newer" && !quiet && record.updatedByUid !== room.uid)
-        changed.push({ record, before });
+        changed.push({
+          record,
+          before,
+          held:
+            record.lastOperationKind === "delete" && heldHere(record.itemId),
+        });
       if (!room.ready) continue;
       const local = localState(room.lastSeen.get(record.itemId));
       const attention = room.attention.get(record.itemId);

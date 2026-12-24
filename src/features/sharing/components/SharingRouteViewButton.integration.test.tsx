@@ -751,6 +751,7 @@ describe("a received route", () => {
         entrusted: [],
         leaving: new Set(),
         openByItem: new Map(),
+        acceptedByItem: new Map(),
         paused: [],
         takenOver,
         unanswered: [],

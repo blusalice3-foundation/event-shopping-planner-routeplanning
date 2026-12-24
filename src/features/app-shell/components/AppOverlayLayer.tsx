@@ -47,6 +47,9 @@ import type {
   HallRouteSettings,
   MapDataStore,
 } from "../../../types/map";
+import SharingDeleteNote, {
+  SharingDeleteCountNote,
+} from "../../sharing/components/SharingDeleteNote";
 import { SharingHandoffGiveButton } from "../../sharing/components/SharingHandoffMark";
 
 // 共有を無効にした版には、共有の入口を出さない。
@@ -531,6 +534,11 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
       {itemToDelete && (
         <DeleteConfirmationModal
           item={itemToDelete}
+          note={
+            SHARING_UI_ENABLED ? (
+              <SharingDeleteNote itemId={itemToDelete.id} />
+            ) : undefined
+          }
           onConfirm={handleConfirmDelete}
           onCancel={itemOverlayCommands.close}
         />
@@ -563,6 +571,16 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             pendingEventUpdate.kind === "source-switch"
               ? pendingEventUpdate.nextSource
               : undefined
+          }
+          deleteNote={
+            SHARING_UI_ENABLED ? (
+              <SharingDeleteCountNote
+                eventName={pendingEventUpdate.eventName}
+                itemIds={pendingEventUpdate.diff.itemsToDelete.map(
+                  (item) => item.id,
+                )}
+              />
+            ) : undefined
           }
           onConfirm={handleConfirmUpdate}
           onCancel={() =>

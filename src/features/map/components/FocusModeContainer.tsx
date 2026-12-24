@@ -23,6 +23,7 @@ import type {
   ShoppingItem,
 } from "../../../types/item";
 import type {
+  FocusModeAddItemOptions,
   FocusModeAddItemReturn,
   FocusModeSessionState,
 } from "../../../types/focus";
@@ -53,6 +54,7 @@ type FocusModeContainerProps = {
   onMapVisibilityChange?: (isMapVisible: boolean) => void;
   onAddItem?: (
     item: Omit<ShoppingItem, "id"> & { purchaseStatus?: PurchaseStatus },
+    options?: FocusModeAddItemOptions,
   ) => FocusModeAddItemReturn;
   onEditRequest?: (item: ShoppingItem) => void;
   onDeleteRequest?: (item: ShoppingItem) => void;

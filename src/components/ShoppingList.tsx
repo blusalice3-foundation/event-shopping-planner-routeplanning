@@ -1,3 +1,4 @@
+import { AddItemExecuteListField } from "./AddItemExecuteListField";
 import { PriceQuickSelect } from "./PriceQuickSelect";
 import {
   buildExecutionPlacementGroupKey,
@@ -81,7 +82,10 @@ import type {
   LimitedBulkNotificationOwner,
   LimitedPurchaseDialogResult,
 } from "../types/limitedPurchase";
-import type { FocusModeAddItemReturn } from "../types/focus";
+import type {
+  FocusModeAddItemOptions,
+  FocusModeAddItemReturn,
+} from "../types/focus";
 import GripVerticalIcon from "./icons/GripVerticalIcon";
 import ChevronUpIcon from "./icons/ChevronUpIcon";
 import ChevronDownIcon from "./icons/ChevronDownIcon";
@@ -265,6 +269,7 @@ interface ShoppingListProps {
   ) => void;
   onAddItem?: (
     item: Omit<ShoppingItem, "id"> & { purchaseStatus?: PurchaseStatus },
+    options?: FocusModeAddItemOptions,
   ) => FocusModeAddItemReturn;
   // 実行モード用: スペース内一括ステータス変更
   onBulkStatusChange?: (
@@ -1628,6 +1633,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     number: "",
     purchaseStatus: "None" as "None" | "Purchased" | "Postpone" | "Late",
     priorityLevel: "none" as SpaceAdditionPriority | "",
+    // 「実行リストへ入れる」。開くたびに、チェックを外した状態から始める。
+    addToExecuteList: false,
   });
   const addDialogInitialFormRef = useRef<typeof newItemForm | null>(null);
   const addDialogBaseId = React.useId();
@@ -1701,6 +1708,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       number,
       purchaseStatus: "None",
       priorityLevel: resolveSpaceAdditionPriority(spaceItems),
+      addToExecuteList: false,
     };
     addDialogInitialFormRef.current = initialForm;
     setNewItemForm(initialForm);
@@ -1784,7 +1792,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
     }
     const price =
       newItemForm.price === "" ? null : parseInt(newItemForm.price, 10) || 0;
-    onAddItem({
+    const newItem = {
       eventDate: context.eventDate,
       block: newItemForm.block,
       number: newItemForm.number,
@@ -1796,7 +1804,14 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
       url: newItemForm.url || undefined,
       purchaseStatus: newItemForm.purchaseStatus,
       priorityLevel: newItemForm.priorityLevel,
-    });
+    };
+    // 「実行リストへ入れる」は、品目には持たせず、追加の指定として渡す。チェックが無いときは、
+    // これまでと同じ呼び方にする。
+    if (newItemForm.addToExecuteList) {
+      onAddItem(newItem, { addToExecuteList: true });
+    } else {
+      onAddItem(newItem);
+    }
     closeAddDialog();
   };
 
@@ -5475,6 +5490,16 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
                       </select>
                     </div>
                   </div>
+                  <AddItemExecuteListField
+                    purchaseStatus={newItemForm.purchaseStatus}
+                    checked={newItemForm.addToExecuteList}
+                    onChange={(checked) =>
+                      setNewItemForm((prev) => ({
+                        ...prev,
+                        addToExecuteList: checked,
+                      }))
+                    }
+                  />
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label

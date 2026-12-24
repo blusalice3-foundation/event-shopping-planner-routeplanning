@@ -8,6 +8,15 @@ export interface FocusModeAddItemResult {
   mergedIntoVisitItemIds?: string[];
 }
 
+/** 1件の追加の dialog（一覧の「＋」、集中モード、地図の popup）で選べる指定。 */
+export interface FocusModeAddItemOptions {
+  /**
+   * 「実行リストへ入れる」にチェックを付けた。「後回し」「遅参」は、チェックが無くても
+   * 実行リストへ入る。
+   */
+  addToExecuteList?: boolean;
+}
+
 /** Legacy string IDs remain accepted while callers migrate to placement metadata. */
 export type FocusModeAddItemReturn = string | FocusModeAddItemResult | void;
 

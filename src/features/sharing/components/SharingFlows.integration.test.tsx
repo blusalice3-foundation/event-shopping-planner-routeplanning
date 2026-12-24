@@ -1025,6 +1025,7 @@ describe("leaving a room on this device", () => {
           entrusted: [],
           leaving: new Set(),
           openByItem: new Map(),
+          acceptedByItem: new Map(),
           paused: [],
           takenOver: new Map(),
           unanswered: [],
