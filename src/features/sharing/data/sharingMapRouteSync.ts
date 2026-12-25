@@ -75,6 +75,7 @@ import {
   type RoomMapShareView,
   type RoomRouteShareView,
   type RouteRestoreChoice,
+  type RouteRestoreCount,
   type RouteRestoreOutcome,
   type SyncNotice,
 } from "../domain/syncState";
@@ -181,10 +182,11 @@ export interface MapRouteSession {
    */
   restoreRoutes(): Promise<RouteRestoreOutcome>;
   /**
-   * The user's answer for the days whose route differs on both sides, one
-   * for all of them. Rejects when the server's routes could not be saved.
+   * The user's answer for one day whose route differs on both sides; the
+   * other days stay as they are. Rejects when the server's route could not
+   * be saved.
    */
-  answerRouteRestore(choice: RouteRestoreChoice): Promise<void>;
+  answerRouteRestore(dayKey: string, choice: RouteRestoreChoice): Promise<void>;
   /**
    * The user's answer to `RoomMapShareView.overwriteQuestion`. Returns at
    * once; the run that sends acts on it.
@@ -913,7 +915,9 @@ export function createMapRouteSession(
       next.unsent === routeView.unsent &&
       next.problem === routeView.problem &&
       next.watched === routeView.watched &&
-      sameList(next.restoreDays, routeView.restoreDays)
+      sameList(next.restoreDays, routeView.restoreDays) &&
+      canonicalJson(next.restoreCounts ?? {}) ===
+        canonicalJson(routeView.restoreCounts ?? {})
     )
       return;
     routeView = next;
@@ -980,8 +984,27 @@ export function createMapRouteSession(
    * what the server holds: nothing of them is sent until the user answers.
    */
   const routeQuestions = new Map<string, RouteDocument>();
-  const showQuestions = (): void =>
-    setRoutes({ restoreDays: [...routeQuestions.keys()].sort() });
+  const showQuestions = (): void => {
+    const source = routeQuestions.size
+      ? application.readEventMaps(eventName)
+      : null;
+    const restoreCounts: Record<string, RouteRestoreCount> = {};
+    for (const [day, route] of routeQuestions) {
+      // As the two were compared: the list as this device would send it.
+      const local = source && buildSharedRoute(source, day);
+      restoreCounts[day] = {
+        server: route.itemIds.length,
+        device:
+          local?.itemIds.length ??
+          (source && ownValue(source.executeModeItems, day))?.length ??
+          0,
+      };
+    }
+    setRoutes({
+      restoreDays: [...routeQuestions.keys()].sort(),
+      restoreCounts,
+    });
+  };
   /**
    * Whether the route of a day may be sent: the day was compared with the
    * server once, on this device. Until then another device of the account
@@ -1114,6 +1137,8 @@ export function createMapRouteSession(
         routesChecked = true;
         source = application.readEventMaps(eventName);
         if (!source) return;
+        // The question tells how many items this device holds of each day.
+        if (routeQuestions.size) showQuestions();
       } else answerRequests("unavailable");
       let unsent = false;
       let problem: string | null = null;
@@ -1374,22 +1399,16 @@ export function createMapRouteSession(
         sendRoutes();
       });
     },
-    async answerRouteRestore(choice) {
+    async answerRouteRestore(dayKey, choice) {
       await loaded;
-      const routes = [...routeQuestions.values()];
-      if (!routes.length) return;
-      if (choice === "server") await takeIn(routes, false);
-      else
-        for (const route of routes)
-          // The server's version is known now: the device's route goes out
-          // as the next one.
-          keepRouteState(
-            route.dayKey,
-            route.rowVersion,
-            routeText(route),
-            false,
-          );
-      routeQuestions.clear();
+      const route = routeQuestions.get(dayKey);
+      if (!route) return;
+      if (choice === "server") await takeIn([route], false);
+      // The server's version is known now: the device's route goes out as
+      // the next one.
+      else keepRouteState(dayKey, route.rowVersion, routeText(route), false);
+      // The other days stay asked about: nothing of them changes.
+      routeQuestions.delete(dayKey);
       showQuestions();
       sendRoutesSoon(0);
     },

@@ -547,7 +547,7 @@ describe("the sync session", () => {
     // Nothing follows the room yet: nothing can be taken in.
     await expect(bridge.restoreRoutes("room-1")).resolves.toBe("unavailable");
     await expect(
-      bridge.answerRouteRestore("room-1", "server"),
+      bridge.answerRouteRestore("room-1", "1日目", "server"),
     ).resolves.toBeUndefined();
     expect(session.sync.restoreRoutes).not.toHaveBeenCalled();
 
@@ -558,9 +558,10 @@ describe("the sync session", () => {
     expect(session.sync.restoreRoutes).toHaveBeenCalledExactlyOnceWith(
       "room-1",
     );
-    await bridge.answerRouteRestore("room-1", "device");
+    await bridge.answerRouteRestore("room-1", "1日目", "device");
     expect(session.sync.answerRouteRestore).toHaveBeenCalledExactlyOnceWith(
       "room-1",
+      "1日目",
       "device",
     );
   });

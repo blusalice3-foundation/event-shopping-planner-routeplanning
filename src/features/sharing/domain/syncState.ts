@@ -172,10 +172,23 @@ export interface RoomRouteShareView {
   watched: ReadonlyMap<string, readonly ReceivedRoute[] | null>;
   /**
    * The days whose route on the server (sent by another device of this
-   * account) differs from the one of this device: the user chooses, once for
-   * all of them (SHR-DEV-005). Nothing of these days is sent meanwhile.
+   * account) differs from the one of this device: the user chooses, day by
+   * day (SHR-DEV-005). Nothing of these days is sent meanwhile.
    */
   restoreDays: readonly string[];
+  /**
+   * For each of `restoreDays`: how many items the execute list of the day
+   * holds on each side, for the user to tell the two apart.
+   */
+  restoreCounts?: Readonly<Record<string, RouteRestoreCount>>;
+}
+
+/** The size of the two execute lists of a day the user chooses between. */
+export interface RouteRestoreCount {
+  /** The items of the route on the server. */
+  server: number;
+  /** The items of the execute list on this device. */
+  device: number;
 }
 
 /**
@@ -373,8 +386,12 @@ export interface SharingSync {
    * about (`RoomRouteShareView.restoreDays`).
    */
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
-  /** The user's answer for the days that are asked about. */
-  answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /** The user's answer for one of the days that are asked about. */
+  answerRouteRestore(
+    roomId: string,
+    dayKey: string,
+    choice: RouteRestoreChoice,
+  ): Promise<void>;
   /**
    * The user's answer to `RoomMapShareView.overwriteQuestion`: the room's
    * maps, halls and per-day settings are taken into this device, or this
@@ -537,7 +554,7 @@ export type RouteRestoreOutcome =
   /** The room is not connected, or its maps are not in the event yet. */
   | "unavailable";
 
-/** The user's answer for the days that differ, one for all of them. */
+/** The user's answer for a day that differs; each day has its own. */
 export type RouteRestoreChoice = "server" | "device";
 
 /** Said once a route of this account was brought back from the room. */
@@ -553,7 +570,7 @@ export const MAP_OVERWRITE_QUESTION_TEXT =
 
 /** Shown while the user has to choose between two routes of the own account. */
 export const ROUTE_RESTORE_QUESTION_TEXT =
-  "サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。";
+  "サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。日ごとに、どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。";
 
 export const ROUTE_RESTORE_OUTCOME_TEXT: Readonly<
   Record<RouteRestoreOutcome, string>

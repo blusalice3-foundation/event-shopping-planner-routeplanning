@@ -3508,8 +3508,8 @@ export function createSharingSync(
     restoreRoutes: (roomId) =>
       rooms.get(roomId)?.shared?.restoreRoutes() ??
       Promise.resolve("unavailable"),
-    answerRouteRestore: (roomId, choice) =>
-      rooms.get(roomId)?.shared?.answerRouteRestore(choice) ??
+    answerRouteRestore: (roomId, dayKey, choice) =>
+      rooms.get(roomId)?.shared?.answerRouteRestore(dayKey, choice) ??
       Promise.resolve(),
     answerMapOverwrite: (roomId, choice) =>
       rooms.get(roomId)?.shared?.answerMapOverwrite(choice),

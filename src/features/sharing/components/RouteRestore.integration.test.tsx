@@ -77,7 +77,20 @@ const roomOf = (
     problems: [],
     settled: true,
   },
-  routes: { unsent: false, problem: null, watched: new Map(), restoreDays },
+  routes: {
+    unsent: false,
+    problem: null,
+    watched: new Map(),
+    restoreDays,
+    // As the sync session tells them: two items on the server, and as many
+    // on this device as the day has letters before its number (one).
+    restoreCounts: Object.fromEntries(
+      restoreDays.map((day, index) => [
+        day,
+        { server: index + 2, device: index + 1 },
+      ]),
+    ),
+  },
   ...over,
 });
 const stateOf = (...rooms: RoomSyncView[]): SharingSyncState => ({
@@ -93,8 +106,11 @@ function fakeBridge(initial: SharingSyncState) {
     (_roomId: string): Promise<RouteRestoreOutcome> => Promise.resolve("same"),
   );
   const answerRouteRestore = vi.fn(
-    (_roomId: string, _choice: RouteRestoreChoice): Promise<void> =>
-      Promise.resolve(),
+    (
+      _roomId: string,
+      _dayKey: string,
+      _choice: RouteRestoreChoice,
+    ): Promise<void> => Promise.resolve(),
   );
   const bridge = {
     ...idleSharingSyncBridge,
@@ -140,6 +156,11 @@ function renderOnRoomScreen(initial: SharingSyncState = stateOf(roomOf())) {
 const button = () => screen.getByTestId("sharing-route-restore-button");
 const result = () => screen.getByTestId("sharing-route-restore-result");
 const question = () => screen.queryByTestId("sharing-route-restore-question");
+/** The part of the question about one day. */
+const dayGroup = (day: string) =>
+  screen.getByRole("group", { name: `「${day}」の回る順番` });
+const answerButton = (day: string, label: string) =>
+  within(dayGroup(day)).getByRole("button", { name: label });
 
 describe("the button that asks the server for the routes", () => {
   it("is named as the plan names it and asks for the routes of the room", async () => {
@@ -220,45 +241,103 @@ describe("the button that asks the server for the routes", () => {
 });
 
 describe("the question about a route that differs on both sides", () => {
-  it("names the days and offers the two answers, in place of the button", () => {
+  // 2026-12-25：質問は、日ごとに答える。日ごとに、server と端末の件数を出す。
+  it("offers the two answers for each day, with the numbers of both sides, in place of the button", () => {
     renderOnRoomScreen(stateOf(roomOf([DAY1, DAY2])));
     expect(question()).toHaveTextContent(ROUTE_RESTORE_QUESTION_TEXT);
-    expect(screen.getByTestId("sharing-route-restore-days")).toHaveTextContent(
-      "並びが違う日：「1日目」「2日目」",
-    );
     const group = screen.getByRole("group", { name: "回る順番の選択" });
     expect(
       within(group)
-        .getAllByRole("button")
-        .map((entry) => entry.textContent),
-    ).toEqual([ROUTE_RESTORE_SERVER_LABEL, ROUTE_RESTORE_DEVICE_LABEL]);
+        .getAllByTestId("sharing-route-restore-day")
+        .map((entry) => entry.getAttribute("data-day")),
+    ).toEqual([DAY1, DAY2]);
+    for (const day of [DAY1, DAY2])
+      expect(
+        within(dayGroup(day))
+          .getAllByRole("button")
+          .map((entry) => entry.textContent),
+      ).toEqual([ROUTE_RESTORE_SERVER_LABEL, ROUTE_RESTORE_DEVICE_LABEL]);
+    expect(dayGroup(DAY1)).toHaveTextContent(
+      "「1日目」サーバー：2件／この端末：1件",
+    );
+    expect(dayGroup(DAY2)).toHaveTextContent(
+      "「2日目」サーバー：3件／この端末：2件",
+    );
     expect(screen.queryByTestId("sharing-route-restore-button")).toBeNull();
   });
 
-  it("takes the server's routes with one answer for every day", async () => {
-    const fake = renderOnRoomScreen(stateOf(roomOf([DAY1, DAY2])));
-    fireEvent.click(screen.getByTestId("sharing-route-restore-server"));
-    expect(fake.answerRouteRestore).toHaveBeenCalledTimes(1);
-    expect(fake.answerRouteRestore).toHaveBeenCalledWith(ROOM, "server");
+  it("follows the numbers as the sync session tells them", () => {
+    const fake = renderOnRoomScreen(stateOf(roomOf([DAY1])));
+    const room = roomOf([DAY1]);
+    fake.publish(
+      stateOf({
+        ...room,
+        routes: {
+          ...room.routes!,
+          restoreCounts: { [DAY1]: { server: 2, device: 5 } },
+        },
+      }),
+    );
+    expect(dayGroup(DAY1)).toHaveTextContent("サーバー：2件／この端末：5件");
+  });
 
+  it("shows the day without numbers while the sync session tells none", () => {
+    const room = roomOf([DAY1]);
+    renderOnRoomScreen(
+      stateOf({
+        ...room,
+        routes: { ...room.routes!, restoreCounts: undefined },
+      }),
+    );
+    expect(dayGroup(DAY1)).toHaveTextContent(/^「1日目」/);
+    expect(screen.queryByTestId("sharing-route-restore-counts")).toBeNull();
+  });
+
+  it("takes the server's route of the answered day, and goes on with the next day", async () => {
+    const fake = renderOnRoomScreen(stateOf(roomOf([DAY1, DAY2])));
+    fireEvent.click(answerButton(DAY1, ROUTE_RESTORE_SERVER_LABEL));
+    expect(fake.answerRouteRestore).toHaveBeenCalledTimes(1);
+    expect(fake.answerRouteRestore).toHaveBeenCalledWith(ROOM, DAY1, "server");
+
+    // The other day is still asked about.
+    fake.publish(stateOf(roomOf([DAY2])));
+    await waitFor(() =>
+      expect(result()).toHaveTextContent(`「1日目」：${ROUTE_RESTORED_TEXT}`),
+    );
+    expect(question()).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "「1日目」の回る順番" }),
+    ).toBeNull();
+    // The buttons of the answered day are gone: the keyboard goes on from
+    // the first answer of the next day.
+    expect(answerButton(DAY2, ROUTE_RESTORE_SERVER_LABEL)).toHaveFocus();
+
+    fireEvent.click(answerButton(DAY2, ROUTE_RESTORE_DEVICE_LABEL));
+    expect(fake.answerRouteRestore).toHaveBeenLastCalledWith(
+      ROOM,
+      DAY2,
+      "device",
+    );
     fake.publish(stateOf(roomOf()));
     await waitFor(() =>
-      expect(result()).toHaveTextContent(ROUTE_RESTORED_TEXT),
+      expect(result()).toHaveTextContent(
+        "「2日目」：この端末の回る順番のままにしました。この並びを、サーバーへ送ります。",
+      ),
     );
     expect(question()).toBeNull();
-    // The buttons of the question are gone: the keyboard goes on from the result.
+    // No day is left: the keyboard goes on from the result.
     expect(result()).toHaveFocus();
     expect(button()).toBeInTheDocument();
   });
 
-  it("keeps the device's routes and says that they are sent", async () => {
+  it("keeps the device's route and says that it is sent", async () => {
     const fake = renderOnRoomScreen(stateOf(roomOf([DAY1])));
     fireEvent.click(screen.getByTestId("sharing-route-restore-device"));
-    expect(fake.answerRouteRestore).toHaveBeenCalledWith(ROOM, "device");
+    expect(fake.answerRouteRestore).toHaveBeenCalledWith(ROOM, DAY1, "device");
     fake.publish(stateOf(roomOf()));
     await waitFor(() =>
       expect(result()).toHaveTextContent(
-        "この端末の回る順番のままにしました。この並びを、サーバーへ送ります。",
+        "「1日目」：この端末の回る順番のままにしました。この並びを、サーバーへ送ります。",
       ),
     );
   });
@@ -274,6 +353,7 @@ describe("the question about a route that differs on both sides", () => {
     );
     expect(question()).toBeInTheDocument();
     expect(screen.getByTestId("sharing-route-restore-server")).toBeEnabled();
+    expect(result()).toHaveFocus();
   });
 
   it("appears when the sync session finds a day that differs", () => {
@@ -284,7 +364,7 @@ describe("the question about a route that differs on both sides", () => {
   });
 
   it("gives no violation to report", async () => {
-    renderOnRoomScreen(stateOf(roomOf([DAY1])));
+    renderOnRoomScreen(stateOf(roomOf([DAY1, DAY2])));
     const found = await axe.run(document.body, {
       resultTypes: ["violations"],
       rules: { "color-contrast": { enabled: false } },
@@ -348,7 +428,7 @@ describe("in the panel of the sync state", () => {
     ).toHaveTextContent(ROUTE_RESTORE_QUESTION_TEXT);
 
     fireEvent.click(within(panel).getByTestId("sharing-route-restore-device"));
-    expect(fake.answerRouteRestore).toHaveBeenCalledWith(ROOM, "device");
+    expect(fake.answerRouteRestore).toHaveBeenCalledWith(ROOM, DAY1, "device");
   });
 
   it("offers no button there and takes no room while nothing is asked", () => {

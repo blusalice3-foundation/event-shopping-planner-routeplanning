@@ -193,8 +193,12 @@ export interface SharingBridge {
    * session nothing can be taken in.
    */
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
-  /** The user's answer for the days whose route differs on both sides. */
-  answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /** The user's answer for one day whose route differs on both sides. */
+  answerRouteRestore(
+    roomId: string,
+    dayKey: string,
+    choice: RouteRestoreChoice,
+  ): Promise<void>;
   /**
    * The user's answer when the room and this device of the host hold other
    * maps, halls or per-day settings (protocol 5.8). Without a sync session
@@ -581,8 +585,8 @@ export function createSharingBridge(
     },
     restoreRoutes: (roomId) =>
       sync?.restoreRoutes(roomId) ?? Promise.resolve("unavailable"),
-    answerRouteRestore: (roomId, choice) =>
-      sync?.answerRouteRestore(roomId, choice) ?? Promise.resolve(),
+    answerRouteRestore: (roomId, dayKey, choice) =>
+      sync?.answerRouteRestore(roomId, dayKey, choice) ?? Promise.resolve(),
     answerMapOverwrite: (roomId, choice) => {
       sync?.answerMapOverwrite(roomId, choice);
     },

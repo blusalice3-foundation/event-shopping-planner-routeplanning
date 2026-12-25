@@ -912,7 +912,7 @@ describe("the change of the own execute list", () => {
     expect(second.handoffMoves).toEqual([]);
     expect(listOf(second)).toEqual(["d"]);
 
-    await second.sync.answerRouteRestore(ROOM_ID, "device");
+    await second.sync.answerRouteRestore(ROOM_ID, DAY, "device");
     await settle();
 
     expect(second.handoffMoves).toEqual([
