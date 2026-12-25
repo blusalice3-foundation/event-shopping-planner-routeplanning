@@ -464,6 +464,28 @@ describe("useShoppingSelectionExecutionCommands", () => {
     expect(harness.spies.setShowLateFilterButton).toHaveBeenCalledWith(false);
   });
 
+  it.each([
+    ["postpone", "activatePostponeFilter"],
+    ["late", "activateLateFilter"],
+  ] as const)(
+    "opens the spaces closed with 'close and open next' when the %s filter starts",
+    (_name, command) => {
+      // 「閉じて次へ」で閉じたスペースは、フィルタへ移った後の対象でもある。
+      // 畳んだままだと、見出しを押すまで品目が出ない。
+      const harness = createHarness();
+      harness.stores.executeCollapsedSpaces = new Set(["group-a", "group-b"]);
+      const { result } = renderHook(() =>
+        useShoppingSelectionExecutionCommands(harness.ports),
+      );
+
+      act(() => {
+        result.current[command]();
+      });
+
+      expect(harness.stores.executeCollapsedSpaces).toEqual(new Set());
+    },
+  );
+
   it("collapses the current execute group and opens its deterministic successor", () => {
     const harness = createHarness();
     harness.stores.executeCollapsedSpaces = new Set(["group-b"]);

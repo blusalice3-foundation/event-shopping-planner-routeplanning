@@ -430,17 +430,31 @@ export const useShoppingSelectionExecutionCommands = ({
     },
   );
 
+  // 「閉じて次へ」で閉じたスペースは、フィルタへ移った後に回る対象でもある。畳んだままだと、
+  // 見出しを押すまで品目が出ないので、日の切替と同じく、畳んだ状態を解除する。
   const activatePostponeFilter = useCallback(() => {
     setRecentlyChangedItemIds(new Set());
+    setExecuteCollapsedSpaces(new Set());
     setSortState("Postpone");
     setShowPostponeFilterButton(false);
-  }, [setRecentlyChangedItemIds, setShowPostponeFilterButton, setSortState]);
+  }, [
+    setExecuteCollapsedSpaces,
+    setRecentlyChangedItemIds,
+    setShowPostponeFilterButton,
+    setSortState,
+  ]);
 
   const activateLateFilter = useCallback(() => {
     setRecentlyChangedItemIds(new Set());
+    setExecuteCollapsedSpaces(new Set());
     setSortState("Late");
     setShowLateFilterButton(false);
-  }, [setRecentlyChangedItemIds, setShowLateFilterButton, setSortState]);
+  }, [
+    setExecuteCollapsedSpaces,
+    setRecentlyChangedItemIds,
+    setShowLateFilterButton,
+    setSortState,
+  ]);
 
   const setExecuteSpaceGroupOrder = useCallback(
     (orderedGroupKeys: readonly string[]) => {
