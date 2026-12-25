@@ -350,6 +350,13 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
           .map(({ lineNumber, value }) => `${lineNumber}行目「${value}」`)
           .join("、")}${invalidRows.length > 5 ? "、ほか" : ""}）。`;
 
+  // 除外した行の知らせ。CSV・URL・貼り付けの取込で、同じ文にする。
+  const buildRowExclusionImportMessage = (
+    importedItemCount: number | undefined,
+    excludedCount: number,
+  ): string =>
+    `${importedItemCount === undefined ? "更新を反映し" : `${importedItemCount}件を取り込み`}、必須項目不足の${excludedCount}行を除外しました。`;
+
   const importFileText = async (text: string) => {
     // URL取込・貼り付けと同じく、即売会名が無ければ取り込まない。
     const name = eventName.trim();
@@ -399,7 +406,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         alert(
           [
             result.rowExclusions.excludedCount
-              ? `${accepted.importedItemCount === undefined ? "更新を反映し" : `${accepted.importedItemCount}件を取り込み`}、必須項目不足の${result.rowExclusions.excludedCount}行を除外しました。`
+              ? buildRowExclusionImportMessage(
+                  accepted.importedItemCount,
+                  result.rowExclusions.excludedCount,
+                )
               : "",
             buildInvalidQuantityImportMessage(result.invalidQuantityRows),
           ]
@@ -488,7 +498,10 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         alert(
           [
             result.rowExclusions.excludedCount
-              ? `${accepted.importedItemCount === undefined ? "更新を反映し" : `${accepted.importedItemCount}件を取り込み`}、必須項目不足の${result.rowExclusions.excludedCount}行を除外しました。`
+              ? buildRowExclusionImportMessage(
+                  accepted.importedItemCount,
+                  result.rowExclusions.excludedCount,
+                )
               : "",
             buildInvalidQuantityImportMessage(result.invalidQuantityRows),
           ]
@@ -747,6 +760,14 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
           return (await submitImport(finalEventName, newItems)) !== null;
         });
         if (!accepted) return;
+        // 保存に成功すると画面が移り、取込画面の集計は見えなくなるので、ここで知らせる。
+        if (rowExclusions.excludedCount)
+          alert(
+            buildRowExclusionImportMessage(
+              newItems.length,
+              rowExclusions.excludedCount,
+            ),
+          );
 
         setEventName("");
         setCircles("");
