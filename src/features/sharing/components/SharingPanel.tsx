@@ -66,7 +66,12 @@ export type SharingPanelProps = {
 type View =
   | { kind: "home" }
   | { kind: "create"; eventName: string }
-  | { kind: "room"; roomId: string }
+  | {
+      kind: "room";
+      roomId: string;
+      /** 招待から来たが、この端末には既に取り込んであった。その知らせを出す。 */
+      alreadyTakenIn?: boolean;
+    }
   | { kind: "attach"; roomId: string };
 
 const STOP_CAUSE_TEXT: Readonly<
@@ -476,22 +481,30 @@ function SharingPanelBody({
     const items =
       link?.state === "linked" ? (eventLists[link.eventName] ?? null) : null;
     return (
-      <RoomDetail
-        roomId={view.roomId}
-        link={link}
-        eventItems={items}
-        readEventMaps={readEventMaps}
-        shownDay={
-          link?.state === "linked" &&
-          shownDay &&
-          link.eventName === shownDay.eventName
-            ? shownDay.dayKey
-            : null
-        }
-        session={session}
-        onBack={home}
-        onAttach={() => setView({ kind: "attach", roomId: view.roomId })}
-      />
+      <>
+        {view.alreadyTakenIn && link && (
+          <p className={noteClass} data-testid="sharing-already-taken-in">
+            この共有は、この端末の「{link.eventName}
+            」へ、既に取り込んでいます。
+          </p>
+        )}
+        <RoomDetail
+          roomId={view.roomId}
+          link={link}
+          eventItems={items}
+          readEventMaps={readEventMaps}
+          shownDay={
+            link?.state === "linked" &&
+            shownDay &&
+            link.eventName === shownDay.eventName
+              ? shownDay.dayKey
+              : null
+          }
+          session={session}
+          onBack={home}
+          onAttach={() => setView({ kind: "attach", roomId: view.roomId })}
+        />
+      </>
     );
   }
   if (view.kind === "attach" && canOperate)
@@ -570,7 +583,12 @@ function SharingPanelBody({
             onJoined={(roomId) => {
               // The secret has done its work; it is not kept any longer.
               session.setPendingInvite(null);
-              setView({ kind: "attach", roomId });
+              // 取り込み済みのルームなら、取り込みへは進まず、そのルームを開く。
+              setView(
+                links.some((link) => link.roomId === roomId)
+                  ? { kind: "room", roomId, alreadyTakenIn: true }
+                  : { kind: "attach", roomId },
+              );
             }}
             onCancel={() => session.setPendingInvite(null)}
           />

@@ -54,6 +54,14 @@ export const JoinRoomDialog: React.FC<{
       const joined = await session.actions.joinRoom(secret, nickname);
       onJoined(joined.roomId);
     });
+  // 参加済みで、この端末にも取り込み済みのルーム。残っている招待を開き直したときに当たる。
+  // 取り込みへは進ませず、そのルームを開く（取り込みへ進むと、同じ内容のイベントが増える）。
+  const heldRoom =
+    state.status === "ready" && state.value.alreadyMember
+      ? (session.bridge.runtime?.links.find(
+          (link) => link.roomId === state.value.invite.roomId,
+        ) ?? null)
+      : null;
   return (
     <section aria-label="共有への参加" data-testid="sharing-join-room">
       <h3 className={headingClass}>招待された共有</h3>
@@ -102,7 +110,12 @@ export const JoinRoomDialog: React.FC<{
               <dd>{state.value.invite.maxMembers}人</dd>
             </div>
           </dl>
-          {state.value.alreadyMember ? (
+          {heldRoom ? (
+            <p className={noteClass} data-testid="sharing-join-already-held">
+              この共有は、この端末の「{heldRoom.eventName}
+              」へ、既に取り込んでいます。
+            </p>
+          ) : state.value.alreadyMember ? (
             <p className={noteClass}>
               このアカウントは、この共有に既に参加しています。この端末へ取り込めます。
             </p>
@@ -132,9 +145,13 @@ export const JoinRoomDialog: React.FC<{
                 (!state.value.alreadyMember &&
                   normalizeNickname(nickname) === null)
               }
-              onClick={join}
+              onClick={heldRoom ? () => onJoined(heldRoom.roomId) : join}
             >
-              {state.value.alreadyMember ? "この端末へ取り込む" : "参加する"}
+              {heldRoom
+                ? "この共有ルームを開く"
+                : state.value.alreadyMember
+                  ? "この端末へ取り込む"
+                  : "参加する"}
             </button>
             <button
               type="button"
@@ -192,6 +209,25 @@ export const AttachRoomView: React.FC<{
     roomId,
   );
   const links = session.bridge.runtime?.links ?? [];
+  // 結び付け済みのルームは、取り込まない。「新しいイベントとして取り込む」は、先にイベントを
+  // 作ってから結び付けるので、結び付けが断られると、重複したイベントだけが残る。
+  const held = links.find((link) => link.roomId === roomId);
+  if (held)
+    return (
+      <section aria-label="共有の取り込み">
+        <p className={noteClass} data-testid="sharing-attach-already-linked">
+          この共有は、この端末の「{held.eventName}」へ、既に取り込んでいます。
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={primaryButtonClass} onClick={onDone}>
+            共有ルームを開く
+          </button>
+          <button type="button" className={buttonClass} onClick={onCancel}>
+            戻る
+          </button>
+        </div>
+      </section>
+    );
   if (state.status === "loading")
     return (
       <p role="status" className={noteClass}>

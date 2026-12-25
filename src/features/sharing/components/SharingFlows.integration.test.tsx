@@ -571,6 +571,50 @@ describe("joining by invite", () => {
     ]);
   });
 
+  // 調査報告書 2026-12-25 の 6番：取り込み済みの端末で、残っている招待をもう一度開いて進めても、
+  // 取り込みの画面へは進ませない（進むと、同じ内容のイベントが、もう1つ作られていた）。
+  it("opens the room instead of taking it in again on a device that already holds it", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const { device, client, onCreateLocalEvent } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+    });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    expect(screen.queryByTestId("sharing-already-taken-in")).toBeNull();
+    click("戻る");
+
+    act(() => client.setPendingInvite(secret));
+    await screen.findByTestId("sharing-join-preview");
+    // 「この端末へ取り込めます」「この端末へ取り込む」は出さない。
+    expect(screen.getByTestId("sharing-join-already-held")).toHaveTextContent(
+      `この共有は、この端末の「${EVENT}」へ、既に取り込んでいます。`,
+    );
+    expect(
+      screen.queryByRole("button", { name: "この端末へ取り込む" }),
+    ).toBeNull();
+    click("この共有ルームを開く");
+
+    await screen.findByTestId("sharing-room-detail");
+    expect(screen.getByTestId("sharing-already-taken-in")).toHaveTextContent(
+      `この共有は、この端末の「${EVENT}」へ、既に取り込んでいます。`,
+    );
+    expect(screen.queryByTestId("sharing-attach-room")).toBeNull();
+    expect(onCreateLocalEvent).toHaveBeenCalledOnce();
+    expect(device.links()).toMatchObject([{ roomId, eventName: EVENT }]);
+    // 知らせは、その画面を離れると消える。
+    click("戻る");
+    click("共有ルームを開く");
+    await screen.findByTestId("sharing-room-detail");
+    expect(screen.queryByTestId("sharing-already-taken-in")).toBeNull();
+  });
+
   // 完了条件：同名のイベントを、IDの確認なしにmergeしない。
   it("never merges an event for its name alone", async () => {
     const world = createFakeSharingWorld();

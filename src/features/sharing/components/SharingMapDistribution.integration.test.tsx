@@ -7,6 +7,7 @@
  */
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -913,5 +914,35 @@ describe("the maps of a room that is taken in", () => {
     expect(member.links()).toEqual([
       expect.objectContaining({ roomId, eventName: EVENT }),
     ]);
+  });
+
+  // 調査報告書 2026-12-25 の 6番：結び付け済みのルームでは、取り込みを出さない。出すと、先に
+  // 新しいイベントを作り、その後の結び付けが断られて、重複したイベントだけが残っていた。
+  it("offers no take-in for a room this device already holds", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, member } = await joinedRoom(world, [MAP1]);
+    const first = renderAttach(member, roomId, localMaps([]));
+    await trigger();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `新しいイベント「${EVENT}」として取り込む`,
+      }),
+    );
+    await waitFor(() => expect(first.onDone).toHaveBeenCalledTimes(1));
+    cleanup();
+
+    const again = renderAttach(member, roomId, localMaps([]));
+    const note = await screen.findByTestId("sharing-attach-already-linked");
+    expect(note).toHaveTextContent(
+      `この共有は、この端末の「${EVENT}」へ、既に取り込んでいます。`,
+    );
+    expect(
+      screen.queryByRole("button", { name: /として取り込む$/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /へ結び付ける$/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "共有ルームを開く" }));
+    expect(again.onDone).toHaveBeenCalledTimes(1);
+    expect(again.onCreateLocalEvent).not.toHaveBeenCalled();
+    expect(member.links()).toHaveLength(1);
   });
 });
