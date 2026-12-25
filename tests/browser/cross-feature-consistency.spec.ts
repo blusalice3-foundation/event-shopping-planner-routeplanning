@@ -802,7 +802,12 @@ test("a failed long-press save keeps the current day and persisted modes", async
 test("hall-order save preserves mixed legacy metadata on split lists and reload", async ({
   page,
 }) => {
-  const source = migrateLegacyConsistency(mapBackup().data).data;
+  // 9番（2026-12-25）：▲▼は、訪問先があるグループの中の隣と入れ替える。
+  // 未割当のグループにも訪問先を1件置いて、東館の下に並ぶようにする。
+  const legacy = mapBackup().data;
+  legacy.eventLists[eventName].push({ ...item("4"), block: "Z" });
+  legacy.executeModeItems[eventName]["1日目"].push("4");
+  const source = migrateLegacyConsistency(legacy).data;
   for (const context of Object.values(
     source.eventConsistency[eventName].days["1日目"].maps,
   )) {
@@ -820,7 +825,10 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
       "eventConsistency",
     )) as EventConsistencyStore;
     for (const context of Object.values(state[eventName].days["1日目"].maps)) {
-      expect(context.hallVisitLists).toHaveLength(2);
+      // 未割当のグループの訪問リスト（4番の品目）は、保存で足されることがある。東館の分だけ数える。
+      expect(
+        context.hallVisitLists.filter((list) => list.group.hall !== null),
+      ).toHaveLength(2);
       expect(
         context.hallVisitLists.find((list) => list.itemIds.includes("1"))
           ?.legacyHallId,
@@ -843,7 +851,9 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
     .getByRole("button", { name: "ホール間移動順序", exact: true })
     .click();
   const order = page.getByRole("dialog", { name: "ホール間移動順序" });
-  await order.getByRole("button", { name: /を下へ移動$/ }).click();
+  await order
+    .getByRole("button", { name: "東館を下へ移動", exact: true })
+    .click();
   await order.getByRole("button", { name: "保存", exact: true }).click();
   await expect
     .poll(() => stored(page, "eventConsistency"))
