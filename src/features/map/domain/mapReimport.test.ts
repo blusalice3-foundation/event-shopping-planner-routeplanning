@@ -700,3 +700,147 @@ describe("buildMapReimportPlan keeping the parsed maps", () => {
     });
   });
 });
+
+// 調査報告書 2026-12-25 の 16番。アプリが渡す値は、画面用に組み立てた値である：所属が決まった
+// 品目には、自動で決まったものにも manualHallId が付き、訪問地点と巡回順は、表示中の1日分しか
+// 無い。確認の画面の件数は、保存している内容（eventConsistency）から数える。
+describe("map reimport impact counted from the saved membership and routes", () => {
+  const mapHall = (mapKey: string, hallId: string) =>
+    ({ kind: "map", mapKey, hallId }) as const;
+  const savedContext = (
+    mapKey: string,
+    hallId: string,
+    visitOrder: VisitPoint[],
+    assignments: Record<string, ReturnType<typeof mapHall>> = {},
+  ) => ({
+    assignments,
+    hallOrder: [{ hall: mapHall(mapKey, hallId), priority: "none" as const }],
+    hallVisitLists: [],
+    route: { isRouteVisible: true, visitOrder },
+  });
+  // 1日目を表示している画面用の値。2日目の訪問地点と巡回順は、持たない。
+  const projectedState = (
+    day1Assignments: Record<string, ReturnType<typeof mapHall>> = {},
+  ): MapReimportState => ({
+    eventLists: {
+      対象イベント: [
+        item("a1", "1日目", "shown-day1-hall"),
+        item("a2", "1日目", "shown-day1-hall"),
+        item("b1", "2日目", "shown-day2-hall"),
+      ],
+    },
+    executeModeItems: {
+      対象イベント: { "1日目": ["a1", "a2"], "2日目": ["b1"] },
+    },
+    mapData: {
+      対象イベント: {
+        "1日目マップ": dayMap("古い1日目", "OLD"),
+        "2日目マップ": dayMap("古い2日目", "DAY2"),
+      },
+    },
+    mapRotationSettings: {},
+    routeSettings: {
+      対象イベント: {
+        "1日目マップ": {
+          isRouteVisible: true,
+          visitOrder: [visit(1), visit(2)],
+        },
+      },
+    },
+    hallDefinitions: {
+      対象イベント: {
+        "1日目マップ": [hall("shown-day1-hall")],
+        "2日目マップ": [hall("shown-day2-hall")],
+      },
+    },
+    hallRouteSettings: {
+      対象イベント: {
+        "1日目マップ": { hallOrder: ["shown-day1-hall"], hallVisitLists: [] },
+      },
+    },
+    mapViewportSettings: {},
+    eventConsistency: {
+      対象イベント: {
+        schemaVersion: 1,
+        blockDetectionSettings: null,
+        legacyPending: [],
+        days: {
+          "1日目": {
+            selectedMapKey: "1日目マップ",
+            mapless: null,
+            maps: {
+              "1日目マップ": savedContext(
+                "1日目マップ",
+                "day1-hall",
+                [visit(1), visit(2)],
+                day1Assignments,
+              ),
+            },
+          },
+          "2日目": {
+            selectedMapKey: "2日目マップ",
+            mapless: null,
+            maps: {
+              "2日目マップ": savedContext("2日目マップ", "day2-hall", [
+                visit(3),
+                visit(4),
+                visit(5),
+              ]),
+            },
+          },
+        },
+      },
+    },
+  });
+  const bothDays = [target("1日目"), target("2日目")];
+
+  it("counts no manual assignment when every membership was decided automatically", () => {
+    const plan = buildMapReimportPlan({
+      state: projectedState(),
+      eventName: "対象イベント",
+      targets: bothDays,
+    });
+
+    expect(plan.impact.manualAssignmentCount).toBe(0);
+    expect(plan.impact.maplessManualAssignmentCount).toBe(0);
+  });
+
+  it("counts the visit points and the hall routes of every target day", () => {
+    const plan = buildMapReimportPlan({
+      state: projectedState(),
+      eventName: "対象イベント",
+      targets: bothDays,
+    });
+
+    expect(plan.impact.targetDayCount).toBe(2);
+    expect(plan.impact.visitPointCount).toBe(5);
+    expect(plan.impact.hallRouteDayCount).toBe(2);
+  });
+
+  it("counts only the items assigned by hand to a hall of a replaced map", () => {
+    const plan = buildMapReimportPlan({
+      state: projectedState({
+        a2: mapHall("1日目マップ", "day1-hall"),
+        // 品目の一覧に無い ID の割り当ては、数えない。
+        gone: mapHall("1日目マップ", "day1-hall"),
+      }),
+      eventName: "対象イベント",
+      targets: bothDays,
+    });
+
+    expect(plan.impact.manualAssignmentCount).toBe(1);
+  });
+
+  it("keeps the former counting when no saved membership is given", () => {
+    const { eventConsistency: _saved, ...legacy } = projectedState();
+    const plan = buildMapReimportPlan({
+      state: legacy,
+      eventName: "対象イベント",
+      targets: bothDays,
+    });
+
+    expect(plan.impact.manualAssignmentCount).toBe(3);
+    expect(plan.impact.visitPointCount).toBe(2);
+    expect(plan.impact.hallRouteDayCount).toBe(1);
+  });
+});

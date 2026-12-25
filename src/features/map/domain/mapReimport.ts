@@ -10,6 +10,11 @@ import type {
 } from "../../../types/map";
 import type { ExecuteModeItems, ShoppingItem } from "../../../types/item";
 import { getMaplessKey } from "../../../types/map";
+import type {
+  EventConsistencyStore,
+  EventConsistencyV1,
+} from "../../../types/consistency";
+import { sameDay } from "../../consistency/domain/context";
 import { normalizeRotationAngle } from "../canvas/useCanvasViewport";
 
 export interface MapReimportState {
@@ -21,6 +26,12 @@ export interface MapReimportState {
   hallDefinitions: HallDefinitionsStore;
   hallRouteSettings: HallRouteSettingsStore;
   mapViewportSettings: MapViewportSettingsStore;
+  /**
+   * 保存している所属と巡回順。アプリが渡す上の値は、画面用に組み立てた値である：所属が
+   * 決まった品目には、自動で決まったものにも manualHallId が付き、訪問地点と巡回順は、
+   * 表示中の1日分しか無い。これがあるときは、確認の画面の件数を、ここから数える。
+   */
+  eventConsistency?: EventConsistencyStore;
 }
 
 export interface MapReimportTarget {
@@ -109,6 +120,58 @@ const countManualAssignments = ({
   ).length;
 };
 
+/**
+ * 保存している内容から数える、1つの取込先の件数。手で割り当てたものだけを数え、訪問地点と
+ * 巡回順は、このマップを使う全部の日を数える。
+ */
+const countSavedImpact = ({
+  event,
+  items,
+  eventDate,
+  mapTabName,
+}: {
+  event: EventConsistencyV1;
+  items: readonly ShoppingItem[];
+  eventDate: string;
+  mapTabName: string;
+}) => {
+  const itemIds = new Set(items.map((item) => item.id));
+  const mapAssigned = new Set<string>();
+  const maplessAssigned = new Set<string>();
+  let visitPointCount = 0;
+  let hallRouteDayCount = 0;
+  let maplessHallRouteDayCount = 0;
+  for (const [dayKey, day] of Object.entries(event.days)) {
+    const contexts = [
+      ...Object.entries(day.maps).map(([mapKey, context]) => ({
+        mapKey: mapKey as string | null,
+        context,
+      })),
+      ...(day.mapless ? [{ mapKey: null, context: day.mapless }] : []),
+    ];
+    for (const { mapKey, context } of contexts) {
+      for (const [itemId, hall] of Object.entries(context.assignments)) {
+        if (!itemIds.has(itemId)) continue;
+        if (hall.kind === "map") {
+          if (hall.mapKey === mapTabName) mapAssigned.add(itemId);
+        } else if (sameDay(hall.dayKey, eventDate)) maplessAssigned.add(itemId);
+      }
+      if (mapKey === mapTabName) {
+        visitPointCount += context.route?.visitOrder?.length ?? 0;
+        hallRouteDayCount += 1;
+      } else if (mapKey === null && sameDay(dayKey, eventDate))
+        maplessHallRouteDayCount = 1;
+    }
+  }
+  return {
+    manualAssignmentCount: mapAssigned.size,
+    maplessManualAssignmentCount: maplessAssigned.size,
+    visitPointCount,
+    hallRouteDayCount,
+    maplessHallRouteDayCount,
+  };
+};
+
 const validateTargets = (
   eventName: string,
   targets: readonly MapReimportTarget[],
@@ -171,6 +234,9 @@ export const buildMapReimportPlan = ({
   }
 
   const eventItems = recordEntry(state.eventLists, eventName);
+  const savedEvent = state.eventConsistency
+    ? recordEntry(state.eventConsistency, eventName)
+    : undefined;
   const plannedTargets = targets.map((target): PlannedMapReimportTarget => {
     const eventDate = target.eventDate.trim();
     const mapTabName = target.mapTabName;
@@ -185,11 +251,18 @@ export const buildMapReimportPlan = ({
         (hall) => hall.id,
       ),
     );
-    const removableManualAssignmentCount = countManualAssignments({
-      items: eventItems,
-      eventDate,
-      retainedHallIds: new Set(oldMaplessHallIds),
-    });
+    const removableManualAssignmentCount = savedEvent
+      ? countSavedImpact({
+          event: savedEvent,
+          items: eventItems,
+          eventDate,
+          mapTabName,
+        }).manualAssignmentCount
+      : countManualAssignments({
+          items: eventItems,
+          eventDate,
+          retainedHallIds: new Set(oldMaplessHallIds),
+        });
     return {
       eventDate,
       mapTabName,
@@ -230,17 +303,28 @@ export const buildMapReimportPlan = ({
         target.mapTabName
       ];
 
+      const saved = savedEvent
+        ? countSavedImpact({
+            event: savedEvent,
+            items: eventItems,
+            eventDate: target.eventDate,
+            mapTabName: target.mapTabName,
+          })
+        : null;
+
       summary.targetDayCount += 1;
-      summary.visitPointCount += currentRoute?.visitOrder?.length || 0;
+      summary.visitPointCount += saved
+        ? saved.visitPointCount
+        : currentRoute?.visitOrder?.length || 0;
       summary.mapHallDefinitionCount += target.oldMapHallIds.length;
-      summary.manualAssignmentCount += baseManualCount;
-      summary.hallRouteDayCount += hasOwnDayKey(
-        state.hallRouteSettings,
-        eventName,
-        target.mapTabName,
-      )
-        ? 1
-        : 0;
+      summary.manualAssignmentCount += saved
+        ? saved.manualAssignmentCount
+        : baseManualCount;
+      summary.hallRouteDayCount += saved
+        ? saved.hallRouteDayCount
+        : hasOwnDayKey(state.hallRouteSettings, eventName, target.mapTabName)
+          ? 1
+          : 0;
       summary.viewportDayCount += hasOwnDayKey(
         state.mapViewportSettings,
         eventName,
@@ -256,13 +340,14 @@ export const buildMapReimportPlan = ({
         ? 1
         : 0;
       summary.maplessHallDefinitionCount += target.oldMaplessHallIds.length;
-      summary.maplessManualAssignmentCount += allManualCount - baseManualCount;
-      summary.maplessHallRouteDayCount += recordEntry(
-        state.hallRouteSettings,
-        eventName,
-      )?.[target.maplessKey]
-        ? 1
-        : 0;
+      summary.maplessManualAssignmentCount += saved
+        ? saved.maplessManualAssignmentCount
+        : allManualCount - baseManualCount;
+      summary.maplessHallRouteDayCount += saved
+        ? saved.maplessHallRouteDayCount
+        : recordEntry(state.hallRouteSettings, eventName)?.[target.maplessKey]
+          ? 1
+          : 0;
       return summary;
     },
     {
