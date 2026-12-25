@@ -60,9 +60,12 @@ function OpenTourSummaryDialog({ dialog }: { dialog: TourSummaryDialogState }) {
   const nothingLeft = summary.remainingQuantity === 0;
   const snoozed = isTourSummarySnoozed(snoozeUntil, Date.now());
 
+  // 「一時移動中」の帯（z-[60]）より前面に出す。フッターから開いたときは帯が出たままなので、
+  // 帯が前にあると、サマリーを開いたまま、裏の現在地を動かせてしまう。一時移動中に開く
+  // ほかのダイアログと同じ高さにする。
   return createPortal(
     <div
-      className="esp-dialog-viewport fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm"
+      className="esp-dialog-viewport fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 backdrop-blur-sm"
       data-tour-summary=""
     >
       <div
