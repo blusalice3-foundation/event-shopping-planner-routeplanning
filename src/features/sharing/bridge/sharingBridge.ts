@@ -34,6 +34,7 @@ import { SharingServerError } from "../domain/serverErrors";
 import {
   EMPTY_SYNC_STATE,
   type RoomSyncView,
+  type MapOverwriteChoice,
   type RouteRestoreChoice,
   type RouteRestoreOutcome,
   type SharingSync,
@@ -194,6 +195,12 @@ export interface SharingBridge {
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
   /** The user's answer for the days whose route differs on both sides. */
   answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /**
+   * The user's answer when the room and this device of the host hold other
+   * maps, halls or per-day settings (protocol 5.8). Without a sync session
+   * nothing is asked, and nothing is done.
+   */
+  answerMapOverwrite(roomId: string, choice: MapOverwriteChoice): void;
   /**
    * A new offer of a handoff, and a step on one (SHR-HAND-001 to 003). Made
    * only by the tab in charge while its room is connected: otherwise they
@@ -576,6 +583,9 @@ export function createSharingBridge(
       sync?.restoreRoutes(roomId) ?? Promise.resolve("unavailable"),
     answerRouteRestore: (roomId, choice) =>
       sync?.answerRouteRestore(roomId, choice) ?? Promise.resolve(),
+    answerMapOverwrite: (roomId, choice) => {
+      sync?.answerMapOverwrite(roomId, choice);
+    },
     proposeHandoff: (roomId, offer) =>
       sync?.proposeHandoff(roomId, offer) ?? noSession(),
     answerHandoff: (roomId, handoffId, step) =>

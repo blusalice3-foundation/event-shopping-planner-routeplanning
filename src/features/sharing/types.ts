@@ -114,6 +114,29 @@ export const mapsSeededRecord = (roomId: string): MapStateRecord => ({
 });
 
 /**
+ * The `mapId` of the record, in the same store, that keeps what the room
+ * held of maps, halls and per-day settings when a device of the host was
+ * last in line with it: the versions of the catalogs and of the settings, as
+ * one text in `contentHash`. A device of the host that finds another text on
+ * the server knows that another device of the host has written since, and
+ * asks before it writes its own state over that. No map has this ID.
+ */
+export const MAPS_SERVER_MARK_STATE_ID = "__server__";
+
+export const mapsServerMarkRecord = (
+  roomId: string,
+  mark: string,
+): MapStateRecord => ({
+  schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+  roomId,
+  mapId: MAPS_SERVER_MARK_STATE_ID,
+  mapKey: "",
+  contentVersion: 1,
+  contentHash: mark,
+  state: "applied",
+});
+
+/**
  * This account's route of one day as the server last took it (store
  * `sharingRouteState`): its version, its content as ordered JSON, and
  * whether the device holds a newer one that has not been sent.

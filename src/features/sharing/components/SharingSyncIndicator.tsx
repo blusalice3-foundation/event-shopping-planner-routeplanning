@@ -44,6 +44,7 @@ import {
   returnQuestionShown,
   subscribeReturnQuestion,
 } from "../hooks/returnQuestionShown";
+import MapOverwriteQuestion from "./MapOverwriteQuestion";
 import RouteRestore from "./RouteRestore";
 import SharingHandoffGiveDialog from "./SharingHandoffGiveDialog";
 import SharingHandoffSection from "./SharingHandoffSection";
@@ -166,7 +167,8 @@ function SharedMapStatus({ view }: { view: RoomSyncView }) {
         maps.total > 0 ? ` ${maps.done} / ${maps.total}枚` : ""
       }`,
     );
-  else if (maps?.unsent)
+  // While the user is asked which state stays, nothing waits for the network.
+  else if (maps?.unsent && !maps.overwriteQuestion)
     lines.push(
       "未送信：地図、ブロック、ホール、日ごとの設定の変更が、まだ他の参加者へ届いていません。通信が戻ると送ります。",
     );
@@ -1012,6 +1014,12 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               className={sectionClass}
             />
             <SharedMapStatus view={view} />
+            <MapOverwriteQuestion
+              view={view}
+              actions={bridge}
+              buttonClassName={smallButton}
+              className={sectionClass}
+            />
             <RouteRestore
               roomId={view.roomId}
               source={bridge}

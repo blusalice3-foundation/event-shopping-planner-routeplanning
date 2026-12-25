@@ -45,6 +45,7 @@ import type {
 } from "../features/sharing/domain/syncState";
 import {
   MAPS_SEEDED_STATE_ID,
+  MAPS_SERVER_MARK_STATE_ID,
   mapsSeededRecord,
   type MapStateRecord,
   type OutboxRecord,
@@ -632,7 +633,9 @@ export function createSyncDevice(
     refuseRoutes: false,
     mapStates: () =>
       [...mapStates.values()].filter(
-        (record) => record.mapId !== MAPS_SEEDED_STATE_ID,
+        (record) =>
+          record.mapId !== MAPS_SEEDED_STATE_ID &&
+          record.mapId !== MAPS_SERVER_MARK_STATE_ID,
       ),
     mapsSeeded: () => mapStates.has(MAPS_SEEDED_STATE_ID),
     routeStates: () => [...routeStates.values()],

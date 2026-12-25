@@ -420,3 +420,109 @@ describe("how the state is told", () => {
     ).toEqual([]);
   });
 });
+
+// 1番（2026-12-25。protocol 5.8）：host の別の端末が room の地図・ホール・日ごとの設定を
+// 書き換えた後で、内容の違う端末を開いたとき。どちらを残すかを、同期のパネルで尋ねる。
+describe("the question about the room's maps on a second device of the host", () => {
+  const QUESTION = { maps: mapsOf({ unsent: true, overwriteQuestion: true }) };
+  /** The panel of a host's device, with the spy that takes the answer. */
+  function renderAsked(over: Partial<RoomSyncView> = QUESTION) {
+    const fake = fakeSyncBridge(stateOf(roomOf("host", over)));
+    const answerMapOverwrite = vi.fn();
+    Object.assign(fake.bridge, { answerMapOverwrite });
+    render(
+      <main>
+        <StatusSlot name="header" />
+        <SharingSyncIndicator
+          link={linkOf("host")}
+          client={clientOf("host")}
+          mode="edit"
+          onOpenSharing={vi.fn()}
+          bridge={fake.bridge}
+        />
+      </main>,
+    );
+    fireEvent.click(screen.getByTestId("sharing-sync-icon"));
+    return {
+      answerMapOverwrite,
+      publish: (next: Partial<RoomSyncView>) =>
+        fake.publish(stateOf(roomOf("host", next))),
+    };
+  }
+  const question = () => within(panel()).getByTestId("sharing-map-overwrite");
+
+  it("asks which state stays, and does not say that the change waits for the network", () => {
+    renderAsked();
+    expect(icon()).toHaveAccessibleName("共有の状態：地図の内容を選択");
+    expect(question()).toHaveTextContent(
+      "共有ルームの地図・ホール・日ごとの設定が、この端末の内容と違います",
+    );
+    expect(
+      within(question()).getByRole("button", {
+        name: "ルームの内容を受け取る",
+      }),
+    ).toBeEnabled();
+    expect(
+      within(question()).getByRole("button", {
+        name: "この端末の内容で書き換える",
+      }),
+    ).toBeEnabled();
+    expect(queryMapStatus()).toBeNull();
+    // No live region in the panel of the sync state for it.
+    expect(question().querySelector("[role=status], [aria-live]")).toBeNull();
+  });
+
+  it("hands the answer over, and says what follows once the question is gone", () => {
+    const { answerMapOverwrite, publish } = renderAsked();
+    fireEvent.click(
+      within(question()).getByRole("button", {
+        name: "ルームの内容を受け取る",
+      }),
+    );
+    expect(answerMapOverwrite).toHaveBeenCalledExactlyOnceWith(ROOM, "server");
+
+    publish({ maps: mapsOf({ working: true, total: 2 }) });
+    const said = within(panel()).getByTestId("sharing-map-overwrite-answered");
+    expect(said).toHaveTextContent(
+      "ルームの地図・ホール・日ごとの設定を、この端末へ受け取ります。",
+    );
+    expect(said).toHaveFocus();
+    expect(
+      screen.queryByTestId("sharing-map-overwrite-question"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hands over the choice of the device's own state", () => {
+    const { answerMapOverwrite } = renderAsked();
+    fireEvent.click(
+      within(question()).getByRole("button", {
+        name: "この端末の内容で書き換える",
+      }),
+    );
+    expect(answerMapOverwrite).toHaveBeenCalledExactlyOnceWith(ROOM, "device");
+  });
+
+  it("shows nothing while nothing is asked", () => {
+    renderAsked({ maps: mapsOf({ unsent: true }) });
+    expect(screen.queryByTestId("sharing-map-overwrite")).toBeNull();
+    expect(statusLine()).toHaveTextContent(UNSENT_MAPS);
+  });
+
+  it("has no accessibility violation of moderate impact or more", async () => {
+    renderAsked();
+    const result = await axe.run(document.body, {
+      resultTypes: ["violations"],
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(
+      result.violations
+        .filter(({ impact }) =>
+          ["moderate", "serious", "critical"].includes(impact ?? ""),
+        )
+        .map(({ id, nodes }) => ({
+          id,
+          targets: nodes.map(({ target }) => target.join(" ")),
+        })),
+    ).toEqual([]);
+  });
+});

@@ -466,6 +466,7 @@ describe("the sync session", () => {
       setHideOthers: vi.fn(),
       restoreRoutes: vi.fn(() => Promise.resolve("same" as const)),
       answerRouteRestore: vi.fn(() => Promise.resolve()),
+      answerMapOverwrite: vi.fn(),
       proposeHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       answerHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       handoffDayOf: vi.fn(() => null),
@@ -559,6 +560,23 @@ describe("the sync session", () => {
     );
     await bridge.answerRouteRestore("room-1", "device");
     expect(session.sync.answerRouteRestore).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      "device",
+    );
+  });
+
+  // host の2台目の端末の問い（protocol 5.8）への答えも、同期の本体へそのまま渡す。
+  it("forwards the answer about the room's maps", async () => {
+    const { bridge, session } = setup("owner", [shared("member")]);
+    // Nothing follows the room yet: nothing is asked, nothing is done.
+    bridge.answerMapOverwrite("room-1", "server");
+    expect(session.sync.answerMapOverwrite).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    bridge.answerMapOverwrite("room-1", "device");
+    expect(session.sync.answerMapOverwrite).toHaveBeenCalledExactlyOnceWith(
       "room-1",
       "device",
     );

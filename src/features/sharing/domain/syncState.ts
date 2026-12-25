@@ -151,6 +151,13 @@ export interface RoomMapShareView {
   problems: readonly string[];
   /** The server has answered and everything usable has been handled. */
   settled: boolean;
+  /**
+   * Host: another device of the host has written the room's maps, halls or
+   * per-day settings since this one was last in line with the room, and this
+   * device holds something else. Nothing of them is sent until the user has
+   * chosen (`answerMapOverwrite`). Absent while nothing is asked.
+   */
+  overwriteQuestion?: true;
 }
 
 /** The sharing of routes of one room. */
@@ -369,6 +376,13 @@ export interface SharingSync {
   /** The user's answer for the days that are asked about. */
   answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
   /**
+   * The user's answer to `RoomMapShareView.overwriteQuestion`: the room's
+   * maps, halls and per-day settings are taken into this device, or this
+   * device's are written over the room's. Returns at once; the exchange with
+   * the server follows, and shows as any other send or receive.
+   */
+  answerMapOverwrite(roomId: string, choice: MapOverwriteChoice): void;
+  /**
    * A new offer of this account: to hand an item of its own execute list
    * over, or to take one over from another member (protocol 5.11). Made only
    * while the room is connected; never kept for later (SHR-HAND-015).
@@ -530,6 +544,13 @@ export type RouteRestoreChoice = "server" | "device";
 export const ROUTE_RESTORED_TEXT =
   "回る順番を戻しました。実行モードに切り替えると使えます。";
 
+/** The user's answer when the room and a device of the host hold other maps. */
+export type MapOverwriteChoice = "server" | "device";
+
+/** Shown while a device of the host waits for that answer. */
+export const MAP_OVERWRITE_QUESTION_TEXT =
+  "共有ルームの地図・ホール・日ごとの設定が、この端末の内容と違います（別の端末で変えた後です）。どちらを残すかを選んでください。選ぶまで、この端末の地図・ホール・日ごとの設定は送りません。";
+
 /** Shown while the user has to choose between two routes of the own account. */
 export const ROUTE_RESTORE_QUESTION_TEXT =
   "サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。";
@@ -640,6 +661,12 @@ export function describeRoomSync(view: RoomSyncView): {
   // routes are told apart, so that "同期済み" is never shown over something
   // that is not on the server or not in this event (SHR-SYNC-008).
   const { maps, routes } = view;
+  if (maps?.overwriteQuestion)
+    return {
+      tone: "attention",
+      label: "地図の内容を選択",
+      detail: `${MAP_OVERWRITE_QUESTION_TEXT}購入の記録の共有は続いています。`,
+    };
   if (routes?.restoreDays.length)
     return {
       tone: "attention",
