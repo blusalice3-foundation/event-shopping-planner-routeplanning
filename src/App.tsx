@@ -1355,11 +1355,16 @@ const App: React.FC = () => {
     persistence: { commitApplicationSnapshotPatch },
   });
 
+  // 一覧へ「この品目を画面の真ん中へ送る」と頼む口。検索の「次を検索」と同じ要求を使う
+  // （要求を作る所は下にあるので、そこで入れる）。
+  const requestListItemScrollRef = useRef<(itemId: string) => void>(() => {});
   const scheduleCenteredItemScroll = useCallback((itemId: string) => {
     window.setTimeout(() => {
-      document
-        .querySelector(`[data-item-id="${itemId}"]`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const row = document.querySelector(`[data-item-id="${itemId}"]`);
+      if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+      // 32行以上の一覧では、画面の外の行は、この属性を持たない置き場所になっている。
+      // 行を探せないときは、一覧へ頼む（一覧が、畳んだスペースを開いて、行を画面へ送る）。
+      else requestListItemScrollRef.current(itemId);
     }, 100);
   }, []);
   const {
@@ -2812,6 +2817,9 @@ const App: React.FC = () => {
     consume: consumeSearchScrollRequest,
     clear: clearSearchScrollRequest,
   } = useSearchScrollRequest(searchContextKey);
+  useEffect(() => {
+    requestListItemScrollRef.current = requestSearchScroll;
+  }, [requestSearchScroll]);
   useEffect(() => {
     setCurrentSearchIndex(-1);
     setHighlightedItemId(null);
