@@ -379,6 +379,20 @@ export const selectBlockOptions = (
   };
 };
 
+/**
+ * ブロックの絞り込みから、今の候補に無いブロックを外す。ブロックのボタンは今の候補から作る
+ * ので、候補が無くなったブロックは、ボタンで解除できない。変わらないときは、同じ集合を返す。
+ */
+export const pruneSelectedBlockFilters = <T extends ReadonlySet<string>>(
+  selected: T,
+  availableBlocks: readonly string[],
+): T | Set<string> => {
+  if (selected.size === 0) return selected;
+  const available = new Set(availableBlocks);
+  const kept = [...selected].filter((block) => available.has(block));
+  return kept.length === selected.size ? selected : new Set(kept);
+};
+
 export interface CurrentMaplessHallsSelectorInput {
   readonly activeEventName: string | null;
   readonly activeEventDate: string;

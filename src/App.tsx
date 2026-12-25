@@ -129,6 +129,7 @@ import { useMapVisitListCommands } from "./app/commands/useMapVisitListCommands"
 import { useMapRouteCommands } from "./app/commands/useMapRouteCommands";
 import { useMapEditorCommands } from "./app/commands/useMapEditorCommands";
 import {
+  pruneSelectedBlockFilters,
   selectCurrentMaplessHalls,
   selectMapVisitListItems,
   selectSortDisplayLabel,
@@ -2581,6 +2582,14 @@ const App: React.FC = () => {
       listProjectors,
     ],
   );
+
+  // 絞り込んだブロックの候補が無くなったら（全部を実行列へ移した、など）、そのブロックを
+  // 絞り込みから外す。ボタンは今の候補から作るので、残すと、解除するまで候補列が空に見える。
+  useEffect(() => {
+    setSelectedBlockFilters((current) =>
+      pruneSelectedBlockFilters(current, availableBlocks),
+    );
+  }, [availableBlocks, setSelectedBlockFilters]);
 
   const currentMaplessHalls = useMemo(
     () =>
