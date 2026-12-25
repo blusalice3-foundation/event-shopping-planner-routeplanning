@@ -179,6 +179,48 @@ describe("FocusMode resume dialog - integration", () => {
     );
   });
 
+  // 訪問先は「日・スペース・優先度」で決まる。優先度を引き継がないと、優先のスペースへ足した
+  // 品目が、今いる訪問先に合流せず、同じスペースの別の訪問先になる。
+  it("gives a new item the priority of the visit it is added to", () => {
+    const onAddItem = vi.fn();
+    onAddItem.mockReturnValue({ newItemId: "focus-added" });
+    render(
+      <FocusMode
+        {...minimalProps({
+          ...singleVisitNoneItemFixture,
+          items: singleVisitNoneItemFixture.items.map((item) => ({
+            ...item,
+            priorityLevel: "priority" as const,
+          })),
+        })}
+        onAddItem={onAddItem}
+      />,
+    );
+
+    fireEvent.click(screen.getByTitle("新規アイテム追加"));
+    fireEvent.click(screen.getByRole("button", { name: "リストに追加" }));
+
+    expect(onAddItem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ priorityLevel: "priority" }),
+    );
+  });
+
+  it("adds no priority to a new item of a visit without one", () => {
+    const onAddItem = vi.fn();
+    onAddItem.mockReturnValue({ newItemId: "focus-added" });
+    render(
+      <FocusMode
+        {...minimalProps(singleVisitNoneItemFixture)}
+        onAddItem={onAddItem}
+      />,
+    );
+
+    fireEvent.click(screen.getByTitle("新規アイテム追加"));
+    fireEvent.click(screen.getByRole("button", { name: "リストに追加" }));
+
+    expect(onAddItem.mock.calls[0][0]).not.toHaveProperty("priorityLevel");
+  });
+
   // 仕様（SHR-DEC-260）：追加の dialog の「実行リストへ入れる」は、開くたびにチェックを外した
   // 状態から始める。チェックを付けたときだけ、追加の指定として渡す（品目には持たせない）。
   it("hands the add-to-execute option on only when its checkbox was checked, and unchecks it on every open", () => {

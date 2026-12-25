@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ShoppingItem } from "../../types/item";
 import CellItemsPopup from "./CellItemsPopup";
@@ -18,7 +24,7 @@ const item: ShoppingItem = {
   remarks: "",
 };
 
-const renderPopup = () => {
+const renderPopup = (items: ShoppingItem[] = [item]) => {
   const onAddItem = vi.fn();
   render(
     <CellItemsPopup
@@ -26,7 +32,7 @@ const renderPopup = () => {
       onClose={vi.fn()}
       blockName="東A"
       number={1}
-      items={[item]}
+      items={items}
       executeModeItemIds={new Set()}
       onAddToVisitList={vi.fn()}
       onRemoveFromVisitList={vi.fn()}
@@ -122,4 +128,51 @@ describe("CellItemsPopup add-to-execute checkbox", () => {
       );
     },
   );
+});
+
+// 訪問先は「日・スペース・優先度」で決まる。一覧の「＋」と同じく、同じスペースの優先度を
+// 引き継がないと、優先のスペースへ足した品目が、別の訪問先になる。
+describe("CellItemsPopup priority of a new item", () => {
+  it("gives a new item the priority the items of the cell share", () => {
+    const { onAddItem } = renderPopup([
+      { ...item, priorityLevel: "highest" },
+      { ...item, id: "second", title: "2冊目", priorityLevel: "highest" },
+    ]);
+
+    const dialog = openAddDialog();
+    fireEvent.change(dialog.getByRole("combobox", { name: "サークル名" }), {
+      target: { value: "追加" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "リストに追加" }));
+
+    expect(onAddItem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ circle: "追加", priorityLevel: "highest" }),
+    );
+  });
+
+  it("adds no priority when the cell has none, or when its items differ", () => {
+    const first = renderPopup();
+    let dialog = openAddDialog();
+    fireEvent.change(dialog.getByRole("combobox", { name: "サークル名" }), {
+      target: { value: "優先なし" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "リストに追加" }));
+    expect(first.onAddItem.mock.calls[0][0]).not.toHaveProperty(
+      "priorityLevel",
+    );
+    cleanup();
+
+    const mixed = renderPopup([
+      { ...item, priorityLevel: "priority" },
+      { ...item, id: "second", title: "2冊目" },
+    ]);
+    dialog = openAddDialog();
+    fireEvent.change(dialog.getByRole("combobox", { name: "サークル名" }), {
+      target: { value: "混在" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "リストに追加" }));
+    expect(mixed.onAddItem.mock.calls[0][0]).not.toHaveProperty(
+      "priorityLevel",
+    );
+  });
 });

@@ -19,6 +19,7 @@ import {
 import type { FocusModeAddItemOptions } from "../../types/focus";
 import { externalUrlHref } from "../../utils/externalUrl";
 import { getBaseNumber } from "../../utils/spaceGrouping";
+import { resolveSpaceAdditionPriority } from "../../utils/spaceAdditionPriority";
 import {
   clearLimitedPurchase,
   formatDisplayQuantity,
@@ -371,6 +372,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     }
     const price =
       newItemForm.price === "" ? null : parseInt(newItemForm.price, 10) || 0;
+    const inheritedPriority = resolveSpaceAdditionPriority(items);
     const newItem = {
       eventDate: eventDate || "",
       block: blockName,
@@ -382,6 +384,11 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
       remarks: newItemForm.remarks,
       url: newItemForm.url || undefined,
       purchaseStatus: newItemForm.purchaseStatus,
+      // 訪問先は「日・スペース・優先度」で決まる。一覧の「＋」と同じく、このセルの品目が
+      // そろって持つ優先度を引き継ぐ。優先度が無い・そろわないときは、これまでと同じ形で渡す。
+      ...(inheritedPriority === "priority" || inheritedPriority === "highest"
+        ? { priorityLevel: inheritedPriority }
+        : {}),
     };
     // 「実行リストへ入れる」は、品目には持たせず、追加の指定として渡す。チェックが無いときは、
     // これまでと同じ呼び方にする。
@@ -398,6 +405,7 @@ const CellItemsPopup: React.FC<CellItemsPopupProps> = ({
     eventDate,
     blockName,
     number,
+    items,
     closeAddDialog,
     onClose,
   ]);

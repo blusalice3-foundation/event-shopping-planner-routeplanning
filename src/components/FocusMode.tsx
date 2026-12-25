@@ -17,6 +17,10 @@ import {
   normalizeExecutionVisitDay as limitedDay,
 } from "../utils/visitProjection";
 import { buildLimitedPurchaseDialogUpdate } from "../utils/limitedPurchaseIntent";
+import {
+  resolveSpaceAdditionPriority,
+  type SpaceAdditionPriority,
+} from "../utils/spaceAdditionPriority";
 import { navigatorEntryIndex } from "../features/space-navigation/domain/navigatorEntryIndex";
 import { useContext } from "react";
 import {
@@ -435,6 +439,16 @@ const FocusMode: React.FC<FocusModeProps> = ({
     eventDate: string;
     block: string;
     number: string;
+    /**
+     * 開いたときの足す先と、そのスペースの優先度（品目がそろっていないときは空）。入力の画面で
+     * 参加日・ブロック・ナンバーを変えたときは、別のスペースなので、引き継がない。
+     */
+    inherited?: {
+      eventDate: string;
+      block: string;
+      number: string;
+      priorityLevel: SpaceAdditionPriority | "";
+    };
   }>({ isOpen: false, eventDate: "", block: "", number: "" });
   const [newItemForm, setNewItemForm] = useState({
     circle: "",
@@ -3022,6 +3036,12 @@ const FocusMode: React.FC<FocusModeProps> = ({
       eventDate: firstItem?.eventDate || "",
       block: cellPopupState.blockName,
       number: String(cellPopupState.number),
+      inherited: {
+        eventDate: firstItem?.eventDate || "",
+        block: cellPopupState.blockName,
+        number: String(cellPopupState.number),
+        priorityLevel: resolveSpaceAdditionPriority(cellPopupState.items),
+      },
     });
     setNewItemForm({
       circle: "",
@@ -3048,6 +3068,12 @@ const FocusMode: React.FC<FocusModeProps> = ({
       eventDate: firstItem?.eventDate || "",
       block: firstItem?.block || "",
       number: firstItem?.number || "",
+      inherited: {
+        eventDate: firstItem?.eventDate || "",
+        block: firstItem?.block || "",
+        number: firstItem?.number || "",
+        priorityLevel: resolveSpaceAdditionPriority(currentVisit.items),
+      },
     });
     setNewItemForm({
       circle: defaultCircle,
@@ -3069,6 +3095,14 @@ const FocusMode: React.FC<FocusModeProps> = ({
     if (!onAddItem || isInspecting) return;
     const price =
       newItemForm.price === "" ? null : parseInt(newItemForm.price, 10) || 0;
+    const { inherited } = addItemDialog;
+    const inheritedPriority =
+      inherited &&
+      inherited.eventDate === addItemDialog.eventDate &&
+      inherited.block === addItemDialog.block &&
+      inherited.number === addItemDialog.number
+        ? inherited.priorityLevel
+        : "";
     const newItem = {
       eventDate: addItemDialog.eventDate,
       block: addItemDialog.block,
@@ -3080,6 +3114,11 @@ const FocusMode: React.FC<FocusModeProps> = ({
       remarks: newItemForm.remarks,
       url: newItemForm.url || undefined,
       purchaseStatus: newItemForm.purchaseStatus,
+      // 訪問先は「日・スペース・優先度」で決まる。一覧の「＋」と同じく、足す先の優先度を
+      // 引き継ぎ、今ある訪問先へ合流させる。優先度の無いスペースでは、これまでと同じ形で渡す。
+      ...(inheritedPriority === "priority" || inheritedPriority === "highest"
+        ? { priorityLevel: inheritedPriority }
+        : {}),
     } satisfies Omit<ShoppingItem, "id"> & {
       purchaseStatus?: PurchaseStatus;
     };
