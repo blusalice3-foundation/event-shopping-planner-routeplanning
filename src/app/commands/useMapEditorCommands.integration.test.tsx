@@ -139,7 +139,6 @@ async function harness(mapless = false, sourceMapDates: string[] = []) {
   const executeModeItemsRef = { current: seed.executeModeItems };
   const actions: MapEditorActionPort = {
     setEventLists: vi.fn((action) => application.setters.setEventLists(action)),
-    setMapData: vi.fn((action) => application.setters.setMapData(action)),
     setHallDefinitions: vi.fn((action) =>
       application.setters.setHallDefinitions(action),
     ),

@@ -228,9 +228,6 @@ const createHarness = (options: HarnessOptions = {}) => {
   const notify = vi.fn();
   const executeModeItemsRef = { current: stores.executeModeItems };
 
-  const setMapData = vi.fn((action: SetStateAction<MapDataStore>) => {
-    stores.mapData = applyStateAction(stores.mapData, action);
-  });
   const setHallDefinitions = vi.fn(
     (action: SetStateAction<HallDefinitionsStore>) => {
       stores.hallDefinitions = applyStateAction(stores.hallDefinitions, action);
@@ -341,7 +338,6 @@ const createHarness = (options: HarnessOptions = {}) => {
     stores.hallDefinitionMode = true;
   });
   const actions: MapEditorActionPort = {
-    setMapData,
     setHallDefinitions,
     setHallRouteSettings,
     setEventLists,
@@ -418,7 +414,6 @@ const createHarness = (options: HarnessOptions = {}) => {
     selectionEventTarget,
     spies: {
       commitApplicationSnapshotPatch,
-      setMapData,
       setHallDefinitions,
       setHallRouteSettings,
       setEventLists,
@@ -923,21 +918,50 @@ describe("useMapEditorCommands", () => {
     expect(harness.spies.notify).toHaveBeenCalledTimes(1);
   });
 
-  it("updates only the active map block collection and rejects incomplete context", () => {
+  it("updates only the active map block collection and rejects incomplete context", async () => {
     const harness = createHarness();
     const { result } = renderHarness(harness);
     const replacement = [block("更新")];
 
-    act(() => result.current.handleUpdateBlocks(replacement));
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.handleUpdateBlocks(replacement);
+    });
 
+    // 保存されたことを返す（パネルは、これを見てから閉じる）。
+    expect(saved).toBe(true);
     expect(harness.stores.mapData[EVENT][MAP].blocks).toBe(replacement);
     expect(harness.stores.mapData[EVENT][MAP].maxRow).toBe(10);
     expect(harness.stores.mapData[EVENT]["別マップ"].blocks[0].name).toBe("別");
 
     const guarded = createHarness({ currentMapData: undefined });
     const guardedResult = renderHarness(guarded).result;
-    act(() => guardedResult.current.handleUpdateBlocks([block("拒否")]));
-    expect(guarded.spies.setMapData).not.toHaveBeenCalled();
+    await act(async () => {
+      saved = await guardedResult.current.handleUpdateBlocks([block("拒否")]);
+    });
+    expect(saved).toBe(false);
+    expect(guarded.spies.commitApplicationSnapshotPatch).not.toHaveBeenCalled();
+  });
+
+  // 調査報告書 2026-12-25 の 12番：保存が確認の画面で取り消されたことを、呼び出し元へ返す。
+  it("reports a block save that was cancelled or failed as not saved", async () => {
+    const harness = createHarness();
+    const { result } = renderHarness(harness);
+    const before = harness.stores.mapData[EVENT][MAP].blocks;
+    const cancelled = new Error("cancelled");
+    cancelled.name = "MutationCancelled";
+    harness.spies.commitApplicationSnapshotPatch
+      .mockRejectedValueOnce(cancelled)
+      .mockRejectedValueOnce(new Error("保存に失敗"));
+
+    for (const name of ["取消", "失敗"]) {
+      let saved: boolean | undefined;
+      await act(async () => {
+        saved = await result.current.handleUpdateBlocks([block(name)]);
+      });
+      expect(saved).toBe(false);
+    }
+    expect(harness.stores.mapData[EVENT][MAP].blocks).toBe(before);
   });
 
   it("splits polygon and mapless halls while committing both route inventories", async () => {
@@ -1298,13 +1322,13 @@ it("rejects stale block, cell and vertex results even after the same map key is 
   };
   hook.rerender();
   act(() => {
-    old.handleUpdateBlocks([block("旧ブロック")], session);
+    void old.handleUpdateBlocks([block("旧ブロック")], session);
     old.handleConfirmCellSelection();
     old.handleCancelCellSelection();
     old.handleConfirmVertexSelection();
     old.handleCancelVertexSelection();
   });
-  expect(harness.spies.setMapData).not.toHaveBeenCalled();
+  expect(harness.spies.commitApplicationSnapshotPatch).not.toHaveBeenCalled();
   expect(harness.stores.pendingCellSelection).toBeNull();
   expect(harness.stores.pendingVertexSelection).toBeNull();
   const status = await old.handleUpdateHalls([polygonHall("old")], {

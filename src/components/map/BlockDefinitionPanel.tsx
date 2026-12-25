@@ -36,10 +36,11 @@ interface BlockDefinitionPanelProps {
   session?: MapEditorSession;
   onClose: () => void;
   mapData: DayMapData;
+  /** 保存されたかどうかを返す（確認の画面で取り消されたときは false）。 */
   onUpdateBlocks: (
     blocks: BlockDefinition[],
     session?: MapEditorSession,
-  ) => void;
+  ) => Promise<boolean>;
   onStartCellSelection: (
     type: BlockSelectionType,
     editingData: EditingBlockData,
@@ -318,6 +319,26 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
   const titleId = useId();
   const handleClose = () => {
     onClose();
+  };
+  // 一覧の「保存」。保存は、アプリの確認の画面で取り消されることがある。取り消されたときに
+  // 閉じると、編集した内容が消えるので、保存されたときだけ閉じる。
+  const savingBlocks = useRef(false);
+  const ownerSessionId = useRef(session?.sessionId);
+  ownerSessionId.current = session?.sessionId;
+  const handleSaveBlocks = () => {
+    if (savingBlocks.current) return;
+    const owner = ownerSessionId.current;
+    savingBlocks.current = true;
+    void Promise.resolve(onUpdateBlocks(blocks, session))
+      .then(
+        (saved) => saved === true,
+        () => false,
+      )
+      .then((saved) => {
+        savingBlocks.current = false;
+        // 答えを待つ間に、別の編集へ替わっていたら、その画面は閉じない。
+        if (saved && ownerSessionId.current === owner) onClose();
+      });
   };
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
     isOpen,
@@ -701,10 +722,7 @@ const BlockDefinitionPanel: React.FC<BlockDefinitionPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onUpdateBlocks(blocks, session);
-                  onClose();
-                }}
+                onClick={handleSaveBlocks}
                 className="min-h-11 flex-[1.4] touch-manipulation select-none rounded-[10px] bg-blue-600 px-3 text-[15px] font-bold text-white transition-colors [-webkit-tap-highlight-color:transparent] hover:bg-blue-700"
               >
                 保存

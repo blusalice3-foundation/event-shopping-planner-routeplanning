@@ -96,7 +96,6 @@ export interface MapEditorStatePort {
 }
 
 export interface MapEditorActionPort {
-  readonly setMapData: StateSetter<MapDataStore>;
   readonly setHallDefinitions: StateSetter<HallDefinitionsStore>;
   readonly setHallRouteSettings: StateSetter<HallRouteSettingsStore>;
   readonly setEventLists: StateSetter<Record<string, ShoppingItem[]>>;
@@ -203,10 +202,11 @@ export interface MapEditorCommands {
     newPriorityLevel: MapEditorPriorityLevel,
     oldPriorityLevel: MapEditorPriorityLevel,
   ): void;
+  /** Resolves to whether the blocks were saved (false when cancelled). */
   handleUpdateBlocks(
     blocks: BlockDefinition[],
     session?: MapEditorSession,
-  ): void;
+  ): Promise<boolean>;
   handleUpdateHalls(
     halls: HallDefinition[],
     session?: MapEditorSession,
@@ -289,7 +289,6 @@ export const useMapEditorCommands = ({
     vertexSelectionMode,
   } = state;
   const {
-    setMapData,
     setHallRouteSettings,
     setEventLists,
     updateExecuteModeItems,
@@ -927,34 +926,59 @@ export const useMapEditorCommands = ({
     ],
   );
 
+  // 保存されたかどうかを返す。保存は、アプリの確認（所属・配置の変更の確認など）で取り消される
+  // ことがある。パネルは、保存されたときだけ閉じる（閉じると、編集した内容が消えるため）。
   const handleUpdateBlocks = useCallback(
-    (blocks: BlockDefinition[], supplied?: MapEditorSession): void => {
+    async (
+      blocks: BlockDefinition[],
+      supplied?: MapEditorSession,
+    ): Promise<boolean> => {
       const session = resolveEditorSession("block-definition", supplied);
-      if (!session || !isMapTab || !currentMapData) return;
-      const source = recordEntry(mapData, session.eventName)?.[session.mapKey];
-      if (!source) return;
-      setMapData((previous) => {
-        if (session.sessionId && !sessionIsCurrent(session)) return previous;
-        const current = recordEntry(previous, session.eventName)?.[
-          session.mapKey
-        ];
-        if (!current) return previous;
-        return {
-          ...previous,
-          [session.eventName]: {
-            ...recordEntry(previous, session.eventName),
-            [session.mapKey]: { ...current, blocks },
+      if (!session || !isMapTab || !currentMapData) return false;
+      const eventMaps = recordEntry(mapData, session.eventName);
+      const source = eventMaps?.[session.mapKey];
+      if (!source) return false;
+      try {
+        await commitApplicationSnapshotPatch(
+          {
+            mapData: {
+              ...mapData,
+              [session.eventName]: {
+                ...eventMaps,
+                [session.mapKey]: { ...source, blocks },
+              },
+            },
           },
-        };
-      });
+          undefined,
+          undefined,
+          (snapshot) => {
+            if (session.sessionId && !sessionIsCurrent(session))
+              throw new Error(
+                "地図編集の対象が変更されました。編集を開き直してください。",
+              );
+            if (
+              !recordEntry(snapshot.mapData, session.eventName)?.[
+                session.mapKey
+              ]
+            )
+              throw new Error(
+                "地図編集の保存先が見つかりません。編集を開き直してください。",
+              );
+          },
+        );
+        return true;
+      } catch {
+        // 取消と、保存の失敗。失敗の知らせは、保存の側が出す。
+        return false;
+      }
     },
     [
+      commitApplicationSnapshotPatch,
       currentMapData,
       isMapTab,
       mapData,
       resolveEditorSession,
       sessionIsCurrent,
-      setMapData,
     ],
   );
 

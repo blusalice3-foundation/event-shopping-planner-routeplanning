@@ -1907,7 +1907,6 @@ const App: React.FC = () => {
       vertexSelectionMode,
     },
     actions: {
-      setMapData,
       setHallDefinitions,
       setHallRouteSettings,
       setEventLists,

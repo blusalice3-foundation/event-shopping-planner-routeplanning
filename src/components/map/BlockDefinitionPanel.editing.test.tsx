@@ -61,7 +61,7 @@ function Harness({
 }: {
   onReady: (value: Terminals) => void;
   onStart: (type: BlockSelectionType, data: EditingBlockData) => void;
-  onUpdate: (blocks: BlockDefinition[]) => void;
+  onUpdate: (blocks: BlockDefinition[]) => Promise<boolean>;
 }) {
   const controller = useAppOverlayController();
   const { readModel, commands } = controller;
@@ -178,6 +178,67 @@ describe("BlockDefinitionPanel atomic editing", () => {
     ).toEqual(["b監査", "B"]);
     expect(onUpdate.mock.calls[0][0][1]).toBe(mapData.blocks[1]);
     expect(onStart).not.toHaveBeenCalled();
+  });
+  // 保存は、アプリの確認（所属・配置の変更の確認など）で取り消されることがある。取り消された
+  // ときにパネルを閉じると、編集した内容が、知らせも無く消える（調査報告書 2026-12-25 の 12番）。
+  it("stays open with the edited blocks when the save was cancelled, and closes once it is saved", async () => {
+    const onClose = vi.fn();
+    const onUpdate = vi
+      .fn<(blocks: BlockDefinition[]) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    render(
+      <BlockDefinitionPanel
+        isOpen
+        session={session}
+        mapData={mapData}
+        onClose={onClose}
+        onUpdateBlocks={onUpdate}
+        onStartCellSelection={vi.fn()}
+      />,
+    );
+    selectBlock("b");
+    changeName("b監査");
+    fireEvent.click(screen.getByRole("button", { name: "確定" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await act(async () => {});
+    expect(onUpdate).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    // 編集した内容は、パネルに残っている。もう一度「保存」を押せる。
+    expect(
+      screen.getByRole("button", { name: /^b監査( \[.+\])? \d+セル/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await act(async () => {});
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(
+      onUpdate.mock.calls[1][0].map((b: BlockDefinition) => b.name),
+    ).toEqual(["b監査", "B"]);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it("sends one save while the answer of the first is pending", async () => {
+    let settle: (saved: boolean) => void = () => {};
+    const onClose = vi.fn();
+    const onUpdate = vi.fn(
+      () => new Promise<boolean>((resolve) => (settle = resolve)),
+    );
+    render(
+      <BlockDefinitionPanel
+        isOpen
+        session={session}
+        mapData={mapData}
+        onClose={onClose}
+        onUpdateBlocks={onUpdate}
+        onStartCellSelection={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(onUpdate).toHaveBeenCalledOnce();
+    await act(async () => settle(true));
+    expect(onClose).toHaveBeenCalledOnce();
   });
   it("keeps a valid replacement on cancellation, supports retry and applies it once under StrictMode", async () => {
     const onReady = vi.fn<(value: Terminals) => void>(),

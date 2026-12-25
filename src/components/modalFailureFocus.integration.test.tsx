@@ -224,7 +224,7 @@ const newlyRegisteredModals = [
         isOpen
         mapData={emptyMap}
         onClose={noop}
-        onUpdateBlocks={noop}
+        onUpdateBlocks={async () => true}
         onStartCellSelection={noop}
       />
     ),
