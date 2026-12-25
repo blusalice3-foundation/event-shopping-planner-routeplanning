@@ -402,6 +402,122 @@ describe("a device with a list of its own", () => {
   });
 });
 
+// 5番（2026-12-25。D2：要件 SHR-DEV-005 が正）。前もって room を取り込んだ予備の端末は、
+// その時点で server に route が無くても、その日の route を送るまでは、つながるたびに比べ直す。
+describe("a spare device that took the room in before the account had a route", () => {
+  /**
+   * The spare device takes the room in while the room holds no route of the
+   * account, and is closed. The main device then sends `order`. Returns what
+   * opens the spare device again, with the list `own`.
+   */
+  const preparedBefore = async (
+    own: readonly string[] = [],
+    order: readonly string[] = ["c", "a"],
+  ) => {
+    host();
+    const spare = member();
+    await settleSend();
+    expect(spare.routeStates()).toEqual([
+      expect.objectContaining({ dayKey: DAY, rowVersion: 0, sent: null }),
+    ]);
+    const source = spare.source();
+    spare.sync.stop();
+
+    const main = member({ executeModeItems: { [DAY]: [...order] } });
+    await settleSend();
+    main.sync.stop();
+    expect((await routeOf("member"))?.itemIds).toEqual([...order]);
+
+    return () =>
+      createSyncDevice(world, clock, {
+        uid: "member",
+        role: "member",
+        items: spare.items(),
+        replicas: spare.stored(),
+        sharedStates: spare.sharedStates,
+        shared: {
+          maps: { ...source.maps },
+          hallDefinitions: { ...source.hallDefinitions } as Record<
+            string,
+            HallDefinition[]
+          >,
+          consistency: source.consistency,
+          executeModeItems: own.length ? { [DAY]: [...own] } : {},
+        },
+      });
+  };
+
+  it("takes the route the main device sent later into its empty list", async () => {
+    const open = await preparedBefore();
+    const puts = calls("member putRoute");
+
+    const spare = open();
+    await settleSend();
+
+    expect(listOf(spare)).toEqual(["c", "a"]);
+    expect(noticesOf(spare)).toContain(ROUTE_RESTORED_TEXT);
+    expect(spare.room().routes).toMatchObject({
+      restoreDays: [],
+      problem: null,
+    });
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+    expect(calls("member putRoute")).toBe(puts);
+  });
+
+  it("asks, and replaces nothing, when it holds a list of its own by then", async () => {
+    const open = await preparedBefore(["b"]);
+    const puts = calls("member putRoute");
+
+    const spare = open();
+    await settleSend();
+
+    expect(spare.room().routes?.restoreDays).toEqual([DAY]);
+    expect(listOf(spare)).toEqual(["b"]);
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+    expect(calls("member putRoute")).toBe(puts);
+  });
+
+  it("looks again when it finds the server again, while it stayed open", async () => {
+    host();
+    const spare = member();
+    await settleSend();
+
+    // The main device sends its route while the spare one is open: the
+    // spare one does not hear of it.
+    const main = member({ executeModeItems: { [DAY]: ["c", "a"] } });
+    await settleSend();
+    main.sync.stop();
+    expect(listOf(spare)).toEqual([]);
+
+    // The spare device loses the server and finds it again.
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    await clock.settle(1_000);
+    world.down = null;
+    world.announce(ROOM_ID);
+    spare.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+
+    expect(listOf(spare)).toEqual(["c", "a"]);
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+  });
+
+  it("compares once for each time it is live again, and not for each change", async () => {
+    const open = await preparedBefore();
+    const spare = open();
+    await settleSend();
+    const lists = calls("member listRoutes");
+
+    // The route was taken in: the day is no longer one it has never sent.
+    spare.save((draft) => {
+      draft.executeModeItems[EVENT_NAME] = { [DAY]: ["a", "c"] };
+    });
+    await settleSend();
+    expect((await routeOf("member"))?.itemIds).toEqual(["a", "c"]);
+    expect(calls("member listRoutes")).toBe(lists);
+  });
+});
+
 describe("the user's request for the server's routes", () => {
   /** A device in use, and a route that another device sent afterwards. */
   const inUse = async (

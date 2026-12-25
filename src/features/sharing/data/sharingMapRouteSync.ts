@@ -988,6 +988,21 @@ export function createMapRouteSession(
    * may have sent a route that this device must not replace unasked.
    */
   const compared = (day: string): boolean => !routePort || routeStates.has(day);
+  /**
+   * This device has not sent the route of the day, and has taken none in:
+   * the day is unknown to it, or was compared while the room held no route
+   * of the account. Another device of the account may send one any time
+   * (a spare device that was prepared the day before, SHR-DEV-005).
+   */
+  const neverSent = (day: string): boolean => {
+    const state = routeStates.get(day);
+    return !state || (state.rowVersion === 0 && state.sent === null);
+  };
+  /**
+   * Since the room was last live again, the days this device has never sent
+   * were compared with the server.
+   */
+  let routesChecked = false;
   /** The event holds the room's maps and settings: routes come after them. */
   const broughtIn = (): boolean => (host ? seeded : mapView.settled);
   /** The server's routes go into the event; then the versions are in line. */
@@ -1044,7 +1059,7 @@ export function createMapRouteSession(
       const step = decideRouteRestore({
         local: buildSharedRoute(source, day),
         server: route,
-        neverSent: !state,
+        neverSent: neverSent(day),
         asked,
       });
       if (step === "skip") continue;
@@ -1087,9 +1102,16 @@ export function createMapRouteSession(
       if (routePort && broughtIn()) {
         // Before anything is sent: what another device of the account sent
         // is not replaced by a device that has never seen it.
+        // A day this device has never sent is looked at once each time the
+        // room is live again: the route may have been sent since.
+        const days = sharedEventDays(source).days;
         if (restoreRequests.length) answerRequests(await compareRoutes(true));
-        else if (sharedEventDays(source).days.some((day) => !compared(day)))
+        else if (
+          days.some((day) => !compared(day)) ||
+          (!routesChecked && days.some(neverSent))
+        )
           await compareRoutes(false);
+        routesChecked = true;
         source = application.readEventMaps(eventName);
         if (!source) return;
       } else answerRequests("unavailable");
@@ -1099,9 +1121,10 @@ export function createMapRouteSession(
         // Waits for the user's answer; the status shows the question.
         if (routeQuestions.has(day)) continue;
         const route = buildSharedRoute(source, day);
-        if (!compared(day)) {
-          // Not compared with the server yet: sent after the room's maps and
-          // settings are in the event.
+        if (!compared(day) || (routePort && !routesChecked && neverSent(day))) {
+          // Not compared with the server yet (at all, or since the room is
+          // live again for a day this device has never sent): sent after
+          // the room's maps and settings are in the event.
           if (!route || route.itemIds.length) unsent = true;
           continue;
         }
@@ -1281,6 +1304,8 @@ export function createMapRouteSession(
     resume() {
       // Live again: another device of the host may have written meanwhile.
       markChecked = false;
+      // And another device of the account may have sent a route.
+      routesChecked = false;
       if (host) send();
       else receive();
       sendRoutes();
