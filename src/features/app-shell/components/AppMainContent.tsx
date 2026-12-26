@@ -25,6 +25,7 @@ import {
   collectSpaceGroupKeys,
 } from "../../shopping-list/model/spaceGroupKey";
 import type { BulkAddMetadata } from "../../../features/events/bulkAdd";
+import { recordEntry } from "../../../utils/ownRecord";
 import type {
   DayMapData,
   DayMapRotationState,
@@ -863,6 +864,11 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
             onClearNewItemDefaults={handleClearNewItemDefaults}
             defaultEventDate={importDefaultEventDate}
             eventDateOptions={eventDates}
+            existingItems={
+              activeEventName
+                ? recordEntry(eventLists, activeEventName)
+                : undefined
+            }
           />
         </Suspense>
       )}

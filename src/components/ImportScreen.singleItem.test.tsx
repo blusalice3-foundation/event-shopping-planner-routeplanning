@@ -122,6 +122,67 @@ describe("ImportScreen single item circle requirement", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  // 監査 9番（2026-12-26）：訪問先は「日・スペース・優先度」で決まる。地図のセルと集中モード
+  // からの追加と同じく、同じスペースの品目がそろって持つ優先度を引き継ぐ。
+  const addToSpace = async (
+    existingItems: ShoppingItem[],
+    target = { eventDate: "1日目", block: "A", number: "01a" },
+  ) => {
+    const h = setup({ existingItems, newItemDefaults: target });
+    fireEvent.change(circle(), { target: { value: "追加サークル" } });
+    submit();
+    await waitFor(() => expect(h.onBulkAdd).toHaveBeenCalledOnce());
+    return h.onBulkAdd.mock.calls[0][1][0];
+  };
+  const inSpace = (
+    id: string,
+    priorityLevel?: ShoppingItem["priorityLevel"],
+    number = "01a",
+  ): ShoppingItem => ({
+    ...item,
+    id,
+    circle: "既存サークル",
+    number,
+    ...(priorityLevel ? { priorityLevel } : {}),
+  });
+
+  it.each(["priority", "highest"] as const)(
+    "takes over the %s level of the items already in the same space",
+    async (level) => {
+      const added = await addToSpace([
+        inSpace("a", level),
+        inSpace("b", level),
+        inSpace("other", undefined, "02a"),
+      ]);
+      expect(added.priorityLevel).toBe(level);
+    },
+  );
+
+  it("matches the space the way a visit is matched (width and case)", async () => {
+    const added = await addToSpace([inSpace("a", "priority")], {
+      eventDate: "1日目",
+      block: "Ａ",
+      number: "01A",
+    });
+    expect(added.priorityLevel).toBe("priority");
+  });
+
+  it.each([
+    ["the space has no items", [inSpace("other", "priority", "02a")]],
+    ["the items there have no priority", [inSpace("a"), inSpace("b", "none")]],
+    [
+      "the items there disagree",
+      [inSpace("a", "priority"), inSpace("b", "highest")],
+    ],
+    [
+      "the same space is on another day",
+      [{ ...inSpace("a", "priority"), eventDate: "2日目" }],
+    ],
+  ] as const)("adds no priority when %s", async (_name, existingItems) => {
+    const added = await addToSpace([...existingItems]);
+    expect(added).not.toHaveProperty("priorityLevel");
+  });
+
   it("keeps the existing title-only edit condition and does not add a single-item requirement to a new import", async () => {
     const h = setup({ itemToEdit: item });
     const input = screen.getByRole("textbox", {

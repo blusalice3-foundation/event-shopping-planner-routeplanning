@@ -24,6 +24,7 @@ import { normalizeSheetItemsUrls } from "../features/events/updateDiff";
 
 import SheetImportSummary from "./SheetImportSummary";
 import { normalizeExecutionVisitDay } from "../utils/visitProjection";
+import { inheritedSpaceAdditionPriority } from "../utils/spaceAdditionPriority";
 import {
   ITEM_ENTRY_RULES_BUILT_IN,
   useItemEntryGate,
@@ -53,6 +54,8 @@ interface ImportScreenProps {
   defaultEventDate?: string | null;
   /** そのイベントにある日付。参加日の選択肢に加える。 */
   eventDateOptions?: readonly string[];
+  /** 開いているイベントの品目。1件追加で、同じスペースの優先度を引き継ぐために使う。 */
+  existingItems?: readonly ShoppingItem[];
 }
 
 const DEFAULT_EVENT_DATE_OPTIONS = ["1日目", "2日目", "3日目", "4日目"];
@@ -67,6 +70,7 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   onClearNewItemDefaults,
   defaultEventDate,
   eventDateOptions,
+  existingItems,
 }) => {
   // State for bulk add (creating new list)
   const [eventName, setEventName] = useState("");
@@ -801,16 +805,26 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
         1,
         Math.min(20, parseInt(singleQuantity.replace(/[^0-9]/g, ""), 10) || 1),
       );
-      const newItem: Omit<ShoppingItem, "id" | "purchaseStatus"> = {
-        circle: singleCircle.trim(),
+      const space = {
         eventDate: singleEventDate,
         block: singleBlock.trim(),
         number: singleNumber.trim(),
+      };
+      // 訪問先は「日・スペース・優先度」で決まる。地図のセルと集中モードからの追加と同じく、
+      // 同じスペースの品目がそろって持つ優先度を引き継ぐ（無い・そろわないときは、足さない）。
+      const inheritedPriority = inheritedSpaceAdditionPriority(
+        existingItems ?? [],
+        space,
+      );
+      const newItem: Omit<ShoppingItem, "id" | "purchaseStatus"> = {
+        circle: singleCircle.trim(),
+        ...space,
         title: singleTitle.trim(),
         price: price,
         quantity: quantity,
         remarks: singleRemarks.trim(),
         url: singleUrl.trim() || undefined,
+        ...(inheritedPriority ? { priorityLevel: inheritedPriority } : {}),
       };
       const accepted = await runImport(
         async () =>
