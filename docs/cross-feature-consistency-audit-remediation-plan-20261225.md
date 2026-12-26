@@ -879,3 +879,23 @@
 - **R3**：7番（9.11）で対応済み。
 - **テスト**：`AppHeaderShell.purchaseStatusControl.integration.test.tsx` の「デフォルトに戻す」のテストへ、「回る順」を ON へ戻すことを足した。
 - **検証（このコミットの時点）**：`npm run typecheck` 通過。変えたファイルの eslint と prettier 通過。ヘッダーの結合テスト（37件）通過。`npm run test:encoding` 通過。
+
+### 9.17 4番と README の修正の後の、全体の検証（2026-12-26）
+
+対象は、コミット `3a1e7aa`（報告書の19件と、README の4件が入った状態）。
+
+| 確認                                                    | 結果                             |
+| ------------------------------------------------------- | -------------------------------- |
+| `npm run typecheck`                                     | 通過                             |
+| `npx eslint --max-warnings 0 src tests`                 | 通過                             |
+| `npm run test:encoding`                                 | 通過（1,621ファイル）            |
+| `npm run test:unit`                                     | 5,157件通過（100件は skip）      |
+| `npm run test:integration`                              | 2,201件通過（88件は skip）       |
+| 一般機能の画面試験（`npm run build:app` の後に、4並列） | 683件通過・失敗0件（1回）        |
+| `npm run test:sharing-client`（emulator）               | 99件通過                         |
+| `npm run test:sharing-browser`（emulator）              | 54件通過                         |
+| 性能4群                                                 | 実行していない（**性能未確認**） |
+
+- 9.14 の1回目に失敗した2件（実行モードの150%でのスクロール位置、編集モードの列の空きへのドロップ）は、今回は通った。原因は、確かめていないままである。
+- 全体では実行していない検査、画面を目で見る確認、production へ出す前の2台の確認は、9.14 と同じ（していない）。共有の変更には、4番も加わる。
+- 残っているもの：軽微な M1〜M19（M5 を除く）と、報告書10章の未確認の2件（ドラッグの上端の自動スクロール、ブラウザの「戻る」）。
