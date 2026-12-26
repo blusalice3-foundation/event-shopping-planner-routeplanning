@@ -205,6 +205,7 @@ describe("PurchaseStatusControlModeSettings", () => {
       DEFAULT_PURCHASE_STATUS_CONTROL_MODE: "cycle",
       DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: true,
       DEFAULT_UI_VISIBILITY,
+      setDeferredPhaseWalkOrder: vi.fn(),
       setDisablePriceUndefinedCheck: vi.fn(),
       setDisableLimitedPurchaseQuantityCheck: vi.fn(),
       setSkipLimitedPurchaseForSingleQuantity: vi.fn(),
@@ -226,6 +227,8 @@ describe("PurchaseStatusControlModeSettings", () => {
     expect(props.setUiVisibilitySettings).toHaveBeenCalledWith(
       expect.objectContaining({ showPersistenceStatus: true }),
     );
+    // 監査 R2・M5（2026-12-26）：「回る順」も、初めの値（ON）へ戻す。
+    expect(props.setDeferredPhaseWalkOrder).toHaveBeenCalledWith(true);
   });
 });
 

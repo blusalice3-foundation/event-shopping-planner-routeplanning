@@ -23,7 +23,10 @@ import {
   clearAppHeaderHeightAttribute,
   setAppHeaderHeightAttribute,
 } from "../../../styles/runtimeLayoutAttributes";
-import { DEFERRED_PHASE_WALK_ORDER_TEXTS } from "../../../hooks/useDeferredPhaseWalkOrder";
+import {
+  DEFAULT_DEFERRED_PHASE_WALK_ORDER,
+  DEFERRED_PHASE_WALK_ORDER_TEXTS,
+} from "../../../hooks/useDeferredPhaseWalkOrder";
 import type { ThemeMode } from "../../../hooks/useThemeMode";
 import type {
   UIVisibilityModeKey,
@@ -137,6 +140,7 @@ export type DisplaySettingsResetButtonProps = {
   DEFAULT_PURCHASE_STATUS_CONTROL_MODE: PurchaseStatusControlMode;
   DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: boolean;
   DEFAULT_UI_VISIBILITY: UIVisibilitySettings;
+  setDeferredPhaseWalkOrder: React.Dispatch<React.SetStateAction<boolean>>;
   setDisablePriceUndefinedCheck: React.Dispatch<React.SetStateAction<boolean>>;
   setDisableLimitedPurchaseQuantityCheck: React.Dispatch<
     React.SetStateAction<boolean>
@@ -163,6 +167,7 @@ export const DisplaySettingsResetButton: React.FC<
   DEFAULT_PURCHASE_STATUS_CONTROL_MODE,
   DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
   DEFAULT_UI_VISIBILITY,
+  setDeferredPhaseWalkOrder,
   setDisablePriceUndefinedCheck,
   setDisableLimitedPurchaseQuantityCheck,
   setSkipLimitedPurchaseForSingleQuantity,
@@ -187,6 +192,7 @@ export const DisplaySettingsResetButton: React.FC<
           DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
         );
         setPurchaseStatusControlMode(DEFAULT_PURCHASE_STATUS_CONTROL_MODE);
+        setDeferredPhaseWalkOrder(DEFAULT_DEFERRED_PHASE_WALK_ORDER);
         spaceNavigator?.resetSettings();
       }}
       type="button"
@@ -1288,6 +1294,9 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                                 DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY
                               }
                               DEFAULT_UI_VISIBILITY={DEFAULT_UI_VISIBILITY}
+                              setDeferredPhaseWalkOrder={
+                                setDeferredPhaseWalkOrder
+                              }
                               setDisablePriceUndefinedCheck={
                                 setDisablePriceUndefinedCheck
                               }
