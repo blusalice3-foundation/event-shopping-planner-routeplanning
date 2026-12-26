@@ -157,7 +157,7 @@ const shareBetweenTwoDevices = async (browser: Browser) => {
   await openEvent(member.page);
   await synced(host.page);
   await synced(member.page);
-  return { host, member, errors };
+  return { host, member, errors, invite };
 };
 
 // Completion conditions of M5: the outbox survives a cut connection and a
@@ -351,6 +351,75 @@ test("the host stops the invite and takes a member out; the member's device stop
   );
   await expect(statusButton(member.page, "item-2", "購入済")).toBeVisible();
   expect(integerOf((await serverItem(roomId, "item-2")).rowVersion)).toBe(1);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// 監査 6番（2026-12-26。D2）：外された人が、同じ端末で、残っている招待から参加し直す。
+// 同期のパネルの「もう一度つなぐ」を押さなくても、同期が始まり直す。
+test("a member who was taken out joins again on the same device, and its sync starts again by itself", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors, invite } =
+    await shareBetweenTwoDevices(browser);
+  const roomId = await roomIdOnServer();
+
+  await openSharingOfOpenEvent(host.page);
+  const detail = host.page.getByTestId("sharing-room-detail");
+  await detail
+    .getByRole("button", { name: `${MEMBER_NAME}さんを外す` })
+    .click();
+  await detail
+    .getByRole("group", { name: "参加者を外す確認" })
+    .getByRole("button", { name: "外す" })
+    .click();
+  await expect(detail.getByTestId("sharing-room-member")).toHaveCount(1);
+  await closePanel(host.page);
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    { timeout: 90_000 },
+  );
+
+  await openApp(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  // The device holds the room already: it is opened, not taken in again.
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(
+    member.page.getByTestId("sharing-already-taken-in"),
+  ).toBeVisible();
+  await closePanel(member.page);
+  // The app may show the list of events or the event it showed last.
+  const heading = member.page.getByRole("heading", { name: EVENT });
+  const listed = member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true });
+  await expect(heading.or(listed).first()).toBeVisible();
+  if (!(await heading.isVisible())) await openEvent(member.page);
+
+  // Without "connect again": the icon says that the device is in sync.
+  await synced(member.page, 60_000);
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "live",
+  );
+  // And what the host changes from here on arrives.
+  await setStatus(host.page, "item-3", "未購入", "Postpone");
+  await expect
+    .poll(async () =>
+      integerOf((await serverItem(roomId, "item-3")).rowVersion),
+    )
+    .toBe(2);
+  await expect(statusButton(member.page, "item-3", "後回し")).toBeVisible({
+    timeout: 30_000,
+  });
 
   expect(errors).toEqual([]);
   await host.context.close();

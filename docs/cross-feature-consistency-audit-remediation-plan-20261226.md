@@ -341,3 +341,14 @@ Security Rules は変えないので、`npm run test:sharing-rules` は対象外
   - `tests/browser/cross-feature-audit-stage2.spec.ts` に、報告書の再現手順（訪問リストを開く → リスト表示 → マップへ戻る）と、並べ替えた後の確認。修正の前の build では失敗した（マップへ戻ると、パネルが再び出た）。修正の後に通った。
   - `useMapVisitListCommands.test.tsx` に、今のタブのままの移動で、訪問リストの作業が終わること（後の「キャンセル」が、前の順を書き戻さない）。これは、修正の前から通る（hook の決まりを書き留めたもの）。
 - **結果**：`cross-feature-audit-stage2.spec.ts` と `cross-feature-consistency.spec.ts`（表示の切り替えと訪問リストを使う既存の試験を含む）は、144件が通過。`useMapVisitListCommands.test.tsx` は 46件が通過。
+
+### 9.3 6番：参加し直した後、同期を自動で始め直す（D2 の案A）
+
+- **変更**
+  - `src/features/sharing/components/SharingPanel.tsx`：参加が済んだ所（`onJoined`）で、そのルームが、この端末に取り込み済みなら、同期を始め直す。残っている招待を開いて「この共有ルームを開く」を押したとき（参加の操作が無い場合）も、同じに呼ぶ。
+  - `src/features/sharing/hooks/useSharingSession.ts`：そのための入口 `reconnectRoom(roomId)` を足した。中身は、同期のパネルの「もう一度つなぐ」と同じ `refreshRoom` である。
+  - 同期の核（`sharingSync.ts` の `refresh`）は変えていない。止まっていた間に端末で変えた内容は、そのままは送らず、ルームの内容と並べて示す（これまでの「もう一度つなぐ」と同じ）。
+- **足した試験**
+  - `SharingFlows.integration.test.tsx`：外された人が、同じ端末で招待から参加し直すと、そのルームの同期を始め直す（初めての参加では呼ばない）。修正の前は失敗した。
+  - `tests/sharing-browser/sharing-offline-lifecycle.spec.ts`：報告書の再現手順（host が外す → 同じ招待で参加し直す）。「もう一度つなぐ」を押さずに、アイコンが「同期済み」になり、その後の host の変更が届く。修正の後に通った（この試験を修正の前の build では流していない。修正の前の症状は、報告書 2.2 の再現の記録による）。
+- **結果**：共有の画面部品の結合試験（`npx vitest run --project integration src/features/sharing/components`）は 635件が通過。`sharing-offline-lifecycle.spec.ts` は 5件が通過。

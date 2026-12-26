@@ -584,8 +584,13 @@ function SharingPanelBody({
               // The secret has done its work; it is not kept any longer.
               session.setPendingInvite(null);
               // 取り込み済みのルームなら、取り込みへは進まず、そのルームを開く。
+              const takenIn = links.some((link) => link.roomId === roomId);
+              // その同期は、止まっていることがある（外された後に、参加し直したとき）。
+              // 参加が済んだので、ここで始め直す。同期のパネルの「もう一度つなぐ」と同じで、
+              // 止まっていた間の端末の変更は、そのままは送らず、ルームの内容と並べて示す。
+              if (takenIn) session.reconnectRoom(roomId);
               setView(
-                links.some((link) => link.roomId === roomId)
+                takenIn
                   ? { kind: "room", roomId, alreadyTakenIn: true }
                   : { kind: "attach", roomId },
               );

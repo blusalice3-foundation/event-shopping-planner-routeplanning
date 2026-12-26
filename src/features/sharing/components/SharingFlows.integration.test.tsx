@@ -615,6 +615,40 @@ describe("joining by invite", () => {
     expect(screen.queryByTestId("sharing-already-taken-in")).toBeNull();
   });
 
+  // 監査 6番（2026-12-26。D2）：外された人が、同じ端末で参加し直したときは、止まっている
+  // 同期を、参加が済んだ時点で始め直す（同期のパネルの「もう一度つなぐ」と同じ処理）。
+  it("starts the sync of a room again once a member who was taken out has joined it again", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const { device, client } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+    });
+    const refreshRoom = vi.spyOn(device.bridge, "refreshRoom");
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    // 初めての参加では、取り込みの後に、同期が自分で始まる。
+    expect(refreshRoom).not.toHaveBeenCalled();
+    click("戻る");
+
+    await world.serverFor("host").removeMember(roomId, "guest", []);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+
+    act(() => client.setPendingInvite(secret));
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-room-detail");
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    expect(screen.getByTestId("sharing-already-taken-in")).toBeVisible();
+    expect(refreshRoom).toHaveBeenCalledExactlyOnceWith(roomId);
+  });
+
   // 完了条件：同名のイベントを、IDの確認なしにmergeしない。
   it("never merges an event for its name alone", async () => {
     const world = createFakeSharingWorld();
