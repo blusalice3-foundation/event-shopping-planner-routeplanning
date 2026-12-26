@@ -253,6 +253,38 @@ test.describe("10番 絞り込みの変更・解除で番号の並べ替えを�
     await blockFilter(page, "B").click();
     await expect(numberSort(page)).toHaveAttribute("title", "番号で並べ替え");
   });
+
+  // 監査 8番（2026-12-26）：絞り込んだブロックの候補が無くなると、絞り込みは自動で外れる。
+  // このとき、並べ替えが残っていて、候補へ戻した品目が、既定の順に並ばなかった。
+  test("絞り込みが自動で外れたときも、既定のブロック → 番号の順に戻る", async ({
+    page,
+  }) => {
+    await restore(page, backup(fixtureItems(), ["e-1"]));
+    await grouping(page, false);
+    await blockFilter(page, "A").click();
+    await numberSort(page).click();
+    await numberSort(page).click();
+    await expect
+      .poll(() => ids(page, "candidate"))
+      .toEqual(["a-10", "a-05", "a-02"]);
+    for (const id of ["a-02", "a-05", "a-10"])
+      await selectionBox(page, id).check();
+    await moveToExecute(page).click();
+    // ブロック A の候補が無くなり、絞り込みが外れる。
+    await expect
+      .poll(() => ids(page, "candidate"))
+      .toEqual(["b-01", "b-02", "b-03"]);
+    for (const id of ["a-02", "a-05", "a-10"])
+      await selectionBox(page, id).check();
+    await page
+      .getByRole("button", { name: /^選択したアイテムを実行列から戻す /u })
+      .click();
+    await expect
+      .poll(() => ids(page, "candidate"))
+      .toEqual(["a-02", "a-05", "a-10", "b-01", "b-02", "b-03"]);
+    await blockFilter(page, "B").click();
+    await expect(numberSort(page)).toHaveAttribute("title", "番号で並べ替え");
+  });
 });
 
 test.describe("14番 絞り込みの変更・解除で候補の選択を解除する", () => {

@@ -2624,11 +2624,22 @@ const App: React.FC = () => {
 
   // 絞り込んだブロックの候補が無くなったら（全部を実行列へ移した、など）、そのブロックを
   // 絞り込みから外す。ボタンは今の候補から作るので、残すと、解除するまで候補列が空に見える。
+  // 外れたときは、手で絞り込みを変えたときと同じく、「番号で並べ替え」も解除する
+  // （並べ替えのボタンは、絞り込みがあるときだけ出るので、残すと、既定の順へ戻せない）。
   useEffect(() => {
-    setSelectedBlockFilters((current) =>
-      pruneSelectedBlockFilters(current, availableBlocks),
+    const kept = pruneSelectedBlockFilters(
+      selectedBlockFilters,
+      availableBlocks,
     );
-  }, [availableBlocks, setSelectedBlockFilters]);
+    if (kept === selectedBlockFilters) return;
+    setSelectedBlockFilters(kept);
+    setCandidateNumberSortDirection(null);
+  }, [
+    availableBlocks,
+    selectedBlockFilters,
+    setCandidateNumberSortDirection,
+    setSelectedBlockFilters,
+  ]);
 
   const currentMaplessHalls = useMemo(
     () =>
