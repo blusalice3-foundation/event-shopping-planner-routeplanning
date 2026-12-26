@@ -19,7 +19,32 @@ async function launch(page: Page, forceFallback = false) {
   await expect(page.locator("#root")).not.toBeEmpty();
 }
 
-async function restoreEvent(page: Page) {
+const EVENT = "iOS互換確認";
+const singleItemData = {
+  eventLists: {
+    [EVENT]: [
+      {
+        id: "ios-item",
+        eventDate: "1日目",
+        circle: "ユーザー登録",
+        title: "エラーが発生しました",
+        block: "A",
+        number: "01a",
+        price: 500,
+        quantity: 1,
+        purchaseStatus: "None",
+        remarks: "",
+      },
+    ],
+  },
+  executeModeItems: { [EVENT]: { "1日目": ["ios-item"] } },
+  dayModes: { [EVENT]: { "1日目": "edit" } },
+};
+
+async function restoreEvent(
+  page: Page,
+  eventData: Record<string, unknown> = singleItemData,
+) {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
     .setInputFiles({
@@ -32,31 +57,14 @@ async function restoreEvent(page: Page) {
           exportedAt: "2026-11-08T00:00:00.000Z",
           eventSettings: { blockDetectionSettings: {} },
           data: {
-            eventLists: {
-              iOS互換確認: [
-                {
-                  id: "ios-item",
-                  eventDate: "1日目",
-                  circle: "ユーザー登録",
-                  title: "エラーが発生しました",
-                  block: "A",
-                  number: "01a",
-                  price: 500,
-                  quantity: 1,
-                  purchaseStatus: "None",
-                  remarks: "",
-                },
-              ],
-            },
             eventMetadata: {},
-            executeModeItems: { iOS互換確認: { "1日目": ["ios-item"] } },
-            dayModes: { iOS互換確認: { "1日目": "edit" } },
             mapData: {},
             mapRotationSettings: {},
             mapViewportSettings: {},
             routeSettings: {},
             hallDefinitions: {},
             hallRouteSettings: {},
+            ...eventData,
           },
         }),
         "utf8",
@@ -178,6 +186,103 @@ test("@ios-compat modal locking and price picker keep platform behavior", async 
     await expect(select).toHaveCount(0);
     await expect(opener).toBeFocused();
   }
+});
+
+// 監査 4番（2026-12-26）：iPhone・iPad では、スペースの一覧と動作のダイアログが開いて
+// いる間、body を位置固定にする。移動のスクロールは、その間は効かず、ダイアログが閉じる
+// ときに、開く前の位置へ戻っていた。
+test("@ios-compat the space navigator brings the chosen space into view after its dialogs close", async ({
+  page,
+  browserName,
+}) => {
+  const ids = Array.from({ length: 30 }, (_, index) => `nav-${index + 1}`);
+  await launch(page);
+  await restoreEvent(page, {
+    eventLists: {
+      [EVENT]: ids.map((id, index) => ({
+        id,
+        eventDate: "1日目",
+        circle: `サークル${index + 1}`,
+        title: `新刊${index + 1}`,
+        block: "A",
+        number: `${String(index + 1).padStart(2, "0")}a`,
+        price: 500,
+        quantity: 1,
+        purchaseStatus: "None",
+        remarks: "",
+      })),
+    },
+    executeModeItems: { [EVENT]: { "1日目": ids } },
+    dayModes: { [EVENT]: { "1日目": "execute" } },
+  });
+  await page.getByRole("button", { name: "実行モード", exact: true }).click();
+  // 開く前の位置を、先頭でない所にする（位置固定の解除は、この位置へ戻す）。
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect
+    .poll(() => page.evaluate(() => Math.round(window.scrollY)))
+    .toBe(300);
+
+  await page
+    .getByRole("button", { name: /スペース一覧/ })
+    .first()
+    .click();
+  const picker = page.getByRole("dialog", {
+    name: "スペース一覧",
+    exact: true,
+  });
+  await expect(picker).toBeVisible();
+  const body = page.locator("body");
+  if (browserName === "webkit")
+    await expect(body).toHaveClass(/esp-body-position-lock/);
+  else await expect(body).not.toHaveClass(/esp-body-position-lock/);
+
+  // 見えている候補の最後を選ぶ → キャンセル、を繰り返して、離れた訪問先まで進める。
+  const action = page.getByRole("dialog").filter({
+    has: page.getByRole("button", { name: /^現在地として移動/ }),
+  });
+  for (let step = 0; step < 3; step++) {
+    await picker
+      .locator("button")
+      .filter({ hasText: /A-\d+a/ })
+      .last()
+      .click();
+    await expect(action).toBeVisible();
+    if (step < 2) {
+      await action
+        .getByRole("button", { name: "キャンセル", exact: true })
+        .click();
+      await expect(action).toBeHidden();
+    }
+  }
+  const space = (await action.innerText()).match(/A-\d+a/)?.[0];
+  expect(space).toBeTruthy();
+  expect(space).not.toBe("A-01a");
+  await action.getByRole("button", { name: /^現在地として移動/ }).click();
+  // 現在のスペースに未購入の品目があるので、警告の確認が1つ入る。
+  const confirm = page.getByRole("button", {
+    name: "警告を確認して移動",
+    exact: true,
+  });
+  await expect
+    .poll(
+      async () => (await confirm.isVisible()) || !(await picker.isVisible()),
+    )
+    .toBe(true);
+  if (await confirm.isVisible()) await confirm.click();
+  await expect(picker).toBeHidden();
+  await expect(body).not.toHaveClass(/esp-body-position-lock/);
+
+  // 選んだスペースの目印（見出しか行）が、画面の中にある。中身が描かれているかは、
+  // ここでは見ない（下の注）。
+  //
+  // 注：Chromium では、画面の端から 500〜1,000px 先のスペースへ移動すると、その
+  // スペースが置き場所のまま残ることがある（4番とは別の件。計画書 9.7）。
+  await expect(
+    page.locator(`[data-space-navigation-visit-id^="${space}:"]`).first(),
+  ).toBeInViewport({ timeout: 10_000 });
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(
+    300,
+  );
 });
 
 test("@ios-compat links retain native touch callouts", async ({ page }) => {

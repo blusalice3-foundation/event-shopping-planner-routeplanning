@@ -13,7 +13,11 @@ vi.mock("../styles/runtimeLayoutCompatibility", () => ({
   setRuntimeLayoutProperties: vi.fn(),
   clearRuntimeLayoutProperties: vi.fn(),
 }));
-import { acquireBodyScrollLock } from "./bodyScrollLock";
+import {
+  acquireBodyScrollLock,
+  isDocumentPositionLocked,
+  runAfterDocumentPositionLock,
+} from "./bodyScrollLock";
 
 describe("bodyScrollLock", () => {
   afterEach(() => {
@@ -124,6 +128,51 @@ it("fixes only iOS modal owners and restores the original position after the las
   releaseDrag();
   vi.restoreAllMocks();
   vi.mocked(isAppleTouchWebKit).mockReturnValue(false);
+});
+
+// 監査 4番（2026-12-26）：位置を固定している間の window のスクロールは効かず、固定を解く
+// ときに、固定を始めた位置へ戻る。固定の間に頼まれたスクロールは、解いた後へ回す。
+it("runs a task put off while the document is fixed only after the position is given back", () => {
+  vi.mocked(isAppleTouchWebKit).mockReturnValue(true);
+  vi.spyOn(window, "scrollY", "get").mockReturnValue(345);
+  const order: string[] = [];
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {
+    order.push("restore");
+  });
+  expect(isDocumentPositionLocked()).toBe(false);
+  const releaseFirst = acquireBodyScrollLock({ lockDocumentPosition: true });
+  const releaseSecond = acquireBodyScrollLock({ lockDocumentPosition: true });
+  expect(isDocumentPositionLocked()).toBe(true);
+  expect(
+    runAfterDocumentPositionLock(() => {
+      order.push(`first:${document.body.className}`);
+    }),
+  ).toBe(true);
+  runAfterDocumentPositionLock(() => {
+    order.push("second");
+  });
+  releaseFirst();
+  expect(order).toEqual([]);
+  releaseSecond();
+  // After the position came back, in the order they were handed over, with
+  // the body no longer fixed.
+  expect(order).toEqual(["restore", "first:", "second"]);
+  expect(isDocumentPositionLocked()).toBe(false);
+  // Nothing is kept for the next modal.
+  const releaseThird = acquireBodyScrollLock({ lockDocumentPosition: true });
+  releaseThird();
+  expect(order).toEqual(["restore", "first:", "second", "restore"]);
+  vi.restoreAllMocks();
+  vi.mocked(isAppleTouchWebKit).mockReturnValue(false);
+});
+
+it("runs a task at once while the document is not fixed", () => {
+  const release = acquireBodyScrollLock({ lockDocumentPosition: true });
+  const task = vi.fn();
+  expect(runAfterDocumentPositionLock(task)).toBe(false);
+  expect(task).toHaveBeenCalledOnce();
+  release();
+  expect(task).toHaveBeenCalledOnce();
 });
 
 it("does not fix the document for Windows or Android modal owners", () => {

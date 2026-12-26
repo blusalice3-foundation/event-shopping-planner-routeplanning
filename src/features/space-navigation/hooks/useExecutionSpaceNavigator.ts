@@ -1,6 +1,10 @@
 import { useCarriedOverItemIds } from "../../../app/state/carriedOverItems";
 import { buildExecutionPlacementVisitKey } from "../../../utils/executionPlacement";
 import { measureShoppingOperation } from "../../../utils/shoppingPerformance";
+import {
+  isDocumentPositionLocked,
+  runAfterDocumentPositionLock,
+} from "../../../utils/bodyScrollLock";
 import { observeNavigationAnchors } from "../domain/navigationAnchors";
 import { navigatorEntryIndex } from "../domain/navigatorEntryIndex";
 import { indexedItem } from "../../../utils/itemIndex";
@@ -413,38 +417,50 @@ export function useExecutionSpaceNavigator(
     ],
   );
 
+  /**
+   * Brings a visit to the middle of the window. With `mayPutOffScroll`, while
+   * the document is fixed in place for a modal (iPhone and iPad), the scroll
+   * is not made: it is handed back for the caller to run once the modal has
+   * gone. Everything before the scroll is done either way.
+   */
   const revealEntry = useCallback(
     async (
       entry: NavigatorEntry,
       behavior: ScrollBehavior = "smooth",
       canContinue?: () => boolean,
-    ) => {
-      if (canContinue && !canContinue()) return;
+      mayPutOffScroll = false,
+    ): Promise<(() => Promise<void>) | null> => {
+      if (canContinue && !canContinue()) return null;
       await ensureEntryExpanded(entry);
-      if (canContinue && !canContinue()) return;
+      if (canContinue && !canContinue()) return null;
       await nextFrame();
-      if (canContinue && !canContinue()) return;
-      let anchor = findPreferredAnchor(entry.id);
-      if (!anchor) return;
-      revealViewportContent(anchor);
+      if (canContinue && !canContinue()) return null;
+      const found = findPreferredAnchor(entry.id);
+      if (!found) return null;
+      revealViewportContent(found);
       await nextFrame();
-      if (canContinue && !canContinue()) return;
-      anchor = findPreferredAnchor(entry.id) ?? anchor;
+      if (canContinue && !canContinue()) return null;
 
-      if (typeof anchor.scrollIntoView === "function") {
-        await scrollElementIntoViewAndWait(anchor, behavior);
-        return;
-      }
+      const scroll = async () => {
+        const anchor = findPreferredAnchor(entry.id) ?? found;
+        if (typeof anchor.scrollIntoView === "function") {
+          await scrollElementIntoViewAndWait(anchor, behavior);
+          return;
+        }
 
-      const rect = anchor.getBoundingClientRect();
-      scrollWindowTo(
-        getWindowScrollTop() +
-          rect.top +
-          rect.height / 2 -
-          window.innerHeight / 2,
-      );
-      await nextFrame();
-      await nextFrame();
+        const rect = anchor.getBoundingClientRect();
+        scrollWindowTo(
+          getWindowScrollTop() +
+            rect.top +
+            rect.height / 2 -
+            window.innerHeight / 2,
+        );
+        await nextFrame();
+        await nextFrame();
+      };
+      if (mayPutOffScroll && isDocumentPositionLocked()) return scroll;
+      await scroll();
+      return null;
     },
     [ensureEntryExpanded, findPreferredAnchor],
   );
@@ -584,6 +600,7 @@ export function useExecutionSpaceNavigator(
         request.intent === "set-current" ? null : request.intent;
       const operation = beginProgrammaticNavigation(targetEntry.id);
       let keepTargetLock = false;
+      let scrollPutOff = false;
       try {
         if (
           !setDisplayedVisit(targetEntry.id, request.intent === "set-current")
@@ -594,7 +611,14 @@ export function useExecutionSpaceNavigator(
           };
         }
         finishNavigation();
-        await revealEntry(targetEntry);
+        // On an iPhone or iPad the list and its dialog fix the document in
+        // place while they are open, and they close only after this returns.
+        const scrollLater = await revealEntry(
+          targetEntry,
+          "smooth",
+          undefined,
+          true,
+        );
         if (!isCurrentProgrammaticNavigation(operation)) {
           return {
             ok: false,
@@ -612,10 +636,37 @@ export function useExecutionSpaceNavigator(
             message: "移動先が絞り込み対象外になりました",
           };
         }
+        if (scrollLater) {
+          // The scroll is made once the dialogs have gone and the position
+          // they started from has come back. The navigation stays in flight
+          // until then, so that coming back does not move the current visit
+          // to whatever is in the middle of the window. This is not waited
+          // for: the dialogs close after this returns.
+          scrollPutOff = true;
+          runAfterDocumentPositionLock(() => {
+            void (async () => {
+              let keep = false;
+              try {
+                if (!isCurrentProgrammaticNavigation(operation)) return;
+                await scrollLater();
+                keep =
+                  isCurrentProgrammaticNavigation(operation) &&
+                  setDisplayedVisit(
+                    operation.targetVisitId,
+                    request.intent === "set-current",
+                  );
+              } finally {
+                completeProgrammaticNavigation(operation, keep);
+              }
+            })();
+          });
+          return { ok: true };
+        }
         keepTargetLock = true;
         return { ok: true };
       } finally {
-        completeProgrammaticNavigation(operation, keepTargetLock);
+        if (!scrollPutOff)
+          completeProgrammaticNavigation(operation, keepTargetLock);
       }
     },
     [
