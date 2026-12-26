@@ -57,7 +57,15 @@ const quantityRefusal = (value: number): string | null =>
 const priceRefusal = (value: number): string | null =>
   value > SHARING_LIMITS.priceMax ? SHARED_PRICE_LIMIT_REASON : null;
 
-const limits = { textRefusal, quantityRefusal, priceRefusal };
+// What every device of a room is held to, whatever its role. The room takes
+// an item bought in part only with the number bought (`shareability.ts`,
+// and the rules of the server), so no form offers to enter it later.
+const limits = {
+  textRefusal,
+  quantityRefusal,
+  priceRefusal,
+  limitedCountRequired: true as const,
+};
 
 /** SHR-MAP-002: shown where a member's device stops a change of a map. */
 export const MEMBER_MAP_LAYOUT_REASON =

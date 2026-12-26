@@ -167,6 +167,21 @@ describe("sharedItemEntryRules", () => {
     ).toBe(sharedTextLimitReason("title"));
   });
 
+  // 監査 3番（2026-12-25）：roomは、買った数の無い限数を受け付けない。入力の
+  // 画面は、これを見て「この商品を後で入力」を出さない。
+  it("asks for the number bought of an item bought in part, whatever the role", () => {
+    for (const rules of [
+      sharedItemEntryRules("host"),
+      sharedItemEntryRules("member"),
+      sharedItemEntryRules(null),
+      sharedItemEntryRules("member", "open"),
+      sharedItemEntryRules("member", "own-limit"),
+      sharedItemEntryRules("member", "room-limit"),
+      sharedItemEntryRules("member", "unready"),
+    ])
+      expect(rules.limitedCountRequired).toBe(true);
+  });
+
   // SHR-ADD-002：参加日は、そのeventに既にある日だけ。新しい日を作れるのは、hostだけ。
   it("lets only the host give an item a day the event does not have", () => {
     expect(sharedItemEntryRules("host").newDayBlockedReason).toBeNull();

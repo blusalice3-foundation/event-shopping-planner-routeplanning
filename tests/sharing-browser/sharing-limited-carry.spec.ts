@@ -212,6 +212,11 @@ test("an item bought in part is handed over after the answer is recorded, shows 
   await expect(
     hostForm.getByTestId("limited-purchase-entry-switch"),
   ).toHaveCount(0);
+  // The room takes no item bought in part without the number bought: the
+  // form of a shared event does not offer to enter it later.
+  await expect(
+    hostForm.getByRole("button", { name: "この商品を後で入力" }),
+  ).toHaveCount(0);
   await hostForm.getByLabel("実購入数").fill("2");
   await hostForm.getByRole("button", { name: "保存" }).click();
 

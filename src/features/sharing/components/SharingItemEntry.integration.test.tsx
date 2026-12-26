@@ -33,7 +33,7 @@ const item: ShoppingItem = {
   purchaseStatus: "None",
 };
 
-const scopeFor = (role: SharingRole): ItemEntryScope => ({
+const scopeFor = (role: SharingRole | null): ItemEntryScope => ({
   rules: sharedItemEntryRules(role),
   refuse: vi.fn(),
 });
@@ -210,6 +210,56 @@ describe("the limited purchase dialog in a shared event", () => {
     const actual = view.getByRole("textbox", { name: "実購入数" });
     fireEvent.change(actual, { target: { value: "1" } });
     expect(actual).toHaveValue("1");
+  });
+
+  // 監査 3番（2026-12-25）：共有のroomは、買った数の無い限数を受け付けない。
+  // 「この商品を後で入力」は、押しても保存できないので、共有中は出さない。
+  describe("この商品を後で入力", () => {
+    const offering = (
+      <LimitedPurchaseDialog
+        isOpen
+        initialPlanned={3}
+        showDeferButton
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+    const defer = () =>
+      screen.queryByRole("button", { name: "この商品を後で入力" });
+
+    it("is offered in an event that is not shared", () => {
+      renderIn(null, offering);
+      expect(defer()).toBeInTheDocument();
+    });
+
+    it.each(["host", "member", null] as const)(
+      "is not offered in a shared event (role: %s), and the number can still be saved",
+      (role) => {
+        const onSubmit = vi.fn();
+        renderIn(
+          scopeFor(role),
+          <LimitedPurchaseDialog
+            isOpen
+            initialPlanned={3}
+            showDeferButton
+            onSubmit={onSubmit}
+            onCancel={vi.fn()}
+          />,
+        );
+        expect(defer()).toBeNull();
+        const view = within(screen.getByRole("dialog"));
+        fireEvent.change(view.getByRole("textbox", { name: "実購入数" }), {
+          target: { value: "1" },
+        });
+        fireEvent.click(view.getByRole("button", { name: "保存" }));
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(onSubmit.mock.calls[0]![0]).toMatchObject({
+          kind: "limited",
+          actual: 1,
+          planned: 3,
+        });
+      },
+    );
   });
 });
 
