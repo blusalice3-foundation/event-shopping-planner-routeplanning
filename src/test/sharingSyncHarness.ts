@@ -463,6 +463,11 @@ export interface SyncDeviceOptions {
   /** Default: the room and the event of `seedRoom`. */
   roomId?: string;
   eventName?: string;
+  /**
+   * The room link says that the room is over for this device
+   * (`RoomLinkRecord.ended`): an earlier session saw it stop for good.
+   */
+  ended?: boolean;
 }
 
 /** One device: its saved event, its sharing database and its sync session. */
@@ -500,6 +505,7 @@ export function createSyncDevice(
         role: options.role,
         linkedAt: 1,
         updatedAt: 1,
+        ...(options.ended ? { ended: true as const } : {}),
       },
     ],
     replicaItemIds: {},

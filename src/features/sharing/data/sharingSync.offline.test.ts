@@ -691,6 +691,122 @@ describe("a room that ends for the device", () => {
     expect(serverItem("a")?.rowVersion).toBe(1);
   });
 
+  // 監査 1番（2026-12-26）：終わったルームの端末を、サーバーへ届かない状態で開き直す。
+  describe("a session that starts from a link that says the room is over", () => {
+    const changed = (): ShoppingItem[] => [
+      // Another member's item, with its content changed on this device.
+      shoppingItem("a", { title: "この端末で変えた題" }),
+      // `b` was deleted on this device; `d` was added on it.
+      shoppingItem("c"),
+      shoppingItem("d"),
+    ];
+    const notices = (b: SyncDevice): string[] =>
+      b.sync.getState().notices.map((notice) => notice.text);
+
+    it("leaves what the device changes as it is while the server cannot be reached", async () => {
+      world.down = network;
+      const b = device("member", { ended: true });
+      await clock.settle();
+
+      b.replace(changed());
+      await clock.settle(QUOTA_RETRY_MS);
+
+      expect(b.items().map((item) => item.id)).toEqual(["a", "c", "d"]);
+      expect(b.item("a")?.title).toBe("この端末で変えた題");
+      expect(b.room().attention).toEqual([]);
+      expect(b.room().pendingCount).toBe(0);
+      expect(notices(b)).toEqual([]);
+      expect(b.outbox()).toEqual([]);
+      expect(commits("member")).toBe(0);
+    });
+
+    it("leaves what the device changed before it was opened again as it is", async () => {
+      world.down = network;
+      const b = device("member", {
+        ended: true,
+        replicas: replicasOf(ITEMS),
+        items: changed(),
+      });
+      await clock.settle(QUOTA_RETRY_MS);
+
+      expect(b.items().map((item) => item.id)).toEqual(["a", "c", "d"]);
+      expect(b.item("a")?.title).toBe("この端末で変えた題");
+      expect(b.room().attention).toEqual([]);
+      expect(notices(b)).toEqual([]);
+    });
+
+    it("stops once the server says that the room is over, and keeps the changes", async () => {
+      const room = world.rooms.get(ROOM_ID)!;
+      world.rooms.set(ROOM_ID, {
+        ...room,
+        status: "closed",
+        closedAt: clock.now(),
+      });
+      world.down = network;
+      const b = device("member", { ended: true });
+      await clock.settle();
+      b.replace(changed());
+      await clock.settle();
+
+      world.down = null;
+      b.hint("online");
+      await clock.settle(120_000);
+
+      expect(b.room()).toMatchObject({
+        phase: "stopped",
+        stopCode: "room_closed",
+        attention: [],
+      });
+      expect(b.items().map((item) => item.id)).toEqual(["a", "c", "d"]);
+      expect(b.item("a")?.title).toBe("この端末で変えた題");
+      expect(notices(b)).toEqual([]);
+      expect(commits("member")).toBe(0);
+    });
+
+    it("compares the event with the room once the server says that the room goes on", async () => {
+      world.down = network;
+      const b = device("member", { ended: true });
+      await clock.settle();
+      b.edit("a", { purchaseStatus: "Purchased" });
+      await clock.settle();
+      expect(b.room().attention).toEqual([]);
+
+      world.down = null;
+      b.hint("online");
+      await clock.settle(120_000);
+
+      expect(b.room().phase).toBe("live");
+      // Shown, and not sent: the device may have changed it while it was out.
+      expect(b.room().attention).toEqual([
+        expect.objectContaining({ itemId: "a", kind: "held" }),
+      ]);
+      expect(serverItem("a")?.rowVersion).toBe(1);
+      expect(commits("member")).toBe(0);
+    });
+
+    // 終わる前に送り残した操作が、止まったことを記録できないまま残っていた場合。
+    it("does not send as it is what waited in the outbox when the room ended", async () => {
+      const b = device("member", {
+        ended: true,
+        items: [
+          shoppingItem("a", { purchaseStatus: "Purchased" }),
+          ...ITEMS.slice(1),
+        ],
+        replicas: replicasOf(ITEMS),
+        outbox: new Map([["old-op-1", record()]]),
+      });
+      await clock.settle(120_000);
+
+      expect(b.room().phase).toBe("live");
+      expect(commits("member")).toBe(0);
+      expect(serverItem("a")?.rowVersion).toBe(1);
+      expect(b.room().attention).toEqual([
+        expect.objectContaining({ itemId: "a", kind: "held" }),
+      ]);
+      expect(b.outbox()).toEqual([]);
+    });
+  });
+
   it("does not send a record an earlier session left blocked for good, and shows the difference", async () => {
     const b = device("member", {
       items: [

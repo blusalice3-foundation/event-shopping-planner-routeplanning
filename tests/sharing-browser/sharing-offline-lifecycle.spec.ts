@@ -20,7 +20,9 @@ import {
   panelOf,
   resetServer,
   restoreEvent,
+  savedInStore,
   serverDocuments,
+  storedOnDevice,
   syncIcon,
 } from "./sharingDevices";
 
@@ -349,6 +351,117 @@ test("the host stops the invite and takes a member out; the member's device stop
   );
   await expect(statusButton(member.page, "item-2", "購入済")).toBeVisible();
   expect(integerOf((await serverItem(roomId, "item-2")).rowVersion)).toBe(1);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+/** The saved items of the device's events, as `id:title`. */
+const savedTitles = async (page: Page): Promise<string[]> =>
+  (await savedInStore(page, "eventLists"))
+    .flatMap(([, value]) =>
+      Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [],
+    )
+    .map((item) => `${String(item.id)}:${String(item.title)}`);
+const confirmPlacementIfAsked = async (page: Page): Promise<void> => {
+  const dialog = page.getByRole("dialog", { name: "所属・配置の変更を確認" });
+  await dialog.waitFor({ state: "visible", timeout: 3_000 }).catch(() => {});
+  if (await dialog.isVisible()) {
+    await dialog.getByRole("button", { name: "確認して保存" }).click();
+    await expect(dialog).toBeHidden();
+  }
+};
+
+// 監査 1番（2026-12-26）。前回の計画の D4 の決定（2026-12-26）：終わったルームのイベントは、
+// アプリを開き直しても、通信が無くても、共有していないイベントと同じに編集できる。
+test("a member's device that knows the room is over keeps what it changes after a reload without the server", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+
+  await openSharingOfOpenEvent(host.page);
+  await host.page
+    .getByTestId("sharing-room-detail")
+    .getByRole("button", { name: "共有を終了する" })
+    .click();
+  await panelOf(host.page)
+    .getByRole("button", { name: "終了する", exact: true })
+    .click();
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    { timeout: 90_000 },
+  );
+  // The device has recorded that the room is over for it.
+  await expect
+    .poll(
+      async () => (await storedOnDevice(member.page)).includes('"ended":true'),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+
+  await cutServer(member.context);
+  await openApp(member.page);
+  await openEvent(member.page);
+
+  // The content of an item the host added.
+  await member.page.getByTitle("編集モード", { exact: true }).click();
+  await expect(member.page.getByText("実行リストアイテム")).toBeVisible();
+  const row = card(member.page, "item-2")
+    .locator(":scope > div.rounded-lg")
+    .first();
+  await row.scrollIntoViewIfNeeded();
+  await row.dispatchEvent("pointerdown", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await expect(
+    member.page.getByRole("button", { name: "編集", exact: true }),
+  ).toBeVisible();
+  await row.dispatchEvent("pointerup", {
+    button: 0,
+    isPrimary: true,
+    pointerType: "mouse",
+  });
+  await member.page.getByRole("button", { name: "編集", exact: true }).click();
+  const editor = member.page.getByRole("dialog", { name: "アイテム編集" });
+  await expect(editor.getByTestId("item-content-lock-note")).toHaveCount(0);
+  await editor
+    .getByRole("textbox", { name: "タイトル", exact: true })
+    .fill("切断中の変更");
+  await editor.getByRole("button", { name: "保存", exact: true }).click();
+  await confirmPlacementIfAsked(member.page);
+  await expect(editor).toBeHidden();
+
+  // An item of its own, added from a space of the execute mode.
+  await member.page.getByTitle("実行モード", { exact: true }).click();
+  await member.page
+    .getByRole("button", { name: "このスペースにアイテムを追加", exact: true })
+    .first()
+    .click();
+  const add = member.page.getByRole("dialog", { name: "新規アイテム追加" });
+  await add.getByLabel(/サークル名/).fill("切断中の追加");
+  await add
+    .getByRole("textbox", { name: "タイトル", exact: true })
+    .fill("追加本");
+  await add.getByRole("button", { name: "リストに追加", exact: true }).click();
+  await confirmPlacementIfAsked(member.page);
+  await expect(add).toBeHidden();
+
+  // Neither is taken back. Before the fix both were, within half a second.
+  await member.page.waitForTimeout(5_000);
+  const saved = await savedTitles(member.page);
+  expect(saved).toContain("item-2:切断中の変更");
+  expect(saved.filter((entry) => entry.endsWith(":追加本"))).toHaveLength(1);
+  await expect(member.page.getByText("切断中の変更")).toBeVisible();
+  // Nothing is asked and nothing is told about the room.
+  await expect(syncIcon(member.page)).not.toHaveAccessibleName(/要確認|注意/);
+  const panel = await openSyncPanel(member.page);
+  await expect(panel).not.toContainText("この端末の変更を元へ戻しました");
+  await closeSyncPanel(member.page);
 
   expect(errors).toEqual([]);
   await host.context.close();

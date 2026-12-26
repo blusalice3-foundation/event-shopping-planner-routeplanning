@@ -3198,9 +3198,12 @@ export function createSharingSync(
             stale.push(record.operationId);
           else {
             room.outbox.set(record.operationId, record);
-            // Blocked for good by an earlier session: not sent again.
+            // Blocked for good by an earlier session: not sent again. Nor is
+            // what waited when the room ended for this device, whatever its
+            // record says (the tab may have ended before it was marked).
             if (
               isResumableBlock(record) &&
+              link.ended !== true &&
               !gaveUp.get(room.roomId)?.has(record.operationId)
             )
               restored.push(record);
@@ -3254,7 +3257,13 @@ export function createSharingSync(
       // The event is compared with the stored records and the outbox now
       // (design 10.2): what differs is shown, and what the user changes from
       // here on is collected, whether or not the server can be reached.
-      if (complete && stored > 0 && scan(room, true)) room.scanned = true;
+      // Not for a room the link says is over for this device
+      // (`RoomLinkRecord.ended`): its event is edited as one that is not
+      // shared, so nothing is compared, shown or taken back until the server
+      // has said that the room goes on after all. Then the event is compared
+      // with what the server holds (`verify`), as after "connect again".
+      if (complete && stored > 0 && link.ended !== true && scan(room, true))
+        room.scanned = true;
       heartbeat(room);
       watchConnection(room);
       await connect(room);
