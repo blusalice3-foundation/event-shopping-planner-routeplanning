@@ -332,3 +332,12 @@ Security Rules は変えないので、`npm run test:sharing-rules` は対象外
   - harness（`src/test/sharingSyncHarness.ts`）に、終わった印つきで始める指定（`ended`）を足した。
 - **結果**：共有の単体試験（`npx vitest run --project unit src/features/sharing`）は 1630件が通過。`sharing-offline-lifecycle.spec.ts` は 4件が通過。型検査、変更したファイルの eslint と prettier は通過。
 - **確かめていないこと**：届くまでのアイコンは「再接続中」のまま（計画どおり、変えていない）。実機では確かめていない。
+
+### 9.2 10番：リスト表示へ切り替えるときに、訪問リストを閉じる
+
+- **変更**（`src/App.tsx`、1か所）：マップとリストの切り替え（`onToggleEventSurface`）を、タブの切り替えと同じ経路（`requestVisitListTabChange`）へ通した。開いている訪問リストは閉じる。保存していない並べ替えがあれば、切り替える前に「変更を保存しますか？」の確認を出し、答えた後に切り替える。地図の編集の破棄の確認と終了は、この経路が、これまでと同じに行う。「キャンセル」の動きは変えていない。
+- **計画との違い**：計画は、`useMapVisitListCommands.ts` に、表示の切り替え用の要求を足す形だった。既にある要求（`requestTabChange`）へ、今のタブと「移動の後に行う処理」を渡す形で足りた（イベントの選択・地図ファイルの選択と同じ使い方）。`useMapVisitListCommands.ts` は変えていない。
+- **足した試験**
+  - `tests/browser/cross-feature-audit-stage2.spec.ts` に、報告書の再現手順（訪問リストを開く → リスト表示 → マップへ戻る）と、並べ替えた後の確認。修正の前の build では失敗した（マップへ戻ると、パネルが再び出た）。修正の後に通った。
+  - `useMapVisitListCommands.test.tsx` に、今のタブのままの移動で、訪問リストの作業が終わること（後の「キャンセル」が、前の順を書き戻さない）。これは、修正の前から通る（hook の決まりを書き留めたもの）。
+- **結果**：`cross-feature-audit-stage2.spec.ts` と `cross-feature-consistency.spec.ts`（表示の切り替えと訪問リストを使う既存の試験を含む）は、144件が通過。`useMapVisitListCommands.test.tsx` は 46件が通過。

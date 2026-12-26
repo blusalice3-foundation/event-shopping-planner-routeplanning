@@ -3410,11 +3410,14 @@ const App: React.FC = () => {
             onSelectEvent: handleSelectEvent,
             onShowEventList: handleShowEventList,
             onShowImport: () => requestVisitListTabChange("import"),
+            // マップとリストの切り替えも、タブの切り替えと同じ経路へ通す。開いている
+            // 訪問リストは閉じ、保存していない並べ替えがあれば、切り替える前に確認を出す
+            // （開いたままだと、後の「キャンセル」が、一覧での並べ替えを元へ戻す）。
+            // 地図の編集の破棄の確認と終了は、この経路が行う。
             onToggleEventSurface: () => {
-              if (approveMapEditorDiscard()) {
-                endMapEditorSession();
-                navigationCommands.toggleEventSurface();
-              }
+              requestVisitListTabChange(activeTab, () =>
+                navigationCommands.toggleEventSurface(),
+              );
             },
           },
           map: {

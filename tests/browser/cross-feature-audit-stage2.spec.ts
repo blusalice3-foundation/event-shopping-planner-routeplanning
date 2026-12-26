@@ -464,6 +464,72 @@ test("11番 訪問リストの区間反転は複数スペースの範囲をス�
   await expect.poll(order).toEqual(["a1", "a1-2", "b1", "c1", "hall-b"]);
 });
 
+// 監査 10番（2026-12-26）：訪問リストを開いたままリスト表示へ切り替えると、パネルが残り、
+// マップへ戻って「キャンセル」を押すと、その間に一覧で行った並べ替えが元へ戻っていた。
+test("訪問リストを開いたままリスト表示へ切り替えると、訪問リストを閉じる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await restore(
+    page,
+    hallMapBackup(
+      [
+        hallItem("a1", "A", "01a"),
+        hallItem("b1", "A", "02a"),
+        hallItem("c1", "A", "03a"),
+      ],
+      ["a1", "b1", "c1"],
+    ),
+  );
+  const panel = page.getByRole("complementary", { name: "訪問先リスト" });
+  const toMap = page.getByTitle("マップ表示に切り替え", { exact: true });
+  const toList = page.getByTitle("リスト表示に切り替え", { exact: true });
+  const openPanel = async () => {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page.getByRole("button", { name: "訪問リスト", exact: true }).click();
+    await expect(panel).toBeVisible();
+  };
+
+  // 並べ替えていないとき：確認なしで閉じ、マップへ戻っても出ない。
+  await toMap.click();
+  await openPanel();
+  await toList.click();
+  await expect(toMap).toBeVisible();
+  await expect(panel).toBeHidden();
+  await toMap.click();
+  await expect(toList).toBeVisible();
+  await expect(panel).toBeHidden();
+
+  // 並べ替えたとき：タブの切り替えと同じ確認が出て、答えるまで切り替わらない。
+  await openPanel();
+  const rows = page.locator("[data-drag-item]");
+  await page.getByRole("button", { name: "範囲選択", exact: true }).click();
+  await rows.filter({ hasText: "a1" }).click();
+  await rows.filter({ hasText: "b1" }).click();
+  await page.getByRole("button", { name: "区間反転", exact: true }).click();
+  await toList.click();
+  const confirm = page.getByRole("dialog", { name: "変更を保存しますか？" });
+  await expect(confirm).toBeVisible();
+  await expect(toList).toBeVisible();
+  await confirm.getByRole("button", { name: "保存して確定" }).click();
+  await expect(confirm).toBeHidden();
+  await expect(toMap).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect
+    .poll(() =>
+      page
+        .locator(
+          '[data-shopping-drag-column="execute"] [data-item-id]:not([data-space-group-key])',
+        )
+        .evaluateAll((elements) =>
+          elements.map((element) => element.getAttribute("data-item-id")),
+        ),
+    )
+    .toEqual(["b1", "a1", "c1"]);
+});
+
 test.describe("12番 スマート挿入（プレビュー方式）", () => {
   const listEndNotice =
     "ホール順の規則により、追加対象と同じホール・優先度の末尾へ追加しました。";
