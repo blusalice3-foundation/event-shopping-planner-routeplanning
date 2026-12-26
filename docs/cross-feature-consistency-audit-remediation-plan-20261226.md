@@ -459,3 +459,23 @@ Security Rules は変えないので、`npm run test:sharing-rules` は対象外
 - **足した試験**：`ImportScreen.singleItem.test.tsx` に8件。「優先」「最優先」を引き継ぐ。全角のブロック・大文字の番号でも同じスペースとして引き継ぐ。スペースに品目が無い・優先度が無い・そろわない・別の参加日のときは、優先度を足さない。修正の前は、引き継ぐ3件が失敗した。修正の後は、全部が通った。
 - **画面での確認**：開発サーバーで、A-01a に「優先」の品目が1件あるイベントを復元し、「＋」からブロック「A」・ナンバー「01a」の品目を足した。保存された品目は、`priorityLevel: "priority"` だった。
 - **結果**：`ImportScreen` の試験と関係する試験は 88件が通過。
+
+### 9.12 4・5・7・8・9番の後の、全体の検証
+
+コミット `a959ed3`（9番まで）に対して流した。性能4群は測っていない（性能未確認）。
+
+| 検査                                                                                | 結果                                        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| `npm run typecheck`                                                                 | 通過                                        |
+| `npx eslint src tests --max-warnings 0`                                             | 通過（警告0件）                             |
+| `npx prettier --check`（`src`・`tests`・`docs`・`scripts`・`firebase`・`api` ほか） | 通過                                        |
+| `npm run test:encoding`                                                             | 通過                                        |
+| `npm run test:unit`                                                                 | 5177件が通過（emulator が要る100件は skip） |
+| `npm run test:integration`                                                          | 2209件が通過（88件は skip）                 |
+| 一般機能のブラウザテスト（4並列）                                                   | 688件が通過、54件は skip、失敗0件（下の注） |
+| iOS 互換の画面試験（`playwright.ios-compat.config.ts` の全体）                      | 199件が通過、2件は skip、失敗0件            |
+
+- **一般機能のブラウザテストの注**：9.6 と同じく、`npm run build:app` の後に、`npx playwright test --grep-invert "@shopping-performance|@shopping-large-list-diagnostic" --workers=4` を直接流した。build の後の検証（`scripts/verify-release-a-build.mjs`）は通していない。
+- **流していないもの**：共有の試験（`test:sharing-rules`・`test:sharing-client`・`test:sharing-browser`。4・5・7・8・9番は、共有のコードと `firebase/` を変えていない。9.6 の結果は、コミット `8326a00` に対するもの）。`npm run test:a11y`、`npm run quality:local`、性能4群。
+- **確かめていないこと**：iOS・Android の実機（4番は、WebKit の模擬での確認）。
+- **残り**：段階6（共有の設計文書と README の更新）は、未着手である。作業中に見つけた N13（9.7）は、直していない。
