@@ -1529,7 +1529,11 @@ const App: React.FC = () => {
     setRecentlyChangedItemIds(new Set());
     const currentIndex = sortCycle.indexOf(sortState);
     const nextIndex = (currentIndex + 1) % sortCycle.length;
-    setSortState(sortCycle[nextIndex]);
+    const nextSortState = sortCycle[nextIndex];
+    // 「後回しでフィルタ」「遅参でフィルタ」のボタンと同じく、畳んだスペースを開いて出す。
+    if (nextSortState === "Postpone" || nextSortState === "Late")
+      setExecuteCollapsedSpaces(new Set());
+    setSortState(nextSortState);
   };
 
   const handleEditRequest = (item: ShoppingItem) => {

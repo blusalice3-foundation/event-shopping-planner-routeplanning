@@ -354,6 +354,47 @@ test.describe("16番 日付・イベントの切替で画面状態を初期化�
   }
 });
 
+// 監査 7番（2026-12-26）：「後回しでフィルタ」のボタンは、畳んだスペースを開いて出す。
+// ヘッダーの「巡回順」のボタンで同じ表示へ切り替えたときは、畳んだまま出ていた。
+test.describe("監査 7番 「巡回順」のボタンで後回し・遅参へ切り替えると、畳んだスペースが開く", () => {
+  for (const [status, label, presses] of [
+    ["Postpone", "後回し", 1],
+    ["Late", "遅参", 2],
+  ] as const) {
+    test(`${label}のスペースが、どれも開いて出る`, async ({ page }) => {
+      const items = [
+        item("p-a", "1日目", "A", "01"),
+        item("p-b", "1日目", "B", "01"),
+        item("p-c", "1日目", "C", "01"),
+        item("p-d", "1日目", "D", "01"),
+      ];
+      for (const id of ["p-b", "p-c"])
+        items.find((entry) => entry.id === id)!.purchaseStatus = status;
+      await restore(
+        page,
+        backup({
+          [eventName]: {
+            items,
+            executeModeItems: { "1日目": items.map((entry) => entry.id) },
+            dayModes: { "1日目": "execute" },
+          },
+        }),
+      );
+      await page.getByRole("button", { name: "全て折りたたむ" }).click();
+      await expect(row(page, "p-b")).toBeHidden();
+      const sort = page.getByRole("button", { name: "巡回順", exact: true });
+      await sort.click();
+      for (let press = 1; press < presses; press++)
+        await page.getByRole("button", { name: "後回し", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: label, exact: true }),
+      ).toBeVisible();
+      for (const id of ["p-b", "p-c"])
+        await expect(row(page, id)).toBeVisible();
+    });
+  }
+});
+
 test.describe("17番 スマートフォンレイアウトで保護設定を確認・変更する", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
