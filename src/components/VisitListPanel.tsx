@@ -1152,8 +1152,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
             </button>
             {rangeSelectionMode &&
               rangeStartIndex !== null &&
-              rangeEndIndex !== null &&
-              rangeStartHallId !== null && (
+              rangeEndIndex !== null && (
                 <button
                   onClick={() =>
                     reverseRangeInHall(
@@ -1576,8 +1575,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
         </button>
         {rangeSelectionMode &&
           rangeStartIndex !== null &&
-          rangeEndIndex !== null &&
-          rangeStartHallId !== null && (
+          rangeEndIndex !== null && (
             <button
               onClick={() =>
                 reverseRangeInHall(
