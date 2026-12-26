@@ -144,8 +144,17 @@ export interface MapEditorEffectPort {
     "addEventListener" | "removeEventListener"
   >;
   notify(message: string): void;
+  /** Shows a message that does not stop the user (a toast). */
+  announce?(message: string): void;
   onCommittedFailure?(error: Error): void;
 }
+
+/**
+ * Shown after a priority chosen in the visit list was saved. The panel's
+ * "キャンセル" and "元に戻す" put back the order of the visits only.
+ */
+export const VISIT_LIST_PRIORITY_SAVED_NOTICE =
+  "優先度を保存しました。訪問リストの「キャンセル」「元に戻す」では戻りません。";
 
 export interface MapEditorCommandPorts {
   readonly state: MapEditorStatePort;
@@ -306,7 +315,7 @@ export const useMapEditorCommands = ({
   const { commitApplicationSnapshotPatch } = persistence;
   const { getMapTabForDate, getItemHallId, areItemsInSameHallGroup } =
     selectors;
-  const { notify, selectionEventTarget } = effects;
+  const { notify, announce, selectionEventTarget } = effects;
   // Read when a command runs: the commands are not made again for it.
   const isItemAddRefused = useRef(selectors.isItemAddRefused);
   isItemAddRefused.current = selectors.isItemAddRefused;
@@ -725,12 +734,20 @@ export const useMapEditorCommands = ({
       } catch {
         return;
       }
+      // The visit list saves a priority when it is chosen: its "キャンセル" and
+      // "元に戻す" do not put it back. Say so, without stopping the user.
+      if (
+        (changedItem.priorityLevel ?? "none") !==
+        (updatedItem.priorityLevel ?? "none")
+      )
+        announce?.(VISIT_LIST_PRIORITY_SAVED_NOTICE);
       if (repositionResult.placement === "merged-into-existing-visit") {
         notify(EXECUTION_VISIT_MERGE_NOTICE);
       }
     },
     [
       activeEventName,
+      announce,
       commitApplicationSnapshotPatch,
       eventLists,
       executeModeItemsRef,

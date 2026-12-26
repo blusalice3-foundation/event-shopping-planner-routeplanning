@@ -515,6 +515,13 @@ const App: React.FC = () => {
     },
     [overlayCommands],
   );
+  // 読んでおいてほしい補足を、操作を止めずに、長めに出す（訪問リストの優先度の保存など）。
+  const announceNotice = useCallback(
+    (message: string) => {
+      overlayCommands.status.showSmartInsertToast(message, "notice");
+    },
+    [overlayCommands],
+  );
   const refuseRouteViewChangeRef = useRef(showSharingRefusal);
   refuseRouteViewChangeRef.current = showSharingRefusal;
   const mainExternalRouteView = useMemo(
@@ -1950,6 +1957,7 @@ const App: React.FC = () => {
     effects: {
       selectionEventTarget: window,
       notify: alert,
+      announce: announceNotice,
       onCommittedFailure: application.stopWrites,
     },
     persistence: { commitApplicationSnapshotPatch },

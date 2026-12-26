@@ -491,6 +491,55 @@ async function reorderVisitList(page: Page) {
       [eventName]: { "1日目": ["2", "1"], "2日目": ["3"] },
     });
 }
+// 監査 13番（D7。2026-12-26）：訪問リストの優先度は、選んだ時点で保存する。保存したことを
+// 通知で知らせる。パネルの「元に戻す」「キャンセル」が戻すのは、並びだけである。
+test("a priority chosen in the visit list is saved at once and says so, and Undo and Cancel put back the order only", async ({
+  page,
+}) => {
+  const source = mapBackup();
+  source.data.eventLists[eventName] = source.data.eventLists[eventName].map(
+    (value) => ({ ...value, priorityLevel: "none" }),
+  );
+  await restore(page, source);
+  // The second visit is dragged above the first: the order is ["2", "1"].
+  await reorderVisitList(page);
+  const panel = page.getByRole("complementary", { name: "訪問先リスト" });
+  const undo = panel.getByTitle("元に戻す (Ctrl+Z)", { exact: true });
+  const redo = panel.getByTitle("やり直す (Ctrl+Y)", { exact: true });
+  await expect(undo).toBeEnabled();
+  const priorityOfFirst = async () =>
+    (
+      (await stored(page, "eventLists")) as Record<
+        string,
+        { id: string; priorityLevel?: string }[]
+      >
+    )[eventName].find((value) => value.id === "1")?.priorityLevel;
+
+  await panel
+    .locator("[data-drag-item]")
+    .filter({ hasText: "サークル1" })
+    .getByTitle("優先度を変更", { exact: true })
+    .click();
+  await page.getByRole("button", { name: "最優先", exact: true }).click();
+  await expect(page.locator('[data-app-toast="notice"]')).toHaveText(
+    "優先度を保存しました。訪問リストの「キャンセル」「元に戻す」では戻りません。",
+  );
+  await expect.poll(priorityOfFirst).toBe("highest");
+
+  // Undo takes back the reordering, and not the priority. (The two visits are
+  // now in different groups, so the saved order does not show the undo; the
+  // button for redoing shows that it was applied.)
+  await undo.click();
+  await expect(redo).toBeEnabled();
+  expect(await priorityOfFirst()).toBe("highest");
+
+  // Cancel puts back the order the panel was opened with. The panel stays
+  // open; its history starts again once the cancel has been applied.
+  await panel.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(redo).toBeDisabled();
+  await expect(panel.getByText("東館最優先")).toBeVisible();
+  expect(await priorityOfFirst()).toBe("highest");
+});
 for (const choice of ["保存して確定", "キャンセル（破棄）"] as const) {
   test(`event-list navigation waits for the visit transition answer: ${choice}`, async ({
     page,
