@@ -202,6 +202,17 @@ server契約は[protocol](./sharing-feature-protocol.md)、試験方法は
 | `SHR-JOIN-009` | create／invite再発行はonline専用とする。再発行すると旧招待は使えなくなる                                                                                                          |
 | `SHR-JOIN-010` | 参加時に、item IDが一致するlocal eventがあれば紐付け候補として示す（同じXLSXを取り込んだ端末を想定）                                                                              |
 
+2026-12-26の利用者の決定による注（機能間の不整合の調査の3番と6番。[設計](./sharing-feature-design.md)
+5.1、11章）:
+
+- `SHR-JOIN-010`、`SHR-ROOM-001`: 紐付け候補にしないのは、続いているroomに結び付いているeventだけと
+  する。終わったroom（終了、期限切れ、roomが無い、外された）に結び付いたままのeventは、候補に出す。
+  そのeventへ結び付けると、終わったroomの結び付けは、その端末から外れる。外れることは、結び付ける前に
+  文で示す。roomの作成も、同じ扱いにする（終わったroomに結び付いたままのeventから、roomを作れる）。
+- 参加し直し: hostに外された人が、同じ端末で、招待から参加し直したときは、参加が済んだ所で、同期を
+  自動で始め直す（同期の状態のパネルの「もう一度つなぐ」を押す必要は無い）。止まっていた間の端末の
+  変更は、そのままは送らず、roomの内容と並べて「要確認」に示す。
+
 ### 4.5 共有商品
 
 初期MVPの共有対象は次とする。
@@ -318,6 +329,13 @@ hostだけが読み書きできるもの（2026-12-17。他のmemberには見え
 | `SHR-LIFE-009` | hostはmemberをremoveでき、対象memberのserver read、writeを同じ処理で失効させる                                                                                                                     |
 | `SHR-LIFE-010` | hostがroomを終了したとき、server上のitem、地図、日ごとの設定、route、member、招待を削除する。削除しきれなかったroomと期限切れroomは、運用手順で削除する                                            |
 | `SHR-LIFE-011` | loginしたmemberは、参加中のroomの一覧をaccountから取り直せる                                                                                                                                       |
+
+2026-12-26の注（機能間の不整合の調査の1番。[設計](./sharing-feature-design.md) 11章）:
+
+- `SHR-LIFE-008`: roomが終わったと分かった後のeventの変更（内容の変更・追加・削除）は、通信が無いまま
+  appを開き直しても、端末に残る。端末は、serverへ届くまで、その変更を、roomの内容と比べず、元へも
+  戻さない。serverへ届いて、roomが続いていると分かった場合（外された後に、参加し直した場合など）は、
+  その時点で比べ、違う所を「要確認」に示す。
 
 ### 4.9 状態表示とaccessibility
 
