@@ -158,6 +158,34 @@ describe("createRoom", () => {
     });
     expect(world.calls.length).toBe(before);
   });
+
+  // 監査 3番（2026-12-26。D1）：終わった共有ルームに結び付いたままのイベントでは、共有を
+  // 始められる。終わったルームの結び付けは、新しい結び付けを記録する前に外す。
+  it("shares an event whose earlier room is over, and takes that room's link off the device", async () => {
+    const { actions, links, log } = setup();
+    links.set("old-room", {
+      schemaVersion: 1,
+      roomId: "old-room",
+      eventName: "夏",
+      uid: "host",
+      role: "member",
+      state: "linked",
+      linkedAt: 1,
+      updatedAt: 1,
+      ended: true,
+    });
+    const created = await actions.createRoom({
+      eventName: "夏",
+      items: items(2),
+      nickname: "ほすと",
+    });
+    expect(log).toEqual([
+      "remove:old-room",
+      `link:${created.roomId}:0`,
+      "replicas:2",
+    ]);
+    expect([...links.keys()]).toEqual([created.roomId]);
+  });
 });
 
 describe("without a login", () => {
@@ -299,6 +327,41 @@ describe("joining and taking a room in", () => {
     ).rejects.toMatchObject({ code: "room_closed" });
     expect(log).toEqual([]);
     expect(world.rooms.get(created.roomId)?.memberUids).toContain("guest");
+  });
+
+  // 監査 3番（2026-12-26。D1）：終わった共有ルームに結び付いたままのイベントへ、新しい
+  // ルームを結び付けるときは、終わったルームの結び付けを、この端末から先に外す。
+  it("takes the link of a room that is over off the event before it attaches another room", async () => {
+    const { actions, created, links, log } = await joined();
+    const linkOf = (
+      roomId: string,
+      eventName: string,
+      ended: boolean,
+    ): RoomLinkRecord => ({
+      schemaVersion: 1,
+      roomId,
+      eventName,
+      uid: "guest",
+      role: "member",
+      state: "linked",
+      linkedAt: 1,
+      updatedAt: 1,
+      ...(ended ? { ended: true as const } : {}),
+    });
+    links.set("old-room", linkOf("old-room", "夏の即売会", true));
+    // 別のイベントの終わったルームと、続いているルームは、そのままにする。
+    links.set("other-old", linkOf("other-old", "冬の即売会", true));
+    links.set("live-room", linkOf("live-room", "春の即売会", false));
+    await actions.joinRoom(created.invite.inviteId, "げすと");
+
+    await actions.attachRoom(
+      await actions.loadRoom(created.roomId),
+      "夏の即売会",
+    );
+    expect(log).toEqual(["remove:old-room", `link:${created.roomId}:3`]);
+    expect([...links.keys()].sort()).toEqual(
+      [created.roomId, "live-room", "other-old"].sort(),
+    );
   });
 
   it("leaves on the server and forgets the room on the device", async () => {

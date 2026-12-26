@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import {
   EVENT,
+  HOST_NAME,
   MEMBER_NAME,
   closePanel,
   closeSyncPanel,
@@ -531,6 +532,84 @@ test("a member's device that knows the room is over keeps what it changes after 
   const panel = await openSyncPanel(member.page);
   await expect(panel).not.toContainText("この端末の変更を元へ戻しました");
   await closeSyncPanel(member.page);
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// 監査 3番（2026-12-26。D1）：前の共有ルームが終わった後、host が同じイベントで新しい
+// ルームを作る。member は、新しいルームを、元のイベントへ結び付けられる。
+test("after a room is over, a member links the new room of the same event to the event it already has", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors } = await shareBetweenTwoDevices(browser);
+
+  await openSharingOfOpenEvent(host.page);
+  await host.page
+    .getByTestId("sharing-room-detail")
+    .getByRole("button", { name: "共有を終了する" })
+    .click();
+  await panelOf(host.page)
+    .getByRole("button", { name: "終了する", exact: true })
+    .click();
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    { timeout: 90_000 },
+  );
+  await expect
+    .poll(
+      async () => (await storedOnDevice(member.page)).includes('"ended":true'),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+
+  // The host shares the same event again.
+  if (await panelOf(host.page).isVisible()) await closePanel(host.page);
+  await openSharingOfOpenEvent(host.page);
+  const create = host.page.getByTestId("sharing-create-room");
+  await create.getByLabel(/ニックネーム/).fill(HOST_NAME);
+  await create.getByRole("button", { name: "共有を始める" }).click();
+  await expect(host.page.getByTestId("sharing-room-phase")).toHaveText(
+    "共有中です。",
+  );
+  const invite = await host.page.getByTestId("sharing-invite-url").inputValue();
+  await closePanel(host.page);
+
+  await openApp(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  const attach = member.page.getByTestId("sharing-attach-room");
+  // The event it already has is offered, and what happens to the old room
+  // is said before it is chosen.
+  await expect(attach.getByTestId("sharing-attach-ended-room")).toContainText(
+    "結び付けると、終わった共有は、この端末の一覧から外れます。",
+  );
+  await expect(attach).not.toContainText("別のイベントとして取り込みます");
+  await attach
+    .getByRole("button", { name: `「${EVENT}」へ結び付ける` })
+    .click();
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible();
+  await closePanel(member.page);
+  const heading = member.page.getByRole("heading", { name: EVENT });
+  const listed = member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true });
+  await expect(heading.or(listed).first()).toBeVisible();
+  if (!(await heading.isVisible())) await openEvent(member.page);
+
+  // One event, in sync with the new room; the old room has left the device.
+  await synced(member.page, 60_000);
+  expect(await storedOnDevice(member.page)).not.toContain('"ended":true');
+  // No second event was made: the device holds the three items once.
+  const savedIds = (await savedTitles(member.page)).map(
+    (entry) => entry.split(":")[0],
+  );
+  expect(savedIds).toHaveLength(3);
+  expect(new Set(savedIds).size).toBe(3);
 
   expect(errors).toEqual([]);
   await host.context.close();

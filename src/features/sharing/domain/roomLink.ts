@@ -192,3 +192,33 @@ export function parseRoomLinkRecord(value: unknown): RoomLinkRecord | null {
 export const roomLinkLimitsEdits = (
   link: Pick<RoomLinkRecord, "state" | "ended">,
 ): boolean => link.state === "linked" && link.ended !== true;
+
+/**
+ * The names whose event another room cannot be linked to: a room follows the
+ * event, and it is not over for this device. An event whose room is over can
+ * be linked again; its old link is taken off the device then
+ * (`endedRoomLinksOf`).
+ */
+export function ongoingRoomEventNames(
+  links: readonly RoomLinkRecord[],
+): ReadonlySet<string> {
+  return new Set(
+    links.filter(roomLinkLimitsEdits).map((link) => link.eventName),
+  );
+}
+
+/**
+ * The links of the event to rooms that are over for this device. They are
+ * taken off the device before another room is linked to the event: the
+ * device keeps one linked room for an event.
+ */
+export const endedRoomLinksOf = (
+  links: readonly RoomLinkRecord[],
+  eventName: string,
+): RoomLinkRecord[] =>
+  links.filter(
+    (link) =>
+      link.state === "linked" &&
+      link.ended === true &&
+      link.eventName === eventName,
+  );

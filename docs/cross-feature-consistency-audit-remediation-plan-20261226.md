@@ -352,3 +352,20 @@ Security Rules は変えないので、`npm run test:sharing-rules` は対象外
   - `SharingFlows.integration.test.tsx`：外された人が、同じ端末で招待から参加し直すと、そのルームの同期を始め直す（初めての参加では呼ばない）。修正の前は失敗した。
   - `tests/sharing-browser/sharing-offline-lifecycle.spec.ts`：報告書の再現手順（host が外す → 同じ招待で参加し直す）。「もう一度つなぐ」を押さずに、アイコンが「同期済み」になり、その後の host の変更が届く。修正の後に通った（この試験を修正の前の build では流していない。修正の前の症状は、報告書 2.2 の再現の記録による）。
 - **結果**：共有の画面部品の結合試験（`npx vitest run --project integration src/features/sharing/components`）は 635件が通過。`sharing-offline-lifecycle.spec.ts` は 5件が通過。
+
+### 9.4 3番：終わったルームの結び付けを、新しい結び付けの妨げにしない（D1 の案A）
+
+- **変更**
+  - `src/features/sharing/domain/roomLink.ts`：「続いているルームに結び付いたイベントの名前」（`ongoingRoomEventNames`。結び付いていて、終わった印が無いもの）と、「そのイベントに結び付いた、終わったルームの結び付け」（`endedRoomLinksOf`）を足した。
+  - `src/features/sharing/domain/attachCandidates.ts`：結び付け先の候補から外すのを、続いているルームに結び付いたイベントだけにした。終わったルームに結び付いたままのイベントは、候補に出る。
+  - `src/features/sharing/data/sharingRoomActions.ts`：結び付け（`attachRoom`）と、共有を始める処理（`createRoom`）で、新しい結び付けを記録する前に、そのイベントに結び付いた、終わったルームの結び付けを、この端末から外す（「この端末の結び付けを外す」と同じ処理）。`createRoom` が「既に共有ルームに結び付いています」と断るのは、続いているルームに結び付いたイベントだけにした。
+  - `src/features/sharing/components/JoinRoomDialog.tsx`：その候補に、「このイベントは、終わった共有に結び付いています。結び付けると、終わった共有は、この端末の一覧から外れます。」の文を出す。
+  - `src/features/sharing/components/SharingPanel.tsx`：「イベントの共有を始める」の一覧に、終わったルームに結び付いたままのイベントも出し、「終わった共有に結び付いています。共有を始めると、終わった共有は、この端末の一覧から外れます。」の文を出す。
+- **変えていないもの**：端末の保存の決まり（1つのイベントに、結び付いたルームは1つ。`sharingRepository.ts`）。続いているルームに結び付いたイベントは、候補にも、共有を始める一覧にも出ない。同じ名前で品目が合わないイベントの文。イベントのメニューから共有の画面を開いたとき、終わったルームの画面が開くこと。
+- **計画に無かった点**：結び直し（止まった結び付けを、別のイベントへ付け替える操作）の候補は、変えていない。終わったルームに結び付いたイベントは、そこには出ない（報告書には無い場面で、画面では試していない）。
+- **足した試験**（どれも、修正の前は失敗した。画面試験を除く）
+  - `attachCandidates.test.ts`：終わったルームに結び付いたイベントは候補に出て、続いているルームのものは出ない。
+  - `sharingRoomActions.test.ts`：結び付けと、共有を始める処理が、終わったルームの結び付けを先に外す。別のイベントの終わったルームと、続いているルームは、そのまま残す。
+  - `SharingFlows.integration.test.tsx`：新しいルームへ参加すると、元のイベントが候補に出て、文が出て、結び付けると終わったルームが一覧から外れる。終わったルームに結び付いたイベントで、共有を始められる。
+  - `tests/sharing-browser/sharing-offline-lifecycle.spec.ts`：報告書の再現手順（host がルームを終える → 同じイベントで新しいルームを作る → member が参加する）。元のイベントへ結び付けて「同期済み」になり、イベントは増えない。修正の後に通った（この試験を修正の前の build では流していない）。
+- **結果**：共有の単体試験は 1633件、結合試験（`src/features/sharing`）は 722件が通過。`sharing-offline-lifecycle.spec.ts`（6件）と `sharing-rooms.spec.ts`（5件）は通過。

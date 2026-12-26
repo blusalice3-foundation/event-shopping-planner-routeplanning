@@ -6,7 +6,7 @@ import {
   uniqueEventName,
 } from "../domain/attachCandidates";
 import { normalizeNickname, ROOM_SETTINGS } from "../domain/roomDocuments";
-import type { LocalEventItemIds } from "../domain/roomLink";
+import { endedRoomLinksOf, type LocalEventItemIds } from "../domain/roomLink";
 import { describeSharingFailure } from "../domain/serverErrors";
 import { toLocalItem } from "../domain/sharedItem";
 import type { SharedEventSource } from "../domain/sharedMap";
@@ -344,6 +344,11 @@ export const AttachRoomView: React.FC<{
                   {candidate.eventName}（一致するアイテム{" "}
                   {candidate.matchedItemCount}件）
                 </p>
+                {endedRoomLinksOf(links, candidate.eventName).length > 0 && (
+                  <p className="my-1" data-testid="sharing-attach-ended-room">
+                    このイベントは、終わった共有に結び付いています。結び付けると、終わった共有は、この端末の一覧から外れます。
+                  </p>
+                )}
                 <button
                   type="button"
                   className={buttonClass}

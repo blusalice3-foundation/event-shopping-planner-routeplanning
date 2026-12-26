@@ -51,6 +51,16 @@ describe("findAttachCandidates", () => {
       ]),
     ).toEqual([{ eventName: "複製", matchedItemCount: 1 }]);
   });
+
+  // 監査 3番（2026-12-26。D1）：終わった共有ルームに結び付いたままのイベントは、候補に出す。
+  it("offers an event whose room is over for this device", () => {
+    expect(
+      findAttachCandidates(["a"], { 終わった共有: ["a"], 共有中: ["a"] }, [
+        { ...link("old-room", "終わった共有"), ended: true },
+        link("live-room", "共有中"),
+      ]),
+    ).toEqual([{ eventName: "終わった共有", matchedItemCount: 1 }]);
+  });
 });
 
 describe("uniqueEventName", () => {

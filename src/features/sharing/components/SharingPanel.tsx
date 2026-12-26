@@ -4,6 +4,8 @@ import type { ShoppingItem } from "../../../types/item";
 import { isTopModal } from "../../../utils/modalFocusBoundary";
 import { parseInviteText } from "../domain/inviteLink";
 import {
+  endedRoomLinksOf,
+  ongoingRoomEventNames,
   singleRelinkCandidate,
   type LocalEventItemIds,
   type RoomLinkResolution,
@@ -526,9 +528,11 @@ function SharingPanelBody({
       />
     );
 
+  // 続いている共有ルームに結び付いたイベントでは、共有を始められない。終わった共有ルームに
+  // 結び付いたままのイベントでは、始められる（始めると、終わった共有の結び付けは外れる）。
+  const ongoing = ongoingRoomEventNames(links);
   const unlinkedEvents = Object.keys(eventLists).filter(
-    (name) =>
-      !links.some((link) => link.state === "linked" && link.eventName === name),
+    (name) => !ongoing.has(name),
   );
   return (
     <>
@@ -666,6 +670,14 @@ function SharingPanelBody({
                   >
                     共有を始める
                   </button>
+                  {endedRoomLinksOf(links, name).length > 0 && (
+                    <p
+                      className="my-1 basis-full"
+                      data-testid="sharing-create-ended-room"
+                    >
+                      終わった共有に結び付いています。共有を始めると、終わった共有は、この端末の一覧から外れます。
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
