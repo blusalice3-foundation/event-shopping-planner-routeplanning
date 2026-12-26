@@ -571,7 +571,20 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
   const [sideMenuOpen, setSideMenuOpen] = React.useState(false);
   const closeSideMenu = React.useCallback(() => setSideMenuOpen(false), []);
   const [searchOpenRequested, setSearchOpenRequested] = React.useState(false);
-  const searchOpen = searchOpenRequested || searchKeyword.trim() !== "";
+  // 検索は、編集・実行モードの一覧だけで使う。集中モードと、マップの表示では、
+  // 一致したアイテムのある一覧を表示していないので、検索ボタンと検索欄を出さない。
+  const searchUnavailableHere = isMapTab || currentMode === "focus";
+  const searchOffered = mainContentVisible && !searchUnavailableHere;
+  const searchOpen =
+    searchOffered && (searchOpenRequested || searchKeyword.trim() !== "");
+  // 検索欄を開いたまま集中モード・マップへ移ったら、検索を閉じる（検索語も消す）。
+  // 一覧へ戻ったときに、見えていなかった検索が、開いたまま残らないようにする。
+  const searchKeywordSet = searchKeyword !== "";
+  React.useEffect(() => {
+    if (!searchUnavailableHere) return;
+    setSearchOpenRequested(false);
+    if (searchKeywordSet) setSearchKeyword("");
+  }, [searchUnavailableHere, searchKeywordSet, setSearchKeyword]);
   const compactControls = layoutMode !== "smartphone";
   const headerControlSize = compactControls ? "h-6 w-6" : "h-[27px] w-[27px]";
   const headerIconSize = compactControls ? "h-4 w-4" : "h-[18px] w-[18px]";
@@ -1652,7 +1665,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       );
                     })}
                     <div className="min-w-0 flex-1" />
-                    {(mainContentVisible || isMapTab) && (
+                    {searchOffered && (
                       <button
                         type="button"
                         aria-label="検索"
@@ -1740,20 +1753,18 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   </button>
                 )}
               </div>
-              {searchOpen &&
-                activeEventName &&
-                (mainContentVisible || isMapTab) && (
-                  <div className="overflow-x-auto pb-1.5">
-                    <SearchBar
-                      autoFocus={searchOpenRequested}
-                      searchKeyword={searchKeyword}
-                      onSearchKeywordChange={setSearchKeyword}
-                      onSearchNext={handleSearchNext}
-                      matchCount={visibleSearchMatches.length}
-                      currentMatchIndex={currentSearchIndex}
-                    />
-                  </div>
-                )}
+              {searchOpen && activeEventName && (
+                <div className="overflow-x-auto pb-1.5">
+                  <SearchBar
+                    autoFocus={searchOpenRequested}
+                    searchKeyword={searchKeyword}
+                    onSearchKeywordChange={setSearchKeyword}
+                    onSearchNext={handleSearchNext}
+                    matchCount={visibleSearchMatches.length}
+                    currentMatchIndex={currentSearchIndex}
+                  />
+                </div>
+              )}
             </div>
           )}
         </header>

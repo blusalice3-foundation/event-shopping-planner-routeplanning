@@ -613,6 +613,106 @@ describe("AppHeaderShell list controls on a day without a displayed map", () => 
   });
 });
 
+// 監査 7番（D6。2026-12-26）：検索は、編集・実行モードの一覧だけで使う。
+describe("AppHeaderShell search", () => {
+  // The search button is on the row of the day tabs. The settings panel is
+  // closed, so the header is not behind a dialog.
+  const listProps = () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    props.model.ui.showTabBar = true;
+    return props;
+  };
+  const searchButton = () => screen.queryByRole("button", { name: "検索" });
+  const searchBox = () => screen.queryByPlaceholderText("検索...");
+
+  it.each(["edit", "execute"] as const)(
+    "offers the search over the list in %s mode",
+    (mode) => {
+      const props = listProps();
+      props.model.navigation.currentMode = mode;
+      render(<AppHeaderShell {...props} />);
+      fireEvent.click(searchButton()!);
+      expect(searchBox()).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
+      "focus mode",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.navigation.currentMode = "focus";
+      },
+    ],
+    [
+      "a displayed map",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.map.mapViewActive = true;
+        props.model.navigation.isMapTab = true;
+      },
+    ],
+  ])("does not offer the search in %s", (_name, change) => {
+    const props = listProps();
+    change(props);
+    // A keyword that is still set does not bring the search box back.
+    props.model.list.searchKeyword = "本";
+    render(<AppHeaderShell {...props} />);
+    expect(searchButton()).not.toBeInTheDocument();
+    expect(searchBox()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "focus mode",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.navigation.currentMode = "focus";
+      },
+    ],
+    [
+      "a displayed map",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.map.mapViewActive = true;
+        props.model.navigation.isMapTab = true;
+      },
+    ],
+  ])("closes an open search on the way to %s", (_name, change) => {
+    const props = listProps();
+    props.model.list.searchKeyword = "本";
+    const clear = props.actions.list.setSearchKeyword;
+    const view = render(<AppHeaderShell {...props} />);
+    expect(searchBox()).toBeInTheDocument();
+    expect(clear).not.toHaveBeenCalled();
+
+    const moved = listProps();
+    change(moved);
+    moved.model.list.searchKeyword = "本";
+    moved.actions.list.setSearchKeyword = clear;
+    view.rerender(<AppHeaderShell {...moved} />);
+    expect(clear).toHaveBeenCalledExactlyOnceWith("");
+
+    // Back on the list, with the keyword cleared: the search is closed.
+    const back = listProps();
+    back.actions.list.setSearchKeyword = clear;
+    view.rerender(<AppHeaderShell {...back} />);
+    expect(searchButton()).toHaveAttribute("aria-expanded", "false");
+    expect(searchBox()).not.toBeInTheDocument();
+  });
+
+  it("closes a search box that was opened without a keyword", () => {
+    const props = listProps();
+    const view = render(<AppHeaderShell {...props} />);
+    fireEvent.click(searchButton()!);
+    expect(searchBox()).toBeInTheDocument();
+
+    const moved = listProps();
+    moved.model.navigation.currentMode = "focus";
+    view.rerender(<AppHeaderShell {...moved} />);
+    expect(moved.actions.list.setSearchKeyword).not.toHaveBeenCalled();
+
+    view.rerender(<AppHeaderShell {...listProps()} />);
+    expect(searchBox()).not.toBeInTheDocument();
+  });
+});
 describe("AppHeaderShell bulk selection controls", () => {
   // 段階3 9-A：候補だけを選択しているときは「選択解除」だけを出す。
   const selectedProps = () => {

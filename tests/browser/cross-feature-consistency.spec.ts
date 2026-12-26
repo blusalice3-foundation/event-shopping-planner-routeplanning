@@ -340,6 +340,41 @@ const mapBackup = () => {
   };
 };
 
+// 監査 7番（D6。2026-12-26）：検索は、編集・実行モードの一覧だけで使う。集中モードと
+// マップの表示では、検索ボタンを出さず、開いていた検索は閉じる。
+test("search is offered over the list only, and is closed on the way to the map and to focus mode", async ({
+  page,
+}) => {
+  await restore(page, mapBackup());
+  const searchButton = page.getByRole("button", { name: "検索", exact: true });
+  const searchBox = page.getByPlaceholder("検索...");
+  const openSearch = async () => {
+    await searchButton.click();
+    await searchBox.fill("サークル");
+    await expect(searchButton).toHaveAttribute("aria-expanded", "true");
+  };
+
+  await openSearch();
+  await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await expect(page.getByTitle("リスト表示に切り替え")).toBeVisible();
+  await expect(searchButton).toHaveCount(0);
+  await expect(searchBox).toHaveCount(0);
+  await page.getByTitle("リスト表示に切り替え", { exact: true }).click();
+  await expect(searchButton).toHaveAttribute("aria-expanded", "false");
+  await expect(searchBox).toHaveCount(0);
+
+  await openSearch();
+  await page.getByTitle("集中モード", { exact: true }).click();
+  await expect(page.getByTitle("集中モード", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(searchButton).toHaveCount(0);
+  await expect(searchBox).toHaveCount(0);
+  await page.getByTitle("実行モード", { exact: true }).click();
+  await expect(searchButton).toHaveAttribute("aria-expanded", "false");
+  await expect(searchBox).toHaveCount(0);
+});
 // Existing-database scenarios must start from saved duplicates. Backup restore
 // now requires a merge review, so seed that legacy state with valid DB metadata.
 async function loadSavedSnapshot(page: Page, source: PersistenceSnapshot) {
