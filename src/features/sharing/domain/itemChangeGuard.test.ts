@@ -209,6 +209,60 @@ describe("sharedItemChangeBlockedReason", () => {
     ).toBeNull();
   });
 
+  // 監査 4番（2026-12-26）：実行・集中モードで予定数量を変えると、アプリが保護設定を
+  // 「保護なし」から「削除のみ許可」へ上げる。受託の品目でも、この引き上げと一緒の
+  // 数量の変更は通す。そのほかの保護設定の変更は、今までどおり止める。
+  it("lets a holder change the quantity with the raise the app makes for it, and no other change of the level", () => {
+    for (const before of [
+      item,
+      { ...item, protectionLevel: "none" as const },
+      { ...item, source: "spreadsheet" as const },
+    ])
+      for (const next of [
+        { ...before, quantity: 5, protectionLevel: "deletable" as const },
+        {
+          ...before,
+          quantity: 5,
+          title: "改題",
+          protectionLevel: "deletable" as const,
+        },
+      ])
+        expect(
+          sharedItemChangeBlockedReason("member", before, next, false, true),
+        ).toBeNull();
+    for (const [before, next] of [
+      // The level alone, or with a field that makes the app raise nothing.
+      [item, { ...item, protectionLevel: "deletable" as const }],
+      [item, { ...item, title: "改題", protectionLevel: "deletable" as const }],
+      // Another level, a level that was set already, and the day.
+      [item, { ...item, quantity: 5, protectionLevel: "full" as const }],
+      [
+        { ...item, protectionLevel: "full" as const },
+        { ...item, quantity: 5, protectionLevel: "deletable" as const },
+      ],
+      [
+        item,
+        {
+          ...item,
+          quantity: 5,
+          eventDate: "2日目",
+          protectionLevel: "deletable" as const,
+        },
+      ],
+    ] as const)
+      expect(
+        sharedItemChangeBlockedReason("member", before, next, false, true),
+      ).toBe(HOLDER_OWNER_FIELDS_REASON);
+    // Whoever does not hold the item changes nothing of its content.
+    expect(
+      sharedItemChangeBlockedReason("member", item, {
+        ...item,
+        quantity: 5,
+        protectionLevel: "deletable",
+      }),
+    ).toBe(MEMBER_CONTENT_REASON);
+  });
+
   it("lets a member change the purchase record and what is not shared", () => {
     expect(
       sharedItemChangeBlockedReason("member", item, {

@@ -11,7 +11,7 @@ import {
   SHARING_LIMITS,
 } from "./shareability";
 import { sharedItemFieldsEqual, toSharedItemFields } from "./sharedItem";
-import { withPurchaseOf } from "./syncOperations";
+import { isQuantityRaise, withPurchaseOf } from "./syncOperations";
 import type { MemberAddState } from "./syncState";
 
 /**
@@ -96,7 +96,9 @@ export const memberAddBlockedReason = (
  * Since `sharing-fs-v4` such a device also changes the content of an item it
  * holds for another member (`held`: received in a handoff, or taken over,
  * and not dealt with; SHR-DEC-262, 267), but neither the day nor the
- * protection level of it (SHR-DEC-265, 266), and it does not delete it.
+ * protection level of it (SHR-DEC-265, 266), and it does not delete it. The
+ * raise of the level the app makes with a change of the quantity passes
+ * here; the level itself stays the room's.
  */
 export function sharedItemChangeBlockedReason(
   role: SharingRole | null,
@@ -129,10 +131,15 @@ export function sharedItemChangeBlockedReason(
         before.sheetIdentityFingerprint !== after.sheetIdentityFingerprint
       )
         return MEMBER_CONTENT_REASON;
+      // The raise the app makes with a change of the quantity (in the
+      // execute and the focus mode) is no change of the level by the holder:
+      // the quantity is saved, and the level is put back to the room's when
+      // the change is sent (`isQuantityRaise`).
       if (
         !own &&
         (open.eventDate !== after.eventDate ||
-          open.protectionLevel !== after.protectionLevel)
+          (open.protectionLevel !== after.protectionLevel &&
+            !isQuantityRaise(before, after)))
       )
         return HOLDER_OWNER_FIELDS_REASON;
     }

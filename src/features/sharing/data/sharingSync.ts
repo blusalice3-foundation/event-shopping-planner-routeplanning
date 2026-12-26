@@ -91,6 +91,7 @@ import {
   diffItemChanges,
   HOLDER_KEPT_RESTORED_FIELD_NAMES,
   isProtectionRaise,
+  isQuantityRaise,
   isValidSharedItem,
   purchaseFieldsOf,
   RESTORED_FIELD_NAMES,
@@ -1616,6 +1617,28 @@ export function createSharingSync(
     } else if (!sync.inflight) room.active.delete(sync.itemId);
   };
 
+  /**
+   * The local item without the raise of the level the app made with a change
+   * of the quantity, on a device whose account holds the item for another
+   * member; null when the item holds no such raise. The rules take no change
+   * of the level from that account (SHR-DEC-265), so the raise is never
+   * sent: the quantity goes, and the level stays the room's.
+   */
+  const withoutHolderQuantityRaise = (
+    room: Room,
+    sync: ItemSync,
+    local: ItemState,
+  ): ItemState => {
+    if (room.role === "host" || owns(room, sync) || !holds(room, sync.itemId))
+      return null;
+    const base = sync.inflight
+      ? applyItemChange(sync.view.fields, sync.inflight)
+      : sync.view.fields;
+    return base !== null && local !== null && isQuantityRaise(base, local)
+      ? { ...local, protectionLevel: base.protectionLevel }
+      : null;
+  };
+
   /** Looks at one saved item (null: the event has no such item). */
   const evaluate = (
     room: Room,
@@ -1630,6 +1653,14 @@ export function createSharingSync(
       // The request of this session has landed.
       sync.view = sync.applying;
       sync.applying = null;
+    }
+    const lowered = withoutHolderQuantityRaise(room, sync, local);
+    if (lowered) {
+      // The level goes back to the room's first, as a change of the local
+      // event; the look at the saved items after that sends the quantity.
+      room.reapply.set(itemId, lowered);
+      scheduleApply(room);
+      return;
     }
     if (sync.held) {
       const attention = room.attention.get(itemId);

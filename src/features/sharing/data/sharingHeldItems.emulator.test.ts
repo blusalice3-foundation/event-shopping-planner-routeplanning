@@ -455,6 +455,22 @@ describe.skipIf(!emulatorHost)("held items under the real rules", () => {
       expect(b.room().attention).toEqual([]);
       expect(noticesOf(b)).not.toContain(MEMBER_CONTENT_NOTICE);
 
+      // 監査 4番（2026-12-26）：実行・集中モードで予定数量を変えると、アプリが保護設定を
+      // 上げる。数量は rules を通り、保護設定は room の値のままになる。
+      b.edit("item-0", { quantity: 4, protectionLevel: "deletable" });
+      await wait(async () => {
+        const stored = await itemOf(roomId, "item-0");
+        expect(stored).toMatchObject({ quantity: 4, updatedByUid: "member" });
+        expect(stored?.protectionLevel ?? null).toBeNull();
+        expect(b.fields("item-0")).toMatchObject({
+          quantity: 4,
+          protectionLevel: null,
+        });
+        expect(a.item("item-0")).toMatchObject({ quantity: 4 });
+      });
+      expect(b.room().attention).toEqual([]);
+      expect(noticesOf(b)).not.toContain(MEMBER_CONTENT_NOTICE);
+
       // The day stays the room's.
       b.edit("item-0", { eventDate: "2日目" });
       await wait(() => {
