@@ -1,14 +1,28 @@
+import { useId } from "react";
 import { useOptionalTourSummary } from "../TourSummaryContext";
+import {
+  cashDenominationLabel,
+  LARGEST_BANKNOTE_CHOICES,
+  type LargestBanknote,
+} from "../domain/tourSummary";
 import {
   formatTourSummarySnoozeDeadline,
   isTourSummarySnoozed,
 } from "../tourSummarySettings";
 
-/** 表示設定に置く、巡回のサマリーの自動表示の切り替え。 */
+/** 表示設定に置く、巡回のサマリーの自動表示の切り替えと、使う紙幣の上限。 */
 export function TourSummarySettingsPanel() {
   const tourSummary = useOptionalTourSummary();
+  const largestBanknoteId = useId();
   if (!tourSummary) return null;
-  const { autoShow, setAutoShow, snoozeUntil, clearSnooze } = tourSummary;
+  const {
+    autoShow,
+    setAutoShow,
+    snoozeUntil,
+    clearSnooze,
+    largestBanknote,
+    setLargestBanknote,
+  } = tourSummary;
   const snoozed = autoShow && isTourSummarySnoozed(snoozeUntil, Date.now());
 
   return (
@@ -48,6 +62,33 @@ export function TourSummarySettingsPanel() {
             </button>
           </div>
         )}
+        <div className="flex min-h-14 items-center justify-between gap-3 border-t border-slate-100 px-4 py-2 dark:border-slate-700">
+          <span className="min-w-0 flex-1">
+            <label
+              htmlFor={largestBanknoteId}
+              className="block text-sm font-medium text-slate-800 dark:text-slate-100"
+            >
+              サマリーで使う紙幣
+            </label>
+            <span className="mt-0.5 block text-xs text-slate-600 dark:text-slate-400">
+              これより大きい紙幣は使いません。「千円札まで」では、7,000円は千円札7枚です。
+            </span>
+          </span>
+          <select
+            id={largestBanknoteId}
+            value={largestBanknote}
+            onChange={(event) =>
+              setLargestBanknote(Number(event.target.value) as LargestBanknote)
+            }
+            className="min-h-11 flex-none rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 focus:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+          >
+            {LARGEST_BANKNOTE_CHOICES.map((choice) => (
+              <option key={choice} value={choice}>
+                {cashDenominationLabel(choice)}まで
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     </section>
   );

@@ -9,6 +9,7 @@ import {
 } from "./TourSummaryContext";
 import {
   TOUR_SUMMARY_AUTO_SHOW_STORAGE_KEY,
+  TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY,
   TOUR_SUMMARY_SNOOZE_UNTIL_STORAGE_KEY,
   tourSummarySnoozeDeadline,
   type TourSummaryPreferencePort,
@@ -101,7 +102,7 @@ function setup(
     utils.rerender(
       <Harness view={view} preferences={preferences.port} now={now} />,
     );
-  return { ...preferences, clock, show };
+  return { ...preferences, clock, show, unmount: utils.unmount };
 }
 
 const dialog = () => screen.queryByRole("dialog", { name: "巡回のサマリー" });
@@ -260,6 +261,73 @@ describe("巡回のサマリーの内訳と注記", () => {
     expect(
       dialog()!.querySelector('[data-tour-summary-note="limited-missing"]'),
     ).toHaveTextContent("限数未入力 1 件は、冊数と金額に含みません。");
+  });
+});
+
+describe("巡回のサマリーで使う紙幣の上限", () => {
+  // A-01a：3,000円＋1,000円×4冊で 7,000円。
+  const SEVEN_THOUSAND = [
+    item({ price: 3000 }),
+    item({ number: "01a1", price: 1000, quantity: 4 }),
+  ];
+  const cash = (denomination: number) =>
+    dialog()!.querySelector(`[data-tour-summary-cash="${denomination}"]`)
+      ?.textContent;
+  const note = () =>
+    dialog()!.querySelector('[data-tour-summary-note="largest-banknote"]');
+  const select = () =>
+    screen.getByRole("combobox", { name: "サマリーで使う紙幣" });
+
+  it("初めは一万円札まで使い、7,000円は五千円札1枚と千円札2枚になる", () => {
+    const { show } = setup({ mode: "edit" });
+    expect(select()).toHaveValue("10000");
+
+    show({ mode: "execute", items: SEVEN_THOUSAND });
+    expect(cash(5000)).toBe("五千円札1 枚");
+    expect(cash(1000)).toBe("千円札2 枚");
+    expect(note()).toBeNull();
+  });
+
+  it("「千円札まで」を選ぶと保存され、7,000円は千円札7枚になる", () => {
+    const { show, values } = setup({ mode: "edit" });
+    act(() => {
+      fireEvent.change(select(), { target: { value: "1000" } });
+    });
+    expect(values.get(TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY)).toBe("1000");
+
+    show({ mode: "execute", items: SEVEN_THOUSAND });
+    expect(cash(5000)).toBeUndefined();
+    expect(cash(1000)).toBe("千円札7 枚");
+    expect(note()).toHaveTextContent("紙幣は、千円札までを使います。");
+    const row = dialog()!.querySelector('[data-tour-summary-row="cost"] dd');
+    expect(row?.textContent).toBe("¥7,000");
+  });
+
+  it("サマリーを出したまま上限を変えると、枚数が変わる", () => {
+    const { show } = setup({ mode: "edit" });
+    show({ mode: "execute", items: SEVEN_THOUSAND });
+    expect(cash(5000)).toBe("五千円札1 枚");
+
+    act(() => {
+      fireEvent.change(select(), { target: { value: "1000" } });
+    });
+    expect(cash(5000)).toBeUndefined();
+    expect(cash(1000)).toBe("千円札7 枚");
+  });
+
+  it("保存した上限で始まる。選べない値が保存されていたら、一万円札までにする", () => {
+    const saved = setup(
+      { mode: "edit" },
+      { [TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY]: "5000" },
+    );
+    expect(select()).toHaveValue("5000");
+    saved.unmount();
+
+    setup(
+      { mode: "edit" },
+      { [TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY]: "2000" },
+    );
+    expect(select()).toHaveValue("10000");
   });
 });
 

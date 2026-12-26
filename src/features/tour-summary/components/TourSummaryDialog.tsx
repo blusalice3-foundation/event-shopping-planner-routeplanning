@@ -4,6 +4,7 @@ import { useModalFocusBoundary } from "../../../hooks/useModalFocusBoundary";
 import type { TourSummaryDialogState } from "../TourSummaryContext";
 import {
   cashDenominationLabel,
+  DEFAULT_LARGEST_BANKNOTE,
   isBanknote,
   type CashDenomination,
 } from "../domain/tourSummary";
@@ -148,6 +149,12 @@ function OpenTourSummaryDialog({ dialog }: { dialog: TourSummaryDialogState }) {
               </h3>
               <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                 スペースごとに、お釣りなしで払える最少の枚数を足しています。
+                {summary.largestBanknote !== DEFAULT_LARGEST_BANKNOTE && (
+                  <span data-tour-summary-note="largest-banknote">
+                    紙幣は、{cashDenominationLabel(summary.largestBanknote)}
+                    までを使います。
+                  </span>
+                )}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-x-4">
                 <CashList title="紙幣" entries={banknotes} />

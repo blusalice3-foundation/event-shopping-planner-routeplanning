@@ -259,6 +259,45 @@ test("表示設定で自動表示を OFF にでき、再読み込みの後も保
   ).toBe("false");
 });
 
+test("表示設定で使う紙幣の上限を選べ、再読み込みの後も保たれる", async ({
+  page,
+}) => {
+  await openEvent(page);
+  const openSettings = async () => {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page.getByTitle("表示項目の設定", { exact: true }).click();
+  };
+  const largestBanknote = page.getByRole("combobox", {
+    name: "サマリーで使う紙幣",
+  });
+  const note = summary(page).locator(
+    '[data-tour-summary-note="largest-banknote"]',
+  );
+
+  await openSettings();
+  await expect(largestBanknote).toHaveValue("10000");
+  await largestBanknote.selectOption({ label: "千円札まで" });
+  await page.getByRole("button", { name: "設定を閉じる" }).click();
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("tourSummaryLargestBanknote"),
+    ),
+  ).toBe("1000");
+
+  await modeButton(page, "実行").click();
+  await expect(note).toHaveText("紙幣は、千円札までを使います。");
+  // このデータには 5,000円以上のスペースが無いので、枚数は変わらない。
+  await expect(cash(page, 1000)).toHaveText("千円札1 枚");
+  await closeSummary(page);
+
+  await page.reload();
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  await openSettings();
+  await expect(largestBanknote).toHaveValue("1000");
+});
+
 test("集中モードへ入り直すときは、再開の選択より先に出る", async ({ page }) => {
   await openEvent(page);
   await modeButton(page, "集中").click();

@@ -7,6 +7,7 @@ import MapRotationControls from "../../../components/map/MapRotationControls";
 import { SpaceNavigatorSettingsPanel } from "../../space-navigation/components/SpaceNavigatorSettingsPanel";
 import { useOptionalSpaceNavigator } from "../../space-navigation/SpaceNavigatorContext";
 import { TourSummarySettingsPanel } from "../../tour-summary/components/TourSummarySettingsPanel";
+import { DEFAULT_LARGEST_BANKNOTE } from "../../tour-summary/domain/tourSummary";
 import { useOptionalTourSummary } from "../../tour-summary/TourSummaryContext";
 import { DEFAULT_TOUR_SUMMARY_AUTO_SHOW } from "../../tour-summary/tourSummarySettings";
 import AppSideMenu, {
@@ -183,6 +184,7 @@ export const DisplaySettingsResetButton: React.FC<
       onClick={() => {
         tourSummary?.setAutoShow(DEFAULT_TOUR_SUMMARY_AUTO_SHOW);
         tourSummary?.clearSnooze();
+        tourSummary?.setLargestBanknote(DEFAULT_LARGEST_BANKNOTE);
         setUiVisibilitySettings(DEFAULT_UI_VISIBILITY);
         setZoomLevel(100);
         setNumberCellOutlineStyle(DEFAULT_OUTLINE_STYLE);

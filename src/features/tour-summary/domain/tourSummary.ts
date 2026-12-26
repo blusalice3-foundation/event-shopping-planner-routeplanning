@@ -20,6 +20,8 @@ import { getSpaceKey } from "../../../utils/spaceGrouping";
  *   分かれていても、1つ。
  * - 紙幣・硬貨は、スペースごとの残りの金額を最少の枚数で払う組み合わせを求めて、
  *   全スペースの分を足す（お釣りなしで払うために用意する枚数）。
+ * - 使う紙幣の上限は、設定で選ぶ（2026-12-27 に、利用者が決めた。初めは一万円札まで）。
+ *   上限より大きい紙幣は使わず、上限の紙幣の枚数で数える。
  *
  * フッターの「残りの合計」は、限数の残りを足さない（引継ぎ中のものを除く）ので、
  * 限数のアイテムがあると、このサマリーの金額のほうが大きくなる。その差は
@@ -32,6 +34,16 @@ export const CASH_DENOMINATIONS = [
 ] as const;
 
 export type CashDenomination = (typeof CASH_DENOMINATIONS)[number];
+
+/**
+ * 使う紙幣の上限として選べる額面。上限より大きい紙幣は使わない
+ * （例：千円札までなら、7,000円は五千円札1枚と千円札2枚でなく、千円札7枚）。
+ */
+export const LARGEST_BANKNOTE_CHOICES = [10000, 5000, 1000] as const;
+
+export type LargestBanknote = (typeof LARGEST_BANKNOTE_CHOICES)[number];
+
+export const DEFAULT_LARGEST_BANKNOTE: LargestBanknote = 10000;
 
 /** 紙幣として扱う額面（それより小さいものは硬貨）。 */
 export const isBanknote = (denomination: CashDenomination): boolean =>
@@ -67,6 +79,8 @@ export interface TourSummary {
   readonly limitedRemainderCost: number;
   /** 用意する枚数（全ての額面。0枚のものも含む。大きい順）。 */
   readonly cash: readonly CashCount[];
+  /** 枚数を求めるときに使った、紙幣の上限。 */
+  readonly largestBanknote: LargestBanknote;
   /** まだ買うもののうち、価格未定の件数（金額に含まれない）。 */
   readonly undefinedPriceItemCount: number;
   /** 限数で、買えた数が未入力の件数（数量にも金額にも含まれない）。 */
@@ -101,17 +115,27 @@ export function remainingQuantityOf(item: QuantityFields): number {
 export const hasRemainingToBuy = (items: readonly QuantityFields[]): boolean =>
   items.some((item) => remainingQuantityOf(item) > 0);
 
-/** 金額を、最少の枚数で払う組み合わせ（大きい額面から順に使う）。 */
-export function cashForAmount(amount: number): CashCount[] {
+/**
+ * 金額を、最少の枚数で払う組み合わせ（大きい額面から順に使う）。
+ * 上限より大きい紙幣は、0枚にする。
+ */
+export function cashForAmount(
+  amount: number,
+  largestBanknote: LargestBanknote = DEFAULT_LARGEST_BANKNOTE,
+): CashCount[] {
   let rest = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
   return CASH_DENOMINATIONS.map((denomination) => {
+    if (denomination > largestBanknote) return { denomination, count: 0 };
     const count = Math.floor(rest / denomination);
     rest -= count * denomination;
     return { denomination, count };
   });
 }
 
-export function buildTourSummary(items: readonly ShoppingItem[]): TourSummary {
+export function buildTourSummary(
+  items: readonly ShoppingItem[],
+  largestBanknote: LargestBanknote = DEFAULT_LARGEST_BANKNOTE,
+): TourSummary {
   let remainingQuantity = 0;
   let totalQuantity = 0;
   let limitedRemainderCost = 0;
@@ -154,7 +178,10 @@ export function buildTourSummary(items: readonly ShoppingItem[]): TourSummary {
   let remainingCost = 0;
   for (const space of spaces.values()) {
     if (space.quantity > 0) remainingSpaces += 1;
-    for (const { denomination, count } of cashForAmount(space.cost)) {
+    for (const { denomination, count } of cashForAmount(
+      space.cost,
+      largestBanknote,
+    )) {
       counts.set(denomination, counts.get(denomination)! + count);
       remainingCost += denomination * count;
     }
@@ -171,6 +198,7 @@ export function buildTourSummary(items: readonly ShoppingItem[]): TourSummary {
       denomination,
       count: counts.get(denomination)!,
     })),
+    largestBanknote,
     undefinedPriceItemCount,
     limitedMissingItemCount,
   };
