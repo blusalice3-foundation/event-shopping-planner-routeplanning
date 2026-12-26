@@ -826,3 +826,24 @@
   - `tests/browser/cross-feature-consistency.spec.ts`：実際のブラウザで、PC の幅とスマートフォンの幅（390×844）の2件。編集モードで選んでからマップへ切り替えると操作が消え、一覧へ戻ると選択が無い。実行モードの「スペース別」と絞り込みの切替は、マップの表示中は無く、フッターは残り、一覧へ戻ると出る。修正を外したビルドでは、2件とも失敗する。
 - **検証（15番のコミットの時点。対象を絞ったもの）**：`npm run typecheck` 通過。変えたファイルの eslint 通過。`npx vitest run src/features/app-shell src/App`（63ファイル・1,081件）通過。画面試験は、足した2件を流して通過。単体・結合の全体と、一般機能の画面試験の全体は、この時点では実行していない。性能4群は実行していない（**性能未確認**）。
 - **確かめていないこと**：集中モードのまま、マップの表示へ切り替えたときの見え方は、確かめていない（集中モードには、これらの操作が無い）。
+
+### 9.14 D1〜D8 の修正の後の、全体の検証（2026-12-26）
+
+対象は、コミット `e86baa0`（1番・5番・3番・2番・8番・7番・13番・15番が入った状態）。
+
+| 確認                                                    | 結果                                                 |
+| ------------------------------------------------------- | ---------------------------------------------------- |
+| `npm run typecheck`                                     | 通過                                                 |
+| `npx eslint --max-warnings 0 src tests`                 | 通過                                                 |
+| `npm run test:encoding`                                 | 通過（1,621ファイル）                                |
+| `npm run test:unit`                                     | 5,154件通過（100件は skip）                          |
+| `npm run test:integration`                              | 2,201件通過（88件は skip）                           |
+| 一般機能の画面試験（`npm run build:app` の後に、4並列） | 1回目は681件通過・2件失敗。2回目は683件通過・失敗0件 |
+| `npm run test:sharing-client`（emulator）               | 99件通過                                             |
+| `npm run test:sharing-browser`（emulator）              | 54件通過                                             |
+| 性能4群                                                 | 実行していない（**性能未確認**）                     |
+
+- **一般機能の画面試験の1回目の失敗（2件）**：`execute-space-advance-scroll.spec.ts` の「the position holds at a 150% display scale」と、`shopping-column-blank-drop.spec.ts` の「hall-tail: native retained grouping=false」。どちらも、単独で1並列・3回ずつ流すと通り、全体の2回目でも通った。1回目の失敗の内容（どの確認で失敗したか）は、記録を取っていない。原因は確かめていない。今回変えた所（一覧用の操作を出す条件、マップへ切り替えたときの選択の解除、優先度の通知）が関わるかどうかも、確かめていない。
+- **全体では実行していない検査**：`npm run lint` と `npm run format:check` は手元で終わらないため、`src`・`tests` の eslint と、変えたファイルの prettier に絞った。`npm run build:release-a` は、未追跡のファイルがある作業ツリーでは最後の検査が通らないため、`npm run build:app` で作った `dist` を使った。`npm run test:sharing-rules` は、Security Rules を変えていないので実行していない。
+- **画面を目で見る確認**：していない。実際のブラウザでの確認は、画面試験による。
+- **production へ出す前の確認**：共有の変更（1番・5番・3番・2番・6番）について、test の project での2台の確認は、していない。
