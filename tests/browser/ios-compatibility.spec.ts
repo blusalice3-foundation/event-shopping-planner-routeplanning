@@ -272,17 +272,35 @@ test("@ios-compat the space navigator brings the chosen space into view after it
   await expect(picker).toBeHidden();
   await expect(body).not.toHaveClass(/esp-body-position-lock/);
 
-  // 選んだスペースの目印（見出しか行）が、画面の中にある。中身が描かれているかは、
-  // ここでは見ない（下の注）。
-  //
-  // 注：Chromium では、画面の端から 500〜1,000px 先のスペースへ移動すると、その
-  // スペースが置き場所のまま残ることがある（4番とは別の件。計画書 9.7）。
-  await expect(
-    page.locator(`[data-space-navigation-visit-id^="${space}:"]`).first(),
-  ).toBeInViewport({ timeout: 10_000 });
+  // 選んだスペースの目印（見出しか行）が、画面の中にある。
+  const anchor = page
+    .locator(`[data-space-navigation-visit-id^="${space}:"]`)
+    .first();
+  await expect(anchor).toBeInViewport({ timeout: 10_000 });
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(
     300,
   );
+  // 監査 N13（2026-12-26）：選んだスペースは、置き場所ではなく、中身が描かれている。
+  // Chromium では、画面の端から 500〜1,000px 先のスペースへ移動すると、そのスペースが
+  // 置き場所のまま残っていた（4番とは別の件。計画書 9.7）。移動の準備が行を手放した後
+  // （2フレーム後）も描かれたままであることを、少し待ってから見る。
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+      ),
+  );
+  await expect
+    .poll(() =>
+      anchor.evaluate(
+        (element) =>
+          element.closest('[data-viewport-active="false"]') === null &&
+          element.querySelector('[data-viewport-active="false"]') === null,
+      ),
+    )
+    .toBe(true);
 });
 
 test("@ios-compat links retain native touch callouts", async ({ page }) => {

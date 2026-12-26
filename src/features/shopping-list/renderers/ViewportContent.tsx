@@ -115,6 +115,19 @@ const withinViewport = (root: Element): boolean => {
       (root.ownerDocument.defaultView?.innerHeight ?? 0) + PRELOAD_MARGIN_PX
   );
 };
+/**
+ * Whether a row counts as near once something else stops holding it active.
+ *
+ * The observer's last word stands: it reaches further than the measurement
+ * where a browser adds `scrollMargin` to `rootMargin`, and it reports a row
+ * only when its own verdict changes. Calling such a row far would leave it a
+ * placeholder for good, since no report follows. The measurement covers a row
+ * that has just come near and that the observer has not reported yet.
+ */
+const settledVisibility = (
+  registry: ViewportRegistry,
+  root: Element,
+): boolean => registry.visibility.get(root) === true || withinViewport(root);
 const getRegistry = (document: Document): ViewportRegistry => {
   const existing = registries.get(document);
   if (existing) return existing;
@@ -173,7 +186,7 @@ const getRegistry = (document: Document): ViewportRegistry => {
     afterPrint: () => {
       registry.printing = false;
       for (const [root, subscription] of subscribers) {
-        subscription.visible = withinViewport(root);
+        subscription.visible = settledVisibility(registry, root);
         subscription.update();
       }
     },
@@ -259,7 +272,7 @@ export const revealViewportContent = (element: HTMLElement): void => {
       for (const key of keys) releaseKey(registry, key);
       for (const [root, subscription] of registry.subscribers) {
         if (keys.includes((root as HTMLElement).dataset.viewportRowKey ?? "")) {
-          subscription.visible = withinViewport(root);
+          subscription.visible = settledVisibility(registry, root);
           subscription.update();
         }
       }

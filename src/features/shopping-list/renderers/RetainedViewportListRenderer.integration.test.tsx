@@ -267,6 +267,96 @@ describe("retained viewport rendering", () => {
     expect(input).not.toBeInTheDocument();
     expect(queryAll).not.toHaveBeenCalled();
   });
+
+  // 監査 N13（2026-12-26）：観測（IntersectionObserver）が「近い」と数える範囲は、
+  // 測り直し（getBoundingClientRect と 500px）より広いことがある（Chromium は、window の
+  // スクロールに対して rootMargin と scrollMargin を足す）。その間にある行を、測り直した
+  // 値だけで「近くない」と上書きすると、観測の側は「近い」のままなので、その後に知らせが
+  // 来ず、行は置き場所のまま残る。
+  const settle = (target: Element, isIntersecting: boolean) =>
+    act(() =>
+      callback(
+        [{ target, isIntersecting } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      ),
+    );
+  const frames = (count: number) =>
+    act(async () => {
+      for (let frame = 0; frame < count; frame++)
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        );
+    });
+
+  it("keeps a row the observer counts as near once a reveal lets go of it", async () => {
+    const view = render(
+      <ViewportContent
+        rowKey="near-for-the-observer"
+        placeholder={<span>pending</span>}
+        render={() => <input aria-label="観測では近い行" />}
+      />,
+    );
+    const root = view.container.firstElementChild as HTMLElement;
+    // 測った位置は 500px より先（この file の getBoundingClientRect の作り物）。
+    expect(root).toHaveAttribute("data-viewport-active", "false");
+    settle(root, true);
+    const input = view.getByRole("textbox", { name: "観測では近い行" });
+    act(() => revealViewportContent(root));
+    await frames(3);
+    expect(root).toHaveAttribute("data-viewport-active", "true");
+    expect(view.getByRole("textbox", { name: "観測では近い行" })).toBe(input);
+    // 観測が「離れた」と知らせたら、置き場所へ戻す。
+    settle(root, false);
+    expect(root).toHaveAttribute("data-viewport-active", "false");
+  });
+
+  it("lets go of a revealed row that neither the observer nor the measurement counts as near", async () => {
+    const view = render(
+      <ViewportContent
+        rowKey="far-for-both"
+        placeholder={<span>pending</span>}
+        render={() => <input aria-label="どちらでも遠い行" />}
+      />,
+    );
+    const root = view.container.firstElementChild as HTMLElement;
+    settle(root, false);
+    act(() => revealViewportContent(root));
+    expect(root).toHaveAttribute("data-viewport-active", "true");
+    await frames(3);
+    expect(root).toHaveAttribute("data-viewport-active", "false");
+  });
+
+  it("keeps a revealed row the measurement counts as near before the observer reports", async () => {
+    const view = render(
+      <ViewportContent
+        rowKey="near-for-the-measurement"
+        placeholder={<span>pending</span>}
+        render={() => <input aria-label="測ると近い行" />}
+      />,
+    );
+    const root = view.container.firstElementChild as HTMLElement;
+    settle(root, false);
+    act(() => revealViewportContent(root));
+    // スクロールが済んで、行は画面の中へ来た。観測の知らせは、まだ来ていない。
+    visibleKeys.add("near-for-the-measurement");
+    await frames(3);
+    expect(root).toHaveAttribute("data-viewport-active", "true");
+  });
+
+  it("keeps a row the observer counts as near after printing", () => {
+    const view = render(
+      <ViewportContent
+        rowKey="near-for-the-observer-after-print"
+        placeholder={<span>pending</span>}
+        render={() => <input aria-label="印刷の後も近い行" />}
+      />,
+    );
+    const root = view.container.firstElementChild as HTMLElement;
+    settle(root, true);
+    fireEvent(window, new Event("beforeprint"));
+    fireEvent(window, new Event("afterprint"));
+    expect(root).toHaveAttribute("data-viewport-active", "true");
+  });
   it("preserves row heights while a list is hidden and resets them for a real width change", () => {
     const callbacks = new Map<Element, ResizeObserverCallback>();
     vi.stubGlobal(
