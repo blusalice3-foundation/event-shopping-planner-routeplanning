@@ -382,3 +382,23 @@ Security Rules は変えないので、`npm run test:sharing-rules` は対象外
   - 形の壊れた記録は、確認を出す前に断る（修正の前から通る。検査を残したことの確認）。
 - **画面での確認**（開発サーバー。報告書の再現に使ったイベント「監査確認（復元）」）：品目の金額を変えた直後に再読み込みして、アプリの操作の側の記録（品目に `@hall:` の印がある。`canResume: true`）を1件作った。「内容を再確認して再開」を押すと、「未保存操作の再開を確認」が出て、「確認して保存」で記録が消えた。断る文は出なかった。この回は、再読み込みの前に保存が済んでいたので、ダイアログの内容は「保存する変更はありません」だった（保存が済んでいない記録を、画面で再開する確認はしていない。その場合は、上の単体試験で確かめた）。
 - **結果**：`src/app/state` の単体試験は 275件が通過。
+
+### 9.6 1・10・6・3・2番の後の全体の検証（2026-12-26。コミット `8326a00`）
+
+| 検査                                             | 結果                                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `npm run typecheck`                              | 通過                                                                           |
+| `npx eslint src tests --max-warnings 0`          | 通過（警告0件）                                                                |
+| `npm run test:encoding`                          | 通過                                                                           |
+| 書式（prettier。下の注）                         | 通過                                                                           |
+| `npm run test:unit`                              | 5168件が通過。emulator が要る 100件は skip（下の共有の client の試験で流した） |
+| `npm run test:integration`                       | 2204件が通過。88件は skip                                                      |
+| `npm run test:sharing-client`（emulator）        | 99件が通過                                                                     |
+| `npm run test:sharing-browser`（全体。emulator） | 57件が通過                                                                     |
+| `npm run test:browser:functional`（4並列）       | 684件が通過、54件は skip、失敗0件（下の注）                                    |
+
+- **書式の注**：`npm run format:check` は、未追跡の `artifacts/` と `.claude/worktrees/` まで歩いて、1時間たっても終わらなかったので、止めた。代わりに、`npx prettier --check src tests docs scripts firebase api README.md AGENTS.md CLAUDE.md package.json` を流した。
+- **一般機能のブラウザテストの注**：`npm run test:browser:functional` は、build の後の検証（`scripts/verify-release-a-build.mjs`）が、作業ツリーに未コミットの変更（この節の書き足し）があるために止まった。出来た build に対して、同じ条件の `npx playwright test --grep-invert "@shopping-performance|@shopping-large-list-diagnostic" --workers=4` を流した。build の検証そのものは、通していない。
+- **流していないもの**：`npm run test:sharing-rules`（Security Rules と `firebase/` は変えていない）、`npm run test:a11y`、`npm run quality:local`、性能4群（性能未確認）。
+- **確かめていないこと**：iOS・Android の実機。1・6・3番の共有の画面試験を、修正の前の build で流して失敗を見ること（修正の前の症状は、報告書の再現の記録にある）。
+- **残り**：4・5・7・8・9番と、段階6（共有の設計文書と README）は、未着手である。
