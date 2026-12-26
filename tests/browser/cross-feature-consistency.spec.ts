@@ -375,7 +375,68 @@ test("search is offered over the list only, and is closed on the way to the map 
   await expect(searchButton).toHaveAttribute("aria-expanded", "false");
   await expect(searchBox).toHaveCount(0);
 });
-// Existing-database scenarios must start from saved duplicates. Backup restore
+// 監査 15番（D8。2026-12-26）：マップの表示中は、一覧用の操作（選択したアイテムの操作、
+// 「巡回順」、「スペース別」）を出さない。一覧での選択は、マップへ切り替えたときに解除する。
+// 実行モードのフッター（残りの合計）は、マップでも出したままにする。
+for (const viewport of [
+  { name: "desktop", width: 1280, height: 720 },
+  { name: "phone", width: 390, height: 844 },
+] as const)
+  test(`the controls of the list are not offered on the map, and the selection is cleared on the way (${viewport.name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await restore(page, mapBackup());
+    const toMap = async () => {
+      await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+      await expect(page.getByTitle("リスト表示に切り替え")).toBeVisible();
+    };
+    const toList = () =>
+      page.getByTitle("リスト表示に切り替え", { exact: true }).click();
+    const mode = async (name: "編集モード" | "実行モード") => {
+      await page.getByTitle(name, { exact: true }).click();
+      await expect(page.getByTitle(name, { exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    };
+    const clear = page.getByTitle("選択を解除");
+    const selection = page
+      .locator('[data-item-id="1"]:not([data-space-group-key])')
+      .getByRole("checkbox");
+
+    // A selection made in the list is cleared on the way to the map.
+    await mode("編集モード");
+    await selection.check();
+    await expect(clear).toBeVisible();
+    await toMap();
+    await expect(clear).toHaveCount(0);
+    await toList();
+    await expect(selection).not.toBeChecked();
+    await expect(clear).toHaveCount(0);
+
+    // The controls of the execute mode's list are not offered on the map; its
+    // footer stays.
+    await mode("実行モード");
+    const grouping = page.getByRole("button", {
+      name: "スペース別",
+      exact: true,
+    });
+    const filter = page.getByRole("button", {
+      name: /^(巡回順|購入状態フィルタ切替)/,
+    });
+    const footer = page.getByRole("button", { name: /残りの合計/ });
+    await expect(grouping).toBeVisible();
+    await expect(filter).toBeVisible();
+    await expect(footer).toBeVisible();
+    await toMap();
+    await expect(grouping).toHaveCount(0);
+    await expect(filter).toHaveCount(0);
+    await expect(footer).toBeVisible();
+    await toList();
+    await expect(grouping).toBeVisible();
+    await expect(filter).toBeVisible();
+  }); // Existing-database scenarios must start from saved duplicates. Backup restore
 // now requires a merge review, so seed that legacy state with valid DB metadata.
 async function loadSavedSnapshot(page: Page, source: PersistenceSnapshot) {
   const duplicates = duplicateEventDays(source, eventName);

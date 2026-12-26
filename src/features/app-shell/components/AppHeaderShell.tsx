@@ -573,6 +573,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
   const [searchOpenRequested, setSearchOpenRequested] = React.useState(false);
   // 検索は、編集・実行モードの一覧だけで使う。集中モードと、マップの表示では、
   // 一致したアイテムのある一覧を表示していないので、検索ボタンと検索欄を出さない。
+  // 一覧用の操作（選択したアイテムの操作、「巡回順」、「スペース別」）は、参加日の一覧を
+  // 表示しているときだけ出す。マップの表示中は、出さない（モードのボタンと同じ判定）。
+  const listControlsOffered = Boolean(
+    activeEventName && mainContentVisible && !isMapTab,
+  );
   const searchUnavailableHere = isMapTab || currentMode === "focus";
   const searchOffered = mainContentVisible && !searchUnavailableHere;
   const searchOpen =
@@ -1546,8 +1551,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-4">
-                {activeEventName &&
-                  mainContentVisible &&
+                {listControlsOffered &&
                   items.length > 0 &&
                   layoutMode !== "smartphone" &&
                   selectedItemIds.size > 0 && (
@@ -1597,8 +1601,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                         )}
                     </>
                   )}
-                {activeEventName &&
-                  mainContentVisible &&
+                {listControlsOffered &&
                   items.length > 0 &&
                   currentMode === "execute" && (
                     <button
@@ -1608,8 +1611,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       {sortDisplayLabel}
                     </button>
                   )}
-                {activeEventName &&
-                  mainContentVisible &&
+                {listControlsOffered &&
                   items.length > 0 &&
                   currentMode === "execute" &&
                   layoutMode !== "smartphone" && (
@@ -1715,8 +1717,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                         </svg>
                       }
                     />
-                    {activeEventName &&
-                      mainContentVisible &&
+                    {listControlsOffered &&
                       currentMode === "execute" &&
                       layoutMode === "smartphone" && (
                         <button

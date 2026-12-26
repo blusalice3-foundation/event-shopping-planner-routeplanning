@@ -1445,6 +1445,18 @@ const App: React.FC = () => {
     },
   });
 
+  // 一覧からマップの表示へ切り替えたときに、一覧での選択（アイテムの選択、範囲の選択）を
+  // 解除する。選択したアイテムの操作は、マップの表示中は出さないので、見えない選択を
+  // 残さない。どの経路でマップへ移っても働くよう、表示の変化で行う。
+  const wasMapTabRef = useRef(isMapTab);
+  useEffect(() => {
+    if (isMapTab && !wasMapTabRef.current) {
+      clearSelection();
+      clearRangeSelection();
+    }
+    wasMapTabRef.current = isMapTab;
+  }, [isMapTab, clearSelection, clearRangeSelection]);
+
   // 日付・イベントを切り替えたときに、前の画面の状態を持ち越さない。
   // 選択・ブロックの絞り込み・番号並べ替え・折りたたみ（編集側・実行側）を解除し、
   // 実行モードの状態フィルタを「巡回順」へ戻す（「後回しでフィルタ」などの表示も消す）。
@@ -3750,6 +3762,7 @@ const App: React.FC = () => {
             executeMovePlan,
             hasCandidateSelection,
             hasExecuteSelection,
+            isMapTab,
             mainContentVisible,
             selectedItemIds,
             showHeaderBar,

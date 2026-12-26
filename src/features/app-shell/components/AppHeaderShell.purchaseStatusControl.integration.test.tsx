@@ -767,6 +767,76 @@ describe("AppHeaderShell bulk selection controls", () => {
   );
 });
 
+// 監査 15番（D8。2026-12-26）：マップの表示中は、一覧用の操作を出さない。
+describe("AppHeaderShell list controls while a map is displayed", () => {
+  const executeProps = (layoutMode: "pc" | "smartphone") => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    props.model.ui.showTabBar = true;
+    props.model.ui.layoutMode = layoutMode;
+    props.model.navigation.currentMode = "execute";
+    props.model.list.selectedItemIds = new Set(["a"]);
+    props.model.list.hasExecuteSelection = true;
+    props.model.list.showMoveButtons = true;
+    props.model.list.sortDisplayLabel = "巡回順";
+    props.model.list.items = [
+      {
+        id: "a",
+        circle: "A",
+        eventDate: "Day1",
+        block: "A",
+        number: "01",
+        title: "",
+        price: null,
+        purchaseStatus: "None",
+        quantity: 1,
+        remarks: "",
+      },
+    ];
+    return props;
+  };
+  const onMap = (props: MutableAppHeaderShellProps) => {
+    props.model.map.mapViewActive = true;
+    props.model.navigation.isMapTab = true;
+    return props;
+  };
+
+  it("offers them over the list", () => {
+    render(<AppHeaderShell {...executeProps("pc")} />);
+    expect(screen.getByRole("button", { name: "巡回順" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "スペース別" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /選択したアイテムを実行列から戻す/ }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["pc", "smartphone"] as const)(
+    "does not offer them on the map (%s)",
+    (layoutMode) => {
+      render(<AppHeaderShell {...onMap(executeProps(layoutMode))} />);
+      expect(
+        screen.queryByRole("button", { name: "巡回順" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "スペース別" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTitle("選択を解除")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /選択したアイテムを/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("offers the grouping by space on a phone over the list", () => {
+    render(<AppHeaderShell {...executeProps("smartphone")} />);
+    expect(
+      screen.getByRole("button", { name: "スペース別" }),
+    ).toBeInTheDocument();
+  });
+});
 // 段階14: ヘッダーの高さの属性は、書くたびに文書全体のスタイルが計算し直される。
 // 通知の帯が出入りしても、ヘッダーが画面に残っている間は、属性を消さない。
 describe("AppHeaderShell のヘッダーの高さの属性", () => {
