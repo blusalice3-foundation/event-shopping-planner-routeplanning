@@ -40,6 +40,7 @@ const runtime: SharingRuntime = {
   whenStarted: () => Promise.resolve(),
   saveRoomLink: () => Promise.reject(new Error("unused")),
   putReplicas: () => Promise.resolve(),
+  setRoomEnded: () => Promise.resolve(),
   listReplicas: () => Promise.resolve([]),
   storeReplicas: () => Promise.resolve(),
   listOutbox: () => Promise.resolve([]),

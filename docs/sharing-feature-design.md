@@ -614,14 +614,14 @@ event名はserverへ送るevent label（表示用）とは別に扱う。hostの
 
 既存とは別のdatabase `EventShoppingPlannerSharingDB`（version 1。M1で確定）へ、最低限次を分離する。
 
-| store               | key                | 内容                                                                 |
-| ------------------- | ------------------ | -------------------------------------------------------------------- |
-| `sharingRoomLinks`  | `roomId`           | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata       |
-| `sharingReplicas`   | `[roomId, itemId]` | 最後にserverで確定したitemと`rowVersion`                             |
-| `sharingRoomState`  | `roomId`           | room、member、確定済みの最大`updatedAt`、最終同期情報                |
-| `sharingOutbox`     | `operationId`      | command、expected version、状態、attempt metadata                    |
-| `sharingMapState`   | `[roomId, mapId]`  | 最後に反映（hostは最後に送信）した`contentVersion`とhash、反映の状態 |
-| `sharingRouteState` | `[roomId, dayKey]` | 自分のrouteの、最後に送った`rowVersion`と、未送信の有無              |
+| store               | key                | 内容                                                                                        |
+| ------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| `sharingRoomLinks`  | `roomId`           | 結び付け先のevent名、自分のuid、role、非秘密のsession metadata、roomが終わった印（`ended`） |
+| `sharingReplicas`   | `[roomId, itemId]` | 最後にserverで確定したitemと`rowVersion`                                                    |
+| `sharingRoomState`  | `roomId`           | room、member、確定済みの最大`updatedAt`、最終同期情報                                       |
+| `sharingOutbox`     | `operationId`      | command、expected version、状態、attempt metadata                                           |
+| `sharingMapState`   | `[roomId, mapId]`  | 最後に反映（hostは最後に送信）した`contentVersion`とhash、反映の状態                        |
+| `sharingRouteState` | `[roomId, dayKey]` | 自分のrouteの、最後に送った`rowVersion`と、未送信の有無                                     |
 
 2つの値を組にしたkeyは、文字列をつないだものではなく配列とする（M1で確定）。区切りの文字を含むIDが
 あっても、別のkeyと衝突しないためである。`roomId`を持つstoreのうち、room単位で読むもの
@@ -1629,6 +1629,21 @@ M5の実装（2026-12-14）:
   行わず、その後の端末の変更を、そのroomの操作として集めない（local eventは、そのまま編集できる）。
   持っていた操作は`blocked`として残す。利用者が「もう一度つなぐ」を押すと、sessionを最初から
   始める。前に持っていた操作は送らず、端末とserverの違いを「要確認」に示す（protocol 4.4）。
+- 終わったroom（2026-12-26。利用者の決定）: `room_closed`、`room_expired`、`room_not_found`、
+  `member_inactive`で止まったroomは、この端末にとって終わったものとして扱う（`roomHasEnded`）。
+  - そのeventでは、共有の編集の制限（memberの端末の、内容の変更・追加・削除、地図とhallの変更、
+    表からの更新）と、共有の上限（文字数、数量、金額、限数の買った数）を外す。hostの端末も同じで
+    ある。共有していないeventと同じに編集できる。
+  - 終わったことを、結び付けの記録（`sharingRoomLinks`の`ended`）へ残す。appを開き直した後も、
+    通信が無い間も、外したままにする。roomが`live`になったのを見たら、記録を消す（終わっていな
+    かった場合の備え。roomには、期限の延長や再開の機能は無い）。同期が、まだどちらとも分からない
+    間（開始の途中、接続待ち、logoutなど）は、記録のとおりにする。
+  - 記録を書くのは、bridgeである（同期の状態を受けたときに、結び付けと比べる）。入力の規則と、
+    保存の時点の検査は、結び付けの記録だけを見る（`roomLinkLimitsEdits`）。
+  - ほかの理由で止まったroom（`protocol_mismatch`、`room_outdated`、logout、受付の停止など）では、
+    外さない。同期を担当していないタブで、共有中のeventを読み取り専用にする扱いも、変えない。
+  - それまでは、結び付けが残っている限り、終わったroomでも制限が付いたままだった（上の「local
+    eventは、そのまま編集できる」と、画面の案内に合っていなかった）。
 - 切断に早く気づく方法（2026-12-14に、利用者が、90秒ごとの確認を足すと決めた。実行計画5.6）:
   - 画面を開いていて、roomがつながっている（`live`）間、90秒ごとに、room文書を1回読んで確かめる
     （15秒で打ち切る）。読めなければ、接続待ちへ移る。操作が無くても、最長105秒ほどで気づく。

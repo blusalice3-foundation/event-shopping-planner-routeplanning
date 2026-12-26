@@ -110,6 +110,22 @@ describe("the sharing runtime in one tab", () => {
     ]);
   });
 
+  // 監査 2番（D4）：roomが終わったことを結び付けに残す。変わったときだけ、知らせる。
+  it("publishes that a room is over, once, and that it is not any more", async () => {
+    const { runtime } = await openTab();
+    await runtime.saveRoomLink({ roomId: "room", eventName: "即売会" });
+    const seen: (true | undefined)[][] = [];
+    runtime.subscribe((state) =>
+      seen.push(state.links.map((link) => link.ended)),
+    );
+    await runtime.setRoomEnded("room", true);
+    await runtime.setRoomEnded("room", true);
+    await runtime.setRoomEnded("missing", true);
+    expect(seen).toEqual([[true]]);
+    await runtime.setRoomEnded("room", false);
+    expect(seen).toEqual([[true], [undefined]]);
+  });
+
   it("keeps running when a room link is refused", async () => {
     const { runtime } = await openTab();
     await runtime.saveRoomLink({ roomId: "room", eventName: "即売会" });

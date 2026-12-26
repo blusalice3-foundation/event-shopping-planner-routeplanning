@@ -305,19 +305,19 @@ hostだけが読み書きできるもの（2026-12-17。他のmemberには見え
 
 ### 4.8 memberとroom lifecycle
 
-| ID             | 要件                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SHR-LIFE-001` | member一覧にnickname、role、最終確認時刻と、そこから導いた接続の目安を表示する                                                                                                       |
-| `SHR-LIFE-002` | host以外のmemberは退出でき、退出後はroomのitemとmemberをread、writeできない                                                                                                          |
-| `SHR-LIFE-003` | hostはopen中に退出できず、先にroomを終了する。host引継ぎはMVPに含めない                                                                                                              |
-| `SHR-LIFE-004` | room終了後は通常業務mutationを拒否する                                                                                                                                               |
-| `SHR-LIFE-005` | room期限はserver時刻で判定し、期限切れ後のread、writeを拒否する                                                                                                                      |
-| `SHR-LIFE-006` | MVPのfallbackは端末単位とする。onlineの一般memberは退出、hostはroom終了を先に試みる。offlineではserver資格を変更せずlocal senderだけを停止し、その後の変更を旧roomへ自動再投入しない |
-| `SHR-LIFE-007` | hostは、同じGoogle accountでloginし直せば、別端末や再installの後でもroomを管理できる。server全損から同一roomを復元する保証はMVPに含めない                                            |
-| `SHR-LIFE-008` | room終了や共有障害後もlocal eventとXLSX exportを利用できる                                                                                                                           |
-| `SHR-LIFE-009` | hostはmemberをremoveでき、対象memberのserver read、writeを同じ処理で失効させる                                                                                                       |
-| `SHR-LIFE-010` | hostがroomを終了したとき、server上のitem、地図、日ごとの設定、route、member、招待を削除する。削除しきれなかったroomと期限切れroomは、運用手順で削除する                              |
-| `SHR-LIFE-011` | loginしたmemberは、参加中のroomの一覧をaccountから取り直せる                                                                                                                         |
+| ID             | 要件                                                                                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHR-LIFE-001` | member一覧にnickname、role、最終確認時刻と、そこから導いた接続の目安を表示する                                                                                                                     |
+| `SHR-LIFE-002` | host以外のmemberは退出でき、退出後はroomのitemとmemberをread、writeできない                                                                                                                        |
+| `SHR-LIFE-003` | hostはopen中に退出できず、先にroomを終了する。host引継ぎはMVPに含めない                                                                                                                            |
+| `SHR-LIFE-004` | room終了後は通常業務mutationを拒否する                                                                                                                                                             |
+| `SHR-LIFE-005` | room期限はserver時刻で判定し、期限切れ後のread、writeを拒否する                                                                                                                                    |
+| `SHR-LIFE-006` | MVPのfallbackは端末単位とする。onlineの一般memberは退出、hostはroom終了を先に試みる。offlineではserver資格を変更せずlocal senderだけを停止し、その後の変更を旧roomへ自動再投入しない               |
+| `SHR-LIFE-007` | hostは、同じGoogle accountでloginし直せば、別端末や再installの後でもroomを管理できる。server全損から同一roomを復元する保証はMVPに含めない                                                          |
+| `SHR-LIFE-008` | room終了や共有障害後もlocal eventとXLSX exportを利用できる。roomが終わった（終了、期限切れ、roomが無い、外された）と分かった後は、そのeventを、共有していないeventと同じに編集できる（2026-12-26） |
+| `SHR-LIFE-009` | hostはmemberをremoveでき、対象memberのserver read、writeを同じ処理で失効させる                                                                                                                     |
+| `SHR-LIFE-010` | hostがroomを終了したとき、server上のitem、地図、日ごとの設定、route、member、招待を削除する。削除しきれなかったroomと期限切れroomは、運用手順で削除する                                            |
+| `SHR-LIFE-011` | loginしたmemberは、参加中のroomの一覧をaccountから取り直せる                                                                                                                                       |
 
 ### 4.9 状態表示とaccessibility
 

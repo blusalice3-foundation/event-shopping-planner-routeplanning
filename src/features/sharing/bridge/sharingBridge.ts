@@ -29,10 +29,15 @@ import {
   sharedItemAdditionsBlockedReason,
   sharedItemChangeBlockedReason,
 } from "../domain/itemChangeGuard";
-import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
+import {
+  editBlockedEventNames,
+  linkedEventNames,
+  roomLinkLimitsEdits,
+} from "../domain/roomLink";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   EMPTY_SYNC_STATE,
+  roomHasEnded,
   type RoomSyncView,
   type MapOverwriteChoice,
   type RouteRestoreChoice,
@@ -300,8 +305,10 @@ export function createSharingBridge(
   const syncListeners = new Set<() => void>();
   const blockListeners = new Set<(eventName: string, reason: string) => void>();
   // The events this tab follows a room for, with this device's role in it.
-  // An edit of their items is checked one by one (see `editGuard`).
   let roles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
+  // Those of them whose room is not over for this device: an edit of their
+  // items is checked one by one (see `editGuard`). An event whose room is
+  // over is edited as one that is not shared (`RoomLinkRecord.ended`).
   let checked: ReadonlySet<string> = NO_EVENTS;
   let application: SharingApplicationPort | null = null;
   // The members whose routes the user looks at, by room.
@@ -312,6 +319,36 @@ export function createSharingBridge(
   let releaseSync: (() => void) | null = null;
   const publishSync = (): void => {
     for (const listener of [...syncListeners]) listener();
+  };
+  // The rooms whose link is being told that the room is over, or is not.
+  const settlingEnded = new Set<string>();
+  /**
+   * Keeps on the room links what the sync session knows about a room being
+   * over for this device. A room that stopped for good is recorded as over;
+   * one that is seen live is not over. While the session knows neither
+   * (starting, no connection, signed out), the record stands, so the event
+   * stays open to edits after a restart without a connection.
+   */
+  const settleEnded = (): void => {
+    const target = started;
+    if (!sync || !target) return;
+    const { database, lock, links } = target.getState();
+    if (database !== "ready" || lock.role !== "owner") return;
+    for (const room of sync.getState().rooms) {
+      const ended =
+        room.phase === "live"
+          ? false
+          : room.phase === "stopped" && roomHasEnded(room.stopCode)
+            ? true
+            : null;
+      if (ended === null || settlingEnded.has(room.roomId)) continue;
+      const link = links.find((candidate) => candidate.roomId === room.roomId);
+      if (!link || (link.ended === true) === ended) continue;
+      settlingEnded.add(room.roomId);
+      // A failure is tried again when the session next tells its state.
+      const done = (): void => void settlingEnded.delete(room.roomId);
+      void target.setRoomEnded(room.roomId, ended).then(done, done);
+    }
   };
   // The items a member's device added through this tab (SHR-ADD-001). The
   // sync session learns of an add only after the save: until then the check
@@ -356,7 +393,11 @@ export function createSharingBridge(
         sync = module.startSharingSync(runtimeAtStart, applicationAtStart);
         for (const [roomId, memberUids] of routeWatch)
           sync.watchRoutes(roomId, memberUids);
-        releaseSync = sync.subscribe(publishSync);
+        releaseSync = sync.subscribe(() => {
+          settleEnded();
+          publishSync();
+        });
+        settleEnded();
         publishSync();
       },
       () => {
@@ -402,12 +443,15 @@ export function createSharingBridge(
     // The links cannot be read: nothing that was read-only is released.
     else blockedEvents = new Set(followed);
     const followedRooms = new Map<string, SharingRole | null>();
+    const limited = new Set<string>();
     if (linksKnown && runtimeState.lock.role === "owner")
       for (const link of runtimeState.links)
-        if (link.state === "linked")
+        if (link.state === "linked") {
           followedRooms.set(link.eventName, link.role);
+          if (roomLinkLimitsEdits(link)) limited.add(link.eventName);
+        }
     roles = followedRooms.size ? followedRooms : NO_ROLES;
-    checked = followedRooms.size ? new Set(followedRooms.keys()) : NO_EVENTS;
+    checked = limited.size ? limited : NO_EVENTS;
     // Without a room this tab follows as a member there is nothing to keep.
     if (![...followedRooms.values()].includes("member")) admitted.clear();
     ensureSync();
@@ -474,7 +518,7 @@ export function createSharingBridge(
       },
       checkedEventNames: () => checked,
       itemChangeBlockedReason(eventName, previous, next) {
-        if (!roles.has(eventName)) return null;
+        if (!checked.has(eventName)) return null;
         const role = roles.get(eventName) ?? null;
         return sharedItemChangeBlockedReason(
           role,
@@ -489,7 +533,7 @@ export function createSharingBridge(
         );
       },
       itemAdditionsBlockedReason(eventName, added) {
-        if (!roles.has(eventName)) return null;
+        if (!checked.has(eventName)) return null;
         const role = roles.get(eventName) ?? null;
         const one = role === "member" && added.length === 1 ? added[0] : null;
         // A member's one new item of a save is put to the sync session: it

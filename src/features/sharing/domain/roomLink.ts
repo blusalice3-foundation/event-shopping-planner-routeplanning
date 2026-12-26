@@ -157,7 +157,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export function parseRoomLinkRecord(value: unknown): RoomLinkRecord | null {
   if (!isRecord(value)) return null;
   const { schemaVersion, roomId, eventName, state, uid, role } = value;
-  const { linkedAt, updatedAt } = value;
+  const { linkedAt, updatedAt, ended } = value;
   if (schemaVersion !== SHARING_RECORD_SCHEMA_VERSION) return null;
   if (typeof roomId !== "string" || roomId === "") return null;
   if (typeof eventName !== "string" || eventName === "") return null;
@@ -180,5 +180,15 @@ export function parseRoomLinkRecord(value: unknown): RoomLinkRecord | null {
     role,
     linkedAt,
     updatedAt,
+    ...(ended === true ? { ended: true as const } : {}),
   };
 }
+
+/**
+ * Whether the room of the link limits what is entered in its event: it
+ * follows the event, and it is not over for this device. An event whose
+ * room is over is edited as one that is not shared.
+ */
+export const roomLinkLimitsEdits = (
+  link: Pick<RoomLinkRecord, "state" | "ended">,
+): boolean => link.state === "linked" && link.ended !== true;

@@ -202,6 +202,46 @@ describe("room links", () => {
     ).toMatchObject({ eventName: "復元した即売会", state: "linked" });
   });
 
+  // 監査 2番（D4）：roomが終わったことを、結び付けに残す。
+  it("records that a room is over, takes the record back, and writes only a change", async () => {
+    const saved = await repository.saveRoomLink({
+      roomId: "room",
+      eventName: "即売会",
+      role: "member",
+    });
+    await repository.saveRoomLink({ roomId: "other", eventName: "別" });
+    const stored = async () =>
+      (await repository.listRoomLinks()).find((link) => link.roomId === "room");
+
+    expect(await repository.setRoomEnded("room", false)).toBe(false);
+    expect(await repository.setRoomEnded("missing", true)).toBe(false);
+    expect(await stored()).toEqual(saved);
+
+    expect(await repository.setRoomEnded("room", true)).toBe(true);
+    expect(await stored()).toEqual({ ...saved, ended: true });
+    expect(await repository.setRoomEnded("room", true)).toBe(false);
+    // The other room is not touched.
+    expect(
+      (await repository.listRoomLinks()).find(
+        (link) => link.roomId === "other",
+      ),
+    ).not.toHaveProperty("ended");
+
+    // The mark stays with the room when its event is renamed.
+    await repository.applyEventIdentityChange({
+      kind: "rename",
+      previousName: "即売会",
+      nextName: "冬の即売会",
+    });
+    expect(await stored()).toMatchObject({
+      eventName: "冬の即売会",
+      ended: true,
+    });
+
+    expect(await repository.setRoomEnded("room", false)).toBe(true);
+    expect(await stored()).not.toHaveProperty("ended");
+  });
+
   it("marks a dangling link when another event is renamed onto its name", async () => {
     await repository.saveRoomLink({ roomId: "stale", eventName: "後" });
     await repository.saveRoomLink({ roomId: "room", eventName: "前" });

@@ -173,6 +173,15 @@ export function startSharingRuntime(
       write((repository) => repository.saveRoomLink(link, replicas)),
     putReplicas: (records) =>
       write((repository) => repository.putReplicas(records)),
+    setRoomEnded: async (roomId, ended) => {
+      // The links are read again, and the other tabs told, only for a change.
+      const changed = await withRepository((repository) =>
+        repository.setRoomEnded(roomId, ended),
+      );
+      if (!changed) return;
+      await read();
+      announce();
+    },
     listReplicas: (roomId) =>
       withRepository((repository) => repository.listReplicas(roomId)),
     storeReplicas: async (records) => {

@@ -87,6 +87,7 @@ import { SharingMarkScope } from "./features/sharing/components/SharingPurchaseM
 import { sharingClient } from "./features/sharing/data/sharingClient";
 import { uniqueEventName } from "./features/sharing/domain/attachCandidates";
 import { sharedItemEntryRules } from "./features/sharing/domain/itemEntryRules";
+import { roomLinkLimitsEdits } from "./features/sharing/domain/roomLink";
 import type { ItemEntryScope } from "./app/ports/ItemEntryRulesPort";
 import {
   ItemEntryRulesContext,
@@ -535,6 +536,10 @@ const App: React.FC = () => {
     followedRoomLink === null ? undefined : followedRoomLink.role;
   const followedEventName =
     followedRoomLink === null ? null : followedRoomLink.eventName;
+  // 共有ルームが終わった（終了、期限切れ、見つからない、外された）と分かった後は、
+  // 共有していないイベントと同じに入力できる（入力の規則を付けない）。
+  const followedRoomLimitsEdits =
+    followedRoomLink !== null && roomLinkLimitsEdits(followedRoomLink);
   // 共有を作成した人ではない参加者の端末で、いま品目を1件追加できるか（SHR-ADD-001）。
   // 共有していないイベントと、共有を作成した人の端末では null。
   const memberAddState = useMemberAddState(followedEventName);
@@ -542,7 +547,8 @@ const App: React.FC = () => {
     if (
       !SHARING_UI_ENABLED ||
       followedRole === undefined ||
-      followedEventName === null
+      followedEventName === null ||
+      !followedRoomLimitsEdits
     )
       return null;
     const refuse = (reason: string) => refuseItemEntryRef.current(reason);
@@ -557,7 +563,12 @@ const App: React.FC = () => {
           itemAddedBy,
         }
       : { rules: sharedItemEntryRules(followedRole), refuse, itemAddedBy };
-  }, [followedEventName, followedRole, memberAddState]);
+  }, [
+    followedEventName,
+    followedRole,
+    followedRoomLimitsEdits,
+    memberAddState,
+  ]);
   /**
    * 入口で止める理由があれば表示して true を返す。品目を指定した場合は、その品目を
    * この端末の利用者が追加したかどうか（SHR-ADD-004）と、受け取って持っているかどうか
@@ -600,7 +611,7 @@ const App: React.FC = () => {
       ) {
         const link = sharingRuntimeState.links.find(
           (candidate) =>
-            candidate.state === "linked" && candidate.eventName === eventName,
+            roomLinkLimitsEdits(candidate) && candidate.eventName === eventName,
         );
         if (link)
           reason = sharedItemEntryRules(link.role).mapLayoutBlockedReason;
@@ -1757,7 +1768,7 @@ const App: React.FC = () => {
           sharingRuntimeState.lock.role === "owner"
             ? sharingRuntimeState.links.find(
                 (candidate) =>
-                  candidate.state === "linked" &&
+                  roomLinkLimitsEdits(candidate) &&
                   candidate.eventName === eventName,
               )
             : undefined;

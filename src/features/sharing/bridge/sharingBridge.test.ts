@@ -21,6 +21,7 @@ import {
   type RoomSyncView,
   type SharingSync,
 } from "../domain/syncState";
+import { SHARING_LIMITS } from "../domain/shareability";
 import type {
   LocalEventIdentityChange,
   RoomLinkRecord,
@@ -67,6 +68,21 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     whenStarted: () => Promise.resolve(),
     saveRoomLink: vi.fn((input) => Promise.resolve(link(input.eventName))),
     putReplicas: vi.fn(() => Promise.resolve()),
+    // As the runtime does: the link is changed, and the state is read again.
+    setRoomEnded: vi.fn((roomId: string, ended: boolean) => {
+      const { ended: _was, ...rest } = state.links.find(
+        (candidate) => candidate.roomId === roomId,
+      )!;
+      const next: RoomLinkRecord = ended ? { ...rest, ended: true } : rest;
+      state = {
+        ...state,
+        links: state.links.map((candidate) =>
+          candidate.roomId === roomId ? next : candidate,
+        ),
+      };
+      for (const listener of listeners) listener(state);
+      return Promise.resolve();
+    }),
     listReplicas: vi.fn(() => Promise.resolve([])),
     storeReplicas: vi.fn(() => Promise.resolve()),
     listOutbox: vi.fn(() => Promise.resolve([])),
@@ -976,6 +992,166 @@ describe("the sync session", () => {
       expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
       expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBeNull();
       expect(guard.itemAdditionsBlockedReason?.("夏", many)).toBeNull();
+    });
+
+    // 監査 2番（D4。2026-12-26）：roomが終わったと分かった後は、そのeventを、
+    // 共有していないeventと同じに編集できる。終わったことは、結び付けに残す。
+    describe("once the room is over for this device", () => {
+      const retitled = { ...other, title: "改題" };
+      const tooLong = {
+        ...other,
+        title: "あ".repeat(SHARING_LIMITS.title + 1),
+      };
+      const many = [own, shoppingItem("y"), shoppingItem("z")];
+      const ended = (code: RoomSyncView["stopCode"]): RoomSyncView =>
+        roomView({ phase: "stopped", stopCode: code, memberAdd: "unready" });
+
+      it.each([
+        "room_closed",
+        "room_expired",
+        "room_not_found",
+        "member_inactive",
+      ] as const)(
+        "records it on the link and stops checking a member's edits (%s)",
+        async (code) => {
+          const { guard, fake, session, show } = await following();
+          const record = vi.mocked(fake.runtime.setRoomEnded);
+          expect(
+            guard.itemChangeBlockedReason?.("即売会", other, retitled),
+          ).toBe(MEMBER_CONTENT_REASON);
+
+          show(ended(code));
+          session.emit();
+          expect(record.mock.calls).toEqual([["room-即売会", true]]);
+          await settle();
+
+          expect(fake.runtime.getState().links[0]!.ended).toBe(true);
+          expect(guard.checkedEventNames?.().size).toBe(0);
+          expect(
+            guard.itemChangeBlockedReason?.("即売会", other, retitled),
+          ).toBeNull();
+          expect(
+            guard.itemChangeBlockedReason?.("即売会", other, null),
+          ).toBeNull();
+          expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
+          // The room is not asked about an add any more.
+          expect(session.sync.admitMemberAdd).not.toHaveBeenCalled();
+          // The same state again writes nothing.
+          session.emit();
+          expect(record).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it("lifts the limits of the room on the host's device too", async () => {
+        const { guard, session, show } = await following("host");
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, tooLong),
+        ).not.toBeNull();
+        show(
+          roomView({
+            role: "host",
+            phase: "stopped",
+            stopCode: "room_expired",
+            memberAdd: undefined,
+          }),
+        );
+        session.emit();
+        await settle();
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, tooLong),
+        ).toBeNull();
+      });
+
+      it("starts without the checks on a device that recorded it, and still follows the room", async () => {
+        const made = setup("owner", [{ ...shared("member"), ended: true }]);
+        made.bridge.attachApplication(port);
+        made.bridge.start();
+        await settle();
+        const guard = made.bridge.editGuard;
+        expect(guard.checkedEventNames?.().size).toBe(0);
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, retitled),
+        ).toBeNull();
+        expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
+        // The session is loaded as before: it shows that the room is over.
+        expect(made.startSharingSync).toHaveBeenCalledTimes(1);
+        // While the server has not answered, the record stands.
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms: [roomView({ phase: "starting" })],
+        });
+        made.session.emit();
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms: [roomView({ phase: "reconnecting" })],
+        });
+        made.session.emit();
+        expect(made.fake.runtime.setRoomEnded).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["the connection is lost", roomView({ phase: "reconnecting" })],
+        ["the account is signed out", ended("not_authenticated")],
+        ["sharing is switched off", ended("sharing_disabled")],
+        [
+          "the event is not the room's",
+          roomView({ phase: "stopped", linkStop: "identity-mismatch" }),
+        ],
+      ])("keeps the checks while %s", async (_name, view) => {
+        const { guard, fake, session, show } = await following();
+        show(view);
+        session.emit();
+        await settle();
+        expect(fake.runtime.setRoomEnded).not.toHaveBeenCalled();
+        expect(guard.itemChangeBlockedReason?.("即売会", other, retitled)).toBe(
+          MEMBER_CONTENT_REASON,
+        );
+      });
+
+      it("takes the record back when the room is seen live", async () => {
+        const made = setup("owner", [{ ...shared("member"), ended: true }]);
+        made.bridge.attachApplication(port);
+        made.bridge.start();
+        await settle();
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms: [roomView()],
+        });
+        made.session.emit();
+        expect(made.fake.runtime.setRoomEnded).toHaveBeenCalledExactlyOnceWith(
+          "room-即売会",
+          false,
+        );
+        await settle();
+        expect(
+          made.bridge.editGuard.itemChangeBlockedReason?.(
+            "即売会",
+            other,
+            retitled,
+          ),
+        ).toBe(MEMBER_CONTENT_REASON);
+      });
+
+      it("tries again after the record could not be stored", async () => {
+        const { guard, fake, session, show } = await following();
+        const record = vi.mocked(fake.runtime.setRoomEnded);
+        record.mockRejectedValueOnce(new Error("storage"));
+        show(ended("room_closed"));
+        session.emit();
+        // One write at a time for a room.
+        session.emit();
+        expect(record).toHaveBeenCalledTimes(1);
+        await settle();
+        expect(guard.itemChangeBlockedReason?.("即売会", other, retitled)).toBe(
+          MEMBER_CONTENT_REASON,
+        );
+        session.emit();
+        expect(record).toHaveBeenCalledTimes(2);
+        await settle();
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, retitled),
+        ).toBeNull();
+      });
     });
   });
 });

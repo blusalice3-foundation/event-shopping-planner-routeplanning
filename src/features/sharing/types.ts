@@ -28,6 +28,13 @@ export interface RoomLinkRecord {
   role: SharingRole | null;
   linkedAt: number;
   updatedAt: number;
+  /**
+   * Set once the server said that the room is over for this device (closed,
+   * expired, not found, or this member was taken out). The event is then
+   * edited as one that is not shared, also after a restart and without a
+   * connection. Taken away again if the room is ever seen live.
+   */
+  ended?: true;
 }
 
 export interface NewRoomLink {
@@ -375,6 +382,11 @@ export interface SharingRuntime {
   ): Promise<RoomLinkRecord>;
   /** Stores the server-confirmed state of items of a linked room. */
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /**
+   * Records on the room link whether the room is over for this device
+   * (`RoomLinkRecord.ended`). Nothing is written when it says so already.
+   */
+  setRoomEnded(roomId: string, ended: boolean): Promise<void>;
   /** Every stored record of one room. */
   listReplicas(roomId: string): Promise<ReplicaRecord[]>;
   /**
