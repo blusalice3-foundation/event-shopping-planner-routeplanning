@@ -635,7 +635,10 @@ describe("useShoppingSelectionExecutionCommands", () => {
     expect(harness.stores.blockSortDirection).toBeNull();
   });
 
-  it("sorts the selected event rows outside edit mode without changing payloads", () => {
+  // 監査 2026-12-27 の4番（D2：案A）：編集モード以外では、並び替えない。
+  // それまでは、状態の絞り込みを解除し、品目リストの保存順だけを変えていた
+  // （実行モードの並びは、変わらなかった）。
+  it("does nothing outside the edit mode: no reorder, no reset of the filter", () => {
     const selected10 = item("selected-10", {
       number: "10",
       purchaseStatus: "LimitedPurchase",
@@ -657,14 +660,15 @@ describe("useShoppingSelectionExecutionCommands", () => {
     act(() => result.current.sortSelectedItems("asc"));
 
     expect(harness.stores.eventLists[EVENT].map(({ id }) => id)).toEqual([
-      "selected-2",
       "selected-10",
       "other",
+      "selected-2",
     ]);
-    expect(harness.stores.eventLists[EVENT][1].purchaseStatus).toBe(
-      "LimitedPurchase",
-    );
+    expect(harness.spies.setEventLists).not.toHaveBeenCalled();
     expect(harness.spies.updateExecuteModeItems).not.toHaveBeenCalled();
+    expect(harness.spies.clearRangeSelection).not.toHaveBeenCalled();
+    expect(harness.spies.setSortState).not.toHaveBeenCalled();
+    expect(harness.spies.setBlockSortDirection).not.toHaveBeenCalled();
   });
 
   it("does not reset sorting without an active event or selection", () => {

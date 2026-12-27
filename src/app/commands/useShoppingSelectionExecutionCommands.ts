@@ -580,32 +580,8 @@ export const useShoppingSelectionExecutionCommands = ({
         }
         return;
       }
-      clearRangeSelection();
-      setSortState("Manual");
-      setBlockSortDirection(null);
-
-      setEventLists((current) => {
-        const currentItems = [...(recordEntry(current, activeEventName) || [])];
-        const selectedItems = currentItems
-          .filter((item) => selectedItemIds.has(item.id))
-          .sort((first, second) => {
-            const comparison = first.number.localeCompare(
-              second.number,
-              undefined,
-              { numeric: true, sensitivity: "base" },
-            );
-            return direction === "asc" ? comparison : -comparison;
-          });
-        const firstSelectedIndex = currentItems.findIndex((item) =>
-          selectedItemIds.has(item.id),
-        );
-        if (firstSelectedIndex === -1) return current;
-        const nextItems = currentItems.filter(
-          (item) => !selectedItemIds.has(item.id),
-        );
-        nextItems.splice(firstSelectedIndex, 0, ...selectedItems);
-        return { ...current, [activeEventName]: nextItems };
-      });
+      // 編集モード以外（実行モード・集中モード）では、並べ替えない。状態の絞り込みも、
+      // 品目リストの保存順も、変えない。
     },
     [
       activeEventDate,
@@ -616,7 +592,6 @@ export const useShoppingSelectionExecutionCommands = ({
       items,
       selectedItemIds,
       setBlockSortDirection,
-      setEventLists,
       setSortState,
       updateExecuteModeItems,
     ],

@@ -228,6 +228,73 @@ describe("AppOverlayLayer move plan integration", () => {
     expect(handleBulkSort).toHaveBeenCalledWith("asc");
   });
 
+  // 監査 2026-12-27 の4番（D2：案A）：スマートフォンの帯も、編集モード以外では、
+  // 並び替えのボタンを出さない。
+  it("offers only clearing in the smartphone bar outside the edit mode", () => {
+    const handleBulkSort = vi.fn();
+    const none = {
+      requested: [],
+      effective: [],
+      implicit: [],
+      excluded: { missing: [], wrongDate: [], notInSourceColumn: [] },
+    };
+    const props = {
+      overlay: selectAppOverlayReadModel(createInitialAppOverlayState()),
+      overlayCommands: { item: {}, event: {}, mapEditor: {} },
+      model: {
+        item: {
+          items: [
+            {
+              id: "a",
+              circle: "A",
+              eventDate: "Day1",
+              block: "A",
+              number: "01",
+              title: "",
+              price: null,
+              purchaseStatus: "None",
+              quantity: 1,
+              remarks: "",
+            },
+          ],
+        },
+        event: { activeEventName: "Event" },
+        mapEditor: {},
+        visitList: { layoutMode: "smartphone" },
+        imports: {},
+        list: {
+          mainContentVisible: true,
+          // 実行モードのフッター（SummaryBar）は、この試験の対象ではない。
+          currentMode: "focus",
+          selectedItemIds: new Set(["a"]),
+          showMoveButtons: false,
+          hasCandidateSelection: false,
+          candidateMovePlan: none,
+          hasExecuteSelection: false,
+          executeMovePlan: none,
+        },
+      },
+      actions: {
+        item: {},
+        event: {},
+        mapEditor: {},
+        visitList: {},
+        imports: {},
+        list: {
+          handleMoveToExecuteColumn: vi.fn(),
+          handleRemoveFromExecuteColumn: vi.fn(),
+          handleBulkSort,
+          handleClearSelection: vi.fn(),
+        },
+      },
+    } as unknown as ComponentProps<typeof AppOverlayLayer>;
+
+    render(<AppOverlayLayer {...props} />);
+    expect(screen.queryByTitle(/^ナンバーで/)).not.toBeInTheDocument();
+    expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
+    expect(handleBulkSort).not.toHaveBeenCalled();
+  });
+
   // 監査 15番（D8。2026-12-26）：選択したアイテムの移動の帯と、フッターの「巡回順」の
   // 切替は、一覧用の操作。マップの表示中は出さない。フッターそのものは出す。
   it.each([

@@ -1567,9 +1567,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   layoutMode !== "smartphone" &&
                   selectedItemIds.size > 0 && (
                     <>
+                      {/* 並べ替えは、編集モードの実行列だけ（実行モード・集中モードでは、できない）。 */}
                       <BulkActionControls
                         onSort={
-                          hasCandidateSelection && !hasExecuteSelection
+                          currentMode !== "edit" ||
+                          (hasCandidateSelection && !hasExecuteSelection)
                             ? undefined
                             : handleBulkSort
                         }

@@ -754,7 +754,6 @@ describe("AppHeaderShell bulk selection controls", () => {
   it.each([
     ["an execute-column selection", "edit", true, false],
     ["a mixed selection", "edit", true, true],
-    ["an execute-mode selection", "execute", false, false],
   ] as const)(
     "keeps number sorting for %s",
     (_label, mode, hasExecuteSelection, hasCandidateSelection) => {
@@ -766,6 +765,21 @@ describe("AppHeaderShell bulk selection controls", () => {
       fireEvent.click(screen.getByTitle("ナンバーで昇順に並び替え"));
       expect(props.actions.list.handleBulkSort).toHaveBeenCalledWith("asc");
       expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
+    },
+  );
+
+  // 監査 2026-12-27 の4番（D2：案A）：実行モード・集中モードでは、並べ替えは
+  // できない（README）。並び替えのボタンは出さず、「選択を解除」だけを出す。
+  it.each(["execute", "focus"] as const)(
+    "offers only clearing for a selection in the %s mode",
+    (mode) => {
+      const props = selectedProps();
+      props.model.navigation.currentMode = mode;
+      render(<AppHeaderShell {...props} />);
+      expect(screen.queryByTitle(/^ナンバーで/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTitle("選択を解除"));
+      expect(props.actions.list.handleClearSelection).toHaveBeenCalledOnce();
+      expect(props.actions.list.handleBulkSort).not.toHaveBeenCalled();
     },
   );
 });
