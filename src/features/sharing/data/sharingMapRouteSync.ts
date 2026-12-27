@@ -1022,8 +1022,9 @@ export function createMapRouteSession(
     return !state || (state.rowVersion === 0 && state.sent === null);
   };
   /**
-   * Since the room was last live again, the days this device has never sent
-   * were compared with the server.
+   * Since the room was last live again, the days were compared with the
+   * server: those this device has never sent, and those it has sent (a
+   * route the server no longer holds is sent again).
    */
   let routesChecked = false;
   /** The event holds the room's maps and settings: routes come after them. */
@@ -1074,8 +1075,13 @@ export function createMapRouteSession(
       const route = held.get(day);
       const state = routeStates.get(day);
       if (!route) {
-        // Nothing to bring back: from now on the day is sent as usual.
-        if (!state) keepRouteState(day, 0, null, false);
+        // Nothing to bring back: from now on the day is sent as usual. A
+        // day this device sent before is no longer on the server (the host
+        // took the member out, which deletes the member's routes, and the
+        // member joined again): the record of what was sent is dropped, so
+        // that the route is sent again as the first version.
+        if (!state || state.rowVersion !== 0)
+          keepRouteState(day, 0, null, false);
         routeQuestions.delete(day);
         continue;
       }
@@ -1125,13 +1131,15 @@ export function createMapRouteSession(
       if (routePort && broughtIn()) {
         // Before anything is sent: what another device of the account sent
         // is not replaced by a device that has never seen it.
-        // A day this device has never sent is looked at once each time the
-        // room is live again: the route may have been sent since.
+        // The server is looked at once each time the room is live again: a
+        // day this device has never sent may have been sent since, and a
+        // day it has sent may be gone from the server (the member was taken
+        // out of the room and joined again).
         const days = sharedEventDays(source).days;
         if (restoreRequests.length) answerRequests(await compareRoutes(true));
         else if (
-          days.some((day) => !compared(day)) ||
-          (!routesChecked && days.some(neverSent))
+          days.length &&
+          (!routesChecked || days.some((day) => !compared(day)))
         )
           await compareRoutes(false);
         routesChecked = true;
