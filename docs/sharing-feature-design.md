@@ -588,6 +588,20 @@ M1の実装で決まった点（2026-12-10）:
     「1件も含まない」に当たる。その削除は送らずに止まり、roomのitemを含む内容へ戻す（backupの復元
     など）か、roomを終了するまで、再開しない。この場合も、止める対象とする（2026-12-14決定。
     対象から外すと、空のbackupを復元した場合にも、roomの全itemの削除が送られるため。実行計画9.5）。
+  - 2026-12-27に変えたこと: 共有が続いているeventへの、backupとXLSXの「同名で置換」は、保存の前に
+    断る（監査の2番、決定D1。`docs/cross-feature-consistency-audit-remediation-plan-20261227.md`）。
+    roomのitemを1件でも含むbackupで置き換えると、上の判定には当たらず、置き換えた内容がroomへ
+    送られて、ほかの人の購入の記録と、memberが追加したitemが失われていたためである。
+    - 断る対象は、端末のroom linkが`linked`で、終わった印（`ended`）の無いeventである。hostでも
+      memberでも、同じである。`event-deleted`のlinkと、終わったroomのeventは、断らない。
+      room linkを読めない間は、最後に読めたときの対象を保つ（logout中の動作は、確かめていない）。
+    - 断る所は2つある。復元のdialogは、「同名で置換」を選んだ時点で、理由を表示して、復元の
+      ボタンを押せなくする。状態の層（`useApplicationSnapshot`の`request`）は、置き換えを伴う保存
+      （`replacesEvents`）を、共有の入口（`sharingBridge.editGuard.eventReplaceBlockedReason`）へ
+      尋ね、断られたら保存しない。「別名で復元」は、断らない。
+    - これで、利用者の操作による「復元での置き換え」は、共有が続いている間は起きない。上の判定と、
+      「置き換えた後は、item IDを確かめてから再開する」の規則は、残す（品目が1件も無くなった
+      event、共有moduleが動いていない間に変わったeventなど、ほかの経路のため）。
 - renameとdeleteの保存と、room linkの付け替えは、別のdatabaseへの書込であり、1つのtransactionでは
   ない。既存databaseへの保存が確定した後に、room linkを付け替える。その間でappが止まった場合、
   room linkは古い名前を指したまま残り、次の起動で上の「item IDの一致で探して結び直す」手順に入る。
