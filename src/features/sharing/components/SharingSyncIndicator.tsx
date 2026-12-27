@@ -7,6 +7,7 @@ import {
   entrustedIconNote,
   HANDOFF_ICON_NOTE,
 } from "../domain/handoffTexts";
+import { isOwnRoomStop } from "../domain/ownRoomStop";
 import {
   describePauseFailure,
   PAUSE_CLEAR_LABEL,
@@ -482,16 +483,28 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
 
   // The room stopped while this screen was open: said once. The icon alone
   // would be easy to miss, and from here on nothing is sent or received.
+  // Two stops are not news and are not said (the icon and the panel show
+  // them all the same): a room this device is still setting up, which is
+  // followed again by itself once the setup is done, and a room this device
+  // itself is ending or leaving.
   const phase = view?.phase;
   const lastPhaseRef = React.useRef(phase);
   const onStoppedRef = React.useRef(onStopped);
   onStoppedRef.current = onStopped;
+  const stopCodeRef = React.useRef(view?.stopCode ?? null);
+  stopCodeRef.current = view?.stopCode ?? null;
+  const followedRoomId = link.roomId;
   React.useEffect(() => {
     const last = lastPhaseRef.current;
     lastPhaseRef.current = phase;
-    if (phase === "stopped" && last !== undefined && last !== "stopped")
-      onStoppedRef.current?.(SHARING_STOPPED_NOTICE);
-  }, [phase]);
+    if (phase !== "stopped" || last === undefined || last === "stopped") return;
+    if (
+      stopCodeRef.current === "room_initializing" ||
+      isOwnRoomStop(followedRoomId)
+    )
+      return;
+    onStoppedRef.current?.(SHARING_STOPPED_NOTICE);
+  }, [phase, followedRoomId]);
 
   // A notice the screen says once, at the moment it arrives. What was there
   // when the screen opened is not said again: the panel holds it.
