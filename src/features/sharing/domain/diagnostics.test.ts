@@ -123,6 +123,7 @@ const view = (patch: Partial<RoomSyncView> = {}): RoomSyncView => ({
     takenOver: new Map(),
     unanswered: [],
     dropped: [],
+    setAside: [],
     activity: {},
     openByItem: new Map([[SECRETS.itemId, [handoff("first")]]]),
     acceptedByItem: new Map(),

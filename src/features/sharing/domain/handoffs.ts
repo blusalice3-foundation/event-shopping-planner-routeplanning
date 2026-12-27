@@ -251,6 +251,21 @@ export const entrustedHolderUid = (
   return holders.get(itemId) ?? null;
 };
 
+/**
+ * The ordinary handoffs (not takeovers) whose item `uid` received and has not
+ * dealt with: accepted, and not done.
+ */
+export const receivedHeldBy = (
+  handoffs: readonly HandoffDocument[],
+  uid: string,
+): HandoffDocument[] =>
+  handoffs.filter(
+    (handoff) =>
+      handoff.kind !== "takeover" &&
+      handoff.status === "accepted" &&
+      handoffReceiverUid(handoff) === uid,
+  );
+
 /** The accounts a handoff names: the holder, the taker, whoever answered. */
 export const handoffParties = (handoff: HandoffDocument): string[] => [
   ...new Set(
@@ -721,6 +736,15 @@ export interface RoomHandoffView {
    */
   dropped: readonly HandoffDocument[];
   /**
+   * The items this account received by an ordinary handoff that this device's
+   * execute list holds no longer, while nothing of them is dealt with: the
+   * user took them out, and nobody goes for them now. The user is asked
+   * whether the trust ends (the giver can then hand the item over again) or
+   * the item comes back into the list. Also from the server's list while it
+   * is not reached; empty before it was.
+   */
+  setAside: readonly HandoffDocument[];
+  /**
    * By day this account is marked as paused for: how often its user changed
    * a purchase state or the execute list of that day, or made a step of a
    * handoff, since the mark was seen (SHR-TAKE-005). Only days with a count.
@@ -756,6 +780,7 @@ export const NO_PAUSED_REMAINING: readonly PausedRemaining[] = [];
 /** Nothing to ask about: the same list every time. */
 export const NO_UNANSWERED: readonly HandoffDocument[] = [];
 export const NO_DROPPED: readonly HandoffDocument[] = [];
+export const NO_SET_ASIDE: readonly HandoffDocument[] = [];
 export const NO_ACTIVITY: Readonly<Record<string, number>> = {};
 
 /** The two codes a refused step of a handoff is told apart by. */

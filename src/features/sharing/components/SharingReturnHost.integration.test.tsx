@@ -47,6 +47,15 @@ import {
 import { SHARED_SEND_DELAY_MS } from "../data/sharingMapRouteSync";
 import { PLACEMENT_BATCH_MS } from "../data/sharingSync";
 import { handoffIdOf, type HandoffDocument } from "../domain/handoffs";
+import {
+  ENTRUSTED_ASIDE_LEAD_TEXT,
+  ENTRUSTED_ASIDE_OFFLINE_TEXT,
+  ENTRUSTED_ASIDE_ROW_TEXT,
+  ENTRUSTED_ASIDE_TITLE,
+  entrustedAsideFinishedText,
+  entrustedAsideFromText,
+  entrustedAsidePutBackText,
+} from "../domain/handoffTexts";
 import { pauseOfDay } from "../domain/pauses";
 import { PAUSE_OFFLINE_NOTE, pauseClearDoneText } from "../domain/pauseTexts";
 import { SharingServerError } from "../domain/serverErrors";
@@ -750,6 +759,151 @@ describe("giving back from the items held in trust (SHR-TAKE-021)", () => {
         "button",
         { name: takeoverGiveBackLabel(HOLDER, 1) },
       ),
+    ).toBeInTheDocument();
+  });
+});
+
+// 監査 2026-12-27（2回目）の4番（D2：案A）：通常の受け渡しで受け取ったアイテムを、
+// 実行リストから外した時の質問。「受託を終える」「実行リストへ戻す」「後で決める」。
+describe("an item that was received and is taken out of the list", () => {
+  const A_ID = handoffIdOf("host", "a");
+  /** The host gave `a` to the member, who accepted; the member's screen. */
+  const received = async (): Promise<void> => {
+    await act(async () => {
+      await host.sync.proposeHandoff(ROOM_ID, {
+        kind: "give",
+        itemId: "a",
+        dayKey: DAY,
+        takerUid: "member",
+      });
+    });
+    await settleAll();
+    await act(async () => {
+      await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    });
+    await settleAll();
+    render(<Screen target={member} uid="member" />);
+    await settleAll();
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  };
+  const aside = async (): Promise<HTMLElement> => {
+    await received();
+    act(() => setList(member, ["c"]));
+    await settleAll();
+    return screen.getByRole("dialog", { name: ENTRUSTED_ASIDE_TITLE });
+  };
+  const hostWasTold = (): string[] =>
+    host.sync
+      .getState()
+      .notices.filter((notice) => notice.text.includes("の受託を終えました"))
+      .map((notice) => notice.text);
+
+  it("is asked about, with whom it is from, and ends the trust with the one answer", async () => {
+    const dialog = await aside();
+    expect(dialog).toHaveTextContent(ENTRUSTED_ASIDE_LEAD_TEXT);
+    expect(dialog).toHaveTextContent(entrustedAsideFromText(HOLDER, 1));
+    expect(dialog.querySelector('[data-item-id="a"]')).not.toBeNull();
+    expect(await violations()).toEqual([]);
+    // Nothing is written before the answer.
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "accepted" });
+
+    await press(screen.getByTestId("sharing-entrusted-aside-finish"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "done" });
+    expect(listOf(member)).toEqual(["c"]);
+    expect(said).toEqual([entrustedAsideFinishedText(1)]);
+    // The giver is told that nobody goes for the item now.
+    expect(hostWasTold()).toHaveLength(1);
+  });
+
+  it("comes into the list again with the other answer, and stays held in trust", async () => {
+    await aside();
+
+    await press(screen.getByTestId("sharing-entrusted-aside-put-back"));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "accepted",
+      rowVersion: 2,
+    });
+    expect(said).toEqual([entrustedAsidePutBackText(1)]);
+    expect(hostWasTold()).toEqual([]);
+  });
+
+  it("can be put off: the window of the items held in trust then says what can be done", async () => {
+    const dialog = await aside();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await settleAll();
+    await wait();
+    // Not asked again for the same item.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(listOf(member)).toEqual(["c"]);
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "accepted" });
+
+    act(() => requestEntrustedWindow({ roomId: ROOM_ID }));
+    await settleAll();
+    const entrusted = screen.getByTestId("sharing-entrusted-window");
+    expect(
+      within(entrusted).getByTestId("sharing-entrusted-aside-row"),
+    ).toHaveTextContent(ENTRUSTED_ASIDE_ROW_TEXT);
+    // Out of the list there is no place to decide.
+    expect(
+      entrusted.querySelector(
+        '[data-item-id="a"] [data-entrusted-action="place"]',
+      ),
+    ).toBeNull();
+
+    await press(
+      entrusted.querySelector(
+        '[data-item-id="a"] [data-entrusted-action="put-back"]',
+      ),
+    );
+
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(screen.queryByTestId("sharing-entrusted-aside-row")).toBeNull();
+    expect(
+      screen
+        .getByTestId("sharing-entrusted-window")
+        .querySelector('[data-item-id="a"] [data-entrusted-action="place"]'),
+    ).not.toBeNull();
+  });
+
+  it("can only be put back or put off while the server is not reached", async () => {
+    await received();
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    await settleAll();
+    act(() => setList(member, ["c"]));
+    await settleAll();
+
+    const dialog = screen.getByRole("dialog", { name: ENTRUSTED_ASIDE_TITLE });
+    expect(dialog).toHaveTextContent(ENTRUSTED_ASIDE_OFFLINE_TEXT);
+    const finish = screen.getByTestId("sharing-entrusted-aside-finish");
+    expect(finish).toHaveAttribute("aria-disabled", "true");
+    await press(finish);
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "accepted" });
+
+    await press(screen.getByTestId("sharing-entrusted-aside-put-back"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(listOf(member)).toEqual(["c", "a"]);
+  });
+
+  it("waits until the user's operation on the lists is over", async () => {
+    await received();
+    operating = true;
+    act(() => setList(member, ["c"]));
+    await settleAll();
+    await wait();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    operating = false;
+    await wait();
+    expect(
+      screen.getByRole("dialog", { name: ENTRUSTED_ASIDE_TITLE }),
     ).toBeInTheDocument();
   });
 });

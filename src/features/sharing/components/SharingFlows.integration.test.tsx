@@ -1196,6 +1196,7 @@ describe("leaving a room on this device", () => {
           takenOver: new Map(),
           unanswered: [],
           dropped: [],
+          setAside: [],
           activity: {},
           people: new Map(),
           refused: { handoff_already_settled: 0, handoff_target_gone: 0 },

@@ -9,6 +9,9 @@ import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
 import type { HandoffDocument } from "../domain/handoffs";
 import {
   describeHandoffFailure,
+  ENTRUSTED_ASIDE_PUT_BACK_LABEL,
+  ENTRUSTED_ASIDE_PUT_BACK_PARTLY_TEXT,
+  ENTRUSTED_ASIDE_ROW_TEXT,
   ENTRUSTED_FINISH_HINT_TEXT,
   ENTRUSTED_FINISH_LABEL,
   ENTRUSTED_GIVE_LABEL,
@@ -294,6 +297,7 @@ function EntrustedWindow({
   roomId,
   entrusted,
   leaving,
+  aside,
   kept,
   names,
   items,
@@ -304,6 +308,11 @@ function EntrustedWindow({
   roomId: string;
   entrusted: readonly HandoffDocument[];
   leaving: ReadonlySet<string>;
+  /**
+   * By handoff: the items received by an ordinary handoff that the user took
+   * out of the execute list. Their row says what can be done.
+   */
+  aside: ReadonlySet<string>;
   kept: boolean;
   names: Parameters<typeof handoffMemberName>[0];
   items: ReadonlyMap<string, ShoppingItem>;
@@ -389,6 +398,25 @@ function EntrustedWindow({
       .then(
         () => null,
         (error: unknown) => describeHandoffFailure(error, "done", names),
+      )
+      .then((text) => {
+        if (!alive.current) return;
+        setBusy(null);
+        setFailure(text);
+      });
+  };
+
+  /** An item that was taken out of the execute list comes into it again. */
+  const putBack = (handoff: HandoffDocument): void => {
+    if (busy !== null) return;
+    setSaid(null);
+    setBusy(handoff.handoffId);
+    setFailure(null);
+    void bridge
+      .putBackTakeovers(roomId, [handoff.handoffId])
+      .then(
+        (whole) => (whole ? null : ENTRUSTED_ASIDE_PUT_BACK_PARTLY_TEXT),
+        (error: unknown) => describeHandoffFailure(error, null, names),
       )
       .then((text) => {
         if (!alive.current) return;
@@ -530,8 +558,29 @@ function EntrustedWindow({
                             {ENTRUSTED_LEAVING_TEXT}
                           </p>
                         )}
+                        {aside.has(handoff.handoffId) && (
+                          <p
+                            className="m-0 mt-1 text-xs font-bold"
+                            data-testid="sharing-entrusted-aside-row"
+                          >
+                            {ENTRUSTED_ASIDE_ROW_TEXT}
+                          </p>
+                        )}
                         <div className="mt-1 flex flex-wrap justify-end gap-2">
-                          {item && (
+                          {item && aside.has(handoff.handoffId) && (
+                            <button
+                              type="button"
+                              className={buttonClass}
+                              aria-disabled={busy !== null}
+                              data-entrusted-action="put-back"
+                              onClick={() => putBack(handoff)}
+                            >
+                              {ENTRUSTED_ASIDE_PUT_BACK_LABEL}
+                              {hidden}
+                            </button>
+                          )}
+                          {/* Out of the list there is no place to decide. */}
+                          {item && !aside.has(handoff.handoffId) && (
                             <button
                               type="button"
                               className={buttonClass}
@@ -645,6 +694,11 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
     (day: string) => readPlaces(eventName, day),
     [readPlaces, eventName],
   );
+  const aside = React.useMemo(
+    () =>
+      new Set((handoffs?.setAside ?? []).map((handoff) => handoff.handoffId)),
+    [handoffs?.setAside],
+  );
   const windowOpen = requests.window?.roomId === roomId;
   const place = requests.place?.roomId === roomId ? requests.place : null;
   const takeover =
@@ -657,6 +711,7 @@ const SharingEntrustedHost: React.FC<SharingEntrustedHostProps> = ({
           roomId={roomId}
           entrusted={handoffs?.entrusted ?? []}
           leaving={handoffs?.leaving ?? NONE_LEAVING}
+          aside={aside}
           kept={handoffs !== null && handoffs.source === "kept"}
           names={handoffs?.people ?? new Map()}
           items={byId}

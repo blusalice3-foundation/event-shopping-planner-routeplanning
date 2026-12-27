@@ -258,6 +258,61 @@ export function handoffNoticesBetween(
   return notices;
 }
 
+/**
+ * The receiver ended the trust of an item that is in nobody's execute list
+ * (it took the item out and chose "受託を終える"): what the giver is told.
+ */
+export const handoffEndedUnheldText = (
+  receiver: string,
+  label: string,
+): string =>
+  `${receiver}が、「${label}」の受託を終えました。${receiver}の実行リストには入っていません。回るときは、あなたの実行リストへ入れ直すか、別のメンバーへ渡してください。`;
+
+/**
+ * What `uid` is told about the items it handed over whose trust ended between
+ * two lists (accepted, then done) while nobody goes for them: `unheld` says
+ * so for a handoff and its receiver. Also said on the screen: the item is the
+ * giver's to look after again. A handoff counts once for each version.
+ */
+export function handoffEndedUnheldNoticesBetween(
+  previous: readonly HandoffDocument[] | null,
+  next: readonly HandoffDocument[],
+  uid: string,
+  names: HandoffNames,
+  labelOf: (itemId: string) => string,
+  unheld: (handoff: HandoffDocument, receiverUid: string) => boolean,
+): HandoffNotice[] {
+  if (!previous) return [];
+  const before = new Map(previous.map((entry) => [entry.handoffId, entry]));
+  const notices: HandoffNotice[] = [];
+  for (const handoff of next) {
+    if (
+      handoff.kind === "takeover" ||
+      handoff.status !== "done" ||
+      handoff.holderUid !== uid
+    )
+      continue;
+    const last = before.get(handoff.handoffId);
+    if (
+      !last ||
+      last.status !== "accepted" ||
+      last.rowVersion >= handoff.rowVersion
+    )
+      continue;
+    const receiverUid = handoffReceiverUid(handoff);
+    if (receiverUid === null || receiverUid === uid) continue;
+    if (!unheld(handoff, receiverUid)) continue;
+    notices.push({
+      announce: true,
+      text: handoffEndedUnheldText(
+        handoffMemberName(names, receiverUid),
+        labelOf(handoff.itemId),
+      ),
+    });
+  }
+  return notices;
+}
+
 // What a member who stayed is told when the other side of a handoff left the
 // room or was taken out of it (SHR-DEC-131; the user chose the texts on
 // 2026-12-19).
@@ -408,6 +463,36 @@ export const ENTRUSTED_MISSING_TEXT =
   "このアイテムは、この端末のイベントに見つかりません。";
 export const ENTRUSTED_KEPT_TEXT =
   "購入状態を変えて一覧から外れたことは、つながった後に、メンバーへ伝わります。";
+
+// ── 受け取ったアイテムを、実行リストから外したとき ─────────────────────
+//
+// Second audit of 2026-12-27, item 4 (D2: plan A): an item received by a
+// handoff that its receiver takes out of the execute list is in nobody's
+// list. The receiver is asked what becomes of it.
+
+export const ENTRUSTED_ASIDE_TITLE =
+  "受け取ったアイテムが、実行リストから外れています";
+export const ENTRUSTED_ASIDE_LEAD_TEXT =
+  "受け取ったアイテムを実行リストから外すと、誰も回らなくなります。回らないときは「受託を終える」を、回るときは「実行リストへ戻す」を選んでください。";
+export const entrustedAsideFromText = (giver: string, count: number): string =>
+  `${giver}から受け取ったアイテム（${count}件）`;
+export const ENTRUSTED_ASIDE_FINISH_NOTE =
+  "「受託を終える」を選ぶと、渡した人の画面に知らせが出て、渡した人が、自分で回るか、別のメンバーへ渡し直せるようになります。";
+export const ENTRUSTED_ASIDE_PUT_BACK_LABEL = "実行リストへ戻す";
+export const ENTRUSTED_ASIDE_LATER_LABEL = "後で決める";
+export const ENTRUSTED_ASIDE_OFFLINE_TEXT =
+  "通信できないため、いまは受託を終えられません。「実行リストへ戻す」は選べます。";
+export const entrustedAsideFinishedText = (count: number): string =>
+  `${count}件の受託を終えました。`;
+export const entrustedAsideFinishFailedText = (count: number): string =>
+  `${count}件は、受託を終えられませんでした。`;
+export const entrustedAsidePutBackText = (count: number): string =>
+  `${count}件を、実行リストへ戻しました。`;
+export const ENTRUSTED_ASIDE_PUT_BACK_PARTLY_TEXT =
+  "実行リストへ戻せなかったアイテムがあります。もう一度、試してください。";
+/** On a row of the items held in trust whose item is out of the list. */
+export const ENTRUSTED_ASIDE_ROW_TEXT =
+  "実行リストから外れています。回るときは「実行リストへ戻す」を、回らないときは「受託を終える」を押してください。";
 
 // ── 位置を決める画面 (SHR-HAND-007, SHR-HAND-008; design 19.5) ─────────
 

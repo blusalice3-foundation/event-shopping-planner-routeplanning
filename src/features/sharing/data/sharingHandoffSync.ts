@@ -29,7 +29,9 @@ import {
   NO_ACTIVITY,
   NO_DROPPED,
   NO_PAUSED_REMAINING,
+  NO_SET_ASIDE,
   NO_UNANSWERED,
+  receivedHeldBy,
   purchaseDealsWithItem,
   purchaseStateSettlesItem,
   HANDOFF_DAY_NOT_SHARED_TEXT,
@@ -62,6 +64,7 @@ import {
 import {
   handoffAddedText,
   handoffDepartureNotices,
+  handoffEndedUnheldNoticesBetween,
   handoffNoticesBetween,
   handoffRemovedText,
 } from "../domain/handoffTexts";
@@ -347,12 +350,14 @@ const signatureOf = (
   dropped: readonly HandoffDocument[] = NO_DROPPED,
   activity: Readonly<Record<string, number>> = NO_ACTIVITY,
   marks: readonly string[] = NO_MARKS,
+  setAside: readonly HandoffDocument[] = NO_SET_ASIDE,
 ): string =>
   JSON.stringify([
     source,
     marks,
     unanswered.map((handoff) => handoff.handoffId),
     dropped.map((handoff) => handoff.handoffId),
+    setAside.map((handoff) => handoff.handoffId),
     activity,
     paused.map((entry) => [
       entry.memberUid,
@@ -692,33 +697,57 @@ export function createHandoffSession(
    * this account took over (what a list is put back to; SHR-TAKE-018).
    */
   const heldLists = new Map<string, readonly string[]>();
-  let lastDropped: readonly HandoffDocument[] = NO_DROPPED;
+  /** What the user took out of the list: taken over, and received. */
+  interface TakenOut {
+    dropped: readonly HandoffDocument[];
+    setAside: readonly HandoffDocument[];
+  }
+  const NOTHING_OUT: TakenOut = { dropped: NO_DROPPED, setAside: NO_SET_ASIDE };
+  let lastOut: TakenOut = NOTHING_OUT;
   /**
-   * The items this account took over that its list holds no longer, with
-   * nothing of them dealt with: the user took them out.
+   * The items this account took over (`dropped`) or received by an ordinary
+   * handoff (`setAside`) that its list holds no longer, with nothing of them
+   * dealt with: the user took them out.
    */
-  const droppedOf = (
-    usable: readonly HandoffDocument[],
-  ): readonly HandoffDocument[] => {
-    if (!recordRead) return NO_DROPPED;
+  const takenOutOf = (usable: readonly HandoffDocument[]): TakenOut => {
+    if (!recordRead) return NOTHING_OUT;
     // While a list is being changed by this session, what was found stands.
-    if (moving || ownWrites > 0) return lastDropped;
-    const held = takeoversHeldBy(usable, uid).filter(
+    if (moving || ownWrites > 0) return lastOut;
+    const inList = (handoff: HandoffDocument): boolean =>
+      record.finishing?.[handoff.handoffId] !== handoff.rowVersion &&
+      room.routeCompared(handoff.dayKey) &&
+      room.hasItem(handoff.itemId) &&
+      !settled(handoff.itemId);
+    const takeovers = takeoversHeldBy(usable, uid).filter(
       (handoff) =>
         !placing.has(handoff.handoffId) &&
         !returning.has(handoff.handoffId) &&
         // This device has put the item into its list.
         (record.applied[handoff.handoffId] ?? 0) >=
           handoff.rowVersion - (handoff.holderKept ? 1 : 0) &&
-        record.finishing?.[handoff.handoffId] !== handoff.rowVersion &&
-        room.routeCompared(handoff.dayKey) &&
-        room.hasItem(handoff.itemId) &&
-        !settled(handoff.itemId),
+        inList(handoff),
     );
-    const out = held.filter(
-      (handoff) => room.holds(uid, handoff.dayKey, handoff.itemId) === false,
+    // This device's own change of the list for the handoff is still to come.
+    const due = new Set(
+      dueHandoffMoves(usable, uid, record.applied).map(
+        (move) => move.handoffId,
+      ),
     );
-    const outDays = new Set(out.map((handoff) => handoff.dayKey));
+    const received = receivedHeldBy(usable, uid).filter(
+      (handoff) =>
+        !due.has(handoff.handoffId) &&
+        // A change of the purchase state that is not judged yet may end it.
+        !unsettled.has(handoff.itemId) &&
+        inList(handoff),
+    );
+    const out = (handoff: HandoffDocument): boolean =>
+      room.holds(uid, handoff.dayKey, handoff.itemId) === false;
+    const dropped = takeovers.filter(out);
+    const setAside = received.filter(out);
+    const held = [...takeovers, ...received];
+    const outDays = new Set(
+      [...dropped, ...setAside].map((handoff) => handoff.dayKey),
+    );
     const days = new Set(held.map((handoff) => handoff.dayKey));
     for (const day of [...heldLists.keys()])
       if (!days.has(day)) heldLists.delete(day);
@@ -727,8 +756,14 @@ export function createHandoffSession(
       const list = room.routeItems(uid, day);
       if (list) heldLists.set(day, list);
     }
-    lastDropped = out.length ? out : NO_DROPPED;
-    return lastDropped;
+    lastOut =
+      dropped.length || setAside.length
+        ? {
+            dropped: dropped.length ? dropped : NO_DROPPED,
+            setAside: setAside.length ? setAside : NO_SET_ASIDE,
+          }
+        : NOTHING_OUT;
+    return lastOut;
   };
 
   /**
@@ -1156,7 +1191,7 @@ export function createHandoffSession(
       const leaving = leavingOf(lists.entrusted);
       const paused = live ? pausedOf(usable) : NO_PAUSED_REMAINING;
       const unanswered = live ? unansweredOf(usable) : NO_UNANSWERED;
-      const dropped = droppedOf(usable);
+      const { dropped, setAside } = takenOutOf(usable);
       trackOwnPauses();
       const activity = activityOf();
       text = signatureOf(
@@ -1171,6 +1206,7 @@ export function createHandoffSession(
         dropped,
         activity,
         marks,
+        setAside,
       );
       if (text !== currentText)
         next = {
@@ -1180,6 +1216,7 @@ export function createHandoffSession(
           paused,
           unanswered,
           dropped,
+          setAside,
           activity,
           leaving,
           people: names,
@@ -1192,6 +1229,20 @@ export function createHandoffSession(
           uid,
           names,
           room.itemLabel,
+        ))
+          room.notify(notice.text, notice.announce);
+        // The receiver ended a trust with the item in nobody's list: the
+        // giver is told, and can go for it or hand it over again.
+        for (const notice of handoffEndedUnheldNoticesBetween(
+          told,
+          usable,
+          uid,
+          names,
+          room.itemLabel,
+          (handoff, receiverUid) =>
+            !settled(handoff.itemId) &&
+            room.holds(receiverUid, handoff.dayKey, handoff.itemId) === false &&
+            room.holds(uid, handoff.dayKey, handoff.itemId) !== true,
         ))
           room.notify(notice.text, notice.announce);
         const aboutTakeovers = takeoverNoticesBetween(
@@ -1271,6 +1322,7 @@ export function createHandoffSession(
           paused: NO_PAUSED_REMAINING,
           unanswered: NO_UNANSWERED,
           dropped: NO_DROPPED,
+          setAside: NO_SET_ASIDE,
           activity: NO_ACTIVITY,
           leaving,
           people: new Map(
@@ -1428,7 +1480,7 @@ export function createHandoffSession(
       pausedDays.clear();
       heldLists.clear();
       returning.clear();
-      lastDropped = NO_DROPPED;
+      lastOut = NOTHING_OUT;
       vanished.clear();
       record = { uid, applied: {}, copy: null };
       storedText = null;
@@ -1735,9 +1787,11 @@ export function createHandoffSession(
     },
     async putBack(handoffIds) {
       const ids = new Set(handoffIds);
-      const targets = takeoversHeldBy(readable(), uid).filter((handoff) =>
-        ids.has(handoff.handoffId),
-      );
+      // What this account took over, and what it received by a handoff.
+      const targets = [
+        ...takeoversHeldBy(readable(), uid),
+        ...receivedHeldBy(readable(), uid),
+      ].filter((handoff) => ids.has(handoff.handoffId));
       if (!routes || !targets.length) return targets.length === 0;
       let whole = true;
       for (const dayKey of new Set(targets.map((handoff) => handoff.dayKey))) {
