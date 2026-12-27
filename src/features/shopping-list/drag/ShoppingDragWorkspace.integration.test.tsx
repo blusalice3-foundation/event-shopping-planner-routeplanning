@@ -703,6 +703,142 @@ describe("execution placement movement units", () => {
   });
 });
 
+// 監査 2026-12-27 の8番（D3：案A）：実行列で選んだ、ホール・優先度の違う
+// アイテムは、候補列へはドラッグで戻せる（「実行列から戻す」のボタンと同じ）。
+// 実行列の中へ落とす場合は、今までどおり断る。
+describe("a selection of different priorities dragged out of the execute column", () => {
+  const h1 = item("h1", "03a", { priorityLevel: "highest" });
+  const mixed = () => {
+    const onMove = vi.fn();
+    const view = render(
+      <Harness
+        grouped
+        onMove={onMove}
+        selectedIds={new Set(["a1", "h1"])}
+        initialExecute={[h1, a1, a2]}
+      />,
+    );
+    const root = (column: string) =>
+      view.container.querySelector<HTMLElement>(
+        `[data-shopping-drag-column="${column}"]`,
+      )!;
+    const row = (id: string) =>
+      view.container.querySelector<HTMLElement>(
+        `[data-item-id="${id}"]:not([data-space-group-key])`,
+      )!;
+    const transfer = { setData: vi.fn(), getData: () => "execute" };
+    const rejection = () =>
+      document.querySelector("[data-shopping-placement-rejection]")
+        ?.textContent ?? "";
+    return { view, onMove, root, row, transfer, rejection };
+  };
+
+  it.each(["native", "touch"] as const)(
+    "goes back to the candidates, as the button does: %s",
+    async (input) => {
+      const s = mixed();
+      vi.stubGlobal("scrollBy", vi.fn());
+      if (input === "native") {
+        fireEvent.dragStart(s.row("a1"), { dataTransfer: s.transfer });
+        // The drag is not refused when it starts: it may end on the candidates.
+        expect(s.rejection()).toBe("");
+        fireEvent.dragOver(s.root("candidate"), {
+          clientY: 400,
+          clientX: 10,
+          dataTransfer: s.transfer,
+        });
+      } else {
+        vi.useFakeTimers();
+        fireEvent.touchStart(s.row("a1"), {
+          touches: [{ clientX: 80, clientY: 160 }],
+        });
+        act(() => vi.advanceTimersByTime(250));
+        expect(s.rejection()).toBe("");
+        Object.defineProperty(document, "elementFromPoint", {
+          configurable: true,
+          value: () => s.root("candidate"),
+        });
+        fireEvent.touchMove(s.row("a1"), {
+          touches: [{ clientX: 10, clientY: 400 }],
+        });
+      }
+      const status = s
+        .root("candidate")
+        .querySelector<HTMLElement>("[data-shopping-drag-status]");
+      expect(status?.dataset.shoppingDragStatus).toBe("accepted");
+      expect(status?.textContent).toContain("候補列へ戻します");
+      if (input === "native")
+        fireEvent.drop(s.root("candidate"), { dataTransfer: s.transfer });
+      else fireEvent.touchEnd(s.row("a1"));
+      if (input === "touch") vi.useRealTimers();
+
+      expect(s.onMove).toHaveBeenCalledOnce();
+      expect(s.onMove.mock.calls[0].slice(0, 4)).toEqual([
+        "a1",
+        "__END_OF_LIST__",
+        "candidate",
+        "execute",
+      ]);
+      expect(s.rejection()).toBe("");
+      // Both chosen items left the execute column; the space of a1 went with it.
+      await waitFor(() =>
+        expect(
+          [...s.root("execute").querySelectorAll("[data-item-id]")].map(
+            (element) => (element as HTMLElement).dataset.itemId,
+          ),
+        ).toEqual([]),
+      );
+      expect(
+        new Set(
+          [...s.root("candidate").querySelectorAll("[data-item-id]")].map(
+            (element) => (element as HTMLElement).dataset.itemId,
+          ),
+        ),
+      ).toEqual(new Set(["a1", "a2", "h1", "x1", "x2"]));
+    },
+  );
+
+  it("is still refused inside the execute column, with the reason", () => {
+    const s = mixed();
+    fireEvent.dragStart(s.row("a1"), { dataTransfer: s.transfer });
+    dragOver(s.row("a2"), 250, s.transfer);
+    const status = s
+      .root("execute")
+      .querySelector<HTMLElement>("[data-shopping-drag-status]");
+    expect(status?.dataset.shoppingDragStatus).toBe("rejected");
+    expect(status?.textContent).toContain("異なるホール・優先度");
+    fireEvent.drop(s.row("a2"), { dataTransfer: s.transfer });
+    expect(s.onMove).not.toHaveBeenCalled();
+    expect(s.rejection()).toContain("異なるホール・優先度");
+  });
+
+  it("shows the refusal over the execute column and the acceptance over the candidates in one drag", () => {
+    const s = mixed();
+    fireEvent.dragStart(s.row("a1"), { dataTransfer: s.transfer });
+    dragOver(s.row("a2"), 250, s.transfer);
+    expect(
+      s
+        .root("execute")
+        .querySelector<HTMLElement>("[data-shopping-drag-status]")?.dataset
+        .shoppingDragStatus,
+    ).toBe("rejected");
+    fireEvent.dragOver(s.root("candidate"), {
+      clientY: 400,
+      clientX: 10,
+      dataTransfer: s.transfer,
+    });
+    expect(
+      s.root("execute").querySelector("[data-shopping-drag-status]"),
+    ).toBeNull();
+    expect(
+      s
+        .root("candidate")
+        .querySelector<HTMLElement>("[data-shopping-drag-status]")?.dataset
+        .shoppingDragStatus,
+    ).toBe("accepted");
+  });
+});
+
 describe("placement guidance and release validation", () => {
   it.each(["native", "touch"] as const)(
     "does not reorder candidate books inside the candidate column: %s",

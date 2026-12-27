@@ -375,13 +375,9 @@ export function computeMoveItem(params: {
         }
       }
 
-      if (
-        itemsToMove.length === 0 ||
-        !itemsToMove.every((item) =>
-          isSameExecutionPlacementGroup(itemsToMove[0], item, { allItems }),
-        )
-      )
-        return {};
+      // 候補列には、ホール順の中の位置が無い。ホール・優先度の違うアイテムを
+      // まとめて戻すことを、断らない（「実行列から戻す」のボタンと同じ）。
+      if (itemsToMove.length === 0) return {};
 
       const itemIdsToMove = itemsToMove.map((item) => item.id);
 
