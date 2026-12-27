@@ -237,7 +237,10 @@ describe("a device that took the room in", () => {
     expect(listOf(second)).toEqual(["c", "b"]);
   });
 
-  it("looks at the server once, and not again after a reload", async () => {
+  // 外された後に参加し直した端末の回る順番を送り直すため、始めるたびに1回、
+  // サーバーの一覧を読む（監査 2026-12-27 の6番）。読むだけで、取り込みも
+  // 送り直しもしない。
+  it("looks at the server once for each start, and takes nothing in after a reload", async () => {
     await lostDevice();
     const lists = calls("member listRoutes");
     const second = member();
@@ -250,7 +253,8 @@ describe("a device that took the room in", () => {
     await settleSend();
     const source = second.source();
     second.sync.stop();
-    createSyncDevice(world, clock, {
+    const puts = calls("member putRoute");
+    const reloaded = createSyncDevice(world, clock, {
       uid: "member",
       role: "member",
       items: second.items(),
@@ -267,7 +271,23 @@ describe("a device that took the room in", () => {
       },
     });
     await settleSend();
-    expect(calls("member listRoutes")).toBe(lists + 1);
+    expect(calls("member listRoutes")).toBe(lists + 2);
+    expect(reloaded.routesTaken).toEqual([]);
+    expect(listOf(reloaded)).toEqual(["a"]);
+    expect(calls("member putRoute")).toBe(puts);
+    expect(reloaded.room().routes).toMatchObject({
+      unsent: false,
+      problem: null,
+      restoreDays: [],
+    });
+
+    // 開いたままの変更では、読み直さない。
+    reloaded.save((draft) => {
+      draft.executeModeItems[EVENT_NAME] = { [DAY]: ["a", "b"] };
+    });
+    await settleSend();
+    expect((await routeOf("member"))?.itemIds).toEqual(["a", "b"]);
+    expect(calls("member listRoutes")).toBe(lists + 2);
   });
 
   it("reads nothing more when the room holds no route of the account", async () => {
@@ -335,7 +355,7 @@ describe("a device with a list of its own", () => {
     const second = attached();
     await settleSend();
 
-    await second.sync.answerRouteRestore(ROOM_ID, "server");
+    await second.sync.answerRouteRestore(ROOM_ID, DAY, "server");
     await settleSend();
 
     expect(listOf(second)).toEqual(["c", "a"]);
@@ -350,7 +370,7 @@ describe("a device with a list of its own", () => {
     const second = attached();
     await settleSend();
 
-    await second.sync.answerRouteRestore(ROOM_ID, "device");
+    await second.sync.answerRouteRestore(ROOM_ID, DAY, "device");
     await settleSend();
 
     expect(listOf(second)).toEqual(["b"]);
@@ -402,6 +422,255 @@ describe("a device with a list of its own", () => {
   });
 });
 
+// 質問は、日ごとに答える（2026-12-25。利用者の指定。SHR-DEC-041 を改めた）。1つの日への答えは、
+// ほかの日の実行列と route を変えない。質問には、server と端末の件数を添える。
+describe("the question about routes of more than one day", () => {
+  const DAY2 = "2日目";
+  const TWO_DAYS: ShoppingItem[] = [
+    ...ITEMS,
+    shoppingItem("d", { number: "03a", eventDate: DAY2 }),
+    shoppingItem("e", { number: "03b", eventDate: DAY2 }),
+    shoppingItem("f", { number: "04a", eventDate: DAY2 }),
+  ];
+  const bothDays = (): EventConsistencyV1 => {
+    const base = consistency();
+    return {
+      ...base,
+      days: { ...base.days, [DAY2]: { ...base.days[DAY], maps: {} } },
+    };
+  };
+  const device = (
+    uid: "host" | "member",
+    lists: Record<string, string[]>,
+  ): SyncDevice =>
+    createSyncDevice(world, clock, {
+      uid,
+      role: uid,
+      items: TWO_DAYS,
+      shared:
+        uid === "host"
+          ? { ...HOST_STORES(), consistency: bothDays() }
+          : { executeModeItems: lists },
+    });
+  const routeOn = async (day: string): Promise<RouteDocument | undefined> =>
+    world.routes
+      .get(ROOM_ID)
+      ?.get("member")
+      ?.get(await routeDayId(day));
+  const listOn = (of: SyncDevice, day: string): readonly string[] =>
+    of.source().executeModeItems[day] ?? [];
+
+  /**
+   * A first device of the member sent a route of both days and was lost; a
+   * second one holds other lists of both days.
+   */
+  const twoQuestions = async (): Promise<SyncDevice> => {
+    world = createFakeSharingWorld(clock.now);
+    seedRoom(world, TWO_DAYS, ["member"]);
+    device("host", {});
+    const first = device("member", { [DAY]: ["c", "a"], [DAY2]: ["f", "d"] });
+    await settleSend();
+    first.sync.stop();
+    expect((await routeOn(DAY))?.itemIds).toEqual(["c", "a"]);
+    expect((await routeOn(DAY2))?.itemIds).toEqual(["f", "d"]);
+    const second = device("member", { [DAY]: ["b"], [DAY2]: ["e", "d", "f"] });
+    await settleSend();
+    return second;
+  };
+
+  it("asks about each day, with the number of items on both sides", async () => {
+    const second = await twoQuestions();
+    expect(second.room().routes).toMatchObject({
+      restoreDays: [DAY, DAY2],
+      restoreCounts: {
+        [DAY]: { server: 2, device: 1 },
+        [DAY2]: { server: 2, device: 3 },
+      },
+    });
+  });
+
+  it("takes the server's route of the answered day only", async () => {
+    const second = await twoQuestions();
+    const puts = calls("member putRoute");
+
+    await second.sync.answerRouteRestore(ROOM_ID, DAY2, "server");
+    await settleSend();
+
+    expect(listOn(second, DAY2)).toEqual(["f", "d"]);
+    // The other day is still asked about: neither side of it has changed.
+    expect(listOn(second, DAY)).toEqual(["b"]);
+    expect((await routeOn(DAY))?.itemIds).toEqual(["c", "a"]);
+    expect(calls("member putRoute")).toBe(puts);
+    expect(second.room().routes).toMatchObject({
+      restoreDays: [DAY],
+      restoreCounts: { [DAY]: { server: 2, device: 1 } },
+    });
+  });
+
+  it("answers the days one by one, each its own way", async () => {
+    const second = await twoQuestions();
+
+    await second.sync.answerRouteRestore(ROOM_ID, DAY, "device");
+    await settleSend();
+    expect((await routeOn(DAY))?.itemIds).toEqual(["b"]);
+    expect((await routeOn(DAY2))?.itemIds).toEqual(["f", "d"]);
+    expect(second.room().routes?.restoreDays).toEqual([DAY2]);
+
+    await second.sync.answerRouteRestore(ROOM_ID, DAY2, "server");
+    await settleSend();
+    expect(listOn(second, DAY)).toEqual(["b"]);
+    expect(listOn(second, DAY2)).toEqual(["f", "d"]);
+    expect((await routeOn(DAY))?.itemIds).toEqual(["b"]);
+    expect((await routeOn(DAY2))?.itemIds).toEqual(["f", "d"]);
+    expect(second.room().routes).toMatchObject({
+      restoreDays: [],
+      restoreCounts: {},
+      unsent: false,
+    });
+  });
+
+  it("follows the device's list while the question is open", async () => {
+    const second = await twoQuestions();
+    second.save((draft) => {
+      draft.executeModeItems[EVENT_NAME] = {
+        [DAY]: ["b", "a", "c"],
+        [DAY2]: ["e", "d", "f"],
+      };
+    });
+    await settleSend();
+    expect(second.room().routes?.restoreCounts?.[DAY]).toEqual({
+      server: 2,
+      device: 3,
+    });
+    // And nothing of the day was sent meanwhile.
+    expect((await routeOn(DAY))?.itemIds).toEqual(["c", "a"]);
+  });
+
+  it("does nothing for a day that is not asked about", async () => {
+    const second = await twoQuestions();
+    await second.sync.answerRouteRestore(ROOM_ID, "3日目", "server");
+    await settleSend();
+    expect(second.room().routes?.restoreDays).toEqual([DAY, DAY2]);
+    expect(listOn(second, DAY)).toEqual(["b"]);
+  });
+});
+
+// 5番（2026-12-25。D2：要件 SHR-DEV-005 が正）。前もって room を取り込んだ予備の端末は、
+// その時点で server に route が無くても、その日の route を送るまでは、つながるたびに比べ直す。
+describe("a spare device that took the room in before the account had a route", () => {
+  /**
+   * The spare device takes the room in while the room holds no route of the
+   * account, and is closed. The main device then sends `order`. Returns what
+   * opens the spare device again, with the list `own`.
+   */
+  const preparedBefore = async (
+    own: readonly string[] = [],
+    order: readonly string[] = ["c", "a"],
+  ) => {
+    host();
+    const spare = member();
+    await settleSend();
+    expect(spare.routeStates()).toEqual([
+      expect.objectContaining({ dayKey: DAY, rowVersion: 0, sent: null }),
+    ]);
+    const source = spare.source();
+    spare.sync.stop();
+
+    const main = member({ executeModeItems: { [DAY]: [...order] } });
+    await settleSend();
+    main.sync.stop();
+    expect((await routeOf("member"))?.itemIds).toEqual([...order]);
+
+    return () =>
+      createSyncDevice(world, clock, {
+        uid: "member",
+        role: "member",
+        items: spare.items(),
+        replicas: spare.stored(),
+        sharedStates: spare.sharedStates,
+        shared: {
+          maps: { ...source.maps },
+          hallDefinitions: { ...source.hallDefinitions } as Record<
+            string,
+            HallDefinition[]
+          >,
+          consistency: source.consistency,
+          executeModeItems: own.length ? { [DAY]: [...own] } : {},
+        },
+      });
+  };
+
+  it("takes the route the main device sent later into its empty list", async () => {
+    const open = await preparedBefore();
+    const puts = calls("member putRoute");
+
+    const spare = open();
+    await settleSend();
+
+    expect(listOf(spare)).toEqual(["c", "a"]);
+    expect(noticesOf(spare)).toContain(ROUTE_RESTORED_TEXT);
+    expect(spare.room().routes).toMatchObject({
+      restoreDays: [],
+      problem: null,
+    });
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+    expect(calls("member putRoute")).toBe(puts);
+  });
+
+  it("asks, and replaces nothing, when it holds a list of its own by then", async () => {
+    const open = await preparedBefore(["b"]);
+    const puts = calls("member putRoute");
+
+    const spare = open();
+    await settleSend();
+
+    expect(spare.room().routes?.restoreDays).toEqual([DAY]);
+    expect(listOf(spare)).toEqual(["b"]);
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+    expect(calls("member putRoute")).toBe(puts);
+  });
+
+  it("looks again when it finds the server again, while it stayed open", async () => {
+    host();
+    const spare = member();
+    await settleSend();
+
+    // The main device sends its route while the spare one is open: the
+    // spare one does not hear of it.
+    const main = member({ executeModeItems: { [DAY]: ["c", "a"] } });
+    await settleSend();
+    main.sync.stop();
+    expect(listOf(spare)).toEqual([]);
+
+    // The spare device loses the server and finds it again.
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    await clock.settle(1_000);
+    world.down = null;
+    world.announce(ROOM_ID);
+    spare.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+
+    expect(listOf(spare)).toEqual(["c", "a"]);
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+  });
+
+  it("compares once for each time it is live again, and not for each change", async () => {
+    const open = await preparedBefore();
+    const spare = open();
+    await settleSend();
+    const lists = calls("member listRoutes");
+
+    // The route was taken in: the day is no longer one it has never sent.
+    spare.save((draft) => {
+      draft.executeModeItems[EVENT_NAME] = { [DAY]: ["a", "c"] };
+    });
+    await settleSend();
+    expect((await routeOf("member"))?.itemIds).toEqual(["a", "c"]);
+    expect(calls("member listRoutes")).toBe(lists);
+  });
+});
+
 describe("the user's request for the server's routes", () => {
   /** A device in use, and a route that another device sent afterwards. */
   const inUse = async (
@@ -445,7 +714,7 @@ describe("the user's request for the server's routes", () => {
     expect(device.room().routes?.restoreDays).toEqual([DAY]);
     expect(listOf(device)).toEqual(["b"]);
 
-    await device.sync.answerRouteRestore(ROOM_ID, "server");
+    await device.sync.answerRouteRestore(ROOM_ID, DAY, "server");
     await settleSend();
     expect(listOf(device)).toEqual(["c", "a"]);
     expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
@@ -500,7 +769,7 @@ describe("the user's request for the server's routes", () => {
     await clock.settle();
     expect(await device.sync.restoreRoutes("another-room")).toBe("unavailable");
     await expect(
-      device.sync.answerRouteRestore("another-room", "server"),
+      device.sync.answerRouteRestore("another-room", DAY, "server"),
     ).resolves.toBeUndefined();
   });
 });
@@ -526,5 +795,88 @@ describe("a host's device that took the room in", () => {
     expect(calls("host deleteMap")).toBe(deletes);
     expect(listOf(second)).toEqual(["a", "b"]);
     expect((await routeOf("host"))?.itemIds).toEqual(["a", "b"]);
+  });
+});
+
+describe("a member that was taken out of the room and joined again", () => {
+  /**
+   * The member's device sent its route; then the host took the member out,
+   * which deletes the member's routes on the server. Returns the device and
+   * what opens it again (joining again starts the session anew).
+   */
+  const takenOut = async () => {
+    host();
+    const first = member({ executeModeItems: { [DAY]: ["c", "a"] } });
+    await settleSend();
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+    expect(first.routeStates()).toEqual([
+      expect.objectContaining({ dayKey: DAY, rowVersion: 1 }),
+    ]);
+    world.routes
+      .get(ROOM_ID)!
+      .get("member")!
+      .delete(await routeDayId(DAY));
+    expect(await routeOf("member")).toBeUndefined();
+    const reopen = (): SyncDevice => {
+      const source = first.source();
+      first.sync.stop();
+      return createSyncDevice(world, clock, {
+        uid: "member",
+        role: "member",
+        items: first.items(),
+        replicas: first.stored(),
+        sharedStates: first.sharedStates,
+        shared: {
+          maps: { ...source.maps },
+          hallDefinitions: { ...source.hallDefinitions } as Record<
+            string,
+            HallDefinition[]
+          >,
+          consistency: source.consistency,
+          executeModeItems: { ...source.executeModeItems },
+        },
+      });
+    };
+    return { first, reopen };
+  };
+
+  it("sends its route again without a change of the execute list", async () => {
+    const { reopen } = await takenOut();
+    const again = reopen();
+    await settleSend();
+
+    const route = (await routeOf("member"))!;
+    expect(route.itemIds).toEqual(["c", "a"]);
+    expect(route.rowVersion).toBe(1);
+    expect(listOf(again)).toEqual(["c", "a"]);
+    expect(again.room().routes).toMatchObject({
+      unsent: false,
+      problem: null,
+      restoreDays: [],
+    });
+  });
+
+  it("sends it once, and not again while nothing changes", async () => {
+    const { reopen } = await takenOut();
+    reopen();
+    await settleSend();
+    const puts = calls("member putRoute");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+    expect(calls("member putRoute")).toBe(puts);
+  });
+
+  it("sends it again when it finds the server again, while it stayed open", async () => {
+    const { first } = await takenOut();
+
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    await clock.settle(1_000);
+    world.down = null;
+    world.announce(ROOM_ID);
+    first.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+
+    expect((await routeOf("member"))?.itemIds).toEqual(["c", "a"]);
+    expect(first.room().routes).toMatchObject({ unsent: false, problem: null });
   });
 });

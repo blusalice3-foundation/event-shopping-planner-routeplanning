@@ -87,6 +87,7 @@ import { SharingMarkScope } from "./features/sharing/components/SharingPurchaseM
 import { sharingClient } from "./features/sharing/data/sharingClient";
 import { uniqueEventName } from "./features/sharing/domain/attachCandidates";
 import { sharedItemEntryRules } from "./features/sharing/domain/itemEntryRules";
+import { roomLinkLimitsEdits } from "./features/sharing/domain/roomLink";
 import type { ItemEntryScope } from "./app/ports/ItemEntryRulesPort";
 import {
   ItemEntryRulesContext,
@@ -129,6 +130,7 @@ import { useMapVisitListCommands } from "./app/commands/useMapVisitListCommands"
 import { useMapRouteCommands } from "./app/commands/useMapRouteCommands";
 import { useMapEditorCommands } from "./app/commands/useMapEditorCommands";
 import {
+  pruneSelectedBlockFilters,
   selectCurrentMaplessHalls,
   selectMapVisitListItems,
   selectSortDisplayLabel,
@@ -242,6 +244,12 @@ const sharingApplicationOptions = {
   // 保存が確定するたびに呼ばれる。共有中のルームが無ければ、何もせずに戻る。
   onSnapshotApplied: sharingBridge.notifySnapshotApplied,
 };
+// 共有が続いているイベントは、バックアップの「同名で置換」を断る（理由の文を返す）。
+const sharingReplaceBlockedReason = (eventName: string): string | null =>
+  sharingBridge.editGuard.eventReplaceBlockedReason?.(eventName) ?? null;
+// 共有が続いているイベントは、削除を断る（確認の前に、理由の文を返す）。
+const sharingDeleteBlockedReason = (eventName: string): string | null =>
+  sharingBridge.editGuard.eventDeleteBlockedReason?.(eventName) ?? null;
 
 const App: React.FC = () => {
   const [unsavedRecoveryRecords, setUnsavedRecoveryRecords] =
@@ -409,6 +417,26 @@ const App: React.FC = () => {
     [setExecuteModeItemsCommitted],
   );
   const navigationCommands = navigation.commands;
+  // 操作の結果としてイベントを開く経路（復元・新規リスト作成・マップ取込）で使う。
+  // いま開いているのとは別のイベントを開いたときは、イベントを選んだときと同じく、
+  // 前のイベントの表示の状態（選択・絞り込み・並べ替え・折りたたみ）を持ち越さない。
+  // 同じイベントへの追加や取込では、解除しない。解除の処理は下で作るので、ref で受ける。
+  const resetDayViewStateRef = useRef<() => void>(() => {});
+  const openEventFromCommand = useCallback<typeof navigationCommands.openEvent>(
+    (eventName, day, surface) => {
+      const opensAnotherEvent = eventName !== activeEventName;
+      navigationCommands.openEvent(eventName, day, surface);
+      if (opensAnotherEvent) resetDayViewStateRef.current();
+    },
+    [activeEventName, navigationCommands],
+  );
+  const itemCommandNavigation = useMemo(
+    () => ({
+      openEvent: openEventFromCommand,
+      showImport: navigationCommands.showImport,
+    }),
+    [navigationCommands, openEventFromCommand],
+  );
   const finishMapEditorTransitionRef = useRef<() => void>(() => {});
   const preserveMapEditorAtTabRef = useRef<ActiveTab | null>(null);
   const restoreTransitionPendingRef = useRef(false);
@@ -513,6 +541,13 @@ const App: React.FC = () => {
     },
     [overlayCommands],
   );
+  // 読んでおいてほしい補足を、操作を止めずに、長めに出す（訪問リストの優先度の保存など）。
+  const announceNotice = useCallback(
+    (message: string) => {
+      overlayCommands.status.showSmartInsertToast(message, "notice");
+    },
+    [overlayCommands],
+  );
   const refuseRouteViewChangeRef = useRef(showSharingRefusal);
   refuseRouteViewChangeRef.current = showSharingRefusal;
   const mainExternalRouteView = useMemo(
@@ -534,6 +569,10 @@ const App: React.FC = () => {
     followedRoomLink === null ? undefined : followedRoomLink.role;
   const followedEventName =
     followedRoomLink === null ? null : followedRoomLink.eventName;
+  // 共有ルームが終わった（終了、期限切れ、見つからない、外された）と分かった後は、
+  // 共有していないイベントと同じに入力できる（入力の規則を付けない）。
+  const followedRoomLimitsEdits =
+    followedRoomLink !== null && roomLinkLimitsEdits(followedRoomLink);
   // 共有を作成した人ではない参加者の端末で、いま品目を1件追加できるか（SHR-ADD-001）。
   // 共有していないイベントと、共有を作成した人の端末では null。
   const memberAddState = useMemberAddState(followedEventName);
@@ -541,7 +580,8 @@ const App: React.FC = () => {
     if (
       !SHARING_UI_ENABLED ||
       followedRole === undefined ||
-      followedEventName === null
+      followedEventName === null ||
+      !followedRoomLimitsEdits
     )
       return null;
     const refuse = (reason: string) => refuseItemEntryRef.current(reason);
@@ -556,7 +596,12 @@ const App: React.FC = () => {
           itemAddedBy,
         }
       : { rules: sharedItemEntryRules(followedRole), refuse, itemAddedBy };
-  }, [followedEventName, followedRole, memberAddState]);
+  }, [
+    followedEventName,
+    followedRole,
+    followedRoomLimitsEdits,
+    memberAddState,
+  ]);
   /**
    * 入口で止める理由があれば表示して true を返す。品目を指定した場合は、その品目を
    * この端末の利用者が追加したかどうか（SHR-ADD-004）と、受け取って持っているかどうか
@@ -599,7 +644,7 @@ const App: React.FC = () => {
       ) {
         const link = sharingRuntimeState.links.find(
           (candidate) =>
-            candidate.state === "linked" && candidate.eventName === eventName,
+            roomLinkLimitsEdits(candidate) && candidate.eventName === eventName,
         );
         if (link)
           reason = sharedItemEntryRules(link.role).mapLayoutBlockedReason;
@@ -639,6 +684,7 @@ const App: React.FC = () => {
               />
             ),
             onShare: openSharingPanel,
+            deleteBlockedReason: sharingDeleteBlockedReason,
           }
         : null,
     [openSharingPanel, sharingClientState, sharingState],
@@ -1338,7 +1384,7 @@ const App: React.FC = () => {
       setBlockSortDirection,
       setCandidateNumberSortDirection,
       confirmItemDelete: overlayCommands.item.confirm,
-      navigation: navigationCommands,
+      navigation: itemCommandNavigation,
     },
     selectors: {
       areItemsInSameHall,
@@ -1354,11 +1400,16 @@ const App: React.FC = () => {
     persistence: { commitApplicationSnapshotPatch },
   });
 
+  // 一覧へ「この品目を画面の真ん中へ送る」と頼む口。検索の「次を検索」と同じ要求を使う
+  // （要求を作る所は下にあるので、そこで入れる）。
+  const requestListItemScrollRef = useRef<(itemId: string) => void>(() => {});
   const scheduleCenteredItemScroll = useCallback((itemId: string) => {
     window.setTimeout(() => {
-      document
-        .querySelector(`[data-item-id="${itemId}"]`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const row = document.querySelector(`[data-item-id="${itemId}"]`);
+      if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+      // 32行以上の一覧では、画面の外の行は、この属性を持たない置き場所になっている。
+      // 行を探せないときは、一覧へ頼む（一覧が、畳んだスペースを開いて、行を画面へ送る）。
+      else requestListItemScrollRef.current(itemId);
     }, 100);
   }, []);
   const {
@@ -1421,6 +1472,18 @@ const App: React.FC = () => {
     },
   });
 
+  // 一覧からマップの表示へ切り替えたときに、一覧での選択（アイテムの選択、範囲の選択）を
+  // 解除する。選択したアイテムの操作は、マップの表示中は出さないので、見えない選択を
+  // 残さない。どの経路でマップへ移っても働くよう、表示の変化で行う。
+  const wasMapTabRef = useRef(isMapTab);
+  useEffect(() => {
+    if (isMapTab && !wasMapTabRef.current) {
+      clearSelection();
+      clearRangeSelection();
+    }
+    wasMapTabRef.current = isMapTab;
+  }, [isMapTab, clearSelection, clearRangeSelection]);
+
   // 日付・イベントを切り替えたときに、前の画面の状態を持ち越さない。
   // 選択・ブロックの絞り込み・番号並べ替え・折りたたみ（編集側・実行側）を解除し、
   // 実行モードの状態フィルタを「巡回順」へ戻す（「後回しでフィルタ」などの表示も消す）。
@@ -1443,6 +1506,7 @@ const App: React.FC = () => {
     setShowPostponeFilterButton,
     setSortState,
   ]);
+  resetDayViewStateRef.current = resetDayViewState;
 
   const {
     selectEvent: selectEvent,
@@ -1493,7 +1557,11 @@ const App: React.FC = () => {
     setRecentlyChangedItemIds(new Set());
     const currentIndex = sortCycle.indexOf(sortState);
     const nextIndex = (currentIndex + 1) % sortCycle.length;
-    setSortState(sortCycle[nextIndex]);
+    const nextSortState = sortCycle[nextIndex];
+    // 「後回しでフィルタ」「遅参でフィルタ」のボタンと同じく、畳んだスペースを開いて出す。
+    if (nextSortState === "Postpone" || nextSortState === "Late")
+      setExecuteCollapsedSpaces(new Set());
+    setSortState(nextSortState);
   };
 
   const handleEditRequest = (item: ShoppingItem) => {
@@ -1652,6 +1720,9 @@ const App: React.FC = () => {
       openEvent: (eventName, tab, view) => {
         navigationCommands.openEvent(eventName, tab, view);
         finishMapEditorTransitionRef.current();
+        // 復元で開くイベントは、別名でも同名の置換でも、品目が入れ替わっている。
+        // 前の表示の状態（絞り込み・折りたたみなど）は、どちらでも持ち越さない。
+        resetDayViewState();
       },
       showEventList: () => {
         navigationCommands.showEventList();
@@ -1751,7 +1822,7 @@ const App: React.FC = () => {
           sharingRuntimeState.lock.role === "owner"
             ? sharingRuntimeState.links.find(
                 (candidate) =>
-                  candidate.state === "linked" &&
+                  roomLinkLimitsEdits(candidate) &&
                   candidate.eventName === eventName,
               )
             : undefined;
@@ -1829,7 +1900,7 @@ const App: React.FC = () => {
       commitApplicationSnapshotPatch,
     },
     navigation: {
-      openEvent: navigationCommands.openEvent,
+      openEvent: openEventFromCommand,
     },
     effects: {
       notify: (message) => alert(message),
@@ -1901,7 +1972,6 @@ const App: React.FC = () => {
       vertexSelectionMode,
     },
     actions: {
-      setMapData,
       setHallDefinitions,
       setHallRouteSettings,
       setEventLists,
@@ -1934,6 +2004,7 @@ const App: React.FC = () => {
     effects: {
       selectionEventTarget: window,
       notify: alert,
+      announce: announceNotice,
       onCommittedFailure: application.stopWrites,
     },
     persistence: { commitApplicationSnapshotPatch },
@@ -2582,6 +2653,25 @@ const App: React.FC = () => {
     ],
   );
 
+  // 絞り込んだブロックの候補が無くなったら（全部を実行列へ移した、など）、そのブロックを
+  // 絞り込みから外す。ボタンは今の候補から作るので、残すと、解除するまで候補列が空に見える。
+  // 外れたときは、手で絞り込みを変えたときと同じく、「番号で並べ替え」も解除する
+  // （並べ替えのボタンは、絞り込みがあるときだけ出るので、残すと、既定の順へ戻せない）。
+  useEffect(() => {
+    const kept = pruneSelectedBlockFilters(
+      selectedBlockFilters,
+      availableBlocks,
+    );
+    if (kept === selectedBlockFilters) return;
+    setSelectedBlockFilters(kept);
+    setCandidateNumberSortDirection(null);
+  }, [
+    availableBlocks,
+    selectedBlockFilters,
+    setCandidateNumberSortDirection,
+    setSelectedBlockFilters,
+  ]);
+
   const currentMaplessHalls = useMemo(
     () =>
       selectCurrentMaplessHalls({
@@ -2803,6 +2893,9 @@ const App: React.FC = () => {
     consume: consumeSearchScrollRequest,
     clear: clearSearchScrollRequest,
   } = useSearchScrollRequest(searchContextKey);
+  useEffect(() => {
+    requestListItemScrollRef.current = requestSearchScroll;
+  }, [requestSearchScroll]);
   useEffect(() => {
     setCurrentSearchIndex(-1);
     setHighlightedItemId(null);
@@ -3363,11 +3456,14 @@ const App: React.FC = () => {
             onSelectEvent: handleSelectEvent,
             onShowEventList: handleShowEventList,
             onShowImport: () => requestVisitListTabChange("import"),
+            // マップとリストの切り替えも、タブの切り替えと同じ経路へ通す。開いている
+            // 訪問リストは閉じ、保存していない並べ替えがあれば、切り替える前に確認を出す
+            // （開いたままだと、後の「キャンセル」が、一覧での並べ替えを元へ戻す）。
+            // 地図の編集の破棄の確認と終了は、この経路が行う。
             onToggleEventSurface: () => {
-              if (approveMapEditorDiscard()) {
-                endMapEditorSession();
-                navigationCommands.toggleEventSurface();
-              }
+              requestVisitListTabChange(activeTab, () =>
+                navigationCommands.toggleEventSurface(),
+              );
             },
           },
           map: {
@@ -3517,6 +3613,7 @@ const App: React.FC = () => {
               executeModeItems,
               executeSpaceGroupingEnabled,
               executeWalkVisitOrder,
+              executeListStartKey: sortState === "Manual" ? null : sortState,
               items,
               itemToEdit,
               retainedItemIds: retainedDialogItemIds,
@@ -3715,6 +3812,7 @@ const App: React.FC = () => {
             executeMovePlan,
             hasCandidateSelection,
             hasExecuteSelection,
+            isMapTab,
             mainContentVisible,
             selectedItemIds,
             showHeaderBar,
@@ -3883,6 +3981,7 @@ const App: React.FC = () => {
             (change) => `${change.path}: ${change.message}`,
           ) ?? []
         }
+        replaceBlockedReason={sharingReplaceBlockedReason}
         onClose={() =>
           handleBackupRestoreCancel(
             overlayController.state.backup.kind === "restore"

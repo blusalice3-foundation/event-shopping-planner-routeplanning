@@ -279,6 +279,12 @@ describe("useEventTransferCommands", () => {
     });
 
     expect(ports.requestMutation).toHaveBeenCalledOnce();
+    // 監査 2026-12-27 の2番：復元は、置き換えるイベントを名指しして頼む
+    // （入口が、共有中のイベントの置き換えを断れるように）。
+    expect(vi.mocked(ports.requestMutation).mock.calls[0][0]).toMatchObject({
+      events: ["target"],
+      replacesEvents: ["target"],
+    });
     const saved = await vi.mocked(ports.requestMutation).mock.results[0].value;
     expect(saved.eventLists).toEqual({ target: [eventItem] });
     expect(saved.eventConsistency.target.blockDetectionSettings).toEqual(

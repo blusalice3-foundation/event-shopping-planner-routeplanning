@@ -159,6 +159,38 @@ test("モードを切り替えると出て、残りの冊数・スペース数�
   await expect(summary(page)).toBeHidden();
 });
 
+test("一時移動中にフッターから開いても、「一時移動中」の帯より前面に出る", async ({
+  page,
+}) => {
+  await openEvent(page);
+  await modeButton(page, "実行").click();
+  await closeSummary(page);
+
+  // 別のスペースへ一時移動する。画面の上に「一時移動中」の帯が出る。
+  await page.getByRole("button", { name: "スペース一覧を開く" }).click();
+  await page
+    .getByRole("dialog", { name: "スペース一覧" })
+    .getByRole("button")
+    .filter({ hasText: "B-10b" })
+    .click();
+  await page.getByRole("button", { name: /一時移動して操作/ }).click();
+  const makeCurrent = page.getByRole("button", { name: "現在地にする" });
+  await expect(makeCurrent).toBeVisible();
+
+  await page.getByRole("button", { name: /残りの合計/ }).click();
+  await expect(summary(page)).toBeVisible();
+  // 帯のボタンの位置で、いちばん前にあるのは、サマリーの側である（帯は押せない）。
+  const covered = await makeCurrent.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    return top?.closest("[data-tour-summary]") !== null;
+  });
+  expect(covered).toBe(true);
+});
+
 test("「今日中」で止めると自動では出ず、フッターの「残りの合計」から開ける", async ({
   page,
 }) => {
@@ -225,6 +257,45 @@ test("表示設定で自動表示を OFF にでき、再読み込みの後も保
   expect(
     await page.evaluate(() => localStorage.getItem("tourSummaryAutoShow")),
   ).toBe("false");
+});
+
+test("表示設定で使う紙幣の上限を選べ、再読み込みの後も保たれる", async ({
+  page,
+}) => {
+  await openEvent(page);
+  const openSettings = async () => {
+    await page
+      .getByRole("button", { name: "メインメニュー", exact: true })
+      .click();
+    await page.getByTitle("表示項目の設定", { exact: true }).click();
+  };
+  const largestBanknote = page.getByRole("combobox", {
+    name: "サマリーで使う紙幣",
+  });
+  const note = summary(page).locator(
+    '[data-tour-summary-note="largest-banknote"]',
+  );
+
+  await openSettings();
+  await expect(largestBanknote).toHaveValue("10000");
+  await largestBanknote.selectOption({ label: "千円札まで" });
+  await page.getByRole("button", { name: "設定を閉じる" }).click();
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("tourSummaryLargestBanknote"),
+    ),
+  ).toBe("1000");
+
+  await modeButton(page, "実行").click();
+  await expect(note).toHaveText("紙幣は、千円札までを使います。");
+  // このデータには 5,000円以上のスペースが無いので、枚数は変わらない。
+  await expect(cash(page, 1000)).toHaveText("千円札1 枚");
+  await closeSummary(page);
+
+  await page.reload();
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  await openSettings();
+  await expect(largestBanknote).toHaveValue("1000");
 });
 
 test("集中モードへ入り直すときは、再開の選択より先に出る", async ({ page }) => {

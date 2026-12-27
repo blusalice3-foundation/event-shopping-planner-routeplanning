@@ -2647,37 +2647,37 @@ it.each(["cancel", "confirm"] as const)(
         h.result.current.confirmations[0].confirmation.choices!.find(
           (choice) => choice.label === "統合先の日付表記",
         )!;
+      // Every choice renews the confirmation token, and confirm() refuses an
+      // older one. Wait for the renewed token as well as the value: the mode is
+      // already "execute" before it is chosen, so the value alone does not show
+      // that the choice has landed.
+      const destinationToken = h.result.current.confirmations[0].token;
       act(() =>
-        h.result.current.choose(
-          h.result.current.confirmations[0].token,
-          destination.id,
-          " 1日目 ",
-        ),
+        h.result.current.choose(destinationToken, destination.id, " 1日目 "),
       );
-      await waitFor(() =>
+      await waitFor(() => {
+        expect(h.result.current.confirmations[0].token).not.toBe(
+          destinationToken,
+        );
         expect(
           h.result.current.confirmations[0].confirmation.choices!.find(
             (choice) => choice.id === destination.id,
           )?.value,
-        ).toBe(" 1日目 "),
-      );
+        ).toBe(" 1日目 ");
+      });
       const mode = h.result.current.confirmations[0].confirmation.choices!.find(
         (choice) => choice.label === "統合後の表示モード",
       )!;
-      act(() =>
-        h.result.current.choose(
-          h.result.current.confirmations[0].token,
-          mode.id,
-          "execute",
-        ),
-      );
-      await waitFor(() =>
+      const modeToken = h.result.current.confirmations[0].token;
+      act(() => h.result.current.choose(modeToken, mode.id, "execute"));
+      await waitFor(() => {
+        expect(h.result.current.confirmations[0].token).not.toBe(modeToken);
         expect(
           h.result.current.confirmations[0].confirmation.choices!.find(
             (choice) => choice.id === mode.id,
           )?.value,
-        ).toBe("execute"),
-      );
+        ).toBe("execute");
+      });
       await act(async () => {
         h.result.current.confirm(h.result.current.confirmations[0].token);
         await h.result.current.flush();

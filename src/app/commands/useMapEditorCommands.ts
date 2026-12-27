@@ -96,7 +96,6 @@ export interface MapEditorStatePort {
 }
 
 export interface MapEditorActionPort {
-  readonly setMapData: StateSetter<MapDataStore>;
   readonly setHallDefinitions: StateSetter<HallDefinitionsStore>;
   readonly setHallRouteSettings: StateSetter<HallRouteSettingsStore>;
   readonly setEventLists: StateSetter<Record<string, ShoppingItem[]>>;
@@ -145,8 +144,17 @@ export interface MapEditorEffectPort {
     "addEventListener" | "removeEventListener"
   >;
   notify(message: string): void;
+  /** Shows a message that does not stop the user (a toast). */
+  announce?(message: string): void;
   onCommittedFailure?(error: Error): void;
 }
+
+/**
+ * Shown after a priority chosen in the visit list was saved. The panel's
+ * "キャンセル" and "元に戻す" put back the order of the visits only.
+ */
+export const VISIT_LIST_PRIORITY_SAVED_NOTICE =
+  "優先度を保存しました。訪問リストの「キャンセル」「元に戻す」では戻りません。";
 
 export interface MapEditorCommandPorts {
   readonly state: MapEditorStatePort;
@@ -203,10 +211,11 @@ export interface MapEditorCommands {
     newPriorityLevel: MapEditorPriorityLevel,
     oldPriorityLevel: MapEditorPriorityLevel,
   ): void;
+  /** Resolves to whether the blocks were saved (false when cancelled). */
   handleUpdateBlocks(
     blocks: BlockDefinition[],
     session?: MapEditorSession,
-  ): void;
+  ): Promise<boolean>;
   handleUpdateHalls(
     halls: HallDefinition[],
     session?: MapEditorSession,
@@ -289,7 +298,6 @@ export const useMapEditorCommands = ({
     vertexSelectionMode,
   } = state;
   const {
-    setMapData,
     setHallRouteSettings,
     setEventLists,
     updateExecuteModeItems,
@@ -307,7 +315,7 @@ export const useMapEditorCommands = ({
   const { commitApplicationSnapshotPatch } = persistence;
   const { getMapTabForDate, getItemHallId, areItemsInSameHallGroup } =
     selectors;
-  const { notify, selectionEventTarget } = effects;
+  const { notify, announce, selectionEventTarget } = effects;
   // Read when a command runs: the commands are not made again for it.
   const isItemAddRefused = useRef(selectors.isItemAddRefused);
   isItemAddRefused.current = selectors.isItemAddRefused;
@@ -726,12 +734,20 @@ export const useMapEditorCommands = ({
       } catch {
         return;
       }
+      // The visit list saves a priority when it is chosen: its "キャンセル" and
+      // "元に戻す" do not put it back. Say so, without stopping the user.
+      if (
+        (changedItem.priorityLevel ?? "none") !==
+        (updatedItem.priorityLevel ?? "none")
+      )
+        announce?.(VISIT_LIST_PRIORITY_SAVED_NOTICE);
       if (repositionResult.placement === "merged-into-existing-visit") {
         notify(EXECUTION_VISIT_MERGE_NOTICE);
       }
     },
     [
       activeEventName,
+      announce,
       commitApplicationSnapshotPatch,
       eventLists,
       executeModeItemsRef,
@@ -927,34 +943,59 @@ export const useMapEditorCommands = ({
     ],
   );
 
+  // 保存されたかどうかを返す。保存は、アプリの確認（所属・配置の変更の確認など）で取り消される
+  // ことがある。パネルは、保存されたときだけ閉じる（閉じると、編集した内容が消えるため）。
   const handleUpdateBlocks = useCallback(
-    (blocks: BlockDefinition[], supplied?: MapEditorSession): void => {
+    async (
+      blocks: BlockDefinition[],
+      supplied?: MapEditorSession,
+    ): Promise<boolean> => {
       const session = resolveEditorSession("block-definition", supplied);
-      if (!session || !isMapTab || !currentMapData) return;
-      const source = recordEntry(mapData, session.eventName)?.[session.mapKey];
-      if (!source) return;
-      setMapData((previous) => {
-        if (session.sessionId && !sessionIsCurrent(session)) return previous;
-        const current = recordEntry(previous, session.eventName)?.[
-          session.mapKey
-        ];
-        if (!current) return previous;
-        return {
-          ...previous,
-          [session.eventName]: {
-            ...recordEntry(previous, session.eventName),
-            [session.mapKey]: { ...current, blocks },
+      if (!session || !isMapTab || !currentMapData) return false;
+      const eventMaps = recordEntry(mapData, session.eventName);
+      const source = eventMaps?.[session.mapKey];
+      if (!source) return false;
+      try {
+        await commitApplicationSnapshotPatch(
+          {
+            mapData: {
+              ...mapData,
+              [session.eventName]: {
+                ...eventMaps,
+                [session.mapKey]: { ...source, blocks },
+              },
+            },
           },
-        };
-      });
+          undefined,
+          undefined,
+          (snapshot) => {
+            if (session.sessionId && !sessionIsCurrent(session))
+              throw new Error(
+                "地図編集の対象が変更されました。編集を開き直してください。",
+              );
+            if (
+              !recordEntry(snapshot.mapData, session.eventName)?.[
+                session.mapKey
+              ]
+            )
+              throw new Error(
+                "地図編集の保存先が見つかりません。編集を開き直してください。",
+              );
+          },
+        );
+        return true;
+      } catch {
+        // 取消と、保存の失敗。失敗の知らせは、保存の側が出す。
+        return false;
+      }
     },
     [
+      commitApplicationSnapshotPatch,
       currentMapData,
       isMapTab,
       mapData,
       resolveEditorSession,
       sessionIsCurrent,
-      setMapData,
     ],
   );
 

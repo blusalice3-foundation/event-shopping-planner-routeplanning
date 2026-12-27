@@ -340,7 +340,103 @@ const mapBackup = () => {
   };
 };
 
-// Existing-database scenarios must start from saved duplicates. Backup restore
+// 監査 7番（D6。2026-12-26）：検索は、編集・実行モードの一覧だけで使う。集中モードと
+// マップの表示では、検索ボタンを出さず、開いていた検索は閉じる。
+test("search is offered over the list only, and is closed on the way to the map and to focus mode", async ({
+  page,
+}) => {
+  await restore(page, mapBackup());
+  const searchButton = page.getByRole("button", { name: "検索", exact: true });
+  const searchBox = page.getByPlaceholder("検索...");
+  const openSearch = async () => {
+    await searchButton.click();
+    await searchBox.fill("サークル");
+    await expect(searchButton).toHaveAttribute("aria-expanded", "true");
+  };
+
+  await openSearch();
+  await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+  await expect(page.getByTitle("リスト表示に切り替え")).toBeVisible();
+  await expect(searchButton).toHaveCount(0);
+  await expect(searchBox).toHaveCount(0);
+  await page.getByTitle("リスト表示に切り替え", { exact: true }).click();
+  await expect(searchButton).toHaveAttribute("aria-expanded", "false");
+  await expect(searchBox).toHaveCount(0);
+
+  await openSearch();
+  await page.getByTitle("集中モード", { exact: true }).click();
+  await expect(page.getByTitle("集中モード", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(searchButton).toHaveCount(0);
+  await expect(searchBox).toHaveCount(0);
+  await page.getByTitle("実行モード", { exact: true }).click();
+  await expect(searchButton).toHaveAttribute("aria-expanded", "false");
+  await expect(searchBox).toHaveCount(0);
+});
+// 監査 15番（D8。2026-12-26）：マップの表示中は、一覧用の操作（選択したアイテムの操作、
+// 「巡回順」、「スペース別」）を出さない。一覧での選択は、マップへ切り替えたときに解除する。
+// 実行モードのフッター（残りの合計）は、マップでも出したままにする。
+for (const viewport of [
+  { name: "desktop", width: 1280, height: 720 },
+  { name: "phone", width: 390, height: 844 },
+] as const)
+  test(`the controls of the list are not offered on the map, and the selection is cleared on the way (${viewport.name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await restore(page, mapBackup());
+    const toMap = async () => {
+      await page.getByTitle("マップ表示に切り替え", { exact: true }).click();
+      await expect(page.getByTitle("リスト表示に切り替え")).toBeVisible();
+    };
+    const toList = () =>
+      page.getByTitle("リスト表示に切り替え", { exact: true }).click();
+    const mode = async (name: "編集モード" | "実行モード") => {
+      await page.getByTitle(name, { exact: true }).click();
+      await expect(page.getByTitle(name, { exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    };
+    const clear = page.getByTitle("選択を解除");
+    const selection = page
+      .locator('[data-item-id="1"]:not([data-space-group-key])')
+      .getByRole("checkbox");
+
+    // A selection made in the list is cleared on the way to the map.
+    await mode("編集モード");
+    await selection.check();
+    await expect(clear).toBeVisible();
+    await toMap();
+    await expect(clear).toHaveCount(0);
+    await toList();
+    await expect(selection).not.toBeChecked();
+    await expect(clear).toHaveCount(0);
+
+    // The controls of the execute mode's list are not offered on the map; its
+    // footer stays.
+    await mode("実行モード");
+    const grouping = page.getByRole("button", {
+      name: "スペース別",
+      exact: true,
+    });
+    const filter = page.getByRole("button", {
+      name: /^(巡回順|購入状態フィルタ切替)/,
+    });
+    const footer = page.getByRole("button", { name: /残りの合計/ });
+    await expect(grouping).toBeVisible();
+    await expect(filter).toBeVisible();
+    await expect(footer).toBeVisible();
+    await toMap();
+    await expect(grouping).toHaveCount(0);
+    await expect(filter).toHaveCount(0);
+    await expect(footer).toBeVisible();
+    await toList();
+    await expect(grouping).toBeVisible();
+    await expect(filter).toBeVisible();
+  }); // Existing-database scenarios must start from saved duplicates. Backup restore
 // now requires a merge review, so seed that legacy state with valid DB metadata.
 async function loadSavedSnapshot(page: Page, source: PersistenceSnapshot) {
   const duplicates = duplicateEventDays(source, eventName);
@@ -456,6 +552,55 @@ async function reorderVisitList(page: Page) {
       [eventName]: { "1日目": ["2", "1"], "2日目": ["3"] },
     });
 }
+// 監査 13番（D7。2026-12-26）：訪問リストの優先度は、選んだ時点で保存する。保存したことを
+// 通知で知らせる。パネルの「元に戻す」「キャンセル」が戻すのは、並びだけである。
+test("a priority chosen in the visit list is saved at once and says so, and Undo and Cancel put back the order only", async ({
+  page,
+}) => {
+  const source = mapBackup();
+  source.data.eventLists[eventName] = source.data.eventLists[eventName].map(
+    (value) => ({ ...value, priorityLevel: "none" }),
+  );
+  await restore(page, source);
+  // The second visit is dragged above the first: the order is ["2", "1"].
+  await reorderVisitList(page);
+  const panel = page.getByRole("complementary", { name: "訪問先リスト" });
+  const undo = panel.getByTitle("元に戻す (Ctrl+Z)", { exact: true });
+  const redo = panel.getByTitle("やり直す (Ctrl+Y)", { exact: true });
+  await expect(undo).toBeEnabled();
+  const priorityOfFirst = async () =>
+    (
+      (await stored(page, "eventLists")) as Record<
+        string,
+        { id: string; priorityLevel?: string }[]
+      >
+    )[eventName].find((value) => value.id === "1")?.priorityLevel;
+
+  await panel
+    .locator("[data-drag-item]")
+    .filter({ hasText: "サークル1" })
+    .getByTitle("優先度を変更", { exact: true })
+    .click();
+  await page.getByRole("button", { name: "最優先", exact: true }).click();
+  await expect(page.locator('[data-app-toast="notice"]')).toHaveText(
+    "優先度を保存しました。訪問リストの「キャンセル」「元に戻す」では戻りません。",
+  );
+  await expect.poll(priorityOfFirst).toBe("highest");
+
+  // Undo takes back the reordering, and not the priority. (The two visits are
+  // now in different groups, so the saved order does not show the undo; the
+  // button for redoing shows that it was applied.)
+  await undo.click();
+  await expect(redo).toBeEnabled();
+  expect(await priorityOfFirst()).toBe("highest");
+
+  // Cancel puts back the order the panel was opened with. The panel stays
+  // open; its history starts again once the cancel has been applied.
+  await panel.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await expect(redo).toBeDisabled();
+  await expect(panel.getByText("東館最優先")).toBeVisible();
+  expect(await priorityOfFirst()).toBe("highest");
+});
 for (const choice of ["保存して確定", "キャンセル（破棄）"] as const) {
   test(`event-list navigation waits for the visit transition answer: ${choice}`, async ({
     page,
@@ -802,7 +947,12 @@ test("a failed long-press save keeps the current day and persisted modes", async
 test("hall-order save preserves mixed legacy metadata on split lists and reload", async ({
   page,
 }) => {
-  const source = migrateLegacyConsistency(mapBackup().data).data;
+  // 9番（2026-12-25）：▲▼は、訪問先があるグループの中の隣と入れ替える。
+  // 未割当のグループにも訪問先を1件置いて、東館の下に並ぶようにする。
+  const legacy = mapBackup().data;
+  legacy.eventLists[eventName].push({ ...item("4"), block: "Z" });
+  legacy.executeModeItems[eventName]["1日目"].push("4");
+  const source = migrateLegacyConsistency(legacy).data;
   for (const context of Object.values(
     source.eventConsistency[eventName].days["1日目"].maps,
   )) {
@@ -820,7 +970,10 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
       "eventConsistency",
     )) as EventConsistencyStore;
     for (const context of Object.values(state[eventName].days["1日目"].maps)) {
-      expect(context.hallVisitLists).toHaveLength(2);
+      // 未割当のグループの訪問リスト（4番の品目）は、保存で足されることがある。東館の分だけ数える。
+      expect(
+        context.hallVisitLists.filter((list) => list.group.hall !== null),
+      ).toHaveLength(2);
       expect(
         context.hallVisitLists.find((list) => list.itemIds.includes("1"))
           ?.legacyHallId,
@@ -843,7 +996,9 @@ test("hall-order save preserves mixed legacy metadata on split lists and reload"
     .getByRole("button", { name: "ホール間移動順序", exact: true })
     .click();
   const order = page.getByRole("dialog", { name: "ホール間移動順序" });
-  await order.getByRole("button", { name: /を下へ移動$/ }).click();
+  await order
+    .getByRole("button", { name: "東館を下へ移動", exact: true })
+    .click();
   await order.getByRole("button", { name: "保存", exact: true }).click();
   await expect
     .poll(() => stored(page, "eventConsistency"))

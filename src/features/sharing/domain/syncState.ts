@@ -151,6 +151,13 @@ export interface RoomMapShareView {
   problems: readonly string[];
   /** The server has answered and everything usable has been handled. */
   settled: boolean;
+  /**
+   * Host: another device of the host has written the room's maps, halls or
+   * per-day settings since this one was last in line with the room, and this
+   * device holds something else. Nothing of them is sent until the user has
+   * chosen (`answerMapOverwrite`). Absent while nothing is asked.
+   */
+  overwriteQuestion?: true;
 }
 
 /** The sharing of routes of one room. */
@@ -165,10 +172,23 @@ export interface RoomRouteShareView {
   watched: ReadonlyMap<string, readonly ReceivedRoute[] | null>;
   /**
    * The days whose route on the server (sent by another device of this
-   * account) differs from the one of this device: the user chooses, once for
-   * all of them (SHR-DEV-005). Nothing of these days is sent meanwhile.
+   * account) differs from the one of this device: the user chooses, day by
+   * day (SHR-DEV-005). Nothing of these days is sent meanwhile.
    */
   restoreDays: readonly string[];
+  /**
+   * For each of `restoreDays`: how many items the execute list of the day
+   * holds on each side, for the user to tell the two apart.
+   */
+  restoreCounts?: Readonly<Record<string, RouteRestoreCount>>;
+}
+
+/** The size of the two execute lists of a day the user chooses between. */
+export interface RouteRestoreCount {
+  /** The items of the route on the server. */
+  server: number;
+  /** The items of the execute list on this device. */
+  device: number;
 }
 
 /**
@@ -366,8 +386,19 @@ export interface SharingSync {
    * about (`RoomRouteShareView.restoreDays`).
    */
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
-  /** The user's answer for the days that are asked about. */
-  answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /** The user's answer for one of the days that are asked about. */
+  answerRouteRestore(
+    roomId: string,
+    dayKey: string,
+    choice: RouteRestoreChoice,
+  ): Promise<void>;
+  /**
+   * The user's answer to `RoomMapShareView.overwriteQuestion`: the room's
+   * maps, halls and per-day settings are taken into this device, or this
+   * device's are written over the room's. Returns at once; the exchange with
+   * the server follows, and shows as any other send or receive.
+   */
+  answerMapOverwrite(roomId: string, choice: MapOverwriteChoice): void;
   /**
    * A new offer of this account: to hand an item of its own execute list
    * over, or to take one over from another member (protocol 5.11). Made only
@@ -523,16 +554,23 @@ export type RouteRestoreOutcome =
   /** The room is not connected, or its maps are not in the event yet. */
   | "unavailable";
 
-/** The user's answer for the days that differ, one for all of them. */
+/** The user's answer for a day that differs; each day has its own. */
 export type RouteRestoreChoice = "server" | "device";
 
 /** Said once a route of this account was brought back from the room. */
 export const ROUTE_RESTORED_TEXT =
   "回る順番を戻しました。実行モードに切り替えると使えます。";
 
+/** The user's answer when the room and a device of the host hold other maps. */
+export type MapOverwriteChoice = "server" | "device";
+
+/** Shown while a device of the host waits for that answer. */
+export const MAP_OVERWRITE_QUESTION_TEXT =
+  "共有ルームの地図・ホール・日ごとの設定が、この端末の内容と違います（別の端末で変えた後です）。どちらを残すかを選んでください。選ぶまで、この端末の地図・ホール・日ごとの設定は送りません。";
+
 /** Shown while the user has to choose between two routes of the own account. */
 export const ROUTE_RESTORE_QUESTION_TEXT =
-  "サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。";
+  "サーバーにあるあなたの回る順番（別の端末が送ったもの）と、この端末の回る順番が違います。日ごとに、どちらにするかを選んでください。選ぶまで、その日の回る順番は送りません。";
 
 export const ROUTE_RESTORE_OUTCOME_TEXT: Readonly<
   Record<RouteRestoreOutcome, string>
@@ -640,6 +678,12 @@ export function describeRoomSync(view: RoomSyncView): {
   // routes are told apart, so that "同期済み" is never shown over something
   // that is not on the server or not in this event (SHR-SYNC-008).
   const { maps, routes } = view;
+  if (maps?.overwriteQuestion)
+    return {
+      tone: "attention",
+      label: "地図の内容を選択",
+      detail: `${MAP_OVERWRITE_QUESTION_TEXT}購入の記録の共有は続いています。`,
+    };
   if (routes?.restoreDays.length)
     return {
       tone: "attention",

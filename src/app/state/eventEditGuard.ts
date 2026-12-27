@@ -37,6 +37,37 @@ export function findBlockedEvent(
 }
 
 /**
+ * The first of the named events that cannot be replaced as a whole (a backup
+ * restored over it), or null.
+ */
+export function findBlockedEventReplace(
+  guard: EventEditGuardPort | undefined,
+  eventNames: Iterable<string | null | undefined> | undefined,
+): BlockedEdit | null {
+  if (!guard?.eventReplaceBlockedReason || !eventNames) return null;
+  for (const name of eventNames) {
+    if (typeof name !== "string") continue;
+    const reason = guard.eventReplaceBlockedReason(name);
+    if (reason !== null) return { eventName: name, reason };
+  }
+  return null;
+}
+
+/** The first of the named events that cannot be deleted, or null. */
+export function findBlockedEventDelete(
+  guard: EventEditGuardPort | undefined,
+  eventNames: Iterable<string | null | undefined> | undefined,
+): BlockedEdit | null {
+  if (!guard?.eventDeleteBlockedReason || !eventNames) return null;
+  for (const name of eventNames) {
+    if (typeof name !== "string") continue;
+    const reason = guard.eventDeleteBlockedReason(name);
+    if (reason !== null) return { eventName: name, reason };
+  }
+  return null;
+}
+
+/**
  * The read-only event whose content differs between two values of one store,
  * or null. Other events and view state are never reported.
  */

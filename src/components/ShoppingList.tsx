@@ -256,6 +256,9 @@ interface ShoppingListProps {
   // あるときは、実行列をこの順に並べ（並びに無い訪問先は、今の順のまま後ろ）、
   // ホールの見出しは出さない。null・無し・空：今までの順。
   walkVisitOrder?: readonly string[] | null;
+  // 実行モードの、状態の絞り込みの種類（「巡回順」は null）。null 以外の別の値へ変わった
+  // 時に、スペースナビを、一覧の最初の訪問先から始める。
+  listStartKey?: string | null;
   // スペースグループ化用のprops
   showSpaceGroups?: boolean;
   collapsedSpaces?: Set<string>;
@@ -625,6 +628,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
   hallOrder = EMPTY_HALL_ORDER,
   mapData = null,
   walkVisitOrder = null,
+  listStartKey = null,
   showSpaceGroups = false,
   collapsedSpaces,
   onToggleSpaceCollapse: onToggleSpaceCollapseProp,
@@ -898,6 +902,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({
   const { isInspecting, followExternalReveal } = useExecutionSpaceNavigator({
     enabled: viewMode === "execute" && columnType === "execute",
     registrationId: `execute:${currentDay ?? "all"}`,
+    listStartKey,
     getGroupKeyForItem: getNavigatorGroupKey,
     items: displayOrderedItems,
     layoutMode,

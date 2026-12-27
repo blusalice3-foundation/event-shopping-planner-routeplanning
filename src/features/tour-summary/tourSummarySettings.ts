@@ -1,12 +1,18 @@
 import { useCallback, useState } from "react";
+import {
+  DEFAULT_LARGEST_BANKNOTE,
+  LARGEST_BANKNOTE_CHOICES,
+  type LargestBanknote,
+} from "./domain/tourSummary";
 
 /**
- * 巡回を始めるときのサマリーを、自動で出すかどうかの設定（端末ごと。全イベント共通）。
+ * 巡回を始めるときのサマリーの設定（端末ごと。全イベント共通）。
  *
  * - 自動表示の ON／OFF（初めは ON）。
  * - 「しばらく表示しない」で選んだ期限。期限までは、自動では出さない。
+ * - 紙幣・硬貨の枚数を求めるときに使う、紙幣の上限（初めは一万円札まで）。
  *
- * どちらも、手動で開く操作（フッターの「残りの合計」）は止めない。
+ * 初めの2つは、手動で開く操作（フッターの「残りの合計」）を止めない。
  */
 export interface TourSummaryPreferencePort {
   loadPreference(key: string): string | null;
@@ -15,6 +21,8 @@ export interface TourSummaryPreferencePort {
 
 export const TOUR_SUMMARY_AUTO_SHOW_STORAGE_KEY = "tourSummaryAutoShow";
 export const TOUR_SUMMARY_SNOOZE_UNTIL_STORAGE_KEY = "tourSummarySnoozeUntil";
+export const TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY =
+  "tourSummaryLargestBanknote";
 export const DEFAULT_TOUR_SUMMARY_AUTO_SHOW = true;
 
 /** 「しばらく表示しない」で選べる期間。 */
@@ -86,6 +94,23 @@ const readSnoozeUntil = (
   }
 };
 
+const readLargestBanknote = (
+  preferences: TourSummaryPreferencePort,
+): LargestBanknote => {
+  try {
+    const value = preferences.loadPreference(
+      TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY,
+    );
+    const saved = LARGEST_BANKNOTE_CHOICES.find(
+      (choice) => String(choice) === value,
+    );
+    if (saved !== undefined) return saved;
+  } catch {
+    // 読めないときは、初めの値を使う。
+  }
+  return DEFAULT_LARGEST_BANKNOTE;
+};
+
 const save = (
   preferences: TourSummaryPreferencePort,
   key: string,
@@ -127,5 +152,27 @@ export function useTourSummarySettings(preferences: TourSummaryPreferencePort) {
     [preferences],
   );
 
-  return { autoShow, setAutoShow, snoozeUntil, setSnoozeUntil } as const;
+  const [largestBanknote, setLargestBanknoteState] = useState(() =>
+    readLargestBanknote(preferences),
+  );
+  const setLargestBanknote = useCallback(
+    (value: LargestBanknote) => {
+      setLargestBanknoteState(value);
+      save(
+        preferences,
+        TOUR_SUMMARY_LARGEST_BANKNOTE_STORAGE_KEY,
+        String(value),
+      );
+    },
+    [preferences],
+  );
+
+  return {
+    autoShow,
+    setAutoShow,
+    snoozeUntil,
+    setSnoozeUntil,
+    largestBanknote,
+    setLargestBanknote,
+  } as const;
 }

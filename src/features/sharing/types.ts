@@ -28,6 +28,13 @@ export interface RoomLinkRecord {
   role: SharingRole | null;
   linkedAt: number;
   updatedAt: number;
+  /**
+   * Set once the server said that the room is over for this device (closed,
+   * expired, not found, or this member was taken out). The event is then
+   * edited as one that is not shared, also after a restart and without a
+   * connection. Taken away again if the room is ever seen live.
+   */
+  ended?: true;
 }
 
 export interface NewRoomLink {
@@ -110,6 +117,29 @@ export const mapsSeededRecord = (roomId: string): MapStateRecord => ({
   mapKey: "",
   contentVersion: 1,
   contentHash: "",
+  state: "applied",
+});
+
+/**
+ * The `mapId` of the record, in the same store, that keeps what the room
+ * held of maps, halls and per-day settings when a device of the host was
+ * last in line with it: the versions of the catalogs and of the settings, as
+ * one text in `contentHash`. A device of the host that finds another text on
+ * the server knows that another device of the host has written since, and
+ * asks before it writes its own state over that. No map has this ID.
+ */
+export const MAPS_SERVER_MARK_STATE_ID = "__server__";
+
+export const mapsServerMarkRecord = (
+  roomId: string,
+  mark: string,
+): MapStateRecord => ({
+  schemaVersion: SHARING_RECORD_SCHEMA_VERSION,
+  roomId,
+  mapId: MAPS_SERVER_MARK_STATE_ID,
+  mapKey: "",
+  contentVersion: 1,
+  contentHash: mark,
   state: "applied",
 });
 
@@ -352,6 +382,11 @@ export interface SharingRuntime {
   ): Promise<RoomLinkRecord>;
   /** Stores the server-confirmed state of items of a linked room. */
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
+  /**
+   * Records on the room link whether the room is over for this device
+   * (`RoomLinkRecord.ended`). Nothing is written when it says so already.
+   */
+  setRoomEnded(roomId: string, ended: boolean): Promise<void>;
   /** Every stored record of one room. */
   listReplicas(roomId: string): Promise<ReplicaRecord[]>;
   /**

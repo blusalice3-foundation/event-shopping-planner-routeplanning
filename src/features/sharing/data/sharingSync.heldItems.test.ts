@@ -29,6 +29,7 @@ import {
 } from "../../../test/sharingSharedDayFixtures";
 import type { ShoppingItem } from "../../../types/item";
 import { handoffIdOf, type HandoffDocument } from "../domain/handoffs";
+import { SharingServerError } from "../domain/serverErrors";
 import { SHARED_SEND_DELAY_MS } from "./sharingMapRouteSync";
 import {
   HELD_EDIT_BATCH_LIMIT,
@@ -194,6 +195,77 @@ describe("the content of an item a member holds for another", () => {
       protectionLevel: ITEMS[0].protectionLevel ?? null,
     });
     expect(member.fields("a")).toEqual(serverFields(world, "a"));
+  });
+
+  // 監査 4番（2026-12-26）：実行・集中モードで予定数量を変えると、アプリが保護設定を
+  // 「保護なし」から「削除のみ許可」へ上げる。数量は送り、保護設定はルームの値のままにする。
+  it("is sent for a quantity changed with the raise the app makes for it, and the level stays the room's", async () => {
+    const [host, member] = await given();
+    const before = sends("member");
+
+    member.edit("a", { quantity: 3, protectionLevel: "deletable" });
+    await settle();
+
+    expect(serverFields(world, "a")).toMatchObject({
+      quantity: 3,
+      protectionLevel: ITEMS[0].protectionLevel ?? null,
+    });
+    expect(member.fields("a")).toEqual(serverFields(world, "a"));
+    expect(host.fields("a")).toEqual(serverFields(world, "a"));
+    expect(attentionOf(member)).toEqual([]);
+    expect(noticesOf(member)).not.toContain(MEMBER_CONTENT_NOTICE);
+    // The change went in one request, and nothing is sent again after it.
+    expect(sends("member") - before).toBe(1);
+    await clock.settle(60_000);
+    expect(sends("member") - before).toBe(1);
+
+    // With another field of the content, both go.
+    member.edit("a", {
+      quantity: 4,
+      title: "改題",
+      protectionLevel: "deletable",
+    });
+    await settle();
+    expect(serverFields(world, "a")).toMatchObject({
+      quantity: 4,
+      title: "改題",
+      protectionLevel: ITEMS[0].protectionLevel ?? null,
+    });
+    expect(member.fields("a")).toEqual(serverFields(world, "a"));
+    expect(noticesOf(member)).not.toContain(MEMBER_CONTENT_NOTICE);
+  });
+
+  it("asks about a quantity changed with the app's raise while the server could not be reached, without the level", async () => {
+    const [, member] = await given();
+    world.failNext("getRoom", new SharingServerError("network"));
+    member.hint("offline");
+    await clock.settle();
+    expect(member.room().phase).toBe("reconnecting");
+
+    member.edit("a", { quantity: 3, protectionLevel: "deletable" });
+    await clock.settle(2_000);
+
+    expect(member.room().attention).toEqual([
+      expect.objectContaining({
+        itemId: "a",
+        kind: "offline",
+        canReapply: true,
+      }),
+    ]);
+    expect(member.fields("a")).toMatchObject({
+      quantity: 3,
+      protectionLevel: ITEMS[0].protectionLevel ?? null,
+    });
+    expect(noticesOf(member)).not.toContain(MEMBER_CONTENT_NOTICE);
+
+    member.sync.resolveAttention(ROOM_ID, "a", "reapply");
+    await settle();
+    expect(serverFields(world, "a")).toMatchObject({
+      quantity: 3,
+      protectionLevel: ITEMS[0].protectionLevel ?? null,
+    });
+    expect(member.fields("a")).toEqual(serverFields(world, "a"));
+    expect(attentionOf(member)).toEqual([]);
   });
 
   it("is not a right to delete the item", async () => {

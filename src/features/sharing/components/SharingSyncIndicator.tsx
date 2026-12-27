@@ -7,6 +7,7 @@ import {
   entrustedIconNote,
   HANDOFF_ICON_NOTE,
 } from "../domain/handoffTexts";
+import { isOwnRoomStop } from "../domain/ownRoomStop";
 import {
   describePauseFailure,
   PAUSE_CLEAR_LABEL,
@@ -44,6 +45,7 @@ import {
   returnQuestionShown,
   subscribeReturnQuestion,
 } from "../hooks/returnQuestionShown";
+import MapOverwriteQuestion from "./MapOverwriteQuestion";
 import RouteRestore from "./RouteRestore";
 import SharingHandoffGiveDialog from "./SharingHandoffGiveDialog";
 import SharingHandoffSection from "./SharingHandoffSection";
@@ -166,7 +168,8 @@ function SharedMapStatus({ view }: { view: RoomSyncView }) {
         maps.total > 0 ? ` ${maps.done} / ${maps.total}枚` : ""
       }`,
     );
-  else if (maps?.unsent)
+  // While the user is asked which state stays, nothing waits for the network.
+  else if (maps?.unsent && !maps.overwriteQuestion)
     lines.push(
       "未送信：地図、ブロック、ホール、日ごとの設定の変更が、まだ他の参加者へ届いていません。通信が戻ると送ります。",
     );
@@ -480,16 +483,28 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
 
   // The room stopped while this screen was open: said once. The icon alone
   // would be easy to miss, and from here on nothing is sent or received.
+  // Two stops are not news and are not said (the icon and the panel show
+  // them all the same): a room this device is still setting up, which is
+  // followed again by itself once the setup is done, and a room this device
+  // itself is ending or leaving.
   const phase = view?.phase;
   const lastPhaseRef = React.useRef(phase);
   const onStoppedRef = React.useRef(onStopped);
   onStoppedRef.current = onStopped;
+  const stopCodeRef = React.useRef(view?.stopCode ?? null);
+  stopCodeRef.current = view?.stopCode ?? null;
+  const followedRoomId = link.roomId;
   React.useEffect(() => {
     const last = lastPhaseRef.current;
     lastPhaseRef.current = phase;
-    if (phase === "stopped" && last !== undefined && last !== "stopped")
-      onStoppedRef.current?.(SHARING_STOPPED_NOTICE);
-  }, [phase]);
+    if (phase !== "stopped" || last === undefined || last === "stopped") return;
+    if (
+      stopCodeRef.current === "room_initializing" ||
+      isOwnRoomStop(followedRoomId)
+    )
+      return;
+    onStoppedRef.current?.(SHARING_STOPPED_NOTICE);
+  }, [phase, followedRoomId]);
 
   // A notice the screen says once, at the moment it arrives. What was there
   // when the screen opened is not said again: the panel holds it.
@@ -1012,6 +1027,12 @@ const SharingSyncIndicator: React.FC<SharingSyncIndicatorProps> = ({
               className={sectionClass}
             />
             <SharedMapStatus view={view} />
+            <MapOverwriteQuestion
+              view={view}
+              actions={bridge}
+              buttonClassName={smallButton}
+              className={sectionClass}
+            />
             <RouteRestore
               roomId={view.roomId}
               source={bridge}

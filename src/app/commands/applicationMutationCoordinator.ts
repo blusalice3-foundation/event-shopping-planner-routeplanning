@@ -120,6 +120,17 @@ export function clonePlanningInput(
 export interface MutationIntent {
   id: string;
   events: string[];
+  /**
+   * The events whose whole content this change replaces with other content
+   * (a backup restored over an event). The edit guard is asked about them
+   * before the change is queued (`eventReplaceBlockedReason`).
+   */
+  replacesEvents?: readonly string[];
+  /**
+   * The events this change deletes. The edit guard is asked about them
+   * before the change is queued (`eventDeleteBlockedReason`).
+   */
+  deletesEvents?: readonly string[];
   expectedGenerations?: Record<string, number>;
   itemContentEdits?: readonly ItemContentEdit[];
   dayMutation?: ApplicationDayMutation;

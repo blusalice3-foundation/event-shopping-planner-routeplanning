@@ -193,6 +193,27 @@ export const isProtectionRaise = (
   !purchaseFieldsEqual(from, to);
 
 /**
+ * Whether `to` holds the raise the app makes by itself when the planned
+ * quantity is changed in the execute or the focus mode: the level
+ * "deletable" on an item whose level was "none", together with a change of
+ * the quantity and none of the purchase record (with one, the raise is
+ * `isProtectionRaise`, and goes with the purchase update).
+ *
+ * The server's rules take no change of the level in a content update of
+ * whoever holds the item for another member (SHR-DEC-265). On such a device
+ * this raise is therefore not a change of the level by the user: the
+ * quantity is the device's to change, and the level stays the room's.
+ */
+export const isQuantityRaise = (
+  from: SharedItemFields,
+  to: SharedItemFields,
+): boolean =>
+  to.protectionLevel === "deletable" &&
+  effectiveProtectionLevel(from) === "none" &&
+  from.quantity !== to.quantity &&
+  purchaseFieldsEqual(from, to);
+
+/**
  * `base` with the purchase record of `local`, and with the raise of the
  * protection when `local` holds one: the part of a device's change that
  * every member may make.

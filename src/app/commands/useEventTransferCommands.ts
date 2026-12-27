@@ -441,6 +441,9 @@ export const useEventTransferCommands = ({
         );
         const nextData = await requestMutation({
           events: [targetEventName],
+          // The whole event is replaced: the entry may refuse it (an event
+          // that is shared), before the confirmation is asked.
+          replacesEvents: [targetEventName],
           plan: (snapshot, choices) =>
             planEventRestore(
               snapshot,

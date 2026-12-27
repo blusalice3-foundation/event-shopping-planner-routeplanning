@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SortState } from "../../features/app-shell/types";
 import type { ShoppingItem } from "../../types/item";
 import {
+  pruneSelectedBlockFilters,
   selectBaseFilteredItems,
   selectBlockOptions,
   selectCandidateColumnItems,
@@ -480,6 +481,26 @@ describe("appListViewSelectors", () => {
     expect(plan.candidateMovePlan.excluded.notInSourceColumn).toEqual(["held"]);
     // 自分の実行列は、隠す対象に入っていても変わらない。
     expect(plan.currentExecuteOrderedIds).toEqual(["execute"]);
+  });
+
+  describe("block filters that lost their candidates", () => {
+    it("drops the blocks that have no candidate any more", () => {
+      // ブロック「A」で絞り込んだ候補を全部実行列へ移すと、「A」のボタンは消える。
+      // 絞り込みに「A」が残ると、候補列が空に見える。
+      expect(pruneSelectedBlockFilters(new Set(["A"]), ["B", "C"])).toEqual(
+        new Set(),
+      );
+      expect(
+        pruneSelectedBlockFilters(new Set(["A", "B"]), ["B", "C"]),
+      ).toEqual(new Set(["B"]));
+    });
+
+    it("keeps the same set when every block still has a candidate", () => {
+      const selected = new Set(["B"]);
+      expect(pruneSelectedBlockFilters(selected, ["B", "C"])).toBe(selected);
+      const none = new Set<string>();
+      expect(pruneSelectedBlockFilters(none, [])).toBe(none);
+    });
   });
 
   describe("visible search matches in display order (M18)", () => {

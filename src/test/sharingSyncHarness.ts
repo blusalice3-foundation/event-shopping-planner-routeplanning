@@ -45,6 +45,7 @@ import type {
 } from "../features/sharing/domain/syncState";
 import {
   MAPS_SEEDED_STATE_ID,
+  MAPS_SERVER_MARK_STATE_ID,
   mapsSeededRecord,
   type MapStateRecord,
   type OutboxRecord,
@@ -462,6 +463,11 @@ export interface SyncDeviceOptions {
   /** Default: the room and the event of `seedRoom`. */
   roomId?: string;
   eventName?: string;
+  /**
+   * The room link says that the room is over for this device
+   * (`RoomLinkRecord.ended`): an earlier session saw it stop for good.
+   */
+  ended?: boolean;
 }
 
 /** One device: its saved event, its sharing database and its sync session. */
@@ -499,6 +505,7 @@ export function createSyncDevice(
         role: options.role,
         linkedAt: 1,
         updatedAt: 1,
+        ...(options.ended ? { ended: true as const } : {}),
       },
     ],
     replicaItemIds: {},
@@ -632,7 +639,9 @@ export function createSyncDevice(
     refuseRoutes: false,
     mapStates: () =>
       [...mapStates.values()].filter(
-        (record) => record.mapId !== MAPS_SEEDED_STATE_ID,
+        (record) =>
+          record.mapId !== MAPS_SEEDED_STATE_ID &&
+          record.mapId !== MAPS_SERVER_MARK_STATE_ID,
       ),
     mapsSeeded: () => mapStates.has(MAPS_SEEDED_STATE_ID),
     routeStates: () => [...routeStates.values()],

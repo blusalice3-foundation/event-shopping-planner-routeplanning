@@ -29,11 +29,18 @@ import {
   sharedItemAdditionsBlockedReason,
   sharedItemChangeBlockedReason,
 } from "../domain/itemChangeGuard";
-import { editBlockedEventNames, linkedEventNames } from "../domain/roomLink";
+import {
+  editBlockedEventNames,
+  linkedEventNames,
+  ongoingRoomEventNames,
+  roomLinkLimitsEdits,
+} from "../domain/roomLink";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   EMPTY_SYNC_STATE,
+  roomHasEnded,
   type RoomSyncView,
+  type MapOverwriteChoice,
   type RouteRestoreChoice,
   type RouteRestoreOutcome,
   type SharingSync,
@@ -57,6 +64,32 @@ export const SHARED_EVENT_READ_ONLY_REASON =
 /** Shown for an event whose room link another tab changed under this tab. */
 export const SHARED_EVENT_RELOAD_REASON =
   "このイベントは別のタブで共有の結び付けが変わったため（名前の変更、削除など）、このタブでは編集できません。このタブを再読み込みしてください。";
+
+/**
+ * Shown when a backup is to be restored over an event whose room goes on
+ * (2026-12-27, D1): the replaced content would be sent to every device of
+ * the room, and what the others recorded and added would be lost.
+ */
+export const sharedEventReplaceBlockedReason = (eventName: string): string =>
+  `「${eventName}」は共有中のため、同名で置換できません。置き換えた内容が共有の全員へ送られ、ほかの人の購入記録や追加したアイテムが失われるためです。別名で復元するか、共有を終了（参加している人は退出）してから置換してください。`;
+
+/**
+ * Shown when an event whose room goes on is to be deleted (second audit of
+ * 2026-12-27, D1): the delete takes the event off this device only. The room
+ * would stay open for the others, with what this device sent to it, and this
+ * device could no longer end or leave it from the event.
+ */
+export const sharedEventDeleteBlockedReason = (
+  eventName: string,
+  role: SharingRole | null,
+): string => {
+  const head = `「${eventName}」は共有中のため、削除できません。`;
+  if (role === "host")
+    return `${head}削除しても、ルームは残り、ほかの参加者は共有中のままになるためです。共有の画面で「共有を終了する」を押してから、削除してください。`;
+  if (role === "member")
+    return `${head}削除しても、あなたの回る順番が、ほかの参加者の画面に残るためです。共有の画面で「退出する」を押してから、削除してください。`;
+  return `${head}削除しても、共有はサーバーに残るためです。共有の画面で、共有を終了（参加している人は退出）してから、削除してください。`;
+};
 
 export type SharingBridgeStatus =
   /** The feature gate is closed; nothing of sharing runs. */
@@ -192,8 +225,18 @@ export interface SharingBridge {
    * session nothing can be taken in.
    */
   restoreRoutes(roomId: string): Promise<RouteRestoreOutcome>;
-  /** The user's answer for the days whose route differs on both sides. */
-  answerRouteRestore(roomId: string, choice: RouteRestoreChoice): Promise<void>;
+  /** The user's answer for one day whose route differs on both sides. */
+  answerRouteRestore(
+    roomId: string,
+    dayKey: string,
+    choice: RouteRestoreChoice,
+  ): Promise<void>;
+  /**
+   * The user's answer when the room and this device of the host hold other
+   * maps, halls or per-day settings (protocol 5.8). Without a sync session
+   * nothing is asked, and nothing is done.
+   */
+  answerMapOverwrite(roomId: string, choice: MapOverwriteChoice): void;
   /**
    * A new offer of a handoff, and a step on one (SHR-HAND-001 to 003). Made
    * only by the tab in charge while its room is connected: otherwise they
@@ -289,8 +332,10 @@ export function createSharingBridge(
   const syncListeners = new Set<() => void>();
   const blockListeners = new Set<(eventName: string, reason: string) => void>();
   // The events this tab follows a room for, with this device's role in it.
-  // An edit of their items is checked one by one (see `editGuard`).
   let roles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
+  // Those of them whose room is not over for this device: an edit of their
+  // items is checked one by one (see `editGuard`). An event whose room is
+  // over is edited as one that is not shared (`RoomLinkRecord.ended`).
   let checked: ReadonlySet<string> = NO_EVENTS;
   let application: SharingApplicationPort | null = null;
   // The members whose routes the user looks at, by room.
@@ -301,6 +346,36 @@ export function createSharingBridge(
   let releaseSync: (() => void) | null = null;
   const publishSync = (): void => {
     for (const listener of [...syncListeners]) listener();
+  };
+  // The rooms whose link is being told that the room is over, or is not.
+  const settlingEnded = new Set<string>();
+  /**
+   * Keeps on the room links what the sync session knows about a room being
+   * over for this device. A room that stopped for good is recorded as over;
+   * one that is seen live is not over. While the session knows neither
+   * (starting, no connection, signed out), the record stands, so the event
+   * stays open to edits after a restart without a connection.
+   */
+  const settleEnded = (): void => {
+    const target = started;
+    if (!sync || !target) return;
+    const { database, lock, links } = target.getState();
+    if (database !== "ready" || lock.role !== "owner") return;
+    for (const room of sync.getState().rooms) {
+      const ended =
+        room.phase === "live"
+          ? false
+          : room.phase === "stopped" && roomHasEnded(room.stopCode)
+            ? true
+            : null;
+      if (ended === null || settlingEnded.has(room.roomId)) continue;
+      const link = links.find((candidate) => candidate.roomId === room.roomId);
+      if (!link || (link.ended === true) === ended) continue;
+      settlingEnded.add(room.roomId);
+      // A failure is tried again when the session next tells its state.
+      const done = (): void => void settlingEnded.delete(room.roomId);
+      void target.setRoomEnded(room.roomId, ended).then(done, done);
+    }
   };
   // The items a member's device added through this tab (SHR-ADD-001). The
   // sync session learns of an add only after the save: until then the check
@@ -345,7 +420,11 @@ export function createSharingBridge(
         sync = module.startSharingSync(runtimeAtStart, applicationAtStart);
         for (const [roomId, memberUids] of routeWatch)
           sync.watchRoutes(roomId, memberUids);
-        releaseSync = sync.subscribe(publishSync);
+        releaseSync = sync.subscribe(() => {
+          settleEnded();
+          publishSync();
+        });
+        settleEnded();
         publishSync();
       },
       () => {
@@ -367,6 +446,11 @@ export function createSharingBridge(
   // tab does not reload its events when another tab renames or deletes one.
   const followed = new Set<string>();
   const stale = new Set<string>();
+  // The events a room follows that is not over for this device, whichever
+  // tab is in charge. Kept as last read while the links cannot be read.
+  let ongoing: ReadonlySet<string> = NO_EVENTS;
+  // This device's role in the rooms of those events, read with them.
+  let ongoingRoles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
 
   const set = (next: SharingBridgeState): void => {
     state = next;
@@ -382,6 +466,12 @@ export function createSharingBridge(
     if (linksKnown) {
       const linked = linkedEventNames(runtimeState.links);
       for (const name of followed) if (!linked.has(name)) stale.add(name);
+      ongoing = ongoingRoomEventNames(runtimeState.links);
+      ongoingRoles = new Map(
+        runtimeState.links
+          .filter(roomLinkLimitsEdits)
+          .map((link) => [link.eventName, link.role]),
+      );
     }
     let blockedEvents: ReadonlySet<string>;
     // The tab in charge edits the shared events; only what it still shows
@@ -391,12 +481,15 @@ export function createSharingBridge(
     // The links cannot be read: nothing that was read-only is released.
     else blockedEvents = new Set(followed);
     const followedRooms = new Map<string, SharingRole | null>();
+    const limited = new Set<string>();
     if (linksKnown && runtimeState.lock.role === "owner")
       for (const link of runtimeState.links)
-        if (link.state === "linked")
+        if (link.state === "linked") {
           followedRooms.set(link.eventName, link.role);
+          if (roomLinkLimitsEdits(link)) limited.add(link.eventName);
+        }
     roles = followedRooms.size ? followedRooms : NO_ROLES;
-    checked = followedRooms.size ? new Set(followedRooms.keys()) : NO_EVENTS;
+    checked = limited.size ? limited : NO_EVENTS;
     // Without a room this tab follows as a member there is nothing to keep.
     if (![...followedRooms.values()].includes("member")) admitted.clear();
     ensureSync();
@@ -463,7 +556,7 @@ export function createSharingBridge(
       },
       checkedEventNames: () => checked,
       itemChangeBlockedReason(eventName, previous, next) {
-        if (!roles.has(eventName)) return null;
+        if (!checked.has(eventName)) return null;
         const role = roles.get(eventName) ?? null;
         return sharedItemChangeBlockedReason(
           role,
@@ -478,7 +571,7 @@ export function createSharingBridge(
         );
       },
       itemAdditionsBlockedReason(eventName, added) {
-        if (!roles.has(eventName)) return null;
+        if (!checked.has(eventName)) return null;
         const role = roles.get(eventName) ?? null;
         const one = role === "member" && added.length === 1 ? added[0] : null;
         // A member's one new item of a save is put to the sync session: it
@@ -494,6 +587,17 @@ export function createSharingBridge(
         if (reason === null && one) admitted.add(one.id);
         return reason;
       },
+      eventReplaceBlockedReason: (eventName) =>
+        ongoing.has(eventName)
+          ? sharedEventReplaceBlockedReason(eventName)
+          : null,
+      eventDeleteBlockedReason: (eventName) =>
+        ongoing.has(eventName)
+          ? sharedEventDeleteBlockedReason(
+              eventName,
+              ongoingRoles.get(eventName) ?? null,
+            )
+          : null,
     },
     onEditBlocked(listener) {
       blockListeners.add(listener);
@@ -574,8 +678,11 @@ export function createSharingBridge(
     },
     restoreRoutes: (roomId) =>
       sync?.restoreRoutes(roomId) ?? Promise.resolve("unavailable"),
-    answerRouteRestore: (roomId, choice) =>
-      sync?.answerRouteRestore(roomId, choice) ?? Promise.resolve(),
+    answerRouteRestore: (roomId, dayKey, choice) =>
+      sync?.answerRouteRestore(roomId, dayKey, choice) ?? Promise.resolve(),
+    answerMapOverwrite: (roomId, choice) => {
+      sync?.answerMapOverwrite(roomId, choice);
+    },
     proposeHandoff: (roomId, offer) =>
       sync?.proposeHandoff(roomId, offer) ?? noSession(),
     answerHandoff: (roomId, handoffId, step) =>

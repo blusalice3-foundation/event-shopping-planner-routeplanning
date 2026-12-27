@@ -9,6 +9,7 @@ import type { ShoppingItem, ViewMode } from "../../types/item";
 import {
   buildTourSummary,
   hasRemainingToBuy,
+  type LargestBanknote,
   type TourSummary,
 } from "./domain/tourSummary";
 import {
@@ -43,6 +44,9 @@ export interface TourSummaryContextValue {
   /** 「しばらく表示しない」の期限。過ぎているかどうかは、今の時刻と比べて決める。 */
   readonly snoozeUntil: number | null;
   clearSnooze(): void;
+  /** 紙幣・硬貨の枚数を求めるときに使う、紙幣の上限。 */
+  readonly largestBanknote: LargestBanknote;
+  setLargestBanknote(value: LargestBanknote): void;
   /** サマリーが出ているか（集中モードの再開の選択は、これが閉じてから出す）。 */
   readonly isOpen: boolean;
   /** サマリーを手動で開く。実行モード・集中モードで参加日を開いている間だけ有る。 */
@@ -95,8 +99,14 @@ export function useTourSummaryController({
   context: TourSummaryContextValue;
   dialog: TourSummaryDialogState | null;
 } {
-  const { autoShow, setAutoShow, snoozeUntil, setSnoozeUntil } =
-    useTourSummarySettings(preferences);
+  const {
+    autoShow,
+    setAutoShow,
+    snoozeUntil,
+    setSnoozeUntil,
+    largestBanknote,
+    setLargestBanknote,
+  } = useTourSummarySettings(preferences);
 
   // 表示中の「イベント・参加日・モード」。参加日の一覧を出していない間は null。
   const viewKey =
@@ -145,14 +155,32 @@ export function useTourSummaryController({
   const clearSnooze = useCallback(() => setSnoozeUntil(null), [setSnoozeUntil]);
 
   const context = useMemo<TourSummaryContextValue>(
-    () => ({ autoShow, setAutoShow, snoozeUntil, clearSnooze, isOpen, open }),
-    [autoShow, setAutoShow, snoozeUntil, clearSnooze, isOpen, open],
+    () => ({
+      autoShow,
+      setAutoShow,
+      snoozeUntil,
+      clearSnooze,
+      largestBanknote,
+      setLargestBanknote,
+      isOpen,
+      open,
+    }),
+    [
+      autoShow,
+      setAutoShow,
+      snoozeUntil,
+      clearSnooze,
+      largestBanknote,
+      setLargestBanknote,
+      isOpen,
+      open,
+    ],
   );
 
   // 集計は、出している間だけ行う。
   const summary = useMemo(
-    () => (isOpen ? buildTourSummary(items) : null),
-    [isOpen, items],
+    () => (isOpen ? buildTourSummary(items, largestBanknote) : null),
+    [isOpen, items, largestBanknote],
   );
   const dialog = useMemo<TourSummaryDialogState | null>(
     () =>

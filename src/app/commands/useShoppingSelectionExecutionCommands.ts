@@ -430,17 +430,31 @@ export const useShoppingSelectionExecutionCommands = ({
     },
   );
 
+  // 「閉じて次へ」で閉じたスペースは、フィルタへ移った後に回る対象でもある。畳んだままだと、
+  // 見出しを押すまで品目が出ないので、日の切替と同じく、畳んだ状態を解除する。
   const activatePostponeFilter = useCallback(() => {
     setRecentlyChangedItemIds(new Set());
+    setExecuteCollapsedSpaces(new Set());
     setSortState("Postpone");
     setShowPostponeFilterButton(false);
-  }, [setRecentlyChangedItemIds, setShowPostponeFilterButton, setSortState]);
+  }, [
+    setExecuteCollapsedSpaces,
+    setRecentlyChangedItemIds,
+    setShowPostponeFilterButton,
+    setSortState,
+  ]);
 
   const activateLateFilter = useCallback(() => {
     setRecentlyChangedItemIds(new Set());
+    setExecuteCollapsedSpaces(new Set());
     setSortState("Late");
     setShowLateFilterButton(false);
-  }, [setRecentlyChangedItemIds, setShowLateFilterButton, setSortState]);
+  }, [
+    setExecuteCollapsedSpaces,
+    setRecentlyChangedItemIds,
+    setShowLateFilterButton,
+    setSortState,
+  ]);
 
   const setExecuteSpaceGroupOrder = useCallback(
     (orderedGroupKeys: readonly string[]) => {
@@ -566,32 +580,8 @@ export const useShoppingSelectionExecutionCommands = ({
         }
         return;
       }
-      clearRangeSelection();
-      setSortState("Manual");
-      setBlockSortDirection(null);
-
-      setEventLists((current) => {
-        const currentItems = [...(recordEntry(current, activeEventName) || [])];
-        const selectedItems = currentItems
-          .filter((item) => selectedItemIds.has(item.id))
-          .sort((first, second) => {
-            const comparison = first.number.localeCompare(
-              second.number,
-              undefined,
-              { numeric: true, sensitivity: "base" },
-            );
-            return direction === "asc" ? comparison : -comparison;
-          });
-        const firstSelectedIndex = currentItems.findIndex((item) =>
-          selectedItemIds.has(item.id),
-        );
-        if (firstSelectedIndex === -1) return current;
-        const nextItems = currentItems.filter(
-          (item) => !selectedItemIds.has(item.id),
-        );
-        nextItems.splice(firstSelectedIndex, 0, ...selectedItems);
-        return { ...current, [activeEventName]: nextItems };
-      });
+      // 編集モード以外（実行モード・集中モード）では、並べ替えない。状態の絞り込みも、
+      // 品目リストの保存順も、変えない。
     },
     [
       activeEventDate,
@@ -602,7 +592,6 @@ export const useShoppingSelectionExecutionCommands = ({
       items,
       selectedItemIds,
       setBlockSortDirection,
-      setEventLists,
       setSortState,
       updateExecuteModeItems,
     ],

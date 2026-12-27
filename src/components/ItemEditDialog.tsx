@@ -24,6 +24,7 @@ import {
   clearLimitedPurchase,
   getActualPurchasedQuantity,
   parseDecimalIntegerInput,
+  SINGLE_QUANTITY_LIMITED_MESSAGE,
   validateLimitedPurchasePlannedQuantity,
   validateLimitedPurchaseQuantities,
   type LimitedPurchaseValidationError,
@@ -288,6 +289,15 @@ export const ItemEditDialog: React.FC<ItemEditDialogProps> = ({
     }
     if (form.purchaseStatus === "LimitedPurchase") {
       if (limitedActualText.trim() === "") {
+        // 数量の入力の画面と同じ規則：数量1のアイテムは「限数」にできない。保存すると
+        // 「限数未入力」になり、次のスペースへ進めなくなる。既にその状態のアイテムは、
+        // ほかの欄を直せるように、そのまま通す。
+        const alreadySingleLimited =
+          item.purchaseStatus === "LimitedPurchase" && item.quantity === 1;
+        if (planned === 1 && !alreadySingleLimited) {
+          setLimitedError(SINGLE_QUANTITY_LIMITED_MESSAGE);
+          return;
+        }
         save(applyLimitedPurchase(baseItem, { planned: planned! }));
         return;
       }

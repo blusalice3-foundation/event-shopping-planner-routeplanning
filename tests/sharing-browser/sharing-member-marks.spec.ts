@@ -1,4 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import {
   EVENT,
   HOST_NAME,
@@ -42,10 +48,11 @@ const filterButton = (page: Page): Locator =>
 
 test.beforeEach(resetServer);
 
-test("a device marks what another member holds, hides it from the candidates on request, and keeps the choice", async ({
-  browser,
-}, testInfo) => {
-  test.setTimeout(240_000);
+/**
+ * Two devices in one room: the host holds item 1 in its execute list, the
+ * member the items 1 and 2.
+ */
+const shareWithExecuteLists = async (browser: Browser) => {
   const host = await newDevice(browser, "google-host");
   const member = await newDevice(browser, "google-member");
   const errors: string[] = [];
@@ -91,6 +98,14 @@ test("a device marks what another member holds, hides it from the candidates on 
   await openEvent(member.page);
   await synced(host.page);
   await synced(member.page);
+  return { host, member, errors, invite };
+};
+
+test("a device marks what another member holds, hides it from the candidates on request, and keeps the choice", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const { host, member, errors } = await shareWithExecuteLists(browser);
 
   // The host's lists, both columns.
   await host.page.getByTitle("編集モード", { exact: true }).click();
@@ -286,6 +301,78 @@ test("a device marks what another member holds, hides it from the candidates on 
   await expect(cellList).toBeVisible();
   await expect(markOf(cellList)).toHaveAccessibleName(
     `${MEMBER_NAME}さんの実行リストに入っています`,
+  );
+
+  expect(errors).toEqual([]);
+  await host.context.close();
+  await member.context.close();
+});
+
+// 監査 6番（2026-12-27）：host が member を外すと、server は、その member の回る順番
+// （実行列）を消す。同じ端末で参加し直した後、member が実行列を変えなくても、回る順番が
+// 送り直され、host の画面の印が戻る。
+test("a member who was taken out and joined again sends its execute list again, and the host's marks come back", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { host, member, errors, invite } = await shareWithExecuteLists(browser);
+  await host.page.getByTitle("編集モード", { exact: true }).click();
+  const heldByMember = `${MEMBER_NAME}さんの実行リストに入っています`;
+  await expect(markOf(row(host.page, 2))).toHaveAccessibleName(heldByMember, {
+    timeout: 30_000,
+  });
+
+  await openSharingOfOpenEvent(host.page);
+  const detail = host.page.getByTestId("sharing-room-detail");
+  await detail
+    .getByRole("button", { name: `${MEMBER_NAME}さんを外す` })
+    .click();
+  await detail
+    .getByRole("group", { name: "参加者を外す確認" })
+    .getByRole("button", { name: "外す" })
+    .click();
+  await expect(detail.getByTestId("sharing-room-member")).toHaveCount(1);
+  await closePanel(host.page);
+  // The member's execute list is gone from the server: so are its marks.
+  await expect(markOf(row(host.page, 2))).toHaveCount(0, { timeout: 60_000 });
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    { timeout: 90_000 },
+  );
+
+  // The member joins again from the same invite, on the same device.
+  await openApp(member.page, invite);
+  const join = member.page.getByTestId("sharing-join-room");
+  await join.getByLabel(/ニックネーム/).fill(MEMBER_NAME);
+  await join.getByRole("button", { name: "参加する" }).click();
+  await expect(member.page.getByTestId("sharing-room-detail")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(
+    member.page.getByTestId("sharing-already-taken-in"),
+  ).toBeVisible();
+  await closePanel(member.page);
+  // The app may show the list of events or the event it showed last.
+  const heading = member.page.getByRole("heading", { name: EVENT });
+  const listed = member.page
+    .locator("li[data-menu-owner]")
+    .getByText(EVENT, { exact: true });
+  await expect(heading.or(listed).first()).toBeVisible();
+  if (!(await heading.isVisible())) await openEvent(member.page);
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-tone",
+    "synced",
+    { timeout: 60_000 },
+  );
+
+  // The member changed nothing in its execute list: it is sent again, and
+  // the host sees the marks again.
+  await expect(markOf(row(host.page, 2))).toHaveAccessibleName(heldByMember, {
+    timeout: 60_000,
+  });
+  await expect(markOf(row(host.page, 1))).toHaveAccessibleName(
+    `${MEMBER_NAME}さんの実行リストにも入っています`,
   );
 
   expect(errors).toEqual([]);

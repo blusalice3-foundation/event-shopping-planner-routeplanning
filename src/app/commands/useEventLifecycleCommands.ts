@@ -176,6 +176,8 @@ export const useEventLifecycleCommands = ({
       try {
         await requestMutation({
           events: [name],
+          // 共有が続いているイベントは、保存の前に断られる（理由は、断った側が示す）。
+          deletesEvents: [name],
           plan: (snapshot) => planEventDelete(snapshot, name),
         });
       } catch (error) {

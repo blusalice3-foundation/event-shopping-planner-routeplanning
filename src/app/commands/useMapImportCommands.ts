@@ -500,6 +500,8 @@ export const useMapImportCommands = ({
               hallDefinitions,
               hallRouteSettings,
               mapViewportSettings,
+              // 上の値は画面用。確認の画面の件数は、保存している内容から数える。
+              eventConsistency: state.eventConsistency,
             },
             eventName: pendingEventName,
             targets,

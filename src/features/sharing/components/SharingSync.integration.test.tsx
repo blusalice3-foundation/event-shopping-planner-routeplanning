@@ -28,6 +28,7 @@ import type { ShoppingItem } from "../../../types/item";
 import { StatusSlot, StatusSlotFooterCover } from "../../app-shell/statusSlots";
 import type { SharingBridge } from "../bridge/sharingBridge";
 import { MEMBER_CONTENT_NOTICE } from "../data/sharingSync";
+import { beginOwnRoomStop } from "../domain/ownRoomStop";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   EMPTY_SYNC_STATE,
@@ -434,6 +435,50 @@ describe("the word that a room stopped", () => {
     await act(() => world.serverFor("host").closeRoom(ROOM_ID));
     await settle();
     expect(icon()).toHaveAttribute("data-sync-phase", "stopped");
+  });
+
+  // 2026-12-27（2回目）の監査の5番：ルームを作った直後は、準備中のルームへつなごうとして
+  // いったん止まり、準備が済むと自動でつなぎ直す。この停止は、知らせない。
+  it("is not said for the stop of a room that is still being set up, and is said for a stop after it", () => {
+    const onStopped = vi.fn<(message: string) => void>();
+    const followed = a.room();
+    const fake = stateBridge({ ...EMPTY_SYNC_STATE, rooms: [followed] });
+    const publish = (over: Partial<RoomSyncView>) =>
+      fake.publish({
+        ...EMPTY_SYNC_STATE,
+        rooms: [{ ...followed, ...over }],
+      });
+    renderIndicator(a, "host", { onStopped, bridge: fake.bridge });
+    publish({ phase: "starting" });
+
+    publish({ phase: "stopped", stopCode: "room_initializing" });
+    // The icon still shows the stop: a setup that does not finish stays visible.
+    expect(icon()).toHaveAttribute("data-sync-phase", "stopped");
+    expect(onStopped).not.toHaveBeenCalled();
+
+    publish({ phase: "starting", stopCode: null });
+    publish({ phase: "live", stopCode: null });
+    expect(onStopped).not.toHaveBeenCalled();
+
+    publish({ phase: "stopped", stopCode: "room_closed" });
+    expect(onStopped).toHaveBeenCalledTimes(1);
+    expect(onStopped).toHaveBeenLastCalledWith(SHARING_STOPPED_NOTICE);
+  });
+
+  // 同じ5番：この端末で「共有を終了する」「退出する」を押した時の停止は、利用者が頼んだ
+  // ものなので、知らせない。
+  it("is not said for a room this device itself is ending", async () => {
+    const onStopped = vi.fn<(message: string) => void>();
+    renderIndicator(a, "host", { onStopped });
+    const failed = beginOwnRoomStop(ROOM_ID);
+    try {
+      await act(() => world.serverFor("host").closeRoom(ROOM_ID));
+      await settle();
+      expect(icon()).toHaveAttribute("data-sync-phase", "stopped");
+      expect(onStopped).not.toHaveBeenCalled();
+    } finally {
+      failed();
+    }
   });
 });
 

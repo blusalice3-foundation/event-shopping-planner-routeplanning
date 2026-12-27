@@ -849,7 +849,15 @@ export function planShoppingMove(
             },
           }),
     },
-    { eventName, day },
+    {
+      eventName,
+      day,
+      ...(command.placeNewGroupsByRule &&
+      command.sourceColumn === "candidate" &&
+      command.targetColumn === "execute"
+        ? { enteredByButton: command.effectiveIds }
+        : {}),
+    },
     choices,
     projected,
     true,

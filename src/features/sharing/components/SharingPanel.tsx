@@ -4,6 +4,8 @@ import type { ShoppingItem } from "../../../types/item";
 import { isTopModal } from "../../../utils/modalFocusBoundary";
 import { parseInviteText } from "../domain/inviteLink";
 import {
+  endedRoomLinksOf,
+  ongoingRoomEventNames,
   singleRelinkCandidate,
   type LocalEventItemIds,
   type RoomLinkResolution,
@@ -66,7 +68,12 @@ export type SharingPanelProps = {
 type View =
   | { kind: "home" }
   | { kind: "create"; eventName: string }
-  | { kind: "room"; roomId: string }
+  | {
+      kind: "room";
+      roomId: string;
+      /** 招待から来たが、この端末には既に取り込んであった。その知らせを出す。 */
+      alreadyTakenIn?: boolean;
+    }
   | { kind: "attach"; roomId: string };
 
 const STOP_CAUSE_TEXT: Readonly<
@@ -476,22 +483,30 @@ function SharingPanelBody({
     const items =
       link?.state === "linked" ? (eventLists[link.eventName] ?? null) : null;
     return (
-      <RoomDetail
-        roomId={view.roomId}
-        link={link}
-        eventItems={items}
-        readEventMaps={readEventMaps}
-        shownDay={
-          link?.state === "linked" &&
-          shownDay &&
-          link.eventName === shownDay.eventName
-            ? shownDay.dayKey
-            : null
-        }
-        session={session}
-        onBack={home}
-        onAttach={() => setView({ kind: "attach", roomId: view.roomId })}
-      />
+      <>
+        {view.alreadyTakenIn && link && (
+          <p className={noteClass} data-testid="sharing-already-taken-in">
+            この共有は、この端末の「{link.eventName}
+            」へ、既に取り込んでいます。
+          </p>
+        )}
+        <RoomDetail
+          roomId={view.roomId}
+          link={link}
+          eventItems={items}
+          readEventMaps={readEventMaps}
+          shownDay={
+            link?.state === "linked" &&
+            shownDay &&
+            link.eventName === shownDay.eventName
+              ? shownDay.dayKey
+              : null
+          }
+          session={session}
+          onBack={home}
+          onAttach={() => setView({ kind: "attach", roomId: view.roomId })}
+        />
+      </>
     );
   }
   if (view.kind === "attach" && canOperate)
@@ -513,9 +528,11 @@ function SharingPanelBody({
       />
     );
 
+  // 続いている共有ルームに結び付いたイベントでは、共有を始められない。終わった共有ルームに
+  // 結び付いたままのイベントでは、始められる（始めると、終わった共有の結び付けは外れる）。
+  const ongoing = ongoingRoomEventNames(links);
   const unlinkedEvents = Object.keys(eventLists).filter(
-    (name) =>
-      !links.some((link) => link.state === "linked" && link.eventName === name),
+    (name) => !ongoing.has(name),
   );
   return (
     <>
@@ -570,7 +587,17 @@ function SharingPanelBody({
             onJoined={(roomId) => {
               // The secret has done its work; it is not kept any longer.
               session.setPendingInvite(null);
-              setView({ kind: "attach", roomId });
+              // 取り込み済みのルームなら、取り込みへは進まず、そのルームを開く。
+              const takenIn = links.some((link) => link.roomId === roomId);
+              // その同期は、止まっていることがある（外された後に、参加し直したとき）。
+              // 参加が済んだので、ここで始め直す。同期のパネルの「もう一度つなぐ」と同じで、
+              // 止まっていた間の端末の変更は、そのままは送らず、ルームの内容と並べて示す。
+              if (takenIn) session.reconnectRoom(roomId);
+              setView(
+                takenIn
+                  ? { kind: "room", roomId, alreadyTakenIn: true }
+                  : { kind: "attach", roomId },
+              );
             }}
             onCancel={() => session.setPendingInvite(null)}
           />
@@ -643,6 +670,14 @@ function SharingPanelBody({
                   >
                     共有を始める
                   </button>
+                  {endedRoomLinksOf(links, name).length > 0 && (
+                    <p
+                      className="my-1 basis-full"
+                      data-testid="sharing-create-ended-room"
+                    >
+                      終わった共有に結び付いています。共有を始めると、終わった共有は、この端末の一覧から外れます。
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>

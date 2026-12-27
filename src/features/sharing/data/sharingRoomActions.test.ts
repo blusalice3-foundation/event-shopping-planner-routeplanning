@@ -11,6 +11,7 @@ import {
   packMap,
   type MapCodec,
 } from "../domain/mapCodec";
+import { beginOwnRoomStop, isOwnRoomStop } from "../domain/ownRoomStop";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   selectShareableMaps,
@@ -158,6 +159,34 @@ describe("createRoom", () => {
     });
     expect(world.calls.length).toBe(before);
   });
+
+  // 監査 3番（2026-12-26。D1）：終わった共有ルームに結び付いたままのイベントでは、共有を
+  // 始められる。終わったルームの結び付けは、新しい結び付けを記録する前に外す。
+  it("shares an event whose earlier room is over, and takes that room's link off the device", async () => {
+    const { actions, links, log } = setup();
+    links.set("old-room", {
+      schemaVersion: 1,
+      roomId: "old-room",
+      eventName: "夏",
+      uid: "host",
+      role: "member",
+      state: "linked",
+      linkedAt: 1,
+      updatedAt: 1,
+      ended: true,
+    });
+    const created = await actions.createRoom({
+      eventName: "夏",
+      items: items(2),
+      nickname: "ほすと",
+    });
+    expect(log).toEqual([
+      "remove:old-room",
+      `link:${created.roomId}:0`,
+      "replicas:2",
+    ]);
+    expect([...links.keys()]).toEqual([created.roomId]);
+  });
 });
 
 describe("without a login", () => {
@@ -301,6 +330,41 @@ describe("joining and taking a room in", () => {
     expect(world.rooms.get(created.roomId)?.memberUids).toContain("guest");
   });
 
+  // 監査 3番（2026-12-26。D1）：終わった共有ルームに結び付いたままのイベントへ、新しい
+  // ルームを結び付けるときは、終わったルームの結び付けを、この端末から先に外す。
+  it("takes the link of a room that is over off the event before it attaches another room", async () => {
+    const { actions, created, links, log } = await joined();
+    const linkOf = (
+      roomId: string,
+      eventName: string,
+      ended: boolean,
+    ): RoomLinkRecord => ({
+      schemaVersion: 1,
+      roomId,
+      eventName,
+      uid: "guest",
+      role: "member",
+      state: "linked",
+      linkedAt: 1,
+      updatedAt: 1,
+      ...(ended ? { ended: true as const } : {}),
+    });
+    links.set("old-room", linkOf("old-room", "夏の即売会", true));
+    // 別のイベントの終わったルームと、続いているルームは、そのままにする。
+    links.set("other-old", linkOf("other-old", "冬の即売会", true));
+    links.set("live-room", linkOf("live-room", "春の即売会", false));
+    await actions.joinRoom(created.invite.inviteId, "げすと");
+
+    await actions.attachRoom(
+      await actions.loadRoom(created.roomId),
+      "夏の即売会",
+    );
+    expect(log).toEqual(["remove:old-room", `link:${created.roomId}:3`]);
+    expect([...links.keys()].sort()).toEqual(
+      [created.roomId, "live-room", "other-old"].sort(),
+    );
+  });
+
   it("leaves on the server and forgets the room on the device", async () => {
     const { actions, created, world, links, log } = await joined();
     await actions.joinRoom(created.invite.inviteId, "げすと");
@@ -389,6 +453,50 @@ describe("ending and unlinking", () => {
     expect(world.rooms.get(created.roomId)?.status).toBe("closed");
     expect(world.invites.size).toBe(0);
     expect(links.size).toBe(0);
+  });
+
+  // 2026-12-27（2回目）の監査の5番：この端末で終了・退出した時の停止は、画面へ「共有が
+  // 止まりました」と知らせない。そのための印を、サーバーへ送る前に付ける。
+  it("marks the room as ended by this device before the server is asked, and keeps the mark", async () => {
+    const { actions, world, store } = setup();
+    const created = await actions.createRoom({
+      eventName: "夏",
+      items: items(2),
+      nickname: "ほすと",
+    });
+    // 印は tab の間ずっと残る。ほかの試験が同じ id の room を終了しているので、先に消す。
+    beginOwnRoomStop(created.roomId)();
+    expect(isOwnRoomStop(created.roomId)).toBe(false);
+    const markedWhenForgotten: boolean[] = [];
+    vi.mocked(store.removeRoom).mockImplementationOnce(async (roomId) => {
+      markedWhenForgotten.push(isOwnRoomStop(roomId));
+    });
+    await actions.closeRoom(created.roomId);
+    expect(world.rooms.get(created.roomId)?.status).toBe("closed");
+    expect(markedWhenForgotten).toEqual([true]);
+    expect(isOwnRoomStop(created.roomId)).toBe(true);
+  });
+
+  it("takes the mark back when the room could not be ended or left", async () => {
+    const { actions, world } = setup();
+    const created = await actions.createRoom({
+      eventName: "夏",
+      items: items(2),
+      nickname: "ほすと",
+    });
+    beginOwnRoomStop(created.roomId)();
+    world.failNext("closeRoom", new SharingServerError("network"));
+    await expect(actions.closeRoom(created.roomId)).rejects.toMatchObject({
+      code: "network",
+    });
+    expect(world.rooms.get(created.roomId)?.status).not.toBe("closed");
+    expect(isOwnRoomStop(created.roomId)).toBe(false);
+
+    // 退出も同じ（host は退出できないので、断られる）。
+    await expect(actions.leaveRoom(created.roomId)).rejects.toBeInstanceOf(
+      SharingServerError,
+    );
+    expect(isOwnRoomStop(created.roomId)).toBe(false);
   });
 
   // 結び付けの解除は、この端末の記録だけを消す。サーバーへは何も送らない。

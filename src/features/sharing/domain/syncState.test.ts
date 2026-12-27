@@ -105,6 +105,26 @@ describe("the one line of a room, with its maps and routes", () => {
     }
   });
 
+  // 1番（2026-12-25）：host の別の端末が room を書き換えた後の問いは、未送信や問題より先に出す。
+  it("asks the host to choose while the room and the device hold other maps", () => {
+    const line = describeRoomSync(
+      room({
+        maps: {
+          ...MAPS,
+          unsent: true,
+          problems: ["x"],
+          overwriteQuestion: true,
+        },
+      }),
+    );
+    expect(line).toMatchObject({
+      tone: "attention",
+      label: "地図の内容を選択",
+    });
+    expect(line.detail).toContain("どちらを残すかを選んでください");
+    expect(line.detail).toContain("購入の記録の共有は続いています");
+  });
+
   // SHR-DEC-143：前の版で作られたroomには、「アプリを更新してから」と言わない。
   it("names a room of an earlier version as such when it stopped for it", () => {
     const line = describeRoomSync(

@@ -68,6 +68,13 @@ export interface ItemEntryRules {
   quantityRefusal(value: number): string | null;
   /** Why the number cannot be the price, or null. */
   priceRefusal(value: number): string | null;
+  /**
+   * True where an item is recorded as bought in part only with the number
+   * bought (sharing: a room takes no such item without it). The form that
+   * takes the number then does not offer to enter it later. Absent: the
+   * number may be entered later.
+   */
+  readonly limitedCountRequired?: true;
 }
 
 /**

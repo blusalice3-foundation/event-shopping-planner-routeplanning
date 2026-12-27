@@ -205,6 +205,7 @@ describe("PurchaseStatusControlModeSettings", () => {
       DEFAULT_PURCHASE_STATUS_CONTROL_MODE: "cycle",
       DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: true,
       DEFAULT_UI_VISIBILITY,
+      setDeferredPhaseWalkOrder: vi.fn(),
       setDisablePriceUndefinedCheck: vi.fn(),
       setDisableLimitedPurchaseQuantityCheck: vi.fn(),
       setSkipLimitedPurchaseForSingleQuantity: vi.fn(),
@@ -226,6 +227,8 @@ describe("PurchaseStatusControlModeSettings", () => {
     expect(props.setUiVisibilitySettings).toHaveBeenCalledWith(
       expect.objectContaining({ showPersistenceStatus: true }),
     );
+    // 監査 R2・M5（2026-12-26）：「回る順」も、初めの値（ON）へ戻す。
+    expect(props.setDeferredPhaseWalkOrder).toHaveBeenCalledWith(true);
   });
 });
 
@@ -613,6 +616,106 @@ describe("AppHeaderShell list controls on a day without a displayed map", () => 
   });
 });
 
+// 監査 7番（D6。2026-12-26）：検索は、編集・実行モードの一覧だけで使う。
+describe("AppHeaderShell search", () => {
+  // The search button is on the row of the day tabs. The settings panel is
+  // closed, so the header is not behind a dialog.
+  const listProps = () => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    props.model.ui.showTabBar = true;
+    return props;
+  };
+  const searchButton = () => screen.queryByRole("button", { name: "検索" });
+  const searchBox = () => screen.queryByPlaceholderText("検索...");
+
+  it.each(["edit", "execute"] as const)(
+    "offers the search over the list in %s mode",
+    (mode) => {
+      const props = listProps();
+      props.model.navigation.currentMode = mode;
+      render(<AppHeaderShell {...props} />);
+      fireEvent.click(searchButton()!);
+      expect(searchBox()).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
+      "focus mode",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.navigation.currentMode = "focus";
+      },
+    ],
+    [
+      "a displayed map",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.map.mapViewActive = true;
+        props.model.navigation.isMapTab = true;
+      },
+    ],
+  ])("does not offer the search in %s", (_name, change) => {
+    const props = listProps();
+    change(props);
+    // A keyword that is still set does not bring the search box back.
+    props.model.list.searchKeyword = "本";
+    render(<AppHeaderShell {...props} />);
+    expect(searchButton()).not.toBeInTheDocument();
+    expect(searchBox()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "focus mode",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.navigation.currentMode = "focus";
+      },
+    ],
+    [
+      "a displayed map",
+      (props: MutableAppHeaderShellProps) => {
+        props.model.map.mapViewActive = true;
+        props.model.navigation.isMapTab = true;
+      },
+    ],
+  ])("closes an open search on the way to %s", (_name, change) => {
+    const props = listProps();
+    props.model.list.searchKeyword = "本";
+    const clear = props.actions.list.setSearchKeyword;
+    const view = render(<AppHeaderShell {...props} />);
+    expect(searchBox()).toBeInTheDocument();
+    expect(clear).not.toHaveBeenCalled();
+
+    const moved = listProps();
+    change(moved);
+    moved.model.list.searchKeyword = "本";
+    moved.actions.list.setSearchKeyword = clear;
+    view.rerender(<AppHeaderShell {...moved} />);
+    expect(clear).toHaveBeenCalledExactlyOnceWith("");
+
+    // Back on the list, with the keyword cleared: the search is closed.
+    const back = listProps();
+    back.actions.list.setSearchKeyword = clear;
+    view.rerender(<AppHeaderShell {...back} />);
+    expect(searchButton()).toHaveAttribute("aria-expanded", "false");
+    expect(searchBox()).not.toBeInTheDocument();
+  });
+
+  it("closes a search box that was opened without a keyword", () => {
+    const props = listProps();
+    const view = render(<AppHeaderShell {...props} />);
+    fireEvent.click(searchButton()!);
+    expect(searchBox()).toBeInTheDocument();
+
+    const moved = listProps();
+    moved.model.navigation.currentMode = "focus";
+    view.rerender(<AppHeaderShell {...moved} />);
+    expect(moved.actions.list.setSearchKeyword).not.toHaveBeenCalled();
+
+    view.rerender(<AppHeaderShell {...listProps()} />);
+    expect(searchBox()).not.toBeInTheDocument();
+  });
+});
 describe("AppHeaderShell bulk selection controls", () => {
   // 段階3 9-A：候補だけを選択しているときは「選択解除」だけを出す。
   const selectedProps = () => {
@@ -651,7 +754,6 @@ describe("AppHeaderShell bulk selection controls", () => {
   it.each([
     ["an execute-column selection", "edit", true, false],
     ["a mixed selection", "edit", true, true],
-    ["an execute-mode selection", "execute", false, false],
   ] as const)(
     "keeps number sorting for %s",
     (_label, mode, hasExecuteSelection, hasCandidateSelection) => {
@@ -665,8 +767,93 @@ describe("AppHeaderShell bulk selection controls", () => {
       expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
     },
   );
+
+  // 監査 2026-12-27 の4番（D2：案A）：実行モード・集中モードでは、並べ替えは
+  // できない（README）。並び替えのボタンは出さず、「選択を解除」だけを出す。
+  it.each(["execute", "focus"] as const)(
+    "offers only clearing for a selection in the %s mode",
+    (mode) => {
+      const props = selectedProps();
+      props.model.navigation.currentMode = mode;
+      render(<AppHeaderShell {...props} />);
+      expect(screen.queryByTitle(/^ナンバーで/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTitle("選択を解除"));
+      expect(props.actions.list.handleClearSelection).toHaveBeenCalledOnce();
+      expect(props.actions.list.handleBulkSort).not.toHaveBeenCalled();
+    },
+  );
 });
 
+// 監査 15番（D8。2026-12-26）：マップの表示中は、一覧用の操作を出さない。
+describe("AppHeaderShell list controls while a map is displayed", () => {
+  const executeProps = (layoutMode: "pc" | "smartphone") => {
+    const props = minimalAppHeaderShellProps();
+    props.model.ui.uiSettingsPanelOpen = false;
+    props.model.ui.showTabBar = true;
+    props.model.ui.layoutMode = layoutMode;
+    props.model.navigation.currentMode = "execute";
+    props.model.list.selectedItemIds = new Set(["a"]);
+    props.model.list.hasExecuteSelection = true;
+    props.model.list.showMoveButtons = true;
+    props.model.list.sortDisplayLabel = "巡回順";
+    props.model.list.items = [
+      {
+        id: "a",
+        circle: "A",
+        eventDate: "Day1",
+        block: "A",
+        number: "01",
+        title: "",
+        price: null,
+        purchaseStatus: "None",
+        quantity: 1,
+        remarks: "",
+      },
+    ];
+    return props;
+  };
+  const onMap = (props: MutableAppHeaderShellProps) => {
+    props.model.map.mapViewActive = true;
+    props.model.navigation.isMapTab = true;
+    return props;
+  };
+
+  it("offers them over the list", () => {
+    render(<AppHeaderShell {...executeProps("pc")} />);
+    expect(screen.getByRole("button", { name: "巡回順" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "スペース別" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTitle("選択を解除")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /選択したアイテムを実行列から戻す/ }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["pc", "smartphone"] as const)(
+    "does not offer them on the map (%s)",
+    (layoutMode) => {
+      render(<AppHeaderShell {...onMap(executeProps(layoutMode))} />);
+      expect(
+        screen.queryByRole("button", { name: "巡回順" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "スペース別" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTitle("選択を解除")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /選択したアイテムを/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("offers the grouping by space on a phone over the list", () => {
+    render(<AppHeaderShell {...executeProps("smartphone")} />);
+    expect(
+      screen.getByRole("button", { name: "スペース別" }),
+    ).toBeInTheDocument();
+  });
+});
 // 段階14: ヘッダーの高さの属性は、書くたびに文書全体のスタイルが計算し直される。
 // 通知の帯が出入りしても、ヘッダーが画面に残っている間は、属性を消さない。
 describe("AppHeaderShell のヘッダーの高さの属性", () => {

@@ -90,6 +90,24 @@ describe("cashForAmount", () => {
     expect(used(cashForAmount(2000))).toEqual({ 1000: 2 });
   });
 
+  it("紙幣の上限を選ぶと、それより大きい紙幣は使わない", () => {
+    expect(used(cashForAmount(16600, 5000))).toEqual({
+      5000: 3,
+      1000: 1,
+      500: 1,
+      100: 1,
+    });
+    expect(used(cashForAmount(16600, 1000))).toEqual({
+      1000: 16,
+      500: 1,
+      100: 1,
+    });
+    // 上限を選ばないときは、一万円札まで使う。
+    expect(used(cashForAmount(16600))).toEqual(
+      used(cashForAmount(16600, 10000)),
+    );
+  });
+
   it("0円や数でない金額は、0枚になる", () => {
     expect(used(cashForAmount(0))).toEqual({});
     expect(used(cashForAmount(Number.NaN))).toEqual({});
@@ -214,6 +232,29 @@ describe("buildTourSummary", () => {
       ),
     ).toBe(summary.remainingCost);
     expect(summary.remainingCost).toBe(1234 + 5678 * 2 + 15);
+  });
+
+  it("紙幣の上限を千円札までにすると、7,000円のスペースは千円札7枚になる", () => {
+    const items = [
+      item({ price: 3000 }),
+      item({ number: "01a1", price: 1000, quantity: 4 }),
+      item({ block: "B", number: "10b", price: 800 }),
+    ];
+    const upToTenThousand = buildTourSummary(items);
+    expect(upToTenThousand.largestBanknote).toBe(10000);
+    expect(used(upToTenThousand.cash)).toEqual({
+      5000: 1,
+      1000: 2,
+      500: 1,
+      100: 3,
+    });
+
+    const upToThousand = buildTourSummary(items, 1000);
+    expect(upToThousand.largestBanknote).toBe(1000);
+    expect(used(upToThousand.cash)).toEqual({ 1000: 7, 500: 1, 100: 3 });
+    // 上限を変えても、金額は変わらない。
+    expect(upToThousand.remainingCost).toBe(7800);
+    expect(upToTenThousand.remainingCost).toBe(7800);
   });
 
   it("アイテムが無いときは、全部0になる", () => {

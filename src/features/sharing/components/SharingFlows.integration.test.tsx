@@ -155,6 +155,14 @@ function fakeDevice(role: SharingTabRole = "owner") {
     /** The tab's role changes, as when another tab takes the lock. */
     setLock: (lock: SharingRuntimeState["lock"]) =>
       publish({ ...runtime, lock }),
+    /** The device learns that a room is over for it (`RoomLinkRecord.ended`). */
+    markEnded: (roomId: string) =>
+      publish({
+        ...runtime,
+        links: runtime.links.map((link) =>
+          link.roomId === roomId ? { ...link, ended: true as const } : link,
+        ),
+      }),
   };
 }
 
@@ -569,6 +577,164 @@ describe("joining by invite", () => {
       "item-1",
       "item-2",
     ]);
+  });
+
+  // 調査報告書 2026-12-25 の 6番：取り込み済みの端末で、残っている招待をもう一度開いて進めても、
+  // 取り込みの画面へは進ませない（進むと、同じ内容のイベントが、もう1つ作られていた）。
+  it("opens the room instead of taking it in again on a device that already holds it", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const { device, client, onCreateLocalEvent } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+    });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    expect(screen.queryByTestId("sharing-already-taken-in")).toBeNull();
+    click("戻る");
+
+    act(() => client.setPendingInvite(secret));
+    await screen.findByTestId("sharing-join-preview");
+    // 「この端末へ取り込めます」「この端末へ取り込む」は出さない。
+    expect(screen.getByTestId("sharing-join-already-held")).toHaveTextContent(
+      `この共有は、この端末の「${EVENT}」へ、既に取り込んでいます。`,
+    );
+    expect(
+      screen.queryByRole("button", { name: "この端末へ取り込む" }),
+    ).toBeNull();
+    click("この共有ルームを開く");
+
+    await screen.findByTestId("sharing-room-detail");
+    expect(screen.getByTestId("sharing-already-taken-in")).toHaveTextContent(
+      `この共有は、この端末の「${EVENT}」へ、既に取り込んでいます。`,
+    );
+    expect(screen.queryByTestId("sharing-attach-room")).toBeNull();
+    expect(onCreateLocalEvent).toHaveBeenCalledOnce();
+    expect(device.links()).toMatchObject([{ roomId, eventName: EVENT }]);
+    // 知らせは、その画面を離れると消える。
+    click("戻る");
+    click("共有ルームを開く");
+    await screen.findByTestId("sharing-room-detail");
+    expect(screen.queryByTestId("sharing-already-taken-in")).toBeNull();
+  });
+
+  // 監査 6番（2026-12-26。D2）：外された人が、同じ端末で参加し直したときは、止まっている
+  // 同期を、参加が済んだ時点で始め直す（同期のパネルの「もう一度つなぐ」と同じ処理）。
+  it("starts the sync of a room again once a member who was taken out has joined it again", async () => {
+    const world = createFakeSharingWorld();
+    const { roomId, secret } = await hostedRoom(world);
+    const { device, client } = renderPanel({
+      world,
+      uid: "guest",
+      invite: secret,
+    });
+    const refreshRoom = vi.spyOn(device.bridge, "refreshRoom");
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`新しいイベント「${EVENT}」として取り込む`);
+    await screen.findByTestId("sharing-room-detail");
+    // 初めての参加では、取り込みの後に、同期が自分で始まる。
+    expect(refreshRoom).not.toHaveBeenCalled();
+    click("戻る");
+
+    await world.serverFor("host").removeMember(roomId, "guest", []);
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host"]);
+
+    act(() => client.setPendingInvite(secret));
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-room-detail");
+    expect(world.rooms.get(roomId)?.memberUids).toEqual(["host", "guest"]);
+    expect(screen.getByTestId("sharing-already-taken-in")).toBeVisible();
+    expect(refreshRoom).toHaveBeenCalledExactlyOnceWith(roomId);
+  });
+
+  // 監査 3番（2026-12-26。D1）：前の共有ルームが終わった後、同じイベントの新しいルームへ
+  // 参加したときは、元のイベント（終わったルームに結び付いたまま）を、結び付け先に選べる。
+  // 結び付けると、終わったルームの結び付けは、この端末から外れる。そのことを、先に文で知らせる。
+  it("offers the event of a room that is over, and takes that room off the device when it is chosen", async () => {
+    const world = createFakeSharingWorld();
+    const first = await hostedRoom(world);
+    const second = await hostedRoom(world);
+    const { device, client, onCreateLocalEvent } = renderPanel({
+      world,
+      uid: "guest",
+      invite: first.secret,
+      eventLists: { [EVENT]: items(3) },
+    });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    // 終わった共有に結び付いていないイベントには、その文を出さない。
+    expect(screen.queryByTestId("sharing-attach-ended-room")).toBeNull();
+    click(`「${EVENT}」へ結び付ける`);
+    await screen.findByTestId("sharing-room-detail");
+    click("戻る");
+    expect(device.links()).toMatchObject([{ roomId: first.roomId }]);
+
+    act(() => device.markEnded(first.roomId));
+    act(() => client.setPendingInvite(second.secret));
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    const attach = await screen.findByTestId("sharing-attach-room");
+    expect(attach).not.toHaveTextContent("別のイベントとして取り込みます");
+    expect(
+      within(attach).getByTestId("sharing-attach-ended-room"),
+    ).toHaveTextContent(
+      "このイベントは、終わった共有に結び付いています。結び付けると、終わった共有は、この端末の一覧から外れます。",
+    );
+    click(`「${EVENT}」へ結び付ける`);
+    await screen.findByTestId("sharing-room-detail");
+    expect(device.links()).toMatchObject([
+      { roomId: second.roomId, eventName: EVENT, role: "member" },
+    ]);
+    expect(device.links()).toHaveLength(1);
+    expect(onCreateLocalEvent).not.toHaveBeenCalled();
+  });
+
+  // 同じ決定（D1）：終わった共有ルームに結び付いたままのイベントでは、共有を始められる。
+  it("lets the event of a room that is over be shared again, and takes that room off the device", async () => {
+    const world = createFakeSharingWorld();
+    const first = await hostedRoom(world);
+    const { device } = renderPanel({
+      world,
+      uid: "guest",
+      invite: first.secret,
+      eventLists: { [EVENT]: items(3) },
+    });
+    await screen.findByTestId("sharing-join-preview");
+    type(/ニックネーム/, "げすと");
+    click("参加する");
+    await screen.findByTestId("sharing-attach-room");
+    click(`「${EVENT}」へ結び付ける`);
+    await screen.findByTestId("sharing-room-detail");
+    click("戻る");
+    // 続いているルームに結び付いたイベントでは、始められない。
+    expect(
+      screen.getByText("共有を始められるイベントがありません。"),
+    ).toBeVisible();
+
+    act(() => device.markEnded(first.roomId));
+    expect(screen.getByTestId("sharing-create-ended-room")).toHaveTextContent(
+      "終わった共有に結び付いています。共有を始めると、終わった共有は、この端末の一覧から外れます。",
+    );
+    click("共有を始める");
+    type(/ニックネーム/, "げすと");
+    click("共有を始める");
+    await screen.findByTestId("sharing-invite-url");
+    expect(device.links()).toHaveLength(1);
+    expect(device.links()[0]).toMatchObject({ eventName: EVENT, role: "host" });
+    expect(device.links()[0]?.roomId).not.toBe(first.roomId);
   });
 
   // 完了条件：同名のイベントを、IDの確認なしにmergeしない。
@@ -1030,6 +1196,7 @@ describe("leaving a room on this device", () => {
           takenOver: new Map(),
           unanswered: [],
           dropped: [],
+          setAside: [],
           activity: {},
           people: new Map(),
           refused: { handoff_already_settled: 0, handoff_target_gone: 0 },

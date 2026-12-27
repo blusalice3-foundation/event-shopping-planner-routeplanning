@@ -68,6 +68,11 @@ export interface SharingSession {
   /** Makes this tab the one in charge of sharing. */
   takeOverLock(): void;
   relinkRoom(roomId: string, eventName: string): Promise<void>;
+  /**
+   * Starts the sync of a room again where it had stopped, as "connect again"
+   * of the sync panel does. The outcome is shown from the sync state.
+   */
+  reconnectRoom(roomId: string): void;
   startSignIn(): void;
   signOut(): Promise<void>;
   setPendingInvite(secret: string | null): void;
@@ -147,6 +152,13 @@ export function useSharingSession(
     [bridge, client, injectedActions],
   );
 
+  const reconnectRoom = useCallback(
+    (roomId: string) => {
+      void bridge.refreshRoom(roomId).catch(() => {});
+    },
+    [bridge],
+  );
+
   const outboxSummary = useCallback(
     async (roomId: string) =>
       summarizeOutbox(await bridge.listOutbox(roomId), roomId),
@@ -163,6 +175,7 @@ export function useSharingSession(
     refresh: bridge.refresh,
     takeOverLock: bridge.takeOverLock,
     relinkRoom: bridge.relinkRoom,
+    reconnectRoom,
     startSignIn: client.startSignIn,
     signOut: client.signOut,
     setPendingInvite: client.setPendingInvite,

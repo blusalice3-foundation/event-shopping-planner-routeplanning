@@ -313,9 +313,14 @@ test("a member's other device gets the URLs, the protection, the maps and the me
   await expect(
     restore.getByTestId("sharing-route-restore-question"),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(restore.getByTestId("sharing-route-restore-days")).toHaveText(
-    `並びが違う日：「${DAY}」`,
+  // Each day that differs is asked about on its own, with the number of
+  // items on both sides.
+  const asked = restore.getByRole("group", { name: `「${DAY}」の回る順番` });
+  await expect(asked).toContainText(`「${DAY}」`);
+  await expect(asked.getByTestId("sharing-route-restore-counts")).toContainText(
+    "サーバー：3件／この端末：3件",
   );
+  await expect(restore.getByTestId("sharing-route-restore-day")).toHaveCount(1);
   expect(await savedExecuteList(third.page)).toEqual(ids([2, 3, 1]));
   expect(await serverRoute(roomId, memberUid)).toEqual(ids([3, 1, 2]));
   // The icon of the event says that a choice waits.
@@ -330,7 +335,7 @@ test("a member's other device gets the URLs, the protection, the maps and the me
   await thirdPanel.getByTestId("sharing-route-restore-server").click();
   await expect(
     thirdPanel.getByTestId("sharing-route-restore-result"),
-  ).toHaveText(ROUTE_RESTORED);
+  ).toHaveText(`「${DAY}」：${ROUTE_RESTORED}`);
   await closeSyncPanel(third.page);
   await expect
     .poll(() => savedExecuteList(third.page), { timeout: 30_000 })

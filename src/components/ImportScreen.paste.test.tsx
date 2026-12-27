@@ -156,6 +156,52 @@ describe("ImportScreenの7列貼り付け", () => {
     expect(summary).not.toHaveTextContent("2行目");
   });
 
+  it("保存の後、必須項目の不足で除外した行を、CSV・URL の取込と同じ文で知らせる", async () => {
+    // 保存に成功すると画面が移るので、取込画面の集計は見えない。
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    const onBulkAdd = vi.fn<ComponentProps<typeof ImportScreen>["onBulkAdd"]>(
+      async () => ({ status: "saved" }),
+    );
+    renderImportScreen(onBulkAdd);
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: "イベント" },
+    });
+    pasteIntoCircle(
+      [
+        "サークルA\t1日目\t東A\t01a\t品目A\t1000\t備考A",
+        "サークルB\t1日目\t\t02a\t品目B\t500\t備考B",
+        "サークルC\t1日目\t東A\t03a\t品目C\t500\t備考C",
+      ].join("\n"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "リストを作成" }));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "2件を取り込み、必須項目不足の1行を除外しました。",
+      ),
+    );
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("除外した行が無い貼り付けでは、保存の後に知らせを出さない", async () => {
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    const onBulkAdd = vi.fn<ComponentProps<typeof ImportScreen>["onBulkAdd"]>(
+      async () => ({ status: "saved" }),
+    );
+    renderImportScreen(onBulkAdd);
+    fireEvent.change(screen.getByLabelText("即売会名"), {
+      target: { value: "イベント" },
+    });
+    pasteIntoCircle("サークルA\t1日目\t東A\t01a\t品目A\t1000\t備考A");
+
+    fireEvent.click(screen.getByRole("button", { name: "リストを作成" }));
+
+    await waitFor(() => expect(onBulkAdd).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getTextarea("M列 サークル名").value).toBe(""));
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
   it.each([
     { name: "番号欄が「番号」", numberHeading: "番号", leadingRows: [] },
     {

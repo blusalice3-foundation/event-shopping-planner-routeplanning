@@ -10,6 +10,10 @@
  *   A device of the host that took the room in (another device, or the same
  *   one after its data was lost) first receives what the room holds, once,
  *   as a member does, and sends only after that (`MAPS_SEEDED_STATE_ID`).
+ *   A device of the host that finds the room changed by another device of
+ *   the host since it was last in line with it, and holds something else,
+ *   asks the user which of the two stays before it sends anything
+ *   (`MAPS_SERVER_MARK_STATE_ID`; protocol 5.8).
  * - A member receives: it follows the catalogs and the settings, fetches the
  *   parts of a body it does not hold, has them checked and expanded, and
  *   brings maps, halls and settings into the event with one request.
@@ -66,17 +70,21 @@ import {
 } from "../domain/sharedMap";
 import {
   ROUTE_RESTORED_TEXT,
+  type MapOverwriteChoice,
   type ReceivedRoute,
   type RoomMapShareView,
   type RoomRouteShareView,
   type RouteRestoreChoice,
+  type RouteRestoreCount,
   type RouteRestoreOutcome,
   type SyncNotice,
 } from "../domain/syncState";
 import {
   MAPS_SEEDED_STATE_ID,
+  MAPS_SERVER_MARK_STATE_ID,
   SHARING_RECORD_SCHEMA_VERSION,
   mapsSeededRecord,
+  mapsServerMarkRecord,
   type MapStateRecord,
   type RouteStateRecord,
   type SharingRole,
@@ -174,10 +182,16 @@ export interface MapRouteSession {
    */
   restoreRoutes(): Promise<RouteRestoreOutcome>;
   /**
-   * The user's answer for the days whose route differs on both sides, one
-   * for all of them. Rejects when the server's routes could not be saved.
+   * The user's answer for one day whose route differs on both sides; the
+   * other days stay as they are. Rejects when the server's route could not
+   * be saved.
    */
-  answerRouteRestore(choice: RouteRestoreChoice): Promise<void>;
+  answerRouteRestore(dayKey: string, choice: RouteRestoreChoice): Promise<void>;
+  /**
+   * The user's answer to `RoomMapShareView.overwriteQuestion`. Returns at
+   * once; the run that sends acts on it.
+   */
+  answerMapOverwrite(choice: MapOverwriteChoice): void;
   maps(): RoomMapShareView;
   routes(): RoomRouteShareView;
   /**
@@ -220,6 +234,21 @@ const catalogOfWrite = (write: MapWrite): MapCatalog => ({
   rowVersion: write.rowVersion,
 });
 
+/**
+ * The versions of what a room holds of maps, halls and per-day settings, as
+ * one text: every write of a catalog or of the settings changes it.
+ */
+const serverMark = (
+  catalogs: readonly MapCatalogEntry[],
+  layout: LayoutRead,
+): string =>
+  JSON.stringify([
+    catalogs
+      .map((entry) => `${entry.mapId}:${entry.catalog?.rowVersion ?? "?"}`)
+      .sort(),
+    layout === "unreadable" ? layout : (layout?.rowVersion ?? 0),
+  ]);
+
 interface Seen {
   items: unknown;
   maps: unknown;
@@ -261,6 +290,11 @@ export function createMapRouteSession(
   let seedStored = false;
   /** Receiving the room's maps ended incomplete: waits for "check again". */
   let seedBlocked = false;
+  /**
+   * `serverMark` of the room when this device was last in line with it
+   * (`MAPS_SERVER_MARK_STATE_ID`); null: not known.
+   */
+  let knownMark: string | null = null;
   const loaded: Promise<void> = Promise.all([
     store.listMapStates(roomId),
     store.listRouteStates(roomId),
@@ -268,6 +302,8 @@ export function createMapRouteSession(
     ([maps, routes]) => {
       for (const record of maps)
         if (record.mapId === MAPS_SEEDED_STATE_ID) seeded = seedStored = true;
+        else if (record.mapId === MAPS_SERVER_MARK_STATE_ID)
+          knownMark = record.contentHash;
         else mapStates.set(record.mapId, record);
       for (const record of routes) routeStates.set(record.dayKey, record);
       if (routes.length) room.daysChanged?.();
@@ -284,6 +320,14 @@ export function createMapRouteSession(
       // Tried again with the next send.
       () => {},
     );
+  };
+  const keepServerMark = (mark: string): void => {
+    if (mark === knownMark) return;
+    knownMark = mark;
+    // Without the record the next start compares anew, and asks at most.
+    void store
+      .storeMapStates([mapsServerMarkRecord(roomId, mark)])
+      .catch(() => {});
   };
   const keepMapState = (
     catalog: MapCatalog,
@@ -365,6 +409,7 @@ export function createMapRouteSession(
       next.total === mapView.total &&
       next.unsent === mapView.unsent &&
       next.settled === mapView.settled &&
+      next.overwriteQuestion === mapView.overwriteQuestion &&
       sameList(next.problems, mapView.problems)
     )
       return;
@@ -583,8 +628,59 @@ export function createMapRouteSession(
   let denials = 0;
   /** The saved state the server was last brought in line with. */
   let sent: Seen | null = null;
+  /**
+   * Since the room was last live again, what it holds was compared with
+   * `knownMark`: another device of the host may have written meanwhile.
+   */
+  let markChecked = false;
+  /** The question is shown: nothing is sent until the user has answered. */
+  let asking = false;
+  /** The user's answer, until the run that acts on it has ended. */
+  let overwriteAnswer: MapOverwriteChoice | null = null;
+  /**
+   * Whether sending `source` would change what the room holds: the same
+   * comparisons as the run below makes, without a write.
+   */
+  const wouldWrite = async (
+    source: ExternalEventMapSource,
+    entries: readonly MapCatalogEntry[],
+    settings: LayoutRead,
+  ): Promise<boolean> => {
+    const held = new Map<string, MapCatalog>();
+    for (const entry of entries) {
+      // A map this device does not have would leave the room.
+      if (!entry.catalog || !ownValue(source.maps, entry.catalog.mapKey))
+        return true;
+      held.set(entry.catalog.mapKey, entry.catalog);
+    }
+    for (const mapKey of selectShareableMaps(source).mapKeys) {
+      const map = ownValue(source.maps, mapKey);
+      const halls = toSharedHalls(ownValue(source.hallDefinitions, mapKey));
+      if (!map || !halls) continue;
+      const current = held.get(mapKey);
+      if (!current) {
+        if (held.size >= MAP_LIMITS.mapsPerRoom) continue;
+        return true;
+      }
+      try {
+        if (current.contentHash !== (await digestOf(map))) return true;
+      } catch (error) {
+        if (!isMapCodecError(error)) throw error;
+        continue;
+      }
+      if (!sameHalls(current.halls, halls)) return true;
+    }
+    return (
+      settings !== "unreadable" &&
+      (!settings ||
+        canonicalJson(settings.days) !==
+          canonicalJson(buildSharedLayout(source, new Set(held.keys())).days))
+    );
+  };
   const send = runner(
     async () => {
+      /** What the room holds was read, and taken in, in this run. */
+      let received = false;
       if (!seeded) {
         // This device took the room in: what the room holds comes first.
         // Sending now would remove the maps this device does not have.
@@ -601,8 +697,52 @@ export function createMapRouteSession(
           return;
         }
         seeded = true;
+        received = true;
+        // In line with the room as it was read: what is left to send is
+        // this device's own, also when the writes below do not get through.
+        keepServerMark(serverMark(catalogs, layout));
       }
       if (!seedStored) storeSeeded();
+      if (asking) return;
+      if (!markChecked && !received) {
+        // Another device of the host may have written since this one was
+        // last in line with the room (protocol 5.8): a device that holds
+        // something else asks before it removes or replaces any of that.
+        const before = application.readEventMaps(eventName);
+        if (!before) return;
+        const entries = await server.listMaps(roomId);
+        const settings = await server.getLayout(roomId);
+        catalogs = entries;
+        layout = settings;
+        noteDays();
+        const answer = overwriteAnswer;
+        if (answer === "server") {
+          if (!(await bringIn())) {
+            // Not all of it could be taken in: the question comes back,
+            // with what `bringIn` told about the maps it left out.
+            overwriteAnswer = null;
+            asking = true;
+            setMaps({ unsent: true, overwriteQuestion: true });
+            return;
+          }
+          // As after the first receiving: the rest is this device's own.
+          overwriteAnswer = null;
+          keepServerMark(serverMark(entries, settings));
+        } else if (
+          answer !== "device" &&
+          // Nothing in the room: nothing of another device to write over.
+          (entries.length > 0 || settings) &&
+          serverMark(entries, settings) !== knownMark &&
+          (await wouldWrite(before, entries, settings))
+        ) {
+          asking = true;
+          setMaps({ unsent: true, overwriteQuestion: true, settled: true });
+          return;
+        }
+      }
+      // The answer "device" stays until the writes got through: a connection
+      // that breaks before that does not bring the question back.
+      markChecked = true;
       const source = application.readEventMaps(eventName);
       if (!source) return;
       seen = seenOf(source);
@@ -699,7 +839,17 @@ export function createMapRouteSession(
       sendDelay = 0;
       denials = 0;
       sent = seenOf(source);
-      setMaps({ working: false, unsent: false, problems, settled: true });
+      // The room and this device are in line: what the room holds now is
+      // what another device of the host would have to change to be asked about.
+      keepServerMark(serverMark(catalogs, layout));
+      overwriteAnswer = null;
+      setMaps({
+        working: false,
+        unsent: false,
+        problems,
+        settled: true,
+        overwriteQuestion: undefined,
+      });
       sendRoutesSoon(0);
     },
     (error) => {
@@ -765,7 +915,9 @@ export function createMapRouteSession(
       next.unsent === routeView.unsent &&
       next.problem === routeView.problem &&
       next.watched === routeView.watched &&
-      sameList(next.restoreDays, routeView.restoreDays)
+      sameList(next.restoreDays, routeView.restoreDays) &&
+      canonicalJson(next.restoreCounts ?? {}) ===
+        canonicalJson(routeView.restoreCounts ?? {})
     )
       return;
     routeView = next;
@@ -832,14 +984,49 @@ export function createMapRouteSession(
    * what the server holds: nothing of them is sent until the user answers.
    */
   const routeQuestions = new Map<string, RouteDocument>();
-  const showQuestions = (): void =>
-    setRoutes({ restoreDays: [...routeQuestions.keys()].sort() });
+  const showQuestions = (): void => {
+    const source = routeQuestions.size
+      ? application.readEventMaps(eventName)
+      : null;
+    const restoreCounts: Record<string, RouteRestoreCount> = {};
+    for (const [day, route] of routeQuestions) {
+      // As the two were compared: the list as this device would send it.
+      const local = source && buildSharedRoute(source, day);
+      restoreCounts[day] = {
+        server: route.itemIds.length,
+        device:
+          local?.itemIds.length ??
+          (source && ownValue(source.executeModeItems, day))?.length ??
+          0,
+      };
+    }
+    setRoutes({
+      restoreDays: [...routeQuestions.keys()].sort(),
+      restoreCounts,
+    });
+  };
   /**
    * Whether the route of a day may be sent: the day was compared with the
    * server once, on this device. Until then another device of the account
    * may have sent a route that this device must not replace unasked.
    */
   const compared = (day: string): boolean => !routePort || routeStates.has(day);
+  /**
+   * This device has not sent the route of the day, and has taken none in:
+   * the day is unknown to it, or was compared while the room held no route
+   * of the account. Another device of the account may send one any time
+   * (a spare device that was prepared the day before, SHR-DEV-005).
+   */
+  const neverSent = (day: string): boolean => {
+    const state = routeStates.get(day);
+    return !state || (state.rowVersion === 0 && state.sent === null);
+  };
+  /**
+   * Since the room was last live again, the days were compared with the
+   * server: those this device has never sent, and those it has sent (a
+   * route the server no longer holds is sent again).
+   */
+  let routesChecked = false;
   /** The event holds the room's maps and settings: routes come after them. */
   const broughtIn = (): boolean => (host ? seeded : mapView.settled);
   /** The server's routes go into the event; then the versions are in line. */
@@ -888,15 +1075,20 @@ export function createMapRouteSession(
       const route = held.get(day);
       const state = routeStates.get(day);
       if (!route) {
-        // Nothing to bring back: from now on the day is sent as usual.
-        if (!state) keepRouteState(day, 0, null, false);
+        // Nothing to bring back: from now on the day is sent as usual. A
+        // day this device sent before is no longer on the server (the host
+        // took the member out, which deletes the member's routes, and the
+        // member joined again): the record of what was sent is dropped, so
+        // that the route is sent again as the first version.
+        if (!state || state.rowVersion !== 0)
+          keepRouteState(day, 0, null, false);
         routeQuestions.delete(day);
         continue;
       }
       const step = decideRouteRestore({
         local: buildSharedRoute(source, day),
         server: route,
-        neverSent: !state,
+        neverSent: neverSent(day),
         asked,
       });
       if (step === "skip") continue;
@@ -939,11 +1131,22 @@ export function createMapRouteSession(
       if (routePort && broughtIn()) {
         // Before anything is sent: what another device of the account sent
         // is not replaced by a device that has never seen it.
+        // The server is looked at once each time the room is live again: a
+        // day this device has never sent may have been sent since, and a
+        // day it has sent may be gone from the server (the member was taken
+        // out of the room and joined again).
+        const days = sharedEventDays(source).days;
         if (restoreRequests.length) answerRequests(await compareRoutes(true));
-        else if (sharedEventDays(source).days.some((day) => !compared(day)))
+        else if (
+          days.length &&
+          (!routesChecked || days.some((day) => !compared(day)))
+        )
           await compareRoutes(false);
+        routesChecked = true;
         source = application.readEventMaps(eventName);
         if (!source) return;
+        // The question tells how many items this device holds of each day.
+        if (routeQuestions.size) showQuestions();
       } else answerRequests("unavailable");
       let unsent = false;
       let problem: string | null = null;
@@ -951,9 +1154,10 @@ export function createMapRouteSession(
         // Waits for the user's answer; the status shows the question.
         if (routeQuestions.has(day)) continue;
         const route = buildSharedRoute(source, day);
-        if (!compared(day)) {
-          // Not compared with the server yet: sent after the room's maps and
-          // settings are in the event.
+        if (!compared(day) || (routePort && !routesChecked && neverSent(day))) {
+          // Not compared with the server yet (at all, or since the room is
+          // live again for a day this device has never sent): sent after
+          // the room's maps and settings are in the event.
           if (!route || route.itemIds.length) unsent = true;
           continue;
         }
@@ -1131,6 +1335,10 @@ export function createMapRouteSession(
       };
     },
     resume() {
+      // Live again: another device of the host may have written meanwhile.
+      markChecked = false;
+      // And another device of the account may have sent a route.
+      routesChecked = false;
       if (host) send();
       else receive();
       sendRoutes();
@@ -1182,6 +1390,10 @@ export function createMapRouteSession(
         catalogs = null;
         layout = undefined;
         noteDays();
+        // The question is worked out anew from what the server holds now.
+        markChecked = false;
+        asking = false;
+        overwriteAnswer = null;
         send();
       } else receive();
       sendRoutes();
@@ -1195,24 +1407,26 @@ export function createMapRouteSession(
         sendRoutes();
       });
     },
-    async answerRouteRestore(choice) {
+    async answerRouteRestore(dayKey, choice) {
       await loaded;
-      const routes = [...routeQuestions.values()];
-      if (!routes.length) return;
-      if (choice === "server") await takeIn(routes, false);
-      else
-        for (const route of routes)
-          // The server's version is known now: the device's route goes out
-          // as the next one.
-          keepRouteState(
-            route.dayKey,
-            route.rowVersion,
-            routeText(route),
-            false,
-          );
-      routeQuestions.clear();
+      const route = routeQuestions.get(dayKey);
+      if (!route) return;
+      if (choice === "server") await takeIn([route], false);
+      // The server's version is known now: the device's route goes out as
+      // the next one.
+      else keepRouteState(dayKey, route.rowVersion, routeText(route), false);
+      // The other days stay asked about: nothing of them changes.
+      routeQuestions.delete(dayKey);
       showQuestions();
       sendRoutesSoon(0);
+    },
+    answerMapOverwrite(choice) {
+      if (!host || !asking) return;
+      overwriteAnswer = choice;
+      asking = false;
+      markChecked = false;
+      setMaps({ overwriteQuestion: undefined });
+      send();
     },
     maps: () => mapView,
     routes: () => routeView,

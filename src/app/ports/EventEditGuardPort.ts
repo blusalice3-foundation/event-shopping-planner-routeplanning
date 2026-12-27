@@ -39,6 +39,20 @@ export interface EventEditGuardPort {
     eventName: string,
     added: readonly ShoppingItem[],
   ): string | null;
+  /**
+   * Why the event cannot be replaced as a whole by other content (a backup
+   * restored over the event of that name), or null when it can. Asked before
+   * such a save is planned (sharing: the replaced content would go to every
+   * device of the room and take away what the others recorded and added).
+   */
+  eventReplaceBlockedReason?(eventName: string): string | null;
+  /**
+   * Why the event cannot be deleted, or null when it can. Asked before the
+   * user is asked to confirm, and again before the delete is planned
+   * (sharing: the delete takes the event off this device only, and the room
+   * and what this device sent to it would stay for the others).
+   */
+  eventDeleteBlockedReason?(eventName: string): string | null;
 }
 
 /** A committed change of an event's name or existence. */

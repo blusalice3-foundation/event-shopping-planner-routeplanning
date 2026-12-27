@@ -167,6 +167,13 @@ export const validateLimitedPurchaseQuantities = (
   return { ok: true };
 };
 
+/**
+ * 数量1のアイテムを「限数」にしようとした時の文。数量の入力の画面と、詳細編集が使う。
+ * 「限数」は、予定の一部だけを買えた状態なので、予定が1では成り立たない。
+ */
+export const SINGLE_QUANTITY_LIMITED_MESSAGE =
+  "限数として保存するには、購入予定数を2以上に変更してください。";
+
 export const validateLimitedPurchasePlannedQuantity = (
   planned: number | undefined,
 ): LimitedPurchaseValidationResult => {

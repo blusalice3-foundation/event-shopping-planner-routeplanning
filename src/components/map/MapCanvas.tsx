@@ -598,7 +598,12 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     setCamera,
   ]);
 
-  const prevSelectedHallRef = useRef<HallDefinition | undefined>(undefined);
+  // 保存した表示位置を持って開いたとき（リスト表示から戻ったときなど）は、選んで
+  // あるホールを「前から選んであった」ものとして扱い、ホールの初期位置へ動かさない。
+  // 保存した位置が無いときと、開いた後でホールを選び直したときは、ホールへ動かす。
+  const prevSelectedHallRef = useRef<HallDefinition | undefined>(
+    initialOffset ? selectedHall : undefined,
+  );
   const prevViewportOwnerRef = useRef(externalOffsetRef);
 
   useEffect(() => {
@@ -626,10 +631,18 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
       const minCol = Math.max(1, minimum(cols) - SCROLL_MARGIN);
       const maxCol = maximum(cols) + SCROLL_MARGIN;
 
-      const hallLeft = (minCol - 1) * cellSize;
-      const hallRight = maxCol * cellSize;
-      const hallTop = (minRow - 1) * cellSize;
-      const hallBottom = maxRow * cellSize;
+      // ホールの範囲を、いまの回転での表示座標へ直してから、位置を決める
+      // （内容の範囲の求め方と同じ。回転が 0° なら、元の値のまま）。
+      const corners = [
+        rotateAroundMapCenter((minCol - 1) * cellSize, (minRow - 1) * cellSize),
+        rotateAroundMapCenter(maxCol * cellSize, (minRow - 1) * cellSize),
+        rotateAroundMapCenter((minCol - 1) * cellSize, maxRow * cellSize),
+        rotateAroundMapCenter(maxCol * cellSize, maxRow * cellSize),
+      ];
+      const hallLeft = Math.min(...corners.map((point) => point.x));
+      const hallRight = Math.max(...corners.map((point) => point.x));
+      const hallTop = Math.min(...corners.map((point) => point.y));
+      const hallBottom = Math.max(...corners.map((point) => point.y));
       const hallWidth = hallRight - hallLeft;
       const hallHeight = hallBottom - hallTop;
 
@@ -659,6 +672,7 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     setOffset,
     externalOffsetRef,
     getDefaultOffset,
+    rotateAroundMapCenter,
   ]);
 
   const mergedCellsMap = useMemo(() => {

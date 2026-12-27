@@ -912,7 +912,7 @@ describe("the change of the own execute list", () => {
     expect(second.handoffMoves).toEqual([]);
     expect(listOf(second)).toEqual(["d"]);
 
-    await second.sync.answerRouteRestore(ROOM_ID, "device");
+    await second.sync.answerRouteRestore(ROOM_ID, DAY, "device");
     await settle();
 
     expect(second.handoffMoves).toEqual([
@@ -1465,5 +1465,184 @@ describe("the item whose purchase record the account changed last (SHR-DEC-114)"
     expect(member.sync.lastPurchaseChangedItem(ROOM_ID, ["a", "b", "c"])).toBe(
       "c",
     );
+  });
+});
+
+// 監査 2026-12-27（2回目）の4番（D2：案A）：受け取ったアイテムを、受け取った人が
+// 実行リストから外すと、誰の実行リストにも無くなる。受け取った人の端末は、それに
+// 気づいて、受託を終えるか、実行リストへ戻すかを尋ねる（`setAside`）。
+describe("an item that was received and is taken out of the list by hand", () => {
+  const setAside = (target: SyncDevice): string[] =>
+    viewOf(target)
+      .setAside.map((handoff) => handoff.itemId)
+      .sort();
+  const textsOf = (target: SyncDevice): string[] =>
+    target.sync
+      .getState()
+      .notices.filter((notice) => notice.roomId === ROOM_ID)
+      .map((notice) => notice.text);
+  const endedNotices = (target: SyncDevice): string[] =>
+    textsOf(target).filter((text) => text.includes("の受託を終えました"));
+  const setList = (target: SyncDevice, list: string[]): void =>
+    target.save((draft) => {
+      draft.executeModeItems[target.room().eventName] = { [DAY]: list };
+    });
+  /** The host gave `a` to the member, who accepted. */
+  const received = async (): Promise<[SyncDevice, SyncDevice, SyncDevice]> => {
+    const devices = await three();
+    await devices[0].sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    await devices[1].sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    return devices;
+  };
+
+  it("is named for the question, on the device of whoever received it only", async () => {
+    const [host, member, third] = await received();
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(setAside(member)).toEqual([]);
+
+    setList(member, ["c"]);
+    await settle();
+
+    expect(setAside(member)).toEqual(["a"]);
+    expect(setAside(host)).toEqual([]);
+    expect(setAside(third)).toEqual([]);
+    // Still held in trust, and nothing is written before the answer.
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(viewOf(member).dropped).toEqual([]);
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "accepted",
+      rowVersion: 2,
+    });
+    expect(endedNotices(host)).toEqual([]);
+  });
+
+  it("ends the trust with the one answer: the giver is told once and can hand it over again", async () => {
+    const [host, member, third] = await received();
+    setList(member, ["c"]);
+    await settle();
+
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "done");
+    await settle();
+
+    expect(setAside(member)).toEqual([]);
+    expect(viewOf(member).entrusted).toEqual([]);
+    expect(listOf(member)).toEqual(["c"]);
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "done" });
+    expect(endedNotices(host)).toHaveLength(1);
+    expect(endedNotices(host)[0]).toContain("メンバー1さんが、");
+    expect(endedNotices(host)[0]).toContain("実行リストには入っていません");
+    expect(endedNotices(member)).toEqual([]);
+    expect(endedNotices(third)).toEqual([]);
+    await settle();
+    expect(endedNotices(host)).toHaveLength(1);
+
+    // The giver goes for it again, or hands it to somebody else.
+    setList(host, ["a", "b"]);
+    await settle();
+    const again = await host.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    expect(again).toMatchObject({ status: "open", takerUid: "third" });
+  });
+
+  it("comes into the list again, where it was, with the other answer", async () => {
+    const [host, member] = await received();
+    setList(member, ["a", "c"]);
+    await settle();
+    expect(listOf(member)).toEqual(["a", "c"]);
+    setList(member, ["c"]);
+    await settle();
+    expect(setAside(member)).toEqual(["a"]);
+
+    const whole = await member.sync.putBackTakeovers(ROOM_ID, [A_ID]);
+    await settle();
+
+    expect(whole).toBe(true);
+    expect(setAside(member)).toEqual([]);
+    expect(listOf(member)).toEqual(["a", "c"]);
+    expect(idsOf(viewOf(member).entrusted)).toEqual([A_ID]);
+    expect(serverHandoff("host", "a")).toMatchObject({
+      status: "accepted",
+      rowVersion: 2,
+    });
+    expect(endedNotices(host)).toEqual([]);
+  });
+
+  it("is named while the server is not reached as well, and not once it is dealt with", async () => {
+    const [, member] = await received();
+    offline();
+    await settle();
+    setList(member, ["c"]);
+    await settle();
+    expect(setAside(member)).toEqual(["a"]);
+
+    member.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(HANDOFF_PURCHASE_SETTLE_MS + 1_000);
+
+    expect(setAside(member)).toEqual([]);
+  });
+
+  it("is not named before the offer is accepted, or for the item the giver's list loses", async () => {
+    const [host, member] = await three();
+    await host.sync.proposeHandoff(ROOM_ID, give("a"));
+    await settle();
+    expect(setAside(member)).toEqual([]);
+    expect(setAside(host)).toEqual([]);
+
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "accept");
+    await settle();
+    // The item left the giver's list by the handoff: nothing is asked there.
+    expect(listOf(host)).toEqual(["b"]);
+    expect(setAside(host)).toEqual([]);
+    expect(setAside(member)).toEqual([]);
+  });
+
+  it("is never named for an item that was handed on: the list lost it by that", async () => {
+    const [host, member, third] = await received();
+    // Every state the screens are given while the item goes on to the third.
+    const named: string[][] = [];
+    const stop = member.sync.subscribe(() => {
+      const now = setAside(member);
+      if (now.length) named.push(now);
+    });
+
+    await member.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await settle();
+    await third.sync.answerHandoff(
+      ROOM_ID,
+      handoffIdOf("member", "a"),
+      "accept",
+    );
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS);
+    stop();
+
+    expect(listOf(member)).toEqual(["c"]);
+    expect(listOf(third)).toContain("a");
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "done" });
+    expect(named).toEqual([]);
+    expect(endedNotices(host)).toEqual([]);
+  });
+
+  it("tells the giver nothing when the trust ends with the item still in the receiver's list", async () => {
+    const [host, member] = await received();
+
+    await member.sync.answerHandoff(ROOM_ID, A_ID, "done");
+    await settle();
+
+    expect(listOf(member)).toEqual(["c", "a"]);
+    expect(endedNotices(host)).toEqual([]);
+  });
+
+  it("tells the giver nothing when the receiver dealt with the item it took out", async () => {
+    const [host, member] = await received();
+    setList(member, ["c"]);
+    await settle();
+    member.edit("a", { purchaseStatus: "Purchased" });
+    await clock.settle(HANDOFF_PURCHASE_SETTLE_MS + 1_000);
+    await settle();
+
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "done" });
+    expect(endedNotices(host)).toEqual([]);
   });
 });

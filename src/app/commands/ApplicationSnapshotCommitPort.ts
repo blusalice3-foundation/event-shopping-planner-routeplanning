@@ -51,6 +51,8 @@ export interface ShoppingMovePatch {
   hoverId: string;
   candidateSortMode?: string;
   reorderWithinVisit?: boolean;
+  /** See `ApplicationShoppingMove.placeNewGroupsByRule`. */
+  placeNewGroupsByRule?: boolean;
 }
 export type ShoppingMoveCompletion =
   | { status: "committed" }

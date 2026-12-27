@@ -4,6 +4,7 @@ import { useModalFocusBoundary } from "../../../hooks/useModalFocusBoundary";
 import type { TourSummaryDialogState } from "../TourSummaryContext";
 import {
   cashDenominationLabel,
+  DEFAULT_LARGEST_BANKNOTE,
   isBanknote,
   type CashDenomination,
 } from "../domain/tourSummary";
@@ -60,9 +61,12 @@ function OpenTourSummaryDialog({ dialog }: { dialog: TourSummaryDialogState }) {
   const nothingLeft = summary.remainingQuantity === 0;
   const snoozed = isTourSummarySnoozed(snoozeUntil, Date.now());
 
+  // 「一時移動中」の帯（z-[60]）より前面に出す。フッターから開いたときは帯が出たままなので、
+  // 帯が前にあると、サマリーを開いたまま、裏の現在地を動かせてしまう。一時移動中に開く
+  // ほかのダイアログと同じ高さにする。
   return createPortal(
     <div
-      className="esp-dialog-viewport fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm"
+      className="esp-dialog-viewport fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 backdrop-blur-sm"
       data-tour-summary=""
     >
       <div
@@ -145,6 +149,12 @@ function OpenTourSummaryDialog({ dialog }: { dialog: TourSummaryDialogState }) {
               </h3>
               <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                 スペースごとに、お釣りなしで払える最少の枚数を足しています。
+                {summary.largestBanknote !== DEFAULT_LARGEST_BANKNOTE && (
+                  <span data-tour-summary-note="largest-banknote">
+                    紙幣は、{cashDenominationLabel(summary.largestBanknote)}
+                    までを使います。
+                  </span>
+                )}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-x-4">
                 <CashList title="紙幣" entries={banknotes} />

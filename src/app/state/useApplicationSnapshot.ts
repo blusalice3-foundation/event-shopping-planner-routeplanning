@@ -25,6 +25,8 @@ import type {
 import {
   checkedEvents,
   findBlockedEvent,
+  findBlockedEventDelete,
+  findBlockedEventReplace,
   findBlockedItemChange,
   findBlockedItemStoreChange,
   findBlockedStoreChange,
@@ -1216,7 +1218,9 @@ export function useApplicationSnapshot(
     [coordinator, handleResult, fail, rebuildPreview],
   );
   /**
-   * Commands enter here. A command that names a read-only event is refused
+   * Commands enter here. A command that names a read-only event, or that
+   * replaces or deletes an event the guard does not let be replaced as a whole
+   * or deleted, is refused
    * before anything is queued. Setter batches are checked where the edit is
    * made (per store) and go to `requestAccepted` directly.
    */
@@ -1225,7 +1229,10 @@ export function useApplicationSnapshot(
       intent: Omit<MutationIntent, "id"> & { id?: string },
     ): Promise<PersistenceSnapshot> => {
       const guard = optionsRef.current?.editGuard;
-      const blocked = findBlockedEvent(guard, intent.events);
+      const blocked =
+        findBlockedEvent(guard, intent.events) ??
+        findBlockedEventReplace(guard, intent.replacesEvents) ??
+        findBlockedEventDelete(guard, intent.deletesEvents);
       if (blocked) return Promise.reject(refuseEdit(blocked));
       // Empty unless an event limits the changes of its items (sharing).
       const checked = checkedEvents(guard, intent.events);
@@ -1564,6 +1571,7 @@ export function useApplicationSnapshot(
           hoverId: input.hoverId,
           candidateSortMode: input.candidateSortMode,
           ...(input.reorderWithinVisit ? { reorderWithinVisit: true } : {}),
+          ...(input.placeNewGroupsByRule ? { placeNewGroupsByRule: true } : {}),
           baselineItemIds,
           itemIds,
           baselineExecuteIds,
@@ -2196,9 +2204,23 @@ export function useApplicationSnapshot(
         throw new Error(
           "この記録は自動再開できません。JSON救済記録を確認して操作をやり直してください。",
         );
+      const refuse = (): never => {
+        throw new Error(
+          "救済記録の内容を安全に再開できません。JSON救済記録を保存してください。",
+        );
+      };
       const recoveries = record.operations.map((operation): Batch => {
-        const base = { ...rawRef.current };
-        const desired = { ...rawRef.current };
+        // The record holds the values in the form the screens edit (a hall
+        // is named with the "@hall:" mark), as the base and the draft of an
+        // ordinary operation do. So the batch is put together in that form:
+        // the saved data as the operation's event and day show it.
+        const shown = projectConsistencySnapshot(
+          rawRef.current,
+          operation.context!.eventName,
+          operation.context!.day,
+        );
+        const base = { ...shown };
+        const desired = { ...shown };
         for (const change of operation.changes) {
           base[change.store] = { ...base[change.store] } as never;
           desired[change.store] = { ...desired[change.store] } as never;
@@ -2219,15 +2241,7 @@ export function useApplicationSnapshot(
               change.desired,
             );
         }
-        const errors = [
-          ...validateSnapshotStructure(desired),
-          ...validateSnapshotReferences(desired),
-        ];
-        if (errors.length)
-          throw new Error(
-            "救済記録の内容を安全に再開できません。JSON救済記録を保存してください。",
-          );
-        return {
+        const batch: Batch = {
           id: `application:recovered:${++sequence.current}`,
           context: operation.context!,
           base,
@@ -2235,6 +2249,26 @@ export function useApplicationSnapshot(
           retryOnFailure: true,
           recoveryReview: true,
         };
+        // The record is checked before anything is asked: its shape as it
+        // stands, and its references on what the batch would save. The
+        // references are of the saved form, and the values of the record
+        // are in the screens' form, which never passes that check where an
+        // event has halls.
+        if (validateSnapshotStructure(desired).length) refuse();
+        let planned: PersistenceSnapshot | null = null;
+        try {
+          planned = planBatch(batch, rawRef.current).snapshot;
+        } catch {
+          // The saved data has moved on, or the change needs something
+          // first: the save itself says so, in its own words.
+        }
+        if (
+          planned &&
+          (validateSnapshotStructure(planned).length ||
+            validateSnapshotReferences(planned).length)
+        )
+          refuse();
+        return batch;
       });
       for (const batch of recoveries) {
         // The previous confirmation is never reused: replan against durable values.

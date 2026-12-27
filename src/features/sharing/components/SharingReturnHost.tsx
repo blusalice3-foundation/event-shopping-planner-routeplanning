@@ -3,7 +3,22 @@ import { createPortal } from "react-dom";
 import { useModalDialogBehavior } from "../../../hooks/useModalDialogBehavior";
 import { sharingBridge, type SharingBridge } from "../bridge/sharingBridge";
 import type { HandoffDocument } from "../domain/handoffs";
-import { handoffMemberName, type HandoffNames } from "../domain/handoffTexts";
+import {
+  ENTRUSTED_ASIDE_FINISH_NOTE,
+  ENTRUSTED_ASIDE_LATER_LABEL,
+  ENTRUSTED_ASIDE_LEAD_TEXT,
+  ENTRUSTED_ASIDE_OFFLINE_TEXT,
+  ENTRUSTED_ASIDE_PUT_BACK_LABEL,
+  ENTRUSTED_ASIDE_PUT_BACK_PARTLY_TEXT,
+  ENTRUSTED_ASIDE_TITLE,
+  ENTRUSTED_FINISH_LABEL,
+  entrustedAsideFinishedText,
+  entrustedAsideFinishFailedText,
+  entrustedAsideFromText,
+  entrustedAsidePutBackText,
+  handoffMemberName,
+  type HandoffNames,
+} from "../domain/handoffTexts";
 import type { PauseDocument } from "../domain/pauses";
 import {
   describePauseFailure,
@@ -67,7 +82,7 @@ export interface SharingReturnHostProps {
 /** How often it is looked at whether the user's operation is over. */
 export const RETURN_QUESTION_CHECK_MS = 300;
 
-type Kind = "dropped" | "taken" | "back";
+type Kind = "dropped" | "aside" | "taken" | "back";
 
 const offClass = "cursor-not-allowed opacity-50";
 
@@ -190,6 +205,9 @@ function ItemGroups({
  *
  * - whoever took items over and took one out of the execute list is asked
  *   whether it goes back to its holder (SHR-TAKE-018);
+ * - whoever received an item by an ordinary handoff and took it out of the
+ *   execute list is asked whether the trust ends or the item comes back into
+ *   the list (second audit of 2026-12-27, item 4): it can be put off;
  * - the member whose items were taken over is asked, once for what was taken
  *   of the day on the screen, whether they leave the own list (SHR-TAKE-020);
  * - the member who is marked as paused for the day on the screen and does
@@ -210,6 +228,15 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
   const pausesLive = useRoomPauses(roomId, bridge)?.live === true;
   const names: HandoffNames = handoffs?.people ?? new Map();
   const dropped = handoffs?.dropped ?? [];
+  const setAside = handoffs?.setAside ?? [];
+  const asideKey = keyOf(setAside);
+  /** What of `setAside` the user put off. */
+  const [asidePutOff, setAsidePutOff] = React.useState("");
+  // Once nothing is out of the list, what was put off is forgotten: an item
+  // that is taken out again is asked about again.
+  React.useEffect(() => {
+    if (!asideKey) setAsidePutOff("");
+  }, [asideKey]);
   const taken = React.useMemo(
     () =>
       (handoffs?.unanswered ?? []).filter(
@@ -238,11 +265,13 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
   const takenKey = keyOf(taken);
   const wanted: Kind | null = dropped.length
     ? "dropped"
-    : taken.length && takenKey !== putOff
-      ? "taken"
-      : pause && activity > 0 && !pauseBackAsked(roomId, pause)
-        ? "back"
-        : null;
+    : setAside.length && asideKey !== asidePutOff
+      ? "aside"
+      : taken.length && takenKey !== putOff
+        ? "taken"
+        : pause && activity > 0 && !pauseBackAsked(roomId, pause)
+          ? "back"
+          : null;
 
   // A question whose reason is gone closes; the next one opens once the
   // user is not in the middle of something.
@@ -251,9 +280,11 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
       const still =
         shown === "dropped"
           ? dropped.length > 0
-          : shown === "taken"
-            ? taken.length > 0 && takenKey !== putOff
-            : wanted === "back";
+          : shown === "aside"
+            ? setAside.length > 0 && asideKey !== asidePutOff
+            : shown === "taken"
+              ? taken.length > 0 && takenKey !== putOff
+              : wanted === "back";
       if (!still && !busy) {
         setShown(null);
         setFailure(null);
@@ -278,6 +309,9 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
     wanted,
     busy,
     dropped.length,
+    setAside.length,
+    asideKey,
+    asidePutOff,
     taken.length,
     takenKey,
     putOff,
@@ -368,6 +402,99 @@ const SharingReturnHost: React.FC<SharingReturnHostProps> = ({
             data-testid="sharing-takeover-dropped-offline"
           >
             {TAKEOVER_DROPPED_OFFLINE_TEXT}
+          </p>
+        )}
+      </Question>,
+      document.body,
+    );
+  }
+
+  if (shown === "aside") {
+    const ids = setAside.map((handoff) => handoff.handoffId);
+    const live = handoffs?.source === "live";
+    const putBack = (): void =>
+      run(async () => {
+        const whole = await bridge.putBackTakeovers(roomId, ids);
+        if (whole) onSaid(entrustedAsidePutBackText(ids.length));
+        else if (alive.current)
+          setFailure(ENTRUSTED_ASIDE_PUT_BACK_PARTLY_TEXT);
+      });
+    const finish = (): void => {
+      if (!live) return;
+      run(async () => {
+        const outcomes = await Promise.allSettled(
+          ids.map((handoffId) =>
+            bridge.answerHandoff(roomId, handoffId, "done"),
+          ),
+        );
+        const ended = outcomes.filter(
+          (outcome) => outcome.status === "fulfilled",
+        ).length;
+        if (ended) onSaid(entrustedAsideFinishedText(ended));
+        if (ended < ids.length && alive.current)
+          setFailure(entrustedAsideFinishFailedText(ids.length - ended));
+      });
+    };
+    // Putting it off changes nothing: the item stays out of the list, and
+    // the window of the items held in trust says what can be done.
+    const later = (): void => {
+      if (busy) return;
+      setAsidePutOff(asideKey);
+    };
+    return createPortal(
+      <Question
+        title={ENTRUSTED_ASIDE_TITLE}
+        testId="sharing-entrusted-aside"
+        onEscape={later}
+        failure={failure}
+        actions={
+          <>
+            <button
+              type="button"
+              className={buttonClass}
+              aria-disabled={busy}
+              onClick={later}
+              data-testid="sharing-entrusted-aside-later"
+            >
+              {ENTRUSTED_ASIDE_LATER_LABEL}
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              aria-disabled={busy}
+              onClick={putBack}
+              data-testid="sharing-entrusted-aside-put-back"
+            >
+              {ENTRUSTED_ASIDE_PUT_BACK_LABEL}
+            </button>
+            {/* Not `disabled`: a disabled button gives up the keyboard focus,
+                and the reason stands below the question. */}
+            <button
+              type="button"
+              className={`${primaryButtonClass} ${live ? "" : offClass}`}
+              aria-disabled={busy || !live}
+              onClick={finish}
+              data-testid="sharing-entrusted-aside-finish"
+            >
+              {ENTRUSTED_FINISH_LABEL}
+            </button>
+          </>
+        }
+      >
+        <p className="m-0" data-testid="sharing-entrusted-aside-lead">
+          {ENTRUSTED_ASIDE_LEAD_TEXT}
+        </p>
+        <ItemGroups
+          groups={grouped(setAside, (handoff) => handoff.holderUid)}
+          heading={(account, count) =>
+            entrustedAsideFromText(handoffMemberName(names, account), count)
+          }
+          labelOf={labelOf}
+        />
+        <p className="m-0 mt-2 text-xs">{ENTRUSTED_ASIDE_FINISH_NOTE}</p>
+        {!live && (
+          <p className="m-0 mt-2" data-testid="sharing-entrusted-aside-offline">
+            {ENTRUSTED_ASIDE_OFFLINE_TEXT}
           </p>
         )}
       </Question>,

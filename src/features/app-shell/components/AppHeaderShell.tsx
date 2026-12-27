@@ -7,6 +7,7 @@ import MapRotationControls from "../../../components/map/MapRotationControls";
 import { SpaceNavigatorSettingsPanel } from "../../space-navigation/components/SpaceNavigatorSettingsPanel";
 import { useOptionalSpaceNavigator } from "../../space-navigation/SpaceNavigatorContext";
 import { TourSummarySettingsPanel } from "../../tour-summary/components/TourSummarySettingsPanel";
+import { DEFAULT_LARGEST_BANKNOTE } from "../../tour-summary/domain/tourSummary";
 import { useOptionalTourSummary } from "../../tour-summary/TourSummaryContext";
 import { DEFAULT_TOUR_SUMMARY_AUTO_SHOW } from "../../tour-summary/tourSummarySettings";
 import AppSideMenu, {
@@ -23,7 +24,10 @@ import {
   clearAppHeaderHeightAttribute,
   setAppHeaderHeightAttribute,
 } from "../../../styles/runtimeLayoutAttributes";
-import { DEFERRED_PHASE_WALK_ORDER_TEXTS } from "../../../hooks/useDeferredPhaseWalkOrder";
+import {
+  DEFAULT_DEFERRED_PHASE_WALK_ORDER,
+  DEFERRED_PHASE_WALK_ORDER_TEXTS,
+} from "../../../hooks/useDeferredPhaseWalkOrder";
 import type { ThemeMode } from "../../../hooks/useThemeMode";
 import type {
   UIVisibilityModeKey,
@@ -137,6 +141,7 @@ export type DisplaySettingsResetButtonProps = {
   DEFAULT_PURCHASE_STATUS_CONTROL_MODE: PurchaseStatusControlMode;
   DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY: boolean;
   DEFAULT_UI_VISIBILITY: UIVisibilitySettings;
+  setDeferredPhaseWalkOrder: React.Dispatch<React.SetStateAction<boolean>>;
   setDisablePriceUndefinedCheck: React.Dispatch<React.SetStateAction<boolean>>;
   setDisableLimitedPurchaseQuantityCheck: React.Dispatch<
     React.SetStateAction<boolean>
@@ -163,6 +168,7 @@ export const DisplaySettingsResetButton: React.FC<
   DEFAULT_PURCHASE_STATUS_CONTROL_MODE,
   DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
   DEFAULT_UI_VISIBILITY,
+  setDeferredPhaseWalkOrder,
   setDisablePriceUndefinedCheck,
   setDisableLimitedPurchaseQuantityCheck,
   setSkipLimitedPurchaseForSingleQuantity,
@@ -178,6 +184,7 @@ export const DisplaySettingsResetButton: React.FC<
       onClick={() => {
         tourSummary?.setAutoShow(DEFAULT_TOUR_SUMMARY_AUTO_SHOW);
         tourSummary?.clearSnooze();
+        tourSummary?.setLargestBanknote(DEFAULT_LARGEST_BANKNOTE);
         setUiVisibilitySettings(DEFAULT_UI_VISIBILITY);
         setZoomLevel(100);
         setNumberCellOutlineStyle(DEFAULT_OUTLINE_STYLE);
@@ -187,6 +194,7 @@ export const DisplaySettingsResetButton: React.FC<
           DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY,
         );
         setPurchaseStatusControlMode(DEFAULT_PURCHASE_STATUS_CONTROL_MODE);
+        setDeferredPhaseWalkOrder(DEFAULT_DEFERRED_PHASE_WALK_ORDER);
         spaceNavigator?.resetSettings();
       }}
       type="button"
@@ -571,7 +579,25 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
   const [sideMenuOpen, setSideMenuOpen] = React.useState(false);
   const closeSideMenu = React.useCallback(() => setSideMenuOpen(false), []);
   const [searchOpenRequested, setSearchOpenRequested] = React.useState(false);
-  const searchOpen = searchOpenRequested || searchKeyword.trim() !== "";
+  // 検索は、編集・実行モードの一覧だけで使う。集中モードと、マップの表示では、
+  // 一致したアイテムのある一覧を表示していないので、検索ボタンと検索欄を出さない。
+  // 一覧用の操作（選択したアイテムの操作、「巡回順」、「スペース別」）は、参加日の一覧を
+  // 表示しているときだけ出す。マップの表示中は、出さない（モードのボタンと同じ判定）。
+  const listControlsOffered = Boolean(
+    activeEventName && mainContentVisible && !isMapTab,
+  );
+  const searchUnavailableHere = isMapTab || currentMode === "focus";
+  const searchOffered = mainContentVisible && !searchUnavailableHere;
+  const searchOpen =
+    searchOffered && (searchOpenRequested || searchKeyword.trim() !== "");
+  // 検索欄を開いたまま集中モード・マップへ移ったら、検索を閉じる（検索語も消す）。
+  // 一覧へ戻ったときに、見えていなかった検索が、開いたまま残らないようにする。
+  const searchKeywordSet = searchKeyword !== "";
+  React.useEffect(() => {
+    if (!searchUnavailableHere) return;
+    setSearchOpenRequested(false);
+    if (searchKeywordSet) setSearchKeyword("");
+  }, [searchUnavailableHere, searchKeywordSet, setSearchKeyword]);
   const compactControls = layoutMode !== "smartphone";
   const headerControlSize = compactControls ? "h-6 w-6" : "h-[27px] w-[27px]";
   const headerIconSize = compactControls ? "h-4 w-4" : "h-[18px] w-[18px]";
@@ -631,11 +657,16 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       (key !== "navigator" || hasSpaceNavigatorSettings) &&
       (key !== "tour-summary" || hasTourSummarySettings),
   );
+  const settingsScrollRef = React.useRef<HTMLDivElement | null>(null);
   const scrollToSettingsSection = (key: string) => {
+    const container = settingsScrollRef.current;
     const section = document.getElementById(`${settingsIdPrefix}-${key}`);
-    if (typeof section?.scrollIntoView === "function") {
-      section.scrollIntoView({ block: "start" });
-    }
+    if (!container || !section) return;
+    // scrollIntoView は、外側の枠とページ全体まで動かし、設定の下に空白を作る。
+    // 一覧だけを動かす（一覧は relative なので、offsetTop は一覧の中の位置になる）。
+    const margin =
+      Number.parseFloat(window.getComputedStyle(section).scrollMarginTop) || 0;
+    container.scrollTop = Math.max(0, section.offsetTop - margin);
   };
   const modeButtons = [
     ["edit", "編集", "編集モード", "bg-blue-600 text-white"],
@@ -821,7 +852,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               </button>
                             ))}
                           </nav>
-                          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-slate-50 p-3 dark:bg-slate-900/40">
+                          <div
+                            ref={settingsScrollRef}
+                            data-settings-scroll-container
+                            className="relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-slate-50 p-3 dark:bg-slate-900/40"
+                          >
                             <section
                               id={`${settingsIdPrefix}-display`}
                               className="scroll-mt-2"
@@ -1270,6 +1305,9 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                                 DEFAULT_SKIP_LIMITED_PURCHASE_FOR_SINGLE_QUANTITY
                               }
                               DEFAULT_UI_VISIBILITY={DEFAULT_UI_VISIBILITY}
+                              setDeferredPhaseWalkOrder={
+                                setDeferredPhaseWalkOrder
+                              }
                               setDisablePriceUndefinedCheck={
                                 setDisablePriceUndefinedCheck
                               }
@@ -1533,15 +1571,16 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-4">
-                {activeEventName &&
-                  mainContentVisible &&
+                {listControlsOffered &&
                   items.length > 0 &&
                   layoutMode !== "smartphone" &&
                   selectedItemIds.size > 0 && (
                     <>
+                      {/* 並べ替えは、編集モードの実行列だけ（実行モード・集中モードでは、できない）。 */}
                       <BulkActionControls
                         onSort={
-                          hasCandidateSelection && !hasExecuteSelection
+                          currentMode !== "edit" ||
+                          (hasCandidateSelection && !hasExecuteSelection)
                             ? undefined
                             : handleBulkSort
                         }
@@ -1584,8 +1623,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                         )}
                     </>
                   )}
-                {activeEventName &&
-                  mainContentVisible &&
+                {listControlsOffered &&
                   items.length > 0 &&
                   currentMode === "execute" && (
                     <button
@@ -1595,8 +1633,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       {sortDisplayLabel}
                     </button>
                   )}
-                {activeEventName &&
-                  mainContentVisible &&
+                {listControlsOffered &&
                   items.length > 0 &&
                   currentMode === "execute" &&
                   layoutMode !== "smartphone" && (
@@ -1652,7 +1689,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                       );
                     })}
                     <div className="min-w-0 flex-1" />
-                    {(mainContentVisible || isMapTab) && (
+                    {searchOffered && (
                       <button
                         type="button"
                         aria-label="検索"
@@ -1702,8 +1739,7 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                         </svg>
                       }
                     />
-                    {activeEventName &&
-                      mainContentVisible &&
+                    {listControlsOffered &&
                       currentMode === "execute" &&
                       layoutMode === "smartphone" && (
                         <button
@@ -1740,20 +1776,18 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                   </button>
                 )}
               </div>
-              {searchOpen &&
-                activeEventName &&
-                (mainContentVisible || isMapTab) && (
-                  <div className="overflow-x-auto pb-1.5">
-                    <SearchBar
-                      autoFocus={searchOpenRequested}
-                      searchKeyword={searchKeyword}
-                      onSearchKeywordChange={setSearchKeyword}
-                      onSearchNext={handleSearchNext}
-                      matchCount={visibleSearchMatches.length}
-                      currentMatchIndex={currentSearchIndex}
-                    />
-                  </div>
-                )}
+              {searchOpen && activeEventName && (
+                <div className="overflow-x-auto pb-1.5">
+                  <SearchBar
+                    autoFocus={searchOpenRequested}
+                    searchKeyword={searchKeyword}
+                    onSearchKeywordChange={setSearchKeyword}
+                    onSearchNext={handleSearchNext}
+                    matchCount={visibleSearchMatches.length}
+                    currentMatchIndex={currentSearchIndex}
+                  />
+                </div>
+              )}
             </div>
           )}
         </header>

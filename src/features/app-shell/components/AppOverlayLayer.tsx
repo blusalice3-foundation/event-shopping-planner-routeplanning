@@ -186,6 +186,8 @@ type AppOverlayLayerFields = {
   ) => void | Promise<void>;
   activeEventName: string | null;
   mainContentVisible: boolean;
+  /** A map is on the screen in place of the list of the day. */
+  isMapTab: boolean;
   currentMode: ViewMode;
   visibleItems: ShoppingItem[];
   showHeaderBar: boolean;
@@ -250,6 +252,7 @@ export type AppOverlayLayerModel = {
     | "executeMovePlan"
     | "hasCandidateSelection"
     | "hasExecuteSelection"
+    | "isMapTab"
     | "mainContentVisible"
     | "selectedItemIds"
     | "showHeaderBar"
@@ -382,6 +385,7 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
       executeMovePlan,
       hasCandidateSelection,
       hasExecuteSelection,
+      isMapTab,
       mainContentVisible,
       selectedItemIds,
       showHeaderBar,
@@ -525,7 +529,9 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             itemOverlayCommands.confirm();
           }}
           onPriorityChange={() => {
-            /* no-op: priority 変更は onSave 内で統合処理済み */
+            /* no-op: priority 変更は onSave 内で統合処理済み。新しい優先の
+               グループがホール順へ入る位置も、保存の共通の処理が、訪問リストと
+               同じ規則（newHallGroupIndex）で決める。 */
           }}
           onClose={itemOverlayCommands.close}
         />
@@ -944,16 +950,23 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             <SummaryBar
               items={visibleItems}
               layoutMode={layoutMode}
-              filterLabel={!showHeaderBar ? sortDisplayLabel : undefined}
-              onFilterToggle={!showHeaderBar ? handleSortToggle : undefined}
+              // 「巡回順」などの切替は、一覧用の操作。マップの表示中は、出さない。
+              filterLabel={
+                !showHeaderBar && !isMapTab ? sortDisplayLabel : undefined
+              }
+              onFilterToggle={
+                !showHeaderBar && !isMapTab ? handleSortToggle : undefined
+              }
             />
           )}
         </>
       )}
 
+      {/* 選択したアイテムの移動の帯。一覧用の操作なので、マップの表示中は出さない。 */}
       {layoutMode === "smartphone" &&
         activeEventName &&
         mainContentVisible &&
+        !isMapTab &&
         items.length > 0 &&
         selectedItemIds.size > 0 && (
           <div
@@ -963,9 +976,11 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             {/* このバーはフッターを覆う。出ている間、フッターの空きを使わせない。 */}
             <StatusSlotFooterCover />
             <div className="flex items-center justify-between gap-2">
+              {/* 並べ替えは、編集モードの実行列だけ（実行モード・集中モードでは、できない）。 */}
               <BulkActionControls
                 onSort={
-                  hasCandidateSelection && !hasExecuteSelection
+                  currentMode !== "edit" ||
+                  (hasCandidateSelection && !hasExecuteSelection)
                     ? undefined
                     : handleBulkSort
                 }

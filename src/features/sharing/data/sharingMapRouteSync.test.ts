@@ -949,6 +949,286 @@ describe("a host's device that took the room in", () => {
   });
 });
 
+// host が2台の端末を順番に使う場合（1番。protocol 5.8）。別の端末が room を書き換えた後で、
+// 内容の違う端末を開いても、その端末は、利用者が選ぶまで、地図・hall・日ごとの設定を送らない。
+describe("a host's device that finds the room changed by another device of the host", () => {
+  const OTHER_MAP = "別の地図";
+  /** What a device needs to be opened again later, as it is now. */
+  const kept = (device: SyncDevice) => {
+    const source = device.source();
+    return {
+      uid: "host",
+      role: "host" as const,
+      items: device.items(),
+      replicas: device.stored(),
+      outbox: new Map(device.outboxStore),
+      sharedStates: {
+        maps: new Map(device.sharedStates.maps),
+        routes: new Map(device.sharedStates.routes),
+      },
+      shared: {
+        maps: { ...source.maps },
+        hallDefinitions: Object.fromEntries(
+          Object.entries(source.hallDefinitions).map(([key, halls]) => [
+            key,
+            [...halls],
+          ]),
+        ),
+        consistency: source.consistency,
+        executeModeItems: { ...source.executeModeItems },
+      },
+    };
+  };
+  /**
+   * The first device and a second one that took the room in. The second is
+   * closed; the first then renames a hall and adds a map. Returns the first,
+   * and what opens the second again with what it held.
+   */
+  const changedElsewhere = async () => {
+    const first = host();
+    await clock.settle();
+    const second = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      shared: {},
+      mapsSeeded: false,
+    });
+    await settleSend();
+    const old = kept(second);
+    second.sync.stop();
+    first.save((draft) => {
+      draft.mapData[EVENT_NAME][OTHER_MAP] = dayMap("別");
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "新")];
+      draft.hallDefinitions[EVENT_NAME][OTHER_MAP] = [];
+    });
+    await settleSend();
+    expect(serverMaps()).toHaveLength(2);
+    return { first, old };
+  };
+  const serverHalls = (key = MAP) =>
+    serverMaps()
+      .find((entry) => entry.catalog.mapKey === key)
+      ?.catalog.halls.map((entry) => entry.name);
+  const writes = () =>
+    calls("host putMap") + calls("host deleteMap") + calls("host putLayout");
+
+  it("asks before it sends, and writes nothing over what the other device sent", async () => {
+    const { old } = await changedElsewhere();
+    const before = writes();
+
+    const second = createSyncDevice(world, clock, old);
+    await settleSend();
+
+    expect(writes()).toBe(before);
+    expect(serverMaps()).toHaveLength(2);
+    expect(serverHalls()).toEqual(["新"]);
+    expect(second.room().maps).toMatchObject({
+      working: false,
+      unsent: true,
+      overwriteQuestion: true,
+    });
+    // A change on this device is not sent either, until the user has chosen.
+    second.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "2台目")];
+    });
+    await settleSend();
+    expect(writes()).toBe(before);
+    expect(serverHalls()).toEqual(["新"]);
+    expect(second.room().maps?.overwriteQuestion).toBe(true);
+  });
+
+  it("takes the room's maps, halls and settings in when the user chooses the room", async () => {
+    const { first, old } = await changedElsewhere();
+    const before = writes();
+    const second = createSyncDevice(world, clock, old);
+    await settleSend();
+
+    second.sync.answerMapOverwrite(ROOM_ID, "server");
+    await settleSend();
+
+    expect(writes()).toBe(before);
+    expect(hallsOf(second).map((entry) => entry.name)).toEqual(["新"]);
+    expect(await inPlaceMapCodec.digest(second.source().maps[OTHER_MAP])).toBe(
+      await inPlaceMapCodec.digest(first.source().maps[OTHER_MAP]),
+    );
+    expect(second.room().maps).toMatchObject({
+      working: false,
+      unsent: false,
+      problems: [],
+    });
+    expect(second.room().maps?.overwriteQuestion).toBeUndefined();
+    // From now on this device sends its changes as before.
+    second.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "2台目")];
+    });
+    await settleSend();
+    expect(serverHalls()).toEqual(["2台目"]);
+    expect(second.room().maps?.overwriteQuestion).toBeUndefined();
+  });
+
+  it("writes its own state over the room's when the user chooses the device", async () => {
+    const { old } = await changedElsewhere();
+    const second = createSyncDevice(world, clock, old);
+    await settleSend();
+    const removed = calls("host deleteMap");
+
+    second.sync.answerMapOverwrite(ROOM_ID, "device");
+    await settleSend();
+
+    expect(calls("host deleteMap")).toBe(removed + 1);
+    expect(serverMaps()).toHaveLength(1);
+    expect(serverHalls()).toEqual(["東", "西"]);
+    expect(second.room().maps).toMatchObject({ unsent: false, problems: [] });
+    expect(second.room().maps?.overwriteQuestion).toBeUndefined();
+  });
+
+  it("does not ask again when the connection breaks before the device's state got through", async () => {
+    const { old } = await changedElsewhere();
+    const second = createSyncDevice(world, clock, old);
+    await settleSend();
+
+    // The answer is given; the room is read, and the write does not get
+    // through. Then the server is gone and found again.
+    world.failNext("putMap", new SharingServerError("network"));
+    second.sync.answerMapOverwrite(ROOM_ID, "device");
+    await clock.settle(1_000);
+    expect(serverHalls()).toEqual(["新"]);
+    expect(second.room().maps?.overwriteQuestion).toBeUndefined();
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    await clock.settle(1_000);
+
+    world.down = null;
+    world.announce(ROOM_ID);
+    second.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+
+    expect(serverMaps()).toHaveLength(1);
+    expect(serverHalls()).toEqual(["東", "西"]);
+    expect(second.room().maps).toMatchObject({ unsent: false });
+    expect(second.room().maps?.overwriteQuestion).toBeUndefined();
+  });
+
+  it("asks again when a map of the room could not be taken in", async () => {
+    const { old } = await changedElsewhere();
+    const other = serverMaps().find(
+      (entry) => entry.catalog.mapKey === OTHER_MAP,
+    )!;
+    const part = other.parts.get(0)!;
+    other.parts.set(0, {
+      ...part,
+      data: part.data.map((byte, index) => (index > 12 ? byte ^ 0xff : byte)),
+    });
+    const before = writes();
+    const second = createSyncDevice(world, clock, old);
+    await settleSend();
+
+    second.sync.answerMapOverwrite(ROOM_ID, "server");
+    await settleSend();
+
+    expect(writes()).toBe(before);
+    expect(second.room().maps).toMatchObject({
+      unsent: true,
+      overwriteQuestion: true,
+    });
+    expect(second.room().maps?.problems).toEqual([
+      `地図「${OTHER_MAP}」を反映していません（${MAP_CODEC_FAILURE_TEXT.corrupt}）。`,
+    ]);
+  });
+
+  it("does not ask a device that holds what the room holds", async () => {
+    const first = host();
+    await clock.settle();
+    const old = kept(first);
+    first.sync.stop();
+    const before = writes();
+
+    // Opened again without the record of the room's versions (a device that
+    // was in use before the record existed): nothing differs, nothing is asked.
+    old.sharedStates.maps.delete("__server__");
+    const again = createSyncDevice(world, clock, old);
+    await settleSend();
+
+    expect(writes()).toBe(before);
+    expect(again.room().maps).toMatchObject({ unsent: false, problems: [] });
+    expect(again.room().maps?.overwriteQuestion).toBeUndefined();
+    expect(again.sharedStates.maps.has("__server__")).toBe(true);
+  });
+
+  it("asks a device without the record of the room's versions when it holds something else", async () => {
+    const first = host();
+    await clock.settle();
+    const old = kept(first);
+    first.sync.stop();
+    old.sharedStates.maps.delete("__server__");
+    old.shared.hallDefinitions[MAP] = [hall("hall-east", "古")];
+    const before = writes();
+
+    const again = createSyncDevice(world, clock, old);
+    await settleSend();
+
+    expect(writes()).toBe(before);
+    expect(again.room().maps?.overwriteQuestion).toBe(true);
+  });
+
+  it("does not ask the only device of the host about its own changes, after a time offline", async () => {
+    const only = host();
+    await clock.settle();
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    only.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "外で変更")];
+    });
+    await settleSend();
+    expect(only.room().maps?.unsent).toBe(true);
+
+    world.down = null;
+    world.announce(ROOM_ID);
+    only.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+
+    expect(serverHalls()).toEqual(["外で変更"]);
+    expect(only.room().maps).toMatchObject({ unsent: false });
+    expect(only.room().maps?.overwriteQuestion).toBeUndefined();
+  });
+
+  it("asks a device that stayed open while the other one wrote, once it is live again", async () => {
+    const first = host();
+    await clock.settle();
+    const second = createSyncDevice(world, clock, {
+      uid: "host",
+      role: "host",
+      items: ITEMS,
+      shared: {},
+      mapsSeeded: false,
+    });
+    await settleSend();
+    first.save((draft) => {
+      draft.hallDefinitions[EVENT_NAME][MAP] = [hall("hall-east", "新")];
+    });
+    await settleSend();
+    const before = writes();
+
+    // Both lose the server and find it again.
+    world.down = () => new SharingServerError("network");
+    world.staleListeners();
+    await clock.settle(10_000);
+    world.down = null;
+    world.announce(ROOM_ID);
+    first.hint("online");
+    second.hint("online");
+    await clock.settle(SHARED_SEND_DELAY_MS + 60_000);
+
+    expect(writes()).toBe(before);
+    expect(serverHalls()).toEqual(["新"]);
+    expect(first.room().maps?.overwriteQuestion).toBeUndefined();
+    expect(second.room().maps).toMatchObject({
+      unsent: true,
+      overwriteQuestion: true,
+    });
+  });
+});
 describe("a device that shares its items only", () => {
   it("neither sends nor follows maps and routes", async () => {
     const a = createSyncDevice(world, clock, {

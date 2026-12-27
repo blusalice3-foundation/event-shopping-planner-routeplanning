@@ -10,7 +10,9 @@ import {
   MAP_CODEC_FAILURE_TEXT,
   type MapCodec,
 } from "../domain/mapCodec";
+import { beginOwnRoomStop } from "../domain/ownRoomStop";
 import type { InviteDocument, UserRoomLists } from "../domain/roomDocuments";
+import { endedRoomLinksOf, ongoingRoomEventNames } from "../domain/roomLink";
 import { SharingServerError } from "../domain/serverErrors";
 import {
   buildSharedLayout,
@@ -268,6 +270,36 @@ export function createSharingRoomActions(
   const forget = async (roomId: string): Promise<void> => {
     if (isLinked(roomId)) await store.removeRoom(roomId);
   };
+  /**
+   * Before another room is linked to the event: the rooms that are over for
+   * this device and still linked to it leave the device, as "unlink on this
+   * device" does. The screens say so before the user chooses the event.
+   */
+  const forgetEndedRoomsOf = async (
+    eventName: string,
+    keepRoomId: string,
+  ): Promise<void> => {
+    for (const link of endedRoomLinksOf(store.links(), eventName))
+      if (link.roomId !== keepRoomId) await store.removeRoom(link.roomId);
+  };
+  /**
+   * Ending or leaving a room, as asked on this device. The session sees the
+   * room stop before the link leaves the device; the mark tells the screen
+   * that this stop is not news (see `ownRoomStop`). A try that fails takes
+   * the mark back.
+   */
+  const asOwnStop = async (
+    roomId: string,
+    work: () => Promise<void>,
+  ): Promise<void> => {
+    const failed = beginOwnRoomStop(roomId);
+    try {
+      await work();
+    } catch (error) {
+      failed();
+      throw error;
+    }
+  };
   // Every action starts by resolving the session, inside the promise.
   const act =
     <A extends unknown[], T>(
@@ -281,14 +313,8 @@ export function createSharingRoomActions(
       prepareSharedContent(source, dependencies.codec ?? sharedMapCodec()),
 
     createRoom: act(async (ctx, input, onProgress) => {
-      if (
-        store
-          .links()
-          .some(
-            (link) =>
-              link.state === "linked" && link.eventName === input.eventName,
-          )
-      )
+      // A room that is over for this device does not stand in the way.
+      if (ongoingRoomEventNames(store.links()).has(input.eventName))
         throw new SharingServerError(
           "invalid_request",
           `「${input.eventName}」は、既に共有ルームに結び付いています。`,
@@ -305,6 +331,7 @@ export function createSharingRoomActions(
           // Recorded before the items go out: if the app stops here, the
           // room is found again from this event and can be resumed or ended.
           onRoomCreated: async (roomId) => {
+            await forgetEndedRoomsOf(input.eventName, roomId);
             await store.saveRoomLink({
               roomId,
               eventName: input.eventName,
@@ -370,6 +397,7 @@ export function createSharingRoomActions(
         throw new SharingServerError(
           snapshot.phase === "expired" ? "room_expired" : "room_closed",
         );
+      await forgetEndedRoomsOf(eventName, snapshot.room.roomId);
       await store.saveRoomLink(
         {
           roomId: snapshot.room.roomId,
@@ -385,15 +413,19 @@ export function createSharingRoomActions(
 
     listAccountRooms: act((ctx) => listAccountRooms(ctx)),
 
-    leaveRoom: act(async (ctx, roomId) => {
-      await leaveRoom(ctx, roomId);
-      await forget(roomId);
-    }),
+    leaveRoom: act((ctx, roomId) =>
+      asOwnStop(roomId, async () => {
+        await leaveRoom(ctx, roomId);
+        await forget(roomId);
+      }),
+    ),
 
-    closeRoom: act(async (ctx, roomId) => {
-      await closeRoom(ctx, roomId);
-      await forget(roomId);
-    }),
+    closeRoom: act((ctx, roomId) =>
+      asOwnStop(roomId, async () => {
+        await closeRoom(ctx, roomId);
+        await forget(roomId);
+      }),
+    ),
 
     unlinkRoom: (roomId) => forget(roomId),
   };

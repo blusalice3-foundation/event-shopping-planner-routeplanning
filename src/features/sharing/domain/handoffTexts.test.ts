@@ -30,6 +30,8 @@ import {
   HANDOFF_UNKNOWN_MEMBER_TEXT,
   HANDOFF_WITHDRAWN_TEXT,
   handoffDepartureNotices,
+  handoffEndedUnheldNoticesBetween,
+  handoffEndedUnheldText,
   handoffGiveCountText,
   handoffGiverGoneText,
   handoffHandedAlreadyText,
@@ -513,5 +515,82 @@ describe("the notices about a party who left the room (SHR-DEC-131)", () => {
       handoffDepartureNotices([handoff()], stayed("a"), "a", new Map(), labelOf)
         .notices[0]?.text,
     ).toBe(handoffOfferGoneText(HANDOFF_UNKNOWN_MEMBER_TEXT, "品x"));
+  });
+});
+
+// 監査 2026-12-27（2回目）の4番：受け取った人が、誰の実行リストにも無いアイテムの
+// 受託を終えたことを、渡した人へ知らせる。
+describe("the notice that a trust ended with the item in nobody's list", () => {
+  const accepted = handoff({
+    status: "accepted",
+    respondedByUid: "b",
+    rowVersion: 2,
+  });
+  const done = { ...accepted, status: "done" as const, rowVersion: 3 };
+  const between = (
+    previous: HandoffDocument[] | null,
+    next: HandoffDocument[],
+    uid = "a",
+    unheld = true,
+  ) =>
+    handoffEndedUnheldNoticesBetween(
+      previous,
+      next,
+      uid,
+      NAMES,
+      labelOf,
+      () => unheld,
+    );
+
+  it("is for the giver, names the receiver and the item, and is said on the screen", () => {
+    expect(between([accepted], [done])).toEqual([
+      { announce: true, text: handoffEndedUnheldText("べにさん", "品x") },
+    ]);
+    expect(handoffEndedUnheldText("べにさん", "品x")).toBe(
+      "べにさんが、「品x」の受託を終えました。べにさんの実行リストには入っていません。回るときは、あなたの実行リストへ入れ直すか、別のメンバーへ渡してください。",
+    );
+  });
+
+  it("asks about the handoff and whoever received it", () => {
+    const asked: Array<[string, string]> = [];
+    handoffEndedUnheldNoticesBetween(
+      [accepted],
+      [done],
+      "a",
+      NAMES,
+      labelOf,
+      (entry, receiverUid) => {
+        asked.push([entry.handoffId, receiverUid]);
+        return false;
+      },
+    );
+    expect(asked).toEqual([[done.handoffId, "b"]]);
+  });
+
+  it("is not told to the receiver or a third member, or while somebody goes for the item", () => {
+    expect(between([accepted], [done], "b")).toEqual([]);
+    expect(between([accepted], [done], "c")).toEqual([]);
+    expect(between([accepted], [done], "a", false)).toEqual([]);
+  });
+
+  it("is told once for a version, and never from a first list or for what was not accepted before", () => {
+    expect(between([done], [done])).toEqual([]);
+    expect(between(null, [done])).toEqual([]);
+    expect(between([], [done])).toEqual([]);
+    expect(
+      between([handoff({ status: "open" })], [{ ...done, rowVersion: 2 }]),
+    ).toEqual([]);
+  });
+
+  it("is not told for a takeover", () => {
+    const taken = handoff({
+      kind: "takeover",
+      status: "accepted",
+      createdByUid: "b",
+      rowVersion: 1,
+    });
+    expect(
+      between([taken], [{ ...taken, status: "done", rowVersion: 2 }]),
+    ).toEqual([]);
   });
 });

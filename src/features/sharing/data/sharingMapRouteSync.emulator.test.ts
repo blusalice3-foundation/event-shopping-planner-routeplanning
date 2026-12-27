@@ -704,6 +704,79 @@ describe.skipIf(!emulatorHost)("maps and routes under the real rules", () => {
       expect(b.room().attention).toEqual([]);
     }, 60_000);
 
+    // 1番（2026-12-25。protocol 5.8）：host の2台目の端末は、別の端末が room を書き換えた後で
+    // 内容が違えば、送る前に尋ねる。「ルームの内容を受け取る」を選ぶと、room は変わらない。
+    it("ask on a second device of the host before it writes over what the first one sent", async () => {
+      const source = items(3);
+      const stores = hostStores();
+      const roomId = await openRoom(source, stores);
+      const first = deviceOf("host", roomId, source, stores);
+      await settled(first);
+      const options = {
+        uid: "host",
+        role: "host" as const,
+        items: source,
+        replicas: replicasOf(source, roomId),
+        roomId,
+        eventName: EVENT,
+      };
+      // The second device takes the room in, and is closed.
+      const second = createSyncDevice(world, realClock, {
+        ...options,
+        shared: {},
+        mapsSeeded: false,
+      });
+      stops.push(() => second.sync.stop());
+      await settled(second);
+      expect(second.source().hallDefinitions[MAP]).toEqual(HALLS);
+      const kept = {
+        sharedStates: {
+          maps: new Map(second.sharedStates.maps),
+          routes: new Map(second.sharedStates.routes),
+        },
+        shared: {
+          maps: { ...second.source().maps },
+          hallDefinitions: { [MAP]: [...second.source().hallDefinitions[MAP]] },
+          consistency: second.source().consistency,
+        },
+      };
+      second.sync.stop();
+
+      const hallNames = async () =>
+        (await serverOf("host").listMaps(roomId))[0].catalog?.halls.map(
+          (each) => each.name,
+        );
+      first.save((draft) => {
+        draft.hallDefinitions[EVENT][MAP] = [hall("hall-east", "東（改）")];
+      });
+      await wait(async () => expect(await hallNames()).toEqual(["東（改）"]));
+      const version = (await serverOf("host").listMaps(roomId))[0].catalog
+        ?.rowVersion;
+
+      const again = createSyncDevice(world, realClock, { ...options, ...kept });
+      stops.push(() => again.sync.stop());
+      await wait(() =>
+        expect(again.room().maps).toMatchObject({
+          unsent: true,
+          overwriteQuestion: true,
+        }),
+      );
+      expect(await hallNames()).toEqual(["東（改）"]);
+
+      again.sync.answerMapOverwrite(roomId, "server");
+      await wait(() => {
+        expect(again.room().maps).toMatchObject({ unsent: false });
+        expect(again.room().maps?.overwriteQuestion).toBeUndefined();
+        expect(
+          again.source().hallDefinitions[MAP].map((each) => each.name),
+        ).toEqual(["東（改）"]);
+      });
+      // Nothing of the room was written again.
+      expect(
+        (await serverOf("host").listMaps(roomId))[0].catalog?.rowVersion,
+      ).toBe(version);
+    }, 60_000);
+
     // 完了条件：他のmemberのrouteが、そのmemberの端末と同じ訪問順で表示される。
     // 他のmemberのrouteを見ても、自分の実行列と保存内容が変わらない。
     it("show one device the other's route in its order, and leave the viewer's own as it was", async () => {

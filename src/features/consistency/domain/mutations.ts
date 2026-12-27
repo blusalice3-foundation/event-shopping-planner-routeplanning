@@ -21,8 +21,13 @@ import type {
   RouteSettings,
 } from "../../../types/map";
 import { getMaplessKey, MAPLESS_HALL_KEY } from "../../../types/map";
-import type { HallRef, HallSelectionIntent } from "../../../types/consistency";
+import type {
+  HallGroupRef,
+  HallRef,
+  HallSelectionIntent,
+} from "../../../types/consistency";
 import { createEventConsistency } from "../../../types/consistency";
+import { newHallGroupIndex } from "./hallOrderPlacement";
 import {
   existingDayKey,
   collectEventDays,
@@ -320,6 +325,11 @@ export interface MutationContext extends ApplicationSnapshotCommitContext {
   selection?: { itemId: string; intent: HallSelectionIntent };
   confirm?: boolean;
   mergeDuplicateDays?: boolean;
+  /**
+   * この保存で、ボタンによって候補列から実行列へ入った品目。これらだけで出来た
+   * 新しい優先のグループは、ホール順の、同じホールの通常のグループの直前へ入れる。
+   */
+  enteredByButton?: readonly string[];
 }
 function projectedMutationDays(
   source: PersistenceSnapshot,
@@ -524,7 +534,7 @@ export function planProjectedMutation(
 export function planShoppingOrderMutation(
   source: PersistenceSnapshot,
   patch: Partial<PersistenceSnapshot>,
-  input: Pick<MutationContext, "eventName" | "day">,
+  input: Pick<MutationContext, "eventName" | "day" | "enteredByButton">,
   choices: MutationChoices,
   currentProjection: PersistenceSnapshot,
   reuseReadonlyItems = false,
@@ -1429,14 +1439,90 @@ function planProjectedMutationAfterMerge(
       const listed = new Set(
         context.hallVisitLists.flatMap((list) => list.itemIds),
       );
+      // この保存の前からホール順にあるグループ。この保存で優先度を付けて出来た
+      // 優先のグループは、これを基準に、同じホールの通常のグループより先へ入れる
+      // （訪問リストの優先度の変更と同じ規則）。
+      const knownGroups = new Set(context.hallOrder.map(hallGroupKey));
+      const knownIndex = (group: HallGroupRef): number => {
+        const key = hallGroupKey(group);
+        return knownGroups.has(key)
+          ? context.hallOrder.findIndex((entry) => hallGroupKey(entry) === key)
+          : -1;
+      };
+      // その規則を使うのは、この保存で優先度を変えた品目だけで出来たグループと、
+      // この保存で、ボタンによって実行列へ入った品目だけで出来たグループに限る。
+      // ホール順に載っていなくても、前から実行列にあったグループ（復元・古い
+      // データ）と、ドラッグで実行列へ入れて出来たグループ（落とした位置＝最後）
+      // は、今までどおり、実行列の順に最後へ足す（見えていた回る順を並べ替えない）。
+      const previousExecute = recordEntry(source.executeModeItems, eventName);
+      const previousExecuteKey = previousExecute
+        ? existingDayKey(previousExecute, day)
+        : undefined;
+      const previousIds = new Set(
+        previousExecute && previousExecuteKey
+          ? previousExecute[previousExecuteKey]
+          : [],
+      );
+      const heldBefore = new Set<string>();
+      const madeByPriorityChange = new Set<string>();
+      for (const item of ordered) {
+        const earlier = previous.get(item.id);
+        if (
+          !earlier ||
+          !previousIds.has(item.id) ||
+          !sameDay(earlier.eventDate, day)
+        )
+          continue;
+        const key = hallGroupKey(groupFor(item));
+        if (
+          (earlier.priorityLevel ?? "none") !== (item.priorityLevel ?? "none")
+        )
+          madeByPriorityChange.add(key);
+        else if (
+          earlier.block === item.block &&
+          earlier.number === item.number &&
+          equal(oldContext?.assignments[item.id], context.assignments[item.id])
+        )
+          heldBefore.add(key);
+      }
+      // ボタンで実行列へ入った品目だけで出来たグループ。前から実行列にある品目が
+      // 1つでもあるグループは、含めない（そのグループは、動かさない）。
+      const enteredByButton = new Set(
+        input.eventName === eventName ? (input.enteredByButton ?? []) : [],
+      );
+      const madeByButtonMove = new Map<string, boolean>();
+      if (enteredByButton.size)
+        for (const item of ordered) {
+          const key = hallGroupKey(groupFor(item));
+          const entered =
+            enteredByButton.has(item.id) && !previousIds.has(item.id);
+          madeByButtonMove.set(
+            key,
+            entered && madeByButtonMove.get(key) !== false,
+          );
+        }
       for (const item of ordered) {
         const group = groupFor(item);
+        const groupKey = hallGroupKey(group);
         if (
-          !context.hallOrder.some(
-            (entry) => hallGroupKey(entry) === hallGroupKey(group),
-          )
+          !context.hallOrder.some((entry) => hallGroupKey(entry) === groupKey)
         )
-          context.hallOrder.push(group);
+          context.hallOrder.splice(
+            (madeByPriorityChange.has(groupKey) && !heldBefore.has(groupKey)) ||
+              madeByButtonMove.get(groupKey) === true
+              ? newHallGroupIndex({
+                  length: context.hallOrder.length,
+                  priority: group.priority,
+                  baseIndex: knownIndex({ hall: group.hall, priority: "none" }),
+                  priorityIndex: knownIndex({
+                    hall: group.hall,
+                    priority: "priority",
+                  }),
+                })
+              : context.hallOrder.length,
+            0,
+            group,
+          );
         if (listed.has(item.id)) continue;
         let list = context.hallVisitLists.find(
           (entry) => hallGroupKey(entry.group) === hallGroupKey(group),

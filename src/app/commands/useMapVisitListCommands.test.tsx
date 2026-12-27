@@ -388,6 +388,28 @@ describe("visit list commands share one session and successful save baseline", (
     expect(callback).not.toHaveBeenCalled();
     expect(h.ids()).toEqual(["A", "B", "C"]);
   });
+  // 監査 10番（2026-12-26）：マップとリストの表示の切り替えは、今のタブへの移動と、
+  // 移動の後に行う処理（切り替え）として、この要求へ通す。
+  it("ends the session of a clean panel before a transition that stays on the tab", async () => {
+    const h = harness();
+    h.open();
+    const toggleSurface = vi.fn();
+    act(() => {
+      expect(h.result.current.requestTabChange("1日目", toggleSurface)).toBe(
+        "navigated",
+      );
+    });
+    h.rerender();
+    expect(h.state.panelOpen).toBe(false);
+    expect(toggleSurface).toHaveBeenCalledOnce();
+    // The session is over: a later cancel does not write the old order back.
+    h.mutate((snapshot) => {
+      snapshot.executeModeItems.event[DAY] = ["C", "B", "A"];
+    });
+    await act(() => h.result.current.discardChanges());
+    expect(h.ids()).toEqual(["C", "B", "A"]);
+    expect(h.ports.requestMutation).not.toHaveBeenCalled();
+  });
   it("closes a clean panel immediately and requests confirmation for a dirty close", async () => {
     const h = harness();
     h.open();

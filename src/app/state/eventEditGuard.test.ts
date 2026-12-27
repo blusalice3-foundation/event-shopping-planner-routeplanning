@@ -4,6 +4,8 @@ import type { ShoppingItem } from "../../types/item";
 import { semanticEqual } from "../../utils/semanticEquality";
 import {
   findBlockedEvent,
+  findBlockedEventDelete,
+  findBlockedEventReplace,
   findBlockedItemChange,
   findBlockedStoreChange,
 } from "./eventEditGuard";
@@ -25,6 +27,53 @@ describe("findBlockedEvent", () => {
     expect(findBlockedEvent(undefined, ["共有"])).toBeNull();
     expect(findBlockedEvent(guard(), ["共有"])).toBeNull();
     expect(findBlockedEvent(guard("共有"), ["別", null, undefined])).toBeNull();
+  });
+});
+
+// 監査 2026-12-27 の2番：イベントの全体の置き換え（同名で置換）を、入口で断る。
+describe("findBlockedEventReplace", () => {
+  const replaceGuard = (...names: string[]): EventEditGuardPort => ({
+    ...guard(),
+    eventReplaceBlockedReason: (name) =>
+      names.includes(name) ? `${name}は置き換えできません` : null,
+  });
+
+  it("finds the first event that cannot be replaced as a whole", () => {
+    expect(
+      findBlockedEventReplace(replaceGuard("共有"), ["別", "共有"]),
+    ).toEqual({ eventName: "共有", reason: "共有は置き換えできません" });
+  });
+
+  it("finds nothing without a guard, without the question, or without a match", () => {
+    expect(findBlockedEventReplace(undefined, ["共有"])).toBeNull();
+    expect(findBlockedEventReplace(guard("共有"), ["共有"])).toBeNull();
+    expect(findBlockedEventReplace(replaceGuard("共有"), ["別"])).toBeNull();
+    expect(findBlockedEventReplace(replaceGuard("共有"), undefined)).toBeNull();
+  });
+});
+
+// 監査 2026-12-27（2回目）の3番：共有が続いているイベントの削除を、入口で断る。
+describe("findBlockedEventDelete", () => {
+  const deleteGuard = (...names: string[]): EventEditGuardPort => ({
+    ...guard(),
+    eventDeleteBlockedReason: (name) =>
+      names.includes(name) ? `${name}は削除できません` : null,
+  });
+
+  it("finds the first event that cannot be deleted", () => {
+    expect(findBlockedEventDelete(deleteGuard("共有"), ["別", "共有"])).toEqual(
+      { eventName: "共有", reason: "共有は削除できません" },
+    );
+  });
+
+  it("finds nothing without a guard, without the question, or without a match", () => {
+    expect(findBlockedEventDelete(undefined, ["共有"])).toBeNull();
+    expect(findBlockedEventDelete(guard("共有"), ["共有"])).toBeNull();
+    expect(findBlockedEventDelete(deleteGuard("共有"), ["別"])).toBeNull();
+    expect(findBlockedEventDelete(deleteGuard("共有"), undefined)).toBeNull();
+    expect(
+      findBlockedEventDelete(deleteGuard("共有"), [null, undefined]),
+    ).toBeNull();
   });
 });
 

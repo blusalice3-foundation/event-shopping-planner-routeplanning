@@ -387,6 +387,132 @@ describe("a tab in which the shared event is read-only", () => {
   });
 });
 
+// 監査 2026-12-27 の2番：共有が続いているイベントの、全体の置き換え（同名で置換）
+// は、保存の前に断る。ほかの編集と、ほかのイベントの置き換えは、通す。
+describe("an event that cannot be replaced as a whole", () => {
+  const REPLACE_REASON = "共有中のため、同名で置換できません。";
+  function replaceGuard() {
+    const onEditBlocked = vi.fn();
+    const editGuard: EventEditGuardPort = {
+      blockedEventNames: () => new Set<string>(),
+      blockedReason: () => REASON,
+      onEditBlocked,
+      eventReplaceBlockedReason: (name) =>
+        name === SHARED ? REPLACE_REASON : null,
+    };
+    return { editGuard, onEditBlocked };
+  }
+  const idsOf = (snapshot: PersistenceSnapshot, name: string): string[] =>
+    (snapshot.eventLists[name] as ShoppingItem[]).map((entry) => entry.id);
+  const replaceWith = (name: string, id: string) => ({
+    events: [name],
+    replacesEvents: [name],
+    plan: (snapshot: PersistenceSnapshot) => ({
+      snapshot: {
+        ...snapshot,
+        eventLists: { ...snapshot.eventLists, [name]: [item(id)] },
+        executeModeItems: {
+          ...snapshot.executeModeItems,
+          [name]: { [DAY]: [id] },
+        },
+      },
+    }),
+  });
+
+  it("refuses the replacement before anything is planned or saved, with the reason", async () => {
+    const guard = replaceGuard();
+    const h = harness(guard);
+    const intent = replaceWith(SHARED, "restored");
+    const plan = vi.fn(intent.plan);
+    let error: unknown;
+    await act(async () => {
+      await h.result.current
+        .request({ ...intent, plan })
+        .catch((caught: unknown) => {
+          error = caught;
+        });
+    });
+    expect(error).toBeInstanceOf(EventEditBlockedError);
+    expect(error).toBeInstanceOf(MutationCancelledError);
+    expect((error as Error).message).toBe(REPLACE_REASON);
+    expect(guard.onEditBlocked).toHaveBeenCalledWith(SHARED, REPLACE_REASON);
+    expect(plan).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.durable()).toEqual(seed());
+  });
+
+  it("lets another event be replaced, and the shared event be edited otherwise", async () => {
+    const guard = replaceGuard();
+    const h = harness(guard);
+    await act(async () => {
+      await h.result.current.request(replaceWith(OTHER, "restored"));
+    });
+    expect(idsOf(h.durable(), OTHER)).toEqual(["restored"]);
+    // The same change of the shared event, not named as a replacement.
+    const { replacesEvents: _unused, ...edit } = replaceWith(SHARED, "edited");
+    await act(async () => {
+      await h.result.current.request(edit);
+    });
+    expect(idsOf(h.durable(), SHARED)).toEqual(["edited"]);
+    expect(guard.onEditBlocked).not.toHaveBeenCalled();
+  });
+});
+
+// 監査 2026-12-27（2回目）の3番：共有が続いているイベントの削除は、保存の前に
+// 断る。ほかのイベントの削除と、共有中のイベントのほかの編集は、通す。
+describe("an event that cannot be deleted", () => {
+  const DELETE_REASON = "共有中のため、削除できません。";
+  function deleteGuard() {
+    const onEditBlocked = vi.fn();
+    const editGuard: EventEditGuardPort = {
+      blockedEventNames: () => new Set<string>(),
+      blockedReason: () => REASON,
+      onEditBlocked,
+      eventDeleteBlockedReason: (name) =>
+        name === SHARED ? DELETE_REASON : null,
+    };
+    return { editGuard, onEditBlocked };
+  }
+  const deleteOf = (name: string) => ({
+    events: [name],
+    deletesEvents: [name],
+    plan: (snapshot: PersistenceSnapshot) => planEventDelete(snapshot, name),
+  });
+
+  it("refuses the delete before anything is planned or saved, with the reason", async () => {
+    const guard = deleteGuard();
+    const h = harness(guard);
+    const intent = deleteOf(SHARED);
+    const plan = vi.fn(intent.plan);
+    let error: unknown;
+    await act(async () => {
+      await h.result.current
+        .request({ ...intent, plan })
+        .catch((caught: unknown) => {
+          error = caught;
+        });
+    });
+    expect(error).toBeInstanceOf(EventEditBlockedError);
+    expect(error).toBeInstanceOf(MutationCancelledError);
+    expect((error as Error).message).toBe(DELETE_REASON);
+    expect(guard.onEditBlocked).toHaveBeenCalledWith(SHARED, DELETE_REASON);
+    expect(plan).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.durable()).toEqual(seed());
+  });
+
+  it("lets another event be deleted", async () => {
+    const guard = deleteGuard();
+    const h = harness(guard);
+    await act(async () => {
+      await h.result.current.request(deleteOf(OTHER));
+    });
+    expect(Object.keys(h.durable().eventLists)).not.toContain(OTHER);
+    expect(Object.keys(h.durable().eventLists)).toContain(SHARED);
+    expect(guard.onEditBlocked).not.toHaveBeenCalled();
+  });
+});
+
 describe("without a guard", () => {
   it.each([
     ["no options", undefined],

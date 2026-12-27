@@ -166,3 +166,44 @@ it.each([false, true])(
     expect(update).toHaveBeenCalledOnce();
   },
 );
+
+// 画面には、訪問先があるグループだけを並べる。▲▼は、その見えている並びの隣と入れ替える
+// （調査報告書 2026-12-25 の 9番。全体の並びの隣と入れ替えると、隣が訪問先の無いグループの
+// とき、押しても見た目が変わらなかった）。
+it("moves a group past the neighbour that is shown, leaving the groups without visits in place", () => {
+  const settings = {
+    hallOrder: ["hall-1", "hall-dark", "hall-invalid"],
+    hallVisitLists: [],
+  };
+  const update = vi.fn();
+  const view = render(
+    <HallOrderPanel
+      isOpen
+      onClose={vi.fn()}
+      halls={halls}
+      hallRouteSettings={settings}
+      onUpdateHallRouteSettings={update}
+      // 東2（hall-dark）には、訪問先が無い。
+      getItemCountInHall={(hallId) => (hallId === "hall-dark" ? 0 : 1)}
+    />,
+  );
+  const shown = () =>
+    view
+      .getAllByRole("button", { name: /を下へ移動$/ })
+      .map((button) => button.getAttribute("aria-label"));
+  expect(shown()).toEqual(["東1を下へ移動", "東3を下へ移動"]);
+  // 見えている並びの端では、押せない。
+  expect(view.getByRole("button", { name: "東1を上へ移動" })).toBeDisabled();
+  expect(view.getByRole("button", { name: "東3を下へ移動" })).toBeDisabled();
+
+  fireEvent.click(view.getByRole("button", { name: "東1を下へ移動" }));
+
+  // 1回で、見た目の順が変わる。
+  expect(shown()).toEqual(["東3を下へ移動", "東1を下へ移動"]);
+  fireEvent.click(view.getByRole("button", { name: /^保存$/ }));
+  // 訪問先の無いグループ（東2）の位置は、動かない。
+  expect(update).toHaveBeenCalledExactlyOnceWith({
+    ...settings,
+    hallOrder: ["hall-invalid", "hall-dark", "hall-1"],
+  });
+});

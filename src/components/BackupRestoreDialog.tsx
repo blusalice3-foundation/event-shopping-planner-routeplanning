@@ -10,6 +10,11 @@ interface BackupRestoreDialogProps {
   backupEventNames: string[];
   currentEventNames: string[];
   notices?: string[];
+  /**
+   * Why the event of that name cannot be replaced by the backup's (同名で置換),
+   * or null when it can. Without it every event can be replaced.
+   */
+  replaceBlockedReason?: (eventName: string) => string | null;
   onClose: () => void;
   onRestore: (
     sourceEventName: string,
@@ -38,6 +43,7 @@ const BackupRestoreDialog: React.FC<BackupRestoreDialogProps> = ({
   backupEventNames,
   currentEventNames,
   notices = [],
+  replaceBlockedReason,
   onClose,
   onRestore,
 }) => {
@@ -77,10 +83,17 @@ const BackupRestoreDialog: React.FC<BackupRestoreDialogProps> = ({
     trimmedTargetName.length > 0;
   const resolvedTargetName =
     restoreMode === "replace" ? sourceEventName : trimmedTargetName;
+  // Asked again at each render: it is the state of the moment (an event
+  // that is shared now cannot be replaced; another name is always offered).
+  const replaceRefusal =
+    restoreMode === "replace" && sourceEventName.length > 0
+      ? (replaceBlockedReason?.(sourceEventName) ?? null)
+      : null;
   const canRestore =
     sourceEventName.length > 0 &&
     resolvedTargetName.length > 0 &&
     !copyNameAlreadyExists &&
+    replaceRefusal === null &&
     !isRestoring &&
     !requiresReload;
   const replacesExistingEvent = useMemo(
@@ -257,9 +270,10 @@ const BackupRestoreDialog: React.FC<BackupRestoreDialogProps> = ({
             className="mt-5 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200"
             role="alert"
           >
-            {replacesExistingEvent
-              ? `現在の「${sourceEventName}」の全データが置き換わります。`
-              : `「${sourceEventName}」を同じ名前で新しく復元します。`}
+            {replaceRefusal ??
+              (replacesExistingEvent
+                ? `現在の「${sourceEventName}」の全データが置き換わります。`
+                : `「${sourceEventName}」を同じ名前で新しく復元します。`)}
           </div>
         )}
 

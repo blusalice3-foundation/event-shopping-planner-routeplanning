@@ -56,6 +56,11 @@ export interface SharingRepository {
   ): Promise<RoomLinkRecord[]>;
   /** Points a room at another event after the user confirmed it. */
   relinkRoom(roomId: string, eventName: string): Promise<RoomLinkRecord>;
+  /**
+   * Records whether the room is over for this device. Returns whether the
+   * link was changed: false when it says so already, or is not there.
+   */
+  setRoomEnded(roomId: string, ended: boolean): Promise<boolean>;
   /** Removes a room link and everything stored for that room. */
   removeRoom(roomId: string): Promise<void>;
   putReplicas(records: readonly ReplicaRecord[]): Promise<void>;
@@ -423,6 +428,28 @@ export function createSharingRepository(
             transaction.objectStore(SHARING_STORES.roomLinks).put(next),
           );
           return next;
+        },
+      ),
+
+    setRoomEnded: (roomId, ended) =>
+      runSharingTransaction(
+        db,
+        [SHARING_STORES.roomLinks],
+        "readwrite",
+        async (transaction) => {
+          const links = await readRoomLinks(transaction);
+          const current = links.find((link) => link.roomId === roomId);
+          if (!current || (current.ended === true) === ended) return false;
+          const { ended: _was, ...rest } = current;
+          const next: RoomLinkRecord = {
+            ...rest,
+            ...(ended ? { ended: true as const } : {}),
+            updatedAt: now(),
+          };
+          await sharingRequest(
+            transaction.objectStore(SHARING_STORES.roomLinks).put(next),
+          );
+          return true;
         },
       ),
 

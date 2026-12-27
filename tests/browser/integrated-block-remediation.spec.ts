@@ -217,14 +217,17 @@ async function applyAndSave(
   saveCompletionTimeout = 5_000,
 ) {
   await panel.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(panel).toBeHidden();
   const confirmation = page.getByRole("button", {
     name: "確認して保存",
     exact: true,
   });
   await expect(confirmation).toBeVisible();
+  // 12番（2026-12-25）：確認を取り消したときに編集を残すため、
+  // パネルは、保存が済むまで開いたままにする。
+  await expect(panel).toBeVisible();
   await confirmation.click();
   await expect(confirmation).toBeHidden({ timeout: saveCompletionTimeout });
+  await expect(panel).toBeHidden();
   await expect(page.getByRole("status", { name: /^保存済み/ })).toBeVisible({
     timeout: saveCompletionTimeout,
   });
@@ -429,6 +432,33 @@ for (const path of selectionPaths) {
   });
 }
 
+// 12番（2026-12-25）：一覧の「保存」の後の確認を取り消しても、パネルと編集した内容が残る。
+test("cancelling the membership confirmation keeps the block panel and its edits", async ({
+  page,
+}) => {
+  await restore(page);
+  const before = await mapsInDatabase(page);
+  const panel = await openBlocks(page);
+  await editBlock(panel, "b");
+  await panel.getByPlaceholder("例: ア, め, N").fill("b取消後");
+  await panel.getByRole("button", { name: "確定", exact: true }).click();
+  await panel.getByRole("button", { name: "保存", exact: true }).click();
+  const confirm = page.getByRole("button", {
+    name: "確認して保存",
+    exact: true,
+  });
+  await expect(confirm).toBeVisible();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(blockButton(panel, "b取消後")).toBeVisible();
+  expect(await mapsInDatabase(page)).toEqual(before);
+  await applyAndSave(page, panel);
+  const saved = await exportBackup(page);
+  expect(
+    saved.data.mapData[eventName][mapName].blocks.map((block) => block.name),
+  ).toContain("b取消後");
+});
 // 段階3 9-A：「候補ブロックを並べ替え」は廃止した。
 test("execution mode omits block sorting while edit mode has no candidate block sorting and header geometry remains intact", async ({
   page,

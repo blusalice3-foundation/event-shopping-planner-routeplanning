@@ -128,6 +128,31 @@ describe("useEventLifecycleCommands", () => {
     ).not.toHaveBeenCalled();
     expect(ports.navigation.removeEvent).toHaveBeenCalledWith("イベントA");
   });
+  // 監査 2026-12-27（2回目）の3番：削除は、削除するイベントを名指しして頼む
+  // （共有が続いているイベントは、保存の前に断られる）。
+  it("names the deleted event, and leaves the screen alone when the delete is refused", async () => {
+    const ports = createPorts();
+    const { result } = renderHook(() => useEventLifecycleCommands(ports));
+    await act(() => result.current.deleteEvent("イベントA"));
+    expect(vi.mocked(ports.requestMutation).mock.calls[0][0]).toMatchObject({
+      events: ["イベントA"],
+      deletesEvents: ["イベントA"],
+    });
+
+    const refusal = new Error("共有中のため、削除できません。");
+    refusal.name = "MutationCancelled";
+    const refused = createPorts({
+      requestMutation: vi.fn(async () => {
+        throw refusal;
+      }),
+    });
+    const second = renderHook(() => useEventLifecycleCommands(refused));
+    await act(() => second.result.current.deleteEvent("イベントA"));
+    // 理由は、断った側が示す。ここでは、失敗の通知を重ねない。
+    expect(refused.notify).not.toHaveBeenCalled();
+    expect(refused.navigation.removeEvent).not.toHaveBeenCalled();
+    expect(refused.closeEventUpdateForEvent).not.toHaveBeenCalled();
+  });
   it("renames all settings in the shared snapshot without a second UI write", async () => {
     const ports = createPorts();
     const { result } = renderHook(() => useEventLifecycleCommands(ports));

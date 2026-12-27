@@ -55,6 +55,7 @@ import {
   type PurchaseMark,
   type ReceivedRoute,
   type RoomSyncView,
+  type RouteRestoreCount,
   type SharingSyncState,
 } from "../domain/syncState";
 
@@ -240,6 +241,23 @@ export function useRouteRestoreDays(
       .rooms.find((room) => room.roomId === roomId)?.routes?.restoreDays;
     return days?.length ? days : NO_DAYS;
   };
+  return useSyncExternalStore(source.subscribeSync, read, read);
+}
+
+const NO_COUNTS: Readonly<Record<string, RouteRestoreCount>> = {};
+
+/**
+ * For the days of `useRouteRestoreDays`: how many items the execute list of
+ * the day holds on the server and on this device. The value is the same
+ * object until one of the numbers changes.
+ */
+export function useRouteRestoreCounts(
+  roomId: string,
+  source: SharingSyncSource = sharingBridge,
+): Readonly<Record<string, RouteRestoreCount>> {
+  const read = (): Readonly<Record<string, RouteRestoreCount>> =>
+    source.getSyncState().rooms.find((room) => room.roomId === roomId)?.routes
+      ?.restoreCounts ?? NO_COUNTS;
   return useSyncExternalStore(source.subscribeSync, read, read);
 }
 

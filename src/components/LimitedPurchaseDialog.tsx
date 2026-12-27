@@ -8,10 +8,14 @@ import LimitedPurchaseConfirmDialog from "./LimitedPurchaseConfirmDialog";
 import LimitedPurchaseExcessConfirmDialog from "./LimitedPurchaseExcessConfirmDialog";
 import {
   parseDecimalIntegerInput,
+  SINGLE_QUANTITY_LIMITED_MESSAGE,
   validateLimitedPurchasePlannedQuantity,
   type LimitedPurchaseValidationError,
 } from "../utils/purchaseQuantity";
-import { useItemEntryGate } from "../app/state/itemEntryRules";
+import {
+  useItemEntryGate,
+  useItemEntryRules,
+} from "../app/state/itemEntryRules";
 import { ItemEntryNotice } from "./ItemEntryNotice";
 import { SharingHeldInTrustProbe } from "../features/sharing/components/SharingHandoffMark";
 
@@ -69,9 +73,6 @@ const describeAddedTotal = (
     ? `${head}（残りなし）`
     : `${head}（予定より ${total - planned} 多い）`;
 };
-
-const SINGLE_QUANTITY_LIMITED_MESSAGE =
-  "限数として保存するには、購入予定数を2以上に変更してください。";
 
 const stopDialogEvent = (event: React.SyntheticEvent) => {
   event.stopPropagation();
@@ -133,6 +134,11 @@ export default function LimitedPurchaseDialog({
   // 受託アイテムで、これまでに買った数があるときは、「今回の購入数」を入れる形で開く
   // （SHR-HAND-012、SHR-DEC-123）。「合計で入力する」で、今までの形へ切り替えられる。
   const [heldInTrust, setHeldInTrust] = useState(false);
+  // Where the number bought cannot be left out (a shared event), "この商品を
+  // 後で入力" would only be refused when it is saved: it is not offered.
+  const limitedCountRequired =
+    useItemEntryRules()?.rules.limitedCountRequired === true;
+  const deferOffered = showDeferButton && !limitedCountRequired;
   const [entryByTotal, setEntryByTotal] = useState(false);
   const [addedText, setAddedText] = useState("");
   const [plannedText, setPlannedText] = useState(String(initialPlanned));
@@ -482,7 +488,7 @@ export default function LimitedPurchaseDialog({
             </p>
           ) : null}
           <div className="esp-dialog-actions mt-4 flex justify-end gap-2">
-            {showDeferButton && (
+            {deferOffered && (
               <button
                 type="button"
                 onClick={handleDefer}

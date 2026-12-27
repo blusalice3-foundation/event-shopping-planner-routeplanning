@@ -104,35 +104,6 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
     if (isOpen) setLocalOrder(hallRouteSettings.hallOrder);
   }, [isOpen, hallRouteSettings.hallOrder]);
 
-  // グループ順序を上に移動
-  const handleMoveUp = useCallback((index: number) => {
-    if (index <= 0) return;
-    setLocalOrder((prev) => {
-      const newOrder = [...prev];
-      [newOrder[index - 1], newOrder[index]] = [
-        newOrder[index],
-        newOrder[index - 1],
-      ];
-      return newOrder;
-    });
-  }, []);
-
-  // グループ順序を下に移動
-  const handleMoveDown = useCallback(
-    (index: number) => {
-      if (index >= localOrder.length - 1) return;
-      setLocalOrder((prev) => {
-        const newOrder = [...prev];
-        [newOrder[index], newOrder[index + 1]] = [
-          newOrder[index + 1],
-          newOrder[index],
-        ];
-        return newOrder;
-      });
-    },
-    [localOrder.length],
-  );
-
   // 保存
   const handleSave = useCallback(() => {
     onUpdateHallRouteSettings({
@@ -159,6 +130,25 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
       return getItemCountInHall(hallId || groupId);
     },
     [getItemCountInHall],
+  );
+
+  // ▲▼：画面に並べている「訪問先があるグループ」の中で、隣のグループと入れ替える。
+  // 全体の並びの隣と入れ替えると、隣が訪問先の無いグループ（画面の下に別に並べる）のとき、
+  // 押しても見た目の順が変わらない。訪問先の無いグループの位置は、動かさない。
+  const moveAmongShownGroups = useCallback(
+    (groupId: string, direction: -1 | 1) => {
+      setLocalOrder((prev) => {
+        const shown = prev.filter((id) => getGroupItemCount(id) > 0);
+        const neighbour = shown[shown.indexOf(groupId) + direction];
+        const from = prev.indexOf(groupId);
+        const to = neighbour === undefined ? -1 : prev.indexOf(neighbour);
+        if (from < 0 || to < 0) return prev;
+        const next = [...prev];
+        [next[from], next[to]] = [next[to], next[from]];
+        return next;
+      });
+    },
+    [getGroupItemCount],
   );
 
   if (!isOpen) return null;
@@ -225,7 +215,6 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
                   </h3>
                   <div className="space-y-2">
                     {groupsWithItems.map((groupId, displayIndex) => {
-                      const actualIndex = localOrder.indexOf(groupId);
                       const itemCount = getGroupItemCount(groupId);
                       const { priority } = parseGroupId(groupId);
                       const displayName = getGroupDisplayName(groupId, halls);
@@ -265,8 +254,8 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
                           <div className="flex flex-none gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleMoveUp(actualIndex)}
-                              disabled={actualIndex === 0}
+                              onClick={() => moveAmongShownGroups(groupId, -1)}
+                              disabled={displayIndex === 0}
                               aria-label={`${displayName}を上へ移動`}
                               className="flex h-11 w-11 touch-manipulation select-none items-center justify-center rounded-[10px] bg-slate-100 text-base text-slate-700 [-webkit-tap-highlight-color:transparent] hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500"
                             >
@@ -274,8 +263,10 @@ const HallOrderPanel: React.FC<HallOrderPanelProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleMoveDown(actualIndex)}
-                              disabled={actualIndex === localOrder.length - 1}
+                              onClick={() => moveAmongShownGroups(groupId, 1)}
+                              disabled={
+                                displayIndex === groupsWithItems.length - 1
+                              }
                               aria-label={`${displayName}を下へ移動`}
                               className="flex h-11 w-11 touch-manipulation select-none items-center justify-center rounded-[10px] bg-slate-100 text-base text-slate-700 [-webkit-tap-highlight-color:transparent] hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-30 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500"
                             >

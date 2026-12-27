@@ -6,6 +6,7 @@ import {
   linkedEventNames,
   parseRoomLinkRecord,
   resolveRoomLink,
+  roomLinkLimitsEdits,
   singleRelinkCandidate,
 } from "./roomLink";
 
@@ -246,5 +247,30 @@ describe("parseRoomLinkRecord", () => {
     ["null", null],
   ])("rejects %s", (_name, value) => {
     expect(parseRoomLinkRecord(value)).toBeNull();
+  });
+
+  // 監査 2番（D4）：roomが終わったことを、結び付けに残す。
+  it("keeps the mark of a room that is over, and nothing else in its place", () => {
+    const ended = { ...link("room", "即売会"), ended: true as const };
+    expect(parseRoomLinkRecord(ended)).toEqual(ended);
+    for (const value of [false, 1, "true", null])
+      expect(
+        parseRoomLinkRecord({ ...link("room", "即売会"), ended: value }),
+      ).toEqual(link("room", "即売会"));
+  });
+});
+
+describe("roomLinkLimitsEdits", () => {
+  it("holds for a room that follows its event and is not over", () => {
+    expect(roomLinkLimitsEdits(link("room", "即売会"))).toBe(true);
+    expect(
+      roomLinkLimitsEdits({ ...link("room", "即売会"), ended: true }),
+    ).toBe(false);
+    expect(roomLinkLimitsEdits(link("room", "即売会", "event-deleted"))).toBe(
+      false,
+    );
+    expect(roomLinkLimitsEdits(link("room", "即売会", "event-missing"))).toBe(
+      false,
+    );
   });
 });

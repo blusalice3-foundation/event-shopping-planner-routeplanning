@@ -223,9 +223,11 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
     menuPosition?.x ?? 0,
     viewportWidth - 180,
   )}px`;
-  const priorityMenuTop = `${Math.min(
-    menuPosition?.y ?? 0,
-    viewportHeight - 150,
+  // スマートフォンの配置では、項目を指で押せる高さ（44px）にするので、メニューが高くなる。
+  const priorityMenuHeight = layoutMode === "smartphone" ? 200 : 150;
+  const priorityMenuTop = `${Math.max(
+    0,
+    Math.min(menuPosition?.y ?? 0, viewportHeight - priorityMenuHeight),
   )}px`;
 
   // 履歴に追加
@@ -322,7 +324,13 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
   const { dialogRef: mobileDialogRef, onDialogKeyDown: onMobileDialogKeyDown } =
     useModalDialogBehavior({
       isOpen: isOpen && layoutMode === "smartphone",
-      onEscape: onClose,
+      // 優先度のメニューが開いている間は、先にメニューだけを閉じる。
+      onEscape: menuItem
+        ? () => {
+            setMenuItem(null);
+            setMenuPosition(null);
+          }
+        : onClose,
     });
 
   // グループ化されたアイテム（ホール順序に従う）
@@ -1028,6 +1036,71 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
 
   if (!isOpen) return null;
 
+  // 優先度のメニュー。PC の配置（サイドパネル）とスマートフォンの配置（ボトムシート）の
+  // 両方が描く。ボトムシートの dialog は pointer-events-none なので、メニューと、外を押すと
+  // 閉じる面は、自分で押せるようにする（pointer-events-auto）。
+  const priorityMenuItemClass =
+    layoutMode === "smartphone"
+      ? "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm"
+      : "flex w-full items-center gap-2 px-3 py-2 text-left text-sm";
+  const priorityMenu =
+    menuItem && menuPosition ? (
+      <>
+        <div
+          data-visit-priority-menu=""
+          data-layout-left={priorityMenuLeft}
+          data-layout-top={priorityMenuTop}
+          className="esp-layout-left esp-layout-top pointer-events-auto fixed z-50 min-w-[160px] rounded-lg border border-slate-200 bg-white py-2 shadow-xl dark:border-slate-700 dark:bg-slate-800"
+        >
+          <div className="px-3 py-1 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 mb-1">
+            優先度設定
+          </div>
+          {menuItem.priorityLevel !== "highest" && (
+            <button
+              onClick={() => handleSetPriority("highest")}
+              className={`${priorityMenuItemClass} hover:bg-red-50 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400`}
+            >
+              <span className="w-3 h-3 bg-red-500 rounded-full" />
+              最優先
+            </button>
+          )}
+          {menuItem.priorityLevel !== "priority" && (
+            <button
+              onClick={() => handleSetPriority("priority")}
+              className={`${priorityMenuItemClass} hover:bg-orange-50 dark:hover:bg-orange-900/30 text-orange-600 dark:text-orange-400`}
+            >
+              <span className="w-3 h-3 bg-orange-500 rounded-full" />
+              優先
+            </button>
+          )}
+          {(menuItem.priorityLevel === "highest" ||
+            menuItem.priorityLevel === "priority") && (
+            <button
+              onClick={() => handleSetPriority("none")}
+              className={`${priorityMenuItemClass} hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400`}
+            >
+              <span className="w-3 h-3 bg-slate-400 rounded-full" />
+              {menuItem.priorityLevel === "highest" ? "最優先解除" : "優先解除"}
+            </button>
+          )}
+          <div className="border-t border-slate-200 dark:border-slate-700 mt-1 pt-1">
+            <button
+              onClick={closeMenu}
+              className={`${priorityMenuItemClass} hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400`}
+            >
+              キャンセル
+            </button>
+          </div>
+        </div>
+        {/* メニューの外を押すと、メニューだけを閉じる */}
+        <div
+          data-visit-priority-menu-backdrop=""
+          className="pointer-events-auto fixed inset-0 z-40"
+          onClick={closeMenu}
+        />
+      </>
+    ) : null;
+
   // スマートフォンモード: ボトムシート
   if (layoutMode === "smartphone") {
     return (
@@ -1152,8 +1225,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
             </button>
             {rangeSelectionMode &&
               rangeStartIndex !== null &&
-              rangeEndIndex !== null &&
-              rangeStartHallId !== null && (
+              rangeEndIndex !== null && (
                 <button
                   onClick={() =>
                     reverseRangeInHall(
@@ -1402,6 +1474,8 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
           </div>
         </div>
 
+        {priorityMenu}
+
         {/* フローティングドラッグアイテム */}
         {touchDragItem && touchDragPosition && (
           <div
@@ -1576,8 +1650,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
         </button>
         {rangeSelectionMode &&
           rangeStartIndex !== null &&
-          rangeEndIndex !== null &&
-          rangeStartHallId !== null && (
+          rangeEndIndex !== null && (
             <button
               onClick={() =>
                 reverseRangeInHall(
@@ -1812,58 +1885,7 @@ const VisitListPanel: React.FC<VisitListPanelProps> = ({
         })}
       </div>
 
-      {/* 優先度メニュー */}
-      {menuItem && menuPosition && (
-        <div
-          data-layout-left={priorityMenuLeft}
-          data-layout-top={priorityMenuTop}
-          className="esp-layout-left esp-layout-top fixed z-50 min-w-[160px] rounded-lg border border-slate-200 bg-white py-2 shadow-xl dark:border-slate-700 dark:bg-slate-800"
-        >
-          <div className="px-3 py-1 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 mb-1">
-            優先度設定
-          </div>
-          {menuItem.priorityLevel !== "highest" && (
-            <button
-              onClick={() => handleSetPriority("highest")}
-              className="w-full px-3 py-2 text-left text-sm hover:bg-red-50 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 flex items-center gap-2"
-            >
-              <span className="w-3 h-3 bg-red-500 rounded-full" />
-              最優先
-            </button>
-          )}
-          {menuItem.priorityLevel !== "priority" && (
-            <button
-              onClick={() => handleSetPriority("priority")}
-              className="w-full px-3 py-2 text-left text-sm hover:bg-orange-50 dark:hover:bg-orange-900/30 text-orange-600 dark:text-orange-400 flex items-center gap-2"
-            >
-              <span className="w-3 h-3 bg-orange-500 rounded-full" />
-              優先
-            </button>
-          )}
-          {(menuItem.priorityLevel === "highest" ||
-            menuItem.priorityLevel === "priority") && (
-            <button
-              onClick={() => handleSetPriority("none")}
-              className="w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 flex items-center gap-2"
-            >
-              <span className="w-3 h-3 bg-slate-400 rounded-full" />
-              {menuItem.priorityLevel === "highest" ? "最優先解除" : "優先解除"}
-            </button>
-          )}
-          <div className="border-t border-slate-200 dark:border-slate-700 mt-1 pt-1">
-            <button
-              onClick={closeMenu}
-              className="w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400"
-            >
-              キャンセル
-            </button>
-          </div>
-        </div>
-      )}
-      {/* メニュー背景クリックで閉じる */}
-      {menuItem && menuPosition && (
-        <div className="fixed inset-0 z-40" onClick={closeMenu} />
-      )}
+      {priorityMenu}
 
       {/* フッター */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">

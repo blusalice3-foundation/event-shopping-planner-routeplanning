@@ -1054,6 +1054,8 @@ export const useShoppingItemMutationCommands = ({
       eventListItems?: readonly ShoppingItem[];
       executeModeItems?: ExecuteModeItems;
       reorderWithinVisit?: boolean;
+      /** A button put the items into the execute column (no drop position). */
+      placeNewGroupsByRule?: boolean;
       removeTransferredSelection?: boolean;
       mergeNotice?: boolean;
       manualSort?: boolean;
@@ -1101,6 +1103,7 @@ export const useShoppingItemMutationCommands = ({
         eventListItems: input.eventListItems,
         executeModeItems: input.executeModeItems,
         reorderWithinVisit: input.reorderWithinVisit,
+        placeNewGroupsByRule: input.placeNewGroupsByRule,
       });
       if (receipt.status === "blocked") {
         placementRejected(receipt.reason);
@@ -1324,6 +1327,10 @@ export const useShoppingItemMutationCommands = ({
         allItems: currentAllItems,
         currentExecute,
         executeModeItems: result.executeModeItems,
+        // ボタンでの移動には、落とした位置が無い。この移動で出来た優先の
+        // グループは、同じホールの通常のグループの直前へ入れる（監査
+        // 2026-12-27 の2回目の6番）。
+        placeNewGroupsByRule: true,
         removeTransferredSelection: true,
         mergeNotice:
           result.placement === "merged-into-existing-visit" ||

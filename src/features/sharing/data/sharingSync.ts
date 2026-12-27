@@ -91,6 +91,7 @@ import {
   diffItemChanges,
   HOLDER_KEPT_RESTORED_FIELD_NAMES,
   isProtectionRaise,
+  isQuantityRaise,
   isValidSharedItem,
   purchaseFieldsOf,
   RESTORED_FIELD_NAMES,
@@ -1616,6 +1617,28 @@ export function createSharingSync(
     } else if (!sync.inflight) room.active.delete(sync.itemId);
   };
 
+  /**
+   * The local item without the raise of the level the app made with a change
+   * of the quantity, on a device whose account holds the item for another
+   * member; null when the item holds no such raise. The rules take no change
+   * of the level from that account (SHR-DEC-265), so the raise is never
+   * sent: the quantity goes, and the level stays the room's.
+   */
+  const withoutHolderQuantityRaise = (
+    room: Room,
+    sync: ItemSync,
+    local: ItemState,
+  ): ItemState => {
+    if (room.role === "host" || owns(room, sync) || !holds(room, sync.itemId))
+      return null;
+    const base = sync.inflight
+      ? applyItemChange(sync.view.fields, sync.inflight)
+      : sync.view.fields;
+    return base !== null && local !== null && isQuantityRaise(base, local)
+      ? { ...local, protectionLevel: base.protectionLevel }
+      : null;
+  };
+
   /** Looks at one saved item (null: the event has no such item). */
   const evaluate = (
     room: Room,
@@ -1630,6 +1653,14 @@ export function createSharingSync(
       // The request of this session has landed.
       sync.view = sync.applying;
       sync.applying = null;
+    }
+    const lowered = withoutHolderQuantityRaise(room, sync, local);
+    if (lowered) {
+      // The level goes back to the room's first, as a change of the local
+      // event; the look at the saved items after that sends the quantity.
+      room.reapply.set(itemId, lowered);
+      scheduleApply(room);
+      return;
     }
     if (sync.held) {
       const attention = room.attention.get(itemId);
@@ -3167,9 +3198,12 @@ export function createSharingSync(
             stale.push(record.operationId);
           else {
             room.outbox.set(record.operationId, record);
-            // Blocked for good by an earlier session: not sent again.
+            // Blocked for good by an earlier session: not sent again. Nor is
+            // what waited when the room ended for this device, whatever its
+            // record says (the tab may have ended before it was marked).
             if (
               isResumableBlock(record) &&
+              link.ended !== true &&
               !gaveUp.get(room.roomId)?.has(record.operationId)
             )
               restored.push(record);
@@ -3223,7 +3257,13 @@ export function createSharingSync(
       // The event is compared with the stored records and the outbox now
       // (design 10.2): what differs is shown, and what the user changes from
       // here on is collected, whether or not the server can be reached.
-      if (complete && stored > 0 && scan(room, true)) room.scanned = true;
+      // Not for a room the link says is over for this device
+      // (`RoomLinkRecord.ended`): its event is edited as one that is not
+      // shared, so nothing is compared, shown or taken back until the server
+      // has said that the room goes on after all. Then the event is compared
+      // with what the server holds (`verify`), as after "connect again".
+      if (complete && stored > 0 && link.ended !== true && scan(room, true))
+        room.scanned = true;
       heartbeat(room);
       watchConnection(room);
       await connect(room);
@@ -3508,9 +3548,11 @@ export function createSharingSync(
     restoreRoutes: (roomId) =>
       rooms.get(roomId)?.shared?.restoreRoutes() ??
       Promise.resolve("unavailable"),
-    answerRouteRestore: (roomId, choice) =>
-      rooms.get(roomId)?.shared?.answerRouteRestore(choice) ??
+    answerRouteRestore: (roomId, dayKey, choice) =>
+      rooms.get(roomId)?.shared?.answerRouteRestore(dayKey, choice) ??
       Promise.resolve(),
+    answerMapOverwrite: (roomId, choice) =>
+      rooms.get(roomId)?.shared?.answerMapOverwrite(choice),
     proposeHandoff: (roomId, offer) =>
       rooms.get(roomId)?.handoffs?.propose(offer) ??
       Promise.reject(handoffsUnavailable()),

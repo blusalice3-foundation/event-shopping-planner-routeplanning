@@ -64,7 +64,12 @@ const halls: HallDefinition[] = [
   },
 ];
 
-const renderPanel = (items: ShoppingItem[]) => {
+const renderPanel = (
+  items: ShoppingItem[],
+  hallDefinitions: HallDefinition[] = halls,
+  layoutMode: "pc" | "smartphone" = "pc",
+) => {
+  const hallOrder = hallDefinitions.map((hall) => hall.id);
   const onUpdateOrder = vi.fn(async (_next: ShoppingItem[]) => {});
   const view = render(
     <VisitListPanel
@@ -73,9 +78,9 @@ const renderPanel = (items: ShoppingItem[]) => {
       items={items}
       onUpdateOrder={onUpdateOrder}
       mapData={mapData}
-      hallDefinitions={halls}
-      hallOrder={["hall"]}
-      layoutMode="pc"
+      hallDefinitions={hallDefinitions}
+      hallOrder={hallOrder}
+      layoutMode={layoutMode}
       onHighlightCell={vi.fn()}
       onClearHighlight={vi.fn()}
       hasUnsavedChanges={false}
@@ -90,9 +95,9 @@ const renderPanel = (items: ShoppingItem[]) => {
       items={next}
       onUpdateOrder={onUpdateOrder}
       mapData={mapData}
-      hallDefinitions={halls}
-      hallOrder={["hall"]}
-      layoutMode="pc"
+      hallDefinitions={hallDefinitions}
+      hallOrder={hallOrder}
+      layoutMode={layoutMode}
       onHighlightCell={vi.fn()}
       onClearHighlight={vi.fn()}
       hasUnsavedChanges={false}
@@ -169,6 +174,33 @@ describe("VisitListPanel range reversal across spaces", () => {
     });
     expect(lastOrder(onUpdateOrder)).toEqual(["x3", "x2", "x1", "y"]);
   });
+
+  // 監査 8番（D5。2026-12-26）：ホールを定義していないマップでも、範囲を反転できる。
+  it.each(["pc", "smartphone"] as const)(
+    "offers the reversal in a group without a hall, and reverses it (%s)",
+    async (layoutMode) => {
+      const items = [
+        item("a", "1a"),
+        item("b", "2a"),
+        item("c", "3a"),
+        item("d", "4a"),
+      ];
+      const { onUpdateOrder } = renderPanel(items, [], layoutMode);
+      fireEvent.click(screen.getByRole("button", { name: "範囲選択" }));
+      fireEvent.click(row("サークルa"));
+      expect(
+        screen.queryByRole("button", { name: "区間反転" }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(row("サークルc"));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "区間反転" }));
+      });
+      expect(lastOrder(onUpdateOrder)).toEqual(["c", "b", "a", "d"]);
+      expect(
+        screen.queryByRole("button", { name: "区間反転" }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("explains and clears the selection when the range can no longer be reversed", async () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => {});

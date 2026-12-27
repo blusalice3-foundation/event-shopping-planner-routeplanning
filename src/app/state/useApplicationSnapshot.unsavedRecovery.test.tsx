@@ -15,12 +15,17 @@ import {
   readUnsavedChanges,
   type UnsavedChangesRecord,
 } from "../../utils/unsavedChangesJournal";
+import { projectConsistencySnapshot } from "../../features/consistency/domain/projection";
+import type { ShoppingItem } from "../../types/item";
 
 function harness(initial = emptyApplicationSnapshot()) {
   let durable: PersistenceSnapshot = {
     ...initial,
-    eventLists: { event: [] },
-    eventConsistency: { event: createEventConsistency() },
+    eventLists: { event: [], ...initial.eventLists },
+    eventConsistency: {
+      event: createEventConsistency(),
+      ...initial.eventConsistency,
+    },
   };
   const commit = vi.fn(async (snapshot: PersistenceSnapshot) => {
     durable = structuredClone(snapshot);
@@ -242,6 +247,122 @@ it("requires conflict review when saved values changed since the checkpoint", as
     h.result.current.cancel(h.result.current.confirmations[0].token);
     await expect(resumed).rejects.toThrow("操作を取り消しました");
   });
+});
+
+// 監査 2番（2026-12-26）：記録の値は、画面が編集する形（ホールの所属を `@hall:` の印で持つ）で
+// ある。ホールのあるイベントの品目の変更は、保存形式の検査に掛かって、再開を断られていた。
+it("resumes a checkpoint whose items carry their hall in the form the screens edit", async () => {
+  const stored: ShoppingItem = {
+    id: "A",
+    circle: "サークル",
+    title: "新刊",
+    eventDate: "1日目",
+    block: "A",
+    number: "01a",
+    quantity: 1,
+    price: 500,
+    purchaseStatus: "None",
+    remarks: "",
+  };
+  const initial: ReturnType<typeof emptyApplicationSnapshot> = {
+    ...emptyApplicationSnapshot(),
+    eventLists: { event: [stored] },
+    hallDefinitions: {
+      event: {
+        "__mapless__:1日目": [
+          { id: "east", name: "簡易", vertices: [], blockNames: ["A"] },
+        ],
+      },
+    },
+  };
+  const h = harness(initial);
+  const shown = projectConsistencySnapshot(
+    structuredClone(h.durable()) as never,
+    "event",
+    "1日目",
+  ).eventLists.event as ShoppingItem[];
+  // The condition of the audit: the recorded item names its hall this way.
+  expect(shown[0].manualHallId).toMatch(/^@hall:/);
+  const record: UnsavedChangesRecord = {
+    format: "event-shopping-planner-unsaved-changes",
+    version: 1,
+    source: "application",
+    recordedAt: new Date().toISOString(),
+    operations: [
+      {
+        id: "old",
+        context: { eventName: "event", day: "1日目" },
+        canResume: true,
+        changes: [
+          {
+            store: "eventLists",
+            eventName: "event",
+            baseline: shown,
+            desired: shown.map((item) => ({
+              ...item,
+              remarks: "再開した備考",
+            })),
+          },
+        ],
+      },
+    ],
+  };
+  let saving!: Promise<void>;
+  act(() => {
+    saving = h.result.current.resumeUnsavedChanges(record);
+  });
+  let resumeError: unknown;
+  void saving.catch((error) => {
+    resumeError = error;
+  });
+  await waitFor(() => {
+    if (resumeError) throw resumeError;
+    expect(h.result.current.confirmations).toHaveLength(1);
+  });
+  expect(h.result.current.confirmations[0].confirmation.title).toBe(
+    "未保存操作の再開を確認",
+  );
+  await act(async () => {
+    h.result.current.confirm(h.result.current.confirmations[0].token);
+    await saving;
+  });
+  expect(h.durable().eventLists.event).toEqual([
+    { ...stored, remarks: "再開した備考" },
+  ]);
+  // The mark of the screens' form never reaches the saved data.
+  expect(JSON.stringify(h.durable())).not.toContain("@hall:");
+});
+
+// The record itself is still checked: one that would save a broken event is
+// refused before anything is asked.
+it("refuses a checkpoint whose content would not be valid once saved", async () => {
+  const h = harness();
+  const record: UnsavedChangesRecord = {
+    format: "event-shopping-planner-unsaved-changes",
+    version: 1,
+    source: "application",
+    recordedAt: new Date().toISOString(),
+    operations: [
+      {
+        id: "old",
+        context: { eventName: "event", day: "1日目" },
+        canResume: true,
+        changes: [
+          {
+            store: "eventLists",
+            eventName: "event",
+            baseline: [],
+            desired: [{ id: "broken" }],
+          },
+        ],
+      },
+    ],
+  };
+  await expect(
+    act(() => h.result.current.resumeUnsavedChanges(record)),
+  ).rejects.toThrow("救済記録の内容を安全に再開できません");
+  expect(h.result.current.confirmations).toHaveLength(0);
+  expect(h.commit).not.toHaveBeenCalled();
 });
 
 it("preserves its earlier checkpoint and skips all difference scans when pending operations exceed the total budget", async () => {

@@ -25,6 +25,7 @@ import {
   collectSpaceGroupKeys,
 } from "../../shopping-list/model/spaceGroupKey";
 import type { BulkAddMetadata } from "../../../features/events/bulkAdd";
+import { recordEntry } from "../../../utils/ownRecord";
 import type {
   DayMapData,
   DayMapRotationState,
@@ -140,6 +141,11 @@ type AppMainContentFields = {
    * null・無し：今までの順（ホールの順 → 優先度 → リストの順）。
    */
   executeWalkVisitOrder?: readonly string[] | null;
+  /**
+   * 実行モードの、状態の絞り込みの種類（「巡回順」は null）。null 以外の別の値へ変わった
+   * 時に、スペースナビを、一覧の最初の訪問先から始める。
+   */
+  executeListStartKey?: string | null;
   duplicateCircleItemIds: Set<string>;
   eventDates: string[];
   eventLists: Record<string, ShoppingItem[]>;
@@ -325,6 +331,7 @@ export type AppMainContentModel = {
     | "executeModeItems"
     | "executeSpaceGroupingEnabled"
     | "executeWalkVisitOrder"
+    | "executeListStartKey"
     | "items"
     | "itemToEdit"
     | "retainedItemIds"
@@ -477,6 +484,8 @@ export type AppMainContentProps = {
   readonly eventListSharing?: {
     readonly row: React.ReactNode;
     readonly onShare: (eventName: string) => void;
+    /** 共有が続いているイベントの削除を断る理由。削除できるときは null。 */
+    readonly deleteBlockedReason?: (eventName: string) => string | null;
   } | null;
   /**
    * 地図の画面で、この端末の回る順番の代わりに描く回る順番（共有：他の参加者のもの）。
@@ -538,6 +547,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       executeModeItems,
       executeSpaceGroupingEnabled,
       executeWalkVisitOrder,
+      executeListStartKey,
       items,
       itemToEdit,
       retainedItemIds,
@@ -843,6 +853,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onRestoreBackup={handleBackupRestoreRequest}
           sharingRow={eventListSharing?.row}
           onShare={eventListSharing?.onShare}
+          deleteBlockedReason={eventListSharing?.deleteBlockedReason}
         />
       )}
       {activeTab === "import" && (
@@ -863,6 +874,11 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
             onClearNewItemDefaults={handleClearNewItemDefaults}
             defaultEventDate={importDefaultEventDate}
             eventDateOptions={eventDates}
+            existingItems={
+              activeEventName
+                ? recordEntry(eventLists, activeEventName)
+                : undefined
+            }
           />
         </Suspense>
       )}
@@ -1297,6 +1313,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
               showSpaceGroups={executeSpaceGroupingEnabled}
               showHallGroups={!executeSpaceGroupingEnabled}
               walkVisitOrder={executeWalkVisitOrder}
+              listStartKey={executeListStartKey}
               collapsedSpaces={executeCollapsedSpaces}
               onToggleSpaceCollapse={handleExecuteToggleSpaceCollapse}
               onToggleAllSpaceCollapse={handleExecuteToggleAllSpaceCollapse}

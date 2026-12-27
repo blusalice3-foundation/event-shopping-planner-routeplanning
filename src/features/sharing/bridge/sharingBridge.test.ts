@@ -21,6 +21,7 @@ import {
   type RoomSyncView,
   type SharingSync,
 } from "../domain/syncState";
+import { SHARING_LIMITS } from "../domain/shareability";
 import type {
   LocalEventIdentityChange,
   RoomLinkRecord,
@@ -32,6 +33,8 @@ import {
   SHARED_EVENT_READ_ONLY_REASON,
   SHARED_EVENT_RELOAD_REASON,
   createSharingBridge,
+  sharedEventDeleteBlockedReason,
+  sharedEventReplaceBlockedReason,
   sharingBridge,
   type SharingRuntimeModule,
 } from "./sharingBridge";
@@ -67,6 +70,21 @@ function fakeRuntime(role: SharingTabRole, links: RoomLinkRecord[] = []) {
     whenStarted: () => Promise.resolve(),
     saveRoomLink: vi.fn((input) => Promise.resolve(link(input.eventName))),
     putReplicas: vi.fn(() => Promise.resolve()),
+    // As the runtime does: the link is changed, and the state is read again.
+    setRoomEnded: vi.fn((roomId: string, ended: boolean) => {
+      const { ended: _was, ...rest } = state.links.find(
+        (candidate) => candidate.roomId === roomId,
+      )!;
+      const next: RoomLinkRecord = ended ? { ...rest, ended: true } : rest;
+      state = {
+        ...state,
+        links: state.links.map((candidate) =>
+          candidate.roomId === roomId ? next : candidate,
+        ),
+      };
+      for (const listener of listeners) listener(state);
+      return Promise.resolve();
+    }),
     listReplicas: vi.fn(() => Promise.resolve([])),
     storeReplicas: vi.fn(() => Promise.resolve()),
     listOutbox: vi.fn(() => Promise.resolve([])),
@@ -315,6 +333,170 @@ describe("with the feature gate open", () => {
     expect(bridge.editGuard.blockedEventNames().size).toBe(0);
   });
 
+  // 監査 2026-12-27 の2番（D1：案A）：共有が続いているイベントは、全体の
+  // 置き換え（バックアップの「同名で置換」）を断る。host でも member でも同じ。
+  describe("replacing a shared event as a whole", () => {
+    const start = async (
+      role: SharingTabRole,
+      links: RoomLinkRecord[],
+    ): Promise<{
+      fake: ReturnType<typeof fakeRuntime>;
+      reason: (eventName: string) => string | null | undefined;
+    }> => {
+      const fake = fakeRuntime(role, links);
+      const bridge = createSharingBridge(enabled, () =>
+        Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      );
+      bridge.start();
+      await settle();
+      return {
+        fake,
+        reason: (eventName) =>
+          bridge.editGuard.eventReplaceBlockedReason?.(eventName),
+      };
+    };
+
+    it("is refused while the room goes on, for the host and for a member", async () => {
+      for (const role of ["host", "member"] as const) {
+        const { reason } = await start("owner", [
+          { ...link("即売会"), uid: "uid-a", role },
+        ]);
+        expect(reason("即売会")).toBe(
+          sharedEventReplaceBlockedReason("即売会"),
+        );
+        // An event that is not shared is never refused.
+        expect(reason("夏")).toBeNull();
+      }
+      expect(sharedEventReplaceBlockedReason("即売会")).toContain(
+        "「即売会」は共有中のため、同名で置換できません。",
+      );
+    });
+
+    it("is allowed once the room is over for this device, or its event is gone", async () => {
+      const { fake, reason } = await start("owner", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), ended: true }] });
+      expect(reason("即売会")).toBeNull();
+      fake.set({ links: [link("即売会")] });
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), state: "event-deleted" }] });
+      expect(reason("即売会")).toBeNull();
+      fake.set({ links: [] });
+      expect(reason("即売会")).toBeNull();
+    });
+
+    it("is refused in a tab that is not in charge as well", async () => {
+      const { reason } = await start("follower", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+    });
+
+    it("releases nothing while the links cannot be read", async () => {
+      const { fake, reason } = await start("owner", [link("即売会")]);
+      fake.set({ database: "unavailable", links: [] });
+      expect(reason("即売会")).not.toBeNull();
+    });
+
+    it("refuses nothing in a build without sharing", () => {
+      expect(
+        sharingBridge.editGuard.eventReplaceBlockedReason?.("即売会") ?? null,
+      ).toBeNull();
+    });
+  });
+
+  // 監査 2026-12-27（2回目）の3番（D1：案A）：共有が続いているイベントは、
+  // 削除を断る。理由の文は、host と member で、次にすること（終了・退出）が違う。
+  describe("deleting a shared event", () => {
+    const start = async (
+      role: SharingTabRole,
+      links: RoomLinkRecord[],
+    ): Promise<{
+      fake: ReturnType<typeof fakeRuntime>;
+      reason: (eventName: string) => string | null | undefined;
+    }> => {
+      const fake = fakeRuntime(role, links);
+      const bridge = createSharingBridge(enabled, () =>
+        Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      );
+      bridge.start();
+      await settle();
+      return {
+        fake,
+        reason: (eventName) =>
+          bridge.editGuard.eventDeleteBlockedReason?.(eventName),
+      };
+    };
+
+    it("is refused while the room goes on, with what the host or the member does first", async () => {
+      const host = await start("owner", [
+        { ...link("即売会"), uid: "uid-a", role: "host" },
+      ]);
+      expect(host.reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", "host"),
+      );
+      expect(host.reason("即売会")).toContain(
+        "「即売会」は共有中のため、削除できません。",
+      );
+      expect(host.reason("即売会")).toContain("「共有を終了する」");
+      expect(host.reason("即売会")).not.toContain("「退出する」");
+      // An event that is not shared is never refused.
+      expect(host.reason("夏")).toBeNull();
+
+      const member = await start("owner", [
+        { ...link("即売会"), uid: "uid-b", role: "member" },
+      ]);
+      expect(member.reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", "member"),
+      );
+      expect(member.reason("即売会")).toContain("「退出する」");
+      expect(member.reason("即売会")).not.toContain("「共有を終了する」");
+    });
+
+    it("names both ways out while the role is not known yet", async () => {
+      const { reason } = await start("owner", [
+        { ...link("即売会"), role: null },
+      ]);
+      expect(reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", null),
+      );
+      expect(reason("即売会")).toContain("削除できません。");
+    });
+
+    it("is allowed once the room is over for this device, or its link is gone", async () => {
+      const { fake, reason } = await start("owner", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), ended: true }] });
+      expect(reason("即売会")).toBeNull();
+      fake.set({ links: [link("即売会")] });
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), state: "event-deleted" }] });
+      expect(reason("即売会")).toBeNull();
+      // 「この端末の結び付けを外す」の後。
+      fake.set({ links: [] });
+      expect(reason("即売会")).toBeNull();
+    });
+
+    it("is refused in a tab that is not in charge as well", async () => {
+      const { reason } = await start("follower", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+    });
+
+    it("releases nothing while the links cannot be read", async () => {
+      const { fake, reason } = await start("owner", [
+        { ...link("即売会"), role: "host" },
+      ]);
+      fake.set({ database: "unavailable", links: [] });
+      expect(reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", "host"),
+      );
+    });
+
+    it("refuses nothing in a build without sharing", () => {
+      expect(
+        sharingBridge.editGuard.eventDeleteBlockedReason?.("即売会") ?? null,
+      ).toBeNull();
+    });
+  });
+
   it("tells every listener about a refused edit", () => {
     const bridge = createSharingBridge(enabled, () => new Promise(() => {}));
     const first = vi.fn();
@@ -466,6 +648,7 @@ describe("the sync session", () => {
       setHideOthers: vi.fn(),
       restoreRoutes: vi.fn(() => Promise.resolve("same" as const)),
       answerRouteRestore: vi.fn(() => Promise.resolve()),
+      answerMapOverwrite: vi.fn(),
       proposeHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       answerHandoff: vi.fn(() => Promise.reject(new Error("unused"))),
       handoffDayOf: vi.fn(() => null),
@@ -546,7 +729,7 @@ describe("the sync session", () => {
     // Nothing follows the room yet: nothing can be taken in.
     await expect(bridge.restoreRoutes("room-1")).resolves.toBe("unavailable");
     await expect(
-      bridge.answerRouteRestore("room-1", "server"),
+      bridge.answerRouteRestore("room-1", "1日目", "server"),
     ).resolves.toBeUndefined();
     expect(session.sync.restoreRoutes).not.toHaveBeenCalled();
 
@@ -557,8 +740,26 @@ describe("the sync session", () => {
     expect(session.sync.restoreRoutes).toHaveBeenCalledExactlyOnceWith(
       "room-1",
     );
-    await bridge.answerRouteRestore("room-1", "device");
+    await bridge.answerRouteRestore("room-1", "1日目", "device");
     expect(session.sync.answerRouteRestore).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+      "1日目",
+      "device",
+    );
+  });
+
+  // host の2台目の端末の問い（protocol 5.8）への答えも、同期の本体へそのまま渡す。
+  it("forwards the answer about the room's maps", async () => {
+    const { bridge, session } = setup("owner", [shared("member")]);
+    // Nothing follows the room yet: nothing is asked, nothing is done.
+    bridge.answerMapOverwrite("room-1", "server");
+    expect(session.sync.answerMapOverwrite).not.toHaveBeenCalled();
+
+    bridge.attachApplication(port);
+    bridge.start();
+    await settle();
+    bridge.answerMapOverwrite("room-1", "device");
+    expect(session.sync.answerMapOverwrite).toHaveBeenCalledExactlyOnceWith(
       "room-1",
       "device",
     );
@@ -957,6 +1158,166 @@ describe("the sync session", () => {
       expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
       expect(guard.itemChangeBlockedReason?.("即売会", other, null)).toBeNull();
       expect(guard.itemAdditionsBlockedReason?.("夏", many)).toBeNull();
+    });
+
+    // 監査 2番（D4。2026-12-26）：roomが終わったと分かった後は、そのeventを、
+    // 共有していないeventと同じに編集できる。終わったことは、結び付けに残す。
+    describe("once the room is over for this device", () => {
+      const retitled = { ...other, title: "改題" };
+      const tooLong = {
+        ...other,
+        title: "あ".repeat(SHARING_LIMITS.title + 1),
+      };
+      const many = [own, shoppingItem("y"), shoppingItem("z")];
+      const ended = (code: RoomSyncView["stopCode"]): RoomSyncView =>
+        roomView({ phase: "stopped", stopCode: code, memberAdd: "unready" });
+
+      it.each([
+        "room_closed",
+        "room_expired",
+        "room_not_found",
+        "member_inactive",
+      ] as const)(
+        "records it on the link and stops checking a member's edits (%s)",
+        async (code) => {
+          const { guard, fake, session, show } = await following();
+          const record = vi.mocked(fake.runtime.setRoomEnded);
+          expect(
+            guard.itemChangeBlockedReason?.("即売会", other, retitled),
+          ).toBe(MEMBER_CONTENT_REASON);
+
+          show(ended(code));
+          session.emit();
+          expect(record.mock.calls).toEqual([["room-即売会", true]]);
+          await settle();
+
+          expect(fake.runtime.getState().links[0]!.ended).toBe(true);
+          expect(guard.checkedEventNames?.().size).toBe(0);
+          expect(
+            guard.itemChangeBlockedReason?.("即売会", other, retitled),
+          ).toBeNull();
+          expect(
+            guard.itemChangeBlockedReason?.("即売会", other, null),
+          ).toBeNull();
+          expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
+          // The room is not asked about an add any more.
+          expect(session.sync.admitMemberAdd).not.toHaveBeenCalled();
+          // The same state again writes nothing.
+          session.emit();
+          expect(record).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it("lifts the limits of the room on the host's device too", async () => {
+        const { guard, session, show } = await following("host");
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, tooLong),
+        ).not.toBeNull();
+        show(
+          roomView({
+            role: "host",
+            phase: "stopped",
+            stopCode: "room_expired",
+            memberAdd: undefined,
+          }),
+        );
+        session.emit();
+        await settle();
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, tooLong),
+        ).toBeNull();
+      });
+
+      it("starts without the checks on a device that recorded it, and still follows the room", async () => {
+        const made = setup("owner", [{ ...shared("member"), ended: true }]);
+        made.bridge.attachApplication(port);
+        made.bridge.start();
+        await settle();
+        const guard = made.bridge.editGuard;
+        expect(guard.checkedEventNames?.().size).toBe(0);
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, retitled),
+        ).toBeNull();
+        expect(guard.itemAdditionsBlockedReason?.("即売会", many)).toBeNull();
+        // The session is loaded as before: it shows that the room is over.
+        expect(made.startSharingSync).toHaveBeenCalledTimes(1);
+        // While the server has not answered, the record stands.
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms: [roomView({ phase: "starting" })],
+        });
+        made.session.emit();
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms: [roomView({ phase: "reconnecting" })],
+        });
+        made.session.emit();
+        expect(made.fake.runtime.setRoomEnded).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["the connection is lost", roomView({ phase: "reconnecting" })],
+        ["the account is signed out", ended("not_authenticated")],
+        ["sharing is switched off", ended("sharing_disabled")],
+        [
+          "the event is not the room's",
+          roomView({ phase: "stopped", linkStop: "identity-mismatch" }),
+        ],
+      ])("keeps the checks while %s", async (_name, view) => {
+        const { guard, fake, session, show } = await following();
+        show(view);
+        session.emit();
+        await settle();
+        expect(fake.runtime.setRoomEnded).not.toHaveBeenCalled();
+        expect(guard.itemChangeBlockedReason?.("即売会", other, retitled)).toBe(
+          MEMBER_CONTENT_REASON,
+        );
+      });
+
+      it("takes the record back when the room is seen live", async () => {
+        const made = setup("owner", [{ ...shared("member"), ended: true }]);
+        made.bridge.attachApplication(port);
+        made.bridge.start();
+        await settle();
+        vi.mocked(made.session.sync.getState).mockReturnValue({
+          ...EMPTY_SYNC_STATE,
+          rooms: [roomView()],
+        });
+        made.session.emit();
+        expect(made.fake.runtime.setRoomEnded).toHaveBeenCalledExactlyOnceWith(
+          "room-即売会",
+          false,
+        );
+        await settle();
+        expect(
+          made.bridge.editGuard.itemChangeBlockedReason?.(
+            "即売会",
+            other,
+            retitled,
+          ),
+        ).toBe(MEMBER_CONTENT_REASON);
+      });
+
+      it("tries again after the record could not be stored", async () => {
+        const { guard, fake, session, show } = await following();
+        const record = vi.mocked(fake.runtime.setRoomEnded);
+        record.mockRejectedValueOnce(new Error("storage"));
+        show(ended("room_closed"));
+        session.emit();
+        // One write at a time for a room.
+        session.emit();
+        expect(record).toHaveBeenCalledTimes(1);
+        await settle();
+        expect(guard.itemChangeBlockedReason?.("即売会", other, retitled)).toBe(
+          MEMBER_CONTENT_REASON,
+        );
+        session.emit();
+        expect(record).toHaveBeenCalledTimes(2);
+        await settle();
+        expect(
+          guard.itemChangeBlockedReason?.("即売会", other, retitled),
+        ).toBeNull();
+      });
     });
   });
 });

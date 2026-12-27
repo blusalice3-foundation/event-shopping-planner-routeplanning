@@ -546,6 +546,15 @@ function createWorkspace(
     const last = itemElement(root, visit.itemIds.at(-1)!);
     return first && last ? { first, last } : null;
   };
+  /**
+   * A selection of different halls or priorities has no one place in the
+   * execute column, so it is refused there. The candidates have no place in
+   * the hall order: on its way back from the execute column it is taken, as
+   * the button that puts items back takes it.
+   */
+  const mixedSelectionRefusedAt = (column: ShoppingDragColumn): boolean =>
+    rejectionReason !== "" &&
+    !(column === "candidate" && active?.context.sourceColumn === "execute");
   const decorate = (
     list: DragList,
     key: string,
@@ -689,7 +698,10 @@ function createWorkspace(
       rejectionReason = shoppingDragHasSingleGroup(requested, list.presentation)
         ? ""
         : "異なるホール・優先度のアイテムをまとめてドラッグできません。同じ所属・優先度で選び直してください。";
-      if (rejectionReason) reportRejection(rejectionReason);
+      // A selection of the execute column can still go back to the candidates
+      // (2026-12-27, D3): it is refused where it is dropped, not here.
+      if (rejectionReason && column !== "execute")
+        reportRejection(rejectionReason);
       const token = Symbol("shopping-drag");
       const context: ShoppingDragMoveContext = {
         token,
@@ -787,7 +799,7 @@ function createWorkspace(
         clearDecorations();
         return true;
       }
-      if (rejectionReason) {
+      if (mixedSelectionRefusedAt(column)) {
         decorate(list, "mixed-group", rejectionReason, []);
         return true;
       }
@@ -1154,7 +1166,7 @@ function createWorkspace(
     },
     drop(column) {
       if (!active) return;
-      if (rejectionReason) {
+      if (mixedSelectionRefusedAt(column)) {
         reportRejection(rejectionReason);
         workspace.clear(active.context.token);
         return;

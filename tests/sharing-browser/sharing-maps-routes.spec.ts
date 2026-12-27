@@ -268,6 +268,26 @@ test("a member receives the host's maps and halls with the same content, cannot 
     [...MAPS].sort(),
   );
 
+  // Once the member's device knows that the room is over, its event is
+  // edited as one that is not shared: what was refused above is open.
+  await expect(syncIcon(member.page)).toHaveAttribute(
+    "data-sync-phase",
+    "stopped",
+    { timeout: 90_000 },
+  );
+  await expect(async () => {
+    await member.page.keyboard.press("Escape");
+    await menuTool(member.page, "ブロック定義");
+    await expect(member.page.getByTestId("block-definition-layer")).toBeVisible(
+      { timeout: 2_000 },
+    );
+  }).toPass({ timeout: 30_000 });
+  await member.page
+    .getByRole("button", { name: "ブロック定義を閉じる" })
+    .click();
+  await mapSelect(member.page).selectOption(MAPS[0]);
+  await expect(mapSelect(member.page)).toHaveValue(MAPS[0]);
+
   expect(errors).toEqual([]);
   await host.context.close();
   await member.context.close();

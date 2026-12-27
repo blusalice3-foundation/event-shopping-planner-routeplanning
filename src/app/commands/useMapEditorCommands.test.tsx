@@ -27,6 +27,7 @@ import type {
 import type { ExecuteInsertedItemIds } from "../../features/events/itemOps";
 import type { NewItemDefaults } from "../state/useAppUiState";
 import {
+  VISIT_LIST_PRIORITY_SAVED_NOTICE,
   sortMapEditorVerticesNonCrossing,
   useMapEditorCommands,
   type MapEditorActionPort,
@@ -226,11 +227,9 @@ const createHarness = (options: HarnessOptions = {}) => {
   };
   const selectionEventTarget = new EventTarget();
   const notify = vi.fn();
+  const announce = vi.fn();
   const executeModeItemsRef = { current: stores.executeModeItems };
 
-  const setMapData = vi.fn((action: SetStateAction<MapDataStore>) => {
-    stores.mapData = applyStateAction(stores.mapData, action);
-  });
   const setHallDefinitions = vi.fn(
     (action: SetStateAction<HallDefinitionsStore>) => {
       stores.hallDefinitions = applyStateAction(stores.hallDefinitions, action);
@@ -341,7 +340,6 @@ const createHarness = (options: HarnessOptions = {}) => {
     stores.hallDefinitionMode = true;
   });
   const actions: MapEditorActionPort = {
-    setMapData,
     setHallDefinitions,
     setHallRouteSettings,
     setEventLists,
@@ -405,7 +403,7 @@ const createHarness = (options: HarnessOptions = {}) => {
       areItemsInSameHallGroup,
       isItemAddRefused: options.isItemAddRefused,
     },
-    effects: { notify, selectionEventTarget },
+    effects: { notify, announce, selectionEventTarget },
     persistence: {
       commitApplicationSnapshotPatch,
     },
@@ -418,7 +416,6 @@ const createHarness = (options: HarnessOptions = {}) => {
     selectionEventTarget,
     spies: {
       commitApplicationSnapshotPatch,
-      setMapData,
       setHallDefinitions,
       setHallRouteSettings,
       setEventLists,
@@ -434,6 +431,7 @@ const createHarness = (options: HarnessOptions = {}) => {
       toggleVertexSelection,
       finishVertexSelection,
       notify,
+      announce,
       getMapTabForDate: vi.fn(getMapTabForDate),
     },
   };
@@ -853,6 +851,40 @@ describe("useMapEditorCommands", () => {
     expect(harness.spies.notify).toHaveBeenCalledTimes(1);
   });
 
+  // 監査 13番（D7。2026-12-26）：訪問リストの優先度は、選んだ時点で保存する。
+  // 「キャンセル」「元に戻す」では戻らないことを、止めない表示で知らせる。
+  it("says that a priority chosen in the visit list is saved at once, and only for a change", async () => {
+    const harness = createHarness({
+      eventLists: {
+        [EVENT]: [
+          shoppingItem("a1", { priorityLevel: "none" }),
+          shoppingItem("a2", { block: "X", number: "09" }),
+        ],
+      },
+      executeModeItems: { [EVENT]: { [DAY]: ["a1", "a2"] } },
+    });
+    const { result, rerender } = renderHarness(harness);
+
+    await act(() => result.current.handleUpdateItemPriority("a1", "priority"));
+    expect(
+      harness.stores.eventLists[EVENT].find(({ id }) => id === "a1")
+        ?.priorityLevel,
+    ).toBe("priority");
+    expect(harness.spies.announce.mock.calls).toEqual([
+      [VISIT_LIST_PRIORITY_SAVED_NOTICE],
+    ]);
+    expect(VISIT_LIST_PRIORITY_SAVED_NOTICE).toBe(
+      "優先度を保存しました。訪問リストの「キャンセル」「元に戻す」では戻りません。",
+    );
+    // It is not a message that stops the user.
+    expect(harness.spies.notify).not.toHaveBeenCalled();
+
+    // The same priority again changes nothing, and says nothing.
+    rerender({ ports: harness.createPorts() });
+    await act(() => result.current.handleUpdateItemPriority("a1", "priority"));
+    expect(harness.spies.announce).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps priority and hall state unchanged when the atomic commit fails", async () => {
     const harness = createHarness();
     const beforeItems = structuredClone(harness.stores.eventLists);
@@ -875,6 +907,7 @@ describe("useMapEditorCommands", () => {
     expect(harness.spies.setEventLists).not.toHaveBeenCalled();
     expect(harness.spies.setHallDefinitions).not.toHaveBeenCalled();
     expect(harness.spies.notify).not.toHaveBeenCalled();
+    expect(harness.spies.announce).not.toHaveBeenCalled();
   });
 
   it("routes edit-origin priority changes to the mapless inventory when no polygon owns the item", async () => {
@@ -923,21 +956,50 @@ describe("useMapEditorCommands", () => {
     expect(harness.spies.notify).toHaveBeenCalledTimes(1);
   });
 
-  it("updates only the active map block collection and rejects incomplete context", () => {
+  it("updates only the active map block collection and rejects incomplete context", async () => {
     const harness = createHarness();
     const { result } = renderHarness(harness);
     const replacement = [block("更新")];
 
-    act(() => result.current.handleUpdateBlocks(replacement));
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.handleUpdateBlocks(replacement);
+    });
 
+    // 保存されたことを返す（パネルは、これを見てから閉じる）。
+    expect(saved).toBe(true);
     expect(harness.stores.mapData[EVENT][MAP].blocks).toBe(replacement);
     expect(harness.stores.mapData[EVENT][MAP].maxRow).toBe(10);
     expect(harness.stores.mapData[EVENT]["別マップ"].blocks[0].name).toBe("別");
 
     const guarded = createHarness({ currentMapData: undefined });
     const guardedResult = renderHarness(guarded).result;
-    act(() => guardedResult.current.handleUpdateBlocks([block("拒否")]));
-    expect(guarded.spies.setMapData).not.toHaveBeenCalled();
+    await act(async () => {
+      saved = await guardedResult.current.handleUpdateBlocks([block("拒否")]);
+    });
+    expect(saved).toBe(false);
+    expect(guarded.spies.commitApplicationSnapshotPatch).not.toHaveBeenCalled();
+  });
+
+  // 調査報告書 2026-12-25 の 12番：保存が確認の画面で取り消されたことを、呼び出し元へ返す。
+  it("reports a block save that was cancelled or failed as not saved", async () => {
+    const harness = createHarness();
+    const { result } = renderHarness(harness);
+    const before = harness.stores.mapData[EVENT][MAP].blocks;
+    const cancelled = new Error("cancelled");
+    cancelled.name = "MutationCancelled";
+    harness.spies.commitApplicationSnapshotPatch
+      .mockRejectedValueOnce(cancelled)
+      .mockRejectedValueOnce(new Error("保存に失敗"));
+
+    for (const name of ["取消", "失敗"]) {
+      let saved: boolean | undefined;
+      await act(async () => {
+        saved = await result.current.handleUpdateBlocks([block(name)]);
+      });
+      expect(saved).toBe(false);
+    }
+    expect(harness.stores.mapData[EVENT][MAP].blocks).toBe(before);
   });
 
   it("splits polygon and mapless halls while committing both route inventories", async () => {
@@ -1298,13 +1360,13 @@ it("rejects stale block, cell and vertex results even after the same map key is 
   };
   hook.rerender();
   act(() => {
-    old.handleUpdateBlocks([block("旧ブロック")], session);
+    void old.handleUpdateBlocks([block("旧ブロック")], session);
     old.handleConfirmCellSelection();
     old.handleCancelCellSelection();
     old.handleConfirmVertexSelection();
     old.handleCancelVertexSelection();
   });
-  expect(harness.spies.setMapData).not.toHaveBeenCalled();
+  expect(harness.spies.commitApplicationSnapshotPatch).not.toHaveBeenCalled();
   expect(harness.stores.pendingCellSelection).toBeNull();
   expect(harness.stores.pendingVertexSelection).toBeNull();
   const status = await old.handleUpdateHalls([polygonHall("old")], {
