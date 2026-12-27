@@ -8,6 +8,7 @@ import LimitedPurchaseConfirmDialog from "./LimitedPurchaseConfirmDialog";
 import LimitedPurchaseExcessConfirmDialog from "./LimitedPurchaseExcessConfirmDialog";
 import {
   parseDecimalIntegerInput,
+  SINGLE_QUANTITY_LIMITED_MESSAGE,
   validateLimitedPurchasePlannedQuantity,
   type LimitedPurchaseValidationError,
 } from "../utils/purchaseQuantity";
@@ -72,9 +73,6 @@ const describeAddedTotal = (
     ? `${head}（残りなし）`
     : `${head}（予定より ${total - planned} 多い）`;
 };
-
-const SINGLE_QUANTITY_LIMITED_MESSAGE =
-  "限数として保存するには、購入予定数を2以上に変更してください。";
 
 const stopDialogEvent = (event: React.SyntheticEvent) => {
   event.stopPropagation();
