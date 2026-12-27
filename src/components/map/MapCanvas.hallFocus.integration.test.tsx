@@ -101,3 +101,69 @@ it.each([0, 90, 180, 270, 45])(
     expect(col).toBeLessThanOrEqual(51);
   },
 );
+
+// 監査 9番（2026-12-27）：リスト表示とマップ表示を往復すると、マップの部品は作り直される。
+// 表示ホールを選んだままでも、保存した表示位置を使い、ホールの初期位置へは動かさない。
+const SAVED = { x: -1234, y: -321 };
+const openMap = (options: {
+  selectedHall?: HallDefinition;
+  initialOffset?: { x: number; y: number };
+}) => {
+  const onCellClick = vi.fn();
+  const owner = {
+    current: options.initialOffset
+      ? { ...options.initialOffset }
+      : { x: 0, y: 0 },
+  };
+  const zoom = { current: 50 };
+  const element = (selectedHall?: HallDefinition) => (
+    <MapCanvas
+      mapData={mapData}
+      mapName="map"
+      items={[]}
+      executeModeItemIds={[]}
+      zoomLevel={50}
+      onZoomChange={() => {}}
+      offsetRef={owner}
+      viewportZoomRef={zoom}
+      rotationAngle={0}
+      isRouteVisible={false}
+      selectedHall={selectedHall}
+      initialOffset={options.initialOffset}
+      onCellClick={onCellClick}
+    />
+  );
+  const view = render(element(options.selectedHall));
+  const canvas = view.container.querySelector("canvas");
+  if (!canvas) throw new Error("The map canvas is missing.");
+  /** 画面の真ん中を押したときに当たるセル。 */
+  const centerCell = (): [number, number] => {
+    onCellClick.mockClear();
+    fireEvent.click(canvas, { clientX: SIZE / 2, clientY: SIZE / 2 });
+    expect(onCellClick).toHaveBeenCalledTimes(1);
+    return onCellClick.mock.calls[0] as [number, number];
+  };
+  const centerIsInHall = (): boolean => {
+    const [row, col] = centerCell();
+    return row >= 8 && row <= 11 && col >= 48 && col <= 51;
+  };
+  return { view, owner, element, centerIsInHall };
+};
+
+it("keeps the saved position when the map is opened again with a hall still chosen", () => {
+  const map = openMap({ selectedHall: hall, initialOffset: SAVED });
+  expect(map.owner.current).toEqual(SAVED);
+});
+
+it("moves to a hall that is chosen after the map was opened at a saved position", () => {
+  const map = openMap({ initialOffset: SAVED });
+  expect(map.owner.current).toEqual(SAVED);
+  map.view.rerender(map.element(hall));
+  expect(map.owner.current).not.toEqual(SAVED);
+  expect(map.centerIsInHall()).toBe(true);
+});
+
+it("moves to the chosen hall when the map is opened without a saved position", () => {
+  const map = openMap({ selectedHall: hall });
+  expect(map.centerIsInHall()).toBe(true);
+});

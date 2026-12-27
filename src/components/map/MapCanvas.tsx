@@ -598,7 +598,12 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     setCamera,
   ]);
 
-  const prevSelectedHallRef = useRef<HallDefinition | undefined>(undefined);
+  // 保存した表示位置を持って開いたとき（リスト表示から戻ったときなど）は、選んで
+  // あるホールを「前から選んであった」ものとして扱い、ホールの初期位置へ動かさない。
+  // 保存した位置が無いときと、開いた後でホールを選び直したときは、ホールへ動かす。
+  const prevSelectedHallRef = useRef<HallDefinition | undefined>(
+    initialOffset ? selectedHall : undefined,
+  );
   const prevViewportOwnerRef = useRef(externalOffsetRef);
 
   useEffect(() => {
