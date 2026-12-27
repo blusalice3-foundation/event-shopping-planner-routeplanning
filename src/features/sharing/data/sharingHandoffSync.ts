@@ -733,9 +733,15 @@ export function createHandoffSession(
         (move) => move.handoffId,
       ),
     );
+    // Handed on, or taken over from this account: the list lost the item by
+    // that, and this trust is being ended by a device (SHR-DEC-059, 189).
+    const passedOn = new Set(
+      handoffsToFinish(usable, uid).map((handoff) => handoff.handoffId),
+    );
     const received = receivedHeldBy(usable, uid).filter(
       (handoff) =>
         !due.has(handoff.handoffId) &&
+        !passedOn.has(handoff.handoffId) &&
         // A change of the purchase state that is not judged yet may end it.
         !unsettled.has(handoff.itemId) &&
         inList(handoff),

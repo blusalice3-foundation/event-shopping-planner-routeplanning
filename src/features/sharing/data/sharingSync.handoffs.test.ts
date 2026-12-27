@@ -1597,6 +1597,33 @@ describe("an item that was received and is taken out of the list by hand", () =>
     expect(setAside(member)).toEqual([]);
   });
 
+  it("is never named for an item that was handed on: the list lost it by that", async () => {
+    const [host, member, third] = await received();
+    // Every state the screens are given while the item goes on to the third.
+    const named: string[][] = [];
+    const stop = member.sync.subscribe(() => {
+      const now = setAside(member);
+      if (now.length) named.push(now);
+    });
+
+    await member.sync.proposeHandoff(ROOM_ID, give("a", "third"));
+    await settle();
+    await third.sync.answerHandoff(
+      ROOM_ID,
+      handoffIdOf("member", "a"),
+      "accept",
+    );
+    await settle();
+    await clock.settle(HANDOFF_RETRY_MS);
+    stop();
+
+    expect(listOf(member)).toEqual(["c"]);
+    expect(listOf(third)).toContain("a");
+    expect(serverHandoff("host", "a")).toMatchObject({ status: "done" });
+    expect(named).toEqual([]);
+    expect(endedNotices(host)).toEqual([]);
+  });
+
   it("tells the giver nothing when the trust ends with the item still in the receiver's list", async () => {
     const [host, member] = await received();
 
