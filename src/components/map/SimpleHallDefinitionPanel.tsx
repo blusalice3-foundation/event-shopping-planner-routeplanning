@@ -13,6 +13,7 @@ import type {
 } from "../../app/ports/HallEditorCommandPort";
 import { useHallEditorWrite } from "./useHallEditorWrite";
 import { useModalDialogBehavior } from "../../hooks/useModalDialogBehavior";
+import { useBackdropDismiss } from "../../hooks/useBackdropDismiss";
 import { useMapPrompt } from "./MapPrompt";
 import { BottomOverlayInsetMarker } from "../BottomOverlayInsetMarker";
 import type { HallDefinition } from "../../types/map";
@@ -66,6 +67,17 @@ const createNewHall = (existingCount: number): EditingHall => ({
   blockNames: [],
 });
 
+/** 一覧の内容を比べるための文字列（名前・色・ブロックと、その並び）。 */
+const hallListSignature = (halls: readonly HallDefinition[]): string =>
+  JSON.stringify(
+    halls.map((hall) => [
+      hall.id,
+      hall.name,
+      hall.color ?? "",
+      hall.blockNames ?? [],
+    ]),
+  );
+
 export const SimpleHallDefinitionPanel: React.FC<
   SimpleHallDefinitionPanelProps
 > = ({
@@ -101,6 +113,13 @@ export const SimpleHallDefinitionPanel: React.FC<
   });
   const initialHalls = useRef(halls);
   initialHalls.current = halls;
+  // 保存済みの一覧（開いたとき、または保存・同期が済んだときの内容）。
+  // 未保存の編集があるかを、これと比べて決める。
+  const savedHalls = useRef(halls);
+  const applyCommittedHalls = useCallback((committed: HallDefinition[]) => {
+    savedHalls.current = committed;
+    setLocalHalls(committed);
+  }, []);
 
   const otherDates = useMemo(
     () => eventDates.filter((d) => d !== activeEventDate),
@@ -109,6 +128,7 @@ export const SimpleHallDefinitionPanel: React.FC<
 
   useEffect(() => {
     if (isOpen) {
+      savedHalls.current = initialHalls.current;
       setLocalHalls(initialHalls.current);
       setEditing(null);
       setShowSyncUI(false);
@@ -227,10 +247,18 @@ export const SimpleHallDefinitionPanel: React.FC<
     if (editing) return;
     const saved = await submit(
       () => onUpdateHalls(localHalls, session),
-      setLocalHalls,
+      applyCommittedHalls,
     );
     if (saved) onClose();
-  }, [editing, localHalls, onUpdateHalls, onClose, session, submit]);
+  }, [
+    applyCommittedHalls,
+    editing,
+    localHalls,
+    onUpdateHalls,
+    onClose,
+    session,
+    submit,
+  ]);
   const handleToggleSyncDate = useCallback((date: string) => {
     setSyncTargetDates((prev) => {
       const next = new Set(prev);
@@ -260,13 +288,14 @@ export const SimpleHallDefinitionPanel: React.FC<
     const saved = await submit(
       () =>
         onSyncToOtherDates(Array.from(syncTargetDates), localHalls, session),
-      setLocalHalls,
+      applyCommittedHalls,
     );
     if (saved) {
       setShowSyncUI(false);
       setSyncTargetDates(new Set());
     }
   }, [
+    applyCommittedHalls,
     busy,
     confirmPrompt,
     editing,
@@ -297,13 +326,14 @@ export const SimpleHallDefinitionPanel: React.FC<
       return;
     const saved = await submit(
       () => onSyncToOtherDates(otherDates, localHalls, session),
-      setLocalHalls,
+      applyCommittedHalls,
     );
     if (saved) {
       setShowSyncUI(false);
       setSyncTargetDates(new Set());
     }
   }, [
+    applyCommittedHalls,
     busy,
     confirmPrompt,
     editing,
@@ -353,6 +383,30 @@ export const SimpleHallDefinitionPanel: React.FC<
     });
   }, [availableBlocks, blockFilter, blockQuery, selectedBlockSet]);
 
+  // パネルの外の暗い部分で閉じるとき、未保存の編集があれば確認する
+  // （アイテム編集のダイアログと同じ判定）。
+  const backdropProps = useBackdropDismiss({
+    onDismiss: handleClose,
+    disabled: busy,
+    hasUnsavedChanges: () => {
+      if (
+        hallListSignature(localHalls) !== hallListSignature(savedHalls.current)
+      )
+        return true;
+      if (!editing) return false;
+      const original = localHalls.find((hall) => hall.id === editing.id);
+      // 新規のホールは、名前かブロックを入れた時点で、未保存とみなす。
+      if (!original)
+        return editing.name.trim() !== "" || editing.blockNames.length > 0;
+      return (
+        editing.name !== original.name ||
+        editing.color !== (original.color || HALL_COLORS[0]) ||
+        JSON.stringify(editing.blockNames) !==
+          JSON.stringify(original.blockNames ?? [])
+      );
+    },
+  });
+
   if (!isOpen) return null;
 
   const isExistingHall =
@@ -366,7 +420,7 @@ export const SimpleHallDefinitionPanel: React.FC<
       onKeyDown={onDialogKeyDown}
       label="ホール定義（ブロック割当）"
       busy={busy}
-      onBackdropClick={handleClose}
+      backdropProps={backdropProps}
       testId="simple-hall-definition-layer"
     >
       <div className="flex flex-none items-center gap-1 border-b border-slate-200 py-1 pl-2 pr-1 dark:border-slate-700">

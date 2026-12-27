@@ -1,4 +1,5 @@
 import React from "react";
+import type { useBackdropDismiss } from "../../hooks/useBackdropDismiss";
 
 // ホール定義の2つの画面（マップあり・ブロック割当）で共通に使う部品。
 
@@ -67,8 +68,11 @@ interface HallPanelFrameProps {
   labelledBy?: string;
   label?: string;
   busy: boolean;
-  /** 背景を暗くし、背景を押すと閉じる（後ろにマップが無い画面用）。 */
-  onBackdropClick?: () => void;
+  /**
+   * 背景を暗くし、背景を押すと閉じる（後ろにマップが無い画面用）。
+   * `useBackdropDismiss` が返す属性を、そのまま渡す。
+   */
+  backdropProps?: ReturnType<typeof useBackdropDismiss>;
   testId: string;
   children: React.ReactNode;
 }
@@ -80,16 +84,16 @@ export const HallPanelFrame: React.FC<HallPanelFrameProps> = ({
   labelledBy,
   label,
   busy,
-  onBackdropClick,
+  backdropProps,
   testId,
   children,
 }) => (
   <div
     className={`fixed inset-0 flex flex-col justify-end md:flex-row md:justify-end ${
-      onBackdropClick ? "z-[60] bg-black/40" : "z-50"
+      backdropProps ? "z-[60] bg-black/40" : "z-50"
     }`}
     data-testid={testId}
-    onClick={onBackdropClick}
+    {...backdropProps}
   >
     <div
       ref={dialogRef}
