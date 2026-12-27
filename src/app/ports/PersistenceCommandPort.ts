@@ -161,6 +161,12 @@ export interface ApplicationShoppingMove {
   hoverId: string;
   candidateSortMode?: string;
   reorderWithinVisit?: boolean;
+  /**
+   * ボタンで候補列から実行列へ移した（落とした位置が無い）。この移動で出来た
+   * 優先のグループは、ホール順の、同じホールの通常のグループの直前へ入れる
+   * （`newHallGroupIndex`）。ドラッグでは付けない：落とした位置（最後）のまま。
+   */
+  placeNewGroupsByRule?: boolean;
   baselineVisits: readonly { id: string; key: string }[];
   initialDayMergeSignature?: string;
   placementBaseline?: {

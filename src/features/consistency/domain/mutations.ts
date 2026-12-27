@@ -325,6 +325,11 @@ export interface MutationContext extends ApplicationSnapshotCommitContext {
   selection?: { itemId: string; intent: HallSelectionIntent };
   confirm?: boolean;
   mergeDuplicateDays?: boolean;
+  /**
+   * この保存で、ボタンによって候補列から実行列へ入った品目。これらだけで出来た
+   * 新しい優先のグループは、ホール順の、同じホールの通常のグループの直前へ入れる。
+   */
+  enteredByButton?: readonly string[];
 }
 function projectedMutationDays(
   source: PersistenceSnapshot,
@@ -529,7 +534,7 @@ export function planProjectedMutation(
 export function planShoppingOrderMutation(
   source: PersistenceSnapshot,
   patch: Partial<PersistenceSnapshot>,
-  input: Pick<MutationContext, "eventName" | "day">,
+  input: Pick<MutationContext, "eventName" | "day" | "enteredByButton">,
   choices: MutationChoices,
   currentProjection: PersistenceSnapshot,
   reuseReadonlyItems = false,
@@ -1444,10 +1449,11 @@ function planProjectedMutationAfterMerge(
           ? context.hallOrder.findIndex((entry) => hallGroupKey(entry) === key)
           : -1;
       };
-      // その規則を使うのは、この保存で優先度を変えた品目だけで出来たグループに
-      // 限る。ホール順に載っていなくても、前から実行列にあったグループ（復元・
-      // 古いデータ）と、実行列へ入れて出来たグループ（落とした位置で決まる）は、
-      // 今までどおり、実行列の順に最後へ足す（見えていた回る順を並べ替えない）。
+      // その規則を使うのは、この保存で優先度を変えた品目だけで出来たグループと、
+      // この保存で、ボタンによって実行列へ入った品目だけで出来たグループに限る。
+      // ホール順に載っていなくても、前から実行列にあったグループ（復元・古い
+      // データ）と、ドラッグで実行列へ入れて出来たグループ（落とした位置＝最後）
+      // は、今までどおり、実行列の順に最後へ足す（見えていた回る順を並べ替えない）。
       const previousExecute = recordEntry(source.executeModeItems, eventName);
       const previousExecuteKey = previousExecute
         ? existingDayKey(previousExecute, day)
@@ -1479,6 +1485,22 @@ function planProjectedMutationAfterMerge(
         )
           heldBefore.add(key);
       }
+      // ボタンで実行列へ入った品目だけで出来たグループ。前から実行列にある品目が
+      // 1つでもあるグループは、含めない（そのグループは、動かさない）。
+      const enteredByButton = new Set(
+        input.eventName === eventName ? (input.enteredByButton ?? []) : [],
+      );
+      const madeByButtonMove = new Map<string, boolean>();
+      if (enteredByButton.size)
+        for (const item of ordered) {
+          const key = hallGroupKey(groupFor(item));
+          const entered =
+            enteredByButton.has(item.id) && !previousIds.has(item.id);
+          madeByButtonMove.set(
+            key,
+            entered && madeByButtonMove.get(key) !== false,
+          );
+        }
       for (const item of ordered) {
         const group = groupFor(item);
         const groupKey = hallGroupKey(group);
@@ -1486,7 +1508,8 @@ function planProjectedMutationAfterMerge(
           !context.hallOrder.some((entry) => hallGroupKey(entry) === groupKey)
         )
           context.hallOrder.splice(
-            madeByPriorityChange.has(groupKey) && !heldBefore.has(groupKey)
+            (madeByPriorityChange.has(groupKey) && !heldBefore.has(groupKey)) ||
+              madeByButtonMove.get(groupKey) === true
               ? newHallGroupIndex({
                   length: context.hallOrder.length,
                   priority: group.priority,

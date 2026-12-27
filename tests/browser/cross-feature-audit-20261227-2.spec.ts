@@ -281,3 +281,142 @@ test.describe("監査 2番 状態の絞り込みを切り替えると、一覧�
     await expect(page.getByText(NEAREST)).toHaveCount(0);
   });
 });
+
+// 6番：優先度の付いた候補のアイテムを、ボタンで実行列へ移すと、出来た優先グループは、
+// 同じホールの通常のグループの直前に入る（「最優先」は、「優先」のグループがあれば、
+// その直前）。直す前は、ホール順の最後に入り、「最優先」が巡回の最後になっていた。
+test.describe("監査 6番 ボタンで実行列へ移して出来た優先グループの位置", () => {
+  const eventName = "監査1227-2 優先グループ";
+  const MAP = "1日目マップ";
+  const block = (name: string, startCol: number, numbers: number) => ({
+    name,
+    startRow: 1,
+    startCol,
+    endRow: 6,
+    endCol: startCol + 4,
+    numberCells: Array.from({ length: numbers }, (_, index) => ({
+      row: 2 + index,
+      col: startCol + 1,
+      value: index + 1,
+    })),
+  });
+  const hall = (id: string, name: string, startCol: number) => ({
+    id,
+    name,
+    vertices: [
+      { row: 1, col: startCol },
+      { row: 1, col: startCol + 4 },
+      { row: 6, col: startCol + 4 },
+      { row: 6, col: startCol },
+    ],
+  });
+  const seeded = (
+    id: string,
+    blockName: string,
+    number: string,
+    priorityLevel = "none",
+  ) => ({ ...item(id, blockName, number), priorityLevel });
+  const executeIds = (page: Page) =>
+    page
+      .locator(
+        '[data-shopping-drag-column="execute"] [data-item-id]:not([data-space-group-key]):not(.esp-shopping-touch-clone)',
+      )
+      .evaluateAll((rows) =>
+        rows.map((row) => (row as HTMLElement).dataset.itemId),
+      );
+  const moveByButton = async (page: Page, id: string) => {
+    await page
+      .locator(
+        `[data-shopping-drag-column="candidate"] [data-item-id="${id}"]:not([data-space-group-key])`,
+      )
+      .getByRole("checkbox")
+      .check();
+    await page
+      .getByRole("button", { name: /^選択したアイテムを実行列に移動 /u })
+      .click();
+  };
+
+  test("「最優先」「優先」のどちらも、同じホールの通常のグループより先に回る位置へ入る", async ({
+    page,
+  }) => {
+    const items = [
+      seeded("e1", "A", "1"),
+      seeded("e2", "A", "2"),
+      seeded("e3", "A", "3"),
+      seeded("w1", "B", "1"),
+      // 候補列にある、優先度の付いたアイテム。
+      seeded("eh", "A", "4", "highest"),
+      seeded("wp", "B", "2", "priority"),
+      seeded("wh", "B", "3", "highest"),
+    ];
+    await restore(
+      page,
+      eventName,
+      backupOf(eventName, items, "edit", {
+        executeModeItems: {
+          [eventName]: { "1日目": ["e1", "e2", "e3", "w1"] },
+        },
+        mapData: {
+          [eventName]: {
+            [MAP]: {
+              cells: [],
+              mergedCells: [],
+              maxRow: 7,
+              maxCol: 12,
+              blocks: [block("A", 1, 4), block("B", 7, 3)],
+            },
+          },
+        },
+        hallDefinitions: {
+          [eventName]: {
+            [MAP]: [hall("east", "東館", 1), hall("west", "西館", 7)],
+          },
+        },
+        hallRouteSettings: {
+          [eventName]: {
+            [MAP]: {
+              hallOrder: ["east", "west"],
+              hallVisitLists: [
+                { hallId: "east", itemIds: ["e1", "e2", "e3"] },
+                { hallId: "west", itemIds: ["w1"] },
+              ],
+            },
+          },
+        },
+      }),
+    );
+    await expect.poll(() => executeIds(page)).toEqual(["e1", "e2", "e3", "w1"]);
+
+    // 東館の「最優先」：東館の通常のグループの直前（巡回の最初）。
+    await moveByButton(page, "eh");
+    await expect
+      .poll(() => executeIds(page))
+      .toEqual(["eh", "e1", "e2", "e3", "w1"]);
+
+    // 西館の「優先」：西館の通常のグループの直前。
+    await moveByButton(page, "wp");
+    await expect
+      .poll(() => executeIds(page))
+      .toEqual(["eh", "e1", "e2", "e3", "wp", "w1"]);
+
+    // 西館の「最優先」：西館の「優先」のグループの直前。
+    await moveByButton(page, "wh");
+    await expect
+      .poll(() => executeIds(page))
+      .toEqual(["eh", "e1", "e2", "e3", "wh", "wp", "w1"]);
+
+    // 保存されている：開き直しても、同じ順。
+    await expect(page.getByText("保存済み", { exact: false })).toBeVisible();
+    await page.reload();
+    await page
+      .locator("li[data-menu-owner]")
+      .getByText(eventName, { exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: eventName, exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(() => executeIds(page))
+      .toEqual(["eh", "e1", "e2", "e3", "wh", "wp", "w1"]);
+  });
+});

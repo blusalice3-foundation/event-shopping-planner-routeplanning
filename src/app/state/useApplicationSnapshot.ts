@@ -1571,6 +1571,7 @@ export function useApplicationSnapshot(
           hoverId: input.hoverId,
           candidateSortMode: input.candidateSortMode,
           ...(input.reorderWithinVisit ? { reorderWithinVisit: true } : {}),
+          ...(input.placeNewGroupsByRule ? { placeNewGroupsByRule: true } : {}),
           baselineItemIds,
           itemIds,
           baselineExecuteIds,
