@@ -657,11 +657,16 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
       (key !== "navigator" || hasSpaceNavigatorSettings) &&
       (key !== "tour-summary" || hasTourSummarySettings),
   );
+  const settingsScrollRef = React.useRef<HTMLDivElement | null>(null);
   const scrollToSettingsSection = (key: string) => {
+    const container = settingsScrollRef.current;
     const section = document.getElementById(`${settingsIdPrefix}-${key}`);
-    if (typeof section?.scrollIntoView === "function") {
-      section.scrollIntoView({ block: "start" });
-    }
+    if (!container || !section) return;
+    // scrollIntoView は、外側の枠とページ全体まで動かし、設定の下に空白を作る。
+    // 一覧だけを動かす（一覧は relative なので、offsetTop は一覧の中の位置になる）。
+    const margin =
+      Number.parseFloat(window.getComputedStyle(section).scrollMarginTop) || 0;
+    container.scrollTop = Math.max(0, section.offsetTop - margin);
   };
   const modeButtons = [
     ["edit", "編集", "編集モード", "bg-blue-600 text-white"],
@@ -847,7 +852,11 @@ const AppHeaderShell: React.FC<AppHeaderShellProps> = ({
                               </button>
                             ))}
                           </nav>
-                          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-slate-50 p-3 dark:bg-slate-900/40">
+                          <div
+                            ref={settingsScrollRef}
+                            data-settings-scroll-container
+                            className="relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-slate-50 p-3 dark:bg-slate-900/40"
+                          >
                             <section
                               id={`${settingsIdPrefix}-display`}
                               className="scroll-mt-2"
