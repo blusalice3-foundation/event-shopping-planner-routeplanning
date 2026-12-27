@@ -182,3 +182,130 @@ test.describe("監査 7番 別のイベントを開く経路で、前のイベ�
     ).toHaveCount(0);
   });
 });
+// 8番・4番で使うイベント。a（通常）と b（最優先）が実行列、c が候補列にある。
+const mixedEventName = "監査1227混在";
+const mixedBackupFile = (mode: "edit" | "execute") => ({
+  name: "audit-20261227-mixed.json",
+  mimeType: "application/json",
+  buffer: Buffer.from(
+    JSON.stringify({
+      kind: "event-shopping-planner-backup",
+      version: 1,
+      exportedAt: "2026-12-27T00:00:00.000Z",
+      eventSettings: { blockDetectionSettings: {} },
+      data: {
+        eventLists: {
+          [mixedEventName]: [
+            item("a", "A", "01"),
+            { ...item("b", "B", "01"), priorityLevel: "highest" },
+            item("c", "C", "01"),
+          ],
+        },
+        eventMetadata: {},
+        executeModeItems: { [mixedEventName]: { "1日目": ["b", "a"] } },
+        dayModes: { [mixedEventName]: { "1日目": mode } },
+        mapData: {},
+        mapRotationSettings: {},
+        mapViewportSettings: {},
+        routeSettings: {},
+        hallDefinitions: {},
+        hallRouteSettings: {},
+      },
+    }),
+    "utf8",
+  ),
+});
+
+async function openMixedEvent(page: Page, mode: "edit" | "execute") {
+  await page.goto("/");
+  await page
+    .locator('input[aria-label="バックアップファイルを選択"]')
+    .setInputFiles(mixedBackupFile(mode));
+  const dialog = restoreDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("radio", { name: /同名で置換/ }).check();
+  await dialog.getByRole("button", { name: "置換して復元" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: mixedEventName, exact: true }),
+  ).toBeVisible();
+}
+
+const column = (page: Page, name: "candidate" | "execute") =>
+  page.locator(`[data-shopping-drag-column="${name}"]`);
+const idsIn = (page: Page, name: "candidate" | "execute") =>
+  column(page, name)
+    .locator("[data-item-id]:not([data-space-group-key])")
+    .evaluateAll((rows) =>
+      rows.map((element) => (element as HTMLElement).dataset.itemId),
+    );
+const rejection = (page: Page) =>
+  page.locator("[data-shopping-placement-rejection]");
+const MIXED_REASON =
+  "異なるホール・優先度のアイテムをまとめてドラッグできません";
+
+// 8番（D3：案A）：実行列で選んだ、優先度の違うアイテムは、候補列へドラッグで
+// 戻せる（「実行列から戻す」のボタンと同じ）。実行列の中へは、今までどおり断る。
+test.describe("監査 8番 ホール・優先度が違う選択を、候補列へドラッグで戻す", () => {
+  test.beforeEach(async ({ page }) => {
+    await openMixedEvent(page, "edit");
+    await expect.poll(() => idsIn(page, "execute")).toEqual(["b", "a"]);
+    for (const id of ["a", "b"])
+      await row(page, id).getByRole("checkbox").check();
+  });
+
+  test("候補列へ落とすと、2件とも戻り、保存される", async ({ page }) => {
+    await row(page, "a").dragTo(row(page, "c"), {
+      sourcePosition: { x: 4, y: 40 },
+      targetPosition: { x: 4, y: 10 },
+    });
+    await expect.poll(() => idsIn(page, "execute")).toEqual([]);
+    await expect
+      .poll(async () => [...(await idsIn(page, "candidate"))].sort())
+      .toEqual(["a", "b", "c"]);
+    await expect(rejection(page)).toHaveCount(0);
+
+    // 保存された結果（開き直しても、実行列は空）。
+    await page.reload();
+    await page.getByText(mixedEventName, { exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: mixedEventName, exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => [...(await idsIn(page, "candidate"))].sort())
+      .toEqual(["a", "b", "c"]);
+    await expect.poll(() => idsIn(page, "execute")).toEqual([]);
+  });
+
+  test("実行列の中へ落とすと、今までどおり断り、並びは変わらない", async ({
+    page,
+  }) => {
+    await row(page, "a").dragTo(row(page, "b"), {
+      sourcePosition: { x: 4, y: 40 },
+      targetPosition: { x: 4, y: 10 },
+    });
+    await expect(rejection(page)).toContainText(MIXED_REASON);
+    await expect.poll(() => idsIn(page, "execute")).toEqual(["b", "a"]);
+    await expect.poll(() => idsIn(page, "candidate")).toEqual(["c"]);
+  });
+});
+
+// 4番（D2：案A）：実行モードでは、アイテムを選んでも「ナンバーで並び替え」を出さない。
+// 編集モードの実行列の選択では、今までどおり出る。
+test.describe("監査 4番 「ナンバーで並び替え」は、編集モードだけに出す", () => {
+  test("実行モードでは、選んでも並び替えのボタンが無い", async ({ page }) => {
+    await openMixedEvent(page, "execute");
+    await expect(row(page, "a")).toBeVisible();
+    await row(page, "a").getByRole("checkbox").check();
+    await expect(page.getByTitle("選択を解除")).toBeVisible();
+    await expect(page.getByTitle(/^ナンバーで/)).toHaveCount(0);
+  });
+  test("編集モードの実行列の選択では、並び替えのボタンが出る", async ({
+    page,
+  }) => {
+    await openMixedEvent(page, "edit");
+    await row(page, "a").getByRole("checkbox").check();
+    await expect(page.getByTitle("ナンバーで昇順に並び替え")).toBeVisible();
+    await expect(page.getByTitle("選択を解除")).toBeVisible();
+  });
+});
