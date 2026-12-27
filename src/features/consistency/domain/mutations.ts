@@ -21,8 +21,13 @@ import type {
   RouteSettings,
 } from "../../../types/map";
 import { getMaplessKey, MAPLESS_HALL_KEY } from "../../../types/map";
-import type { HallRef, HallSelectionIntent } from "../../../types/consistency";
+import type {
+  HallGroupRef,
+  HallRef,
+  HallSelectionIntent,
+} from "../../../types/consistency";
 import { createEventConsistency } from "../../../types/consistency";
+import { newHallGroupIndex } from "./hallOrderPlacement";
 import {
   existingDayKey,
   collectEventDays,
@@ -1429,6 +1434,17 @@ function planProjectedMutationAfterMerge(
       const listed = new Set(
         context.hallVisitLists.flatMap((list) => list.itemIds),
       );
+      // この保存の前からホール順にあるグループ。新しい優先のグループは、
+      // これを基準に、同じホールの通常のグループより先へ入れる（訪問リストの
+      // 優先度の変更と同じ規則）。ホール順をまだ持たない日は、今までどおり、
+      // 実行列の順にグループを足す（保存済みの回る順を並べ替えない）。
+      const knownGroups = new Set(context.hallOrder.map(hallGroupKey));
+      const knownIndex = (group: HallGroupRef): number => {
+        const key = hallGroupKey(group);
+        return knownGroups.has(key)
+          ? context.hallOrder.findIndex((entry) => hallGroupKey(entry) === key)
+          : -1;
+      };
       for (const item of ordered) {
         const group = groupFor(item);
         if (
@@ -1436,7 +1452,19 @@ function planProjectedMutationAfterMerge(
             (entry) => hallGroupKey(entry) === hallGroupKey(group),
           )
         )
-          context.hallOrder.push(group);
+          context.hallOrder.splice(
+            newHallGroupIndex({
+              length: context.hallOrder.length,
+              priority: group.priority,
+              baseIndex: knownIndex({ hall: group.hall, priority: "none" }),
+              priorityIndex: knownIndex({
+                hall: group.hall,
+                priority: "priority",
+              }),
+            }),
+            0,
+            group,
+          );
         if (listed.has(item.id)) continue;
         let list = context.hallVisitLists.find(
           (entry) => hallGroupKey(entry.group) === hallGroupKey(group),

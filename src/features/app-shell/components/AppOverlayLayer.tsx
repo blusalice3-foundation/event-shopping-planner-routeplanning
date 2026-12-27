@@ -529,7 +529,9 @@ const AppOverlayLayer: React.FC<AppOverlayLayerProps> = ({
             itemOverlayCommands.confirm();
           }}
           onPriorityChange={() => {
-            /* no-op: priority 変更は onSave 内で統合処理済み */
+            /* no-op: priority 変更は onSave 内で統合処理済み。新しい優先の
+               グループがホール順へ入る位置も、保存の共通の処理が、訪問リストと
+               同じ規則（newHallGroupIndex）で決める。 */
           }}
           onClose={itemOverlayCommands.close}
         />

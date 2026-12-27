@@ -1,3 +1,4 @@
+import { newHallGroupIndex } from "../../consistency/domain/hallOrderPlacement";
 import { inheritProjectedMembership } from "../../consistency/domain/projection";
 import type {
   DayMapData,
@@ -64,27 +65,19 @@ export function computeUpdateItemPriority(
   }
 
   if (priorityLevel !== "none" && !newHallOrder.includes(newGroupId)) {
-    const priorityGroupId = buildGroupId(itemHallId, "priority");
-
-    let insertIndex = newHallOrder.length;
-
-    if (priorityLevel === "highest") {
-      const priorityIndex = newHallOrder.indexOf(priorityGroupId);
-      const baseIndex = newHallOrder.indexOf(baseGroupId);
-
-      if (priorityIndex !== -1) {
-        insertIndex = priorityIndex;
-      } else if (baseIndex !== -1) {
-        insertIndex = baseIndex;
-      }
-    } else if (priorityLevel === "priority") {
-      const baseIndex = newHallOrder.indexOf(baseGroupId);
-      if (baseIndex !== -1) {
-        insertIndex = baseIndex;
-      }
-    }
-
-    newHallOrder.splice(insertIndex, 0, newGroupId);
+    // 位置の規則は、保存の共通の処理（アイテム編集など）と同じものを使う。
+    newHallOrder.splice(
+      newHallGroupIndex({
+        length: newHallOrder.length,
+        priority: priorityLevel,
+        baseIndex: newHallOrder.indexOf(baseGroupId),
+        priorityIndex: newHallOrder.indexOf(
+          buildGroupId(itemHallId, "priority"),
+        ),
+      }),
+      0,
+      newGroupId,
+    );
   }
 
   if (oldPriority !== "none" && oldGroupId !== newGroupId) {
