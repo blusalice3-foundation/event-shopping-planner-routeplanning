@@ -3609,6 +3609,7 @@ const App: React.FC = () => {
               executeModeItems,
               executeSpaceGroupingEnabled,
               executeWalkVisitOrder,
+              executeListStartKey: sortState === "Manual" ? null : sortState,
               items,
               itemToEdit,
               retainedItemIds: retainedDialogItemIds,

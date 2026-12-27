@@ -141,6 +141,11 @@ type AppMainContentFields = {
    * null・無し：今までの順（ホールの順 → 優先度 → リストの順）。
    */
   executeWalkVisitOrder?: readonly string[] | null;
+  /**
+   * 実行モードの、状態の絞り込みの種類（「巡回順」は null）。null 以外の別の値へ変わった
+   * 時に、スペースナビを、一覧の最初の訪問先から始める。
+   */
+  executeListStartKey?: string | null;
   duplicateCircleItemIds: Set<string>;
   eventDates: string[];
   eventLists: Record<string, ShoppingItem[]>;
@@ -326,6 +331,7 @@ export type AppMainContentModel = {
     | "executeModeItems"
     | "executeSpaceGroupingEnabled"
     | "executeWalkVisitOrder"
+    | "executeListStartKey"
     | "items"
     | "itemToEdit"
     | "retainedItemIds"
@@ -539,6 +545,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
       executeModeItems,
       executeSpaceGroupingEnabled,
       executeWalkVisitOrder,
+      executeListStartKey,
       items,
       itemToEdit,
       retainedItemIds,
@@ -1303,6 +1310,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
               showSpaceGroups={executeSpaceGroupingEnabled}
               showHallGroups={!executeSpaceGroupingEnabled}
               walkVisitOrder={executeWalkVisitOrder}
+              listStartKey={executeListStartKey}
               collapsedSpaces={executeCollapsedSpaces}
               onToggleSpaceCollapse={handleExecuteToggleSpaceCollapse}
               onToggleAllSpaceCollapse={handleExecuteToggleAllSpaceCollapse}

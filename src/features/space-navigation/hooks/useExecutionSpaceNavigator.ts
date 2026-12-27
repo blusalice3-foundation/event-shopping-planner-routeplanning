@@ -67,6 +67,14 @@ export interface ExecutionNavigationGuardFeedback {
 export interface UseExecutionSpaceNavigatorOptions {
   enabled: boolean;
   registrationId: string;
+  /**
+   * 一覧の最初の訪問先から始める表示の印（実行モードの、状態の絞り込みの種類）。
+   * null・無し：「巡回順」の表示。この値が、null 以外の別の値へ変わった時は、利用者が
+   * 表示を切り替えた時なので、同じ番目に近い訪問先を選ぶ代わりに、一覧の最初の訪問先を
+   * 現在地にして、画面をそこへ送る（通知は出さない）。null へ戻った時は、今いる訪問先に
+   * 留まる。一時移動・確認の途中は、これまでどおり。
+   */
+  listStartKey?: string | null;
   items: readonly ShoppingItem[];
   layoutMode: "pc" | "smartphone";
   showSpaceGroups: boolean;
@@ -211,6 +219,7 @@ export function useExecutionSpaceNavigator(
   const {
     enabled,
     registrationId,
+    listStartKey = null,
     items,
     layoutMode,
     showSpaceGroups,
@@ -256,6 +265,7 @@ export function useExecutionSpaceNavigator(
   const programmaticTargetScrollTopRef = useRef<number | null>(null);
   const programmaticOperationTokenRef = useRef(0);
   const registrationGenerationRef = useRef(0);
+  const appliedListStartKeyRef = useRef(listStartKey);
   const entriesRef = useRef(entries);
   const entriesLengthRef = useRef(entries.length);
   entriesRef.current = entries;
@@ -802,12 +812,49 @@ export function useExecutionSpaceNavigator(
   }, [cancelProgrammaticNavigation, enabled]);
 
   useEffect(() => {
+    // 利用者が、状態の絞り込みを切り替えた時（「巡回順」へ戻した時を除く）。
+    const listStartRequested =
+      appliedListStartKeyRef.current !== listStartKey && listStartKey !== null;
+    appliedListStartKeyRef.current = listStartKey;
+
     if (entries.length === 0) {
       cancelProgrammaticNavigation();
       currentIndexRef.current = 0;
       formalIndexRef.current = 0;
       setCurrentIndex(0);
       setFormalIndex(0);
+      return;
+    }
+
+    if (listStartRequested && enabled && temporaryModeRef.current === null) {
+      // 切り替えた後の一覧（「回る順」が ON なら、その順）の最初の訪問先から始める。
+      // 同じ番目に近い訪問先を選ぶと、一覧の最後へ画面が送られる（2026-12-27 の2回目の
+      // 監査の2番）。
+      const firstEntry = entries[0];
+      currentIndexRef.current = 0;
+      currentVisitIdRef.current = firstEntry.id;
+      setCurrentIndex(0);
+      formalIndexRef.current = 0;
+      formalVisitIdRef.current = firstEntry.id;
+      setFormalIndex(0);
+
+      const operation = beginProgrammaticNavigation(firstEntry.id);
+      void (async () => {
+        let keepTargetLock = false;
+        try {
+          await revealEntry(firstEntry, "auto", () =>
+            isCurrentProgrammaticNavigation(operation),
+          );
+          if (
+            isCurrentProgrammaticNavigation(operation) &&
+            setDisplayedVisit(operation.targetVisitId, true)
+          ) {
+            keepTargetLock = true;
+          }
+        } finally {
+          completeProgrammaticNavigation(operation, keepTargetLock);
+        }
+      })();
       return;
     }
 
@@ -880,6 +927,7 @@ export function useExecutionSpaceNavigator(
     enabled,
     entries,
     isCurrentProgrammaticNavigation,
+    listStartKey,
     notify,
     revealEntry,
     setDisplayedVisit,
