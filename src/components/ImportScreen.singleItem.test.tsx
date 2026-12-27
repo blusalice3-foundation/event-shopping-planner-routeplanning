@@ -107,7 +107,8 @@ describe("ImportScreen single item circle requirement", () => {
           eventDate: "2日目",
           block: "東A",
           number: "12a",
-          price: 0,
+          // 価格を入れていないので、価格未定（監査 2026-12-27 の5番）。
+          price: null,
           quantity: 1,
           remarks: "メモ",
           url: "https://example.test/item",
@@ -120,6 +121,31 @@ describe("ImportScreen single item circle requirement", () => {
     ]);
     await waitFor(() => expect(circle()).toHaveValue(""));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // 監査 5番（2026-12-27）：価格の欄は、始めから空にする。触らずに足した品目は
+  // 価格未定で、0円は、利用者が選ぶか入れたときだけ。
+  const addWithPrice = async (enter?: () => void) => {
+    const h = setup();
+    expect(screen.getByLabelText("頒布価格")).toHaveValue("");
+    expect(screen.getByLabelText("クイック選択")).toHaveValue("");
+    fireEvent.change(circle(), { target: { value: "価格の確認" } });
+    enter?.();
+    submit();
+    await waitFor(() => expect(h.onBulkAdd).toHaveBeenCalledOnce());
+    return h.onBulkAdd.mock.calls[0][1][0].price;
+  };
+
+  it("adds an item without a price when the price field was not touched", async () => {
+    expect(await addWithPrice()).toBeNull();
+  });
+
+  it("adds an item for 0 yen when the user typed 0", async () => {
+    expect(await addWithPrice(() => change("頒布価格", "0"))).toBe(0);
+  });
+
+  it("adds an item for 0 yen when the user picked 0円", async () => {
+    expect(await addWithPrice(() => change("クイック選択", "0"))).toBe(0);
   });
 
   // 監査 9番（2026-12-26）：訪問先は「日・スペース・優先度」で決まる。地図のセルと集中モード

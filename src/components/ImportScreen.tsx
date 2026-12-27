@@ -205,7 +205,8 @@ const ImportScreen: React.FC<ImportScreenProps> = ({
   const [singleBlock, setSingleBlock] = useState("");
   const [singleNumber, setSingleNumber] = useState("");
   const [singleTitle, setSingleTitle] = useState("");
-  const [singlePrice, setSinglePrice] = useState("0");
+  // 始めは空（価格未定）。追加した後の戻し先と同じ。0円は、選ぶか入れたときだけ。
+  const [singlePrice, setSinglePrice] = useState("");
   const [singleQuantity, setSingleQuantity] = useState("1");
   const [singleRemarks, setSingleRemarks] = useState("");
   const [singleUrl, setSingleUrl] = useState("");
