@@ -150,18 +150,18 @@ export function computeHallOrderForPriorityChange(
   }
 
   if (newPriorityLevel !== "none" && !newHallOrder.includes(newGroupId)) {
-    const priorityGroupId = buildGroupId(itemHallId, "priority");
-    let insertIndex = newHallOrder.length;
-    if (newPriorityLevel === "highest") {
-      const priorityIndex = newHallOrder.indexOf(priorityGroupId);
-      const baseIndex = newHallOrder.indexOf(baseGroupId);
-      if (priorityIndex !== -1) insertIndex = priorityIndex;
-      else if (baseIndex !== -1) insertIndex = baseIndex;
-    } else if (newPriorityLevel === "priority") {
-      const baseIndex = newHallOrder.indexOf(baseGroupId);
-      if (baseIndex !== -1) insertIndex = baseIndex;
-    }
-    newHallOrder.splice(insertIndex, 0, newGroupId);
+    newHallOrder.splice(
+      newHallGroupIndex({
+        length: newHallOrder.length,
+        priority: newPriorityLevel,
+        baseIndex: newHallOrder.indexOf(baseGroupId),
+        priorityIndex: newHallOrder.indexOf(
+          buildGroupId(itemHallId, "priority"),
+        ),
+      }),
+      0,
+      newGroupId,
+    );
   }
 
   if (oldPriorityLevel !== "none" && oldGroupId !== newGroupId) {

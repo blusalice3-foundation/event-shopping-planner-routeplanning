@@ -158,6 +158,36 @@ describe("the place of a new priority group in the hall order (item edit)", () =
     ]);
   });
 
+  it("keeps the order the user chose in ホール間移動順序 for the groups that exist", () => {
+    // 利用者が「西ホール優先」を、西ホールの後ろへ動かした状態。
+    const source = routed();
+    const context = source.eventConsistency.event.days[DAY].maps[MAP];
+    context.hallOrder = [
+      group("west", "none"),
+      group("west", "priority"),
+      group("east", "none"),
+    ];
+    (source.eventLists.event as ShoppingItem[])[1].priorityLevel = "priority";
+    context.hallVisitLists = [
+      { group: group("west", "none"), itemIds: ["w2"] },
+      { group: group("west", "priority"), itemIds: ["w1"] },
+      { group: group("east", "none"), itemIds: ["e1"] },
+    ];
+    // 既にあるグループへ品目が入るだけなら、順は変わらない。
+    expect(orderOf(edit(source, "w2", { priorityLevel: "priority" }))).toEqual([
+      "west:none",
+      "west:priority",
+      "east:none",
+    ]);
+    // 新しいグループだけが入り、既にあるグループどうしの順は変わらない。
+    expect(orderOf(edit(source, "e1", { priorityLevel: "highest" }))).toEqual([
+      "west:none",
+      "west:priority",
+      "east:highest",
+      "east:none",
+    ]);
+  });
+
   it("keeps the execution order when a day has no hall order yet", () => {
     // ホール順をまだ持たない日（古いデータなど）は、今までどおり、実行列の
     // 順にグループを足す。保存済みの回る順を、並べ替えない。
