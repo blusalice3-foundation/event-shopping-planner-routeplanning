@@ -458,6 +458,61 @@ describe("an event that cannot be replaced as a whole", () => {
   });
 });
 
+// 監査 2026-12-27（2回目）の3番：共有が続いているイベントの削除は、保存の前に
+// 断る。ほかのイベントの削除と、共有中のイベントのほかの編集は、通す。
+describe("an event that cannot be deleted", () => {
+  const DELETE_REASON = "共有中のため、削除できません。";
+  function deleteGuard() {
+    const onEditBlocked = vi.fn();
+    const editGuard: EventEditGuardPort = {
+      blockedEventNames: () => new Set<string>(),
+      blockedReason: () => REASON,
+      onEditBlocked,
+      eventDeleteBlockedReason: (name) =>
+        name === SHARED ? DELETE_REASON : null,
+    };
+    return { editGuard, onEditBlocked };
+  }
+  const deleteOf = (name: string) => ({
+    events: [name],
+    deletesEvents: [name],
+    plan: (snapshot: PersistenceSnapshot) => planEventDelete(snapshot, name),
+  });
+
+  it("refuses the delete before anything is planned or saved, with the reason", async () => {
+    const guard = deleteGuard();
+    const h = harness(guard);
+    const intent = deleteOf(SHARED);
+    const plan = vi.fn(intent.plan);
+    let error: unknown;
+    await act(async () => {
+      await h.result.current
+        .request({ ...intent, plan })
+        .catch((caught: unknown) => {
+          error = caught;
+        });
+    });
+    expect(error).toBeInstanceOf(EventEditBlockedError);
+    expect(error).toBeInstanceOf(MutationCancelledError);
+    expect((error as Error).message).toBe(DELETE_REASON);
+    expect(guard.onEditBlocked).toHaveBeenCalledWith(SHARED, DELETE_REASON);
+    expect(plan).not.toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.durable()).toEqual(seed());
+  });
+
+  it("lets another event be deleted", async () => {
+    const guard = deleteGuard();
+    const h = harness(guard);
+    await act(async () => {
+      await h.result.current.request(deleteOf(OTHER));
+    });
+    expect(Object.keys(h.durable().eventLists)).not.toContain(OTHER);
+    expect(Object.keys(h.durable().eventLists)).toContain(SHARED);
+    expect(guard.onEditBlocked).not.toHaveBeenCalled();
+  });
+});
+
 describe("without a guard", () => {
   it.each([
     ["no options", undefined],

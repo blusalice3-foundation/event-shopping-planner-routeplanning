@@ -484,6 +484,8 @@ export type AppMainContentProps = {
   readonly eventListSharing?: {
     readonly row: React.ReactNode;
     readonly onShare: (eventName: string) => void;
+    /** 共有が続いているイベントの削除を断る理由。削除できるときは null。 */
+    readonly deleteBlockedReason?: (eventName: string) => string | null;
   } | null;
   /**
    * 地図の画面で、この端末の回る順番の代わりに描く回る順番（共有：他の参加者のもの）。
@@ -851,6 +853,7 @@ const AppMainContent: React.FC<AppMainContentProps> = ({
           onRestoreBackup={handleBackupRestoreRequest}
           sharingRow={eventListSharing?.row}
           onShare={eventListSharing?.onShare}
+          deleteBlockedReason={eventListSharing?.deleteBlockedReason}
         />
       )}
       {activeTab === "import" && (

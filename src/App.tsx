@@ -247,6 +247,9 @@ const sharingApplicationOptions = {
 // 共有が続いているイベントは、バックアップの「同名で置換」を断る（理由の文を返す）。
 const sharingReplaceBlockedReason = (eventName: string): string | null =>
   sharingBridge.editGuard.eventReplaceBlockedReason?.(eventName) ?? null;
+// 共有が続いているイベントは、削除を断る（確認の前に、理由の文を返す）。
+const sharingDeleteBlockedReason = (eventName: string): string | null =>
+  sharingBridge.editGuard.eventDeleteBlockedReason?.(eventName) ?? null;
 
 const App: React.FC = () => {
   const [unsavedRecoveryRecords, setUnsavedRecoveryRecords] =
@@ -681,6 +684,7 @@ const App: React.FC = () => {
               />
             ),
             onShare: openSharingPanel,
+            deleteBlockedReason: sharingDeleteBlockedReason,
           }
         : null,
     [openSharingPanel, sharingClientState, sharingState],

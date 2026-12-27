@@ -33,6 +33,7 @@ import {
   SHARED_EVENT_READ_ONLY_REASON,
   SHARED_EVENT_RELOAD_REASON,
   createSharingBridge,
+  sharedEventDeleteBlockedReason,
   sharedEventReplaceBlockedReason,
   sharingBridge,
   type SharingRuntimeModule,
@@ -398,6 +399,100 @@ describe("with the feature gate open", () => {
     it("refuses nothing in a build without sharing", () => {
       expect(
         sharingBridge.editGuard.eventReplaceBlockedReason?.("即売会") ?? null,
+      ).toBeNull();
+    });
+  });
+
+  // 監査 2026-12-27（2回目）の3番（D1：案A）：共有が続いているイベントは、
+  // 削除を断る。理由の文は、host と member で、次にすること（終了・退出）が違う。
+  describe("deleting a shared event", () => {
+    const start = async (
+      role: SharingTabRole,
+      links: RoomLinkRecord[],
+    ): Promise<{
+      fake: ReturnType<typeof fakeRuntime>;
+      reason: (eventName: string) => string | null | undefined;
+    }> => {
+      const fake = fakeRuntime(role, links);
+      const bridge = createSharingBridge(enabled, () =>
+        Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      );
+      bridge.start();
+      await settle();
+      return {
+        fake,
+        reason: (eventName) =>
+          bridge.editGuard.eventDeleteBlockedReason?.(eventName),
+      };
+    };
+
+    it("is refused while the room goes on, with what the host or the member does first", async () => {
+      const host = await start("owner", [
+        { ...link("即売会"), uid: "uid-a", role: "host" },
+      ]);
+      expect(host.reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", "host"),
+      );
+      expect(host.reason("即売会")).toContain(
+        "「即売会」は共有中のため、削除できません。",
+      );
+      expect(host.reason("即売会")).toContain("「共有を終了する」");
+      expect(host.reason("即売会")).not.toContain("「退出する」");
+      // An event that is not shared is never refused.
+      expect(host.reason("夏")).toBeNull();
+
+      const member = await start("owner", [
+        { ...link("即売会"), uid: "uid-b", role: "member" },
+      ]);
+      expect(member.reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", "member"),
+      );
+      expect(member.reason("即売会")).toContain("「退出する」");
+      expect(member.reason("即売会")).not.toContain("「共有を終了する」");
+    });
+
+    it("names both ways out while the role is not known yet", async () => {
+      const { reason } = await start("owner", [
+        { ...link("即売会"), role: null },
+      ]);
+      expect(reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", null),
+      );
+      expect(reason("即売会")).toContain("削除できません。");
+    });
+
+    it("is allowed once the room is over for this device, or its link is gone", async () => {
+      const { fake, reason } = await start("owner", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), ended: true }] });
+      expect(reason("即売会")).toBeNull();
+      fake.set({ links: [link("即売会")] });
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), state: "event-deleted" }] });
+      expect(reason("即売会")).toBeNull();
+      // 「この端末の結び付けを外す」の後。
+      fake.set({ links: [] });
+      expect(reason("即売会")).toBeNull();
+    });
+
+    it("is refused in a tab that is not in charge as well", async () => {
+      const { reason } = await start("follower", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+    });
+
+    it("releases nothing while the links cannot be read", async () => {
+      const { fake, reason } = await start("owner", [
+        { ...link("即売会"), role: "host" },
+      ]);
+      fake.set({ database: "unavailable", links: [] });
+      expect(reason("即売会")).toBe(
+        sharedEventDeleteBlockedReason("即売会", "host"),
+      );
+    });
+
+    it("refuses nothing in a build without sharing", () => {
+      expect(
+        sharingBridge.editGuard.eventDeleteBlockedReason?.("即売会") ?? null,
       ).toBeNull();
     });
   });

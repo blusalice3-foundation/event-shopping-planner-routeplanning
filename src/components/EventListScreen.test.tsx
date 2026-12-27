@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import EventListScreen from "./EventListScreen";
 
 const renderEventListScreen = (eventNames: string[]) =>
@@ -70,6 +70,78 @@ const expectAccessibleActionColors = () => {
     "dark:focus-visible:ring-blue-300",
   );
 };
+
+// 監査 2026-12-27（2回目）の3番：削除できない理由があるイベントは、確認を出さずに、
+// 理由をメニューの中に示す。理由が無いイベントは、これまでどおり確認して削除する。
+describe("EventListScreen delete", () => {
+  const REASON = "「共有中」は共有中のため、削除できません。";
+  const setup = (confirmed = true) => {
+    const onDelete = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(confirmed);
+    render(
+      <EventListScreen
+        eventNames={["共有中", "ふつう"]}
+        onSelect={vi.fn()}
+        onDelete={onDelete}
+        onExport={vi.fn()}
+        deleteBlockedReason={(name) => (name === "共有中" ? REASON : null)}
+      />,
+    );
+    const pressDelete = (index: number) => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "メニュー" })[index],
+      );
+      fireEvent.click(screen.getByRole("button", { name: "削除" }));
+    };
+    return { onDelete, confirm, pressDelete };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows the reason instead of the confirmation, and deletes nothing", () => {
+    const { onDelete, confirm, pressDelete } = setup();
+    pressDelete(0);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(REASON);
+    // メニューは開いたまま（「共有」へ進める）。
+    expect(screen.getByRole("dialog", { name: "共有中の操作" })).toBeVisible();
+  });
+
+  it("does not carry the reason over to another event's menu", () => {
+    const { onDelete, confirm, pressDelete } = setup();
+    pressDelete(0);
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    pressDelete(1);
+    expect(confirm).toHaveBeenCalledWith(
+      "「ふつう」を削除しますか？この操作は元に戻せません。",
+    );
+    expect(onDelete).toHaveBeenCalledWith("ふつう");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks and deletes as before without a reason, or without the question", () => {
+    const { onDelete, confirm, pressDelete } = setup(false);
+    pressDelete(1);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(onDelete).not.toHaveBeenCalled();
+    cleanup();
+
+    const plainDelete = vi.fn();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(
+      <EventListScreen
+        eventNames={["共有中"]}
+        onSelect={vi.fn()}
+        onDelete={plainDelete}
+        onExport={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "メニュー" }));
+    fireEvent.click(screen.getByRole("button", { name: "削除" }));
+    expect(plainDelete).toHaveBeenCalledWith("共有中");
+  });
+});
 
 describe("EventListScreen action colors", () => {
   it("空リスト画面のExcel/JSON操作をAA配色と明瞭なフォーカス表示にする", () => {

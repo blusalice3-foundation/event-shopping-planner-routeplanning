@@ -73,6 +73,24 @@ export const SHARED_EVENT_RELOAD_REASON =
 export const sharedEventReplaceBlockedReason = (eventName: string): string =>
   `「${eventName}」は共有中のため、同名で置換できません。置き換えた内容が共有の全員へ送られ、ほかの人の購入記録や追加したアイテムが失われるためです。別名で復元するか、共有を終了（参加している人は退出）してから置換してください。`;
 
+/**
+ * Shown when an event whose room goes on is to be deleted (second audit of
+ * 2026-12-27, D1): the delete takes the event off this device only. The room
+ * would stay open for the others, with what this device sent to it, and this
+ * device could no longer end or leave it from the event.
+ */
+export const sharedEventDeleteBlockedReason = (
+  eventName: string,
+  role: SharingRole | null,
+): string => {
+  const head = `「${eventName}」は共有中のため、削除できません。`;
+  if (role === "host")
+    return `${head}削除しても、ルームは残り、ほかの参加者は共有中のままになるためです。共有の画面で「共有を終了する」を押してから、削除してください。`;
+  if (role === "member")
+    return `${head}削除しても、あなたの回る順番が、ほかの参加者の画面に残るためです。共有の画面で「退出する」を押してから、削除してください。`;
+  return `${head}削除しても、共有はサーバーに残るためです。共有の画面で、共有を終了（参加している人は退出）してから、削除してください。`;
+};
+
 export type SharingBridgeStatus =
   /** The feature gate is closed; nothing of sharing runs. */
   | "off"
@@ -431,6 +449,8 @@ export function createSharingBridge(
   // The events a room follows that is not over for this device, whichever
   // tab is in charge. Kept as last read while the links cannot be read.
   let ongoing: ReadonlySet<string> = NO_EVENTS;
+  // This device's role in the rooms of those events, read with them.
+  let ongoingRoles: ReadonlyMap<string, SharingRole | null> = NO_ROLES;
 
   const set = (next: SharingBridgeState): void => {
     state = next;
@@ -447,6 +467,11 @@ export function createSharingBridge(
       const linked = linkedEventNames(runtimeState.links);
       for (const name of followed) if (!linked.has(name)) stale.add(name);
       ongoing = ongoingRoomEventNames(runtimeState.links);
+      ongoingRoles = new Map(
+        runtimeState.links
+          .filter(roomLinkLimitsEdits)
+          .map((link) => [link.eventName, link.role]),
+      );
     }
     let blockedEvents: ReadonlySet<string>;
     // The tab in charge edits the shared events; only what it still shows
@@ -565,6 +590,13 @@ export function createSharingBridge(
       eventReplaceBlockedReason: (eventName) =>
         ongoing.has(eventName)
           ? sharedEventReplaceBlockedReason(eventName)
+          : null,
+      eventDeleteBlockedReason: (eventName) =>
+        ongoing.has(eventName)
+          ? sharedEventDeleteBlockedReason(
+              eventName,
+              ongoingRoles.get(eventName) ?? null,
+            )
           : null,
     },
     onEditBlocked(listener) {

@@ -126,6 +126,11 @@ export interface MutationIntent {
    * before the change is queued (`eventReplaceBlockedReason`).
    */
   replacesEvents?: readonly string[];
+  /**
+   * The events this change deletes. The edit guard is asked about them
+   * before the change is queued (`eventDeleteBlockedReason`).
+   */
+  deletesEvents?: readonly string[];
   expectedGenerations?: Record<string, number>;
   itemContentEdits?: readonly ItemContentEdit[];
   dayMutation?: ApplicationDayMutation;

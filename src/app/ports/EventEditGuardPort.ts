@@ -46,6 +46,13 @@ export interface EventEditGuardPort {
    * device of the room and take away what the others recorded and added).
    */
   eventReplaceBlockedReason?(eventName: string): string | null;
+  /**
+   * Why the event cannot be deleted, or null when it can. Asked before the
+   * user is asked to confirm, and again before the delete is planned
+   * (sharing: the delete takes the event off this device only, and the room
+   * and what this device sent to it would stay for the others).
+   */
+  eventDeleteBlockedReason?(eventName: string): string | null;
 }
 
 /** A committed change of an event's name or existence. */

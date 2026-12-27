@@ -56,6 +56,11 @@ interface EventListScreenProps {
   sharingRow?: React.ReactNode;
   /** イベントごとの「共有」。共有が無効な版では渡されない。 */
   onShare?: (name: string) => void;
+  /**
+   * イベントを削除できない理由（共有が続いている、など）。削除できるときは null。
+   * 理由があるときは、確認を出さずに、理由をメニューの中に示す。
+   */
+  deleteBlockedReason?: (name: string) => string | null;
 }
 
 const importActionColorClassName =
@@ -87,8 +92,18 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
   onRestoreBackup,
   sharingRow,
   onShare,
+  deleteBlockedReason,
 }) => {
   const [menuVisibleFor, setMenuVisibleFor] = useState<string | null>(null);
+  // 削除を断った理由。メニューを開いているイベントのものだけを示す。
+  const [deleteRefusal, setDeleteRefusal] = useState<{
+    eventName: string;
+    reason: string;
+  } | null>(null);
+  const shownDeleteRefusal =
+    deleteRefusal && deleteRefusal.eventName === menuVisibleFor
+      ? deleteRefusal.reason
+      : null;
   const { dialogRef, onDialogKeyDown } = useModalDialogBehavior({
     isOpen: menuVisibleFor !== null && eventNames.length > 0,
     containExternalFocus: true,
@@ -96,6 +111,12 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
   });
 
   const handleDelete = (eventName: string) => {
+    const blockedReason = deleteBlockedReason?.(eventName) ?? null;
+    if (blockedReason !== null) {
+      setDeleteRefusal({ eventName, reason: blockedReason });
+      return;
+    }
+    setDeleteRefusal(null);
     if (
       window.confirm(
         `「${eventName}」を削除しますか？この操作は元に戻せません。`,
@@ -355,6 +376,16 @@ const EventListScreen: React.FC<EventListScreenProps> = ({
                 <TrashIcon className="w-5 h-5 shrink-0" />
                 <span className="esp-event-menu-action-text">削除</span>
               </button>
+              {/* 削除を断った理由。確認は出さない。 */}
+              {shownDeleteRefusal && (
+                <p
+                  role="alert"
+                  data-event-delete-refusal
+                  className="mx-4 mt-1 mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-100"
+                >
+                  {shownDeleteRefusal}
+                </p>
+              )}
             </div>
             <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
               <button

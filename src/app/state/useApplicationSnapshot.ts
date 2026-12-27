@@ -25,6 +25,7 @@ import type {
 import {
   checkedEvents,
   findBlockedEvent,
+  findBlockedEventDelete,
   findBlockedEventReplace,
   findBlockedItemChange,
   findBlockedItemStoreChange,
@@ -1218,7 +1219,8 @@ export function useApplicationSnapshot(
   );
   /**
    * Commands enter here. A command that names a read-only event, or that
-   * replaces an event the guard does not let be replaced as a whole, is refused
+   * replaces or deletes an event the guard does not let be replaced as a whole
+   * or deleted, is refused
    * before anything is queued. Setter batches are checked where the edit is
    * made (per store) and go to `requestAccepted` directly.
    */
@@ -1229,7 +1231,8 @@ export function useApplicationSnapshot(
       const guard = optionsRef.current?.editGuard;
       const blocked =
         findBlockedEvent(guard, intent.events) ??
-        findBlockedEventReplace(guard, intent.replacesEvents);
+        findBlockedEventReplace(guard, intent.replacesEvents) ??
+        findBlockedEventDelete(guard, intent.deletesEvents);
       if (blocked) return Promise.reject(refuseEdit(blocked));
       // Empty unless an event limits the changes of its items (sharing).
       const checked = checkedEvents(guard, intent.events);
