@@ -1434,10 +1434,9 @@ function planProjectedMutationAfterMerge(
       const listed = new Set(
         context.hallVisitLists.flatMap((list) => list.itemIds),
       );
-      // この保存の前からホール順にあるグループ。新しい優先のグループは、
-      // これを基準に、同じホールの通常のグループより先へ入れる（訪問リストの
-      // 優先度の変更と同じ規則）。ホール順をまだ持たない日は、今までどおり、
-      // 実行列の順にグループを足す（保存済みの回る順を並べ替えない）。
+      // この保存の前からホール順にあるグループ。この保存で優先度を付けて出来た
+      // 優先のグループは、これを基準に、同じホールの通常のグループより先へ入れる
+      // （訪問リストの優先度の変更と同じ規則）。
       const knownGroups = new Set(context.hallOrder.map(hallGroupKey));
       const knownIndex = (group: HallGroupRef): number => {
         const key = hallGroupKey(group);
@@ -1445,23 +1444,59 @@ function planProjectedMutationAfterMerge(
           ? context.hallOrder.findIndex((entry) => hallGroupKey(entry) === key)
           : -1;
       };
+      // その規則を使うのは、この保存で優先度を変えた品目だけで出来たグループに
+      // 限る。ホール順に載っていなくても、前から実行列にあったグループ（復元・
+      // 古いデータ）と、実行列へ入れて出来たグループ（落とした位置で決まる）は、
+      // 今までどおり、実行列の順に最後へ足す（見えていた回る順を並べ替えない）。
+      const previousExecute = recordEntry(source.executeModeItems, eventName);
+      const previousExecuteKey = previousExecute
+        ? existingDayKey(previousExecute, day)
+        : undefined;
+      const previousIds = new Set(
+        previousExecute && previousExecuteKey
+          ? previousExecute[previousExecuteKey]
+          : [],
+      );
+      const heldBefore = new Set<string>();
+      const madeByPriorityChange = new Set<string>();
+      for (const item of ordered) {
+        const earlier = previous.get(item.id);
+        if (
+          !earlier ||
+          !previousIds.has(item.id) ||
+          !sameDay(earlier.eventDate, day)
+        )
+          continue;
+        const key = hallGroupKey(groupFor(item));
+        if (
+          (earlier.priorityLevel ?? "none") !== (item.priorityLevel ?? "none")
+        )
+          madeByPriorityChange.add(key);
+        else if (
+          earlier.block === item.block &&
+          earlier.number === item.number &&
+          equal(oldContext?.assignments[item.id], context.assignments[item.id])
+        )
+          heldBefore.add(key);
+      }
       for (const item of ordered) {
         const group = groupFor(item);
+        const groupKey = hallGroupKey(group);
         if (
-          !context.hallOrder.some(
-            (entry) => hallGroupKey(entry) === hallGroupKey(group),
-          )
+          !context.hallOrder.some((entry) => hallGroupKey(entry) === groupKey)
         )
           context.hallOrder.splice(
-            newHallGroupIndex({
-              length: context.hallOrder.length,
-              priority: group.priority,
-              baseIndex: knownIndex({ hall: group.hall, priority: "none" }),
-              priorityIndex: knownIndex({
-                hall: group.hall,
-                priority: "priority",
-              }),
-            }),
+            madeByPriorityChange.has(groupKey) && !heldBefore.has(groupKey)
+              ? newHallGroupIndex({
+                  length: context.hallOrder.length,
+                  priority: group.priority,
+                  baseIndex: knownIndex({ hall: group.hall, priority: "none" }),
+                  priorityIndex: knownIndex({
+                    hall: group.hall,
+                    priority: "priority",
+                  }),
+                })
+              : context.hallOrder.length,
             0,
             group,
           );

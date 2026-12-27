@@ -188,6 +188,35 @@ describe("the place of a new priority group in the hall order (item edit)", () =
     ]);
   });
 
+  it("does not move a priority group that was in the execute list before, when the hall order does not list it", () => {
+    // 復元したデータなど：ホール順には通常のグループだけがあり、優先の品目は、
+    // 前から実行列にある。画面では、この優先グループは最後に出ている。別の品目の
+    // 保存で、そのグループを前へ動かさない（最後へ足す）。
+    const withHeldPriority = (): PersistenceSnapshot => {
+      const source = routed();
+      (source.eventLists.event as ShoppingItem[]).push(
+        item("e2", "A", { priorityLevel: "priority" }),
+      );
+      source.executeModeItems.event[DAY] = ["e2", "e1", "w1", "w2"];
+      return source;
+    };
+    // 優先度を変えない保存（スペースの番号の変更）。
+    expect(orderOf(edit(withHeldPriority(), "w2", { number: "w2x" }))).toEqual([
+      "east:none",
+      "west:none",
+      "east:priority",
+    ]);
+    // 別のホールの品目に優先度を付ける保存。新しく出来たグループだけが、
+    // 通常のグループの前へ入る。
+    expect(
+      orderOf(edit(withHeldPriority(), "w1", { priorityLevel: "priority" })),
+    ).toEqual(["east:none", "west:priority", "west:none", "east:priority"]);
+    // 前から実行列にある優先グループへ、品目が加わる保存。
+    expect(
+      orderOf(edit(withHeldPriority(), "e1", { priorityLevel: "priority" })),
+    ).toEqual(["east:none", "west:none", "east:priority"]);
+  });
+
   it("keeps the execution order when a day has no hall order yet", () => {
     // ホール順をまだ持たない日（古いデータなど）は、今までどおり、実行列の
     // 順にグループを足す。保存済みの回る順を、並べ替えない。
