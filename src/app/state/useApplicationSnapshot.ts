@@ -25,6 +25,7 @@ import type {
 import {
   checkedEvents,
   findBlockedEvent,
+  findBlockedEventReplace,
   findBlockedItemChange,
   findBlockedItemStoreChange,
   findBlockedStoreChange,
@@ -1216,7 +1217,8 @@ export function useApplicationSnapshot(
     [coordinator, handleResult, fail, rebuildPreview],
   );
   /**
-   * Commands enter here. A command that names a read-only event is refused
+   * Commands enter here. A command that names a read-only event, or that
+   * replaces an event the guard does not let be replaced as a whole, is refused
    * before anything is queued. Setter batches are checked where the edit is
    * made (per store) and go to `requestAccepted` directly.
    */
@@ -1225,7 +1227,9 @@ export function useApplicationSnapshot(
       intent: Omit<MutationIntent, "id"> & { id?: string },
     ): Promise<PersistenceSnapshot> => {
       const guard = optionsRef.current?.editGuard;
-      const blocked = findBlockedEvent(guard, intent.events);
+      const blocked =
+        findBlockedEvent(guard, intent.events) ??
+        findBlockedEventReplace(guard, intent.replacesEvents);
       if (blocked) return Promise.reject(refuseEdit(blocked));
       // Empty unless an event limits the changes of its items (sharing).
       const checked = checkedEvents(guard, intent.events);

@@ -32,6 +32,7 @@ import {
 import {
   editBlockedEventNames,
   linkedEventNames,
+  ongoingRoomEventNames,
   roomLinkLimitsEdits,
 } from "../domain/roomLink";
 import { SharingServerError } from "../domain/serverErrors";
@@ -63,6 +64,14 @@ export const SHARED_EVENT_READ_ONLY_REASON =
 /** Shown for an event whose room link another tab changed under this tab. */
 export const SHARED_EVENT_RELOAD_REASON =
   "このイベントは別のタブで共有の結び付けが変わったため（名前の変更、削除など）、このタブでは編集できません。このタブを再読み込みしてください。";
+
+/**
+ * Shown when a backup is to be restored over an event whose room goes on
+ * (2026-12-27, D1): the replaced content would be sent to every device of
+ * the room, and what the others recorded and added would be lost.
+ */
+export const sharedEventReplaceBlockedReason = (eventName: string): string =>
+  `「${eventName}」は共有中のため、同名で置換できません。置き換えた内容が共有の全員へ送られ、ほかの人の購入記録や追加したアイテムが失われるためです。別名で復元するか、共有を終了（参加している人は退出）してから置換してください。`;
 
 export type SharingBridgeStatus =
   /** The feature gate is closed; nothing of sharing runs. */
@@ -419,6 +428,9 @@ export function createSharingBridge(
   // tab does not reload its events when another tab renames or deletes one.
   const followed = new Set<string>();
   const stale = new Set<string>();
+  // The events a room follows that is not over for this device, whichever
+  // tab is in charge. Kept as last read while the links cannot be read.
+  let ongoing: ReadonlySet<string> = NO_EVENTS;
 
   const set = (next: SharingBridgeState): void => {
     state = next;
@@ -434,6 +446,7 @@ export function createSharingBridge(
     if (linksKnown) {
       const linked = linkedEventNames(runtimeState.links);
       for (const name of followed) if (!linked.has(name)) stale.add(name);
+      ongoing = ongoingRoomEventNames(runtimeState.links);
     }
     let blockedEvents: ReadonlySet<string>;
     // The tab in charge edits the shared events; only what it still shows
@@ -549,6 +562,10 @@ export function createSharingBridge(
         if (reason === null && one) admitted.add(one.id);
         return reason;
       },
+      eventReplaceBlockedReason: (eventName) =>
+        ongoing.has(eventName)
+          ? sharedEventReplaceBlockedReason(eventName)
+          : null,
     },
     onEditBlocked(listener) {
       blockListeners.add(listener);

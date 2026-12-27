@@ -144,3 +144,60 @@ it("keeps a terminal restore draft visible while disabling repeat submission and
   expect(restore).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
 });
+// 監査 2026-12-27 の2番：共有が続いているイベントは、「同名で置換」を選んだ
+// 時点で理由を出し、復元のボタンを押せなくする。別名での復元は、できる。
+describe("an event that cannot be replaced as a whole", () => {
+  const REASON =
+    "「春イベント」は共有中のため、同名で置換できません。別名で復元してください。";
+  const renderDialog = (onRestore = vi.fn().mockResolvedValue(undefined)) => {
+    render(
+      <BackupRestoreDialog
+        isOpen
+        backupEventNames={["春イベント", "夏イベント"]}
+        currentEventNames={["春イベント", "夏イベント"]}
+        replaceBlockedReason={(name) => (name === "春イベント" ? REASON : null)}
+        onClose={vi.fn()}
+        onRestore={onRestore}
+      />,
+    );
+    return onRestore;
+  };
+
+  it("shows the reason and keeps the restore button disabled when 同名で置換 is chosen", () => {
+    const onRestore = renderDialog();
+    fireEvent.click(screen.getByLabelText(/同名で置換/));
+    expect(screen.getByText(REASON)).toBeInTheDocument();
+    expect(
+      screen.queryByText("現在の「春イベント」の全データが置き換わります。"),
+    ).not.toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "置換して復元" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onRestore).not.toHaveBeenCalled();
+  });
+
+  it("lets the same event be restored under another name", async () => {
+    const onRestore = renderDialog();
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "別名で復元" }));
+    await waitFor(() => {
+      expect(onRestore).toHaveBeenCalledWith(
+        "春イベント",
+        "春イベント（復元）",
+      );
+    });
+  });
+
+  it("lets another event of the backup be replaced", async () => {
+    const onRestore = renderDialog();
+    fireEvent.click(screen.getByLabelText(/同名で置換/));
+    fireEvent.change(screen.getByLabelText("復元するイベント"), {
+      target: { value: "夏イベント" },
+    });
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "置換して復元" }));
+    await waitFor(() => {
+      expect(onRestore).toHaveBeenCalledWith("夏イベント", "夏イベント");
+    });
+  });
+});

@@ -403,24 +403,19 @@ export const signIn = async (page: Page): Promise<void> => {
 };
 
 /**
- * Restores a backup with one event, which the app then opens. With
- * `executeMode` the items are in the list where purchases are recorded; with
- * `withMap` the event has a map of its first day. With `overExisting` the
- * device already holds items under that name: the app shows what will be
- * replaced and asks once more. `executeOrder` is the order of the items in
- * the list where purchases are recorded (the order the device visits them).
- * `extras` adds fields to the items and the place of the event's sheet.
+ * Chooses a backup with one event as the file to restore from, and returns
+ * the dialog that asks how to restore it. The parameters are those of
+ * `restoreEvent`.
  */
-export const restoreEvent = async (
+export const chooseBackup = async (
   page: Page,
   eventName: string,
   idPrefix: string,
   executeMode = false,
   withMap = false,
-  overExisting = false,
   executeOrder: readonly number[] = [1, 2, 3],
   extras: RestoredEventExtras = {},
-): Promise<void> => {
+): Promise<Locator> => {
   await page
     .locator('input[aria-label="バックアップファイルを選択"]')
     .setInputFiles({
@@ -443,6 +438,38 @@ export const restoreEvent = async (
   const dialog = page.getByRole("dialog", {
     name: "バックアップからイベントを復元",
   });
+  await expect(dialog).toBeVisible();
+  return dialog;
+};
+
+/**
+ * Restores a backup with one event, which the app then opens. With
+ * `executeMode` the items are in the list where purchases are recorded; with
+ * `withMap` the event has a map of its first day. With `overExisting` the
+ * device already holds items under that name: the app shows what will be
+ * replaced and asks once more. `executeOrder` is the order of the items in
+ * the list where purchases are recorded (the order the device visits them).
+ * `extras` adds fields to the items and the place of the event's sheet.
+ */
+export const restoreEvent = async (
+  page: Page,
+  eventName: string,
+  idPrefix: string,
+  executeMode = false,
+  withMap = false,
+  overExisting = false,
+  executeOrder: readonly number[] = [1, 2, 3],
+  extras: RestoredEventExtras = {},
+): Promise<void> => {
+  const dialog = await chooseBackup(
+    page,
+    eventName,
+    idPrefix,
+    executeMode,
+    withMap,
+    executeOrder,
+    extras,
+  );
   await dialog.getByRole("radio", { name: /同名で置換/ }).check();
   await dialog.getByRole("button", { name: "置換して復元" }).click();
   if (overExisting)

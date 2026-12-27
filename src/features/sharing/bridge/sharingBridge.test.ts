@@ -33,6 +33,7 @@ import {
   SHARED_EVENT_READ_ONLY_REASON,
   SHARED_EVENT_RELOAD_REASON,
   createSharingBridge,
+  sharedEventReplaceBlockedReason,
   sharingBridge,
   type SharingRuntimeModule,
 } from "./sharingBridge";
@@ -329,6 +330,76 @@ describe("with the feature gate open", () => {
     bridge.start();
     await settle();
     expect(bridge.editGuard.blockedEventNames().size).toBe(0);
+  });
+
+  // 監査 2026-12-27 の2番（D1：案A）：共有が続いているイベントは、全体の
+  // 置き換え（バックアップの「同名で置換」）を断る。host でも member でも同じ。
+  describe("replacing a shared event as a whole", () => {
+    const start = async (
+      role: SharingTabRole,
+      links: RoomLinkRecord[],
+    ): Promise<{
+      fake: ReturnType<typeof fakeRuntime>;
+      reason: (eventName: string) => string | null | undefined;
+    }> => {
+      const fake = fakeRuntime(role, links);
+      const bridge = createSharingBridge(enabled, () =>
+        Promise.resolve({ startSharingRuntime: () => fake.runtime }),
+      );
+      bridge.start();
+      await settle();
+      return {
+        fake,
+        reason: (eventName) =>
+          bridge.editGuard.eventReplaceBlockedReason?.(eventName),
+      };
+    };
+
+    it("is refused while the room goes on, for the host and for a member", async () => {
+      for (const role of ["host", "member"] as const) {
+        const { reason } = await start("owner", [
+          { ...link("即売会"), uid: "uid-a", role },
+        ]);
+        expect(reason("即売会")).toBe(
+          sharedEventReplaceBlockedReason("即売会"),
+        );
+        // An event that is not shared is never refused.
+        expect(reason("夏")).toBeNull();
+      }
+      expect(sharedEventReplaceBlockedReason("即売会")).toContain(
+        "「即売会」は共有中のため、同名で置換できません。",
+      );
+    });
+
+    it("is allowed once the room is over for this device, or its event is gone", async () => {
+      const { fake, reason } = await start("owner", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), ended: true }] });
+      expect(reason("即売会")).toBeNull();
+      fake.set({ links: [link("即売会")] });
+      expect(reason("即売会")).not.toBeNull();
+      fake.set({ links: [{ ...link("即売会"), state: "event-deleted" }] });
+      expect(reason("即売会")).toBeNull();
+      fake.set({ links: [] });
+      expect(reason("即売会")).toBeNull();
+    });
+
+    it("is refused in a tab that is not in charge as well", async () => {
+      const { reason } = await start("follower", [link("即売会")]);
+      expect(reason("即売会")).not.toBeNull();
+    });
+
+    it("releases nothing while the links cannot be read", async () => {
+      const { fake, reason } = await start("owner", [link("即売会")]);
+      fake.set({ database: "unavailable", links: [] });
+      expect(reason("即売会")).not.toBeNull();
+    });
+
+    it("refuses nothing in a build without sharing", () => {
+      expect(
+        sharingBridge.editGuard.eventReplaceBlockedReason?.("即売会") ?? null,
+      ).toBeNull();
+    });
   });
 
   it("tells every listener about a refused edit", () => {

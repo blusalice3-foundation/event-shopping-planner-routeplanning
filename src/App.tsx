@@ -244,6 +244,9 @@ const sharingApplicationOptions = {
   // 保存が確定するたびに呼ばれる。共有中のルームが無ければ、何もせずに戻る。
   onSnapshotApplied: sharingBridge.notifySnapshotApplied,
 };
+// 共有が続いているイベントは、バックアップの「同名で置換」を断る（理由の文を返す）。
+const sharingReplaceBlockedReason = (eventName: string): string | null =>
+  sharingBridge.editGuard.eventReplaceBlockedReason?.(eventName) ?? null;
 
 const App: React.FC = () => {
   const [unsavedRecoveryRecords, setUnsavedRecoveryRecords] =
@@ -3973,6 +3976,7 @@ const App: React.FC = () => {
             (change) => `${change.path}: ${change.message}`,
           ) ?? []
         }
+        replaceBlockedReason={sharingReplaceBlockedReason}
         onClose={() =>
           handleBackupRestoreCancel(
             overlayController.state.backup.kind === "restore"

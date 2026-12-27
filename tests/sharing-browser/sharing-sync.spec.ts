@@ -9,6 +9,7 @@ import {
   EVENT,
   HOST_NAME,
   MEMBER_NAME,
+  chooseBackup,
   closePanel,
   closeSyncPanel,
   hostSharesEvent,
@@ -37,6 +38,7 @@ const MEMBER_CONTENT_REASON =
   "共有中のイベントでは、ほかの人が追加したアイテムの内容の変更は、共有を作成した人、そのアイテムを追加した人、そのアイテムが受託中・引継済の人だけができます。購入の状態、金額、備考は変更できます。";
 const MEMBER_DELETE_REASON =
   "共有中のイベントでは、ほかの人が追加したアイテムの削除は、共有を作成した人と、そのアイテムを追加した人だけができます。";
+const EVENT_REPLACE_REASON = `「${EVENT}」は共有中のため、同名で置換できません。`;
 const MEMBER_SHEET_UPDATE_REASON =
   "共有中のイベントでは、表からの「アイテム更新」は、共有を作成した人だけができます。";
 
@@ -492,8 +494,12 @@ test("a question about a sold-out item closes when another member changes the st
   await member.context.close();
 });
 
-// Design 5.1: an event that holds none of the room's items is not the room's.
-test("a host who restores other items over the shared event stops sharing it until the room's items are back", async ({
+// 2026-12-27 (D1): a backup is not restored over an event whose room goes on.
+// The replaced content would go to every device of the room, and what the
+// others recorded and added would be lost. Until then this test restored
+// other items over the shared event, and the room stopped following it
+// (design 5.1); that entry is closed now, for the host and for a member.
+test("a backup is not restored over the shared event: both devices are told why, and what the other recorded stays", async ({
   browser,
 }) => {
   test.setTimeout(240_000);
@@ -501,61 +507,54 @@ test("a host who restores other items over the shared event stops sharing it unt
   await synced(host.page);
   await synced(member.page);
 
-  // The host restores a backup of the same name that holds other items.
-  await openApp(host.page);
-  await restoreEvent(host.page, EVENT, "other", true, false, true);
-  await expect(card(host.page, "other-1")).toBeVisible();
-  // The icon says that sharing stopped, by its state and in its name; the
-  // panel says why.
-  await expect(syncIcon(host.page)).toHaveAttribute(
-    "data-sync-phase",
-    "stopped",
-  );
-  await expect(syncIcon(host.page)).toHaveAttribute(
-    "data-sync-tone",
-    "attention",
-  );
-  await expect(syncIcon(host.page)).toHaveAccessibleName(/共有停止中/);
-  const stopped = await openSyncPanel(host.page);
-  await expect(stopped.getByTestId("sharing-sync-status")).toContainText(
-    "共有：共有停止中",
-  );
-  await expect(stopped.getByTestId("sharing-sync-detail")).toContainText(
-    "共有していたアイテムが1件も含まれていないため、送受信を止めています",
-  );
-
-  // Nothing of it reaches the room: the member keeps the room's items, and
-  // what the member records does not change the host's other event.
+  // The member records a purchase, and the host receives it.
   await setStatus(member.page, "item-1", "未購入", "Purchased");
-  await synced(member.page);
-  await expect(card(member.page, "item-2")).toBeVisible();
-  await expect(card(member.page, "other-1")).toHaveCount(0);
-  await expect(stopped.getByTestId("sharing-sync-refresh")).toHaveText(
-    "もう一度つなぐ",
-  );
-  await stopped.getByTestId("sharing-sync-refresh").click();
-  await expect(syncIcon(host.page)).toHaveAttribute(
-    "data-sync-phase",
-    "stopped",
-  );
-  await closeSyncPanel(host.page);
-  await expect(statusButton(host.page, "other-1", "未購入")).toBeVisible();
-  await expect(card(host.page, "item-1")).toHaveCount(0);
-
-  // The room's items come back: sharing starts again by itself, and what the
-  // member recorded meanwhile arrives.
-  await openApp(host.page);
-  await restoreEvent(host.page, EVENT, "item", true, false, true);
-  await synced(host.page);
   await expect(statusButton(host.page, "item-1", "購入済")).toBeVisible();
+  await synced(member.page);
+  await synced(host.page);
+
+  for (const device of [host, member]) {
+    // A backup of the same name, taken before anything was recorded.
+    await openApp(device.page);
+    const dialog = await chooseBackup(device.page, EVENT, "item", true);
+    // Under another name it can be restored.
+    await expect(
+      dialog.getByRole("button", { name: "別名で復元", exact: true }),
+    ).toBeEnabled();
+    // Over the shared event it cannot: the reason is there as soon as that
+    // way is chosen, and the restore cannot be started.
+    await dialog.getByRole("radio", { name: /同名で置換/ }).check();
+    await expect(dialog).toContainText(EVENT_REPLACE_REASON);
+    await expect(dialog).not.toContainText("全データが置き換わります");
+    await expect(
+      dialog.getByRole("button", { name: "置換して復元", exact: true }),
+    ).toBeDisabled();
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    await expect(dialog).toBeHidden();
+
+    // Nothing was replaced: the purchase is still there on this device.
+    await device.page
+      .locator("li[data-menu-owner]")
+      .getByText(EVENT, { exact: true })
+      .click();
+    await expect(
+      device.page.getByRole("heading", { name: EVENT }),
+    ).toBeVisible();
+    await expect(statusButton(device.page, "item-1", "購入済")).toBeVisible();
+    await synced(device.page);
+  }
+
+  // The room goes on both ways.
+  await setStatus(host.page, "item-2", "未購入", "Purchased");
+  await expect(statusButton(member.page, "item-2", "購入済")).toBeVisible();
   await expect(statusButton(member.page, "item-1", "購入済")).toBeVisible();
+  await synced(host.page);
   await synced(member.page);
 
   expect(errors).toEqual([]);
   await host.context.close();
   await member.context.close();
 });
-
 // A refusal at the entry that updates an event from a sheet is shown like the
 // refusals of the other entries.
 test("a member who starts an update of the shared event from a sheet is told why it does not start", async ({
