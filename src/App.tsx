@@ -411,6 +411,26 @@ const App: React.FC = () => {
     [setExecuteModeItemsCommitted],
   );
   const navigationCommands = navigation.commands;
+  // 操作の結果としてイベントを開く経路（復元・新規リスト作成・マップ取込）で使う。
+  // いま開いているのとは別のイベントを開いたときは、イベントを選んだときと同じく、
+  // 前のイベントの表示の状態（選択・絞り込み・並べ替え・折りたたみ）を持ち越さない。
+  // 同じイベントへの追加や取込では、解除しない。解除の処理は下で作るので、ref で受ける。
+  const resetDayViewStateRef = useRef<() => void>(() => {});
+  const openEventFromCommand = useCallback<typeof navigationCommands.openEvent>(
+    (eventName, day, surface) => {
+      const opensAnotherEvent = eventName !== activeEventName;
+      navigationCommands.openEvent(eventName, day, surface);
+      if (opensAnotherEvent) resetDayViewStateRef.current();
+    },
+    [activeEventName, navigationCommands],
+  );
+  const itemCommandNavigation = useMemo(
+    () => ({
+      openEvent: openEventFromCommand,
+      showImport: navigationCommands.showImport,
+    }),
+    [navigationCommands, openEventFromCommand],
+  );
   const finishMapEditorTransitionRef = useRef<() => void>(() => {});
   const preserveMapEditorAtTabRef = useRef<ActiveTab | null>(null);
   const restoreTransitionPendingRef = useRef(false);
@@ -1357,7 +1377,7 @@ const App: React.FC = () => {
       setBlockSortDirection,
       setCandidateNumberSortDirection,
       confirmItemDelete: overlayCommands.item.confirm,
-      navigation: navigationCommands,
+      navigation: itemCommandNavigation,
     },
     selectors: {
       areItemsInSameHall,
@@ -1479,6 +1499,7 @@ const App: React.FC = () => {
     setShowPostponeFilterButton,
     setSortState,
   ]);
+  resetDayViewStateRef.current = resetDayViewState;
 
   const {
     selectEvent: selectEvent,
@@ -1692,6 +1713,9 @@ const App: React.FC = () => {
       openEvent: (eventName, tab, view) => {
         navigationCommands.openEvent(eventName, tab, view);
         finishMapEditorTransitionRef.current();
+        // 復元で開くイベントは、別名でも同名の置換でも、品目が入れ替わっている。
+        // 前の表示の状態（絞り込み・折りたたみなど）は、どちらでも持ち越さない。
+        resetDayViewState();
       },
       showEventList: () => {
         navigationCommands.showEventList();
@@ -1869,7 +1893,7 @@ const App: React.FC = () => {
       commitApplicationSnapshotPatch,
     },
     navigation: {
-      openEvent: navigationCommands.openEvent,
+      openEvent: openEventFromCommand,
     },
     effects: {
       notify: (message) => alert(message),
